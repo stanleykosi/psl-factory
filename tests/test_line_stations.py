@@ -424,18 +424,19 @@ class FinanceLines(TestCase):
         self.assertEqual(walk(work('finance-payroll/v1'), {'payroll': {'recipient_only': True}})[0], 'investigate')
 
     def test_invoice(self):
+        """14 Dec 2026 (F01 boards): three stations; the factory's ten steps run behind Prepare (tests/test_invoice_stations walks
+        them from real records)."""
         task = lambda kind, status='open': SimpleNamespace(kind=kind, status=status)
         w = work('pmo-finance/v1')
         w.invoice_id = None
         current, rows = walk(w, {'tasks': [], 'jobs': []})
-        self.assertEqual((current, rows['supply']), ('evidence', 'skipped'))
+        self.assertEqual((current, rows), ('prepare', {'prepare': 'current', 'send': 'todo', 'paid': 'todo'}))
+        self.assertEqual(ls.invoice_step(w, {'tasks': [], 'jobs': []}).key, 'evidence')
         w = work('pmo-finance/v1', investigated=True)
         w.invoice_id = None
-        current, rows = walk(w, {'tasks': [task('factory_information')], 'jobs': []})
-        self.assertEqual(current, 'supply')
-        _, other = steps(w, {'tasks': [task('factory_information')], 'jobs': []})
-        self.assertEqual(other['text'], 'Waiting for whoever holds the information to supply the missing information.')
-        self.assertEqual(walk(w, {'tasks': [task('factory_information', 'completed')], 'jobs': []})[0], 'match')
+        self.assertEqual(ls.invoice_step(w, {'tasks': [task('factory_information')], 'jobs': []}).key, 'supply')
+        self.assertEqual(ls.invoice_step(w, {'tasks': [task('factory_information', 'completed')], 'jobs': []}).key, 'match')
+        self.assertEqual(ls.invoice_step(w, {'tasks': [], 'jobs': []}).key, 'match')
 
 
 class MinutesAudience(TestCase):

@@ -1290,6 +1290,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/invoice-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the invoice’s three stations (Prepare, Send, Paid) for this reader */
+        get: operations["invoice_stations_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve the invoice on Prepare: the Finance Lead’s review of Chidi’s invoice, or of a correction’s replacement */
+        post: operations["invoice_stations_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send the issued invoice by email from PSL Factory to the client contact on the signed SOW, with its PDF */
+        post: operations["invoice_stations_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that Finance sent the issued invoice by hand: how, to whom and when */
+        post: operations["invoice_stations_record_sent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the issued invoice’s PDF (a copy once it has been sent) */
+        get: operations["invoice_stations_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a client payment against the issued invoice: part payments allowed, an overpayment refused */
+        post: operations["invoice_stations_record_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Correct the issued invoice: void it with a reason and prepare its replacement (the Finance Lead approves the void) */
+        post: operations["invoice_stations_correction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/department-handoff": {
         parameters: {
             query?: never;
@@ -13834,6 +13953,656 @@ export interface operations {
                     "application/json": {
                         work_id: number;
                         packet_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        revision: number;
+                        case_revision: number;
+                        station: ("prepare" | "send" | "paid") | null;
+                        texts: {
+                            prepare: string | null;
+                            send: string | null;
+                            paid: string | null;
+                        };
+                        tag: {
+                            text: string;
+                            /** @enum {string} */
+                            tone: "overdue" | "done" | "voided";
+                        } | null;
+                        finance_lead: string | null;
+                        invoice: {
+                            id: number;
+                            issue_id: number | null;
+                            number: string | null;
+                            draft_reference: string;
+                            replaces: string | null;
+                            project: string | null;
+                            client: string | null;
+                            contract: string | null;
+                            contract_total: string | null;
+                            contact: {
+                                name: string;
+                                email: string | null;
+                                role: string | null;
+                            } | null;
+                            stage: {
+                                name: string;
+                                percent: string;
+                                on_signing: boolean;
+                                position: number;
+                                count: number;
+                            } | null;
+                            milestone: {
+                                name: string;
+                                /** Format: date-time */
+                                completed_at: string;
+                                completed_by: string;
+                                proof: string | null;
+                            } | null;
+                            line: string;
+                            amount: string | null;
+                            currency: string;
+                            due_date: string | null;
+                            due_basis: ("signing" | "planned_end" | "sent") | null;
+                            planned_milestone: string | null;
+                            plan_date: string | null;
+                            tax: string;
+                            payment_instructions: string;
+                            drafted_by: string;
+                            /** Format: date-time */
+                            drafted_at: string;
+                            pdf_url: string | null;
+                            why: {
+                                client: string | null;
+                                contact: string | null;
+                                stage: string | null;
+                                milestone: string | null;
+                                line: string | null;
+                                amount: string | null;
+                                due: string | null;
+                                number: string | null;
+                                payment_instructions: string | null;
+                            };
+                        } | null;
+                        prepare: {
+                            /** @enum {string} */
+                            state: "drafting" | "held" | "ready" | "approved" | "issued";
+                            doing: string | null;
+                            held: {
+                                reason: string;
+                                todo: string;
+                                mine: boolean;
+                            } | null;
+                            can_approve: boolean;
+                            approve_reason: string | null;
+                            replacement: boolean;
+                            approved: {
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            } | null;
+                            alerted_at: string | null;
+                        };
+                        send: {
+                            email: {
+                                set_up: boolean;
+                                to: {
+                                    name: string;
+                                    email: string;
+                                } | null;
+                                subject: string | null;
+                                note: string | null;
+                                attachment: string | null;
+                            };
+                            can_email: boolean;
+                            email_reason: string | null;
+                            can_record: boolean;
+                            record_reason: string | null;
+                            how: {
+                                value: string;
+                                label: string;
+                            }[];
+                            sends: {
+                                id: number;
+                                /** @enum {string} */
+                                kind: "email" | "recorded";
+                                how: string;
+                                how_label: string;
+                                sent_to: string;
+                                address: string | null;
+                                /** Format: date */
+                                sent_on: string;
+                                /** Format: date-time */
+                                at: string;
+                                /** @enum {string} */
+                                status: "pending" | "sent" | "failed" | "unknown";
+                                status_label: string;
+                                copy: boolean;
+                                by: string;
+                                note: string | null;
+                            }[];
+                            last_send_id: number | null;
+                        };
+                        paid: {
+                            state: {
+                                /** @enum {string} */
+                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                label: string;
+                                detail: string;
+                                due_date: string | null;
+                                days_overdue: number | null;
+                                paid: string | null;
+                                owed: string | null;
+                            } | null;
+                            payments: {
+                                id: number;
+                                amount: string;
+                                currency: string;
+                                received_on: string | null;
+                                how: string | null;
+                                reference: string | null;
+                                recorded_by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                                proof: {
+                                    name: string;
+                                    url: string;
+                                } | null;
+                            }[];
+                            can_record: boolean;
+                            record_reason: string | null;
+                            alerted: {
+                                name: string;
+                                role: string | null;
+                            }[];
+                            alerted_on: string | null;
+                            correction: {
+                                can_request: boolean;
+                                request_reason: string | null;
+                                can_approve: boolean;
+                                voided: boolean;
+                                replaced_by: string | null;
+                                pending: {
+                                    reason: string;
+                                    by: string;
+                                    /** Format: date-time */
+                                    at: string;
+                                    can_approve: boolean;
+                                    approve_reason: string | null;
+                                } | null;
+                                chain: {
+                                    reference: string;
+                                    state: string;
+                                }[];
+                            };
+                        };
+                        contract: {
+                            record: {
+                                reference: string;
+                                version: number;
+                                /** Format: date */
+                                signed_on: string;
+                                recorded_by: string | null;
+                                contact: {
+                                    name: string;
+                                    role: string | null;
+                                } | null;
+                                approvers: string[];
+                                plan_version: number | null;
+                                currency: string;
+                                basis: string;
+                                contract: string | null;
+                                invoiced: string | null;
+                                paid: string | null;
+                                left_to_invoice: string | null;
+                            };
+                            stages: {
+                                position: number;
+                                name: string;
+                                percent: string;
+                                on_signing: boolean;
+                                milestone: string | null;
+                                amount: string | null;
+                                currency: string;
+                                invoice_reference: string | null;
+                                state: {
+                                    /** @enum {string} */
+                                    code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                    label: string;
+                                    detail: string;
+                                    due_date: string | null;
+                                    days_overdue: number | null;
+                                    paid: string | null;
+                                    owed: string | null;
+                                };
+                                sent_on?: string | null;
+                                paid_on?: string | null;
+                            }[];
+                        } | null;
+                        events: {
+                            key: string;
+                            label: string;
+                            detail: string;
+                            at: string | null;
+                            on: string | null;
+                            /** @enum {string} */
+                            tone: "done" | "alert";
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    case_revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        invoice_id: number;
+                        approved_by: string;
+                        issued: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_email: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    last_send_id: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        send: {
+                            id: number;
+                            /** @enum {string} */
+                            kind: "email" | "recorded";
+                            how: string;
+                            how_label: string;
+                            sent_to: string;
+                            address: string | null;
+                            /** Format: date */
+                            sent_on: string;
+                            /** Format: date-time */
+                            at: string;
+                            /** @enum {string} */
+                            status: "pending" | "sent" | "failed" | "unknown";
+                            status_label: string;
+                            copy: boolean;
+                            by: string;
+                            note: string | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_record_sent: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    how: "email" | "portal" | "by_hand" | "whatsapp" | "courier" | "other";
+                    sent_to: string;
+                    /** Format: date */
+                    sent_on: string;
+                    address?: string;
+                    last_send_id: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        send: {
+                            id: number;
+                            /** @enum {string} */
+                            kind: "email" | "recorded";
+                            how: string;
+                            how_label: string;
+                            sent_to: string;
+                            address: string | null;
+                            /** Format: date */
+                            sent_on: string;
+                            /** Format: date-time */
+                            at: string;
+                            /** @enum {string} */
+                            status: "pending" | "sent" | "failed" | "unknown";
+                            status_label: string;
+                            copy: boolean;
+                            by: string;
+                            note: string | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_record_payment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    amount: string;
+                    /** Format: date */
+                    received_on: string;
+                    how: string;
+                    bank_reference: string;
+                    /** Format: binary */
+                    proof?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        paid: string;
+                        owed: string;
+                        state: {
+                            /** @enum {string} */
+                            code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                            label: string;
+                            detail: string;
+                            due_date: string | null;
+                            days_overdue: number | null;
+                            paid: string | null;
+                            owed: string | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_correction: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "request";
+                    reason: string;
+                    case_revision: number;
+                } | {
+                    /** @constant */
+                    action: "approve";
+                    case_revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "requested" | "replaced";
+                        replacement_id: number | null;
                     };
                 };
             };

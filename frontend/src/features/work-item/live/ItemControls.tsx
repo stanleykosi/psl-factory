@@ -31,7 +31,7 @@ function fits(id: string, status: string | null): boolean {
 }
 
 /** `iconMore`: the engine's controls sit behind a three-dot icon button ("More actions") for a page that draws them in its header (7 Dec 2026, Live receipt). */
-export function ItemControls({ item, reload, onAccessLost, iconMore = false }: { item: LiveWorkItem; reload: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void; iconMore?: boolean }) {
+export function ItemControls({ item, reload, onAccessLost, iconMore = false, extra = [] }: { item: LiveWorkItem; reload: () => Promise<LiveWorkItem | null>; onAccessLost: (error: ApiError) => void; iconMore?: boolean; /** 14 Dec 2026: a line's own entries at the top of the More menu (the invoice line's "Correct this invoice"). */ extra?: MenuItem[] }) {
   const commands = useMemo(() => workItemCommands(item), [item]);
   const send = useWorkCommand({ item, reload, onAccessLost });
   const [confirming, setConfirming] = useState(false);
@@ -48,11 +48,13 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false }: {
   const releaseDone = send.notice?.kind === 'success' && lastId === RELEASE;
   useToastWhen(send.notice?.kind === 'success' ? (releaseDone ? RELEASE_REQUESTED : send.notice.text) : null);
   // with nothing listed any more (a release that went through), only a problem the last press had is drawn
-  if (commands.length === 0 && send.notice?.kind !== 'error') return null;
+  if (commands.length === 0 && extra.length === 0 && send.notice?.kind !== 'error') return null;
   const cancel = commands.find((c) => c.id === 'work.cancel');
   const status = item.progress?.status ?? null;
   const shown = commands.filter((c) => !ENGINE.has(c.id));
-  const more: MenuItem[] = commands
+  const more: MenuItem[] = [
+    ...extra,
+    ...commands
     .filter((c) => ENGINE.has(c.id) && fits(c.id, status))
     .map((command) => ({
       key: command.id,
@@ -60,7 +62,8 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false }: {
       danger: command.id === 'work.cancel',
       disabledReason: command.disabledReason ?? send.lockedReason(command.id) ?? (send.busy ? 'Working…' : undefined),
       onSelect: () => (command.id === 'work.cancel' ? setConfirming(true) : void send.run(command)),
-    }));
+    })),
+  ];
   const release = commands.find((c) => c.id === RELEASE);
 
   // Nothing is sent from here until the person confirms; the mark is written first and cleared only by an answer that says it did not happen.

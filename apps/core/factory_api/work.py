@@ -457,8 +457,8 @@ STATION_PANELS = {
     'finance-payroll/v1': ('payroll-operations', 'payroll-recovery'),
     'finance-bu/v1': ('business-units',),
     'finance-ledger/v1': ('incumbent-reference',),
-    # Replacing a preparation is a POST-only recovery command, never a read panel.
-    FINANCE_INVOICE: ('invoice-milestone-proof', 'invoice-draft-stop'),
+    # 14 Dec 2026 (F01 · Invoicing boards): one panel draws the three stations; the old engine panels are behind it
+    FINANCE_INVOICE: ('invoice-stations',),
     ACCOUNTING: ('accounting',),
     'rfp-response/v1': ('bid-review', 'bid-answers', 'bid-pricing', 'bid-submission', 'bid-outcomes', 'security-estimate'),
 }
@@ -508,8 +508,8 @@ def panels_for(work, row):
         testing = f"{case}/delivery/{work.request['dossier']}/client-testing"
         panels += [{'key': 'client-testing', 'url': testing}, {'key': 'client-testing-pack', 'url': f'{testing}/pack'}]
     if work.definition == FINANCE_INVOICE and work.invoice_id:
+        # the issued invoice is the output; the invoice stations panel draws it on the page (14 Dec 2026)
         output = f'{case}/billing-invoices/{work.invoice_id}'
-        panels.append({'key': 'invoice', 'url': output})
     return [panel_link(panel['key'], panel['url']) for panel in panels], (
         output if work.status == 'verified' and not row.get('readiness_changed') else None)
 

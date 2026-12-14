@@ -14,7 +14,7 @@ from . import (
     client_records, client_uat, clients, closure, commands, commercial, corrections, costing, costing_setup,
     delivery, documents, emergency, engagements, escalations,
     finance_operations, financial_corrections, forecasting, go_live_replies, handoffs, hr_handoffs, hypercare,
-    intake, intake_sources, invoice_dispatch, invoice_recovery, issue_communications, issues, leadership_reports, ledger, meeting_records, minutes, notifications, payment_controls, payroll_identity,
+    intake, intake_sources, invoice_dispatch, invoice_recovery, invoice_stations, issue_communications, issues, leadership_reports, ledger, meeting_records, minutes, notifications, payment_controls, payroll_identity,
     payroll_questions, payroll_sources, planning, policy_reviews, presale_setup,
     project_operations, received_bids,
     reminders, reviews,
@@ -104,6 +104,13 @@ ROUTES = (
     ('work/<int:work_id>/invoice-milestone-proof/<int:task_id>/claim', invoice_recovery.claim_proof),
     ('work/<int:work_id>/invoice-draft-stop', invoice_recovery.draft_stop, invoice_recovery.stop_draft),
     ('work/<int:work_id>/invoice-source-review', invoice_recovery.source_findings, invoice_recovery.resolve_findings),
+    ('work/<int:work_id>/invoice-stations', invoice_stations.read),
+    ('work/<int:work_id>/invoice-stations/approve', invoice_stations.approve),
+    ('work/<int:work_id>/invoice-stations/email', invoice_stations.email),
+    ('work/<int:work_id>/invoice-stations/sent', invoice_stations.record_sent),
+    ('work/<int:work_id>/invoice-stations/pdf', invoice_stations.pdf),
+    ('work/<int:work_id>/invoice-stations/payments', invoice_stations.record_payment),
+    ('work/<int:work_id>/invoice-stations/correction', invoice_stations.correction),
     ('work/<int:work_id>/department-handoff', handoffs.detail),
     ('work/<int:work_id>/department-handoff/source-review', handoffs.review),
     ('work/<int:work_id>/department-handoff/finance-acknowledgement', handoffs.acknowledge),
@@ -492,7 +499,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.120.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.121.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

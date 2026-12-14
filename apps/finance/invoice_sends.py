@@ -238,6 +238,15 @@ def _finish(row, status, receipt='', error=''):
     return row
 
 
+def message(issue, name, copy):
+    """(subject, note, attachment name) of the email: what the invoice page shows before it is sent, and what is sent."""
+    number = of_issue(issue).number
+    body = (f'Dear {name},\n\nPlease find attached invoice {number}'
+            + (' (a copy of the invoice sent earlier)' if copy else '')
+            + f' from {document(issue)["organisation"]}.\n\nThank you.\n')
+    return f'Invoice {number}' + (' (copy)' if copy else ''), body, f'{number}{"-copy" if copy else ""}.pdf'
+
+
 def send_email(actor, case_id, issue_id, *, expected=None, operation_key=None, expected_case=None):
     """Email one reviewed PDF outside any enclosing transaction, reserving the recipient under lock."""
     if connection.in_atomic_block:
@@ -246,14 +255,10 @@ def send_email(actor, case_id, issue_id, *, expected=None, operation_key=None, e
                          {'kind': 'email', 'how': 'email', 'sent_on': timezone.localdate(), 'status': 'pending'},
                          expected=expected, operation_key=operation_key, expected_case=expected_case)
     issue, name, address = row.issue, row.sent_to, row.address
-    number = of_issue(issue).number
     message_id = f'<{row.operation_key}@invoices.psl-factory>'
-    body = (f'Dear {name},\n\nPlease find attached invoice {number}'
-            + (' (a copy of the invoice sent earlier)' if row.copy else '')
-            + f' from {document(issue)["organisation"]}.\n\nThank you.\n')
+    subject, body, filename = message(issue, name, row.copy)
     try:
-        receipt = invoice_email.send(address, f'Invoice {number}' + (' (copy)' if row.copy else ''), body,
-                                     f'{number}{"-copy" if row.copy else ""}.pdf', data, message_id)
+        receipt = invoice_email.send(address, subject, body, filename, data, message_id)
     except invoice_email.NotSent as exc:
         return _finish(row, 'failed', error=' '.join(exc.messages))
     except Exception as exc:  # the mail server may have taken it: not known until Finance checks
