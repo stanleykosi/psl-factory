@@ -122,7 +122,8 @@ export function ConversationList({ state, history, currentId, initialFocus, onRe
   const [notice, setNotice] = useState<Notice>();
   const archived = !!history?.archived;
   // The phone sheet would otherwise open the search field and soft keyboard.
-  useImperativeHandle(initialFocus, () => root.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]') ?? null);
+  useImperativeHandle<HTMLButtonElement | null, HTMLButtonElement | null>(
+    initialFocus, () => root.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]') ?? null);
   const items = state.status === 'ready' ? state.items : [];
   const edited = items.find((row) => row.conversation_id === editing && row.can_rename);
   const terms = fold(search).split(/\s+/).filter(Boolean);

@@ -1,9 +1,8 @@
 import json
 from pathlib import Path
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection,transaction,DatabaseError
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
@@ -21,6 +20,7 @@ def setup(configure=True):
     f=DeliveryFixture();f.setup_delivery()
     if configure:
         value=json.loads(Path('fixtures/factory-delivery.json').read_text());value.pop('classification')
+        f.configured_limit = value['max_tokens']
         p=draft_operator_policy(f.actor,f.case.pk,'OPS.factory_delivery_execution',value,f.e['policy_decision'].pk,timezone.now())
         transition(f.actor,p.pk,'validated');transition(f.actor,p.pk,'active');f.execution_profile=p
     f.work=factory_delivery.start(f.actor,f.case.pk,'DELIVERY-1',f.d.pk,'Delivery factory example',rev(f.case))
@@ -48,6 +48,24 @@ def return_fixture():
 
 
 class FactoryDeliveryTests(TestCase):
+    def read_api(self, url, **params):
+        response = self.client.get(url, params)
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def queue_for(self, f, queue):
+        page = self.read_api('/api/v1/work', queue=queue, project=str(f.case.pk), line=f.work.definition)
+        self.assertFalse(page['limited'], page['deferred'])
+        return {row['id']: row for row in page['items']}
+
+    def delivery_reader(self, f):
+        from django.contrib.auth import get_user_model
+
+        reader = get_user_model().objects.create_user(username='synthetic-delivery-reader')
+        Grant.objects.bulk_create([Grant(case=f.case, user=reader, action=action)
+                                   for action in ('case.read', 'delivery.read', 'factory.read')])
+        return reader
+
     def test_current_pmo_lead_records_direct_approval_with_no_uploaded_proof(self):
         from datetime import timedelta
 
@@ -135,28 +153,36 @@ class FactoryDeliveryTests(TestCase):
 
         f, state, fix = return_fixture()
         self.client.force_login(f.actor)
-        url = reverse('factory_invoice_decision', args=[f.work.pk])
-        panel = factory_delivery.projection(f.actor, f.work)
-        self.assertRedirects(self.client.post(url, {'action': 'delivery_decision', 'verdict': 'return',
-            'revision': f.work.revision, 'case_revision': rev(f.case), 'packet': panel['decision_packet'],
-            'evidence': f.e['plan'].pk, 'note': 'Review this exact issue fix first', 'blocking_issue': state.issue_id,
-        }), url)
+        work = f'/api/v1/work/{f.work.pk}'
+        api = work + '/planning-exit'
+        panel = self.read_api(api)
+        self.assertIn('return', panel['verdicts'])
+        self.assertIn(state.issue_id, [row['id'] for row in panel['blockers']])
+        self.assertIn(f.e['plan'].pk, [row['id'] for row in panel['proofs']])
+        data = {key: panel[key] for key in ('expected_revision', 'case_revision', 'packet')}
+        response = self.client.post(api, {**data, 'verdict': 'return', 'evidence_id': f.e['plan'].pk,
+            'note': 'Review this exact issue fix first', 'issue_id': state.issue_id}, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
         returned = delivery.latest(f.d, 'planning_decision')
-        api = f'/api/v1/work/{f.work.pk}/planning-exit'
-        held = self.client.get(api).json()
+        self.assertEqual(returned.pk, response.json()['record_id'])
+        self.assertEqual(returned.evidence_id, f.e['plan'].pk)
+        self.assertEqual(returned.actor, f.actor)
+        held = self.read_api(api)
+        self.assertEqual(held['latest_decision']['verdict'], 'return')
+        self.assertEqual(held['latest_decision']['id'], returned.pk)
         self.assertNotIn('approve', held['verdicts'])
         self.assertEqual(returned.data['blocking_issue'], {'issue': state.issue_id, 'state': state.pk})
-        self.assertContains(self.client.get(url), 'Delivery returned')
-        self.assertNotContains(self.client.get(url), 'Approve exact Planning exit')
+        self.assertEqual(self.read_api(work)['status_label'], 'Delivery returned')
         with self.assertRaisesMessage(ValidationError, 'Record the fix for the linked issue'):
             delivery.decide_planning(f.actor, f.case.pk, f.d.pk, 'approve', f.e['plan'].pk, 'Still open', rev(f.case))
         ack = update_issue(f.actor, f.case.pk, state.issue_id, state.pk, 'acknowledge', f.e['requirements'].pk,
                            'Owner confirmed the exact issue', rev(f.case))
+        self.assertNotIn('approve', self.read_api(api)['verdicts'])
         resolved = update_issue(f.actor, f.case.pk, state.issue_id, ack.pk, 'resolve', f.e['requirements'].pk,
                                 'Owner recorded the exact fix', rev(f.case), fix_id=fix.pk)
-        self.assertContains(self.client.get(url), 'Approve exact Planning exit')
-        current = self.client.get(api).json()
+        current = self.read_api(api)
         self.assertIn('approve', current['verdicts'])
+        self.assertNotEqual(current['packet'], panel['packet'])
         recorded = self.client.post(api, {**{key: current[key] for key in ('expected_revision', 'case_revision', 'packet')},
             'verdict': 'approve', 'evidence_id': f.e['plan'].pk, 'note': 'Reviewed current native fix'},
             content_type='application/json')
@@ -167,17 +193,38 @@ class FactoryDeliveryTests(TestCase):
         self.assertEqual(delivery.approved_plan(f.d), approval)
 
     def test_delivery_reader_never_receives_private_source_bodies_or_agent_history(self):
-        from django.contrib.auth import get_user_model
+        from apps.agents.models import AgentRun
+        from apps.core.evidence_access import public_agent_runs
         f=setup();private=add_evidence(f.actor,f.case.pk,'p14_inputs','SYNTHETIC-PRIVATE-COST-OPERANDS','synthetic:private-delivery-reference')
         f.source('technical_design',evidence=private)
         factory.run_until_wait(f.work.pk)
-        reader=get_user_model().objects.create_user(username='synthetic-delivery-reader')
-        Grant.objects.bulk_create([Grant(case=f.case,user=reader,action=action) for action in ['case.read','delivery.read','factory.read']])
+        reader = self.delivery_reader(f)
         panel=factory_delivery.projection(reader,f.work)
         self.assertNotIn(private.pk,[e.pk for e in panel['public_sources']]);self.assertFalse(panel['can_decide'])
-        self.client.force_login(reader);page=self.client.get(reverse('factory_detail',args=[f.work.pk]))
-        self.assertEqual(page.status_code,200);self.assertNotContains(page,'SYNTHETIC-PRIVATE-COST-OPERANDS')
-        generic=self.client.get(reverse('case',args=[f.case.pk]));self.assertEqual(list(generic.context['runs']),[])
+        self.client.force_login(reader)
+        work = f'/api/v1/work/{f.work.pk}'
+        detail = self.read_api(work)
+        project = self.read_api(f'/api/v1/projects/{f.case.pk}')
+        self.assertNotIn('runs', project)
+        runs = AgentRun.objects.filter(case=f.case)
+        self.assertTrue(runs.exists())
+        self.assertFalse(public_agent_runs(runs).exists())
+        tracking = self.read_api(detail['tracking_url'])
+        self.assertIsNone(tracking['last_activity']['agent_process'])
+        self.assertIsNone(tracking['last_activity']['evidence_id'])
+        planning = self.read_api(work + '/planning-exit')
+        self.assertEqual(planning['verdicts'], [])
+        self.assertIsNone(planning['packet'])
+        register = self.read_api(work + '/release-register')
+        self.assertEqual(register['actions'], [])
+        self.assertNotIn(private.pk, [proof['id'] for proof in register['proofs']])
+        for payload in (detail, project, tracking, planning, register):
+            self.assertNotIn(private.body, json.dumps(payload))
+        denied = self.client.post(work + '/release-register', {'action': 'prepare_readiness',
+            'expected_revision': register['expected_revision'], 'case_revision': register['case_revision']},
+            content_type='application/json')
+        self.assertEqual(denied.status_code, 403, denied.content)
+        self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='release_ready').exists())
 
     def test_changed_gate_requires_reviewed_reassessment_and_fresh_native_request(self):
         from apps.pmo.gates import record_gate,verify_gate
@@ -186,23 +233,47 @@ class FactoryDeliveryTests(TestCase):
         gate=record_gate(f.actor,f.case.pk,f.candidate.pk,'qa_exit','SYNTHETIC-QA-2',f.e['requirements'].pk,rev(f.case))
         verify_gate(f.actor,f.case.pk,gate.pk,rev(f.case))
         with self.assertRaises(ValidationError):factory_delivery.verify(f.work)
-        self.client.force_login(f.actor);self.assertContains(self.client.get(reverse('home')+'?queue=exceptions'),'Prior release evidence needs review')
-        self.assertNotContains(self.client.get(reverse('home')+'?queue=verified'),'Delivery factory example')
-        self.assertNotContains(self.client.get(reverse('factory_detail',args=[f.work.pk])),'The current source approvals and release readiness record match.')
-        decision = reverse('factory_invoice_decision', args=[f.work.pk])
-        recovery = reverse('factory_invoice_recovery', args=[f.work.pk])
-        self.assertNotContains(self.client.get(decision),'Reassess changed delivery evidence')
-        self.assertContains(self.client.get(recovery),'Reassess changed delivery evidence')
-        self.assertRedirects(self.client.post(recovery, {'action':'reassess','revision':f.work.revision,
-                              'reason':'Review the actual successor source gate'}), recovery)
+        self.client.force_login(f.actor)
+        work = f'/api/v1/work/{f.work.pk}'
+        # Lists retain a historical verification with a change note. The current
+        # work detail must not present that old evidence as a usable result.
+        verified = self.queue_for(f, 'verified')[f.work.pk]
+        self.assertIn('Related records changed', verified['status_label'])
+        self.assertNotIn(f.work.pk, self.queue_for(f, 'exceptions'))
+        detail = self.read_api(work)
+        self.assertEqual(detail['status_label'], 'Prior release evidence needs review')
+        self.assertIsNone(detail['output_url'])
+        self.assertIsNone(detail['verified_at'])
+        self.assertFalse(self.read_api(detail['tracking_url'])['facts']['verified'])
+        self.assertEqual(self.read_api(work + '/planning-exit')['verdicts'], [])
+
+        # Reassessment is a native manager command, separate from Planning approval.
+        reason = 'Review the actual successor source gate'
+        revision = detail['revision']
+        with self.assertRaises(PermissionDenied):
+            factory_delivery.reassess(self.delivery_reader(f), f.work.pk, revision, reason)
+        with self.assertRaisesMessage(ValidationError, 'Explain the reviewed reassessment'):
+            factory_delivery.reassess(f.actor, f.work.pk, revision, '')
+        reopened = factory_delivery.reassess(f.actor, f.work.pk, revision, reason)
+        self.assertEqual(reopened.status, 'ready')
+        self.assertEqual(reopened.revision, revision + 1)
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            factory_delivery.reassess(f.actor, f.work.pk, revision, reason)
+        audit = f.case.audit.get(action='factory.reassessment', data__work=f.work.pk)
+        self.assertEqual(audit.actor, f.actor)
+        self.assertEqual(audit.data['reason'], reason)
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'waiting',f.work.finding)
         self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='release_ready').count(),1)
         delivery.record_release_request(f.actor,f.case.pk,f.d.pk,'SYNTHETIC-GLPI-2',f.e['requirements'].pk,'Actual fixture successor request after upstream change',rev(f.case))
         f.gates(delivery.GLPI_GATES,'SYNTHETIC-GLPI-2');factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'verified',f.work.finding);self.assertNotEqual(factory_delivery.prepared(f.work).pk,old.pk)
-        self.assertTrue(DeliveryRecord.objects.filter(pk=old.pk).exists());self.assertGreater(f.work.budget_used,spent);self.assertEqual(f.work.budget_limit,20000)
+        self.assertTrue(DeliveryRecord.objects.filter(pk=old.pk).exists());self.assertGreater(f.work.budget_used,spent);self.assertEqual(f.work.budget_limit,f.configured_limit)
         self.assertEqual(FactoryWork.objects.filter(case=f.case).count(),1)
-        self.assertContains(self.client.get(reverse('home')+'?queue=verified'),'Delivery factory example')
+        verified = self.queue_for(f, 'verified')[f.work.pk]
+        self.assertNotIn('Related records changed', verified['status_label'])
+        self.assertEqual(verified['queue_output_url'], work + '/release-register')
+        self.assertTrue(self.read_api(detail['tracking_url'])['facts']['verified'])
+        self.assertIn(factory_delivery.prepared(f.work).pk, self.read_api(verified['queue_output_url'])['readiness_ids'])
 
     def test_actual_release_without_prior_readiness_cannot_be_retroactively_prepared(self):
         f=setup();release_sources(f)
@@ -243,7 +314,7 @@ class FactoryDeliveryTests(TestCase):
         self.assertEqual(prepared.status_code, 200, prepared.content)
         self.assertEqual(self.client.post(api, {'action': 'prepare_readiness', **versions}, content_type='application/json').status_code, 409)
         factory.run_until_wait(w.pk);w.refresh_from_db()
-        self.assertEqual(w.status,'verified',w.finding);self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit,20000)
+        self.assertEqual(w.status,'verified',w.finding);self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit,f.configured_limit)
         ready=factory_delivery.prepared(w);self.assertIsNotNone(ready)
         self.assertEqual(ready.snapshot,delivery.readiness_inputs(f.d))
         current = self.client.get(api).json()
@@ -266,25 +337,44 @@ class FactoryDeliveryTests(TestCase):
         for kind in delivery.PLANNING:f.source(kind,{'requires_ui':False,'client_signoff_required':False} if kind=='ui_applicability' else {})
         Grant.objects.filter(case=f.case,user=f.actor,action='finance.read').update(active=False)
         factory.run_until_wait(w.pk);w.refresh_from_db();self.assertTrue(factory_delivery.projection(f.actor,w)['can_decide'])
-        self.client.force_login(f.actor);url=reverse('factory_invoice_decision',args=[w.pk])+'?queue=decisions&q=Delivery'
-        self.assertContains(self.client.get(url),'Planning exit decision')
-        self.assertNotContains(self.client.get(reverse('factory_invoice_recovery',args=[w.pk])),'Approve exact Planning exit')
+        self.client.force_login(f.actor)
+        decision = self.queue_for(f, 'decisions')[w.pk]
+        self.assertEqual(decision['action_kind'], 'decide')
+        detail = self.read_api(decision['api_url'])
+        self.assertEqual(detail['next_step'], 'Review this exact Planning exit')
         api = f'/api/v1/work/{w.pk}/planning-exit'
-        panel = self.client.get(api).json()
+        panels = {item['key']: item['url'] for item in detail['panels']}
+        self.assertEqual(panels['planning-exit'], api)
+        self.assertNotIn('approve', detail['available_control'])
+        self.assertNotIn('approve', self.read_api(panels['release-register'])['actions'])
+        panel = self.read_api(api)
         self.assertIn('approve', panel['verdicts'])
+        self.assertIn(f.e['plan'].pk, [proof['id'] for proof in panel['proofs']])
         data = {'expected_revision': panel['expected_revision'], 'case_revision': panel['case_revision'],
                 'packet': panel['packet'], 'verdict': 'approve', 'evidence_id': f.e['plan'].pk,
                 'note': 'Synthetic PMO Lead exact Planning exit'}
         result = self.client.post(api, data, content_type='application/json')
         self.assertEqual(result.status_code, 200, result.content)
+        approval = delivery.approved_plan(f.d)
+        self.assertEqual(approval.pk, result.json()['record_id'])
+        self.assertEqual(approval.evidence_id, f.e['plan'].pk)
+        self.assertEqual(approval.actor, f.actor)
         self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='planning_decision').count(),1)
         self.assertEqual(self.client.post(api, data, content_type='application/json').status_code, 409)
         self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='planning_decision').count(),1)
         factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.status,'waiting',w.finding)
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='kickoff').exists())
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='release_ready').exists())
-        self.assertContains(self.client.get(reverse('factory_create')+'?definition=delivery-release/v1&case='+str(f.case.pk)),'Delivery candidate')
-        self.assertContains(self.client.get(reverse('factory_configuration',args=[f.case.pk])+'?definition=delivery-release/v1'),'Delivery gates and release evidence')
+        self.assertNotIn(w.pk, self.queue_for(f, 'decisions'))
+        choices = self.read_api(f'/api/v1/projects/{f.case.pk}/intake-sources', line=w.definition, field='dossier_id')
+        candidates = {item['id']: item['label'] for item in choices['items']}
+        self.assertIn(f.candidate.reference, candidates[f.d.pk])
+        settings = self.read_api(f'/api/v1/setup/{f.case.pk}/execution-settings')
+        line = next(item for item in settings['items'] if item['line'] == w.definition)
+        self.assertEqual(line['title'], 'Delivery gates and release evidence')
+        self.assertEqual(line['component'], f.execution_profile.component)
+        profiles = self.read_api(f'/api/v1/setup/{f.case.pk}/policy-configurations', component=line['component'])
+        self.assertIn(f.execution_profile.pk, [p['id'] for p in profiles['items'] if p['state'] == 'active'])
 
     def test_capture_before_policy_and_missing_approver_do_not_invent_decisions(self):
         f=setup(configure=False);factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
@@ -326,8 +416,21 @@ class FactoryDeliveryTests(TestCase):
     def test_revoked_intake_producer_retains_operator_readback_without_execution_authority(self):
         f=setup();Grant.objects.filter(case=f.case,user=f.actor,action='factory.start').update(active=False)
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'blocked')
-        self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]))
-        self.assertEqual(page.status_code,200);self.assertContains(page,'Intake')
+        self.client.force_login(f.actor)
+        work = f'/api/v1/work/{f.work.pk}'
+        detail = self.read_api(work)
+        self.assertEqual(detail['state'], 'action_needed')
+        self.assertEqual(detail['status_label'], 'Project instruction needs review')
+        tracking = self.read_api(detail['tracking_url'])
+        intake = next(row for row in tracking['stations'] if row['key'] == 'intake')
+        self.assertEqual(intake['status'], 'recorded')
+        self.assertEqual(intake['owner'], f.actor.get_full_name() or f.actor.get_username())
+        panel = self.read_api(work + '/planning-exit')
+        self.assertIn({'name': 'intake', 'status': 'held'}, panel['checklist'])
+        self.assertEqual(panel['verdicts'], [])
+        self.assertIsNone(panel['packet'])
+        with self.assertRaises(PermissionDenied):
+            factory_delivery.subject(f.work, f.actor)
         self.assertFalse(factory_delivery.projection(f.actor,f.work)['can_decide'])
 
 
@@ -348,7 +451,7 @@ class FactoryDeliveryConcurrencyTests(TransactionTestCase):
         self.assertEqual(resumed.returncode,0,resumed.stderr.decode())
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'verified',f.work.finding)
         self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='release_ready').count(),1)
-        self.assertGreater(f.work.budget_used,spent);self.assertEqual(f.work.budget_limit,20000)
+        self.assertGreater(f.work.budget_used,spent);self.assertEqual(f.work.budget_limit,f.configured_limit)
 
     def test_racing_forms_retain_one_candidate_intake_and_allowance(self):
         from concurrent.futures import ThreadPoolExecutor
