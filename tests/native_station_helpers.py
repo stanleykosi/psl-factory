@@ -22,14 +22,18 @@ from tests.test_engagement_intake import activate
 
 
 class KeepsHandoffs:
-    """Mix in before the TestCase: these tests exercise the handoff mechanics, which the PM lines no longer use (11 Dec 2026)."""
+    """Mix in before the TestCase: these tests exercise the handoff and in-work source review mechanics, which the PM lines
+    (11-12 Dec 2026) and Finance steps (13 Dec 2026, "Yes, all Finance") no longer use. Both are switched back on here."""
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        patcher = patch.object(native_stations, "no_handoff_processes", new=lambda: frozenset())
-        patcher.start()
-        cls.addClassCleanup(patcher.stop)
+        from apps.agents import specialist_packets
+
+        for target, name in ((native_stations, "no_handoff_processes"), (specialist_packets, "no_source_review")):
+            patcher = patch.object(target, name, new=lambda: frozenset())
+            patcher.start()
+            cls.addClassCleanup(patcher.stop)
 
 
 def _providers(test):

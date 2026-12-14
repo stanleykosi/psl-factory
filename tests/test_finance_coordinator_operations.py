@@ -189,7 +189,7 @@ class FinanceHandoffStations(KeepsHandoffs, TransactionTestCase):
         self.assertTrue(outcome_sources(first, [case.pk], ["finance-accounts/v1"]))
 
 
-class CoverageStations(ContractCoverageFixture, TransactionTestCase):
+class CoverageStations(KeepsHandoffs, ContractCoverageFixture, TransactionTestCase):
     def test_f45_terms_assessed_then_f31_received_by_named_finance_preparer(self):
         terms = self.terms(active=False)
         register = start_station(self, "F45", terms)
@@ -208,7 +208,7 @@ class CoverageStations(ContractCoverageFixture, TransactionTestCase):
         self.assertFalse(receipt.payload["invoice_issued"])
 
 
-class CashForecastStations(TransactionTestCase):
+class CashForecastStations(KeepsHandoffs, TransactionTestCase):
     def setUp(self):
         self.actor, self.case, _ = forecasts.fixture()
 
@@ -281,7 +281,7 @@ class CashForecastStations(TransactionTestCase):
         self.assertEqual(receipt.payload_sha256, version.payload_sha256)
 
 
-class GroupForecastStation(TransactionTestCase):
+class GroupForecastStation(KeepsHandoffs, TransactionTestCase):
     def test_f43_group_report_needs_its_own_disclosure_decision_and_recipient(self):
         from apps.finance import group_forecast
         from .test_group_forecast import configured

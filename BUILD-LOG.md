@@ -1,5 +1,14 @@
 # Build progress log
 
+## 13 Dec 2026 — No hidden reviews on any Finance step
+
+Design engineer decided ("Yes, all Finance"): after the PMO steps (11–12 Dec) and the milestone hand-off (F34), no Finance step waits for a hidden department review or an in-work source review that has no screen. Finance people's own visible decisions (approve, record, mark paid) stay the check. BaaS keeps its reviews.
+
+- `native_stations.no_handoff_processes()` now covers every PMO and Finance process with a station (63); `specialist_packets.no_source_review()` covers PMO and Finance (P41 keeps its visible weekly check).
+- Migration `workflows 0137_stop_finance_hidden_reviews`: stops open Finance hand-off reviews, wakes work blocked waiting for one (matching the joined "['…']" finding), and wakes work held by a source review whose open packets are all PMO/Finance (P34 left to its own wake on the invoicing branch).
+- Tests: `test_pm_lines_no_handoff` (Finance exempt, source review skipped, migration stops/wakes and is idempotent), `test_execution_settings`. The handoff-mechanics test classes (`KeepsHandoffs`) now switch both reviews back on, so the mechanics stay covered; three Finance station classes joined it. Ran on PostgreSQL: test_finance_coordinator_operations, test_native_station_role_access, test_pm_lines_no_handoff, test_execution_settings — 39 OK.
+- Not caused by this change (fail on main too, not in CI): 12 tests in `test_specialist_loop.SpecialistLoopTests` and 1 in `test_specialist_coordination`.
+
 ## 13 December 2026
 
 Production end-to-end fixes, group B (findings 62, 63, 65, 67). Engagement shows the client from the project's title or bid when no contact is recorded, and shows the signed contract total to the project's engagement PM (new `client_name` field on the engagement read). The saved project details read back after a reload even when the contact was recorded again since. Minutes attendance marked while Tola reads is kept when her reading opens the form again. Notes older than the line's limit (unchanged, one day by default) are said to be too old on the minutes steps, with an upload that adds the notes again (`POST /work/{id}/minutes/notes`); a confirmed meeting stands and the PM confirms again, as after a returned draft.

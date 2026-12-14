@@ -26,22 +26,23 @@ from .native_station_models import NativeStation, NativeStationAdvice, NativeSta
 INCOMING_RECEIPTS = frozenset({"P05", "P19"})
 
 
-# Finance processes without a hidden review: the milestone hand-off from PMO (finding 68).
-NO_REVIEW_FINANCE = frozenset({"F34"})
+# Departments whose processes have no hidden review. 13 Dec 2026 (design engineer): first the milestone hand-off to Finance
+# (F34, finding 68), then "Yes, all Finance": every Finance step. BaaS keeps its reviews.
+NO_REVIEW_DEPARTMENTS = frozenset({"PMO", "Finance"})
 
 
 @lru_cache(maxsize=1)
 def no_handoff_processes():
-    """Every PMO-department process (process map department "PMO") that has no hidden department review.
+    """Every PMO- and Finance-department process (process map department) that has no hidden department review.
 
     11 Dec 2026: a logged RFP, a costing or an SOW goes straight to the next person. No specialist handoff is made, waited for or
     consumed on these processes, whatever the specialist-source policy lists. 12 Dec 2026: widened from module pmo.* to the whole PMO department (shared documents, handoff and evidence steps too). Finance and BaaS keep theirs.
     13 Dec 2026 (design engineer, finding 68): the milestone hand-off to Finance (F34) has none either. A completed milestone
-    goes straight to Finance's inbox; Finance still prepares and decides the invoice.
+    goes straight to Finance's inbox; Finance still prepares and decides the invoice. Later that day ("Yes, all Finance"): no
+    Finance step has one. Finance people's own visible decisions (approve, record, mark paid) stay the check. BaaS keeps its reviews.
     """
     rows = json.loads((settings.BASE_DIR / "contracts/process-map.json").read_text(encoding="utf-8"))["rows"]
-    pmo = {row["id"] for row in rows if row["department"] == "PMO" and row["id"] in PROCESSES}
-    return frozenset(pmo | (NO_REVIEW_FINANCE & set(PROCESSES)))
+    return frozenset(row["id"] for row in rows if row["department"] in NO_REVIEW_DEPARTMENTS and row["id"] in PROCESSES)
 
 
 @lru_cache(maxsize=1)
