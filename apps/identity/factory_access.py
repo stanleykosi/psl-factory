@@ -405,13 +405,14 @@ def role_cases(actor, actions):
     from .finance_projects import FINANCE_PROJECT_ACTIONS
 
     eligible = authorized_leads(actor, actions)
-    expanded = eligible.filter(role__in=DEPARTMENT_LEADS)
-    # A direct staff workspace has its own role. On other projects the invoice
-    # actions require both D05 and the stored project grant (services._require).
+    # The lead's own workspace supports the role directly. On a separate
+    # project, who is named Finance and the active project grant must agree.
+    # services.require and counted_grants check that pair for this line.
+    across = eligible.filter(role__in=DEPARTMENT_LEADS)
     if FINANCE_PROJECT_ACTIONS.intersection(actions):
-        expanded = expanded.exclude(role='finance-lead')
+        across = across.exclude(role='finance-lead')
     query = Q(pk__in=eligible.values('case_id')) | (
-        Q(kind='project') & organisation_scope(expanded))
+        Q(kind='project') & organisation_scope(across))
     if actions and set(actions) <= CEO_ACTIONS:
         query |= Q(pk__in=ceo_cases(actor).values('pk'))
     if actions and set(actions) <= CTO_ACTIONS:
@@ -455,7 +456,6 @@ def project_actions(actor, case):
     for role, home in leads(actor).filter(lead_scope).values_list('role', 'case_id').distinct():
         allowed = LEAD_ACTIONS[role]
         if role == 'finance-lead' and home != case.pk:
-            # counted_grants above already includes the authorised invoice actions.
             allowed = allowed - FINANCE_PROJECT_ACTIONS
         actions.update(allowed)
     if ceo_memberships(actor).filter(case__tenant=case.tenant, case__synthetic=case.synthetic).exists():
