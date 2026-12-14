@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
@@ -14,7 +16,7 @@ from apps.core.models import ClientContactRevision
 from apps.core.presentation import workspace_name
 from apps.core.read_observation import read_observation
 from apps.identity.factory_access import project_actions, project_cases
-from apps.finance import hr_workspace, invoice_numbers, month_end, project_money
+from apps.finance import hr_workspace, invoice_numbers, month_end, overview_revenue, project_money
 from apps.finance.rules import amount_text
 from apps.identity.services import active_case_grants
 from apps.policy.role_assignments import invoice_delegation_source
@@ -365,17 +367,51 @@ def billing_invoice(request, case_id, invoice_id):
             'corrections_url': f'{root}/financial-corrections'}
 
 
+FIGURE = obj({'value': MONEY, 'previous': MONEY})
+COUNT = nullable({'type': 'integer', 'minimum': 0})
+SOURCE_FIGURES = obj({
+    'received': FIGURE, 'invoiced': FIGURE, 'still_owed': FIGURE, 'overdue': FIGURE, 'signed': FIGURE,
+    'invoices_sent': COUNT, 'overdue_clients': COUNT, 'contracts_won': COUNT, 'clients': COUNT, 'projects': COUNT,
+    'workspaces': COUNTS, 'other_currency': COUNTS, 'limited': BOOLEAN, 'invoices_left_out': COUNTS,
+})
+REVENUE = obj({
+    'period': obj({'key': choice(*overview_revenue.PERIODS), 'from': DATES, 'to': DATES, 'days': COUNTS,
+                   'previous_from': DATES, 'previous_to': DATES}),
+    'as_of': DATETIME,
+    'coverage': obj({'connected': COUNTS, 'total': COUNTS, 'workspaces': COUNTS, 'other_currency_left_out': COUNTS}),
+    'totals': obj({'received': FIGURE, 'invoiced': FIGURE, 'still_owed': FIGURE, 'overdue': FIGURE, 'signed': FIGURE,
+                   'invoices_sent': COUNT, 'overdue_clients': COUNT, 'contracts_won': COUNT}),
+    'series': array(obj({'day': DATES, 'received': MONEY, 'invoiced': MONEY, 'previous_received': MONEY}), limit=366),
+    'sources': array(obj({
+        'key': TEXT, 'title': TEXT, 'subtitle': TEXT, 'connected': BOOLEAN, 'href': nullable(TEXT), 'setup_href': TEXT,
+        'figures': nullable(SOURCE_FIGURES),
+        'weekly': array(obj({'week_start': DATES, 'received': MONEY, 'partial': BOOLEAN}), limit=5)})),
+})
+
+
 @endpoint(response=obj({
     'as_of': DATETIME, 'lines': array(obj({'key': TEXT, 'title': TEXT, 'total': {'type': 'integer', 'minimum': 0}})),
-}), summary='Read recorded work counts by authorised factory line')
+    'revenue': nullable(REVENUE),
+}), query={'period': choice(*overview_revenue.PERIODS), 'from': DATES, 'to': DATES},
+    summary='Read recorded work counts by authorised factory line, with revenue figures for people who may read project money')
 def overview(request):
     work = discoverable_work(request.user).exclude(status__in=['verified', 'cancelled'])
     from django.db.models import Count
 
+    def day(name):
+        try:
+            return date.fromisoformat(request.GET[name]) if request.GET.get(name) else None
+        except ValueError:
+            raise Problem(422, 'invalid_filter', 'Choose a valid date.')
+
+    try:
+        revenue = overview_revenue.read(request.user, request.GET.get('period', '30d'), day('from'), day('to'))
+    except overview_revenue.BadPeriod as error:
+        raise Problem(422, 'invalid_filter', str(error))
     counts = work.order_by().values('definition').annotate(total=Count('pk'))
     return {'as_of': timezone.now(), 'lines': sorted(
         ({'key': row['definition'], 'title': DEFINITIONS[row['definition']]['title'], 'total': row['total']}
-         for row in counts), key=lambda line: line['title'])}
+         for row in counts), key=lambda line: line['title']), 'revenue': revenue}
 
 
 CONTACT = obj({

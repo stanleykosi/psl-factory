@@ -4046,7 +4046,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read recorded work counts by authorised factory line */
+        /** Read recorded work counts by authorised factory line, with revenue figures for people who may read project money */
         get: operations["workspaces_overview"];
         put?: never;
         post?: never;
@@ -32147,7 +32147,11 @@ export interface operations {
     };
     workspaces_overview: {
         parameters: {
-            query?: never;
+            query?: {
+                period?: "today" | "7d" | "30d" | "quarter" | "year" | "custom";
+                from?: string;
+                to?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -32168,6 +32172,106 @@ export interface operations {
                             title: string;
                             total: number;
                         }[];
+                        revenue: {
+                            period: {
+                                /** @enum {string} */
+                                key: "today" | "7d" | "30d" | "quarter" | "year" | "custom";
+                                /** Format: date */
+                                from: string;
+                                /** Format: date */
+                                to: string;
+                                days: number;
+                                /** Format: date */
+                                previous_from: string;
+                                /** Format: date */
+                                previous_to: string;
+                            };
+                            /** Format: date-time */
+                            as_of: string;
+                            coverage: {
+                                connected: number;
+                                total: number;
+                                workspaces: number;
+                                other_currency_left_out: number;
+                            };
+                            totals: {
+                                received: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                invoiced: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                still_owed: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                overdue: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                signed: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                invoices_sent: number | null;
+                                overdue_clients: number | null;
+                                contracts_won: number | null;
+                            };
+                            series: {
+                                /** Format: date */
+                                day: string;
+                                received: string | null;
+                                invoiced: string | null;
+                                previous_received: string | null;
+                            }[];
+                            sources: {
+                                key: string;
+                                title: string;
+                                subtitle: string;
+                                connected: boolean;
+                                href: string | null;
+                                setup_href: string;
+                                figures: {
+                                    received: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    invoiced: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    still_owed: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    overdue: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    signed: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    invoices_sent: number | null;
+                                    overdue_clients: number | null;
+                                    contracts_won: number | null;
+                                    clients: number | null;
+                                    projects: number | null;
+                                    workspaces: number;
+                                    other_currency: number;
+                                    limited: boolean;
+                                    invoices_left_out: number;
+                                } | null;
+                                weekly: {
+                                    /** Format: date */
+                                    week_start: string;
+                                    received: string | null;
+                                    partial: boolean;
+                                }[];
+                            }[];
+                        } | null;
                     };
                 };
             };
