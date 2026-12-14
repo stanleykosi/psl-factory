@@ -403,8 +403,9 @@ class FinanceLines(TestCase):
             return {'ledger': {'native': {'stage': stage}}}
         self.assertEqual(list(walk(work('finance-ledger/v1'), row('capture'))[1]), ['observe', 'review'])   # FL2: Check a transaction, Review the check
         self.assertEqual(walk(work('finance-ledger/v1'), row('capture'))[0], 'observe')
-        _, mine = steps(work('finance-ledger/v1'), row('capture'))
-        self.assertEqual(mine[0]['text'], 'Chidi is reading the supplied reference. Nothing is needed from you now.')   # the working state
+        mine, other = steps(work('finance-ledger/v1'), row('capture'))
+        for step in (mine, other):   # the working state of the first station: Chidi is reading, for everyone
+            self.assertEqual(step['text'], 'Chidi is reading the supplied reference. Nothing is needed from you now.')
         self.assertEqual(walk(work('finance-ledger/v1'), row('observation'))[0], 'observe')
         self.assertEqual(walk(work('finance-ledger/v1'), row('review'))[0], 'review')
         self.assertEqual(walk(work('finance-ledger/v1'), row('held'))[0], 'observe')

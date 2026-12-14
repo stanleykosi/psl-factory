@@ -229,7 +229,8 @@ describe('four states from data (AC 1, 8)', () => {
 
   it('no board string is written in src (AC 1)', () => {
     const src = join(__dirname, '../src');
-    const ledgerPanels = [join(src, 'features/ledger-source'), join(src, 'features/ledger-source-resolution')];
+    // 14 Dec 2026: and the FL2 and FL3 station pages, whose boards say "Nothing is posted to QuickBooks"
+    const ledgerPanels = [join(src, 'features/ledger-source'), join(src, 'features/ledger-source-resolution'), join(src, 'features/finance/ledger-stations'), join(src, 'features/finance/accounts-stations')];
     // Public legal notices and Intuit landing pages must identify the provider by name.
     const providerPages = ['app/legal', 'app/integrations/quickbooks', 'features/public-pages',
       'features/setup/accounting-connection'].map((dir) => join(src, dir) + sep);
