@@ -108,6 +108,8 @@ def invoice_release_ready(work, actor=None):
         if not factory.invoices.invoice_lead(actor, work.case):
             raise PermissionDenied('Only a Finance Lead can confirm sending this invoice.')
         factory.access(actor, work.case, 'factory.execute')
+        factory.access(actor, work.case, 'finance.invoice.issue')
+        factory.access(actor, work.case, 'finance.invoice.deliver')
         return True
     return actions == ['ACT11'] and work.status == 'ready'
 

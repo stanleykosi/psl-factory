@@ -120,7 +120,7 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         return out.getvalue()
 
     def approve(self, lead, work):
-        from apps.workflows import factory
+        from apps.workflows import factory, factory_progress
         from apps.workflows.models import HumanTask
 
         c = work.case
@@ -130,6 +130,15 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
                        'Checked the amount, client and due date')
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
+        if factory.invoices.invoice_lead(lead, work.case):
+            # The real staff path has a separate Send decision. A background
+            # tick between approval and Send must not issue an invoice.
+            self.assertEqual(work.status, 'waiting', work.finding)
+            self.assertFalse(InvoiceIssue.objects.filter(invoice=work.invoice).exists())
+            self.assertTrue(factory_progress.invoice_release_ready(work, lead))
+            factory_progress.queue_invoice_release(lead, work.pk, work.revision)
+            factory.run_until_wait(work.pk)
+            work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
         return InvoiceIssue.objects.get(invoice=work.invoice)
 

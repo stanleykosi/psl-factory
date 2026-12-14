@@ -402,9 +402,17 @@ def cto_cases(actor):
 
 
 def role_cases(actor, actions):
+    from .finance_projects import FINANCE_PROJECT_ACTIONS
+
     eligible = authorized_leads(actor, actions)
+    # The lead's own workspace supports the role directly. On a separate
+    # project, who is named Finance and the active project grant must agree.
+    # services.require and counted_grants check that pair for this line.
+    across = eligible.filter(role__in=DEPARTMENT_LEADS)
+    if FINANCE_PROJECT_ACTIONS.intersection(actions):
+        across = across.exclude(role='finance-lead')
     query = Q(pk__in=eligible.values('case_id')) | (
-        Q(kind='project') & organisation_scope(eligible.filter(role__in=DEPARTMENT_LEADS)))
+        Q(kind='project') & organisation_scope(across))
     if actions and set(actions) <= CEO_ACTIONS:
         query |= Q(pk__in=ceo_cases(actor).values('pk'))
     if actions and set(actions) <= CTO_ACTIONS:
@@ -436,6 +444,7 @@ def readable_cases(actor):
 
 
 def project_actions(actor, case):
+    from .finance_projects import FINANCE_PROJECT_ACTIONS
     from .services import counted_grants
 
     actions = {action for _, action in counted_grants(actor, [case.pk])}
@@ -444,8 +453,11 @@ def project_actions(actor, case):
             actions.update(allowed)
     lead_scope = Q(case=case) | Q(role__in=DEPARTMENT_LEADS, case__tenant=case.tenant,
                                  case__synthetic=case.synthetic, case__kind=case.kind)
-    for role in leads(actor).filter(lead_scope).values_list('role', flat=True).distinct():
-        actions.update(LEAD_ACTIONS[role])
+    for role, home in leads(actor).filter(lead_scope).values_list('role', 'case_id').distinct():
+        allowed = LEAD_ACTIONS[role]
+        if role == 'finance-lead' and home != case.pk:
+            allowed = allowed - FINANCE_PROJECT_ACTIONS
+        actions.update(allowed)
     if ceo_memberships(actor).filter(case__tenant=case.tenant, case__synthetic=case.synthetic).exists():
         actions.update(CEO_ACTIONS)
     if cto_memberships(actor).filter(case__tenant=case.tenant, case__synthetic=case.synthetic).exists():
