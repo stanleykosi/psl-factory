@@ -251,7 +251,7 @@ function RegisterStation({ st, phone, reference, send, action, dates, opening, e
             sentLine ??
             (returned
               ? 'Records you and the time. The returned register stays in the history.'
-              : 'Records you and the time. Keeps the register and the previous schedule. The PPE reviewer reviews the register next.')
+              : 'Records you and the time. Keeps the register and the previous schedule. The Fixed asset reviewer reviews the register next.')
           }
           back={
             choice && Object.keys(choice).length > 0 ? (
@@ -308,7 +308,7 @@ function ReviewRegister({ st, phone, reference, r, decision, evidence, send, com
   const changed = r.assets ? r.assets.date_attachment_ids.length : 0;
   const chain: ChainRow[] = [
     { key: 'prep', mark: st.sent ? 'done' : 'next', who: <>Prepared by · {st.header.preparer ?? UNKNOWN}</>, what: st.sent ? `Sent · ${when(st.sent.at)}` : 'Not sent yet' },
-    { key: 'review', mark: approved ? 'done' : mine ? 'you' : 'next', who: <>PPE reviewer{mine ? ' · you' : ''}</>, what: approved ? `Approved · ${st.register_review?.by}, ${dayOf(st.register_review!.at)}` : mine ? 'Your review is needed' : st.reviewers.length > 0 ? `Waiting for ${st.reviewers.join(', ')}` : 'Waiting for the PPE reviewer' },
+    { key: 'review', mark: approved ? 'done' : mine ? 'you' : 'next', who: <>Fixed asset reviewer{mine ? ' · you' : ''}</>, what: approved ? `Approved · ${st.register_review?.by}, ${dayOf(st.register_review!.at)}` : mine ? 'Your review is needed' : st.reviewers.length > 0 ? `Waiting for ${st.reviewers.join(', ')}` : 'Waiting for the Fixed asset reviewer' },
     { key: 'factory', mark: 'next', who: 'The factory', what: 'Works out depreciation' },
   ];
   return (
@@ -369,7 +369,7 @@ function ReviewRegister({ st, phone, reference, r, decision, evidence, send, com
           card={phone}
           action={primary}
           more={more}
-          note={mine ? 'Records you and the time. Send back goes to the preparer with your reason.' : approved ? 'The register is approved.' : 'Only the PPE reviewer decides this. This page changes nothing for you.'}
+          note={mine ? 'Records you and the time. Send back goes to the preparer with your reason.' : approved ? 'The register is approved.' : 'Only the Fixed asset reviewer decides this. This page changes nothing for you.'}
           reference={reference}
         >
           <Chain rows={chain} />
@@ -415,7 +415,7 @@ function PrepareStation({ st, phone, reference }: Common) {
               <span className="fls-aside">They are in cost, but their depreciation will show as “not calculated”, not zero.</span>
             </Fact>
           )}
-          <Foot>You can leave this page. {st.reviewers.length > 0 ? `${st.reviewers.join(', ')} is` : 'The PPE reviewer is'} told when the schedule is ready to review.</Foot>
+          <Foot>You can leave this page. {st.reviewers.length > 0 ? `${st.reviewers.join(', ')} is` : 'The Fixed asset reviewer is'} told when the schedule is ready to review.</Foot>
         </>
       }
       receipt={
@@ -425,7 +425,7 @@ function PrepareStation({ st, phone, reference }: Common) {
             ['Cost, closing', naira(reg?.closing_cost), reg?.ties === false ? 'Does not agree to the register' : 'Agrees to the register'],
             ['Depreciation', UNKNOWN, 'Not worked out yet'],
             ['Net book value', UNKNOWN, 'Not worked out yet'],
-            ['Next', 'The PPE reviewer', 'When the schedule is ready'],
+            ['Next', 'The Fixed asset reviewer', 'When the schedule is ready'],
           )}
           card={phone}
           note="Nothing is needed from you now. You will be told when it is someone’s turn."
@@ -448,7 +448,7 @@ function ReviewSchedule({ st, phone, reference, r, decision, evidence, send, com
   const note = r.assets?.accounting_note_url ?? null;
   const chain: ChainRow[] = [
     { key: 'reg', mark: 'done', who: <>Register approved{st.register_review ? ` · ${st.register_review.by}` : ''}</>, what: st.register_review ? dayOf(st.register_review.at) : '' },
-    { key: 'review', mark: mine ? 'you' : 'next', who: <>PPE reviewer{mine ? ' · you' : ''}</>, what: mine ? 'Your review is needed' : st.reviewers.length > 0 ? `Waiting for ${st.reviewers.join(', ')}` : 'Waiting for the PPE reviewer' },
+    { key: 'review', mark: mine ? 'you' : 'next', who: <>Fixed asset reviewer{mine ? ' · you' : ''}</>, what: mine ? 'Your review is needed' : st.reviewers.length > 0 ? `Waiting for ${st.reviewers.join(', ')}` : 'Waiting for the Fixed asset reviewer' },
     { key: 'factory', mark: 'next', who: 'The factory', what: 'Checks it agrees to the register' },
   ];
   return (
@@ -513,7 +513,7 @@ function ReviewSchedule({ st, phone, reference, r, decision, evidence, send, com
           card={phone}
           action={primary}
           more={more}
-          note={mine ? 'Records you and the time. Send back goes to the preparer with your reason. Nothing is posted.' : 'Only the PPE reviewer decides this. This page changes nothing for you.'}
+          note={mine ? 'Records you and the time. Send back goes to the preparer with your reason. Nothing is posted.' : 'Only the Fixed asset reviewer decides this. This page changes nothing for you.'}
           reference={reference}
         >
           <ToConfirm items={st.rules === 'confirmed' ? [] : [{ what: 'Depreciation rates and useful lives', state: 'The figures here follow Setup, which PSL has not confirmed.' }]} />
@@ -563,9 +563,9 @@ function ReviewedStation({ st, phone, reference, r }: Common & { r: Readback }) 
             <Fact lead={<strong>Nothing is left open</strong>} />
           )}
           <Fact lead={<strong>Posted</strong>}>
-            <span className="fls-aside">Nothing. Nothing was posted to QuickBooks.</span>
+            <span className="fls-aside">Nothing. Nothing was posted to the ledger.</span>
           </Fact>
-          <Foot>Approved by the PPE reviewer. Nothing more is needed on this line for this period.</Foot>
+          <Foot>Approved by the Fixed asset reviewer. Nothing more is needed on this line for this period.</Foot>
         </>
       }
       receipt={

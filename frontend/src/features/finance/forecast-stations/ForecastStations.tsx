@@ -304,7 +304,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
   const peak = Math.max(0, ...months.map((m) => Math.abs(Number(m.closing ?? 0))));
   const chain: ChainRow[] = [
     { key: 'prep', mark: 'done', who: <>Prepared by · {prep}</>, what: st.opening_saved ? `Inputs saved · ${when(st.opening_saved.at)}` : '' },
-    { key: 'rev', mark: approved ? 'done' : decide ? 'you' : 'next', who: <>Forecast reviewer{decide ? ' · you' : ''}</>, what: approved ? `Approved · ${st.review?.by}, ${dayOf(st.review!.at)}` : decide ? 'Your review is needed' : 'Waiting for the reviewer' },
+    { key: 'rev', mark: approved ? 'done' : decide ? 'you' : 'next', who: <>Reviewer of the forecast{decide ? ' · you' : ''}</>, what: approved ? `Approved · ${st.review?.by}, ${dayOf(st.review!.at)}` : decide ? 'Your review is needed' : 'Waiting for the reviewer' },
     { key: 'rel', mark: 'next', who: 'The factory', what: 'Releases the approved forecast' },
   ];
   return (
