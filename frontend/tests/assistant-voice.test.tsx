@@ -194,11 +194,11 @@ function offlineDevice(agent = 'HeadlessChrome/121', webdriver = false) {
   const messages: { action: string; recognizerId?: string; modelUrl?: string; cacheOnly?: boolean }[] = [];
   const terminate = vi.fn();
   const created = vi.fn();
-  let worker: OfflineWorker;
+  const workers: OfflineWorker[] = [];
   class OfflineWorker {
     onmessage: ((message: { data: unknown }) => void) | null = null;
     onerror: (() => void) | null = null;
-    constructor(url: string) { created(url); worker = this; }
+    constructor(url: string) { created(url); workers.push(this); }
     postMessage(message: typeof messages[number]) { messages.push(message); }
     terminate = terminate;
   }
@@ -218,7 +218,7 @@ function offlineDevice(agent = 'HeadlessChrome/121', webdriver = false) {
     disconnect = vi.fn();
   });
 
-  const emit = (data: unknown) => worker.onmessage?.({ data });
+  const emit = (data: unknown) => workers.at(-1)?.onmessage?.({ data });
   async function prepare() {
     fireEvent.click(await screen.findByRole('button', { name: 'Set up dictation' }));
     fireEvent.click(button(download));
