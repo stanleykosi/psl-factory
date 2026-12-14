@@ -122,6 +122,15 @@ def _finish(row, status, receipt='', error=''):
     return row
 
 
+def message(issue, name, copy):
+    """(subject, note, attachment name) of the email: what the invoice page shows before it is sent, and what is sent."""
+    number = of_issue(issue).number
+    body = (f'Dear {name},\n\nPlease find attached invoice {number}'
+            + (' (a copy of the invoice sent earlier)' if copy else '')
+            + f' from {document(issue)["organisation"]}.\n\nThank you.\n')
+    return f'Invoice {number}' + (' (copy)' if copy else ''), body, f'{number}{"-copy" if copy else ""}.pdf'
+
+
 def send_email(actor, case_id, issue_id):
     """(a) Email the invoice with its PDF to the client contact on the signed SOW. Runs outside any open transaction."""
     if connection.in_atomic_block:
@@ -137,14 +146,10 @@ def send_email(actor, case_id, issue_id):
     name, address = found
     row, data = _reserve(actor, case_id, issue_id, {'kind': 'email', 'how': 'email', 'sent_to': name[:160], 'address': address,
                                                     'sent_on': timezone.localdate(), 'status': 'pending'})
-    number = of_issue(issue).number
     message_id = f'<{row.operation_key}@invoices.psl-factory>'
-    body = (f'Dear {name},\n\nPlease find attached invoice {number}'
-            + (' (a copy of the invoice sent earlier)' if row.copy else '')
-            + f' from {document(issue)["organisation"]}.\n\nThank you.\n')
+    subject, body, filename = message(issue, name, row.copy)
     try:
-        receipt = invoice_email.send(address, f'Invoice {number}' + (' (copy)' if row.copy else ''), body,
-                                     f'{number}{"-copy" if row.copy else ""}.pdf', data, message_id)
+        receipt = invoice_email.send(address, subject, body, filename, data, message_id)
     except invoice_email.NotSent as exc:
         return _finish(row, 'failed', error=' '.join(exc.messages))
     except Exception as exc:  # the mail server may have taken it: not known until Finance checks
