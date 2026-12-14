@@ -283,3 +283,60 @@ class InvoiceStationTests(SignedSow, TransactionTestCase):
         self.assertEqual(read['prepare']['held']['reason'], 'This invoice was stopped before it was issued.')
         self.assertEqual(read['prepare']['approve_reason'], 'This invoice was stopped before it was issued.')
         self.assertEqual(self.approve(uat, 409)['code'], 'not_ready')
+
+    def test_an_out_of_date_approval_request_is_put_together_again_then_approved(self):
+        """14 Dec 2026, Ogun work 15 on production: the Finance Lead's approval request was opened under rules computed by other code,
+        so the page held it ("A rule, an assignment or the invoice changed") and its advice pointed at a menu item the page does not
+        show. Put it together again reruns the step that opens the request: the old one is returned, never decided, and the new one
+        is approved as usual."""
+        from apps.workflows.models import HumanTask
+
+        from apps.workflows import factory_routing
+        from apps.workflows.models import HumanTask
+
+        lead, c = self.lead, self.case
+        complete_milestone(lead, c.pk, 'UAT passed', evidence(lead, c, 'completion', 'Client signed off UAT.').pk, rev(c))
+        run_once(case_id=c.pk)
+        work = self.start(Handoff.objects.get(case=c), 'INV-UAT')
+        real = factory_routing.evaluate
+
+        def other_code(item):
+            # the routing as another build computed it when it opened the request (an authority fact this build does not compute)
+            routed = real(item)
+            return {**routed, 'authority': [{**value, 'invoice_finance_lead': 4} for value in routed['authority']]}
+
+        with mock.patch.object(factory_routing, 'evaluate', other_code):
+            factory.run_until_wait(work.pk)
+        stale = HumanTask.objects.get(case=c, kind='factory_review', status='open', factory_key__startswith=f'factory:{work.pk}:')
+        read = self.read(lead, work)
+        held = read['prepare']['held']
+        self.assertEqual((read['prepare']['state'], read['prepare']['can_approve'], read['prepare']['can_refresh']), ('held', False, True))
+        self.assertEqual(held['reason'], 'A rule, an assignment or the invoice changed after it was put together for approval.')
+        self.assertIn('Put it together again', held['todo'])
+        self.assertNotIn('More menu', held['todo'])
+        # the Finance member who started it may put it together again too (as on the old page): it decides nothing
+        self.assertTrue(self.read(self.member, work)['prepare']['can_refresh'])
+        outsider = self.person(self.f, 'no-finance', ('case.read', 'factory.read'))
+        self.client.force_login(outsider)
+        self.assertIn(self.client.post(f'/api/v1/work/{work.pk}/invoice-stations/refresh', {'expected_revision': 1},
+                                       content_type=JSON).status_code, (403, 404))
+        work.refresh_from_db()
+        self.assertEqual(self.post(lead, work, 'refresh', {'expected_revision': work.revision - 1}, 409)['code'], 'stale_version')
+
+        # Put it together again: the old request is returned, a new one opens under the current rules, nothing is decided
+        work.refresh_from_db()
+        self.assertEqual(self.post(lead, work, 'refresh', {'expected_revision': work.revision}, 200)['state'], 'waiting')
+        stale.refresh_from_db()
+        self.assertEqual(stale.status, 'returned')
+        fresh = HumanTask.objects.get(case=c, kind='factory_review', status='open', factory_key__startswith=f'factory:{work.pk}:')
+        self.assertNotEqual(fresh.pk, stale.pk)
+        self.assertFalse(InvoiceIssue.objects.filter(invoice=work.invoice).exists())
+        read = self.read(lead, work)
+        self.assertEqual((read['prepare']['state'], read['prepare']['can_approve'], read['prepare']['held'], read['prepare']['can_refresh']),
+                         ('ready', True, None, False))
+
+        # and it is approved and issued as usual
+        self.approve(work)
+        issue = self.issued(work)
+        self.assertEqual(of_invoice(work.invoice), f'PSL-INV-{self.year}-0001')
+        self.assertEqual(issue.invoice_id, work.invoice_id)

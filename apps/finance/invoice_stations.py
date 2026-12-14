@@ -114,7 +114,7 @@ def hold(work, row):
     if row.get('review_needs_update'):
         mine = bool(row.get('can_advance'))
         return {'reason': 'A rule, an assignment or the invoice changed after it was put together for approval.',
-                'todo': ('Choose Continue background work in the More menu so Chidi puts it together again.' if mine
+                'todo': ('Choose Put it together again so Chidi rebuilds it for your approval under the current rules.' if mine
                          else 'Waiting for Finance to put it together again.'), 'mine': mine}
     asked = [t for t in tasks if t.kind == 'factory_information' and t.status == 'open']
     if asked:

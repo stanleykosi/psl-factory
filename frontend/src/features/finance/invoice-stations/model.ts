@@ -20,6 +20,7 @@ const NOT_NOW = 'This can’t be done on this invoice now.';
 
 export const IDS = {
   approve: 'invoice.approve',
+  refresh: 'invoice.refresh',
   email: 'invoice.email',
   sent: 'invoice.record_sent',
   payment: 'invoice.record_payment',
@@ -34,6 +35,7 @@ export function invoiceCommands(r: Readback, ctx: LineContext): CommandDescripto
   const pending = r.paid.correction.pending;
   return [
     makeCommand({ id: IDS.approve, label: 'Approve invoice', url: `${url}/approve`, action: null, tokens: { expected_revision: r.revision, case_revision: r.case_revision }, disabledReason: r.prepare.can_approve ? undefined : (r.prepare.approve_reason ?? NOT_NOW), successStatuses: [200] }),
+    makeCommand({ id: IDS.refresh, label: 'Put it together again', url: `${url}/refresh`, action: null, tokens: { expected_revision: r.revision }, disabledReason: r.prepare.can_refresh ? undefined : NOT_NOW, successStatuses: [200] }),
     makeCommand({ id: IDS.email, label: 'Send invoice', url: `${url}/email`, action: null, tokens: {}, fixed: { last_send_id: r.send.last_send_id }, disabledReason: r.send.can_email ? undefined : (r.send.email_reason ?? NOT_NOW), successStatuses: [201] }),
     makeCommand({ id: IDS.sent, label: 'Record as sent', url: `${url}/sent`, action: null, tokens: {}, fixed: { last_send_id: r.send.last_send_id }, disabledReason: r.send.can_record ? undefined : (r.send.record_reason ?? NOT_NOW), successStatuses: [201] }),
     makeCommand({ id: IDS.payment, label: 'Record payment', url: `${url}/payments`, action: null, tokens: {}, contentType: 'multipart/form-data', disabledReason: r.paid.can_record ? undefined : (r.paid.record_reason ?? NOT_NOW), successStatuses: [201] }),
