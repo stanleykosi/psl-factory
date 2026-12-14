@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
-from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger
+from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register
 from apps.core.services import event
 from apps.finance.report_calculations import TITLES
 from .http import BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
@@ -93,7 +93,28 @@ def reference_layout(request,case_id):
     return dict(id=row.pk,sha256=row.sha256)
 
 
-@endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK),books=BOOKS),optional=('books',)),
+REGISTER_PIN = {**TEXT,'pattern':'^[a-f0-9]{64}$'}
+REGISTER_ITEM = obj(dict(id=ID,number=TEXT,numbered=BOOLEAN,pin=REGISTER_PIN,customer=STR,project=STR,currency=TEXT,
+                         amount=TEXT, date=DATE, due=nullable(DATE), state=choice('ready','linked','review','overlap')))
+
+
+@endpoint(response=obj(dict(items=array(REGISTER_ITEM,limit=report_register.PAGE), before=nullable(ID),
+                            prior=PRIOR, payments=PRIOR, linked=COUNT, can_confirm=BOOLEAN, confirmed=BOOLEAN)),
+          query={'before':ID}, summary='Review issued invoices through the receivables cutoff as Finance Lead')
+def register(request,case_id,period):
+    return report_register.page(request.user,case_id,period,request.GET.get('before'))
+
+
+@endpoint(method='POST',request=obj(dict(prior=PRIOR,payments=PRIOR,checked=BOOLEAN,all_recorded=BOOLEAN,
+          items=array(obj(dict(id=ID,pin=REGISTER_PIN)),limit=report_register.PAGE))),
+          response=obj(dict(version=ID,added=COUNT,confirmed=BOOLEAN)),status=201,
+          summary='Link selected issued invoices and their verified allocations to the current receivables schedule')
+def link_invoices(request,case_id,period,*,body):
+    return report_register.attach(request.user,case_id,period,body)
+
+
+@endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK),books=BOOKS,register=BOOLEAN),
+                       optional=('books','register')),
           summary='Find required input files, missing periods and unresolved checks before generation')
 def readiness(request,case_id,period,kind):
     return generation.plan(request.user,case_id,period,kind)

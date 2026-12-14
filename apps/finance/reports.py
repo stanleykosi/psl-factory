@@ -78,7 +78,7 @@ def cross_checks(rows):
 def read(actor,row,*,rows=None):
     if row.result.get('native'):
         from .report_invoices import check_access
-        check_access(actor,row.case,True)
+        check_access(actor, row.case, True, row.result.get('invoice_projects', ()))
     rows = active(row.case,row.period) if rows is None else rows
     current = rows[row.kind].pk == row.pk
     relevant = row.kind in ('accounts','units')
