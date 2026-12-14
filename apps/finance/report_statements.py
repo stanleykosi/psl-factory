@@ -110,7 +110,9 @@ def bucket(rows,months,run,budget=False):
 
 
 def statements(run):
+    from .report_ledger import check_statement
     tx = transactions(run)
+    check_statement(run,tx)
     if run.kind=='units':
         units(run,tx)
         return

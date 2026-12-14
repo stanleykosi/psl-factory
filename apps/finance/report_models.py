@@ -65,6 +65,43 @@ class ReportAction(AppendOnly):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class ReportLedgerReading(AppendOnly):
+    """A point-in-time projection. A new read never replaces previous evidence."""
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    period = models.CharField(max_length=7)
+    lane = models.CharField(max_length=16)
+    grant = models.CharField(max_length=64)
+    fingerprint = models.CharField(max_length=64)
+    payload = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['case','period','lane','-id'], name='finance_period_reading')]
+
+
+class ReportLedgerSource(AppendOnly):
+    """Finance's acceptance of exactly one schedule from one reading."""
+    batch = models.OneToOneField(ReportInput, on_delete=models.PROTECT, related_name='ledger_source')
+    reading = models.ForeignKey(ReportLedgerReading, on_delete=models.PROTECT)
+    selection = models.JSONField()
+    reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ReportLedgerLayout(AppendOnly):
+    """Suggestions from the supplied workbook. No amounts, formulas, names or authority."""
+    case = models.ForeignKey('core.Case', on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True)
+    company = models.CharField(max_length=64)
+    sha256 = models.CharField(max_length=64)
+    rows = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['case','company','-id'], name='finance_ledger_layout')]
+
+
 class RevenueEntry(AppendOnly):
     """Events are distinct from issued invoices and verified payment allocations."""
     case = models.ForeignKey('core.Case', on_delete=models.PROTECT)

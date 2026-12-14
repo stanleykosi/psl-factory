@@ -251,7 +251,7 @@ def parse(source,period,file,raw):
 
 
 @transaction.atomic
-def replace(actor,case_id,period,source,file,prior):
+def replace(actor,case_id,period,source,file,prior,*,new_provenance=False):
     if source not in SPECS:
         raise ValidationError('Select a Finance input.')
     case = get_object_or_404(revenue.finance_cases(actor).select_for_update(),pk=case_id)
@@ -262,7 +262,7 @@ def replace(actor,case_id,period,source,file,prior):
     if not raw or len(raw)>case_uploads.LIMIT:
         raise ValidationError('Choose an input file up to 5 MB.')
     sha = hashlib.sha256(raw).hexdigest()
-    if before and before.sha256==sha:
+    if before and before.sha256==sha and not new_provenance:
         # Replaying a previously accepted early closing must not look successful.
         if off_date_balances({source:before},period_start(period)):
             raise ValidationError(f'Use month-end balances dated {closing_date(period_start(period))}.')

@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
-from apps.finance import reports, revenue, generation, report_inputs, preparation
+from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger
 from apps.core.services import event
 from apps.finance.report_calculations import TITLES
 from .http import BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
@@ -46,10 +46,10 @@ def progress(request,case_id,period,kind):
     return preparation.check(request.user,case_id,period,kind)
 
 
-@endpoint(method='POST',request=obj({}),response=PREPARATION,
+@endpoint(method='POST',request=obj(dict(refresh_books=BOOLEAN),optional=('refresh_books',)),response=PREPARATION,
           summary='Prepare a report once and resume on new evidence or open the current review')
 def coordinate(request,case_id,period,kind,*,body):
-    return preparation.request_run(request.user,case_id,period,kind)
+    return preparation.request_run(request.user,case_id,period,kind,refresh_books=body.get('refresh_books',False))
 
 
 PRIOR = {'type':'string','pattern':'^[0-9]+$'}
@@ -57,7 +57,41 @@ REQUIREMENT = obj(dict(source=choice(*report_inputs.SPECS),title=TEXT,help=TEXT,
                        prior=PRIOR,version=COUNT,count=COUNT,status=choice('missing','incomplete','received'),gaps=array(TEXT)))
 
 
-@endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK))),
+LEDGER_SOURCE = choice('banks','control','costs','position')
+SELECTION = obj(dict(ref={**TEXT,'pattern':'^[a-f0-9]{24}$'},code={**STR,'maxLength':40},unit={**STR,'maxLength':60}))
+JOURNAL = obj(dict(entries=COUNT,debits=TEXT,credits=TEXT))
+LEDGER_ROW = obj(dict(ref=TEXT,name=TEXT,number=STR,category=TEXT,opening=AMOUNT,closing=AMOUNT,
+                      months=array(AMOUNT,limit=12),source=STR,options=array(TEXT),code=STR,unit=STR,
+                      reused=BOOLEAN,template=nullable(ID),comparison=choice('','matches','different'),
+                      journal=nullable(JOURNAL)))
+SCHEDULE = obj(dict(source=LEDGER_SOURCE,title=TEXT,guidance=TEXT,accepted=BOOLEAN))
+LEDGER_DETAIL = dict(through=DATE,observed=DATETIME,reading=ID,pin=TEXT,complete=BOOLEAN,has_layout=BOOLEAN,
+                     summaries=array(TEXT),rows=array(LEDGER_ROW,limit=1000),
+                     amounts=array(obj(dict(month=MONTH,sales=AMOUNT,profit=AMOUNT)),limit=12),
+                     schedules=array(SCHEDULE),guidance=array(obj(dict(source=TEXT,message=TEXT))))
+BOOKS = obj(dict(state=choice('pending','failed','ready'),message=TEXT,**LEDGER_DETAIL),optional=tuple(LEDGER_DETAIL))
+
+
+@endpoint(method='POST',request=obj(dict(pin=TEXT,prior=PRIOR,source=LEDGER_SOURCE,note=NOTE,
+          confirmed=BOOLEAN,selection=array(SELECTION,limit=1000))),
+          response=obj(dict(id=ID,version=ID,sha256=TEXT)),status=201,
+          summary='Confirm an exact company ledger schedule without changing the books')
+def confirm_books(request,case_id,period,kind,*,body):
+    batch = report_ledger.accept(request.user,case_id,period,kind,body)
+    return dict(id=batch.pk,version=batch.version,sha256=batch.sha256)
+
+
+@endpoint(method='POST',multipart=True,request=obj(dict(file={'type':'string','format':'binary'})),
+          response=obj(dict(id=ID,sha256=TEXT)),status=201,
+          summary='Read account positions from the April reference workbook without importing historical figures')
+def reference_layout(request,case_id):
+    from django.shortcuts import get_object_or_404
+    case = get_object_or_404(revenue.finance_cases(request.user,True),pk=case_id)
+    row = report_ledger.import_template(request.user,case,request.FILES['file'])
+    return dict(id=row.pk,sha256=row.sha256)
+
+
+@endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK),books=BOOKS),optional=('books',)),
           summary='Find required input files, missing periods and unresolved checks before generation')
 def readiness(request,case_id,period,kind):
     return generation.plan(request.user,case_id,period,kind)
@@ -90,11 +124,17 @@ def inbox(request):
     return reports.inbox(request.user)
 
 
-@endpoint(response=obj(dict(finance=array(SPACE),tracking=array(SPACE),drivers=array(DRIVER))),
+@endpoint(response=obj(dict(finance=array(SPACE),tracking=array(SPACE),drivers=array(DRIVER),company=SPACE),optional=('company',)),
           summary='Find authorised Finance workspaces and executive revenue scopes')
 def options(request):
-    return dict(finance=scopes(revenue.finance_cases(request.user)),tracking=scopes(revenue.tracker_cases(request.user)),
+    info = dict(finance=scopes(revenue.finance_cases(request.user)),tracking=scopes(revenue.tracker_cases(request.user)),
                 drivers=[dict(unit=k,services=v) for k,v in revenue.DRIVERS.items()])
+    home = report_ledger.company_home(request.user)
+    if home:
+        info['company'] = dict(id=str(home.pk),name=home.title,sample=home.synthetic)
+        if not any(r['id']==str(home.pk) for r in info['finance']):
+            info['finance'].insert(0,info['company'])
+    return info
 
 
 PENDING = obj(dict(kind=KIND,state=choice('queued','running','waiting','failed'),revision=COUNT))

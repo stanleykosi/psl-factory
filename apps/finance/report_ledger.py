@@ -1,0 +1,348 @@
+"""Company-book evidence that feeds the existing Finance reports.
+
+The application already owns one protected Intuit grant per organisation.
+A report can use it only at that organisation's home, in a Finance Lead's
+own scope. Reading the books does not approve a mapping or change an input.
+"""
+from decimal import Decimal
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.files.base import ContentFile
+from django.db import transaction
+from django.utils import timezone
+
+from adapters import case_uploads, quickbooks_close as adapter, quickbooks_reports as qb
+from apps.core.models import Case
+from apps.core.services import event
+from apps.documents.contracts import digest
+from apps.identity.factory_access import finance_lead_membership
+from . import intuit_connection as conn, ledger_layout, ledger_schedules as schedules, report_inputs as inputs, revenue
+from .report_calculations import money
+from .report_models import ReportLedgerLayout, ReportLedgerReading, ReportLedgerSource, ReportPreparation
+
+LANES = dict(accounts='company', units='company', receivables='receivables', forecast='forecast')
+ERRORS = {
+    'reconnect':'Ask an Admin to reconnect the company, then refresh the books.',
+    'not_permitted':'The company did not allow this read. Ask an Admin to check access.',
+    'rate_limit':'The accounting service is busy. Refresh the books later.',
+    'period_mismatch':'The dates returned do not match this close. Check the month before refreshing.',
+    'wrong_currency':'The records are not in naira. Ask Finance for the converted schedule and rate evidence.',
+    'wrong_basis':'The accounts did not come back on an accrual basis. Check the company settings.',
+    'unknown_account':'Some accounts do not match the chart. Check the account list before using the totals.',
+    'invalid_amount':'Check the missing amount, sign or precision in the accounting records.',
+    'no_data':'No statement was available for this period. Check the dates and the posted entries.',
+    'unbalanced':'The trial balance does not reconcile. Check the debit and credit totals.',
+    'monthly_difference':'The monthly amounts do not add up to the year total. Check the income statement.',
+    'ledger_difference':'At least one income statement account differs from the trial balance. Check the postings.',
+    'future_period':'These dates have not closed. Check later or supply a dated planning schedule.',
+    'capacity':'The chart is larger than the accounting reader can verify in one pass. Use a checked schedule.',
+    'partial':'Some records changed or are missing from the read. Refresh before using the totals.',
+    'unavailable':'The books could not be verified. Refresh the records or supply the checked schedules.',
+}
+
+
+def company_key(cfg):
+    return digest(['finance-company/1', cfg['tenant'], cfg['synthetic'], cfg['environment'], cfg['realm']])
+
+
+def company_home(actor):
+    cfg = conn.options()
+    if not conn.ready(cfg):
+        return None
+    try:
+        home = conn.home_for(cfg)
+        grant(actor,home)
+        return home
+    except (PermissionDenied,ValidationError):
+        return None
+
+
+def grant(actor, case, *, lock=False):
+    cfg = conn.options()
+    if ((case.tenant, case.synthetic) != (cfg['tenant'],cfg['synthetic']) or
+            not conn.ready(cfg) or not actor.is_authenticated or not finance_lead_membership(actor,case) or
+            conn.home_for(cfg).pk != case.pk):
+        raise PermissionDenied
+    cfg, row = conn.managed_row(case, cfg, lock=lock)
+    return cfg, row, digest(['finance-ledger/1',str(case.pk),row.configuration,str(row.generation)])
+
+
+def latest(case, period, kind):
+    return ReportLedgerReading.objects.filter(case=case,period=period,lane=LANES[kind]).order_by('-pk').first()
+
+
+def layout_for(case, cfg):
+    return ReportLedgerLayout.objects.filter(case=case,company=company_key(cfg)).order_by('-pk').first()
+
+
+def fingerprint(case, period, lane, tag, payload):
+    return digest(['finance-ledger-read/1',str(case.pk),period,lane,tag,payload])
+
+
+def usable(read, tag):
+    return bool(read and read.grant == tag and 'error' not in read.payload and
+                read.fingerprint == fingerprint(read.case,read.period,read.lane,tag,read.payload))
+
+
+def inspect_current(actor, case, period, kind):
+    try:
+        cfg, _, tag = grant(actor,case)
+    except (PermissionDenied,ValidationError):
+        return None
+    return cfg, tag, latest(case,period,kind)
+
+
+def obtain(job):
+    """No DB lock over an Intuit request. A superseded worker cannot publish a reply."""
+    current = inspect_current(job.actor,job.case,job.period,job.kind)
+    if not current:
+        return
+    cfg, tag, previous = current
+    refresh = bool(job.findings.get('refresh_books'))
+    today = timezone.now().astimezone(revenue.ZONE).date()
+    if not refresh and usable(previous,tag) and previous.created_at.astimezone(revenue.ZONE).date() == today:
+        return
+    lane = LANES[job.kind]
+    try:
+        _, row, before = grant(job.actor,job.case)
+        if before != tag:
+            return
+        token = conn.access_token(job.case,cfg,str(row.generation))
+        result = adapter.capture((cfg['environment'],cfg['realm']),token,job.period,lane,today)
+    except (qb.Unavailable, ValidationError) as exc:
+        reason = str(exc) if isinstance(exc,qb.Unavailable) else 'reconnect'
+        result = {'error':reason if reason in ERRORS else 'unavailable'}
+    with transaction.atomic():
+        home = Case.objects.select_for_update().get(pk=job.case_id)
+        owner = ReportPreparation.objects.select_for_update(of=('self',)).select_related('actor').filter(
+            pk=job.pk,revision=job.revision,state='running',actor_id=job.actor_id).first()
+        if not owner:
+            return
+        try:
+            _, _, after = grant(owner.actor,home,lock=True)
+        except (PermissionDenied,ValidationError):
+            after = None
+        if tag != after or latest(home,job.period,job.kind) != previous:
+            event(job.actor,home,'finance.ledger_read_discarded',period=job.period,report=job.kind)
+            return
+        signature = fingerprint(home,job.period,lane,tag,result)
+        read = ReportLedgerReading.objects.create(case=home,actor=job.actor,period=job.period,
+            lane=lane,grant=tag,fingerprint=signature,payload=result)
+        event(job.actor,home,'finance.ledger_read_failed' if 'error' in result else 'finance.ledger_read',
+              report=job.kind,period=job.period,reading=read.pk,signature=signature,
+              through=result.get('through'),error=result.get('error'))
+
+
+def import_template(actor, case, file):
+    if not file.name.lower().endswith('.xlsx'):
+        raise ValidationError('Choose the original management workbook (.xlsx).')
+    grant(actor,case)
+    raw = file.read(case_uploads.LIMIT+1)
+    if not 0 < len(raw) <= case_uploads.LIMIT:
+        raise ValidationError('Choose the April reference workbook up to 5 MB.')
+    index = ledger_layout.extract(raw)
+    with transaction.atomic():
+        home = Case.objects.select_for_update().get(pk=case.pk)
+        cfg, _, _ = grant(actor,home,lock=True)
+        return ledger_layout.register(home, company_key(cfg),index,actor)
+
+
+def existing_sources(active):
+    ids = [b.pk for b in active.values() if b]
+    if not ids:
+        return {}
+    return {r.batch.source:r for r in ReportLedgerSource.objects.filter(batch_id__in=ids)
+            .select_related('reading','batch')}
+
+
+def linkage(case, period, kind, active):
+    """Invalidate a pending decision when a checked source has changed.
+
+    A reviewed copy survives disconnection as a dated business record.
+    New source decisions always need active consent. No live GET from a view.
+    """
+    links = existing_sources(active)
+    if not links:
+        return {}, None
+    last = latest(case,period,kind)
+    marker = last.fingerprint if last else None
+    return links, [marker,sorted((s,l.pk,l.reading.fingerprint) for s,l in links.items())]
+
+
+
+def previous_choices(case,period,grant_tag,sources):
+    rows = ReportLedgerSource.objects.filter(batch__case=case,batch__source__in=sources,
+        batch__period__lte=period,reading__grant=grant_tag).order_by('batch__source','-batch__period','-pk')
+    choices = {}
+    for source,values in rows.values_list('batch__source','selection').distinct('batch__source'):
+        choices[source] = {item['ref']:item for item in values}
+    return choices
+
+
+def advice(read, kind):
+    data = read.payload
+    counts = data['counts']
+    start, end = data['start'], data['through']
+    def amount(key):
+        return str(counts[key]) if key in counts else 'unconfirmed'
+    if kind in ('accounts','units'):
+        messages = {
+            'sales': (f"I matched {counts['profit']} income and expense rows to the trial balance. "
+                      "Supply the customer and product split of earned sales, including reviewed fees. "
+                      "Do not add the posted income to those same sales."),
+            'costs': 'Review the monthly expenses and other income below. Check the classification and any shared costs.',
+            'pay': 'Ask HR for monthly team totals separating net pay, deductions, pensions and allowances. '
+                   'Reconcile those amounts to the staff costs in the books.',
+            'split': 'Provide monthly shares for each shared cost pool. The shares must add back to the full cost.',
+            'position': 'Review opening and closing accounts, including prior profit, cash and placements.',
+            'cash': 'Confirm cash adjustments for tax paid, purchases, disposals and investment or financing changes. '
+                    'A change in an asset balance alone does not prove a cash payment.',
+            'budget': ('No budget was returned. Supply the approved monthly targets for the year.'
+                       if counts.get('Budget')==0 else 'Confirm the approved monthly targets for the year.'),
+        }
+        if kind == 'units' and counts.get('classified') == 0:
+            messages['sales'] += ' No journal lines this month identify a business unit. Include the approved team for each sale.'
+        return messages
+    if kind=='receivables':
+        return {
+            'control': 'Choose only the accounts Finance uses to check outstanding customer debt. '
+                       'Exclude staff loans and unrelated balances.',
+            'bills': (f"From {start} to {end} I found {amount('Invoice')} invoice records. "
+                      f"The ageing report returned {amount('ageRows')} detail rows. "
+                      "Supply unpaid opening invoices and new bills by customer, bill number and due date. "
+                      "Use existing Factory bills only once."),
+            'settlements': (f"From {start} to {end} I found {amount('Payment')} payment records and "
+                            f"{amount('CreditMemo')} credit notes. Match receipts, withholding, reversals "
+                            "and corrections to each bill. A journal entry alone cannot prove that match."),
+        }
+    return {
+        'banks': f'Review bank balances at {end}. Include only money available to spend at the start of the plan.',
+        'plan': 'Provide expected amounts and dates for five months, including spending and payments already made. '
+                'Link customer collections to the prior approved receivables. Past cash flow is not a forecast.',
+    }
+
+
+def pin(read, layout, active, past):
+    return digest(['finance-ledger-review/1',read.pk,read.fingerprint,layout.pk if layout else None,
+                   {s:b.pk if b else None for s,b in active.items()},past])
+
+
+def present(actor, case, period, kind, active):
+    current = inspect_current(actor,case,period,kind)
+    if not current:
+        return None
+    cfg, tag, read = current
+    if not read or read.grant != tag:
+        return dict(state='pending',message='Prepare the report to read the connected company records.')
+    if not usable(read,tag):
+        return dict(state='failed',message=ERRORS.get(read.payload.get('error'),ERRORS['unavailable']))
+    layout = layout_for(case,cfg)
+    prior = previous_choices(case,period,tag,schedules.SOURCES[kind])
+    items = schedules.projection(read,layout,kind,prior)
+    data = read.payload
+    totals = data['counts']
+    status = (f"Checked {totals['trial']} trial balance accounts through {data['through']}. "
+              "The figures are in naira and use accrual accounting.")
+    if not data['complete']:
+        status += ' This period is still open. Review the figures again after the close.'
+    if data['issues']:
+        status += ' Some supporting counts are unavailable. They are not treated as zero.'
+    summaries = []
+    if 'JournalEntry' in totals:
+        summaries.append(f"{totals['JournalEntry']} journal entries in {data['start'][:7]}.")
+    if 'lines' in totals:
+        summaries.append(f"{totals['lines']} journal lines. {totals['customer']} identify a customer and "
+                         f"{totals['classified']} have a class or department.")
+    if 'profit' in totals:
+        summaries.append(f"{totals['profit']} income and expense accounts reconciled by month.")
+    if kind in ('accounts','units') and layout:
+        linked = sum(bool(r['template']) for r in items)
+        changes = sum(r['comparison']=='different' for r in items)
+        summaries.append(f"{linked} accounts in this view match the workbook by account number.")
+        if changes:
+            summaries.append(f"{changes} balances differ from the April reference. Check any later adjustments before use.")
+    reviews = existing_sources(active)
+    return dict(state='ready',message=status,through=data['through'],observed=read.created_at.isoformat(),
+        reading=read.pk,pin=pin(read,layout,active,prior),complete=data['complete'],has_layout=bool(layout),
+        summaries=summaries,rows=items,amounts=monthly_summary(data),
+        schedules=[dict(source=s, title=inputs.SPECS[s][0], guidance=advice(read,kind)[s],
+                        accepted=bool(s in reviews and reviews[s].reading.fingerprint==read.fingerprint))
+                   for s in schedules.SOURCES[kind]],
+        guidance=[dict(source=s,message=message) for s,message in advice(read,kind).items()
+                  if s in active and not active.get(s)])
+
+
+def monthly_summary(payload):
+    if payload['lane'] != 'company':
+        return []
+    result = []
+    for index in range(int(payload['period'][5:])):
+        rows = [a for a in payload['accounts'] if a['monthly'] and a['monthly'][index] is not None]
+        amounts = [Decimal(a['monthly'][index]) for a in rows]
+        income = [Decimal(a['monthly'][index]) for a in rows if a['type']=='Income']
+        result.append(dict(month=payload['period'][:4]+f'-{index+1:02}',
+                           sales=money(-sum(income)) if income else None,
+                           profit=money(-sum(amounts)) if amounts else None))
+    return result
+
+
+@transaction.atomic
+def accept(actor, case_id, period, kind, body):
+    from . import preparation, reports
+    case = preparation.scope(actor,case_id,period,kind,lock=True)
+    cfg, _, tag = grant(actor,case,lock=True)
+    source = body['source']
+    if source not in schedules.SOURCES[kind]:
+        raise ValidationError('Choose an accounting schedule for this report.')
+    read = latest(case,period,kind)
+    if not usable(read,tag):
+        raise ValidationError('Refresh the accounting records first.')
+    layout = layout_for(case,cfg)
+    from .generation import active_inputs
+    active = active_inputs(case,period,kind)
+    past = previous_choices(case,period,tag,schedules.SOURCES[kind])
+    if body['pin'] != pin(read,layout,active,past):
+        raise ValidationError('STALE_VERSION: Reload the latest accounts and review the changes.')
+    current = reports.active(case,period).get(kind)
+    if current and reports.status(current) in ('submitted','approved'):
+        raise ValidationError('Return the current report or start a new version before changing the records.')
+    note = body['note'].strip()
+    if not note or not body['confirmed']:
+        raise ValidationError('Confirm the accounts and give your review reference.')
+    raw, selected = schedules.materialise(read,source,body['selection'])
+    batch = inputs.replace(actor,case_id,period,source,ContentFile(raw,name=source+'.csv'),body['prior'],
+                           new_provenance=True)
+    ReportLedgerSource.objects.create(batch=batch,reading=read,selection=selected,reason=note)
+    event(actor,case,'finance.ledger_schedule_confirmed',reading=read.pk,source=source,
+          batch=batch.pk,version=batch.version,layout=layout.pk if layout else None,records=len(batch.records))
+    return batch
+
+
+def check_statement(run, tx):
+    """Tie posted figures to detailed schedules exactly once, in naira."""
+    if not run.ledger:
+        return
+    from .report_statements import RULES, bucket, op_total
+    item = run.ledger.get('costs') or run.ledger['position']
+    read = item.reading
+    salaries = set()
+    if 'costs' in run.ledger:
+        salaries = {s['ref'] for s in run.ledger['costs'].selection if s['code']==schedules.PAY_GROUP}
+    months = monthly_summary(read.payload)
+    for index, result in enumerate(months):
+        month = result['month']
+        cells, _ = bucket(tx,[month],run)
+        for key, label, row, action in [
+            ('sales','earned sales',9,'Check customer, product and project entries against posted income. '
+                                     'Do not add the journal amount to the same sale.'),
+            ('profit','profit after tax',29,'Check costs, payroll, tax and adjustments against the posted result.'),
+        ]:
+            books = Decimal(result[key]) if result[key] is not None else None
+            run.check(f'{month} {label} less ledger',op_total(cells,RULES[row]),books,action)
+        if salaries:
+            payroll = [Decimal(a['monthly'][index]) for a in read.payload['accounts']
+                       if schedules.identity(a) in salaries and a['monthly'][index] is not None]
+            pay = op_total(cells,RULES[20])
+            run.check(month+' payroll less ledger',-pay if pay is not None else None,
+                      sum(payroll) if payroll else None,
+                      'Match the team totals to the staff accounts. Count each deduction only once.')
