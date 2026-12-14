@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
     dependencies = [
         ('core', '0009_phase2_audit_indexes'),
         ('finance', '0098_intuit_company_name'),
-        ('workflows', '0141_restore_change_and_workbook_guards'),
+        ('workflows', '0037_factory_coordination'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
