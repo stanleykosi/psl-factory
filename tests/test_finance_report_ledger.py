@@ -91,8 +91,47 @@ class Controls(SimpleTestCase):
         with self.assertRaises(qb.Unavailable):
             reader.controls(reports,chart,close,start)
 
+    def test_income_split_checks_signed_month_without_promoting_missing_amounts(self):
+        def line(row,value,category='Income'):
+            return dict(template=row,category=category,months=['-20.00',value])
+        items=[line(90,'-150.00'),line(95,None),line(96,'0.00'),line(None,'-100.00'),
+               line(99,'100.00','Expense'),line(100,'-80.00','Other Income')]
+        values={'baas':Decimal('145.00'),'pos_finance':Decimal('80.00'),'maintenance':Decimal('0.00')}
+        detail=ledger.sales_lines(items,'2026-02',values)
+        self.assertEqual(len(detail),6)
+        self.assertEqual(detail[0],dict(title='BaaS',code='baas',notes=9,template=90,
+                                      posted='150.00',earned='145.00',difference='5.00'))
+        self.assertIsNone(detail[1]['posted'])
+        self.assertIsNone(detail[1]['difference'])
+        self.assertEqual(detail[3]['difference'],'0.00')
+        self.assertIsNone(detail[4]['template'])
+        self.assertIsNone(ledger.sales_lines(items,'2026-02',None)[0]['difference'])
+
+    def test_debt_equity_disagreement_requires_explicit_template_backed_choice_each_time(self):
+        from apps.finance import ledger_layout
+        data=sample('company')
+        debt=account('409','Long Term Liability','-50.00','-50.00')
+        data['accounts']=[data['accounts'][0],debt]
+        read=SimpleNamespace(payload=data,period=data['period'])
+        salt='b'*40
+        layout=SimpleNamespace(rows={'salt':salt,'rows':{ledger_layout.tag(salt,'409'):[85,'']}})
+        pick=[dict(ref=ledger_schedules.identity(r),code=k,unit='')
+              for r,k in zip(data['accounts'],['bank','capital'])]
+        with self.assertRaises(ValidationError):
+            ledger_schedules.materialise(read,'position',pick)
+        raw,selection=ledger_schedules.materialise(read,'position',pick,layout=layout)
+        self.assertIn(b'capital,50.00',raw)
+        previous={v['ref']:v for v in selection}
+        self.assertEqual(previous[pick[1]['ref']]['reviewed_template_row'],85)
+        item=ledger_schedules.projection(read,layout,'accounts',{'position':previous})[-1]
+        self.assertFalse(item['reused'])
+        self.assertEqual(item['code'],'')
+        self.assertNotIn('premium',item['options'])
+        debt['unique']=False
+        with self.assertRaises(ValidationError):
+            ledger_schedules.materialise(read,'position',pick,layout=layout)
+
     def test_closed_period_and_single_selection(self):
-        from types import SimpleNamespace
         reading=SimpleNamespace(period='2026-02',payload=sample('forecast'))
         picked=dict(ref=ledger_schedules.identity(reading.payload['accounts'][0]),code='',unit='')
         for rows in [[],[picked,picked],[dict(picked,unit='Bank')],[dict(picked,ref='deadbeef')]]:

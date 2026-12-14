@@ -1876,6 +1876,87 @@
                           },
                           "maxItems": 1000
                         },
+                        "income_lines": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "title": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "baas",
+                                  "pos_finance",
+                                  "development",
+                                  "maintenance",
+                                  "it",
+                                  "implementation"
+                                ]
+                              },
+                              "notes": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "template": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9223372036854775807
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "posted": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "earned": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "difference": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "title",
+                              "code",
+                              "notes",
+                              "template",
+                              "posted",
+                              "earned",
+                              "difference"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 6
+                        },
                         "amounts": {
                           "type": "array",
                           "items": {

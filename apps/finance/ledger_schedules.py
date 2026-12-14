@@ -40,14 +40,19 @@ def schedule(row, source):
     return False
 
 
-def options(row,source):
+def options(row,source,template_row=None):
     if source == 'costs':
         return sorted(CODES)
     if source == 'position':
         if row['type'] in ASSETS:
             return ['bank','placements','other_assets','securities','associates','equipment','intangibles','deferred_tax']
         if row['type'] in DEBTS:
-            return ['liabilities','tax_due']
+            choices = ['liabilities','tax_due']
+            # In the supplied sheet the signed equity rows share account codes
+            # with long-term liabilities. A Lead must resolve this, every time.
+            if row['type']=='Long Term Liability' and template_row in (85,86):
+                choices.append(ledger_layout.POSITION_ROWS[template_row])
+            return choices
         if row['type']=='Equity':
             return ['capital','premium','retained','directors_balance','reserves']
     return []
@@ -76,10 +81,10 @@ def projection(reading, layout, kind, past):
         source = next((s for s in SOURCES[kind] if schedule(item,s)), '')
         if not source and not (payload['lane']=='company' and item['type']=='Income' and item['monthly']):
             continue
-        choices = options(item,source)
+        choices = options(item,source,template_row)
         code = suggestion(item,source,template_row)
         old = past.get(source,{}).get(ref)
-        reused = bool(old and old.get('signature') == classification(item) and
+        reused = bool(old and choices == options(item,source) and old.get('signature') == classification(item) and
                       (old['code'] in choices or not choices))
         entry = dict(ref=ref, name=item['name'], number=item['number'], category=item['type'],
             opening=item['opening'], closing=item['closing'], months=item['monthly'], source=source,
@@ -101,7 +106,7 @@ def encode(source, records):
     return stream.getvalue().encode('utf-8')
 
 
-def selected(read, source, decisions):
+def selected(read, source, decisions, *, layout=None):
     require(isinstance(decisions,list) and 0 < len(decisions) <= 1000,
             'Choose the accounts that belong in this schedule.')
     candidates = {identity(r):r for r in read.payload['accounts'] if schedule(r,source)}
@@ -112,7 +117,11 @@ def selected(read, source, decisions):
         account = candidates[ref]
         prior = {'ref':ref,'code':code,'unit':unit,'signature':classification(account)}
         if source in ('costs','position'):
-            require(code in options(account,source), 'Check how each account is classified.')
+            template_row = ledger_layout.locate(layout,account,read.period)[0] if layout else None
+            eligible = options(account,source,template_row)
+            require(code in eligible, 'Check how each account is classified.')
+            if eligible != options(account,source):
+                prior.update(reviewed_template_row=template_row,account_type=account['type'])
         else:
             require(code == '', 'Select accounts without changing their values.')
         if source=='costs' and code not in COMPANY_ONLY | {PAY_GROUP}:
@@ -125,9 +134,9 @@ def selected(read, source, decisions):
     return [(candidates[k],selected_rows[k]) for k in sorted(selected_rows)]
 
 
-def materialise(read, source, decisions):
+def materialise(read, source, decisions, *, layout=None):
     """Input rows use the normal import validators, versioning, storage and wake-up path."""
-    rows = selected(read,source,decisions)
+    rows = selected(read,source,decisions,layout=layout)
     records = []
     first = read.period+'-01'
     opening = read.period[:4]+'-01-01'

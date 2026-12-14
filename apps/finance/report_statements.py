@@ -112,6 +112,8 @@ def bucket(rows,months,run,budget=False):
 def statements(run):
     from .report_ledger import check_statement
     tx = transactions(run)
+    # Keep this as a comparison with customer evidence, never an extra source of sales.
+    run.posted_comparison = bucket(tx,[run.period],run)[0]
     check_statement(run,tx)
     if run.kind=='units':
         units(run,tx)

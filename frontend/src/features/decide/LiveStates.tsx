@@ -361,7 +361,7 @@ export function DoneView({ id, work, result, label, note, reloaded, history, ref
               <h2 id="decide-next-head" className="decide-donepanel__head">
                 WHAT HAPPENS NEXT
               </h2>
-              {canSend && <p className="decide-plain">Approved. Choose Issue invoice to assign its number, then send a client copy separately.</p>
+              {canSend && <p className="decide-plain">Approved. Choose Issue invoice to assign its number, then send a client copy separately.</p>}
               <p className="decide-links">
                 {canSend && (
                   <Link className={buttonClass('dark', 'lg')} href={workHref(id)}>

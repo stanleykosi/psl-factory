@@ -273,7 +273,34 @@ def control_summary(data):
     return messages
 
 
-def present(actor, case, period, kind, active):
+def sales_lines(items, period, earned):
+    """Explain this month's posted amounts by reference line, outside the recognised-sales total."""
+    from .generation import label
+    index = int(period[5:])-1
+    by_line = {}
+    for item in items:
+        if item['category'] != 'Income' or not item['months']:
+            continue
+        code = ledger_layout.INCOME_ROWS.get(item['template'])
+        if code in inputs.SALES:
+            by_line.setdefault(code,[]).append(item)
+
+    result = []
+    for number,code in inputs.NOTES.items():
+        if code not in inputs.SALES:
+            continue
+        rows = by_line.get(code,[])
+        values = [r['months'][index] for r in rows if len(r['months']) > index]
+        posted = -sum(Decimal(v) for v in values) if values and None not in values else None
+        detail = earned.get(code) if earned else None
+        delta = posted-detail if posted is not None and detail is not None else None
+        name = {'pos_finance':'POS financing'}.get(code,label(code))
+        result.append(dict(title=name,code=code,notes=number,template=rows[0]['template'] if len(rows)==1 else None,
+                           posted=money(posted),earned=money(detail),difference=money(delta)))
+    return result
+
+
+def present(actor, case, period, kind, active, *, earned=None):
     current = inspect_current(actor,case,period,kind)
     if not current:
         return None
@@ -306,16 +333,29 @@ def present(actor, case, period, kind, active):
         summaries.append(f"{totals['Deposit']} deposits, {totals['Purchase']} purchases and "
                          f"{totals['Transfer']} transfers recorded separately in {data['start'][:7]}. "
                          "Journal entries are checked separately.")
+    conflicts = [str(r['template']) for r in items if r['source']=='position'
+                 and r['category']=='Long Term Liability' and r['template'] in (85,86)]
+    if conflicts:
+        summaries.append("Review Trial Balance rows "+', '.join(conflicts)+
+                         ". The reference shows equity and the books show debt. Check the reclassification evidence.")
     if kind in ('accounts','units') and layout:
         linked = sum(bool(r['template']) for r in items)
         changes = sum(r['comparison']=='different' for r in items)
         summaries.append(f"{linked} accounts in this view match the workbook by account number.")
         if changes:
             summaries.append(f"{changes} balances differ from the April reference. Check any later adjustments before use.")
+    detail = []
+    if kind in ('accounts','units') and layout:
+        detail = sales_lines(items,period,earned)
+        unassigned = sum(1 for item in items if item['category']=='Income'
+                         and ledger_layout.INCOME_ROWS.get(item['template']) not in inputs.SALES)
+        if unassigned:
+            summaries.append(f"{unassigned} income accounts have no unique reference line. "
+                             "Check the account numbers before comparing the split.")
     reviews = existing_sources(active)
     return dict(state='ready',message=status,through=data['through'],observed=read.created_at.isoformat(),
         reading=read.pk,pin=pin(read,layout,active,prior),complete=data['complete'],has_layout=bool(layout),
-        summaries=summaries,rows=items,amounts=monthly_summary(data),
+        summaries=summaries,rows=items,amounts=monthly_summary(data),income_lines=detail,
         schedules=[dict(source=s, title=inputs.SPECS[s][0], guidance=advice(read,kind)[s],
                         accepted=bool(s in reviews and reviews[s].reading.fingerprint==read.fingerprint))
                    for s in schedules.SOURCES[kind]],
@@ -366,7 +406,7 @@ def accept(actor, case_id, period, kind, body):
     note = body['note'].strip()
     if not note or not body['confirmed']:
         raise ValidationError('Confirm the accounts and give your review reference.')
-    raw, selected = schedules.materialise(read,source,body['selection'])
+    raw, selected = schedules.materialise(read,source,body['selection'],layout=layout)
     batch = inputs.replace(actor,case_id,period,source,ContentFile(raw,name=source+'.csv'),body['prior'],
                            new_provenance=True)
     ReportLedgerSource.objects.create(batch=batch,reading=read,selection=selected,reason=note)

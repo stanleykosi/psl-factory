@@ -10,9 +10,26 @@ Preparation resumes when records arrive. Finance can preview an incomplete draft
 
 Use **My work** for reviews and returns. **Prepare an invoice** starts from a completed project milestone, an existing preparation or accepted service usage. **Review invoices and record payments** brings together invoice decisions, sending, payment evidence and allocations. A Finance Lead can approve their own invoice. Approval, issue, delivery, verification and application each have separate records. A delivery receipt does not settle a debt.
 
+## Using the company books
+
+Choose the organisation workspace and a month as Finance Lead. In **Prepare report** the worker checks the active company and reads only the records required for the selected period. **Refresh books** requests a new check. Opening a report or reading its progress does not fetch from Intuit. Project work and the organisation ledger stay separate.
+
+| Report | The system can use | Still needs review or another source |
+| --- | --- | --- |
+| Management accounts | Opening and closing trial balances, signed monthly income and expenses, balance sheet and historical cash controls | Customer sales, payroll split, targets and the split of actual cash movements. Confirm positions and expense groups in the report. |
+| Business-unit financials | The same sales checks, confirmed expenses and salary controls | Which unit earned each sale, which unit carried a cost and how each shared amount is divided |
+| Receivables | Candidate customer control balances, counts of invoices, payments, credits and ageing details | Select the control accounts and match the outstanding bills and settlements by customer and invoice. A deposit or a journal entry does not prove that a particular bill was settled. |
+| Cash forecast | The bank balances at the close of the day before the plan begins | Select the spendable accounts and supply dated plans for five months. Link confirmed receivables for collections already in the system. |
+
+**See what Chidi found** shows the date, controls, posted totals and differences. The optional April reference matches unique account codes to rows. Before accepting an account, check its type, period, proposed classification and any difference from the reference. Review staff accounts against authorised team totals. The salary control does not add a second wage expense. A reviewed account choice can be suggested in a later month if its identity is unchanged. Finance must confirm the new amounts.
+
+A closed schedule can replace a file for the same input. Its version records the account choices, reading, source fingerprint and reviewer. Confirmation restarts the affected work. The workbook records the source version. A changed read withholds stale amounts until checked again. A newer manual extract can replace that schedule. An unavailable provider does not prevent file intake.
+
+Posted income checks the sales breakdown. Adding both would count the same work twice. The company cash flow statement checks past bank movements, while the management report also tracks placements. The next five months still need expected dates. Chidi can explain a missing input before a draft is ready. The external model receives source types and coverage states for preparation. The scoped Finance service computes the amounts and checks.
+
 ## Invoice checks
 
-The Finance Lead can prepare a bill, check the source and approve their own draft. Sending is a separate action. Project work starts with PMO's completion evidence and the corresponding signed billing stage. For usage billing the system checks the saved draft against the accepted customer, due date, currency, price lines, tax and gross charge. An agreement stated before tax can still produce an invoice including tax. A changed line or a replacement draft invalidates the old check.
+The Finance Lead can prepare a bill, check the source and approve their own draft. Choose **Issue invoice** to assign its number. **Send invoice** confirms delivery of a specific copy to the displayed recipient. Recording a payment is another action. Use **Put it together again** if rules or assignments change before approval. Project work starts with PMO's completion evidence and the corresponding signed billing stage. For usage billing the system checks the saved draft against the accepted customer, due date, currency, price lines, tax and gross charge. An agreement stated before tax can still produce an invoice including tax. A changed line or a replacement draft invalidates the old check.
 
 **If a check pauses**, open the work item. Review the full finding and its supporting lines. A confirmed response and an unanswered request are different outcomes. Only the person controlling the work can request one more coordinator check for the same evidence. Record why a fresh check is needed. A request without a confirmed reply may already have incurred a charge. The check cannot approve or send a bill.
 
@@ -60,6 +77,6 @@ For the historical April demonstration use January to April activity, January op
 
 The four templates supply the report presentation, units and arithmetic. The generated files recreate current reporting sheets and substitute dated source schedules for private historical workings. They do not reproduce old customer tabs, individual staff details, external workbook links or every historical comparison. Existing reports remain available through **Check a completed workbook**.
 
-The four-unit historical view is BaaS, IT Services, SaaS and Bank. Finance supplies classification, pricing, recognition and allocation decisions. New business-unit classifications require a confirmed mapping. The source interface accepts classified files today. QuickBooks discovery, the BaaS feed and HR records remain external inputs. The system has no authority to post to QuickBooks or infer a missing rate.
+The four-unit historical view is BaaS, IT Services, SaaS and Bank. Finance supplies classification, pricing, recognition and allocation decisions. New business-unit classifications require a confirmed mapping. The source interface accepts classified files today. The connected accounting reader is read-only. Detailed service sales and HR totals still need their own authorised sources. The system has no authority to post to QuickBooks or infer a missing rate.
 
 The CEO and Admin see approved daily earnings for their selected reporting workspace alongside operational fee estimates, invoice issues and verified collections. These measures can overlap. A new source makes the old earnings breakdown unavailable until a current report is approved.

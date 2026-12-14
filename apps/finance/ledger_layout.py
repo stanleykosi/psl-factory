@@ -28,7 +28,7 @@ INCOME_ROWS = {
     **dict.fromkeys(range(113,117), 'promotion'), 117:'audit', 121:'infrastructure',
     122:'strategy', 123:'legal', 124:'consultancy', 125:'subscriptions', 126:'repairs',
     127:'insurance', 128:'impairment', 129:'consultancy', 130:'rent', 132:'strategy',
-    133:'other_expenses', 135:'other_expenses', 136:'exchange_gain', 137:'other_expenses',
+    133:'other_expenses', 134:'other_expenses', 135:'other_expenses', 136:'exchange_gain', 137:'other_expenses',
     138:'other_expenses', 139:'other_expenses', 140:'travel', 141:'directors',
     142:'amortisation', 143:'depreciation', 155:'tax',
 }
@@ -36,6 +36,9 @@ INCOME_ROWS = {
 POSITION_ROWS = {
     **dict.fromkeys([*range(3, 8), *range(150,154), 165], 'bank'),
     **dict.fromkeys(range(8,15), 'placements'),
+    # Notes 5–7, row 11. Both investments enter the cash group in the supplied
+    # layout. Nothing here grants permission to spend them in the forecast.
+    16:'placements', 17:'placements',
     **dict.fromkeys([15, *range(37,49), *range(52,60), 144, 154, 158, 163], 'other_assets'),
     **dict.fromkeys(range(18,27), 'equipment'),
     27:'deferred_tax', **dict.fromkeys(range(28,37), 'intangibles'),
