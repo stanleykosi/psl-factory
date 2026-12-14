@@ -135,6 +135,28 @@ class PreparationTests(TestCase):
 
     @patch.dict('os.environ',{'PSL_OPENROUTER_COORDINATION':'1','OPENROUTER_MODEL':'synthetic','OPENROUTER_API_KEY':'test'})
     @patch('adapters.openrouter.completion')
+    def test_expired_paid_request_never_becomes_a_local_draft_or_repeats(self, model):
+        self.bills()
+        self.start('receivables')
+        job, _ = preparation.claim()
+        ReportPreparation.objects.filter(pk=job.pk).update(available=timezone.now()-timedelta(minutes=1))
+        self.assertTrue(preparation.process())
+        model.assert_not_called()
+        status = self.view('receivables')
+        self.assertEqual(status['state'], 'failed')
+        self.assertIn('expired', status['message'])
+        self.assertFalse(ReportEdition.objects.exists())
+        self.assertFalse(preparation.process())
+        self.assertEqual(self.start('receivables')['state'], 'queued')
+        model.side_effect = [
+            ({'order':['A05','A03']},'same-receipt','synthetic'),
+            ({'keys':['bills','settlements','control']},'same-receipt','synthetic')]
+        self.assertTrue(preparation.process())
+        self.assertEqual(self.view('receivables')['state'], 'failed')
+        self.assertFalse(ReportEdition.objects.exists())
+
+    @patch.dict('os.environ',{'PSL_OPENROUTER_COORDINATION':'1','OPENROUTER_MODEL':'synthetic','OPENROUTER_API_KEY':'test'})
+    @patch('adapters.openrouter.completion')
     def test_coordinator_and_two_bound_tools(self,model):
         self.bills()
         self.start('receivables')

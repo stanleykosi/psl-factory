@@ -13,7 +13,7 @@ from . import specialist_coordination, specialist_memory, specialists
 PROCESSES = {'accounts':'F03', 'units':'F14', 'receivables':'F32', 'forecast':'F39'}
 
 
-def route(job, checklist, *, local_only=False):
+def route(job, checklist, *, local_only=False, expired=False):
     """Order typed tool calls using a closed vocabulary, never provider-supplied calculations."""
     process = PROCESSES[job.kind]
     roles = ['A03','A05']
@@ -22,13 +22,19 @@ def route(job, checklist, *, local_only=False):
     statuses = {x['source']: x['status'] for x in checklist}
     model = None if local_only else specialist_coordination.enabled_model(job, os.getenv('OPENROUTER_MODEL'))
     local = dict(coordinator='O01', process=process, order=roles, source='local', receipts=[])
-    if not model or not os.getenv('OPENROUTER_API_KEY'):
+    if not model:
         return local
     try:
         for role in roles:
             specialist_memory.permission(job,role,process,'plan',model)
     except PermissionDenied:
         return local
+    if expired:
+        # The old worker might have paid for a call. Do not replay it or silently
+        # turn the local checks into a completed, model-reviewed report.
+        return dict(local, source='local_after_unverified_reply', failed_role='O01', unconfirmed=True)
+    if not os.getenv('OPENROUTER_API_KEY'):
+        return dict(local, source='local_after_unverified_reply', failed_role='O01', missing_credentials=True)
     receipts = []
     stage = 'O01'
 
@@ -36,7 +42,8 @@ def route(job, checklist, *, local_only=False):
         answer, receipt, actual = openrouter.completion(model,task,json.dumps(facts),temperature=0,
             timeout=18,with_receipt=True)
         receipts.append({'role':role,'generation':receipt,'model':actual})
-        if not isinstance(answer,dict) or not receipt or not actual:
+        if (not isinstance(answer,dict) or not receipt or not actual
+                or any(row['generation'] == receipt for row in receipts[:-1])):
             raise ValueError()
         return answer
 
@@ -46,7 +53,7 @@ def route(job, checklist, *, local_only=False):
             'sources are missing or incomplete. Otherwise prioritise A05 arithmetic verification.',
             {'report':job.kind,'sources':statuses})
         order = plan.get('order')
-        if not isinstance(order,list) or sorted(order)!=roles:
+        if set(plan) != {'order'} or not isinstance(order,list) or sorted(order)!=roles:
             raise ValueError()
         ranked = {}
         for role in order:
@@ -61,7 +68,7 @@ def route(job, checklist, *, local_only=False):
                              {'report':job.kind,'eligible_keys':required,
                               'statuses':{key:statuses[key] for key in required}})
             keys = advice.get('keys')
-            if (not isinstance(keys,list) or not all(isinstance(key,str) for key in keys)
+            if (set(advice) != {'keys'} or not isinstance(keys,list) or not all(isinstance(key,str) for key in keys)
                     or sorted(keys)!=sorted(required)):
                 raise ValueError()
             ranked[role] = keys

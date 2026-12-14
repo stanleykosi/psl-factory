@@ -84,13 +84,24 @@ export function InvoiceSourceReview({ id, paused, reload }: { id: number; paused
     <section className="work-next" aria-label="Invoice source check">
       <h2>Check the invoice sources</h2>
       <p>Compare these notes with the agreed terms and billing records. Keep the invoice on hold if anything is still unclear.</p>
-      {review.questions.map((question, index) => <p key={index}>{question}</p>)}
-      {review.reports.map((report, index) => (
-        <div key={index}>
-          <strong>Source {report.source} · {report.assessment.replaceAll('_', ' ')}</strong>
-          <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{report.text}</p>
-        </div>
-      ))}
+      <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        {review.questions.length > 0 && (
+          <ol aria-label="Points to resolve">
+            {review.questions.map((question, index) => <li key={index}>{question}</li>)}
+          </ol>
+        )}
+        {review.reports.map((report, index) => (
+          <details key={index} open={report.assessment !== 'supported'}>
+            <summary style={{ cursor: 'pointer' }}>
+              <strong>Check {index + 1} · {report.assessment === 'conflicting' ? 'Figures disagree'
+                : report.assessment === 'insufficient' ? 'Evidence needed'
+                  : report.assessment === 'supported' ? 'Supported' : 'Review needed'}</strong>
+              {' · '}Source {report.source}
+            </summary>
+            <p style={{ whiteSpace: 'pre-wrap' }}>{report.text}</p>
+          </details>
+        ))}
+      </div>
       <TextArea label="What did you check and how did you resolve it?" value={reason}
         disabled={pending} maxLength={2000} limit={2000} onChange={e => setReason(e.target.value)} />
       <p>You will still need to approve and send the invoice separately.</p>

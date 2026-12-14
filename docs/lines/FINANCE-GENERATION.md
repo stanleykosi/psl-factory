@@ -12,11 +12,17 @@ Use **My work** for reviews and returns. **Prepare an invoice** starts from a co
 
 ## Invoice checks
 
+The Finance Lead can prepare a bill, check the source and approve their own draft. Sending is a separate action. Project work starts with PMO's completion evidence and the corresponding signed billing stage. For usage billing the system checks the saved draft against the accepted customer, due date, currency, price lines, tax and gross charge. An agreement stated before tax can still produce an invoice including tax. A changed line or a replacement draft invalidates the old check.
+
+**If a check pauses**, open the work item. Review the full finding and its supporting lines. A confirmed response and an unanswered request are different outcomes. Only the person controlling the work can request one more coordinator check for the same evidence. Record why a fresh check is needed. A request without a confirmed reply may already have incurred a charge. The check cannot approve or send a bill.
+
 For a service bill, the accepted customer batch and the active price and tax rules must already agree. The specialist check uses just that customer's priced rows. Large batches show totals grouped by period, unit and rate, with an explicit totals-only notice if there are too many groups. For a real project the administrator must authorise the invoice_usage_check input for F29, the assigned specialists and the configured model before it can be shared. A signed project follows its own billing stages.
 
 If the invoice asks for evidence, check the current terms and quantities, record what resolved the difference and continue. Leave the invoice on hold if the figures still disagree. Confirm the source billing reference, review the exact amount and recipient, then approve. Sending requires a separate confirmation. Record proof of payment, verify its amount and apply it to the invoice before treating the balance as settled.
 
 ## Reproduce a Finance month
+
+The model provider receives no application token limit. The coordinator returns structured assignments and findings. The server validates each role, source and citation and keeps the underlying calculations, approval and delivery separate. The provider still applies its own limits. An interrupted request is never evidence of a successful check. Verify model generation receipts separately from the private workbook and delivery receipts.
 
 Run `python scripts/finance_month_example.py` in an empty working directory to write twelve CSV files. Import the ten April files and two May files into an isolated training workspace only. These prices, customers, cost splits and payment terms are synthetic. None define PSL policy.
 

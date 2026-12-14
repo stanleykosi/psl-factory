@@ -92,6 +92,20 @@ const noRetry = async (seconds = 60) => {
 };
 
 describe('invoice checks', () => {
+  it('keeps full findings, expands conflicting evidence and groups the supporting notes', async () => {
+    const text = 'Check these line amounts. '.repeat(50) + 'The last row differs.';
+    fetchStub.mockResolvedValueOnce(json(200, { review: {
+      packet_id: 9, digest: 'a'.repeat(64), questions: [text], reports: [
+        { assessment: 'supported', text: 'The price agrees.', source: 12 },
+        { assessment: 'conflicting', text: 'The amount differs.', source: 12 },
+      ],
+    } }));
+    render(<ToastProvider><InvoiceSourceReview id={4140} reload={vi.fn()} /></ToastProvider>);
+    expect((await screen.findByRole('listitem')).textContent).toBe(text);
+    expect(screen.getByText('The price agrees.').closest('details')?.open).toBe(false);
+    expect(screen.getByText('The amount differs.').closest('details')?.open).toBe(true);
+    expect(releaseButton()).toBeNull();
+  });
   it('asks for a reason before one fresh, server-offered check and never issues an invoice', async () => {
     fetchStub.mockResolvedValueOnce(json(200, { review: null, coordinator_retry: {
       check_id: 19, revision: 8, uncertain: true, reason: 'The original response could not be confirmed.',

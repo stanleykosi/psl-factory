@@ -78,6 +78,7 @@ jobs:
           tests.test_finance_lead_guards
           tests.test_report_editions
           tests.test_finance_generation
+          tests.test_finance_preparation
           tests.test_specialist_reliability.SpecialistEvidenceTests
           tests.test_specialist_coordination.CoordinatorBoundaries
           tests.test_pm_projects

@@ -40,7 +40,13 @@ def describe(job):
         'draft':'The draft is ready for your review.',
         'failed':'Preparation stopped. Check access and the latest inputs, then retry.',
     }
-    if state == 'failed' and job.findings.get('provider_status') in (401,403):
+    if state == 'failed' and job.findings.get('unconfirmed'):
+        messages['failed'] = ('The previous check expired without a confirmed response. '
+                              'Check its history before requesting another paid check.')
+    elif state == 'failed' and job.findings.get('missing_credentials'):
+        messages['failed'] = ('The AI connection is unavailable. Your records are saved. '
+                              'Ask an administrator to restore access, then retry preparation.')
+    elif state == 'failed' and job.findings.get('provider_status') in (401,403):
         messages['failed'] = ('The AI provider refused access. Your source records are saved. '
                               'Ask an administrator to restore access, then retry preparation.')
     elif state == 'failed' and job.findings.get('failed_role'):
@@ -169,6 +175,7 @@ def finish(claimed,pin,routing):
         # request is never an automatic draft or a completed model review.
         job.state = 'failed'
         job.findings = {'provider_status': routing.get('provider_status'), 'failed_role': routing['failed_role']}
+        job.findings.update({k: True for k in ('unconfirmed', 'missing_credentials') if routing.get(k)})
         job.save(update_fields=['state','findings'])
         log(job,'failed',error='unverified_provider',**job.findings)
         return
@@ -193,7 +200,7 @@ def process():
         run = generation.Run(job.case,job.period,job.kind,job.actor)
         # Never repeat a model call after an abandoned lease. Missing data can be
         # reported immediately with the local tools, without a paid request.
-        routing = agents.route(job,run.checklist(),local_only=expired or not all(run.batches.values()))
+        routing = agents.route(job,run.checklist(),local_only=not all(run.batches.values()),expired=expired)
         finish(job,run.pin,routing)
     except Exception as exc:
         with transaction.atomic():
