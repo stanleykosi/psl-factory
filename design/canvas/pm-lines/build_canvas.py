@@ -76,7 +76,7 @@ def main():
             order.append(f.name)
             if key not in xs:
                 x += w + 80
-    f01 = sorted(ROOT.glob('F01-*.dc.html'), key=lambda p: (int(re.match(r'F01-[a-z]+-(\d+)-', p.name).group(1)) if re.match(r'F01-[a-z]+-(\d+)-', p.name) else 99, p.name))
+    f01 = sorted(ROOT.glob('F01-*.dc.html'), key=lambda p: (int(re.match(r'F01-[a-z]+-(\d+)[a-z]?-', p.name).group(1)) if re.match(r'F01-[a-z]+-(\d+)[a-z]?-', p.name) else 99, p.name))
     if f01:
         pages.append({'id': 'f1', 'name': 'F1 · Invoicing'})
         desk = [f for f in f01 if not f.name.endswith('-phone.dc.html')]

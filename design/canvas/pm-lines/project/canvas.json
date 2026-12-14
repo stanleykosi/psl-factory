@@ -1317,13 +1317,22 @@
    "x": 1520,
    "y": 0,
    "w": 1440,
-   "h": 931,
+   "h": 949,
    "page": "f1",
    "title": "F01 Invoicing · 2 Send · desktop",
    "expand": "fill"
   },
-  "F01-invoice-3-paid-desktop.dc.html": {
+  "F01-invoice-2b-send-no-email-desktop.dc.html": {
    "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 898,
+   "page": "f1",
+   "title": "F01 Invoicing · 2b Send, email not set up · desktop",
+   "expand": "fill"
+  },
+  "F01-invoice-3-paid-desktop.dc.html": {
+   "x": 4560,
    "y": 0,
    "w": 1440,
    "h": 1122,
@@ -1331,8 +1340,17 @@
    "title": "F01 Invoicing · 3 Paid · desktop",
    "expand": "fill"
   },
+  "F01-invoice-3b-part-paid-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1096,
+   "page": "f1",
+   "title": "F01 Invoicing · 3b Part-paid · desktop",
+   "expand": "fill"
+  },
   "F01-invoice-4-overdue-desktop.dc.html": {
-   "x": 4560,
+   "x": 7600,
    "y": 0,
    "w": 1440,
    "h": 1045,
@@ -1340,8 +1358,17 @@
    "title": "F01 Invoicing · 4 Overdue · desktop",
    "expand": "fill"
   },
+  "F01-invoice-5-correct-desktop.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 1039,
+   "page": "f1",
+   "title": "F01 Invoicing · 5 Correct an invoice · desktop",
+   "expand": "fill"
+  },
   "F01-invoices-list-desktop.dc.html": {
-   "x": 6080,
+   "x": 10640,
    "y": 0,
    "w": 1440,
    "h": 842,
@@ -1350,7 +1377,7 @@
    "expand": "fill"
   },
   "F01-money-tab-desktop.dc.html": {
-   "x": 7600,
+   "x": 12160,
    "y": 0,
    "w": 1440,
    "h": 899,
@@ -1362,7 +1389,7 @@
    "x": 0,
    "y": 1358,
    "w": 390,
-   "h": 2873,
+   "h": 2865,
    "page": "f1",
    "title": "F01 Invoicing · 1 Prepare · phone"
   },
@@ -1370,28 +1397,52 @@
    "x": 1520,
    "y": 1358,
    "w": 390,
-   "h": 2197,
+   "h": 2215,
    "page": "f1",
    "title": "F01 Invoicing · 2 Send · phone"
   },
-  "F01-invoice-3-paid-phone.dc.html": {
+  "F01-invoice-2b-send-no-email-phone.dc.html": {
    "x": 3040,
+   "y": 1358,
+   "w": 390,
+   "h": 2188,
+   "page": "f1",
+   "title": "F01 Invoicing · 2b Send, email not set up · phone"
+  },
+  "F01-invoice-3-paid-phone.dc.html": {
+   "x": 4560,
    "y": 1358,
    "w": 390,
    "h": 2389,
    "page": "f1",
    "title": "F01 Invoicing · 3 Paid · phone"
   },
+  "F01-invoice-3b-part-paid-phone.dc.html": {
+   "x": 6080,
+   "y": 1358,
+   "w": 390,
+   "h": 2222,
+   "page": "f1",
+   "title": "F01 Invoicing · 3b Part-paid · phone"
+  },
   "F01-invoice-4-overdue-phone.dc.html": {
-   "x": 4560,
+   "x": 7600,
    "y": 1358,
    "w": 390,
    "h": 2233,
    "page": "f1",
    "title": "F01 Invoicing · 4 Overdue · phone"
   },
+  "F01-invoice-5-correct-phone.dc.html": {
+   "x": 9120,
+   "y": 1358,
+   "w": 390,
+   "h": 2135,
+   "page": "f1",
+   "title": "F01 Invoicing · 5 Correct an invoice · phone"
+  },
   "F01-invoices-list-phone.dc.html": {
-   "x": 6080,
+   "x": 10640,
    "y": 1358,
    "w": 390,
    "h": 2296,
@@ -1399,7 +1450,7 @@
    "title": "F01 Invoicing · Invoices page · phone"
   },
   "F01-money-tab-phone.dc.html": {
-   "x": 7600,
+   "x": 12160,
    "y": 1358,
    "w": 390,
    "h": 1936,
@@ -1553,14 +1604,20 @@
   "L18-closure-4-closed-phone.dc.html",
   "F01-invoice-1-prepare-desktop.dc.html",
   "F01-invoice-2-send-desktop.dc.html",
+  "F01-invoice-2b-send-no-email-desktop.dc.html",
   "F01-invoice-3-paid-desktop.dc.html",
+  "F01-invoice-3b-part-paid-desktop.dc.html",
   "F01-invoice-4-overdue-desktop.dc.html",
+  "F01-invoice-5-correct-desktop.dc.html",
   "F01-invoices-list-desktop.dc.html",
   "F01-money-tab-desktop.dc.html",
   "F01-invoice-1-prepare-phone.dc.html",
   "F01-invoice-2-send-phone.dc.html",
+  "F01-invoice-2b-send-no-email-phone.dc.html",
   "F01-invoice-3-paid-phone.dc.html",
+  "F01-invoice-3b-part-paid-phone.dc.html",
   "F01-invoice-4-overdue-phone.dc.html",
+  "F01-invoice-5-correct-phone.dc.html",
   "F01-invoices-list-phone.dc.html",
   "F01-money-tab-phone.dc.html"
  ],
