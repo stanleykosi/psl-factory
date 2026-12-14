@@ -274,6 +274,24 @@ try {
       await ask('available work','What can I start?',/work|start|role/i,'lines');
       await ask('invoices','Review my invoices',/invoice|project|work|payment/i,'lines');
     }
+    if(live && running('desk')) {
+      for(const [label,query,expected] of [
+        ['close','Check month-end close',/close|month|project|workspace|snapshot|case|capture|receivables/i],
+        ['reviews','Show open Finance reviews',/review|workspace|project|assignment|case/i],
+        ['readings','Show Finance readings',/reading|document|workspace|project|case/i],
+      ]) {
+        const item=await ask(label,query,expected,'lines');
+        assert(!item.reply.started_work_id);
+      }
+      const check=await ask('ledger options','Check management accounts for last month',/inputs|month|gaps|missing|records/i,'reports');
+      const offer=check.reply.result.suggestions.find(s=>/^(?:refresh|review) ledger proposals$/i.test(s));
+      output('ledger offered',{offered:!!offer,refresh:!!offer && /^refresh/i.test(offer)});
+      if(offer) {
+        const preview=await ask('ledger review',offer,/ledger|schedule|refresh|proposal|mappings/i,'reports');
+        assert(!preview.reply.started_work_id);
+        if(/^refresh/i.test(offer)) assert(preview.reply.result.suggestions.some(s=>/^Confirm ledger refresh$/i.test(s)));
+      }
+    }
     if(live && running('guidance')) {
       const writing=await ask('guidance','How can we improve collections?',/guidance|collections?/i,'guidance');
       assert.equal(writing.reply.result.status,'No company records used');

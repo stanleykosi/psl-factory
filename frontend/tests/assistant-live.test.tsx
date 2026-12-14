@@ -1002,6 +1002,81 @@ describe('actionable chat', () => {
     }
   });
 
+  it('saves a private original only as an exact attachment, never inline or from another turn', async () => {
+    await useNodeUploads();
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    const original = (id: string) => '/assistant/turns/' + id + '/finance-original';
+    let disposition = 'attachment; filename="PSL-Finance-original-9.pdf"';
+    try {
+      override = (_request, url) => {
+        if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result: {
+          ...report(turn(1)), kind: 'lines', title: 'Finance original', links: [
+            { label: 'Download original', url: original(turn(1)), download: true },
+            { label: 'Other file', url: original(turn(2)), download: true },
+          ],
+        } }] });
+        if (url.pathname === original(turn(1))) return new Response(new Uint8Array([37, 80, 68, 70, 45]), {
+          headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': disposition },
+        });
+      };
+      thread(id(1));
+      const button = await screen.findByRole('button', { name: 'Download original' });
+      expect(screen.queryByText('Other file')).toBeNull();
+      expect(reads(/\/finance-original$/)).toHaveLength(0);
+      fireEvent.click(button);
+      await waitFor(() => expect(saved).toEqual(['PSL-Finance-original-9.pdf']));
+      const request = reads(/\/finance-original$/)[0][0];
+      expect(request.cache).toBe('no-store');
+      expect(request.credentials).toBe('same-origin');
+      expect(request.redirect).toBe('error');
+      disposition = 'inline; filename="PSL-Finance-original-9.pdf"';
+      fireEvent.click(button);
+      await screen.findByText(/couldn’t download this version/);
+      expect(saved).toHaveLength(1);
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it.each([
+    ['bid', '/api/v1/work/17/bid-submission/pdf/82', 'application/pdf', [37, 80, 68, 70, 45], 'bid.pdf'],
+    ['scope', '/api/v1/work/18/sow/pdf', 'application/pdf', [37, 80, 68, 70, 45], 'scope.pdf'],
+    ['emergency', '/api/v1/work/19/emergency/report.pdf', 'application/pdf', [37, 80, 68, 70, 45], 'emergency.pdf'],
+    ['tracker', '/api/v1/projects/' + id(1) + '/issues/template', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      [80, 75, 3, 4], 'tracker.xlsx'],
+    ['original PDF', '/cases/' + id(1) + '/rfp/intake/77/attachment/', 'application/octet-stream',
+      [37, 80, 68, 70, 45], 'PSL-received-bid.pdf'],
+    ['original Word', '/cases/' + id(1) + '/rfp/intake/78/attachment/', 'application/octet-stream',
+      [80, 75, 3, 4], 'PSL-received-bid.docx'],
+  ] as const)('downloads the protected %s only when the expected file bytes are returned', async (name, path, type, bytes, expected) => {
+    await useNodeUploads();
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    let invalid = false;
+    try {
+      override = (_request, url) => {
+        if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result: {
+          ...report(turn(1)), kind: 'lines', title: 'Project output',
+          links: [{ label: 'Download ' + name, url: path, download: true }],
+        } }] });
+        if (url.pathname === path.replace(/\/$/, '')) return new Response(new Uint8Array(invalid ? [1, 2, 3] : bytes), {
+          headers: { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="' + (type === 'application/octet-stream' ? 'private.docx' : expected) + '"' },
+        });
+      };
+      thread(id(1));
+      const button = await screen.findByRole('button', { name: 'Download ' + name });
+      fireEvent.click(button);
+      await waitFor(() => expect(saved).toEqual([expected]));
+      invalid = true;
+      fireEvent.click(button);
+      await screen.findByText(/couldn’t download this version/);
+      expect(saved).toHaveLength(1);
+    } finally {
+      click.mockRestore();
+    }
+  });
+
   it('uses a waiting pose for a server-requested decision without suggesting approval', async () => {
     override = (_request, url) => {
       if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {

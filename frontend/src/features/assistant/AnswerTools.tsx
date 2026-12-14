@@ -6,7 +6,7 @@ import { Button, Disclosure, Icon, Link, Tag, TextArea, type TagTone } from '@/c
 
 import { PeriodComparison } from './PeriodComparison';
 import { watWords } from './labels';
-import { fileHref, isPaymentStatement, needsInput, workspaceHref } from './model';
+import { fileHref, isBidOriginal, isPaymentStatement, isWorkPdf, needsInput, workspaceHref } from './model';
 import type { ChatResult, Message } from './types';
 
 const displayKind: Record<string, string> = {
@@ -126,12 +126,36 @@ function Copy({ message }: { message: Message }) {
 async function downloadFile(url: string) {
   const response = await fetch(new Request(new URL(url, window.location.origin), { credentials: 'same-origin', cache: 'no-store', redirect: 'error' }));
   const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
-  const extension = isPaymentStatement(url) || url.endsWith('/invoice.pdf') ? 'pdf' : url.includes('/weekly-report/deck/') ? 'pptx' : 'xlsx';
+  // Originals are untrusted bytes. Save only the server's generated name
+  // as an attachment. Never navigate to the response or create a preview.
+  if (url.endsWith('/finance-original')) {
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    const name = /^attachment;\s*filename="(PSL-Finance-original-[1-9]\d*\.(?:pdf|docx|xlsx|csv|txt))"$/i.exec(disposition)?.[1];
+    if (!response.ok || type !== 'application/octet-stream' || !name) throw new Error('Original unavailable');
+    const original = await response.blob();
+    if (!original.size || original.size > 5 * 1024 * 1024) throw new Error('Invalid original');
+    saveAttachment(original, name);
+    return;
+  }
+  if (isBidOriginal(url)) {
+    if (!response.ok || type !== 'application/octet-stream' ||
+        !/^attachment;/i.test(response.headers.get('Content-Disposition') ?? '')) throw new Error('Original unavailable');
+    const bid = await response.blob();
+    if (!bid.size || bid.size > 5 * 1024 * 1024) throw new Error('Invalid original');
+    const header = new Uint8Array(await bid.slice(0, 5).arrayBuffer());
+    const pdf = [37, 80, 68, 70, 45].every((byte, index) => header[index] === byte);
+    const word = [80, 75, 3, 4].every((byte, index) => header[index] === byte);
+    if (!pdf && !word) throw new Error('Unexpected bid format');
+    saveAttachment(bid, pdf ? 'PSL-received-bid.pdf' : 'PSL-received-bid.docx');
+    return;
+  }
+  const pdf = isPaymentStatement(url) || url.endsWith('/invoice.pdf') || isWorkPdf(url);
+  const extension = pdf ? 'pdf' : url.includes('/weekly-report/deck/') ? 'pptx' : 'xlsx';
   const permitted = {
     xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
     pptx: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
     // The protected bank evidence endpoint serves the original PDF as binary.
-    pdf: ['application/pdf', 'application/octet-stream'],
+    pdf: isPaymentStatement(url) ? ['application/pdf', 'application/octet-stream'] : ['application/pdf'],
   };
   if (!response.ok || !type || !permitted[extension].includes(type)) throw new Error('Download unavailable');
   const blob = await response.blob();
@@ -140,11 +164,15 @@ async function downloadFile(url: string) {
   if (!signature.every((byte, index) => header[index] === byte)) throw new Error('Unexpected file format');
   const filename = /filename="?([^";]+)"?/i.exec(response.headers.get('Content-Disposition') ?? '')?.[1];
   const safeName = filename?.replace(/[^a-z0-9_. -]/gi, '_');
+  const fallback = url.endsWith('/invoice.pdf') ? 'PSL-invoice.pdf' : isPaymentStatement(url) ? 'PSL-payment-statement.pdf' : 'PSL-report.' + extension;
+  saveAttachment(blob, safeName?.toLowerCase().endsWith('.' + extension) ? safeName : fallback);
+}
+
+function saveAttachment(blob: Blob, name: string) {
   const href = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = href;
-  const fallback = url.endsWith('/invoice.pdf') ? 'PSL-invoice.pdf' : extension === 'pdf' ? 'PSL-payment-statement.pdf' : 'PSL-report.' + extension;
-  anchor.download = safeName?.toLowerCase().endsWith('.' + extension) ? safeName : fallback;
+  anchor.download = name;
   document.body.appendChild(anchor);
   try { anchor.click(); }
   finally {

@@ -16,7 +16,8 @@ from apps.finance.report_calculations import TITLES, period_after, period_start
 from apps.finance.report_models import ReportAction, ReportEdition, ReportInput, ReportPreparation
 from apps.policy.organisation_rules import current_set
 
-from . import chat_report_analysis as analysis, chat_report_book as workbook, chat_report_intents as language, report_answers
+from . import chat_report_analysis as analysis, chat_report_book as workbook, chat_report_intents as language
+from . import chat_report_ledger as ledger_review, chat_report_uploads as uploads, report_answers
 from .chat_report_intents import has, month_label, references_books, text
 from .chat_types import Reply, link, metric
 
@@ -38,7 +39,7 @@ def matches(conversation, question, previous=None):
     previous = previous or {}
     if conversation.persona != 'chidi':
         return False
-    if previous.get('attachments') or language.matches(question, previous):
+    if previous.get('attachments') or ledger_review.matches(question, previous) or language.matches(question, previous):
         return True
     if not previous and language.legacy_input(question):
         # A company projection or several workspaces need an explicit scope and a follow-up context.
@@ -51,7 +52,8 @@ def _file_prompt(question, previous, action):
     if action in (*DECISIONS, 'note', 'confirm', 'confirm_prompt', 'cancel'):
         return False
     q = text(question)
-    return (action == 'upload_workbook' or has(r'upload|attach|import|replace (?:the )?(?:records|file|input|extract)', q)
+    return (action == 'upload_workbook' or uploads.wants_prefill(question)
+            or has(r'upload|attach|import|replace (?:the )?(?:records|file|input|extract)', q)
             or has(r'input template|blank template|column headings|file format', q)
             or previous.get('stage') == 'upload' and has(r'codes?|examples?|template|columns?|format|allowed values', q))
 
@@ -63,6 +65,8 @@ def needs_worker(conversation, question, previous, *, hint=None):
     previous = previous or {}
     if previous.get('attachments'):
         return True
+    if ledger_review.matches(question, previous):
+        return ledger_review.needs_worker(question, previous)
     request = language.intent(question, previous, hint)
     if _file_prompt(question, previous, request['action']):
         return False
@@ -340,9 +344,12 @@ def current(conversation, state):
                 return False
         if state.get('case_id'):
             case = _workspace(conversation, state['case_id'])
+            if state.get('stage') == 'ledger':
+                target = (str(case.pk), state.get('ledger_pin'), state.get('step') == 'saved',
+                          state.get('batch'), state.get('reading'), state.get('grant'))
+                return _cached(conversation, ('ledger', target), lambda: ledger_review.current(conversation, case, state))
             if state.get('stage') in ('coverage', 'workbook_offer'):
-                from . import chat_report_uploads
-                if not chat_report_uploads.current(conversation.actor, case, state):
+                if not uploads.current(conversation.actor, case, state):
                     return False
             if state.get('input_pin'):
                 period, kind = state['period'], state['kind']
@@ -523,6 +530,12 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         guidance, activity_prompt = preflight(run, conversation.actor)
         if guidance:
             lines.append(guidance)
+        candidates = uploads.sales_candidates(run, cutoff)
+        if candidates:
+            count = 'one checked fee' if len(candidates) == 1 else f'{len(candidates):,} checked fees'
+            lines.append(f'I can start a sales input sheet from {count}. You choose which fees were earned and '
+                         'provide the sales references and Finance classifications before uploading it.')
+            activity_prompt = uploads.PREFILL
     if differences:
         lines.append('These checks don’t balance\n' + '\n'.join(
             f"• {item['label']} · {report_answers.display(item['difference'])}. {item['action']}"
@@ -536,6 +549,9 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         suggestions.append(PREVIEW if data else 'Prepare the checklist anyway')
     if activity_prompt:
         suggestions.append(activity_prompt)
+    ledger_prompt = ledger_review.preflight(conversation, case, run, cutoff)
+    if ledger_prompt:
+        suggestions.append(ledger_prompt)
     if evidence.get('available') and preview:
         suggestions.extend(['Explain the profit' if kind in ('accounts', 'units') else
                             'Explain the closing cash' if kind == 'forecast' else 'Explain the ageing',
@@ -942,7 +958,6 @@ def _review(conversation, case, request, previous, key, question, view):
 
 
 def _upload(conversation, previous, question, key):
-    from . import chat_report_uploads as uploads
     if not all(previous.get(field) for field in ('kind', 'period', 'case_id')):
         return Reply('Choose the report, month and Finance workspace first, then attach the records here.',
                      title='Finance extracts', suggestions=['Generate a report'])
@@ -985,6 +1000,14 @@ def handle(conversation, question, previous, key, *, hint=None):
                      state={'stage': 'cancelled'}, title='Request dismissed', suggestions=['Generate a report'])
     if previous.get('attachments'):
         return _upload(conversation, previous, question, key)
+    ledger_command = ledger_review.matches(question, previous)
+    if ledger_command:
+        scope = {k: previous[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if previous.get(k)}
+        request = language.intent(question, scope) if ledger_review.START.match(q) else scope
+        request['action'] = action = ledger_review.command(question)
+    ledger_action = action in ('ledger_review', 'ledger_refresh')
+    if ledger_action and not ledger_review.available():
+        return ledger_review.unavailable()
     if action == 'ledger':
         if not current(conversation, previous):
             return _changed()
@@ -1041,47 +1064,67 @@ def handle(conversation, question, previous, key, *, hint=None):
     today = language.today_local()
     if kind != 'forecast' and (period > today.strftime('%Y-%m') or request.get('cutoff', '') > today.isoformat()):
         return _period(dict(request, invalid_date=True), key)
-    target = _choose_workspace(conversation, request, previous, question, key)
+    if ledger_action and previous.get('stage') == 'ledger' and not ledger_review.START.match(q):
+        # Never interpret account numbers or text in a review note as navigation.
+        target = _workspace(conversation, previous['case_id'])
+    elif (ledger_action and conversation.scope == 'department' and previous.get('stage') != 'workspace'
+          and not has(r'workspace|project|switch', q) and (previous.get('case_id') or _home(conversation))):
+        target = _workspace(conversation, previous.get('case_id') or _home(conversation))
+    else:
+        target = _choose_workspace(conversation, request, previous, question, key)
     if isinstance(target, Reply):
         return target
     case = target
     request['case_id'] = str(case.pk)
+    if ledger_action:
+        return ledger_review.handle(conversation, case, request, question, previous, key)
     if _file_prompt(question, previous, action):
-        from .chat_report_uploads import ask
         state = _context(request, key)
         if (previous.get('stage') == 'upload' and previous.get('kind') == kind
                 and has(r'codes?|examples?|columns?|format|template|allowed values', q)):
             state['selected_source'] = previous.get('selected_source', '')
-        offer = ask(state, question)
+        if kind in ('accounts', 'units') and uploads.wants_prefill(question):
+            offer = uploads.prefill(state, actor, case)
+        else:
+            offer = uploads.ask(state, question)
         if offer.state.get('selected_source'):
-            offer.links.append(_file(offer.state, 'Download blank Excel template'))
+            label = 'Download incomplete sales input' if offer.state.get('sales_candidates') else 'Download blank Excel template'
+            offer.links.append(_file(offer.state, label))
         return offer
     current_rows = reports.active(case, period)
     row = current_rows.get(kind)
     view = reports.read(actor, row, rows=current_rows) if row else None
     # A dated preview is a different object from a saved monthly edition, even
     # when the person repeats the month, cutoff or a reason in the next message.
-    private = (previous.get('stage') in ('gaps', 'preview', 'interim')
-               and all(previous.get(k) == request.get(k) for k in ('kind', 'period', 'case_id')))
+    same_report = all(previous.get(k) == request.get(k) for k in ('kind', 'period', 'case_id'))
+    private = same_report and previous.get('stage') in ('gaps', 'preview', 'interim')
+    proposal = same_report and previous.get('stage') == 'ledger'
     interim = workbook.interim(kind, request.get('cutoff'))
     if action == 'saved':
-        if not private or not view or request['version'] and request['version'] != view['version']:
+        if not (private or proposal) or not view or request['version'] and request['version'] != view['version']:
             return Reply('I couldn’t match that saved version to the current report. Choose a current version first.',
                          title=TITLES[kind], status='No decision taken', state=dict(previous, key=str(key)),
                          suggestions=['Show my latest reports', REFRESH])
         return _edition(case, dict(request, action='summary'), key, view,
                         message='I opened the separate saved monthly report for review.')
     review = action in (*DECISIONS, 'confirm', 'note', 'confirm_prompt', 'review_info')
-    if (private or (interim and request.get('day_explicit'))) and (
+    if (private or proposal or (interim and request.get('day_explicit'))) and (
             review or has(r'confirm (?:approval|submission|return|support)', q)):
-        state = dict(previous, key=str(key)) if private else _context(dict(request, action='summary'), key, 'interim')
+        state = (dict(previous, key=str(key)) if private or proposal else
+                 _context(dict(request, action='summary'), key, 'interim'))
         suggestions = [REFRESH, 'Show my latest reports']
         note = 'Finance needs a saved version prepared from the required records before review.'
         if view:
             suggestions.insert(0, f"Open saved report v{view['version']}")
             note = (f"There is a separate saved report for {month_label(period)}, v{view['version']}. "
                     "Open that version to review its figures and available decisions.")
-        if state['stage'] == 'interim':
+        if proposal:
+            reason = 'A ledger schedule is a Finance input. Report decisions require a separate saved version.'
+            if state.get('step') == 'confirm':
+                state.update(step='edit')
+                state.pop('note', None)
+                state.pop('confirmation', None)
+        elif state['stage'] == 'interim':
             day = date.fromisoformat(state['cutoff']).strftime('%d %B %Y')
             reason = f'Your cutoff is {day}. Finance review applies to a full calendar month.'
         else:
@@ -1168,16 +1211,23 @@ def handle(conversation, question, previous, key, *, hint=None):
 
 def download(conversation, state):
     """Verify ownership, current grants, native source versions and any pinned external observation."""
-    if not current(conversation, state) or state.get('stage') not in ('preview', 'edition', 'comparison', 'upload'):
+    if not current(conversation, state) or state.get('stage') not in ('preview', 'edition', 'comparison', 'upload', 'ledger'):
         raise PermissionDenied
     actor = conversation.actor
     case = _workspace(conversation, state['case_id'])
     stem = f"{state['kind']}-{state['period']}"
+    if state['stage'] == 'ledger':
+        result = ledger_review.download(conversation, case, state)
+        event(actor, case, 'finance.ledger_proposal_downloaded', source=state['source'],
+              reading=state['reading'], period=state['period'], turn=state['key'])
+        return result
     if state['stage'] == 'upload':
-        from .chat_report_uploads import template
-        result = template(state)
+        result = uploads.template(state, actor=actor, case=case)
+        if state.get('sales_candidates') and not current(conversation, state):
+            raise PermissionDenied
         event(actor, case, 'finance.report_input_template_exported', period=state['period'],
-              source=state['selected_source'], turn=state['key'])
+              source=state['selected_source'], turn=state['key'], checked_fees=state.get('sales_candidates', 0),
+              source_pin=state.get('input_pin', ''))
         return result
     if state['stage'] == 'comparison':
         output = _comparison_file(conversation, case, state)

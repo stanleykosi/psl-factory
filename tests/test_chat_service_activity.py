@@ -4,14 +4,19 @@ from decimal import Decimal
 from unittest.mock import patch
 from uuid import uuid4
 
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
 
-from apps.agents import assistant, chat_lines, chat_operations, chat_reports
+from apps.agents import assistant, chat_lines, chat_operations, chat_report_uploads, chat_reports
 from apps.agents import chat_service_activity as activity
 from apps.agents.assistant_models import AssistantConversation
 from apps.agents.chat_line_tools import normal
+from apps.agents.upload_views import upload_file
 from apps.core.models import Audit, Case
-from apps.finance import generation, preparation, revenue
+from apps.finance import generation, preparation, report_inputs, revenue
+from apps.finance.report_books import Book
+from apps.finance.report_layout import Layout
 from apps.finance.report_models import ReportAction, ReportEdition, ReportInput, RevenueDecision, RevenueEntry
 
 from . import test_finance_generation as fixtures
@@ -235,4 +240,71 @@ class ServiceActivityTests(TestCase):
         self.assertIn('classification_ref', ' '.join(run.missing['sales']))
         self.assertEqual(activity.preflight(run, self.lead), ('', ''))
         self.assertFalse(run.result['matched_activity'])
+        self.assertFalse(ReportEdition.objects.exists())
+
+    def _fee(self, ref, *, day='2026-01-03', rate='25', accepted=True, customer='Example'):
+        row = revenue.capture(self.member, self.case.pk, dict(day=day, unit='BaaS', service='Verification',
+                              reference=ref, customer=customer, quantity='8', rate=rate, evidence='Delivery register'))
+        if accepted is not None:
+            revenue.decide(self.lead, self.case.pk, row['id'], dict(accept=accepted, reason='Checked against contract'))
+
+    def test_optional_checked_sales_input_keeps_only_reference_customer_and_date_until_finance_classifies(self):
+        self._fee('00012', rate='0', customer='=1+1')
+        self._fee('PENDING', accepted=None)
+        self._fee('RETURNED', accepted=False)
+        self._fee('LATER', day='2026-01-22')
+        self._fee('OTHER-YEAR', day='2025-12-31')
+        preflight = self.send('Check business-unit financials as of 15 January 2026')
+        self.assertIn(chat_report_uploads.PREFILL, preflight.operation['result']['suggestions'])
+        offer = self.send(chat_report_uploads.PREFILL)
+        self.assertEqual(offer.operation['state']['sales_candidates'], 1)
+        self.assertEqual(offer.operation['result']['status'], 'Incomplete sales input')
+        self.assertNotIn('=1+1', json.dumps(offer.operation))
+        name, raw = chat_operations.download(offer)
+        self.assertEqual(name, 'sales-2026-01-incomplete.xlsx')
+        original = SimpleUploadedFile(name, raw)
+        self.assertEqual(list(Book(raw).paths), ['Incomplete sales input'])
+        rows = report_inputs.read_rows('sales', original, raw)
+        self.assertEqual(rows, [report_inputs.columns('sales'),
+                                ['2026-01-03', '', '=1+1', '', '', '', '', '', '00012', '']])
+        with self.assertRaises(ValidationError):
+            report_inputs.parse('sales', '2026-01', original, raw)
+        self.assertFalse(ReportInput.objects.exists())
+        self.assertFalse(ReportEdition.objects.exists())
+        self.assertTrue(Audit.objects.filter(action='finance.report_input_template_exported').exists())
+        completed = Layout()
+        completed.row('Incomplete sales input', 1, rows[0], True)
+        rows[1][1] = 'SALE-A'
+        rows[1][3:6] = ['baas', 'verification', 'BaaS']
+        completed.row('Incomplete sales input', 2, rows[1])
+        supplied = upload_file(self.lead, self.case, SimpleUploadedFile(name, completed.render()))
+        attached = dict(offer.operation['state'], attachments=[supplied.pk])
+        review = chat_reports.handle(self.head, 'Check this input', attached, str(uuid4()))
+        self.assertEqual(review.state['stage'], 'coverage', review.answer)
+        self.assertFalse(ReportInput.objects.exists())
+        saved = chat_reports.handle(self.head, chat_report_uploads.ATTEST, review.state, str(uuid4()))
+        self.assertEqual(saved.status, 'Inputs saved', saved.answer)
+        sale = ReportInput.objects.get().records[0]
+        self.assertEqual((sale['activity'], sale['rate'], sale['quantity']), ('00012', '', ''))
+        self.assertFalse(chat_operations.verified(offer))
+        with self.assertRaises(PermissionDenied):
+            chat_reports.download(self.head, offer.operation['state'])
+        repeated = chat_reports.handle(self.head, chat_report_uploads.PREFILL, saved.state, str(uuid4()))
+        self.assertEqual(repeated.status, 'No draft created')
+        self.assertFalse(repeated.links)
+
+    def test_new_fee_invalidates_incomplete_sales_input_and_preserves_the_blank_template(self):
+        self._fee('PRICED-001')
+        self.send('Check January 2026 management accounts inputs')
+        blank = self.send('Upload sales')
+        name, raw = chat_operations.download(blank)
+        self.assertEqual(name, 'sales-2026-01-input.xlsx')
+        self.assertEqual(len(report_inputs.read_rows('sales', SimpleUploadedFile(name, raw), raw)), 1)
+        offered = self.send(chat_report_uploads.PREFILL)
+        self.assertTrue(chat_operations.verified(offered))
+        self._fee('PRICED-002')
+        self.assertFalse(chat_operations.verified(offered))
+        with self.assertRaises(PermissionDenied):
+            chat_reports.download(self.head, offered.operation['state'])
+        self.assertFalse(ReportInput.objects.exists())
         self.assertFalse(ReportEdition.objects.exists())

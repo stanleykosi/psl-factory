@@ -8,7 +8,7 @@ from django.db.models import Q
 
 from apps.core.factory_api import (
     business_units, emergency, engagements, escalations, intake, intake_sources, issues,
-    leadership_reports, received_bids,
+    leadership_reports,
 )
 from apps.core.presentation import workspace_name
 from apps.identity.services import require
@@ -17,7 +17,7 @@ from apps.pmo.rfp_models import RFPCase
 from apps.workflows import factory, factory_reporting
 
 from .chat_line_tools import (
-    ZONE, Unavailable, cases, file_for, invoke, normal, ordinal, parse_day, parse_when,
+    ZONE, Unavailable, cases, file_for, invoke, normal, ordinal, parse_day,
 )
 from .chat_types import Reply, link, metric
 
@@ -113,6 +113,8 @@ def project(flow, line, *, rows=None):
         flow.state.pop('attachments', None)
         flow.state.pop('item_id', None)
         flow.state.pop('items', None)
+        flow.state.pop('meeting_id', None)
+        flow.state.pop('meeting_version', None)
     if prior:
         case = rows.filter(pk=prior).first()
         if not case:
@@ -380,30 +382,8 @@ def capture_bid(f):
     authority = bid_scope(f.conversation).first()
     if not authority:
         raise PermissionDenied
-    f.case = f.conversation.case
-    f.state.update(case_id=str(f.case.pk), authority=authority.pk)
-    f.facts.append(('Organisation', authority.tenant))
-    upload = f.uploaded('bid', 'Original bid', ('.docx', '.pdf'),
-                        'Attach the original Word or PDF bid here. I’ll ask for its reference, project and timing before recording it.')
-    reference = f.field('reference', 'Bid reference', 'What reference appears on this bid?', max_len=160)
-    name = f.field('project_name', 'Project name', 'What should I call the new project?', max_len=160)
-    received = f.field('received_at', 'Received (WAT)', 'When did it arrive? For example, “today at 09:15” or “now”.',
-                       parse=parse_when)
-    def deadline(raw):
-        return {'unknown': 'unknown', 'not stated': 'not_stated'}.get(normal(raw)) or parse_when(raw)
-    due = f.field('deadline', 'Deadline (WAT)', 'When is the bid due? Give its date and time in Lagos, or say “not stated” or “unknown”.',
-                  parse=deadline, suggestions=['Not stated', 'Unknown'])
-    body = dict(authority=authority.pk, start_key=f.state['request_key'], reference=reference, project_name=name,
-                received_at=received, deadline_status=due if due in ('unknown', 'not_stated') else 'stated')
-    if body['deadline_status'] == 'stated':
-        body['deadline_at'] = due
-    f.confirm('Confirm bid', body, 'I’ll create a separate project and keep the original as a private bid receipt.', durable=True)
-    receipt = invoke(f.actor, received_bids.record, body=body, files={'document': file_for(upload)})
-    case_id = receipt['case_id']
-    return Reply(f'I recorded {reference} in {name}. The next step is to assign the project manager for costing.',
-                 state={'flow': 'bid_receipt', 'case_id': case_id, 'receipt_id': receipt['receipt_id']},
-                 title='Bid received', status='Recorded', links=[link('Open bid', f'/received-bids/{case_id}')],
-                 suggestions=['Assign a bid manager', 'Show received bid document'])
+    from .chat_line_bid_reader import capture
+    return capture(f, authority)
 
 
 def meeting(f, common):

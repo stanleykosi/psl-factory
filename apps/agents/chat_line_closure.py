@@ -156,7 +156,13 @@ def apply(f, action, row):
             rows.append(station['finding'])
         rows.append('Closing a project leaves its debts and payment controls in place.')
         status = 'Closure recorded' if panel['recorded_closure_id'] else 'Closure checks'
-        return show(f, '\n'.join(rows), status=status, suggestions=options.values())
+        suggestions = list(options.values())
+        if not panel['recorded_closure_id'] and can(f.actor, f.case, 'meeting.read'):
+            if panel.get('retrospective_url'):
+                suggestions.append('Show project retrospective')
+            elif can(f.actor, f.case, 'meeting.record'):
+                suggestions.append('Record a project retrospective')
+        return show(f, '\n'.join(rows), status=status, suggestions=suggestions)
     if action in VERDICTS:
         action += '_document' if station['pending_review'] else '_closure'
     if action not in options:

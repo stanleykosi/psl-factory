@@ -22,10 +22,10 @@ async function load(env: Record<string, string> = {}) {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('proxy rewrites', () => {
-  it('forwards exactly the API and the six downloads, with no catch-all', async () => {
+  it('forwards exactly the API and the seven downloads, with no catch-all', async () => {
     const { config, rules } = await load();
     expect(rules.beforeFiles).toEqual([{ source: '/api/v1/:path*', destination: `${API}/api/v1/:path*` }]);
-    expect(rules.afterFiles).toHaveLength(6);
+    expect(rules.afterFiles).toHaveLength(7);
     expect(rules.fallback ?? []).toEqual([]);
     expect('env' in config).toBe(false);
     for (const rule of [...(rules.beforeFiles as []), ...(rules.afterFiles as [])] as { source: string; destination: string }[]) {
@@ -34,7 +34,7 @@ describe('proxy rewrites', () => {
     }
   });
 
-  it('each of the six download rules has exactly this source and destination', async () => {
+  it('each of the seven download rules has exactly this source and destination', async () => {
     const { rules } = await load();
     const U = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
     expect(rules.afterFiles).toEqual([
@@ -44,6 +44,7 @@ describe('proxy rewrites', () => {
       { source: '/work/:work(\\d+)/invoice-proof/:proof(\\d+)', destination: `${API}/work/:work/invoice-proof/:proof/` },
       { source: `/cases/:case(${U})/finance/invoices/:issue(\\d+)/payments/:receipt(\\d+)/proof/:kind([a-z0-9-]+)`, destination: `${API}/cases/:case/finance/invoices/:issue/payments/:receipt/proof/:kind/` },
       { source: `/cases/:case(${U})/finance/reminders/:issue(\\d+)/drafts/:draft(\\d+)/:file_kind([a-z0-9-]+)`, destination: `${API}/cases/:case/finance/reminders/:issue/drafts/:draft/:file_kind/` },
+      { source: `/assistant/turns/:turn(${U})/finance-original`, destination: `${API}/assistant/turns/:turn/finance-original/` },
     ]);
   });
 
@@ -65,9 +66,13 @@ describe('proxy rewrites', () => {
       `/work/12/invoice-proof/12`,
       `/cases/${CASE}/finance/invoices/12/payments/12/proof/bank`,
       `/cases/${CASE}/finance/reminders/12/drafts/12/pdf`,
+      `/assistant/turns/${CASE}/finance-original`,
     ];
     good.forEach((path, i) => expect(matchers[i](path), path).not.toBe(false));
     const bad = [
+      '/assistant/turns/not-a-uuid/finance-original',
+      `/assistant/turns/${CASE}/finance-original/other`,
+      `/assistant/turns/${CASE}/not-an-original`,
       '/cases/not-a-uuid/files/1',
       `/cases/${CASE}/files/abc`,
       `/cases/${CASE}/files/1/extra`,

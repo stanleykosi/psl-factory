@@ -84,6 +84,24 @@ describe('internalHref (a source is a link only for a known same-origin path)', 
 describe('structured result links', () => {
   const key = 'a0000000-0000-4000-8000-000000009605';
   const api = '/api/v1/assistant/turns/' + key + '/download';
+  it('permits only exact PMO work outputs and current bid attachment routes', () => {
+    const original = '/cases/' + key + '/rfp/intake/17/attachment';
+    const template = '/api/v1/projects/' + key + '/issues/template';
+    const work = '/api/v1/work/42/';
+    for (const path of [original, template, work + 'sow/pdf', work + 'emergency/report.pdf', work + 'bid-submission/pdf/8']) {
+      expect(fileHref(path, key)).toBe(path);
+      expect(fileHref(path + '?token=1', key)).toBeUndefined();
+      expect(fileHref(path + '/extra', key)).toBeUndefined();
+      expect(fileHref('https://foreign.example' + path, key)).toBeUndefined();
+      expect(workspaceHref(path)).toBeUndefined();
+    }
+    expect(fileHref(original + '/', key)).toBe(original);
+    for (const path of [
+      original.replace(key, 'not-a-uuid'), template.replace(key, 'not-a-uuid'), original.replace('/17/', '/0/'),
+      work + 'bid-submission/pdf/0', work + 'bid-submission/pdf/abc', work + 'sow/send',
+      work + 'emergency/reportXpdf', '/api/v1/work/0/sow/pdf', template.replace('template', 'import'),
+    ]) expect(fileHref(path, key)).toBeUndefined();
+  });
   it('permits only an approved route and the workbook for this turn', () => {
     expect(workspaceHref('/work/31/')).toBe('/work/31');
     expect(workspaceHref('/finance/reports?case=' + key)).toBe('/finance/reports?case=' + key);
@@ -94,6 +112,19 @@ describe('structured result links', () => {
     const invoice = api.replace('/download', '/invoice.pdf');
     expect(fileHref(invoice, key)).toBe(invoice);
     expect(fileHref(invoice, key.replace('605', '606'))).toBeUndefined();
+    const payment = '/finance/payments/' + key + '/invoices/27/';
+    expect(workspaceHref(payment + 'reminder')).toBe(payment + 'reminder');
+    expect(workspaceHref(payment + 'record')).toBe(payment + 'record');
+    expect(workspaceHref(payment + 'release')).toBeUndefined();
+    expect(workspaceHref(payment + 'reminder/extra')).toBeUndefined();
+    expect(workspaceHref(payment.replace(key, 'invalid') + 'reminder')).toBeUndefined();
+    expect(workspaceHref(payment.replace('/27/', '/0/') + 'reminder')).toBeUndefined();
+    expect(workspaceHref(payment + 'reminder?redirect=elsewhere')).toBeUndefined();
+    const original = '/assistant/turns/' + key + '/finance-original';
+    expect(fileHref(original, key)).toBe(original);
+    expect(fileHref(original, key.replace('605', '606'))).toBeUndefined();
+    expect(fileHref(original + '?case=1', key)).toBeUndefined();
+    expect(workspaceHref(original)).toBeUndefined();
     const proof = '/api/v1/projects/' + key + '/invoices/4/payments/7/proof/';
     expect(fileHref(proof + 'verification', key)).toBe(proof + 'verification');
     expect(fileHref(proof + 'other', key)).toBeUndefined();

@@ -108,6 +108,8 @@ function staffPage(path: string) {
   if (/^\/work\/\d+(?:\/(?:history|decide|outcome|respond))?$/.test(path)) return true;
   const project = /^\/projects\/([^/]+)(?:\/(?:delivery|milestones|documents|money|registers|actions|accounts|engineering|payroll|retrospective))?$/.exec(path);
   if (project) return UUID.test(project[1]) || /^P-\d{4}$/.test(project[1]);
+  const payment = /^\/finance\/payments\/([^/]+)\/invoices\/[1-9]\d*\/(?:record|reminder)$/.exec(path);
+  if (payment) return UUID.test(payment[1]);
   const invoice = /^\/finance\/invoices\/([^/]+)\/\d+$/.exec(path);
   if (invoice) return UUID.test(invoice[1]);
   const record = /^\/(received-bids|clients|assistant)\/([^/]+)$/.exec(path);
@@ -135,8 +137,23 @@ export function workspaceHref(url: string): string | undefined {
 export const isPaymentStatement = (url: string) =>
   /^\/api\/v1\/projects\/[\da-f-]{36}\/invoices\/\d+\/payments\/\d+\/proof\/(?:report|reported-amount|verification)$/i.test(url);
 
+export const isWorkPdf = (url: string) =>
+  /^\/api\/v1\/work\/[1-9]\d*\/(?:bid-submission\/pdf\/[1-9]\d*|sow\/pdf|emergency\/report\.pdf)$/.test(url);
+
+export function isBidOriginal(url: string): boolean {
+  const match = /^\/cases\/([^/]+)\/rfp\/intake\/[1-9]\d*\/attachment$/.exec(url);
+  return !!match && UUID.test(match[1]);
+}
+
 export function fileHref(url: string, turnId: string): string | undefined {
-  if (isPaymentStatement(url)) return url;
+  if (!url) return;
+  if (isPaymentStatement(url) || isWorkPdf(url)) return url;
+  const template = /^\/api\/v1\/projects\/([^/]+)\/issues\/template$/.exec(url);
+  if (template && UUID.test(template[1])) return url;
+  // Django's bid receipt carries the trailing slash that the proxy restores.
+  const original = url.replace(/\/$/, '');
+  if (isBidOriginal(original)) return original;
+  if (UUID.test(turnId) && url === '/assistant/turns/' + turnId + '/finance-original') return url;
   if (/^[\da-f-]{36}$/i.test(turnId) && ['download', 'invoice.pdf'].some((file) => url === '/api/v1/assistant/turns/' + turnId + '/' + file)) return url;
   if (/^\/api\/v1\/finance\/reports\/[\da-f-]{36}\/edition\/\d+\/file$/i.test(url)) return url;
   if (/^\/api\/v1\/work\/\d+\/weekly-report\/deck\/\d+$/.test(url)) return url;

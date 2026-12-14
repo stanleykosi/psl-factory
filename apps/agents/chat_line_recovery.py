@@ -27,7 +27,7 @@ LABELS = {key: title for key, title, *_ in OUTCOMES}
 
 
 def job_name(effect):
-    names = {'invoicejob': 'Invoice delivery', 'publicationjob': 'Document publication'}
+    names = {'invoicejob': 'Internal invoice operation', 'publicationjob': 'Document publication'}
     return names.get(effect['job_type'], effect['job_type'].replace('_', ' ').capitalize()) + f" #{effect['job_id']}"
 
 

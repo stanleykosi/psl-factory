@@ -9,7 +9,7 @@ from django.db import transaction
 from adapters import case_uploads
 from apps.core.presentation import workspace_name
 from apps.core.services import event
-from apps.finance import report_inputs, reports, revenue
+from apps.finance import generation, report_inputs, reports, revenue
 from apps.finance.report_books import Book
 from apps.finance.report_calculations import TITLES, calculate
 from apps.finance.report_layout import Layout
@@ -46,8 +46,89 @@ def named(kind, question):
     return candidates[0] if len(candidates) == 1 else ''
 
 
-def template(state):
-    """One blank sheet with exactly the columns parsed by Finance, ready for the user's entries."""
+PREFILL = 'Prefill sales input template from checked fees'
+
+
+def wants_prefill(question):
+    q = text(question)
+    return (has(r'prefill|pre-fill|prepare|download|create|draft|make|fill', q)
+            and has(r'sales (?:input|template|sheet|worksheet|extract)', q)
+            and has(r'(?:accepted|checked) (?:service )?(?:fees?|activit(?:y|ies))', q)
+            and not has(r"blank|do not|don't|avoid|without|cancel", q))
+
+
+def sales_candidates(run, cutoff=''):
+    """Only offer complete, importable selections where Finance has no sales extract yet."""
+    if run.kind not in ('accounts', 'units') or run.batches.get('sales'):
+        return []
+    candidates = [item for item in run.activity.values()
+                  if getattr(getattr(item, 'decision', None), 'accepted', False)
+                  and item.rate is not None and (not cutoff or item.day.isoformat() <= cutoff)]
+    # Book.read permits 60,000 populated cells in a single input sheet. Leave
+    # enough room for every heading and completed row. Never truncate a source.
+    if ((len(candidates) + 1) * len(report_inputs.columns('sales')) > 60_000
+            or any(re.search(r'[\x00-\x1f]', item.customer + item.reference) for item in candidates)):
+        return []
+    return sorted(candidates, key=lambda item: (item.day, item.pk))
+
+
+def prefill(state, actor, case):
+    run = generation.Run(case, state['period'], state['kind'], actor)
+    rows = sales_candidates(run, state.get('cutoff', ''))
+    title = f"Sales input · {workspace_name(case)} · {month_label(run.period)}"
+    state.update(stage='upload')
+    state.pop('selected_source', None)
+    if not rows:
+        message = ('This month already has a sales extract. Prepare a complete replacement from the current records.'
+                   if run.batches.get('sales') else
+                   'I couldn’t build a complete sheet of accepted, priced service fees for this period. '
+                   'Check service activity or use a blank sales template.')
+        return Reply(message, state=state, title=title, status='No draft created',
+                     suggestions=['Upload sales', 'Check report inputs again', 'Show pending service activities'])
+    state.update(selected_source='sales', sales_candidates=len(rows), input_pin=run.pin)
+    count = 'one checked fee' if len(rows) == 1 else f'{len(rows):,} checked fees'
+    through = state.get('cutoff') or month_label(run.period)
+    return Reply(f'I found {count} in the year-to-date records through {through}. The private worksheet includes only '
+                 'the service date, customer and activity reference. I haven’t recorded any sales.\n\n'
+                 'Keep only fees earned in the reporting period. Add a unique sales reference, revenue code, '
+                 'product and reporting unit. Give the Finance classification reference where required. '
+                 'Leave quantity and rate blank for linked fees.\n\n'
+                 'Include other sales, corrections and months with no activity. Attach the completed sheet here '
+                 'for a coverage check before saving.',
+                 title=title, state=state, status='Incomplete sales input', upload_case_id=state['case_id'],
+                 suggestions=['Show input codes', 'Upload sales', 'Cancel'])
+
+
+def _sales_template(state, actor, case):
+    if (actor is None or case is None or state.get('case_id') != str(case.pk)
+            or state.get('selected_source') != 'sales' or state.get('kind') not in ('accounts', 'units')
+            or not revenue.finance_cases(actor).filter(pk=case.pk).exists()):
+        raise PermissionDenied
+    run = generation.Run(case, state['period'], state['kind'], actor)
+    rows = sales_candidates(run, state.get('cutoff', ''))
+    if not rows or len(rows) != state['sales_candidates'] or state.get('input_pin') != run.pin:
+        raise ValidationError('The service records changed. Check the current sales input before downloading.')
+    columns = report_inputs.columns('sales')
+    sheet = 'Incomplete sales input'
+    layout = Layout()
+    layout.row(sheet, 1, columns, True)
+    expected = [columns]
+    for index, item in enumerate(rows, 2):
+        source = dict(date=item.day.isoformat(), customer=item.customer, activity=item.reference)
+        layout.row(sheet, index, [source.get(key) for key in columns])
+        expected.append([source.get(key, '') for key in columns])
+    data = layout.render()
+    name = f"sales-{run.period}-incomplete.xlsx"
+    # Exercise the same passive single-sheet reader used for uploaded records.
+    if report_inputs.read_rows('sales', SimpleUploadedFile(name, data), data) != expected:
+        raise ValidationError('I couldn’t verify the service dates and references on this sheet.')
+    return name, data
+
+
+def template(state, *, actor=None, case=None):
+    """One sheet with exactly the columns accepted by Finance, blank unless the user opted in."""
+    if state.get('sales_candidates'):
+        return _sales_template(state, actor, case)
     key = state.get('selected_source')
     if key not in choices(state['kind']):
         raise PermissionDenied

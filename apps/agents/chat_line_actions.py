@@ -46,6 +46,9 @@ ISSUE_ACTIONS = {
 # Commands that name a specific station even without a previous work card.
 TRANSITIONS = {
     MINUTES: {
+        'renew_notes': (r'(?:replace|renew|refresh|reupload|resupply|add|upload) (?:the |this |these |fresh |new )*'
+                        r'(?:meeting|minutes) notes(?: again)?'),
+        'show_notes': r'(?:show|review|check|read|inspect) (?:me )?(?:the |my |these )?(?:meeting|minutes) notes',
         'confirm_minutes': r'(?:confirm|check|record) (?:the )?(?:meeting details|meeting decisions|minutes details)',
     },
     'engagement/v1': {
@@ -155,6 +158,8 @@ def work_ref(text):
 def transition(q, persona='tola'):
     from .chat_line_costing import ACTIONS as costing
     if persona == 'chidi':
+        if re.search(r'\b(?:show|check|review|open|see) (?:me )?(?:the |this )?invoice (?:stations?|steps?|progress)\b', q):
+            return INVOICE, 'stations'
         if re.search(r'\b(?:show|check|review) (?:my |our |the )?(?:commercial |costing )?proposals?\b', q):
             return COMMERCIAL, 'preview'
         for step in ('approvals', 'preview', 'discount', *VERDICTS):
@@ -175,6 +180,24 @@ def transition(q, persona='tola'):
             if re.search(r'\b(?:' + pattern + r')\b', q):
                 return name, action
     return '', ''
+
+
+def invoice_question(q, previous):
+    """Questions about a send or a payment must never propose a new one."""
+    if re.search(r'\b(?:psl inv|invoices|quickbooks|reports?|correction|replacement|reminders?)\b', q):
+        return ''
+    in_context = previous.get('line') == INVOICE and previous.get('work_id')
+    if not (re.search(r'\binvoice\b', q) or in_context and re.search(
+            r'\b(?:it|this|client|customer|payments?|sent|balance|outstanding|overdue|owed)\b', q)):
+        return ''
+    if re.search(r'\b(?:history|timeline|payment records|delivery attempts|send attempts)\b', q):
+        return 'invoice_history'
+    if re.match(r'^(?:(?:please|can you tell me|do you know|tell me) )*'
+                r'(?:did|was|is|have|has|were|does|are|when|how|what|who|which|where)\b', q) and re.search(
+            r'\b(?:pay|paid|payments?|received|balance|due|outstanding|overdue|owe|owed|paid off|approved|issued|'
+            r'send|sent|emailed|delivered|delivered yet|left to pay|client receive)\b', q):
+        return 'invoice_history'
+    return ''
 
 
 def recovery(q):
@@ -201,7 +224,8 @@ def plan(f, previous, hint):
     pk = work_ref(f.text)
     action = command(q, line, previous, explicit=bool(pk)) if f.state['flow'] == 'action' else ''
     if f.state['flow'] == 'action' and action not in RECOVERY:
-        forced_line, step = transition(q, f.conversation.persona)
+        inquiry = invoice_question(q, previous) if f.conversation.persona == 'chidi' else ''
+        forced_line, step = (INVOICE, inquiry) if inquiry else transition(q, f.conversation.persona)
         if step == 'bid_outcome' and previous.get('line') == RFP and (
                 not pk or pk == previous.get('work_id')) and not f.raw.get('project'):
             forced_line, step = RFP, 'outcome'
@@ -265,6 +289,10 @@ def current(conversation, state):
         row = bound(conversation, state['work_id'])
         if state.get('line') != row.definition or state.get('case_id') != str(row.case_id):
             return False
+        if 'invoice_target' in state and state.get('flow') == 'track':
+            from .chat_line_invoice_state import read, target
+            if row.definition != INVOICE or state['invoice_target'] != target(read(conversation, row)):
+                return False
         if state.get('handover_preview'):
             from apps.documents.contracts import digest
             from .chat_line_support import review_packet
@@ -403,11 +431,18 @@ def track(conversation, state):
             suggestions.append('Show delivery observations')
     elif row.status == 'cancelled':
         message = 'Work has stopped. Earlier decisions and delivery receipts remain on record.'
+    elif row.definition == INVOICE and facts['verified']:
+        message = 'The internal invoice process passed verification. Client delivery and payment require their own records.'
     elif facts['verified']:
         message = ('The owner follow-up passed verification. QA and PM closure are separate checks.'
                    if row.definition == ISSUE else 'The recorded output passed verification.')
     else:
         message = f'{name} is the current step.' + (f' {owner} owns it.' if owner else '')
+    if row.definition == INVOICE and conversation.persona == 'chidi' and row.invoice_id:
+        from .chat_line_invoice_state import card, read
+        panel = read(conversation, row)
+        if panel['invoice']:
+            return card(conversation, row, panel, polling=polling, recovery=suggestions if pending else ())
     if blocked:
         message += '\n' + display(blocked)
     if step and display(step) != display(blocked):
@@ -415,11 +450,13 @@ def track(conversation, state):
     if row.definition == INVOICE or row.definition in DOCUMENTS:
         states = [('drafted', 'Draft'), ('reviewed', 'Review'), ('approved', 'Approval'),
                   ('sent', 'Delivery'), ('receipt', 'Receipt')]
+        if row.definition == INVOICE:
+            states = states[:3] + [('sent', 'Internal delivery')]
         confirmed = [label for key, label in states if facts[key] is True]
         if confirmed:
             message += '\nRecorded · ' + ' · '.join(confirmed)
-        if row.definition == INVOICE and not facts['sent']:
-            message += '\nI don’t see a confirmed delivery receipt for this invoice.'
+        if row.definition == INVOICE and facts['drafted'] and not facts['sent']:
+            message += '\nI don’t see a confirmed receipt from the internal register yet.'
         if row.definition == INVOICE and not facts['drafted'] and not polling:
             from apps.workflows.line_stations import invoice_check
             from .chat_line_recovery import RETRY, retry_pin
@@ -431,8 +468,8 @@ def track(conversation, state):
                     suggestions.append('Show invoice source findings')
             elif blocked:
                 suggestions.append('Check missing invoice information')
-        if facts['drafted']:
-            suggestions.append('Show the review packet' if row.definition == INVOICE else 'Show the draft')
+        if facts['drafted'] and row.definition != INVOICE:
+            suggestions.append('Show the draft')
         if row.definition == WEEKLY and not facts['drafted'] and not polling:
             suggestions.append('Prepare the weekly draft')
     if row.definition in FINANCE_PACKETS or row.definition == ACCOUNTING:
@@ -529,6 +566,9 @@ def apply(f):
         return chat_line_costing.apply(f, action)
     if row.definition in TRANSITIONS:
         from . import chat_line_transitions as steps
+        if row.definition == MINUTES and action in ('show_notes', 'renew_notes'):
+            from . import chat_line_notes
+            return chat_line_notes.apply(f, action)
         if row.definition == MINUTES and action == 'confirm_minutes':
             return steps.confirm_minutes(f)
         if row.definition == steps.ENGAGEMENT:

@@ -23,13 +23,13 @@ from apps.finance.models import InvoiceDelivery, InvoiceIssue, InvoiceNumber, In
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import can, require
 
-from . import chat_invoice_reminders as reminders
+from . import chat_finance_desk as desk, chat_finance_readings as readings, chat_invoice_reminders as reminders
 from .chat_line_inputs import project
-from .chat_line_tools import Unavailable, cache_read, cases, normal, say_day
+from .chat_line_tools import Stop, Unavailable, cache_read, cases, command_text, normal, say_day
 from .chat_types import Reply, link, metric
 
 
-READERS = reminders.READERS
+READERS = reminders.READERS + desk.READERS + readings.READERS
 NUMBER = re.compile(r'\bpsl inv (\d{4}) (\d{4,})\b')
 BASE = ('case.read', 'finance.read')
 DELIVER = (invoice_sends.ACTION,)
@@ -63,6 +63,10 @@ def command(q):
 
     if reminders.command(q):
         return 'reminder'
+    if readings.command(q):
+        return 'finance_reading'
+    if desk.command(q):
+        return 'finance_desk'
     number = has('psl inv')
     if has('billing stages?|signed (?:sow )?billing|signed (?:sow )?invoices|sow billing schedule') and not number:
         return 'stages'
@@ -103,12 +107,35 @@ def command(q):
     return ''
 
 
+def _work_invoice(conversation, action, source):
+    from .chat_line_invoice_state import resolve
+    target = source.get('invoice_target')
+    redraft = action == 'replacement' and bool(target) and len(target) == 2 and target[1] is None
+    return resolve(conversation, source, replacement=redraft or action in (
+        'approve_replacement', 'reject_replacement', 'return_replacement', 'issue'))
+
+
+def _check_source(f, source):
+    try:
+        case_id, issue_id = _work_invoice(f.conversation, f.state['action'], source)
+        if f.state.get('issue_id') and (f.state.get('case_id'), f.state['issue_id']) != (case_id, issue_id):
+            raise Unavailable('The invoice on this work changed. Check its progress before continuing.')
+    except Unavailable as exc:
+        raise Stop(Reply(exc.message, title='Invoice handoff', status='Check progress first',
+                         suggestions=[f"Check work #{source['work_id']}", 'Show my work'])) from exc
+    f.state.update(case_id=case_id, issue_id=issue_id, invoice_source=source)
+
+
 def plan(f, previous):
-    first = normal(re.split(r'[;\n]', f.text, maxsplit=1)[0])
+    first = normal(command_text(f.text))
     action = command(first)
     f.state.update(action=action, line='', request_key=f.key)
     if action == 'reminder':
         return reminders.plan(f, previous, reminders.command(first))
+    if action == 'finance_desk':
+        return desk.plan(f, previous, desk.command(first))
+    if action == 'finance_reading':
+        return readings.plan(f, previous, readings.command(first))
     if action == 'stages':
         if (previous.get('flow') == 'billing_receipt' and previous.get('case_id')
                 and first in ('show billing stages', 'show signed billing') and not f.raw.get('project')):
@@ -123,10 +150,14 @@ def plan(f, previous):
     numbers = NUMBER.findall(first)
     if 'psl inv' in first:
         f.state['number'] = 'PSL-INV-' + '-'.join(numbers[0]) if len(numbers) == 1 else ''
-    elif (previous.get('flow') == 'billing_receipt' and previous.get('issue_id')
-          and not f.raw.get('project') and not re.search(r'\b(?:other|another|different|for|on|in|from)\b|\d', first)):
-        for name in ('case_id', 'issue_id'):
-            f.state[name] = previous[name]
+    elif 'project' not in f.raw and not re.search(r'\b(?:other|another|different|all|list|for|on|in|from)\b|\d', first):
+        if previous.get('flow') == 'billing_receipt' and previous.get('issue_id'):
+            for name in ('case_id', 'issue_id'):
+                f.state[name] = previous[name]
+        elif (previous.get('flow') in ('track', 'action', 'status') and previous.get('line') == 'pmo-finance/v1'
+              and previous.get('work_id')):
+            _check_source(f, {key: previous[key] for key in ('flow', 'case_id', 'work_id', 'line', 'invoice_target')
+                              if key in previous})
 
 
 def _projects(conversation):
@@ -182,9 +213,15 @@ def current(conversation, state):
     action = state.get('action')
     if action == 'reminder':
         return reminders.current(conversation, state)
+    if action == 'finance_desk':
+        return desk.current(conversation, state)
+    if action == 'finance_reading':
+        return readings.current(conversation, state)
     if conversation.persona != 'chidi' or action not in ACTIONS:
         return False
     cid, pk = state.get('case_id'), state.get('issue_id')
+    if state.get('invoice_source') and _work_invoice(conversation, action, state['invoice_source']) != (cid, pk):
+        return False
     if state.get('attachments') and action != 'payment':
         return False
     if pk:
@@ -266,7 +303,7 @@ def _select(f):
     action, kind = f.state['action'], f.state.get('invoice_kind')
     if 'project' in f.raw:
         f.state['search'] = f.raw.pop('project')[:120]
-        for name in ('case_id', 'issue_id', 'attachments'):
+        for name in ('case_id', 'issue_id', 'attachments', 'invoice_source'):
             f.state.pop(name, None)
         f.values.clear()
         f.pins.clear()
@@ -410,10 +447,16 @@ def apply(f):
     action = f.state['action']
     if action == 'reminder':
         return reminders.apply(f)
+    if action == 'finance_desk':
+        return desk.apply(f)
+    if action == 'finance_reading':
+        return readings.apply(f)
     if (f.conversation.persona != 'chidi' or action not in ACTIONS
             or f.state.get('attachments') and action != 'payment'):
         raise PermissionDenied
     f.title = ACTIONS[action][0]
+    if f.waiting and f.state.get('invoice_source') and 'project' not in f.raw:
+        _check_source(f, f.state['invoice_source'])
     if action == 'stages':
         return _stages(f)
     issue = _select(f)

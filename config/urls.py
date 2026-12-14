@@ -4,7 +4,7 @@ from functools import wraps
 from django.urls import include, path
 from django.urls.resolvers import URLPattern
 
-from apps.agents import upload_views
+from apps.agents import chat_finance_original, upload_views
 from apps.core.factory_api.http import error
 from apps.documents import template_catalog
 from apps.finance import bank_receipt_views, reminder_views
@@ -36,6 +36,8 @@ backend_patterns = [
     path('finance/followup-inbox/<uuid:case_id>/<str:operation_key>/',
          finance_followup_inbox, name='finance_followup_inbox'),
     # The JSON API returns these authenticated file URLs to clients.
+    path('assistant/turns/<uuid:turn_id>/finance-original/', api_download(chat_finance_original.download),
+         name='chat_finance_original'),
     path('cases/<uuid:case_id>/files/<int:upload_id>/', api_download(upload_views.download), name='case_upload_download'),
     path('projects/<uuid:case_id>/templates/<int:template_id>/file/',
          api_download(template_catalog.download), name='design_template_download'),

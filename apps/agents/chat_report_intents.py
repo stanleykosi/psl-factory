@@ -117,7 +117,7 @@ def ledger_followup(question, previous):
 
 def saved_selection(question, previous):
     """Only a deliberate read can move a private preview to its separate saved version."""
-    if previous.get('stage') not in ('gaps', 'preview', 'interim'):
+    if previous.get('stage') not in ('gaps', 'preview', 'interim', 'ledger'):
         return None
     match = re.fullmatch(r'(?:please )?(?:open|show|inspect|view|read|select)(?: me)? (?:the )?(?:current )?'
                          r'saved (?:report|version|edition)(?: (?:v|version )?([1-9]\d{0,8}))?(?: please)?', text(question))

@@ -2,7 +2,7 @@
 from django.core.exceptions import PermissionDenied
 
 from apps.core.factory_api import (
-    accounting_work, commands, escalations, invoice_recovery, issues, leadership_reports,
+    accounting_work, commands, escalations, invoice_recovery, invoice_stations, issues, leadership_reports,
     minutes, reviews, weekly_reports, work, work_information,
 )
 from apps.documents.contracts import digest
@@ -42,11 +42,27 @@ def finance_action(f, action, row):
     detail = invoke(f.actor, work.detail, row.pk)
     if action in INFORMATION and row.definition == INVOICE:
         return invoice_information(f, action, detail)
-    if action == 'release_invoice' and 'release_invoice' not in detail['actions']:
-        raise Unavailable('Finance hasn’t cleared this invoice for issue. ' + (detail['blocker'] or detail['next_step']))
     tasks = [r for r in detail['tasks'] if r['status'] == 'open']
-    if not tasks and action in ('release_invoice', 'preview') and row.definition == INVOICE:
-        tasks = sorted(detail['tasks'], key=lambda r: -r['id'])[:1]
+    panel = None
+    if row.definition == INVOICE:
+        from . import chat_line_invoice_state as invoice
+        if f.conversation.persona != 'chidi':
+            raise Unavailable('Open this work with Chidi in Finance for invoice review, issue and client delivery.')
+        if not row.invoice_id:
+            from .chat_line_actions import track
+            return track(f.conversation, f.state)
+        panel = f.read(invoice_stations.read, row.pk)
+        f.state['invoice_target'] = invoice.target(panel)
+        if not panel['invoice']:
+            raise Unavailable(invoice.CHANGED)
+        if action in ('stations', 'invoice_history') or panel['prepare']['replacement'] or panel['invoice']['issue_id']:
+            return invoice.card(f.conversation, row, panel, detail=detail, history=action == 'invoice_history')
+        if action == 'release_invoice':
+            if 'release_invoice' not in detail['actions']:
+                return invoice.card(f.conversation, row, panel, detail=detail)
+            return invoice.release(f, row, detail, panel)
+        if not tasks and action == 'preview':
+            return invoice.card(f.conversation, row, panel, detail=detail)
     if not tasks:
         raise Unavailable(detail['blocker'] or detail['next_step'])
     offers = [(r['id'], f"{r['role']} · {r['status']} · review #{r['id']}") for r in tasks]
@@ -68,7 +84,8 @@ def finance_action(f, action, row):
             raise Unavailable('I can’t verify the current invoice packet for this item. Check its preparation and review routing.')
         f.facts.extend([('Invoice', f"{packet['reference']} · v{packet['version']}"),
                         ('Amount', f"{packet['currency']} {packet['amount']} · {packet['basis'].replace('_', ' ')}"),
-                        ('Prepared by', packet['prepared_by']), ('Recipient', packet['recipient'] or 'Not visible to you')])
+                        ('Prepared by', packet['prepared_by']), ('Internal recipient', packet['recipient'] or 'Not visible to you')])
+        f.facts.extend(invoice.review_facts(packet, panel))
         if packet.get('billing_reference'):
             f.facts.append(('Billing reference', packet['billing_reference']))
         if context.get('recipient_change'):
@@ -85,19 +102,11 @@ def finance_action(f, action, row):
             suggestions.append('Set billing reference')
         if info['can_decide']:
             suggestions.extend(verdict.capitalize() for verdict in info['verdicts'] if verdict in VERDICTS)
-        if 'release_invoice' in detail['actions'] and packet and packet['recipient']:
-            suggestions.append('Send this invoice')
+        if 'release_invoice' in detail['actions'] and packet and detail.get('invoice_release'):
+            suggestions.append('Issue this invoice')
         lines = [f'{label} · {value}' for label, value in f.facts]
         lines.append(detail['blocker'] or detail['next_step'])
         return show(f, '\n'.join(lines), suggestions=suggestions)
-    if action == 'release_invoice' and row.definition == INVOICE:
-        if not packet['recipient']:
-            raise Unavailable('I can’t verify the intended recipient with your current access. Check the release station before sending.')
-        body = dict(expected_revision=detail['revision'], action='release_invoice')
-        f.confirm('Confirm send', [body, packet],
-                  'I’ll authorise issue of this exact invoice to the approved recipient. The coordinator will check the delivery receipt.')
-        invoke(f.actor, work.action, row.pk, body=body)
-        return recorded(f, 'The invoice release request was accepted. Delivery still needs its own receipt.', status='Release requested')
     body = dict(expected_revision=info['revision'])
     if action == 'claim':
         if not info['can_claim']:
@@ -220,6 +229,9 @@ def document_action(f, action):
     version = panel.get('document_version_id') or document.get('version_id')
     verdicts = panel.get('review_verdicts') or panel.get('review', {}).get('verdicts', [])
     if not version or not document:
+        if line == MINUTES:
+            from .chat_line_notes import summary
+            return summary(f, panel)
         suggestions = steps
         return show(f, panel.get('next_action') or panel.get('next_step') or
                     'No draft is available for your review yet.', suggestions=suggestions, status='Awaiting draft')

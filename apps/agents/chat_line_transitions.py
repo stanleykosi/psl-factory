@@ -34,6 +34,9 @@ def rows_of(text):
 def confirm_minutes(f):
     pk = f.state['work_id']
     panel = f.read(minutes.detail, pk)
+    if panel['notes']['too_old']:
+        from .chat_line_notes import summary
+        return summary(f, panel)
     if not panel['can_confirm']:
         raise Unavailable(panel.get('next_step') or 'Confirmation is not open to you on these minutes.')
     options = f.read(meeting_records.options, f.state['case_id'])

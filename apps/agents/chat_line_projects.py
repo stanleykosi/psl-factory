@@ -10,7 +10,7 @@ from apps.identity.services import visible_cases
 from apps.pmo import rfp_assignment_queue
 from apps.pmo.models import ActionItem
 
-from . import chat_line_bid_intake, chat_line_bid_prices, chat_line_support, chat_line_workbook
+from . import chat_line_bid_intake, chat_line_bid_prices, chat_line_retrospective, chat_line_support, chat_line_workbook
 from .chat_line_closure import FINANCE, FINANCE_CHECK, FINANCE_TITLE
 from .chat_line_inputs import project
 from .chat_line_tools import Unavailable, cache_read, cases, command_text, invoke, normal, parse_when
@@ -23,7 +23,7 @@ MILESTONE = 'milestone'
 ASSIGN_BID = 'assign_bid'
 HEADINGS = {ASSIGN_BID: 'Assign a bid manager', MILESTONE: 'Complete a milestone', 'details': 'Project actions', **OPTIONS, **FINANCE_TITLE,
             **chat_line_support.PROJECT, **chat_line_bid_intake.HEADINGS, **chat_line_bid_prices.TITLE,
-            **chat_line_workbook.HEADINGS}
+            **chat_line_workbook.HEADINGS, **chat_line_retrospective.HEADINGS}
 FINANCE_ACTIONS = set(FINANCE_TITLE) | set(chat_line_bid_prices.TITLE)
 
 
@@ -33,6 +33,9 @@ def command(q, persona='tola'):
         if price:
             return price
     if persona == 'tola':
+        retro = chat_line_retrospective.command(q)
+        if retro:
+            return retro
         tracker = chat_line_workbook.command(q)
         if tracker:
             return tracker
@@ -87,6 +90,8 @@ def candidates(conversation, action, *, exact=None):
         return possible.filter(rfpcase__current_intake__isnull=False).order_by('title', 'pk')
     if action in chat_line_workbook.HEADINGS:
         permissions = chat_line_workbook.access(action)
+    if action in chat_line_retrospective.HEADINGS:
+        permissions = chat_line_retrospective.access(action)
     permitted = granted(conversation.actor, permissions)
     return cases(conversation).filter(pk__in=visible_cases(conversation.actor).values('pk')).filter(
         pk__in=permitted.values('pk')).order_by('title', 'pk')
@@ -95,6 +100,8 @@ def candidates(conversation, action, *, exact=None):
 def plan(f, previous):
     action = command(normal(command_text(f.text)), f.conversation.persona)
     f.state.update(action=action)
+    if action in chat_line_retrospective.HEADINGS:
+        return chat_line_retrospective.plan(f, previous)
     if action in chat_line_bid_prices.TITLE:
         return chat_line_bid_prices.plan(f, previous)
     if action in chat_line_workbook.HEADINGS:
@@ -160,6 +167,8 @@ def current(conversation, state):
         records = item_rows(rows[0]).filter(pk__in=[r[0] for r in state['items']])
         if sorted([r.pk, r.current_id] for r in records) != sorted(state['items']):
             return False
+    if state.get('meeting_id') and not chat_line_retrospective.current(conversation, state):
+        return False
     if state.get('item_id'):
         api.load_action(conversation.actor, cid, state['item_id'])
     return rows[0]
@@ -293,6 +302,8 @@ def apply(f):
         return Reply('I couldn’t find a bid waiting for an assignment in your current PMO scope.',
                      title=f.title, status='No bid to assign', suggestions=['Log a received bid', 'Show my work'])
     project(f, None, rows=options)
+    if action in chat_line_retrospective.HEADINGS:
+        return chat_line_retrospective.apply(f)
     if action in chat_line_workbook.HEADINGS:
         return chat_line_workbook.apply(f)
     if action in chat_line_bid_prices.TITLE:

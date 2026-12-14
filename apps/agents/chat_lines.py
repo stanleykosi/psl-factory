@@ -12,7 +12,7 @@ from apps.identity.factory_access import LineNotInRole, startable_lines
 from apps.workflows import factory, factory_views
 
 from . import assistant, chat_line_actions as actions, chat_line_billing as billing
-from . import chat_line_payments as payments, chat_line_projects as projects
+from . import chat_line_payments as payments, chat_line_projects as projects, chat_line_bid_reader as bid_reader
 from . import chat_service_activity as activity
 from .chat_line_inputs import (
     BID, INVOICE, ISSUE, LEADERSHIP, MENU, WEEKLY, bid_scope, catalogue, project_candidates, start,
@@ -121,10 +121,14 @@ def intent(conversation, question, previous):
     if has(BROWSE, q) or q in ('start', 'lines', 'pmo lines', 'finance lines', 'start something'):
         return 'browse'
     line = identify(conversation, q)
+    if not stage and line == BID and bid_reader.command(question):
+        return 'start'
     project_action = projects.command(q, conversation.persona) if not stage else ''
     if project_action and (conversation.persona == 'tola' or project_action in projects.FINANCE_ACTIONS):
         return 'project'
     if not stage and actions.recovery(q):
+        return 'action'
+    if not stage and conversation.persona == 'chidi' and actions.invoice_question(q, previous):
         return 'action'
     if not stage and conversation.persona == 'chidi' and billing.command(q):
         return 'billing'
@@ -160,7 +164,7 @@ def needs_worker(conversation, question, previous, *, hint=None):
     # Uploads, bank records and reconciliation can involve external I/O or a durable transaction.
     if normal(question) in CANCEL:
         return False
-    if previous.get('action') == 'tracker_import' and previous.get('attachments'):
+    if previous.get('action') in ('tracker_import', 'renew_notes') and previous.get('attachments'):
         return True
     if actions.recovery(normal(command_text(question))) == 'invoice_recheck':
         return True
@@ -329,10 +333,13 @@ def current(conversation, state):
         cache_read(conversation, 'conversation', attest)
         line = state.get('line')
         case_id = state.get('case_id')
-        if flow == 'bid_receipt':
+        if flow in ('bid_link', 'bid_receipt'):
+            if flow == 'bid_link' and not bid_reader.may_open_link(conversation, state):
+                return False
             receipt = cache_read(conversation, ('bid', case_id, state['receipt_id']),
                                  lambda: invoke(actor, received_bids.receipt, case_id, state['receipt_id']))
-            return bool(receipt and conversation.persona == 'tola' and cases(conversation).filter(pk=case_id).exists())
+            return bool(receipt and conversation.persona == 'tola' and
+                        (flow == 'bid_link' or cases(conversation).filter(pk=case_id).exists()))
         if flow == 'issue_receipt':
             return bool(conversation.persona == 'tola' and cases(conversation).filter(pk=case_id).exists()
                         and issues.issue_records(issues.project(actor, case_id)).filter(pk=state['issue_id']).exists())
@@ -390,6 +397,8 @@ def current(conversation, state):
 
 
 def refresh(conversation, state):
+    if state.get('action') == 'finance_reading' and current(conversation, state):
+        return billing.readings.refresh(conversation, state)
     if state.get('flow') == 'track' and current(conversation, state):
         try:
             return actions.track(conversation, state)
