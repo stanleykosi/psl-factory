@@ -298,6 +298,10 @@ def transition(actor, config_id, state):
                 PolicyState.objects.create(configuration=other, state='superseded', actor=actor)
     PolicyState.objects.create(configuration=config, state=state, actor=actor)
     event(actor, case, 'policy.' + state, configuration=config.pk)
+    if state == 'active' and config.component == 'D05.role_principal_assignments':
+        # 14 Dec 2026: the Finance Lead this Who does what names Finance runs the invoice line here (finance_projects).
+        from apps.identity.finance_projects import store_named
+        store_named(case)
     return config
 
 
