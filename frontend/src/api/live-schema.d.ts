@@ -305,7 +305,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the organisation Admin’s QuickBooks connection status */
+        /** Read the QuickBooks connection status (read only unless the person is an organisation Admin) */
         get: operations["intuit_status"];
         put?: never;
         post?: never;
@@ -8364,6 +8364,32 @@ export interface operations {
                         redirect_uri: string | null;
                         missing: string[];
                         invoice_read_binding: string;
+                        can_manage: boolean;
+                        sample: boolean;
+                        company_name: string | null;
+                        connected_by: string | null;
+                        connected_at: string | null;
+                        access_until: string | null;
+                        waiting_at_intuit: boolean;
+                        disconnected_by: string | null;
+                        disconnected_at: string | null;
+                        reads: {
+                            invoices: {
+                                /** Format: date-time */
+                                at: string;
+                                through: string | null;
+                            } | null;
+                            company: {
+                                /** Format: date-time */
+                                at: string;
+                                through: string | null;
+                            } | null;
+                            receivables: {
+                                /** Format: date-time */
+                                at: string;
+                                through: string | null;
+                            } | null;
+                        } | null;
                     };
                 };
             };
@@ -8467,6 +8493,32 @@ export interface operations {
                         redirect_uri: string | null;
                         missing: string[];
                         invoice_read_binding: string;
+                        can_manage: boolean;
+                        sample: boolean;
+                        company_name: string | null;
+                        connected_by: string | null;
+                        connected_at: string | null;
+                        access_until: string | null;
+                        waiting_at_intuit: boolean;
+                        disconnected_by: string | null;
+                        disconnected_at: string | null;
+                        reads: {
+                            invoices: {
+                                /** Format: date-time */
+                                at: string;
+                                through: string | null;
+                            } | null;
+                            company: {
+                                /** Format: date-time */
+                                at: string;
+                                through: string | null;
+                            } | null;
+                            receivables: {
+                                /** Format: date-time */
+                                at: string;
+                                through: string | null;
+                            } | null;
+                        } | null;
                     };
                 };
             };

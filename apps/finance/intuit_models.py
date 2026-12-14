@@ -18,3 +18,4 @@ class IntuitConnection(models.Model):
     pending_actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
     pending_until = models.DateTimeField(null=True)
     pending_configuration = models.CharField(max_length=64, blank=True)
+    company_name = models.CharField(max_length=200, blank=True)

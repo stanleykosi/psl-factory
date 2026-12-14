@@ -78,8 +78,9 @@ def verify_company(environment, realm, access):
     data = fetch(Request(f'{ORIGINS[environment]}/v3/company/{realm}/companyinfo/{realm}',
                          headers={'Authorization': 'Bearer ' + access, 'Accept': 'application/json'}))
     company = data.get('CompanyInfo') if isinstance(data, dict) else None
-    if not isinstance(company, dict) or not company.get('CompanyName'):
+    if not isinstance(company, dict) or not isinstance(company.get('CompanyName'), str) or not company['CompanyName']:
         raise ProviderError()
+    return company['CompanyName'][:200]
 
 
 def revoke(client, secret, refresh):
