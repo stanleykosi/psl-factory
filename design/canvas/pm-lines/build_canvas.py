@@ -104,6 +104,20 @@ def main():
             w, h = preview(f)
             boards[f.name] = {'x': xs.get(f.name.split('-')[2], x), 'y': tallest + 160, 'w': w, 'h': h, 'page': 'a1', 'title': title(f)}
             order.append(f.name)
+    a02 = sorted(ROOT.glob('A02-assistant-*.dc.html'))
+    if a02:
+        pages.append({'id': 'a2', 'name': 'A2 \u00b7 Assistant: AI-first chat'})
+        x, xs, tallest = 0, {}, 0
+        for f in [f for f in a02 if f.name.endswith('-desktop.dc.html')]:
+            w, h = preview(f)
+            boards[f.name] = {'x': x, 'y': 0, 'w': w, 'h': h, 'page': 'a2', 'title': title(f), 'expand': 'fill'}
+            order.append(f.name); xs[f.name.split('-')[2]] = x
+            x += w + 80; tallest = max(tallest, h)
+        for f in [f for f in a02 if f.name.endswith('-phone.dc.html')]:
+            w, h = preview(f)
+            boards[f.name] = {'x': xs.get(f.name.split('-')[2], x), 'y': tallest + 160, 'w': w, 'h': h, 'page': 'a2', 'title': title(f)}
+            order.append(f.name)
+
     canvas = {
         'v': 3,
         'createdOnFiles': old.get('createdOnFiles', {'v': 1, 'at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}),

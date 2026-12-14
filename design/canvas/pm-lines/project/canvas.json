@@ -89,6 +89,10 @@
   {
    "id": "a1",
    "name": "A1 · Assistant: four concepts"
+  },
+  {
+   "id": "a2",
+   "name": "A2 · Assistant: AI-first chat"
   }
  ],
  "boards": {
@@ -1528,6 +1532,125 @@
    "h": 999,
    "page": "a1",
    "title": "A01 Concept D &#183; phone &#183; confirm"
+  },
+  "A02-assistant-1-home-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 940,
+   "page": "a2",
+   "title": "A02 Assistant · Home: Tola greets you, one box, four starters · desktop",
+   "expand": "fill"
+  },
+  "A02-assistant-2-thinking-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "a2",
+   "title": "A02 Assistant · Thinking: steps tick off as Tola reads the RFP · desktop",
+   "expand": "fill"
+  },
+  "A02-assistant-3-asks-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "a2",
+   "title": "A02 Assistant · Asks: the one thing the RFP leaves out · desktop",
+   "expand": "fill"
+  },
+  "A02-assistant-4-confirm-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1290,
+   "page": "a2",
+   "title": "A02 Assistant · Confirm: every value with its source and a Why? · desktop",
+   "expand": "fill"
+  },
+  "A02-assistant-5-done-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1220,
+   "page": "a2",
+   "title": "A02 Assistant · Done: logged, and the next step offered · desktop",
+   "expand": "fill"
+  },
+  "A02-assistant-6-cant-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 930,
+   "page": "a2",
+   "title": "A02 Assistant · Can’t: names who can, and what is not yours to see · desktop",
+   "expand": "fill"
+  },
+  "A02-assistant-7-transcript-desktop.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 1200,
+   "page": "a2",
+   "title": "A02 Assistant · Transcript: which project, upload, draft minutes · desktop",
+   "expand": "fill"
+  },
+  "A02-assistant-1-home-phone.dc.html": {
+   "x": 0,
+   "y": 1450,
+   "w": 390,
+   "h": 960,
+   "page": "a2",
+   "title": "A02 Assistant · Home: Tola greets you, one box, four starters · phone"
+  },
+  "A02-assistant-2-thinking-phone.dc.html": {
+   "x": 1520,
+   "y": 1450,
+   "w": 390,
+   "h": 1100,
+   "page": "a2",
+   "title": "A02 Assistant · Thinking: steps tick off as Tola reads the RFP · phone"
+  },
+  "A02-assistant-3-asks-phone.dc.html": {
+   "x": 3040,
+   "y": 1450,
+   "w": 390,
+   "h": 844,
+   "page": "a2",
+   "title": "A02 Assistant · Asks: the one thing the RFP leaves out · phone"
+  },
+  "A02-assistant-4-confirm-phone.dc.html": {
+   "x": 4560,
+   "y": 1450,
+   "w": 390,
+   "h": 1700,
+   "page": "a2",
+   "title": "A02 Assistant · Confirm: every value with its source and a Why? · phone"
+  },
+  "A02-assistant-5-done-phone.dc.html": {
+   "x": 6080,
+   "y": 1450,
+   "w": 390,
+   "h": 1490,
+   "page": "a2",
+   "title": "A02 Assistant · Done: logged, and the next step offered · phone"
+  },
+  "A02-assistant-6-cant-phone.dc.html": {
+   "x": 7600,
+   "y": 1450,
+   "w": 390,
+   "h": 1120,
+   "page": "a2",
+   "title": "A02 Assistant · Can’t: names who can, and what is not yours to see · phone"
+  },
+  "A02-assistant-7-transcript-phone.dc.html": {
+   "x": 9120,
+   "y": 1450,
+   "w": 390,
+   "h": 1600,
+   "page": "a2",
+   "title": "A02 Assistant · Transcript: which project, upload, draft minutes · phone"
   }
  },
  "order": [
@@ -1699,7 +1822,21 @@
   "A01-concept-a-phone.dc.html",
   "A01-concept-b-phone.dc.html",
   "A01-concept-c-phone.dc.html",
-  "A01-concept-d-phone.dc.html"
+  "A01-concept-d-phone.dc.html",
+  "A02-assistant-1-home-desktop.dc.html",
+  "A02-assistant-2-thinking-desktop.dc.html",
+  "A02-assistant-3-asks-desktop.dc.html",
+  "A02-assistant-4-confirm-desktop.dc.html",
+  "A02-assistant-5-done-desktop.dc.html",
+  "A02-assistant-6-cant-desktop.dc.html",
+  "A02-assistant-7-transcript-desktop.dc.html",
+  "A02-assistant-1-home-phone.dc.html",
+  "A02-assistant-2-thinking-phone.dc.html",
+  "A02-assistant-3-asks-phone.dc.html",
+  "A02-assistant-4-confirm-phone.dc.html",
+  "A02-assistant-5-done-phone.dc.html",
+  "A02-assistant-6-cant-phone.dc.html",
+  "A02-assistant-7-transcript-phone.dc.html"
  ],
  "notes": {},
  "designSystems": [
