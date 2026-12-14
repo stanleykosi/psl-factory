@@ -84,6 +84,7 @@ jobs:
           tests.test_invoicing_flow
           tests.test_finance_milestone_no_review
           tests.test_psl_invoice_rules
+          tests.test_invoice_stations
 
       - name: backend · legacy issue register & role chooser suites (PostgreSQL 16)
         env:
