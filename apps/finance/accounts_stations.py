@@ -272,6 +272,8 @@ def save(actor, work_id, station, expected_version, payload):
     if not worked(work):
         raise ValidationError('Send the accounts for review first.')
     source, run = mapping_of(work)
+    if source is None or run is None:
+        raise ValidationError('Chidi has not finished lining up the accounts.')
     if station == 'adjustments':
         from apps.workflows import factory_accounting as native
         ids = list(payload['adjustment_ids'])

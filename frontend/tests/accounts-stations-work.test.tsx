@@ -11,6 +11,7 @@ import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { accountingCommands, type Readback } from '@/features/accounts-intake/accountingAdapter';
 import type { AccountingRead, MappingRead } from '@/features/accounts-intake/model';
+import { accountsHeading, monthWord } from '@/features/finance/accounts-stations/AccountsHeader';
 import { AccountsStations } from '@/features/finance/accounts-stations/AccountsStations';
 import { stationCommands } from '@/features/finance/accounts-stations/commands';
 import { minus, naira, stationOf, sumOf, type Back, type StationsRead } from '@/features/finance/accounts-stations/model';
@@ -259,5 +260,14 @@ describe('the station rules', () => {
     expect(minus(null, '1')).toBeNull();
     expect(naira('-2200')).toBe('−₦2,200');
     expect(naira(null)).toBe('Not known yet');
+  });
+});
+
+describe('the page header', () => {
+  it('names the month and the entity from the mapping, and keeps the ordinary header until there is one', () => {
+    expect(monthWord('2026-11')).toBe('November 2026');
+    const head = accountsHeading({ work: WORK, caseId: 'c', mapping: MAPPING, mappingFailed: false, extracts: [] }, true, false);
+    expect(head).toMatchObject({ title: 'Management accounts', subtitle: 'PSL Group · November 2026 accounts', current: 'Management accounts · November 2026', crumbs: [{ label: 'Finance' }] });
+    expect(accountsHeading({ work: WORK, caseId: 'c', mapping: null, mappingFailed: false, extracts: [] }, true, false)).toBeNull();
   });
 });
