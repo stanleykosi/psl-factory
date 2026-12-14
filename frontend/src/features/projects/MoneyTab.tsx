@@ -8,12 +8,12 @@
 import type { ReactNode } from 'react';
 
 import type { ApiError } from '@/api/errors';
-import { EmptyState, Link, Unknown, When } from '@/components';
+import { EmptyState, formatDate, formatDayMonth, Link, Unknown, When } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
 import { clientOf, type Journey } from './model';
-import { signedSource, stageAmount, stageRows, stateTag, weekdayDate, type MoneyItem, type StageRow } from './moneyModel';
+import { approverList, contractBasis, signedSource, stageAmount, stageRows, stateTag, weekdayDate, type BillingRecord, type MoneyItem, type StageRow } from './moneyModel';
 import { useMoney } from './useMoney';
 
 import './money.css';
@@ -26,7 +26,7 @@ function Amount({ row }: { row: StageRow }) {
 }
 
 function StateTag({ row }: { row: StageRow }) {
-  const { tone, text } = stateTag(row.state);
+  const { tone, text } = stateTag(row.state, row.paidOn);
   return <span className={`money__tag money__tag--${tone}`}>{text}</span>;
 }
 
@@ -41,6 +41,8 @@ function Stage({ row }: { row: StageRow }) {
   const due = weekdayDate(row.due);
   const milestone = row.milestone ?? (row.onSigning ? 'Signed SOW received' : undefined);
   const reference = row.reference && (row.document ? <Link href={row.document}>{row.reference}</Link> : row.reference);
+  // The tag already says paid or overdue, so a sent day replaces the state's sentence.
+  const detail = row.sentOn ? `sent ${formatDayMonth(row.sentOn)}` : row.state.detail;
   return (
     <li className="money__stage">
       <span className="money__title">
@@ -60,21 +62,21 @@ function Stage({ row }: { row: StageRow }) {
         <StateTag row={row} />
         <span className="money__sub">
           {reference}
-          {reference && row.state.detail && ' · '}
-          {row.state.detail}
+          {reference && detail && ' · '}
+          {detail}
         </span>
       </span>
     </li>
   );
 }
 
-function RecordLine({ client, signedAt }: { client: string | undefined; signedAt: string | null | undefined }) {
+function RecordLine({ client, signedAt, approvers }: { client: string | undefined; signedAt: string | null | undefined; approvers: readonly string[] }) {
   return (
     <p className="money__note">
       <strong>
         From the signed SOW · created automatically when {client ?? 'the client'} signed{signedAt ? <> on <When value={signedAt} show="date" /></> : ''}.
       </strong>{' '}
-      The price and the billing split were approved at Costing, so nothing is typed in again and no one checks it here. A change to the contract goes through Request a change.
+      The price and the billing split were approved at Costing{approvers.length > 0 && ` by ${approverList(approvers)}`}, so nothing is typed in again and no one checks it here. A change to the contract goes through Request a change.
     </p>
   );
 }
@@ -94,7 +96,9 @@ function Fact({ term, detail, children }: { term: string; detail?: string; child
 const names = (rows: StageRow[]) => rows.map((r) => r.name).join(', ');
 
 /** The summary beside the stages: counts of stages and each stage's own figure; no amount is added to another. */
-function Summary({ title, rows, asOf }: { title: string; rows: StageRow[]; asOf: string | undefined }) {
+function Summary({ title, rows, asOf, record, base }: { title: string; rows: StageRow[]; asOf: string | undefined; record: BillingRecord | null; base: string }) {
+  // A total shows only when the API sends it; a null one adds nothing, and nothing is worked out here.
+  const total = (amount: string | null | undefined) => (record && amount ? stageAmount(amount, record.currency) : undefined);
   const invoiced = rows.filter((r) => ['sent', 'part_paid', 'overdue', 'paid'].includes(r.state.code));
   const paid = rows.filter((r) => r.state.code === 'paid');
   const overdue = rows.filter((r) => r.state.code === 'overdue');
@@ -104,15 +108,20 @@ function Summary({ title, rows, asOf }: { title: string; rows: StageRow[]; asOf:
     <aside aria-label="Summary" className="money__summary">
       <div className="money__summaryhead">MONEY · {title.toUpperCase()}</div>
       <div className="money__summarybody">
-        <Fact term="Invoiced so far" detail={`${invoiced.length} of ${rows.length} stages`} />
-        {paid.length > 0 && <Fact term="Paid so far" detail={names(paid)} />}
+        {total(record?.contract) && <Fact term="Contract" detail={`Signed SOW ${record?.reference}`}>{total(record?.contract)}</Fact>}
+        <Fact term="Invoiced so far" detail={`${invoiced.length} of ${rows.length} stages`}>{total(record?.invoiced)}</Fact>
+        {paid.length > 0 && (
+          <Fact term="Paid so far" detail={paid.map((r) => (r.paidOn ? `${r.name} · paid ${formatDate(r.paidOn)}` : r.name)).join(', ')}>
+            {total(record?.paid)}
+          </Fact>
+        )}
         {overdue.map((row) => (
           <Fact key={row.position} term="Overdue" detail={`${row.name} · due ${weekdayDate(row.due) ?? 'date unknown'}`}>
             {row.state.days_overdue !== null && <span className="money__tag money__tag--overdue money__tag--small">{row.state.days_overdue} {row.state.days_overdue === 1 ? 'day' : 'days'}</span>}{' '}
             {stageAmount(row.state.owed, row.currency) ?? <Unknown />}
           </Fact>
         ))}
-        {left.length > 0 && <Fact term="Left to invoice" detail={names(left)} />}
+        {left.length > 0 && <Fact term="Left to invoice" detail={names(left)}>{total(record?.left_to_invoice)}</Fact>}
         {next && (
           <>
             <div className="money__next">
@@ -129,6 +138,14 @@ function Summary({ title, rows, asOf }: { title: string; rows: StageRow[]; asOf:
         <span className="money__sub">
           From Finance’s invoices for {title}. {asOf && <>Updated <When value={asOf} show="daytime" />.</>}
         </span>
+        {record && (
+          <span className="money__refs">
+            <span className="money__reflabel">REFERENCE</span>
+            <Link href={`${base}/documents`}>Signed SOW</Link>
+            {record.plan_version !== null && <Link href={`${base}/milestones`}>Plan version {record.plan_version}</Link>}
+            {record.approvers.length > 0 && <Link href={`${base}/documents`}>Costing approval</Link>}
+          </span>
+        )}
       </div>
     </aside>
   );
@@ -161,17 +178,37 @@ function Next({ rows }: { rows: StageRow[] }) {
 function BillingRecord({ journey, rows, items, base }: { journey: Journey; rows: StageRow[]; items: MoneyItem[]; base: string }) {
   const client = clientOf(journey.title);
   const source = signedSource(items);
+  const record = journey.facts.finance?.record ?? null;
+  const signedOn = weekdayDate(source?.at ?? record?.signed_on);
+  const contract = record?.contract ? stageAmount(record.contract, record.currency) : undefined;
   return (
     <section aria-label="Billing record" className="money__record">
       <div className="money__recordhead">
         <strong>Billing record · read only</strong>
         <span className="money__tag money__tag--paid">FROM THE SIGNED SOW</span>
       </div>
-      <RecordLine client={client} signedAt={source?.at} />
-      {client && <Row term="Client">{client}</Row>}
+      <RecordLine client={client} signedAt={source?.at ?? record?.signed_on} approvers={record?.approvers ?? []} />
+      {client && (
+        <Row term="Client">
+          {client}
+          {record?.contact && <span className="money__sub">Contact for invoices: {[record.contact.name, record.contact.role].filter(Boolean).join(', ')}</span>}
+        </Row>
+      )}
       <Row term="Contract" action={<Link href={`${base}/documents`}>Open SOW</Link>}>
-        Signed SOW{weekdayDate(source?.at) && <span className="money__sub">Signed {weekdayDate(source?.at)}</span>}
+        Signed SOW{record && ` ${record.reference}`}
+        {signedOn && (
+          <span className="money__sub">
+            Signed {signedOn}
+            {record?.recorded_by && ` · recorded by ${record.recorded_by}`}
+          </span>
+        )}
       </Row>
+      {record && contract && (
+        <Row term="Contract value">
+          <span className="money__value">{contract}</span>
+          <span className="money__sub">{contractBasis(record)}</span>
+        </Row>
+      )}
       <div className="money__stageshead">
         <span className="money__stagestitle">
           <strong>Billing stages</strong>
@@ -189,6 +226,13 @@ function BillingRecord({ journey, rows, items, base }: { journey: Journey; rows:
           <Stage key={row.position} row={row} />
         ))}
       </ol>
+      {contract && (
+        <div className="money__total">
+          <strong>Total · {rows.length} {rows.length === 1 ? 'stage' : 'stages'}</strong>
+          <span className="money__value">{contract}</span>
+          <span className="money__sub">The signed SOW’s total fee</span>
+        </div>
+      )}
       <Next rows={rows} />
       <p className="money__foot">Read only for the PM. Finance prepares, sends and marks invoices paid; you see each state here as it changes.</p>
     </section>
@@ -238,7 +282,7 @@ export function MoneyTab({ journey, base }: { journey: Journey; base: string }) 
   return (
     <div className="money__body">
       <BillingRecord journey={journey} rows={rows} items={items} base={base} />
-      <Summary title={journey.title} rows={rows} asOf={money.status === 'ready' ? money.money.as_of : undefined} />
+      <Summary title={journey.title} rows={rows} asOf={money.status === 'ready' ? money.money.as_of : undefined} record={journey.facts.finance?.record ?? null} base={base} />
     </div>
   );
 }

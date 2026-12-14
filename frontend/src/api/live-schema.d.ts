@@ -30504,7 +30504,28 @@ export interface operations {
                                         paid: string | null;
                                         owed: string | null;
                                     };
+                                    sent_on?: string | null;
+                                    paid_on?: string | null;
                                 }[];
+                                record?: {
+                                    reference: string;
+                                    version: number;
+                                    /** Format: date */
+                                    signed_on: string;
+                                    recorded_by: string | null;
+                                    contact: {
+                                        name: string;
+                                        role: string | null;
+                                    } | null;
+                                    approvers: string[];
+                                    plan_version: number | null;
+                                    currency: string;
+                                    basis: string;
+                                    contract: string | null;
+                                    invoiced: string | null;
+                                    paid: string | null;
+                                    left_to_invoice: string | null;
+                                } | null;
                             } | null;
                             engagement: {
                                 route: string;

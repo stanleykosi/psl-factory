@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { amountText, invoiceLines, isMoney, stageAmount, stageLabel, stateTag, weekdayDate, type InvoiceState, type Money, type MoneyItem } from '@/features/projects/moneyModel';
+import { amountText, approverList, contractBasis, invoiceLines, isMoney, stageAmount, stageLabel, stateTag, weekdayDate, type InvoiceState, type Money, type MoneyItem } from '@/features/projects/moneyModel';
 
 const item = (over: Partial<MoneyItem> = {}): MoneyItem => ({
   key: 'k',
@@ -124,5 +124,22 @@ describe('F01 billing record helpers', () => {
     expect(weekdayDate('2026-12-07T23:30:00Z')).toBe('Tue 8 Dec 2026');
     expect(weekdayDate(null)).toBeUndefined();
     expect(weekdayDate('nope')).toBeUndefined();
+  });
+});
+
+describe('the record facts', () => {
+  const paid: InvoiceState = { code: 'paid', label: 'Paid', detail: 'Paid in full.', due_date: null, days_overdue: null, paid: null, owed: null };
+  it('names a paid state with its day, and a paid state without one plainly', () => {
+    expect(stateTag(paid, '2026-12-19')).toEqual({ tone: 'paid', text: 'Paid · 19 Dec' });
+    expect(stateTag(paid)).toEqual({ tone: 'paid', text: 'Paid' });
+  });
+  it('lists the approvers in the order sent', () => {
+    expect(approverList(['PM', 'PMO Lead', 'Finance Lead', 'CEO'])).toBe('the PM, PMO Lead, Finance Lead and CEO');
+    expect(approverList(['CEO'])).toBe('the CEO');
+    expect(approverList([])).toBe('');
+  });
+  it('names the currency and keeps an unnamed code', () => {
+    expect(contractBasis({ currency: 'NGN', basis: 'fixed price, billed by milestone' })).toBe('Naira · fixed price, billed by milestone');
+    expect(contractBasis({ currency: 'XOF', basis: 'fixed price' })).toBe('XOF · fixed price');
   });
 });

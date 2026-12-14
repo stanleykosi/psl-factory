@@ -16,6 +16,7 @@
 .money__rowval { display: flex; flex-direction: column; gap: 2px; font-size: 14px; font-weight: 600; min-width: 0; }
 .money__rowval .money__sub { font-weight: 400; }
 .money__rowaction { justify-self: end; font-weight: 600; font-size: 13px; }
+.money__value { font-family: var(--font-mono); font-size: 16px; font-weight: 500; white-space: nowrap; }
 .money__stageshead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-14px) 6px; background: var(--steel); border-top: var(--rule-strong) solid var(--ink); border-bottom: var(--rule-strong) solid var(--ink); }
 .money__stagestitle { display: flex; align-items: baseline; gap: var(--space-10px); flex-wrap: wrap; row-gap: 2px; }
 .money__stagestitle strong { font-family: var(--font-display); font-weight: 800; font-size: 15px; }
@@ -34,6 +35,11 @@
 .money__due { grid-column: 5; grid-row: 1; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .money__invoice { grid-column: 6; grid-row: 1; display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; }
 .money__met { font-size: 12px; font-weight: 600; color: var(--verified-ink); }
+
+.money__total { display: grid; grid-template-columns: minmax(0, 0.9fr) 192px minmax(0, 2.5fr); column-gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-14px); min-height: 48px; box-sizing: border-box; background: var(--steel); border-bottom: var(--rule-thin) solid var(--rule-soft); }
+.money__total strong { grid-column: 1; }
+.money__total .money__value { grid-column: 2; padding-left: 64px; }
+.money__total .money__sub { grid-column: 3; }
 
 .money__strip { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: 0 var(--space-14px); min-height: 30px; background: var(--steel); border-top: var(--rule-thin) solid var(--rule-soft); border-bottom: var(--rule-thin) solid var(--rule-soft); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em; color: var(--ink-muted); }
 .money__strip + .money__note { border-bottom: 0; }
@@ -62,6 +68,10 @@
 .money__summaryfoot time { font-family: inherit; }
 .money__summaryfoot { padding: var(--space-3) var(--space-4) var(--space-14px); border-top: var(--rule-strong) solid var(--ink); background: var(--steel); }
 
+.money__summaryfoot { display: flex; flex-direction: column; gap: var(--space-2); }
+.money__refs { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: baseline; font-size: 12px; }
+.money__reflabel { font-family: var(--font-mono); letter-spacing: 0.06em; color: var(--ink-muted); }
+
 /* phones: the record, then the summary, one column; each stage is a stacked block */
 @media (max-width: 719.98px) {
   .money__body { flex-direction: column; align-items: stretch; }
@@ -70,6 +80,9 @@
   .money__rowaction { grid-column: 2; justify-self: start; }
   .money__stageshead { flex-wrap: wrap; row-gap: 4px; }
   .money__cols { display: none; }
+  .money__total { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
+  .money__total .money__value { grid-column: 2; grid-row: 1; padding-left: 0; text-align: right; }
+  .money__total .money__sub { grid-column: 1 / -1; }
   .money__stage { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-1); align-items: baseline; padding: var(--space-10px) var(--space-14px); }
   .money__title { display: block; grid-column: 1; grid-row: 1; }
   .money__name { font-size: 15px; }

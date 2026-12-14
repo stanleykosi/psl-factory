@@ -1,5 +1,13 @@
 # Build progress log
 
+## 13 Dec 2026 — Money tab totals and record facts (API 1.115.0)
+
+The project read's `facts.finance` gained an optional `record` and each billing stage an optional `sent_on` and `paid_on`, so the Money tab shows what the F01 board shows. `record`: the signed total (`contract`), `invoiced`, `paid` and `left_to_invoice` (all worked out on the server from the stages' invoices and the cash allocated to them; null, never 0, when they cannot be read or for a reader without Finance read), the contract `reference` and `version`, `signed_on`, who recorded the signature (`recorded_by`), the billing `contact` (name and role), the Costing `approvers`, the confirmed `plan_version`, `currency` and `basis`.
+
+- The tab shows the Contract value row, the Total row, each summary amount, the contact under Client, the reference and recorder under Contract, the approvers sentence, the reference links, "Paid · 19 Dec" and "sent 14 Dec" - each only when the API sends a value. A PMO Lead who completes milestones (no Finance read) gets null amounts and no contact, as for the stage amounts.
+- Not filled: the board's "by <client signer>" (no record names the client's signer; the PM who recorded the signature is sent as `recorded_by`), and the Total row's "100%" (nothing in the browser adds shares). The Costing approval link goes to Documents (no Costing page route in the app).
+- Tests: `tests/test_invoicing_flow.py` (paid and sent stages, contact, approvers, limited reader); `frontend/tests/money.test.tsx`, `money-model.test.ts`.
+
 ## 13 Dec 2026 — Money tab rebuilt to the F01 board (billing record and invoice states)
 
 The project's Money tab now follows `F01-money-tab-desktop/phone`: a read-only "Billing record" marked "From the signed SOW", the stages (share, amount, milestone with Met/Completed/Planned, planned due date, plain invoice-state tag and the API's detail line), a "What happens next" strip, and a summary aside (phone: stacked below).
