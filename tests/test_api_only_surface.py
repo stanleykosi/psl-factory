@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
-from django.urls import reverse
+from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 
 from apps.core.factory_api.urls import contract
 from apps.workflows.models import FactoryProgress
@@ -11,7 +11,7 @@ from tests.factory_helpers import fixture
 from tests.helpers import setup_case
 
 
-@override_settings(ROOT_URLCONF='config.urls', PSL_DJANGO_UI=False, DEBUG=False)
+@override_settings(ROOT_URLCONF='config.urls', DEBUG=False)
 class ApiOnlySurfaceTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -32,18 +32,23 @@ class ApiOnlySurfaceTests(TestCase):
 
     def test_pages_and_static_assets_are_unavailable_with_a_valid_session(self):
         self.client.force_login(self.actor)
-        pages = ['/', reverse('login'), reverse('staff_accept_invite'),
-                 reverse('factory_recovery_token'), reverse('factory_detail', args=[self.work.pk])]
+        for name, args in [('login', []), ('staff_accept_invite', []), ('factory_recovery_token', []),
+                           ('factory_detail', [self.work.pk]), ('factory_background', [self.work.pk])]:
+            with self.subTest(name=name), self.assertRaises(NoReverseMatch):
+                reverse(name, args=args)
+        pages = ['/', '/accounts/login/', '/staff/join/', '/accounts/recovery/link/', f'/work/{self.work.pk}/']
         for url in pages:
+            with self.subTest(unregistered=url), self.assertRaises(Resolver404):
+                resolve(url)
             with self.subTest(url=url):
                 response = self.client.get(url)
-                self.assertEqual((response.status_code, response.json()['code']), (404, 'page_retired'))
+                self.assertEqual((response.status_code, response.json()['code']), (404, 'not_found'))
                 self.assertEqual(response.headers['Cache-Control'], 'no-store')
         response = self.client.get('/static/factory-work-client.js')
         self.assertEqual((response.status_code, response.json()['code']), (404, 'not_found'))
         payload = {'expected_revision': self.work.revision, 'enabled': True}
-        form = self.client.post(reverse('factory_background', args=[self.work.pk]), payload)
-        self.assertEqual((form.status_code, form.json()['code']), (404, 'page_retired'))
+        form = self.client.post(f'/work/{self.work.pk}/background/', payload)
+        self.assertEqual((form.status_code, form.json()['code']), (404, 'not_found'))
         self.assertFalse(FactoryProgress.objects.filter(work=self.work).exists())
 
     def test_json_session_csrf_and_work_access_keep_their_authority(self):

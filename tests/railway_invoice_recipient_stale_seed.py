@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -124,8 +123,7 @@ def prepare(invitation_id, user_id, *, hosted=False):
             invoice__obligation_key=invoice.obligation_key).exists():
         raise RuntimeError('This comparison cannot issue or send its synthetic invoice.')
     return {'case': str(case.pk), **marker.data, 'preserved': not created,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'overview_path': reverse('factory_detail', args=[work.pk]),
+            'decision_path': f'/api/v1/tasks/{task.pk}', 'overview_path': f'/api/v1/work/{work.pk}',
             'earlier_label': EARLIER_LABEL, 'current_label': CURRENT_LABEL, 'approval_reason': APPROVAL_REASON,
             'reviews': InvoiceReview.objects.filter(invoice=invoice).count()}
 

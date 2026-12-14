@@ -3,7 +3,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, TruncDate
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.models import AgentRun
@@ -132,6 +131,6 @@ def reminders(actor):
             continue
         detail = reminder_time_label(outcome) if outcome.remind_at else outcome.followup_on.isoformat()
         yield {'key':digest(['rfp-check',outcome.pk]),'label':'Bid follow-up due','subject':rfp.reference,
-               'detail':detail,'url':reverse('rfp',args=[rfp.case_id]),'group':'action',
+               'detail':detail,'url':f'/received-bids/{rfp.case_id}','group':'action',
                'at':outcome.created_at,'target_kind':'bid_followup',
                'api_url':f'/api/v1/projects/{rfp.case_id}'}

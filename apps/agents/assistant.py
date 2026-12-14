@@ -7,7 +7,6 @@ from uuid import uuid4
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters import openrouter
@@ -16,6 +15,7 @@ from apps.core.workbench import granted
 from apps.documents.contracts import digest
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases, department_cases, role_managed
 
+from .assistant_links import record_href
 from .assistant_models import AssistantConversation, AssistantTurn
 from . import assistant_access, assistant_images
 
@@ -134,7 +134,7 @@ def payroll_report_sources(conversation, publication_id=None):
              'fact': f'Report version {packet["report_version"]} for {packet["period"]} was received. '
                      'It covers reviewed staff-cost totals by business unit. Open the report for its '
                      'exact figures and the HR question options.',
-             'url': reverse('payroll_inspect', args=[conversation.case_id, 'report', publication]),
+             'url': record_href('payroll_report', conversation.case_id, publication),
              'record': {'field': 'payroll_report', 'pk': publication}}]
 
 
@@ -196,7 +196,7 @@ def official_rate_source(conversation):
     if official is None:
         return []
     rule, fact = official
-    return [{'label': 'Official costing workbook', 'fact': fact, 'url': reverse('commercial', args=[case.pk]),
+    return [{'label': 'Official costing workbook', 'fact': fact, 'url': record_href('rate_card', case.pk),
              'record': {'field': 'rate_card', 'pk': rule.pk}}]
 
 
@@ -214,16 +214,9 @@ def tool_context(conversation, *, question=''):
             return official_rate_source(conversation) + records(conversation, question) + chat_sources(conversation, question), []
         native, next_work = _tool_context(conversation)
         # Keep source pins needed to start drafts and specialist recipient reports.
-        draft_groups = {'packet': 'planning', 'requirements': 'planning', 'rfp_intake': 'bid', 'handoff': 'handoff'}
-        pinned = []
-        for source in native:
-            field = source.get('record', {}).get('field')
-            if field in draft_groups:
-                pinned.append(dict(source, url=reverse('department_records', args=[conversation.persona, conversation.case_id])
-                                   + '?group=' + draft_groups[field]))
-            elif field in ('bu_report', 'payroll_report') or source['url'].startswith(
-                    reverse('hrfinance', args=[conversation.case_id]) + 'snapshots/'):
-                pinned.append(source)
+        pinned_fields = {'packet', 'requirements', 'rfp_intake', 'handoff', 'bu_report', 'payroll_report',
+                         'hrfinance_snapshot'}
+        pinned = [source for source in native if source.get('record', {}).get('field') in pinned_fields]
         return official_rate_source(conversation) + pinned + records(conversation, question) + chat_sources(conversation, question), next_work
     sources, next_work = _tool_context(conversation)
     from .department_context import work_definitions
@@ -242,13 +235,13 @@ def _tool_context(conversation):
     check(actor, conversation)
     sources = []
 
-    def source(label, fact, route, *args, record=None):
-        item = {'label': label, 'fact': fact, 'url': reverse(route, args=args)}
+    def source(label, fact, url, *, record=None):
+        item = {'label': label, 'fact': fact, 'url': url}
         if record is not None:
             item['record'] = record
         sources.append(item)
 
-    source('Workspace', case.title, 'design_project', case.pk)
+    source('Workspace', case.title, record_href('workspace', case.pk))
     next_work = []
     if persona == 'tola':
         from apps.workflows.factory_definitions import DEFINITIONS
@@ -263,7 +256,7 @@ def _tool_context(conversation):
         for item in work:
             status = item.status.replace('_', ' ')
             source(DEFINITIONS[item.definition]['title'],
-                   f'Last recorded status: {status}. Updated {item.updated_at.isoformat()}.', 'factory_detail', item.pk)
+                   f'Last recorded status: {status}. Updated {item.updated_at.isoformat()}.', record_href('work', case.pk, item.pk))
         if granted(actor, ['factory.start', 'planning.read']).filter(pk=case.pk).exists():
             try:
                 packet, _ = planning.packet(case)
@@ -271,14 +264,14 @@ def _tool_context(conversation):
                 pass
             else:
                 source('Current planning packet', f'Planning packet version {packet.version} is available for intake.',
-                       'planning', case.pk, record={'field': 'packet', 'pk': packet.pk})
+                       record_href('packet', case.pk), record={'field': 'packet', 'pk': packet.pk})
                 next_work.append('planning/v1')
         if granted(actor, ['factory.start', 'commercial.prepare', 'commercial.read', 'costing.read',
                            'costing.source.read', 'evidence.add']).filter(pk=case.pk).exists():
             requirements = public_evidence(case.evidence.filter(kind='requirements')).only('version').order_by('-version').first()
             if requirements:
                 source('Commercial requirements', f'Requirements version {requirements.version} is available for commercial preparation.',
-                       'commercial', case.pk, record={'field': 'requirements', 'pk': requirements.pk})
+                       record_href('requirements', case.pk), record={'field': 'requirements', 'pk': requirements.pk})
                 next_work.append('commercial/v1')
         # 9 Dec 2026 (D-242): the assistant no longer proposes rfp-response/v1; bids go through Log a received bid -> Costing.
         if granted(actor, ['meeting.read']).filter(pk=case.pk).exists():
@@ -289,11 +282,11 @@ def _tool_context(conversation):
             for meeting in meetings:
                 source(f'Meeting · {meeting.reference}',
                        f'{meeting.current.purpose}. Recorded meeting on {meeting.current.occurred_at.date().isoformat()}, version {meeting.current.number}.',
-                       'meetings', case.pk, record={'field': 'meeting', 'pk': meeting.current_id})
+                       record_href('meeting', case.pk), record={'field': 'meeting', 'pk': meeting.current_id})
             milestones = Milestone.objects.filter(case=case, evidence_id__in=evidence_ids).order_by('-completed_at', '-pk')[:5]
             for milestone in milestones:
                 source(f'Milestone · {milestone.name}', f'Completion was recorded on {milestone.completed_at.date().isoformat()}.',
-                       'design_project_tab', case.pk, 'milestones', record={'field': 'milestone', 'pk': milestone.pk})
+                       record_href('milestone', case.pk), record={'field': 'milestone', 'pk': milestone.pk})
     elif persona == 'chidi':
         from apps.finance import bu
         from apps.finance.bu_models import BUReceipt
@@ -318,19 +311,20 @@ def _tool_context(conversation):
                     state += ', delivery receipt recorded'
                 source(f'{invoice.reference} v{invoice.version}',
                        f'{invoice.currency} {invoice.amount:f}. Invoice state: {state}. Payment is separate.',
-                       'finance_settlement', case.pk)
+                       record_href('invoice', case.pk, invoice.pk))
         if finance_reader and granted(actor, ['factory.start']).filter(pk=case.pk).exists():
             from apps.finance.models import Handoff
 
             handoffs = list(Handoff.objects.filter(case=case).select_related('milestone').order_by('-pk')[:5])
             for handoff in handoffs:
                 source('Milestone handoff', f'Finance received completion evidence for {handoff.milestone.name}.',
-                       'case', case.pk, record={'field': 'handoff', 'pk': handoff.pk})
+                       record_href('handoff', case.pk), record={'field': 'handoff', 'pk': handoff.pk})
             if handoffs:
                 next_work.append('pmo-finance/v1')
         if granted(actor, ['bu.read', 'bu.report.read']).filter(pk=case.pk).exists():
-            report_ids = BUReceipt.objects.filter(actor=actor, report__work__case=case).order_by('-report_id').values_list('report_id', flat=True)[:3]
-            for report_id in report_ids:
+            reports = BUReceipt.objects.filter(actor=actor, report__work__case=case).order_by('-report_id').values_list(
+                'report_id', flat=True)[:3]
+            for report_id in reports:
                 try:
                     value = bu.read_report(actor, report_id)
                 except (PermissionDenied, ValidationError):
@@ -341,7 +335,7 @@ def _tool_context(conversation):
                 source(f'Reviewed business unit report {report_id}',
                        f'{value["period"]}. Total allocated: {value["currency"]} {value["allocated_total"]}. '
                        f'{first}.{coverage} Totals cover the selected source population.',
-                       'bu_inspect', case.pk, 'report', report_id, record={'field': 'bu_report', 'pk': report_id})
+                       record_href('bu_report', case.pk, report_id), record={'field': 'bu_report', 'pk': report_id})
         if not finance_reader and len(sources) == 1:
             return [], []
     else:
@@ -362,7 +356,7 @@ def _tool_context(conversation):
             source(f'HR handoff #{snapshot.pk}',
                    f"Accepted read-only handoff for {details['period']}. "
                    f"Purpose {details['purpose'].replace('_', ' ')}. Approved fields include {field_names}.",
-                   'hrfinance_snapshot', case.pk, snapshot.pk)
+                   record_href('hrfinance_snapshot', case.pk), record={'field': 'hrfinance_snapshot', 'pk': snapshot.pk})
     next_work.extend('assistant:' + target for target in PERSONAS
                      if target != persona and cases_for(actor, target).filter(pk=case.pk).exists())
     return sources, next_work
@@ -405,7 +399,7 @@ def cached_tool_context(conversation, *, question=''):
     if signature is None:
         return tool_context(conversation, question=question)
     access, latest = signature
-    key = 'assistant-ctx:' + hashlib.sha256('|'.join([str(conversation.pk), str(conversation.actor_id),
+    key = 'assistant-ctx:v2:' + hashlib.sha256('|'.join([str(conversation.pk), str(conversation.actor_id),
         conversation.updated_at.isoformat() if conversation.updated_at else '', question, repr(access),
         repr(latest)]).encode()).hexdigest()
     hit = cache.get(key)
@@ -463,8 +457,15 @@ def _context_access(conversation):
             # Project and issue visibility can change at the source between two polls of this chat.
             return None
     elif conversation.persona == 'chidi':
+        from apps.finance.bu_models import BUReceipt
         from apps.finance.document_models import FinanceDocument, ReviewedFinanceFigure
         from apps.finance.models import Invoice
+
+        # A receipt also depends on the publisher’s current authority and independent review.
+        # Recheck these with the native reader even if the recipient's own grants did not change.
+        if conversation.scope == 'project' and BUReceipt.objects.filter(
+                actor_id=conversation.actor_id, report__work__case_id=conversation.case_id).exists():
+            return None
         access.append(FinanceDocument.objects.filter(
             case__tenant=tenant, case__synthetic=synthetic,
         ).aggregate(latest_pk=Max('pk'), latest_upd=Max('updated_at')))

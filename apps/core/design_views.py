@@ -120,7 +120,7 @@ def overview(request):
 @never_cache
 def agents(request):
     from apps.agents import assistant
-    from apps.agents.assistant_views import owned_conversations
+    from apps.agents.assistant_presentation import owned_conversations
 
     departments = [(key, name, department) for key, (name, department, _) in assistant.PERSONAS.items()
                    if assistant.cases_for(request.user, key).exists()]

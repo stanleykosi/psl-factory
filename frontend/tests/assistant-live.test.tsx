@@ -19,9 +19,9 @@ import { useConversationList } from '@/features/assistant/useConversationList';
 import { assistantLive, assistantLiveLog, resetAssistantLive } from '../mock/assistant-live.mjs';
 import { useNodeUploads } from './assistant-bridge';
 
-const nav = vi.hoisted(() => ({ push: vi.fn() }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), search: '' }));
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/assistant', useRouter: () => ({ replace: vi.fn(), push: nav.push, prefetch: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/assistant', useRouter: () => ({ replace: vi.fn(), push: nav.push, prefetch: vi.fn() }), useSearchParams: () => new URLSearchParams(nav.search) }));
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const id = (n: number) => `96000000-0000-4000-8000-0000000096${String(n).padStart(2, '0')}`;
@@ -48,6 +48,7 @@ beforeEach(() => {
   override = undefined;
   gate = null;
   nav.push.mockClear();
+  nav.search = '';
   setCsrfToken('t');
   fetchStub = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
@@ -585,8 +586,31 @@ describe('images (AC13, AC14)', () => {
 });
 
 describe('passing to another agent (AC20)', () => {
-  it('offers only the other agents the person may use and goes to the returned conversation', async () => {
+  it('opens a completed handoff at the linked message without starting another transfer', async () => {
+    override = (_request, url) => {
+      if (!url.pathname.endsWith('/conversations/' + id(6))) return;
+      const original = assistantLive({ method: 'get', url, persona: 'pm' })[1];
+      const message = { ...original.messages[0], transfer_url: '/assistant/' + id(3) + '/' };
+      return json(200, { ...original, messages: [message, { ...message, id: turn(7), transfer_url: null }] });
+    };
+    nav.search = 'assistant_turn=' + turn(6);
     thread(id(6), ['tola', 'chidi']);
+    const existing = await screen.findByRole('link', { name: 'Open the transferred conversation' });
+    expect(existing.getAttribute('href')).toBe('/assistant/' + id(3));
+    expect(document.activeElement?.id).toBe('as-turn-' + turn(6));
+    expect(screen.queryByRole('button', { name: /Pass to/ })).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('offers no transfer without an authorised target', async () => {
+    thread(id(6), ['tola', 'zainab']);
+    await screen.findByText('Invoices are prepared by Chidi.');
+    expect(screen.queryByRole('button', { name: /Pass to/ })).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('offers only the exact named agent and goes to the returned conversation', async () => {
+    thread(id(6), ['tola', 'chidi', 'zainab']);
     await screen.findByText('Invoices are prepared by Chidi.');
     expect(screen.queryByRole('button', { name: 'Pass to Tola' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Pass to Zainab' })).toBeNull();
@@ -799,6 +823,21 @@ describe('actionable chat', () => {
     fireEvent.click(within(jumps).getByRole('button', { name: /Question 3/ }));
     expect(document.activeElement?.id).toBe('as-turn-' + turn(3));
     expect(box().value).toBe('Keep this draft');
+    expect(writes()).toHaveLength(0);
+  });
+
+  it.each([
+    ['chidi', 'agent=chidi&process=F01', 'Explain F01'],
+    ['tola', 'agent=tola&process=P63&track=1', 'Track P63'],
+    ['chidi', 'agent=tola&process=P01', ''],
+    ['chidi', 'agent=chidi&process=F46', ''],
+    ['tola', 'agent=tola&process=P01%20send%20invoice', ''],
+  ] as const)('opens the %s guide as an editable question only, using %s', (agent, query, expected) => {
+    nav.search = query;
+    home(agent);
+    expect(box().value).toBe(expected);
+    type('A different question');
+    expect(box().value).toBe('A different question');
     expect(writes()).toHaveLength(0);
   });
 
@@ -1140,6 +1179,73 @@ describe('actionable chat', () => {
     await screen.findByRole('button', { name: 'Download Excel' });
     await vi.advanceTimersByTimeAsync(12000);
     expect(reads(/turns\//)).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it.each([
+    ['chidi', 'business-unit-reports/81', 'Unit allocation', 'NGN 0'],
+    ['tola', 'shared-bids/74/releases/4', 'Published bid', '<b>Shared terms</b>\nhttps://foreign.example'],
+  ] as const)('opens %s evidence on demand, denies a stale re-open and never renders source markup', async (agent, suffix, label, value) => {
+    const url = '/api/v1/projects/' + caseOf(1) + '/assistant/' + suffix;
+    let visible = true;
+    override = (request, target) => {
+      if (target.pathname.endsWith('/conversations/' + id(1))) {
+        return json(200, { ...detail(), agent, messages: [{ ...first(), sources: [{ label, django_url: url }] }] });
+      }
+      if (target.pathname === url && request.method === 'GET') {
+        return visible ? json(200, { title: label, scope: 'Current release only', entries: [{ label: 'Approved entry', value }], secret: 'Private field' })
+          : json(404, { code: 'not_found', message: 'Private detail' });
+      }
+    };
+    thread(id(1));
+    const action = await screen.findByRole('button', { name: 'View source · ' + label });
+    expect(reads(/assistant\/(?:business-unit-reports|shared-bids)\//)).toHaveLength(0);
+    fireEvent.click(action);
+    await screen.findByText('Current release only');
+    const region = screen.getByRole('region', { name: label });
+    expect(region.textContent).toContain(value);
+    expect(region.querySelector('a, b, script')).toBeNull();
+    expect(region.textContent).not.toContain('Private field');
+    expect(reads(/assistant\/(?:business-unit-reports|shared-bids)\//)[0][0].cache).toBe('no-store');
+    fireEvent.click(screen.getByRole('button', { name: 'Close source · ' + label }));
+    expect(screen.queryByText('Current release only')).toBeNull();
+    visible = false;
+    fireEvent.click(screen.getByRole('button', { name: 'View source · ' + label }));
+    await screen.findByText(/I couldn’t open this source/);
+    expect(screen.queryByText('Approved entry')).toBeNull();
+    expect(screen.queryByText('Private detail')).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('shows no action for malformed, cross-project, wrong-agent or unsupported evidence metadata', async () => {
+    const root = '/api/v1/projects/' + caseOf(1) + '/assistant/';
+    const share = root + 'shared-bids/74/releases/9';
+    const sources = [share.replace(caseOf(1), caseOf(2)), share + '?next=/my-work', share + '/edit', share.replace('/74/', '/0/'),
+      root + 'business-unit-reports/83', root + 'other/4'].map((django_url, i) => ({ label: 'Source ' + i, django_url }));
+    override = (_r, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: [{ ...first(), sources }],
+      });
+    };
+    thread(id(1));
+    fireEvent.click(await screen.findByText('View 6 sources'));
+    expect(await screen.findByText('Source 0')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /View source ·/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Source \d/ })).toBeNull();
+    expect(reads(/projects\/.+\/assistant\//)).toHaveLength(0);
+  });
+
+  it('shows a plain explanation when a department bid no longer has readable text', async () => {
+    const url = '/api/v1/projects/' + caseOf(2) + '/assistant/shared-bids/31/releases/7';
+    override = (_request, target) => {
+      if (target.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), scope: 'department', messages: [{ ...first(), sources: [{ label: 'Bid', django_url: url }] }],
+      });
+      if (target.pathname === url) return json(200, { title: 'Shared bid', scope: 'Current release', entries: [] });
+    };
+    thread(id(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'View source · Bid' }));
+    expect(await screen.findByText('There’s no readable text in this release.')).toBeTruthy();
     expect(writes()).toHaveLength(0);
   });
 

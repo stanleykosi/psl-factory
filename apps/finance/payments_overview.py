@@ -8,7 +8,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Exists, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import render
-from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
@@ -71,7 +70,7 @@ def case_scope(actor, case, budget):
     ) if can(actor, case, action)}
     method = resolve('D14.allocation_rule_ref', case, budget=budget)
     ageing = method.status == 'ACTIVE' and reference_values(method.configuration, budget=budget)[0]['overdue_definition'] == 'due_date_before_as_of'
-    settlement = reverse('finance_settlement', args=[case.pk])
+    settlement = f'/projects/{case.pk}/money'
     return {'reminders': 'finance.reminder.read' in actions, 'ageing': ageing, 'settlement': settlement,
             'record_payment': {'finance.cash.record','evidence.add'}<=actions,
             'review_payment': bool({'finance.cash.verify','finance.cash.allocate'}.intersection(actions))}
@@ -83,14 +82,14 @@ def observation(invoice, scope, as_of, budget):
     row = {'invoice_id': invoice.pk, 'issue_id': issue.pk if issue else None, 'case_id': invoice.case_id,
            'reference': invoice.reference, 'workspace': invoice.case.title, 'customer': coverage.customer,
            'contract': coverage.contract, 'currency': invoice.currency, 'basis': invoice.amount_basis,
-           'records': scope['settlement'] + f'#invoice-{invoice.pk}', 'record_payment': None,
+           'records': f'/finance/invoices/{invoice.case_id}/{invoice.pk}' if issue else scope['settlement'], 'record_payment': None,
            'age_days': None, 'paid': None, 'owed': None, 'face': None}
     if not issue:
         return {**row, 'key': 'unknown', 'reason': 'The invoice issue is still being verified.'}
     if scope['record_payment']:
-        row['record_payment']=reverse('finance_record_payment',args=[invoice.case_id,issue.pk])
+        row['record_payment']=f'/finance/payments/{invoice.case_id}/invoices/{issue.pk}/record'
     elif scope['review_payment']:
-        row['review_payment']=reverse('finance_record_payment',args=[invoice.case_id,issue.pk])
+        row['review_payment']=f'/finance/payments/{invoice.case_id}/invoices/{issue.pk}/record'
     try:
         paid, owed, applied_changes, _ = balance(invoice, budget, include_sources=False)
     except ReadLimit:
@@ -104,7 +103,7 @@ def observation(invoice, scope, as_of, budget):
     if scope['ageing'] and invoice.due_date is not None:
         age_days = max((as_of - invoice.due_date).days, 0) if owed > 0 else 0
     key = 'voided' if voided else 'paid' if owed == 0 else 'part-paid' if paid > 0 else 'overdue' if age_days else 'issued'
-    reminder = reverse('design_payment_reminder', args=[invoice.case_id, issue.pk]) if scope['reminders'] and owed > 0 else None
+    reminder = f'/finance/payments/{invoice.case_id}/invoices/{issue.pk}/reminder' if scope['reminders'] and owed > 0 else None
     draft = PaymentReminderDraft.objects.filter(issue=issue).order_by('-number').values_list(
         'set_aside__pk', 'dispatch__receipt__pk').first() if reminder else None
     has_draft = draft == (None, None)

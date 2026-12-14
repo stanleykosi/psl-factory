@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import re
 from urllib.parse import urlsplit
 
 from django.contrib.auth import login as django_login, logout as django_logout, update_session_auth_hash
@@ -73,6 +74,9 @@ def frontend_next(value):
             or any(ord(char) < 32 or ord(char) == 127 for char in value)):
         return None
     path = urlsplit(value).path
+    if path == '/verified' or re.fullmatch(
+            r'/received-bids/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', path):
+        return value
     segments = path.split('/')
     if path == '/' or (segments[1] in FRONTEND_PAGES and not any(
             segment in ('.', '..') or '%' in segment for segment in segments)):

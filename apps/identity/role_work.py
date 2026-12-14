@@ -4,7 +4,6 @@ from django.db import transaction
 from django.db.models import Count, Exists, F, Func, JSONField, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
@@ -231,7 +230,7 @@ def card(row, actor):
             'role': row.membership.role, 'owner': actor_name(row.membership.user), 'mine': mine,
             'title': title,
             'due': item.current.due_at if item else None, 'state': STATE.get(state, state),
-            'url': reverse('role_work_detail', args=[row.pk]),
+            'url': '/my-work',
             'line': DEFINITIONS[row.work.definition]['title'] if row.work and row.work.definition in DEFINITIONS else None}
 
 
@@ -255,7 +254,7 @@ def workspace_decisions(actor, page):
             continue
         work = item['work']
         focused = 'decision' in SCREENS.get(work.definition,{})
-        url = reverse('factory_invoice_decision' if focused else 'factory_detail',args=[work.pk])
+        url = f'/work/{work.pk}/decide' if focused else f'/work/{work.pk}'
         api_url = f'/api/v1/work/{work.pk}/emergency' if work.definition == 'pmo-emergency/v1' else f'/api/v1/work/{work.pk}'
         rows.append({'work_id':work.pk,'title':item.get('title') or DEFINITIONS[work.definition]['title'],
                      'workspace':workspace_name(work.case),'state':item['state'],'url':url,'api_url':api_url})
@@ -281,7 +280,7 @@ def approval_desks(actor, page):
                     'payment_controls': f'/api/v1/projects/{case.pk}/payment-controls',
                     'emergencies': f'/api/v1/work?queue=decisions&line=pmo-emergency/v1&project={case.pk}',
                 }.get(route)
-                desks.append({'title':title,'workspace':workspace_name(case),'url':reverse(route,args=[case.pk]),
+                desks.append({'title':title,'workspace':workspace_name(case),'url':f'/projects/{case.pk}/money' if route == 'payment_controls' else '/my-work',
                               'api_url':api_url})
     return desks,len(cases)>DESK_PAGE_SIZE
 
@@ -293,7 +292,7 @@ def workspace_positions(actor):
     positions = [{'role': item.role, 'mode': item.mode, 'name': teams.scope_label(item.role, item.mode),
                   'area': teams.FOCUS[item.role][0], 'focus': teams.FOCUS[item.role][1],
                   'workspace': workspace_name(item.case), 'team': item.team.name if item.team else None,
-                  'invite_url': reverse('staff_team_invite',args=[item.case_id,item.team_id]) if item.mode=='lead' else None,
+                  'invite_url': '/setup/your-team' if item.mode=='lead' else None,
                   'manage_url': None}
                  for item in memberships[:50]]
     if len(positions)<50:
@@ -301,7 +300,7 @@ def workspace_positions(actor):
         area, focus = teams.FOCUS['admin']
         positions.extend({'role':'admin','mode':'administrator','name':'Admin','area':area,'focus':focus,
                           'workspace':workspace_name(case),'team':None,'invite_url':None,
-                          'manage_url':reverse('staff_teams',args=[case.pk])} for case in projects)
+                          'manage_url':'/setup/your-team'} for case in projects)
     return positions
 
 

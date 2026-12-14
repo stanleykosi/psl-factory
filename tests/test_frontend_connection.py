@@ -18,7 +18,7 @@ from apps.identity.models import Grant
 from tests.factory_helpers import fixture
 
 
-@override_settings(ROOT_URLCONF='config.urls', PSL_DJANGO_UI=False)
+@override_settings(ROOT_URLCONF='config.urls')
 class FrontendConnectionTests(TestCase):
     def test_signed_out_downloads_and_retired_forms_have_no_redirect(self):
         case = uuid4()
@@ -32,7 +32,7 @@ class FrontendConnectionTests(TestCase):
                 response = self.client.get(reverse(name, args=args))
                 self.assertEqual((response.status_code, response.json()['code']), (401, 'unauthenticated'))
                 self.assertNotIn('Location', response)
-        self.assertEqual(self.client.get('/accounts/login/').json()['code'], 'page_retired')
+        self.assertEqual(self.client.get('/accounts/login/').json()['code'], 'not_found')
         self.assertEqual(self.client.get('/api/v1/session').json()['next_url'], '/sign-in')
 
     def test_admin_signs_in_and_reads_roles_with_invites_disabled(self):

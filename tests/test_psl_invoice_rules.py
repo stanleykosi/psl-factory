@@ -261,9 +261,10 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
 
         # Losing the sender after a reservation must not invite a duplicate. A
         # mailbox finding can settle a stale attempt, never an active one.
-        attempt, _ = invoice_sends._reserve(lead,c.pk,issue.pk,dict(
-            kind='email',how='email',sent_to=emailed.sent_to,address=emailed.address,
-            sent_on=today,status='pending'))
+        with override_settings(**EMAIL):
+            attempt, _ = invoice_sends._reserve(lead,c.pk,issue.pk,dict(
+                kind='email',how='email',sent_to=emailed.sent_to,address=emailed.address,
+                sent_on=today,status='pending'))
         reconcile = dict(action='reconcile',send_id=attempt.pk,sent=False,
                          note='Checked the mailbox and transport records for this copy.')
         self.assertEqual(self.client.post(url+'/send',reconcile,content_type='application/json').status_code,422)

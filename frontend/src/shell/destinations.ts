@@ -14,7 +14,7 @@ export const DESTINATIONS: readonly DestinationInfo[] = [
 ];
 
 /** The path prefixes of the frame's pages, for the sign-in page's safe destination (signInNext.ts). Add a new route here. */
-export const FRAME_ROUTES: readonly string[] = ['/my-work', '/projects', '/overview', '/assistant', '/setup', '/clients', '/work', '/exceptions', '/finance', '/notifications', '/settings', '/verified'];
+export const FRAME_ROUTES: readonly string[] = ['/my-work', '/projects', '/overview', '/assistant', '/setup', '/clients', '/received-bids', '/work', '/exceptions', '/finance', '/notifications', '/settings', '/verified'];
 
 /** The destinations /me lists, matched by key, in display order. Keys the frame has no link for (clients) draw none. Presentation only; the API enforces access. */
 export function visibleDestinations(listed: Me['destinations']): DestinationInfo[] {
@@ -28,6 +28,6 @@ export function hasDestination(me: Me, key: DestinationKey): boolean {
 
 export function destinationForPath(pathname: string): DestinationInfo | undefined {
   // Clients sit under Projects (SCR-35 draws Projects current).
-  if (pathname === '/clients' || pathname.startsWith('/clients/')) return DESTINATIONS.find((d) => d.key === 'projects');
+  if (pathname === '/clients' || pathname.startsWith('/clients/') || pathname.startsWith('/received-bids/')) return DESTINATIONS.find((d) => d.key === 'projects');
   return DESTINATIONS.find((d) => pathname === d.href || pathname.startsWith(`${d.href}/`));
 }

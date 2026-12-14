@@ -18,7 +18,7 @@ type Props = {
   listChanged: () => void;
   uploadCaseId?: string;
 } & (
-  | { home: { agent: AgentName; prepare: (id: string) => void; open: (row: ConversationRow, message?: Message) => void } }
+  | { home: { agent: AgentName; initialText?: string; prepare: (id: string) => void; open: (row: ConversationRow, message?: Message) => void } }
   | { home?: never; conversationId: string; caseId: string; reload: () => Promise<Conversation | undefined>; append: (message: Message) => void }
 );
 
@@ -28,7 +28,7 @@ const release = (file: Attachment) => { if (file.src) URL.revokeObjectURL(file.s
 export function useSend(props: Props) {
   const { working, listChanged, home, uploadCaseId } = props;
   const caseId = 'caseId' in props ? props.caseId : undefined;
-  const [text, setText] = useState('');
+  const [text, setText] = useState(home?.initialText ?? '');
   const [sources, setSources] = useState<string[]>([]);
   const [images, setImages] = useState<Attachment[]>([]);
   const [pending, setPending] = useState<Pending>();

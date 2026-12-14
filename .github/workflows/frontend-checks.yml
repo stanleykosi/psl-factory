@@ -37,7 +37,6 @@ jobs:
       PGHOST: 127.0.0.1
       PGPORT: '5432'
       PSL_ENV: development
-      PSL_DJANGO_UI: '0'
     steps:
       - uses: actions/checkout@v4
         with:

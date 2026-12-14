@@ -34,7 +34,6 @@ jobs:
       PGHOST: 127.0.0.1
       PGPORT: '5432'
       PSL_ENV: development
-      PSL_DJANGO_UI: '0'
       PSL_OPENROUTER_COORDINATION: '0'
     steps:
       - uses: actions/checkout@v4
@@ -96,9 +95,7 @@ jobs:
           tests.test_invoice_stations
           tests.test_finance_lead_invoice_permissions
 
-      - name: backend · legacy issue, role chooser and bank receipt suites (PostgreSQL 16)
-        env:
-          PSL_DJANGO_UI: '1'
+      - name: backend · API issues, role chooser and bank receipts (PostgreSQL 16)
         run: >-
           python manage.py test --noinput -v 1
           tests.test_issues
@@ -115,6 +112,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - group: Staff-API
+            suites: >-
+              tests.test_factory_api tests.test_api_only_surface tests.test_factory_error_pages
+              tests.test_frontend_connection tests.test_factory_progress
+              tests.test_assistant_links tests.test_assistant_bu_aggregate
+              tests.test_quickbooks_native_link tests.test_quickbooks_mcp_native
+              tests.test_invoice_processing_seed tests.test_invoice_recipient_stale
+              tests.test_invoice_walkthrough_stations
           - group: Finance
             suites: >-
               tests.test_chat_operations tests.test_chat_reports tests.test_chat_billing
@@ -155,7 +160,6 @@ jobs:
       PGHOST: 127.0.0.1
       PGPORT: '5432'
       PSL_ENV: development
-      PSL_DJANGO_UI: '0'
       PSL_OPENROUTER_COORDINATION: '0'
     steps:
       - uses: actions/checkout@v4

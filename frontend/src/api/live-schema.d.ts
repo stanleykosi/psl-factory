@@ -6108,6 +6108,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{case_id}/assistant/business-unit-reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a current business unit aggregate received by this Finance reader */
+        get: operations["agents_business_unit_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/assistant/shared-bids/{bid_id}/releases/{sharing_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a currently shared bid from the reader’s own PMO workspace */
+        get: operations["agents_shared_bid"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assistant/conversations": {
         parameters: {
             query?: never;
@@ -44976,6 +45010,103 @@ export interface operations {
             };
         };
     };
+    agents_business_unit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        title: string;
+                        scope: string;
+                        entries: {
+                            label: string;
+                            value: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_shared_bid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                bid_id: number;
+                sharing_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        title: string;
+                        scope: string;
+                        entries: {
+                            label: string;
+                            value: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     agents_conversations: {
         parameters: {
             query?: never;
@@ -45156,6 +45287,8 @@ export interface operations {
                             started_work_id: number | null;
                             draft_url: string | null;
                             transfer_url: string | null;
+                            /** @enum {string} */
+                            transfer_agent?: "tola" | "chidi" | "zainab";
                             result?: {
                                 kind: string;
                                 title: string;
@@ -45273,6 +45406,8 @@ export interface operations {
                             started_work_id: number | null;
                             draft_url: string | null;
                             transfer_url: string | null;
+                            /** @enum {string} */
+                            transfer_agent?: "tola" | "chidi" | "zainab";
                             result?: {
                                 kind: string;
                                 title: string;
@@ -45368,6 +45503,8 @@ export interface operations {
                         started_work_id: number | null;
                         draft_url: string | null;
                         transfer_url: string | null;
+                        /** @enum {string} */
+                        transfer_agent?: "tola" | "chidi" | "zainab";
                         result?: {
                             kind: string;
                             title: string;

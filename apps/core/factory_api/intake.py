@@ -7,7 +7,6 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.workbench import granted
@@ -299,7 +298,7 @@ def lines(request):
     return {'items': [
         {'key': item['definition'], **LINE_WORDS.get(item['definition'], {'title': item['title'], 'description': item['description']}),
          'can_submit_via_api': item['definition'] in STARTS or item['definition'] == factory_views.rfp_fresh_intake.LINE,
-         'django_url': reverse('factory_create') + '?definition=' + item['definition'],
+         'django_url': '/my-work',
          'project_options_url': '/api/v1/lines/projects?line=' + item['definition'] if item['definition'] in STARTS else None,
          'submit_url': '/api/v1/work' if item['definition'] in STARTS else '/api/v1/received-bids',
          'request_schema': served_schema(item['definition'], lead, record),
@@ -325,7 +324,7 @@ def projects(request):
     bids = dict(RFPCase.objects.filter(case__in=list(page)).values_list('case_id', 'reference'))
     return {'items': [{
         'case_id': case.pk, 'title': ' · '.join(filter(None, [workspace_name(case), bids.get(case.pk)])), 'case_revision': case.revision, 'sample': case.synthetic,
-        'django_url': reverse('factory_create', query={'case': case.pk, 'definition': line}),
+        'django_url': f'/projects/{case.pk}',
         'source_options_url': f'/api/v1/projects/{case.pk}/intake-sources?line={line}',
         'workflow_intake_url': f'/api/v1/projects/{case.pk}/{resource}' if resource else None,
     } for case in page], 'page': page.number,

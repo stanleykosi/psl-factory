@@ -4,7 +4,6 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import Http404
-from django.urls import reverse
 from django.utils.dateparse import parse_date, parse_datetime
 
 from apps.core.services import add_evidence
@@ -115,7 +114,7 @@ def bid_pack(request, work_id):
     return {'pack_id': pack.pk, 'number': pack.number, 'cover_note': pack.cover_note,
             'document_version_id': document.pk if bound else None,
             'decision': data['submission_pack_decision'],
-            'django_url': reverse('factory_invoice_decision', args=[work.pk])}
+            'django_url': f'/work/{work.pk}/decide'}
 
 
 @endpoint(method='POST', request=obj({

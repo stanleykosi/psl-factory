@@ -1,8 +1,7 @@
-"""Public backend routes and compatibility names for the retired Django pages."""
+"""The Factory API, signed intake and protected downloads."""
 from functools import wraps
 
 from django.urls import include, path
-from django.urls.resolvers import URLPattern
 
 from apps.agents import chat_finance_original, upload_views
 from apps.core.factory_api.http import error
@@ -11,7 +10,6 @@ from apps.finance import bank_receipt_views, reminder_views
 from apps.finance.followup_intake import endpoint as finance_followup_inbox
 from apps.pmo import rfp_views
 from apps.workflows import factory_invoice_information_views
-from legacy_ui.urls import urlpatterns as page_patterns
 
 from .health import health
 
@@ -30,7 +28,7 @@ def api_download(view):
     return download
 
 
-backend_patterns = [
+urlpatterns = [
     path('api/v1/', include('apps.core.factory_api.urls')),
     path('health/', health, name='health'),
     path('finance/followup-inbox/<uuid:case_id>/<str:operation_key>/',
@@ -49,14 +47,4 @@ backend_patterns = [
          api_download(bank_receipt_views.download), name='finance_bank_proof'),
     path('cases/<uuid:case_id>/finance/reminders/<int:issue_id>/drafts/<int:draft_id>/<str:file_kind>/',
          api_download(reminder_views.download), name='design_reminder_download'),
-]
-
-
-def retired_page(request, **kwargs):
-    return error(404, 'page_retired', 'This service provides the PSL Factory API at /api/v1/.')
-
-
-urlpatterns = backend_patterns + [
-    URLPattern(page.pattern, retired_page, default_args=page.default_args, name=page.name)
-    for page in page_patterns
 ]

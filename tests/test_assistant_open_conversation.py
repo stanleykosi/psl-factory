@@ -14,7 +14,7 @@ from django.utils import timezone
 from jsonschema import Draft202012Validator, FormatChecker
 
 from apps.agents import assistant
-from apps.agents.assistant_views import open_conversation
+from apps.agents.assistant_presentation import open_conversation
 from apps.agents.department_context import records
 from apps.core.factory_api.urls import contract
 from apps.core.services import add_evidence

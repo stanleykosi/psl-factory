@@ -1,6 +1,7 @@
 """Observe a real draft claim through a read-only second PostgreSQL session."""
 
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -45,7 +46,10 @@ class InvoiceProcessingSeedTests(TransactionTestCase):
                              .values_list('case_id', 'action', 'active')), old_grants)
         self.assertFalse(work.actor.has_usable_password())
         self.client.force_login(trial)
-        self.assertNotContains(self.client.get(sample['path']), 'Wait for the current worker observation')
+        before = self.client.get(sample['path'])
+        self.assertEqual(before.status_code, 200, before.content)
+        self.assertEqual(before.json()['state'], 'ready')
+        self.assertEqual(before.json()['tasks'], [])
         self.assertFalse(Invoice.objects.filter(case=work.case).exists())
 
         def read_from_second_connection():
@@ -64,11 +68,14 @@ class InvoiceProcessingSeedTests(TransactionTestCase):
                 reader = Client()
                 reader.force_login(trial)
                 page = reader.get(sample['path'])
-                self.assertEqual(page.context['row']['state'], 'Processing')
-                self.assertContains(page, 'Wait for the current worker observation')
-                self.assertContains(page, 'A Finance draft has not yet been prepared.')
-                self.assertNotContains(page, 'Continue eligible work')
-                self.assertNotContains(page, 'Issue invoice')
+                self.assertEqual(page.status_code, 200, page.content)
+                live = page.json()
+                self.assertEqual((live['id'], live['state']), (work.pk, 'processing'))
+                self.assertIsNone(live['output_url'])
+                self.assertNotIn('invoice_release', live)
+                self.assertFalse({'release_invoice', 'background'}.intersection(live['actions']))
+                self.assertNotIn('resume', live['available_control'])
+                self.assertEqual(live['tasks'], [])
                 reader.force_login(outsider)
                 self.assertEqual(reader.get(sample['path']).status_code, 404)
             finally:
@@ -87,12 +94,30 @@ class InvoiceProcessingSeedTests(TransactionTestCase):
         self.assertEqual(settled['invoice'], invoice.pk)
         self.assertEqual(invoice.preparation.handoff_id, sample['handoff'])
         self.assertEqual(invoice.preparation.handoff.milestone.evidence_id, sample['completion'])
-        self.assertNotContains(self.client.get(sample['path']), 'Wait for the current worker observation')
-        self.assertContains(self.client.get(sample['decision']), 'NGN 42.00')
-        self.assertNotContains(self.client.get(sample['decision']), 'Claim task')
-        self.client.force_login(reviewer)
-        self.assertContains(self.client.get(sample['decision']), 'Claim task')
         task = HumanTask.objects.get(pk=settled['review_task'], case=work.case)
+        finished = self.client.get(sample['path']).json()
+        self.assertEqual(finished['state'], 'waiting')
+        [listed] = finished['tasks']
+        self.assertEqual((listed['id'], listed['url']), (task.pk, settled['decision']))
+        self.assertFalse(listed['can_claim'])
+        self.assertNotIn('release_invoice', finished['actions'])
+        prepared = self.client.get(listed['url'])
+        self.assertEqual(prepared.status_code, 200, prepared.content)
+        packet = prepared.json()['invoice_packet']
+        self.assertEqual((packet['invoice_id'], packet['sha256']), (invoice.pk, invoice.sha256))
+        self.assertEqual((packet['currency'], Decimal(packet['amount'])), ('NGN', Decimal('42.00')))
+        self.assertFalse(prepared.json()['task']['can_claim'])
+        self.assertIsNone(packet['recipient'])
+        denied = self.client.post(listed['url'] + '/claim', {'expected_revision': task.revision},
+                                  content_type='application/json')
+        self.assertEqual(denied.status_code, 403, denied.content)
+        self.client.force_login(reviewer)
+        authorized = self.client.get(listed['url'])
+        self.assertEqual(authorized.status_code, 200, authorized.content)
+        self.assertEqual(authorized.json()['invoice_packet']['sha256'], invoice.sha256)
+        self.assertTrue(authorized.json()['task']['can_claim'])
+        self.assertFalse(authorized.json()['task']['can_decide'])
+        task.refresh_from_db()
         self.assertIsNone(task.claimed_by_id)
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
         self.assertFalse(InvoiceReview.objects.filter(invoice=invoice).exists())

@@ -208,6 +208,14 @@ main.shell-main:has(.as) { margin: 0; width: 100%; max-width: none; padding: 0; 
 .as .cmp-source__box { border: 1px solid var(--rule-soft); background: var(--surface); font-family: var(--font-sans); color: var(--ink-muted); }
 .as .cmp-source--link .cmp-source__box { color: var(--action-ink); border-color: var(--mascot-chidi); }
 .as .cmp-source--link:hover .cmp-source__box { background: var(--action-tint); }
+.as-citation { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.as-citation:has(.as-citation__record) { flex: 1 0 100%; }
+.as-citation > button { max-width: 100%; white-space: normal; text-align: left; }
+.as-citation__record { margin-top: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--rule-soft); }
+.as-citation__record dl { margin: 0; }
+.as-citation__record dl > div { border-top: 1px solid var(--rule-soft); padding: var(--space-2) 0; }
+.as-citation__record dt { font-size: var(--text-hint-size); color: var(--ink-muted); }
+.as-citation__record dd { margin: var(--space-1) 0 0; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
 .as-answer > * { margin: 0; }
 .as-answer > * + * { margin-top: var(--space-2); }
 .as-answer p { white-space: pre-wrap; }

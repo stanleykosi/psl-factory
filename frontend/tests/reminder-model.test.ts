@@ -25,12 +25,14 @@ describe('the address', () => {
     for (const bad of [['x', '34'], [uuid, 'abc'], [uuid, '0'], [uuid, '-3'], [uuid, '3.5'], [uuid, '34 '], [uuid, '34/../1'], [uuid, '%2e%2e'], [uuid, '12345678901'], ['P-0102', '34'], [`${uuid}/x`, '34'], ['', '']]) expect(validIds(bad[0], bad[1]), bad.join()).toBe(false);
   });
   it('the Payments row links from its ids, and not at all without a reminder, case or issue', () => {
-    const row = { reminder_url: '/work/new?invoice=391', case_id: 'c-1', issue_id: 34 };
-    expect(reminderLink(row)).toBe('/finance/payments/c-1/invoices/34/reminder');
+    const row = { reminder_url: '/work/new?invoice=391', case_id: '00000000-0000-4000-8000-000000000102', issue_id: 34, invoice_id: 391 };
+    expect(reminderLink(row)).toBe('/finance/payments/' + row.case_id + '/invoices/34/reminder');
     expect(reminderLink({ ...row, reminder_url: null })).toBeUndefined();
     expect(reminderLink({ ...row, issue_id: null } as never)).toBeUndefined();
     expect(reminderLink({ ...row, case_id: '' })).toBeUndefined();
-    expect(reminderLink({ ...row, reminder_url: '/elsewhere' })).toBe('/finance/payments/c-1/invoices/34/reminder');
+    expect(reminderLink({ ...row, reminder_url: '/elsewhere' })).toBeUndefined();
+    expect(reminderLink({ ...row, invoice_id: 392 })).toBeUndefined();
+    expect(reminderLink({ ...row, case_id: 'c-1' })).toBeUndefined();
   });
 });
 

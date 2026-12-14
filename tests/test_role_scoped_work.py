@@ -72,7 +72,7 @@ class RoleScopedWorkTests(TestCase):
     @patch.dict(os.environ, {'OPENROUTER_MODEL': 'scope-test-model'})
     def test_department_heads_members_and_hr_use_their_own_records(self):
         from apps.agents import assistant
-        from apps.agents.assistant_views import open_conversation
+        from apps.agents.assistant_presentation import open_conversation
         from apps.core.models import Case
 
         lead = self.admitted(mode='lead')
@@ -126,7 +126,7 @@ class RoleScopedWorkTests(TestCase):
     @patch.dict(os.environ, {'OPENROUTER_MODEL': 'scope-test-model'})
     def test_operational_role_can_ask_without_per_project_approval(self):
         from apps.agents import assistant
-        from apps.agents.assistant_views import open_conversation
+        from apps.agents.assistant_presentation import open_conversation
 
         tenant = 'operational-role-fixture'
         intake.provision(self.root, self.admin, tenant, {**self.delegation_value, 'classification':'operational'},
@@ -641,7 +641,7 @@ class RoleScopedWorkTests(TestCase):
         self.client.force_login(member.user)
         self.assertEqual(self.api(f'/work/{work.pk}').status_code,200)
         from apps.agents import assistant
-        from apps.agents.assistant_views import open_conversation
+        from apps.agents.assistant_presentation import open_conversation
         chat = open_conversation(member.user, 'chidi', case, uuid4())
         facts, _ = assistant.tool_context(chat, question=work.invoice.reference)
         invoice = next(item for item in facts if item.get('record', {}).get('field') == 'invoice')

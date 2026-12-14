@@ -3,7 +3,7 @@
 // /assistant/[conversationId]: one conversation. Reads GET …/conversations/{id}, polls while a message is queued or
 // running, and holds the composer for the agent of the conversation. A conversation that is not the person's, or unknown,
 // shows nothing of it. Opening or reloading only reads.
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { AGENTS, Button, EmptyState, ErrorState, GateSlot, Link, Loading, Skeleton, useIsPhone } from '@/components';
@@ -35,6 +35,9 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
   const phone = useIsPhone();
   const pathname = usePathname() ?? '/assistant';
   const agent = conversation.agent;
+  const requested = useSearchParams().get('assistant_turn');
+  const linked = requested && conversation.messages.some((message) => message.id === requested) ? requested : undefined;
+  const opened = useRef<string | undefined>(undefined);
   const topic = list.state.status === 'ready' ? list.state.items.find((row) => row.conversation_id === conversation.conversation_id)?.topic : undefined;
   const title = topic || conversation.title;
   const last = conversation.messages.at(-1);
@@ -54,6 +57,17 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
   }
   useLayoutEffect(() => {
     const el = scroller.current;
+    if (opened.current !== linked) {
+      opened.current = linked;
+      const target = linked && document.getElementById('as-turn-' + linked);
+      if (target && el?.contains(target)) {
+        follow.current = linked === lastId;
+        previous.current = lastId;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView?.({ block: 'start' });
+        return;
+      }
+    }
     const latest = el?.querySelector<HTMLElement>('.as-turn:last-child');
     if (!el || !latest || (!follow.current && previous.current === lastId)) return;
     previous.current = lastId;
@@ -63,7 +77,7 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
       const top = latest.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
       el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, top - 12);
     }
-  }, [lastId, phase, phone, last?.result?.status]);
+  }, [lastId, linked, phase, phone, last?.result?.status]);
   const name = AGENTS[agent].name;
   const input = useRef<HTMLTextAreaElement>(null);
   // Hold stable event handlers so editing a draft does not redraw every previous

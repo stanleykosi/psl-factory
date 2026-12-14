@@ -149,8 +149,12 @@ describe('model', () => {
     expect(coverageText({ ...received, workspaces_unknown: 0 })).toBeUndefined();
   });
 
-  it('linkOf offers only a path on this site', () => {
-    expect(linkOf('/finance/review/41')).toBe('/finance/review/41');
+  it('accepts only a protected reminder attachment and never a retired staff page', () => {
+    const pdf = '/cases/00000000-0000-4000-8000-000000000101/finance/reminders/41/drafts/12/pdf';
+    expect(linkOf(pdf + '/')).toBe(pdf);
+    expect(linkOf(pdf.replace('/pdf', '/attachment'))).toBe(pdf);
+    expect(linkOf(pdf + '?next=x')).toBeUndefined();
+    expect(linkOf('/finance/review/41')).toBeUndefined();
     for (const bad of [null, undefined, '', 'https://x.example', '//x.example', '/\\x.example', 'javascript:alert(1)', 'finance/review']) expect(linkOf(bad)).toBeUndefined();
   });
 
@@ -308,16 +312,13 @@ describe('the partial-result notice (AC 10)', () => {
 });
 
 describe('action links follow the API (AC 11)', () => {
-  it('a returned link is a plain anchor; a null one is disabled with the reason and no anchor', async () => {
+  it('old action paths open the current scoped page once, with no duplicate actions', async () => {
     await open();
     const first = rowOf('INV-0398');
     expect(first.getByRole('link', { name: 'Open the reminder' }).getAttribute('href')).toBe('/finance/payments/00000000-0000-4000-8000-000000000101/invoices/41/reminder');
-    expect(first.getByRole('link', { name: 'Review the payment' }).getAttribute('href')).toBe('/finance/review/41');
-    const record = first.getByText('Record a payment');
-    expect(record.closest('a')).toBeNull();
-    expect(record.getAttribute('aria-disabled')).toBe('true');
-    expect(first.getByText('Not available to you for this invoice').id).toBe(record.getAttribute('aria-describedby'));
-    expect(rowOf('INV-0391').getByRole('link', { name: 'Record a payment' }).getAttribute('href')).toBe('/finance/record/34');
+    expect(first.getByRole('link', { name: 'Review the payment' }).getAttribute('href')).toBe('/finance/payments/00000000-0000-4000-8000-000000000101/invoices/41/record');
+    expect(first.queryByText('Record a payment')).toBeNull();
+    expect(rowOf('INV-0391').getByRole('link', { name: 'Record a payment' }).getAttribute('href')).toBe('/finance/payments/00000000-0000-4000-8000-000000000102/invoices/34/record');
   });
 
   it('has_reminder_draft adds Draft ready beside the reminder link only', async () => {
@@ -352,6 +353,18 @@ describe('action links follow the API (AC 11)', () => {
     expect(row.queryByRole('link', { name: 'Review the payment' })).toBeNull();
     expect(row.queryByText('Review the payment')).toBeNull();
     expect(row.queryByText('Not available to you for this invoice')).toBeNull();
+  });
+
+  it('refuses mismatched project and invoice links, and exposes the disabled reason', async () => {
+    const other = '00000000-0000-4000-8000-000000000102';
+    serve(withRow({ records_url: '/projects/' + other, record_payment_url: '/finance/record/34',
+      review_payment_url: '/finance/payments/' + other + '/invoices/41/record', reminder_url: '/work/new?invoice=391' }));
+    await open();
+    const first = rowOf('INV-0398');
+    expect(first.queryAllByRole('link')).toHaveLength(0);
+    const record = first.getByText('Record a payment');
+    expect(record.getAttribute('aria-disabled')).toBe('true');
+    expect(first.getByText('Not available to you for this invoice').id).toBe(record.getAttribute('aria-describedby'));
   });
 
   it('keeps the one scoped review link when recording is unavailable', async () => {

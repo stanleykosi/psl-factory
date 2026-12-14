@@ -5,7 +5,6 @@ from uuid import UUID
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F, Func, IntegerField
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
@@ -94,7 +93,7 @@ def context_for(suggestion, *, pending=True):
         'label': 'Requirement ' + suggestion.key,
         'fact': {'requirement': suggestion.key, 'source': source.body,
                  'current_answer': suggestion.row['response'], 'coverage': suggestion.row['disposition']},
-        'url': reverse('factory_rfp_answers', args=[work.pk]),
+        'url': f'/work/{work.pk}',
         'record': {'field': 'rfp_requirement', 'pk': source.pk, 'sha256': source.sha256},
     }]
     if prior:

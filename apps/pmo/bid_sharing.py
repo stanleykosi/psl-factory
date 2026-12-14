@@ -7,7 +7,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Case as SortCase, Exists, IntegerField, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Lower, StrIndex
-from django.urls import reverse
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Case, Evidence
@@ -157,6 +156,13 @@ DOCUMENT_CHARS = 4000
 DOCUMENT_UNREADABLE = 'The original bid document is retained but its text could not be read here.'
 
 
+def citation_href(workspace, bid):
+    # Public sharing grants read access to this release, never to the source project.
+    if bid.is_public and bid.case_id != workspace.pk:
+        return f'/api/v1/projects/{workspace.pk}/assistant/shared-bids/{bid.pk}/releases/{bid.sharing_version}'
+    return f'/received-bids/{bid.case_id}'
+
+
 def chat_sources(conversation, question=''):
     if conversation.persona != 'tola':
         return []
@@ -214,6 +220,6 @@ def chat_sources(conversation, question=''):
             parts.append(f"{row['label']}: {body[start:start + 1400]}")
         fact = '\n'.join(parts)
         sources.append({'label': 'Original bid · ' + bid.reference, 'fact': fact or bid.reference,
-            'url': reverse('bid_record', args=[workspace.pk if bid.is_public else bid.case_id, bid.pk]),
+            'url': citation_href(workspace, bid),
             'record': {'field': 'bid_record', 'pk': bid.pk, 'sharing': bid.sharing_version}})
     return sources

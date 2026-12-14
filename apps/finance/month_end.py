@@ -11,7 +11,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
+from apps.core.navigation import close_station
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
@@ -211,7 +211,7 @@ def workspace_close(actor, case, month):
     needed = {'finance.receivables', *(action for _, _, actions in CLOSE_STATIONS for action in actions)}
     grants = {action for action in needed if can(actor, case, action)}
     sections = {'case': case, 'periods': reviewed_periods(actor, case, month), 'cash': [],
-                'stations': [(reverse(route, args=[case.pk]), label) for route, label, actions in CLOSE_STATIONS
+                'stations': [(close_station(case.pk, route), label) for route, label, actions in CLOSE_STATIONS
                              if grants.issuperset(actions)]}
     try:
         sections['cash'] = cash_received(actor, case, month)
@@ -297,7 +297,7 @@ def work_in_month(actor, entries, start, as_of):
                 rows.append({'title': FINANCE_WORK[item.definition], 'workspace_id': str(item.case_id),
                              'workspace': workspace_name(item.case),
                              'state': state, 'label': label, 'at': item.updated_at,
-                             'url': reverse('factory_detail', args=[item.pk])})
+                             'url': f'/work/{item.pk}'})
                 if len(rows) == WORK_LIMIT:
                     break
     except ReadLimit:
@@ -339,8 +339,7 @@ def capture(request, case_id):
     case = get_object_or_404(granted(request.user, ['finance.read']), pk=case_id)
     form = MonthForm(request.POST)
     today = timezone.localdate()
-    destination = (reverse('design_project_tab', args=[case.pk, 'month-end'])
-                   if request.POST.get('return_to') == 'workspace' else reverse('design_company_month_end'))
+    destination = '/finance/month-end'
     if not form.is_valid() or form.cleaned_data['month'] != today.strftime('%Y-%m'):
         messages.error(request, 'Choose the current month to capture today’s receivables.')
         return redirect(destination)

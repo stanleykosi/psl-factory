@@ -1,6 +1,5 @@
 """Read individual reviewed answers released by the source project for a specific bid."""
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.urls import reverse
 
 from apps.agents.assistant_access import WINNING, permission
 from apps.core.workbench import granted
@@ -58,7 +57,7 @@ def options(actor, destination):
 
 def public_citation(destination, bid, win, response, row):
     return {'label': f'{bid.reference} · winning response {response.number} · {row["key"]}',
-            'fact': row['response'], 'url': reverse('bid_record', args=[destination.pk, bid.pk]),
+            'fact': row['response'], 'url': bid_sharing.citation_href(destination, bid),
             'record': {'field': 'winning_answer', 'pk': response.pk, 'outcome': win.outcome_id,
                        'requirement': row['key'], 'sharing': bid.sharing_version}}
 
@@ -96,6 +95,6 @@ def read(actor, destination, pin):
     if 'sharing' in pin:
         return public_citation(destination, bid, disposition, response, row)
     return {'label': f'{disposition.rfp.reference} · winning response {response.number} · {row["key"]}',
-            'fact': row['response'], 'url': reverse('rfp', args=[project.pk]),
+            'fact': row['response'], 'url': f'/received-bids/{project.pk}',
             'record': {'field': 'winning_answer', 'pk': response.pk, 'outcome': disposition.outcome_id,
                        'requirement': row['key'], 'permission': config.pk}}

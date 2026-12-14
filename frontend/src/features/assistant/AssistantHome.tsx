@@ -12,6 +12,7 @@ import type { Me } from '@/api/types';
 import { AGENTS, Button, BusySquares, EmptyState, Icon, useIsPhone, type IconName } from '@/components';
 import { usePhoneBack } from '@/shell/AppShell';
 import { visibleDestinations } from '@/shell/destinations';
+import { processPrompt } from '@/shell/staffHref';
 
 import { useAssistant } from './AssistantContext';
 import { TalkTo } from './Chrome';
@@ -60,10 +61,12 @@ function Home() {
       </div>
     );
   }
-  return <HomeFor key={agent} agent={agent} me={me} project={params?.get('project') ?? undefined} />;
+  const project = params?.get('project') ?? undefined;
+  const prompt = params && !project ? processPrompt(agent, params) : '';
+  return <HomeFor key={agent + prompt} agent={agent} me={me} project={project} prompt={prompt} />;
 }
 
-function HomeFor({ agent, me, project }: { agent: AgentName; me: Me; project?: string }) {
+function HomeFor({ agent, me, project, prompt }: { agent: AgentName; me: Me; project?: string; prompt: string }) {
   const { agents, list, openNew, showList, handoff } = useAssistant();
   const router = useRouter();
   const phone = useIsPhone();
@@ -73,6 +76,7 @@ function HomeFor({ agent, me, project }: { agent: AgentName; me: Me; project?: s
   const send = useSend({
     home: {
       agent,
+      initialText: prompt,
       prepare: (id) => router.prefetch('/assistant/' + encodeURIComponent(id)),
       open: (row, message) => {
         if (message && row.agent === agent) {

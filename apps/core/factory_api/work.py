@@ -163,7 +163,7 @@ def summary(row):
             if work.status == 'verified' and not row.get('readiness_changed') else None,
         'queue_output_url': None, 'exception_code': None, 'exception_next_step': None,
         'exception_started_at': None, 'action_kind': None, 'station': None, 'agent': None,
-        'django_url': reverse('factory_detail', args=[work.pk]), 'api_url': f'/api/v1/work/{work.pk}',
+        'django_url': f'/work/{work.pk}', 'api_url': f'/api/v1/work/{work.pk}',
     }
 
 
@@ -432,8 +432,7 @@ RECONCILE_LINES = {
     'planning/v1': factory_planning.reconcile,
 }
 FOCUS_ROUTES = {
-    'decision': 'factory_invoice_decision', 'recovery': 'factory_invoice_recovery',
-    'response': 'factory_work_response',
+    'decision': '/decide', 'recovery': '', 'response': '/respond',
 }
 STATION_PANELS = {
     'engagement/v1': ('engagement',),
@@ -625,7 +624,7 @@ def detail(request, work_id):
         'information': [{'task_id': task.pk, 'url': f'/api/v1/work/{work.pk}/information/{task.pk}'}
                         for task in row.get('tasks', []) if work.definition == FINANCE_INVOICE
                         and task.kind in ('factory_information', 'factory_governance')],
-        'screens': [{'key': key, 'django_url': reverse(FOCUS_ROUTES[key], args=[work.pk])}
+        'screens': [{'key': key, 'django_url': f'/work/{work.pk}{FOCUS_ROUTES[key]}'}
                     for key in SCREENS.get(work.definition, {})],
         'progress': {'status': progress.status, 'updated_at': progress.updated_at} if progress else None,
         **({'current_activity': activity} if activity else {}),

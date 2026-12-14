@@ -2,16 +2,16 @@
 from dataclasses import dataclass
 import re
 from string import Formatter
-from urllib.parse import urlencode
 
 from django.db.models import Count, Exists, F, OuterRef, Q, Value
 from django.db.models.functions import Lower, StrIndex, Substr
-from django.urls import reverse
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases, department_cases
 from apps.workflows.factory_definitions import DEFINITIONS
+
+from .assistant_links import record_href
 
 SEARCH_ALIASES = {
     'customer': 'client', 'bill': 'invoice', 'billed': 'invoice', 'handover': 'handoff',
@@ -92,9 +92,7 @@ class Register:
             except ReadLimit:
                 paid = owed = None
             fact += f" Paid: {paid if paid is not None else 'unknown'}. Owed: {owed if owed is not None else 'unknown'}."
-        url = reverse('department_records', args=[persona, row['project_id']]) + '?' + urlencode({'group': self.key, 'id': row['pk']})
-        if self.key == 'finance_figure':
-            url = reverse('finance_document_review', args=[row['project_id'], row['document_id']])
+        url = record_href(self.key, row['project_id'], row['pk'], document_id=row.get('document_id'))
         return {'label': f"{row['project']} · {label}", 'fact': fact,
                 'record': {'field': self.key, 'pk': row['pk']},
                 'url': url}
@@ -258,9 +256,7 @@ def records(conversation, question=''):
             cases = named
     count = cases.count()
     names = list(cases.order_by('title', 'pk').values_list('title', flat=True)[:30])
-    url = reverse('department_records', args=[persona, case.pk])
-    if conversation.scope == 'department':
-        url = reverse('workspace_overview') + '?kind=project'
+    url = '/projects' if conversation.scope == 'department' else record_href('workspace', case.pk)
     named_fact = '' if count == total else f' The question names {count} of the {total} project(s) in view.'
     result = [{'label': 'Projects in this view', 'fact': f'{count} project(s). Showing {len(names)} names: ' + ', '.join(names)
                + named_fact, 'url': url}]

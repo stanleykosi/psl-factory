@@ -26,7 +26,7 @@ function Export-FactoryArchive {
     if ($LASTEXITCODE -ne 0) { throw "Could not extract $Service" }
 }
 
-$server = @('apps', 'adapters', 'config', 'contracts', 'fixtures', 'reference', 'legacy_ui',
+$server = @('apps', 'adapters', 'config', 'contracts', 'fixtures', 'reference',
             'manage.py', 'SOURCE-MANIFEST.json', 'requirements.lock', 'requirements.deploy.txt',
             'scripts/railway-worker.sh')
 Export-FactoryArchive -Service 'worker' -Sources ($server + 'deploy/worker/Dockerfile')

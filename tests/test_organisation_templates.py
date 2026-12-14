@@ -103,7 +103,7 @@ class OrganisationTemplatesTests(TestCase):
         self.start()
         lead = self.join('pmo-lead', 'lead', 'kemi')
         stranger = get_user_model().objects.create_user('outside-organisation')
-        with override_settings(ROOT_URLCONF='config.urls', PSL_DJANGO_UI=False):
+        with override_settings(ROOT_URLCONF='config.urls'):
             previous = Template.objects.get(case=self.home)
             response = self.replace(self.home, previous)
             self.assertEqual(response.status_code, 200, response.content)

@@ -1,10 +1,9 @@
 """Current alert projection and durable personal read state."""
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.urls import reverse
 
 from apps.agents.assistant_models import AssistantTurn
-from apps.agents.assistant_views import owned_conversations
+from apps.agents.assistant_presentation import owned_conversations
 from apps.documents.contracts import digest
 from apps.workflows.factory_views import visible, work_grant_scope
 from apps.workflows.models import FactoryProgress
@@ -53,7 +52,7 @@ def items(actor):
     for turn in turns:
         rows.append({'key': digest(['answer', str(turn.pk)]), 'label': 'Assistant reply',
                      'subject': workspace_name(turn.conversation.case), 'detail': turn.conversation.persona.title(),
-                     'url': reverse('assistant_thread', args=[turn.conversation_id]), 'group': 'update',
+                     'url': f'/assistant/{turn.conversation_id}', 'group': 'update',
                      'at': turn.finished_at, 'agent': turn.conversation.persona, 'target_kind': 'conversation',
                      'api_url': f'/api/v1/assistant/conversations/{turn.conversation_id}'})
     works = work_grant_scope(actor).exclude(definition__in=['finance-payroll/v1', 'finance-bu/v1'])
@@ -66,7 +65,7 @@ def items(actor):
     for job in jobs:
         rows.append({'key': digest(['held', job.pk, job.updated_at.isoformat()]), 'label': 'Background work needs attention',
                      'subject': workspace_name(job.work.case), 'detail': '',
-                     'url': reverse('factory_detail', args=[job.work_id]), 'group': 'action',
+                     'url': f'/work/{job.work_id}', 'group': 'action',
                      'at': job.updated_at, 'target_kind': 'work', 'api_url': f'/api/v1/work/{job.work_id}'})
     seen = set(AlertRead.objects.filter(actor=actor, key__in=[row['key'] for row in rows]).values_list('key', flat=True))
     for row in rows:

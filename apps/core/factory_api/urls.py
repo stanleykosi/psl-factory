@@ -382,6 +382,8 @@ ROUTES = (
     ('role-work/<int:assignment_id>', role_work.detail),
     ('role-work/<int:assignment_id>/actions', role_work.action),
     ('role-work/<int:assignment_id>/decision', role_work.decide),
+    ('projects/<uuid:case_id>/assistant/business-unit-reports/<int:report_id>', agents.business_unit_report),
+    ('projects/<uuid:case_id>/assistant/shared-bids/<int:bid_id>/releases/<int:sharing_id>', agents.shared_bid),
     ('assistant/conversations', agents.conversations, agents.start_conversation),
     ('assistant/conversations/<uuid:conversation_id>', agents.conversation),
     ('assistant/conversations/<uuid:conversation_id>/messages', agents.message),
@@ -501,7 +503,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.122.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.123.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

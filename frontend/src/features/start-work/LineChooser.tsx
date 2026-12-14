@@ -7,11 +7,10 @@ import Link from 'next/link';
 import { useId, useMemo, useState } from 'react';
 
 import { AgentAvatar, Button, Callout, Loading, RadioGroup, SearchField, Skeleton, VisuallyHidden } from '@/components';
-import { safeHref } from '@/features/work-item/live/model';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { DrawerFrame, useWide } from './DrawerFrame';
-import { startLineTitle, UNAVAILABLE_LINK, UNAVAILABLE_NOTE } from './labels';
+import { startLineTitle, UNAVAILABLE_NOTE } from './labels';
 import { lineFormFor, ownLineFor } from './lines';
 import type { Line } from './types';
 import type { LinesState } from './useStartWork';
@@ -56,16 +55,12 @@ export const isStartable = (line: Line) => {
 };
 
 function Unavailable({ line, wide }: { line: Line; wide: boolean }) {
-  const candidate = safeHref(line.django_url);
-  const href = candidate && !/^\/factory\//.test(candidate) ? candidate : null;
   return (
     <div className="psl-choice sw-unavailable" data-line={line.key}>
       <span>
         <strong>{startLineTitle(line)}</strong>
         {wide && line.description && <small>{line.description}</small>}
-        <small className="sw-unavailable__note">
-          {UNAVAILABLE_NOTE} {href ? <a href={href}>{UNAVAILABLE_LINK}</a> : null}
-        </small>
+        <small className="sw-unavailable__note">{UNAVAILABLE_NOTE}</small>
       </span>
     </div>
   );

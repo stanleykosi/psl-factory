@@ -202,7 +202,7 @@ class ReadingChat(TestCase):
         self.assertTrue(any(link['url'] == path and link['download'] for link in turn.operation['result']['links']))
         return lead, member, opened, turn, path + '/'
 
-    @override_settings(ROOT_URLCONF='config.urls', PSL_DJANGO_UI=False)
+    @override_settings(ROOT_URLCONF='config.urls')
     def test_only_the_explicit_turn_owner_can_download_the_exact_attachment(self):
         lead, member, opened, turn, path = self.original_turn()
         with self.assertRaises(Http404):
@@ -231,7 +231,7 @@ class ReadingChat(TestCase):
             self.assertEqual(self.client.get(path).status_code, 404)
             fetch.assert_called_once()
 
-    @override_settings(ROOT_URLCONF='config.urls', PSL_DJANGO_UI=False)
+    @override_settings(ROOT_URLCONF='config.urls')
     def test_original_rejects_malformed_digests_changed_bytes_and_mid_read_revocation(self):
         lead, _, _, turn, path = self.original_turn()
         self.client.force_login(lead)

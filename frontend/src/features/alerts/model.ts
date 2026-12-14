@@ -2,6 +2,8 @@
 // Presentation only: a field the API returns as null is never defaulted, and nothing here decides access.
 import { AGENTS as AGENT_INFO, agentKey, formatClock, formatDayMonth } from '@/components';
 
+import { staffHref } from '@/shell/staffHref';
+
 import type { Alert, AlertPrefs, DailySummary, Delivery, PrefsBody } from './types';
 
 /** The agent's display name; a persona key we do not know is shown as it came. */
@@ -29,38 +31,23 @@ export function metaLine(alert: Alert, now: number): string {
   return [alert.agent && agentName(alert.agent), alert.at && dayWords(alert.at, now)].filter(Boolean).join(' · ');
 }
 
-const SEGMENT = /^[^/.?#\s\\]+$/;
-const LINKS: readonly (readonly [RegExp, string])[] = [
-  [/^\/api\/v1\/work\/([^/]*)$/, '/work/'],
-  [/^\/api\/v1\/projects\/([^/]*)$/, '/projects/'],
-  [/^\/api\/v1\/assistant\/conversations\/([^/]*)$/, '/assistant/'],
-];
-
-function decoded(segment: string): string | undefined {
-  try {
-    const value = decodeURIComponent(segment);
-    return SEGMENT.test(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * The page an alert opens: a same-origin path from its typed `api_url` (work, project, assistant conversation), else
- * from a `django_url` of the form /work/<id>/. Anything else (null, absolute, protocol-relative, javascript:, several
- * segments, dots) gives no link; the retired Django page is never linked.
- */
+/** Prefer the typed target. Earlier records may carry only the staff link. */
 export function alertHref(alert: Pick<Alert, 'api_url' | 'django_url'>): string | undefined {
-  if (alert.api_url && /^\/api\/v1\/work\/[1-9]\d*\/weekly-report\/deck\/[1-9]\d*$/.test(alert.api_url)) return alert.api_url;
-  if (alert.api_url && /^\/api\/v1\/receipts\/[1-9]\d*\/bid-pdf$/.test(alert.api_url)) return alert.api_url;
-  for (const [pattern, base] of LINKS) {
-    const id = alert.api_url ? pattern.exec(alert.api_url)?.[1] : undefined;
-    const value = id === undefined ? undefined : decoded(id);
-    if (value) return `${base}${encodeURIComponent(value)}`;
+  const api = alert.api_url ?? '';
+  if (/^\/api\/v1\/work\/[1-9]\d*\/weekly-report\/deck\/[1-9]\d*$/.test(api)) return api;
+  if (/^\/api\/v1\/receipts\/[1-9]\d*\/bid-pdf$/.test(api)) return api;
+  const target = /^\/api\/v1\/(work|projects|assistant\/conversations)\/([a-zA-Z0-9-]+)$/.exec(api);
+  const page = staffHref(alert.django_url);
+  if (target) {
+    const [, kind, id] = target;
+    const resource = staffHref('/' + (kind === 'assistant/conversations' ? 'assistant' : kind) + '/' + id);
+    if (resource) {
+      // Preserve a more specific task on this exact work item.
+      if (kind === 'work' && (page?.startsWith(resource + '/decide?task=') || page?.startsWith(resource + '/respond?task='))) return page;
+      return resource;
+    }
   }
-  const id = /^\/work\/([^/]*)\/$/.exec(alert.django_url ?? '')?.[1];
-  const value = id === undefined ? undefined : decoded(id);
-  return value ? `/work/${encodeURIComponent(value)}` : undefined;
+  return page;
 }
 
 /** Only `group: "action"` waits on the person; "update" is for information. */

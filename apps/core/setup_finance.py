@@ -3,7 +3,6 @@
 from typing import NamedTuple
 
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
-from django.urls import reverse
 
 from apps.policy.factory_accounting_validators import COMPONENT as ACCOUNTING_PROFILE
 from apps.policy.factory_forecast_validators import COMPONENT as FORECAST_PROFILE
@@ -111,15 +110,15 @@ def groups(actor, case, permissions, at):
         if not permissions.issuperset(required):
             overview.append({'label': label, 'restricted': True})
             continue
-        group = {'label': label, 'url': reverse(route, args=[case.pk]),
+        group = {'label': label, 'url': '/setup/rules/finance',
                  'rules': [rule_row(rule, [lookup(component) for component in rule.components]) for rule in rules]}
         if 'policy.configure' in permissions:
             if route in profile_workflows:
-                setup = reverse('factory_configuration', args=[case.pk])
+                setup = '/setup/execution-settings'
                 group['configuration'] = setup + '?definition=' + profile_workflows[route]
                 group['configuration_label'] = 'Review workflow setup'
             elif route == 'payroll':
-                group['configuration'] = reverse('payroll_row_controls', args=[case.pk])
+                group['configuration'] = '/setup/payroll-visibility'
                 group['configuration_label'] = 'Review payroll source controls'
         overview.append(group)
     return overview

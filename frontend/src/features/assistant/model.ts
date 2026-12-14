@@ -1,6 +1,10 @@
 // What the page draws from the records read, pure. Everything comes from the record; nothing is worked out from roles
 // or from the agent's words. A status the backend does not name gets no guessed meaning.
+import { UUID } from '@/shell/staffHref';
+
 import type { Conversation, Message } from './types';
+
+export { staffHref as workspaceHref } from '@/shell/staffHref';
 
 /** Earlier servers provided menu options but had no explicit restricted flag. */
 export const questionsOnly = (conversation: Conversation) =>
@@ -91,47 +95,14 @@ export function internalHref(url: string | null | undefined): string | undefined
 
 export const workHref = (id: number | string) => `/work/${encodeURIComponent(String(id))}`;
 
-/** The id of the turn for a draft or transfer: the message id, or the one its own url names (assumption 2). */
-export function turnIdOf(message: Pick<Message, 'id' | 'draft_url' | 'transfer_url'>): string {
-  const fromUrl = message.draft_url ? new URL(message.draft_url, 'http://x').searchParams.get('assistant_turn') : null;
-  return fromUrl && /^[0-9a-f-]{36}$/i.test(fromUrl) ? fromUrl : message.id;
-}
-
-const STAFF_ROOTS = new Set([
-  '/overview', '/my-work', '/exceptions', '/notifications', '/verified', '/clients', '/projects', '/assistant',
-  '/finance/month-end', '/finance/payments', '/finance/reports', '/finance/revenue',
-]);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function staffPage(path: string) {
-  if (STAFF_ROOTS.has(path)) return true;
-  if (/^\/work\/\d+(?:\/(?:history|decide|outcome|respond))?$/.test(path)) return true;
-  const project = /^\/projects\/([^/]+)(?:\/(?:delivery|milestones|documents|money|registers|actions|accounts|engineering|payroll|retrospective))?$/.exec(path);
-  if (project) return UUID.test(project[1]) || /^P-\d{4}$/.test(project[1]);
-  const payment = /^\/finance\/payments\/([^/]+)\/invoices\/[1-9]\d*\/(?:record|reminder)$/.exec(path);
-  if (payment) return UUID.test(payment[1]);
-  const invoice = /^\/finance\/invoices\/([^/]+)\/\d+$/.exec(path);
-  if (invoice) return UUID.test(invoice[1]);
-  const record = /^\/(received-bids|clients|assistant)\/([^/]+)$/.exec(path);
-  return record && (UUID.test(record[2]) || (record[1] === 'clients' && /^\d+$/.test(record[2])));
-}
-
-/** Only server-provided destinations in the staff application. No URL is read
- * from free text, and downloads are separately constrained to the file routes. */
-export function workspaceHref(url: string): string | undefined {
-  const direct = internalHref(url);
-  if (direct) return direct;
-  if (!url?.startsWith('/')) return;
-  if (/[\\\s]|\/\/|\.\.|%(?:0[ad]|2e|5c)|[<>]/i.test(url)) return;
-  try {
-    const target = new URL(url, 'https://local');
-    if (target.origin !== 'https://local' || !staffPage(target.pathname.replace(/\/$/, ''))) return;
-    if (target.hash && !/^#[\w.-]*$/.test(target.hash)) return;
-    for (const [key, value] of target.searchParams) {
-      if (/next|url|redirect|return|continue/i.test(key) || /[\\:]|^\/\/|%[0-9a-f]{2}/i.test(value)) return;
-    }
-    return url;
-  } catch { return; }
+/** A completed handoff links to the existing chat. The only actionable
+ * metadata is the current turn’s own transfer endpoint. */
+export function handoff(message: Pick<Message, 'id' | 'transfer_url'>) {
+  const { id, transfer_url: url } = message;
+  if (!url || !UUID.test(id)) return;
+  if (url === '/api/v1/assistant/turns/' + id + '/transfer') return 'offer';
+  const conversation = /^\/assistant\/([^/]+)\/?$/.exec(url);
+  if (conversation && UUID.test(conversation[1])) return '/assistant/' + conversation[1];
 }
 
 export const isPaymentStatement = (url: string) =>

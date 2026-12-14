@@ -5,7 +5,6 @@ from urllib.parse import urlencode
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Exists, OuterRef, Sum
 from django.http import Http404
-from django.urls import reverse
 from django.utils.dateparse import parse_datetime
 
 from apps.core.evidence_access import public_evidence
@@ -122,9 +121,9 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
     rows = []
     selected = None
     as_of = timezone.localdate()
-    finance_url = reverse('finance_settlement', args=[case.pk])
-    money_url = reverse('design_project_tab', args=[case.pk, 'money'])
-    contract_url = reverse('commercial', args=[case.pk])
+    finance_url = '/finance/payments'
+    money_url = f'/projects/{case.pk}/money'
+    contract_url = f'/projects/{case.pk}/milestones'
     grouped = {}
     for invoice in invoices:
         prep = invoice.preparation
@@ -147,7 +146,7 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
                                       'record_kind': 'invoice', 'record_id': invoice.pk, 'reference': invoice.reference,
                                       'issue_id': invoice.invoiceissue.pk if hasattr(invoice, 'invoiceissue') else None}]
                 sources += [{'label': f'Accepted {item.correction.kind} · {item.correction.reference}',
-                             'url': reverse('finance_corrections', args=[case.pk]), 'record_kind': 'correction',
+                             'url': f'/projects/{case.pk}/accounts', 'record_kind': 'correction',
                              'record_id': item.correction_id, 'reference': item.correction.reference} for item in corrections_used]
                 sources += [{'label': f'Applied receipt {item.lot.receipt.transaction_ref} · {invoice.currency} {item.amount:f}',
                              'url': finance_url, 'record_kind': 'cash-lot', 'record_id': item.lot_id,
@@ -178,11 +177,11 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
                         'at': baseline.signed.created_at, 'record_kind': 'agreement', 'record_id': baseline.signed_id}]
             if record:
                 sources.append({'label': f'Reviewed contract stage terms · version {configuration.revision}',
-                                'url': reverse('finance_billing', args=[case.pk]),
+                                'url': f'/projects/{case.pk}/money',
                                 'at': parse_datetime(configuration.envelope['effective_from']),
                                 'record_kind': 'reviewed-terms', 'record_id': configuration.pk})
             if completion:
-                sources.append({'label': f'Completion proof · {completion.name}', 'url': reverse('case', args=[case.pk]),
+                sources.append({'label': f'Completion proof · {completion.name}', 'url': f'/projects/{case.pk}/milestones',
                                 'at': completion.completed_at, 'record_kind': 'milestone', 'record_id': completion.pk,
                                 'reference': completion.name})
             amount = record.get('amount')
@@ -243,7 +242,7 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
     for invoice in invoices:
         if invoice.pk not in grouped_ids:
             add(f'invoice-{invoice.pk}', invoice.reference, invoice.amount, invoice.currency, None, [invoice],
-                [{'label': 'Recorded billing preparation', 'url': reverse('finance_billing', args=[case.pk]),
+                [{'label': 'Recorded billing preparation', 'url': f'/projects/{case.pk}/money',
                   'record_kind': 'preparation', 'record_id': invoice.preparation_id}])
     if figure and selected is None:
         raise Http404('The selected figure is unavailable for this project.')

@@ -1,9 +1,7 @@
 // Start work copy. Presentation only: words the drawer says that no contract field carries, plus the per-line choices
 // IntakeField still reads for the v7 fields StepForm draws.
 
-/** The chooser's line for a line this screen cannot start, and its link (LC-Q3 option 1). */
-export const UNAVAILABLE_NOTE = 'Not available here yet. Open it in the full form.';
-export const UNAVAILABLE_LINK = 'Open in the full form';
+export const UNAVAILABLE_NOTE = 'This line can’t be started here.';
 /** A 409: nothing was started; the project moved on. */
 export const CHANGED_SINCE_OPENED = 'This project changed since you opened it.';
 export const RECORD_UNAVAILABLE = 'This record is unavailable.';

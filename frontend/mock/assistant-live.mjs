@@ -44,7 +44,7 @@ const seed = () => [
   conversation(3, 'tola', 'Lagos rollout plan', []),
   conversation(4, 'tola', 'Bid cost question', [turn(4, { question: 'What did we bill Ojo Foods?', status: 'held', answer: 'internal text that is never shown', sources: [], finished_at: null })]),
   conversation(5, 'tola', 'Plan the next sprint', [turn(5, { question: 'Draft the planning work for this sprint.', answer: 'I drafted the planning work from the current packet. Check it and start it when you are ready.', draft_url: draftUrl(5) })]),
-  conversation(6, 'tola', 'Invoice question for Chidi', [turn(6, { question: 'Who prepares the invoice?', answer: 'Invoices are prepared by Chidi.', transfer_url: `/assistant/${UUID(3)}/` })]),
+  conversation(6, 'tola', 'Invoice question for Chidi', [turn(6, { question: 'Who prepares the invoice?', answer: 'Invoices are prepared by Chidi.', transfer_agent: 'chidi', transfer_url: `/api/v1/assistant/turns/${TURN(6)}/transfer` })]),
   conversation(7, 'tola', 'Changed sources', [turn(7, { question: 'Summarise the plan.', status: 'source_changed', answer: null, sources: [], finished_at: null })]),
   conversation(8, 'tola', 'Started planning', [turn(8, { question: 'Start the planning work.', answer: 'The planning work is started.', started_work_id: 9601 })]),
   conversation(9, 'tola', 'Waiting question', [turn(9, { question: 'Anything new?', status: 'queued', answer: null, sources: [], started_at: null, finished_at: null })]),

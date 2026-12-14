@@ -5,14 +5,15 @@
 import { useRouter } from 'next/navigation';
 import { memo, useEffect, useRef, useState } from 'react';
 
-import { AGENTS, BusySquares, Button, ChatMessage, Disclosure, Link, SourceTag } from '@/components';
+import { AGENTS, BusySquares, Button, ChatMessage, Disclosure, Link } from '@/components';
 
 import { AnswerBody } from './AnswerBody';
 import { AnswerTools, ResultSummary } from './AnswerTools';
 import { fetchTurn, transferTurn } from './api';
 import { DraftPanel } from './DraftPanel';
+import { SourceEvidence } from './SourceEvidence';
 import { imagesAttached, NO_QUESTIONS, SENDING, TRANSFER_REFUSED, watWords, WRITE_UNSURE } from './labels';
-import { activity, messageState, questionsOnly, turnIdOf, workHref, workspaceHref } from './model';
+import { activity, handoff, messageState, questionsOnly, workHref } from './model';
 import type { AgentName, Conversation, Message } from './types';
 import type { Pending } from './useSend';
 
@@ -33,7 +34,11 @@ function PassTo({ message, current, agents }: { message: Message; current: Agent
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const writing = useRef(false);
-  const others = agents.filter((a) => a !== current);
+  const destination = handoff(message);
+  if (!destination) return null;
+  if (destination !== 'offer') return <Link href={destination} prefetch={false}>Open the transferred conversation</Link>;
+  const target = 'transfer_agent' in message ? message.transfer_agent : null;
+  const others = agents.filter((agent) => agent !== current && agent === target);
   if (others.length === 0) return null;
   async function pass(agent: AgentName) {
     if (writing.current) return;
@@ -41,7 +46,7 @@ function PassTo({ message, current, agents }: { message: Message; current: Agent
     setBusy(true);
     setError(undefined);
     try {
-      const result = await transferTurn(turnIdOf(message), agent);
+      const result = await transferTurn(message.id, agent);
       if (result.kind === 'ok') return router.push(`/assistant/${encodeURIComponent(result.data.conversation_id)}`);
       if (result.kind === 'unsure') return setError(WRITE_UNSURE);
       setError(result.error.kind === 'forbidden' ? TRANSFER_REFUSED : result.error.message);
@@ -66,8 +71,10 @@ function PassTo({ message, current, agents }: { message: Message; current: Agent
   );
 }
 
-const AnswerSources = memo(function AnswerSources({ message }: { message: Message }) {
-  const sources = message.sources.map((source, index) => <SourceTag key={index} prefetch={false} label={source.label} href={workspaceHref(source.django_url)} />);
+const AnswerSources = memo(function AnswerSources({ message, chat }: { message: Message; chat: Conversation }) {
+  const sources = message.sources.map((source, index) => (
+    <SourceEvidence key={index + '-' + source.django_url} source={source} chat={chat} />
+  ));
   if (sources.length <= 3) return <>{sources}</>;
   return (
     <Disclosure summary={'View ' + sources.length + ' sources'} openSummary="Hide sources" look="link">
@@ -78,7 +85,8 @@ const AnswerSources = memo(function AnswerSources({ message }: { message: Messag
 
 // Recheck a previous report without changing the live conversation, re-opening
 // any earlier decision, or arming a second poller. A new thread read supersedes it.
-function EarlierReport({ agent, source }: { agent: AgentName; source: Message }) {
+function EarlierReport({ chat, source }: { chat: Conversation; source: Message }) {
+  const agent = chat.agent;
   const [result, setResult] = useState<{ source: Message; value?: Message; checkedAt?: string }>();
   const [busy, setBusy] = useState(false);
   const read = useRef<AbortController | null>(null);
@@ -105,7 +113,7 @@ function EarlierReport({ agent, source }: { agent: AgentName; source: Message })
   return (
     <ChatMessage
       from="agent" agent={agent}
-      sources={message?.sources.length ? <AnswerSources message={message} /> : undefined}
+      sources={message?.sources.length ? <AnswerSources message={message} chat={chat} /> : undefined}
       draft={
         <>
           {message && <AnswerTools message={message} />}
@@ -154,17 +162,17 @@ export const Thread = memo(function Thread({ conversation, agents, pending, onAs
             <ChatMessage from="person" note={note}>
               {message.question}
             </ChatMessage>
-            {earlierReport ? <EarlierReport agent={agent} source={message} /> : (
+            {earlierReport ? <EarlierReport chat={conversation} source={message} /> : (
               <ChatMessage
                 from="agent"
                 agent={agent}
                 className={isLast && agent !== 'zainab' ? 'as-agent--' + activity(message) : undefined}
                 steps={state.kind === 'working' ? <Working phase={state.phase} message={message} at={message.at} /> : undefined}
                 cannot={state.kind === 'cant' ? state.text : undefined}
-                sources={message.sources.length > 0 && answered ? <AnswerSources message={message} /> : undefined}
+                sources={message.sources.length > 0 && answered ? <AnswerSources message={message} chat={conversation} /> : undefined}
                 draft={
                   <>
-                    {state.kind === 'drafted' && <DraftPanel turnId={turnIdOf(message)} caseId={conversation.case_id} reread={onReload} />}
+                    {state.kind === 'drafted' && <DraftPanel turnId={message.id} caseId={conversation.case_id} reread={onReload} />}
                     {state.kind === 'answered' && work && !message.result?.links.some((link) => link.url === work) && (
                       <p className="as-started" role="status">
                         Work started. <Link href={work} prefetch={false}>Open the work item</Link>

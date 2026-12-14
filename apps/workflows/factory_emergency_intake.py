@@ -8,7 +8,6 @@ from django.db import transaction
 from django.db.models.functions import Left
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Case
@@ -32,12 +31,7 @@ REQUEST_GRANTS = ('emergency.read', 'change.manage', 'evidence.add', 'factory.st
 
 
 def _url(case=None, version=None):
-    values = {'definition': factory_emergency.DEFINITION, 'mode': 'classify' if version else 'incident'}
-    if case:
-        values['case'] = case.pk
-    if version:
-        values['version'] = version.pk
-    return reverse('factory_create') + '?' + urlencode(values)
+    return f'/projects/{case.pk}/registers' if case else '/my-work'
 
 
 def _sources(case, kind):

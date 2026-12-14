@@ -14,6 +14,18 @@ export const fetchConversation = (id: string, compact = true, signal?: AbortSign
 export const fetchTurn = (turnId: string, signal?: AbortSignal): Promise<Message> =>
   call(liveApi.GET('/api/v1/assistant/turns/{turn_id}', { signal, params: { path: { turn_id: turnId } } }));
 
+export type EvidenceTarget =
+  | { case_id: string; report_id: number }
+  | { case_id: string; bid_id: number; sharing_id: number };
+
+export function fetchEvidence(path: EvidenceTarget, signal: AbortSignal) {
+  const options = { cache: 'no-store', redirect: 'error', signal } as const;
+  if ('report_id' in path) {
+    return call(liveApi.GET('/api/v1/projects/{case_id}/assistant/business-unit-reports/{report_id}', { ...options, params: { path } }));
+  }
+  return call(liveApi.GET('/api/v1/projects/{case_id}/assistant/shared-bids/{bid_id}/releases/{sharing_id}', { ...options, params: { path } }));
+}
+
 export const fetchDraft = (turnId: string) => call(liveApi.GET('/api/v1/assistant/turns/{turn_id}/draft', { params: { path: { turn_id: turnId } } }));
 
 export const fetchDraftOptions = (turnId: string, field?: string, before?: number) =>

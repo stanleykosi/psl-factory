@@ -1,4 +1,4 @@
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import OuterRef, Subquery
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.agents import assistant, assistant_images, chat_operations, file_draft_reviews, upload_recovery, workflow_handoffs
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
-from apps.agents.assistant_views import OPEN_TITLE, current_turns, open_conversation, owned_conversations
+from apps.agents.assistant_presentation import OPEN_TITLE, current_turns, open_conversation, owned_conversations
 from apps.agents.models import AgentJob, CaseUpload
 from apps.agents.upload_jobs import ROLES, authorize
 from apps.agents.upload_views import queue_draft, upload_file
@@ -45,8 +45,8 @@ TURN = obj({
     'at': DATETIME, 'started_at': nullable(DATETIME), 'finished_at': nullable(DATETIME),
     'image_upload_ids': array(ID, limit=assistant_images.MAX_IMAGES),
     'started_work_id': nullable(ID), 'draft_url': nullable(TEXT), 'transfer_url': nullable(TEXT),
-    'result': nullable(TOOL_RESULT), 'file_upload_ids': FILES,
-}, optional=('result', 'file_upload_ids'))
+    'transfer_agent': PERSONA, 'result': nullable(TOOL_RESULT), 'file_upload_ids': FILES,
+}, optional=('transfer_agent', 'result', 'file_upload_ids'))
 
 
 def conversation_data(conversation):
@@ -54,7 +54,7 @@ def conversation_data(conversation):
             'scope': conversation.scope, 'updated_at': conversation.updated_at,
             'title': OPEN_TITLE if conversation.scope == 'department' else workspace_name(conversation.case), 'last_status': getattr(conversation, 'last_status', None),
             'topic': ' '.join((getattr(conversation, 'topic', '') or '').split())[:88],
-            'django_url': reverse('assistant_thread', args=[conversation.pk])}
+            'django_url': f'/assistant/{conversation.pk}'}
 
 
 @endpoint(response=obj({'items': array(CONVERSATION, limit=25), 'as_of': DATETIME}),
@@ -102,8 +102,9 @@ def _turn_data(turn):
             'answer': turn.answer if visible else None,
             'result': chat_operations.public_result(turn),
             'sources': [{'label': item['label'], 'django_url': item['url']} for item in turn.sources] if visible else [],
-            'started_work_id': turn.started_work_id if visible and getattr(turn, 'started_url', None) else None,
-            'draft_url': getattr(turn, 'next_url', None), 'transfer_url': getattr(turn, 'transfer_url', None)}
+            'started_work_id': turn.started_work_id if visible and getattr(turn, 'started_visible', False) else None,
+            'draft_url': getattr(turn, 'next_url', None), 'transfer_url': getattr(turn, 'transfer_url', None),
+            **({'transfer_agent': turn.transfer_agent} if visible and getattr(turn, 'transfer_agent', None) else {})}
 
 
 def _one(actor, row, key):
@@ -195,7 +196,7 @@ def message(request, conversation_id, *, body):
     if turn.status in ('queued', 'running') or getattr(turn, '_fresh_result', False):
         turn.stale = False
         if turn.started_work_id and getattr(turn, '_fresh_result', False):
-            turn.started_url = reverse('factory_detail', args=[turn.started_work_id])
+            turn.started_visible = True
         data = _turn_data(turn)
     else:
         data = _one(request.user, row, turn.pk)
@@ -206,6 +207,57 @@ def message(request, conversation_id, *, body):
           summary='Transfer an exact assistant result to an authorised department assistant')
 def transfer(request, turn_id, *, body):
     return conversation_data(assistant.transfer(request.user, turn_id, body['agent']))
+
+
+CITATION = obj({'title': TEXT, 'scope': TEXT, 'entries': array(obj({'label': TEXT, 'value': TEXT}))})
+
+
+@endpoint(response=CITATION, summary='Read a current business unit aggregate received by this Finance reader')
+def business_unit_report(request, case_id, report_id):
+    from apps.finance import bu
+    from apps.finance.bu_models import BUReceipt
+
+    actor = request.user
+    case = get_object_or_404(assistant.cases_for(actor, 'chidi'), pk=case_id)
+    if not BUReceipt.objects.filter(actor=actor, report_id=report_id, report__work__case=case).exists():
+        raise Http404
+    try:
+        # Recheck source, disclosure policy, publication, reviewer and recipient.
+        report = bu.read_report(actor, report_id)
+    except (PermissionDenied, ValidationError):
+        raise Http404 from None
+    amounts = [('Total allocated', report['allocated_total']), *sorted(report['by_bu'].items())]
+    return {'title': f'Reviewed business unit report {report_id} · {report["period"]}',
+            'scope': 'Totals cover the selected source population. Individual records remain private.',
+            'entries': [{'label': unit, 'value': f'{report["currency"]} {amount}' if amount is not None else 'Unknown'}
+                        for unit, amount in amounts]}
+
+
+@endpoint(response=CITATION, summary='Read a currently shared bid from the reader’s own PMO workspace')
+def shared_bid(request, case_id, bid_id, sharing_id):
+    from apps.pmo import bid_sharing
+
+    actor = request.user
+    workspace = get_object_or_404(assistant.cases_for(actor, 'tola'), pk=case_id)
+    try:
+        allowed = bid_sharing.available(actor, workspace).exclude(case=workspace).filter(
+            pk=bid_id, is_public=True, sharing_version=sharing_id)
+    except PermissionDenied:
+        raise Http404 from None
+    bid = get_object_or_404(allowed)
+    entries = [{'label': row['label'], 'value': row['body']} for row in bid_sharing.record_entries(bid)]
+    text = bid_sharing.original_document_text(actor, bid)
+    if text:
+        limit = bid_sharing.DOCUMENT_CHARS
+        label = 'Original bid document' + (' (excerpt)' if len(text) > limit else '')
+        entries.insert(0, {'label': label, 'value': text[:limit]})
+    # An owner may have withdrawn the release while the original document was read.
+    if (not allowed.filter(current_intake_id=bid.current_intake_id).exists()
+            or not bid_sharing.workspaces(actor).filter(pk=workspace.pk).exists()):
+        raise Http404
+    return {'title': 'Shared bid · ' + bid.reference,
+            'scope': 'Shared by the bid owner. Includes the received brief and client-facing records available to you.',
+            'entries': entries}
 
 
 FILE = obj({'upload_id': ID, 'name': TEXT, 'size': ID, 'sha256': HASH, 'download_url': TEXT})

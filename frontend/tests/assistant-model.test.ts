@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { badgeState, CANT_TEXT, CHANGED_TEXT, fileHref, HELD_TEXT, internalHref, isWorking, messageState, turnIdOf, workspaceHref } from '@/features/assistant/model';
+import { badgeState, CANT_TEXT, CHANGED_TEXT, fileHref, handoff, HELD_TEXT, internalHref, isWorking, messageState, workspaceHref } from '@/features/assistant/model';
 import { watWords } from '@/features/assistant/labels';
 
 describe('badgeState (list status badge)', () => {
@@ -142,13 +142,16 @@ describe('structured result links', () => {
   });
 });
 
-describe('turnIdOf', () => {
+describe('assistant handoff metadata', () => {
   const id = 'a0000000-0000-4000-8000-000000009605';
-  it('is the message id, or the one the draft link names', () => {
-    expect(turnIdOf({ id, draft_url: null, transfer_url: null })).toBe(id);
-    const other = 'b0000000-0000-4000-8000-000000009605';
-    expect(turnIdOf({ id, draft_url: `/work/new/?definition=planning&assistant_turn=${other}`, transfer_url: null })).toBe(other);
-    expect(turnIdOf({ id, draft_url: '/work/new/?assistant_turn=not-a-uuid', transfer_url: null })).toBe(id);
+  const other = 'b0000000-0000-4000-8000-000000009605';
+  const target = (transfer_url: string | null) => handoff({ id, transfer_url });
+  it('offers only a transfer for the exact current turn or opens an existing conversation', () => {
+    expect(target('/api/v1/assistant/turns/' + id + '/transfer')).toBe('offer');
+    expect(target('/assistant/' + other + '/')).toBe('/assistant/' + other);
+    for (const path of [null, '/api/v1/assistant/turns/' + other + '/transfer', '/assistant/not-a-uuid', '/assistant/' + id + '?next=x', '//example.com/assistant/' + id]) {
+      expect(target(path)).toBeUndefined();
+    }
   });
 });
 

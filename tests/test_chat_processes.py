@@ -6,7 +6,7 @@ from django.test import SimpleTestCase, TestCase, TransactionTestCase
 
 from apps.agents import assistant, chat_processes as guide, chat_operations
 from apps.agents.assistant_models import AssistantConversation
-from apps.agents.assistant_views import open_conversation
+from apps.agents.assistant_presentation import open_conversation
 from apps.workflows.models import FactoryWork, NativeStation
 from tests import planning_helpers, test_assistant_open_conversation as base
 from tests.native_station_helpers import KeepsHandoffs, start_station
