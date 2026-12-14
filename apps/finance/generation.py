@@ -5,6 +5,7 @@ from decimal import Decimal, localcontext
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
 from adapters import case_uploads
@@ -15,11 +16,11 @@ from .report_calculations import money, period_start, period_after, TITLES
 from .report_layout import Layout
 from .report_models import ReportEdition, RevenueEntry
 
-ACTIVITY_RULES = 'service-sales/v2'
+ACTIVITY_RULES = 'service-sales/v3'
 
 
 def label(code):
-    return code.replace('_',' ').capitalize()
+    return {'baas':'BaaS','saas':'SaaS','it':'IT Services'}.get(code,code.replace('_',' ').capitalize())
 
 
 def sum_known(values):
@@ -52,8 +53,15 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
     checked = {}
     debt = None
     if kind in ('accounts','units'):
-        checked = {r.reference:r for r in RevenueEntry.objects.filter(case=case,day__gte=period[:4]+'-01-01',
-                   day__lt=period_after(period_start(period),1)+'-01').select_related('decision').order_by('pk')}
+        candidates = RevenueEntry.objects.filter(case=case,day__gte=period[:4]+'-01-01',
+                   day__lt=period_after(period_start(period),1)+'-01')
+        if activity_rules == ACTIVITY_RULES and active['sales']:
+            # A new fee from an unrelated earlier month must not invalidate a
+            # draft. Current-month coverage and explicit YTD links still count.
+            refs = {r['activity'].upper() for r in records(active['sales']) if r['activity']}
+            candidates = candidates.filter(Q(reference__in=refs) |
+                Q(day__gte=period+'-01',decision__accepted=True))
+        checked = {r.reference:r for r in candidates.select_related('decision').order_by('pk')}
         links['activity'] = [[r.pk,getattr(getattr(r,'decision',None),'pk',None)] for r in checked.values()]
         if activity_rules and any(r['activity'] for r in records(active['sales'])):
             links['activity_rules'] = activity_rules
@@ -63,7 +71,9 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
     native = report_invoices.native_selection(active.get('bills'))
     invoice_data = None
     if native:
-        invoice_data = report_invoices.compiled(case,period,native)
+        manual_numbers = {r['invoice'] for r in records(active['bills']) if r['type']!='factory'}
+        manual_numbers.update(r['invoice'] for r in records(active.get('settlements')))
+        invoice_data = report_invoices.compiled(case,period,native,manual_numbers=manual_numbers)
         links['factory'] = digest(invoice_data)
     pin = digest(['finance-build/v1',str(case.pk),period,kind,links,
                   {k:v.pk for k,v in active.items() if v}])
@@ -74,12 +84,12 @@ def outdated(row):
     if not row.result.get('source_pin'):
         return False
     rules = ACTIVITY_RULES
-    if row.kind in ('accounts','units') and 'activity_rules' not in row.result:
+    if row.kind in ('accounts','units') and row.result.get('activity_rules')!=ACTIVITY_RULES:
         # Existing sign-offs keep their original evidence. Old working drafts
         # with linked activity must be prepared again under the stricter checks.
         from .reports import status
         if status(row)=='approved':
-            rules = None
+            rules = row.result.get('activity_rules')
     return row.result['source_pin']!=sources(row.case,row.period,row.kind,activity_rules=rules)[3]
 
 
@@ -113,10 +123,7 @@ class Run:
         self.layout = Layout()
         if native:
             bills,events,problems = native
-            refs = {r['invoice'] for r in report_invoices.native_selection(self.batches['bills'])}
             manual = [r for r in self.rows['bills'] if r['type']!='factory']
-            if any(r['invoice'] in refs for r in manual+self.rows['settlements']):
-                self.need('bills','Remove manual entries for Factory invoices. Applied payments and corrections are already included.')
             self.rows['bills'] = manual+bills
             self.rows['settlements'].extend(events)
             for issue in problems:

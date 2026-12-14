@@ -20,7 +20,7 @@ from apps.policy.role_assignments import invoice_delegation_source
 from apps.workflows.factory_definitions import DEFINITIONS
 from apps.workflows.factory_views import intake_options
 
-from . import invoice_states
+from . import invoice_dispatch, invoice_states
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .work import PAGE, page_number
 from .role_work import POSITION
@@ -329,10 +329,11 @@ def invoice_document(row):
 @endpoint(response=obj({'id': ID, 'reference': TEXT, 'version': REVISION, 'issued_at': nullable(DATETIME),
     'delivered_at': nullable(DATETIME), 'currency': TEXT, 'amount': TEXT, 'paid': MONEY, 'owed': MONEY,
     'preparation_id': ID, 'issue_id': nullable(ID), 'delivery_id': nullable(ID),
+    'printable': invoice_dispatch.PRINT,
     'payments_url': nullable(TEXT), 'corrections_url': TEXT,
     'document': obj({'stage': TEXT, 'stage_label': TEXT, 'service': TEXT, 'milestone': nullable(TEXT), 'customer': TEXT,
                      'customer_legal_name': nullable(TEXT), 'customer_address': nullable(TEXT), 'contract_total': MONEY,
-                     'due_date': nullable(DATES), 'period_from': TEXT, 'period_to': TEXT})}),
+                     'due_date': nullable(DATES), 'period_from': TEXT, 'period_to': TEXT})},optional=('printable',)),
     summary='Read the exact permitted invoice, issued and delivered records, and current amounts')
 def billing_invoice(request, case_id, invoice_id):
     from apps.core.read_budget import ReadBudget, limit_queries
@@ -350,6 +351,7 @@ def billing_invoice(request, case_id, invoice_id):
     delivery = getattr(row, 'invoicedelivery', None)
     root = f'/api/v1/projects/{case.pk}'
     return {'document': invoice_document(row), 'id': row.pk, 'reference': row.reference, 'version': row.version, 'currency': row.currency,
+            'printable': invoice_dispatch.printable(actor,row,issue),
             'issued_at': issue.created_at if issue else None, 'delivered_at': delivery.created_at if delivery else None,
             'amount': str(row.amount), 'paid': str(paid) if paid is not None else None,
             'owed': str(owed) if owed is not None else None, 'preparation_id': row.preparation_id,

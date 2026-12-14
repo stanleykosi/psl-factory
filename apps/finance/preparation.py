@@ -4,6 +4,7 @@ import logging
 
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -12,7 +13,7 @@ from apps.agents import finance_preparation as agents
 from apps.core.models import Case
 from apps.core.services import event
 from . import generation, reports, report_inputs, revenue
-from .report_models import ReportPreparation, ReportEdition
+from .report_models import ReportPreparation, ReportEdition, ReportInput
 from .report_calculations import period_start, period_after, TITLES
 
 logger = logging.getLogger(__name__)
@@ -101,12 +102,59 @@ def request_run(actor,case_id,period,kind):
     return describe(job)
 
 
-def wake(case,period,kinds,reason):
-    # Called inside the source transaction. Never replace an approved or submitted edition.
-    jobs = ReportPreparation.objects.select_for_update().filter(case=case,period=period,kind__in=kinds,
-        state__in=['waiting','running','draft','returned','failed']).order_by('pk')
-    for job in jobs:
+def _working(case,kinds):
+    # Called inside the source transaction under its case lock. Never replace
+    # a submitted or signed edition. Already queued jobs read the latest inputs.
+    return ReportPreparation.objects.filter(case=case,kind__in=kinds,
+        state__in=['waiting','running','draft','returned','failed'])
+
+
+def _wake(jobs,reason):
+    for job in jobs.select_for_update().order_by('pk'):
         queue(job,reason)
+
+
+def wake(case,period,kinds,reason):
+    _wake(_working(case,kinds).filter(period=period),reason)
+
+
+def invoice_changed(case,issue_ids,when,reason):
+    """Only the most recent bill selection in each open month subscribes to an invoice."""
+    if not issue_ids:
+        return
+    from .models import InvoiceIssue
+    month = when.astimezone(revenue.ZONE).strftime('%Y-%m')
+    jobs = _working(case,['receivables']).filter(period__gte=month)
+    if not jobs.exists():
+        return
+    numbers = InvoiceIssue.objects.filter(pk__in=issue_ids,invoice__case=case).values_list(
+        'invoice__reference','number__number')
+    refs = {ref for pair in numbers for ref in pair if ref}
+    if not refs:
+        return
+    bills = ReportInput.objects.filter(case=case,source='bills')
+    newer = bills.filter(period=OuterRef('period'),version__gt=OuterRef('version'))
+    current = bills.filter(period=OuterRef('period')).exclude(Exists(newer))
+    selected = Q()
+    for ref in sorted(refs):
+        selected |= Q(records__contains=[{'type':'factory','invoice':ref}])
+    _wake(jobs.filter(Exists(current.filter(selected))),reason)
+
+
+def fee_changed(entry,reviewed=False):
+    """A year-to-date sale can use a fee from an earlier month of the same year."""
+    month = entry.day.strftime('%Y-%m')
+    jobs = _working(entry.case,['accounts','units']).filter(
+        period__range=(month,entry.day.strftime('%Y-12')))
+    # The month comparison includes accepted activity even without a sales link.
+    # Later months depend only on a matching sales row, never a superseded file.
+    periods = {month} if reviewed else set()
+    inputs = ReportInput.objects.filter(case=entry.case,source='sales',
+        period__in=jobs.values('period')).order_by('period','-version').distinct('period')
+    for period,records in inputs.values_list('period','records').iterator(chunk_size=1):
+        if any(r.get('activity','').upper()==entry.reference for r in records):
+            periods.add(period)
+    _wake(jobs.filter(period__in=periods),'activity_review' if reviewed else 'activity_received')
 
 
 def changed(case, period, source):

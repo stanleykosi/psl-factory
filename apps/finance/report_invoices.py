@@ -7,6 +7,7 @@ from apps.identity.services import require
 from .models import InvoiceIssue, InvoiceCorrectionAcceptance, CashAllocation
 from .report_calculations import period_after, period_start, money
 from .revenue import ZONE
+from . import signed_billing
 
 
 def native_selection(batch):
@@ -18,18 +19,29 @@ def check_access(actor,case,selected):
         require(actor,case,'finance.read')
 
 
-def compiled(case,period,selected):
+def compiled(case,period,selected,*,manual_numbers=()):
     end = datetime.combine(period_start(period_after(period_start(period),1)),time.min,ZONE)
     names = {r['invoice'] for r in selected}
-    issues = list(InvoiceIssue.objects.filter(invoice__case=case,invoice__reference__in=names,
-        created_at__lt=end).select_related('invoice__preparation__coverage').order_by('pk'))
+    issues = list(InvoiceIssue.objects.filter(
+        Q(invoice__reference__in=names) |
+        Q(number__number__in=names,number__tenant=case.tenant,number__synthetic=case.synthetic),
+        invoice__case=case,created_at__lt=end,
+    ).select_related('invoice__preparation__coverage','number').order_by('pk'))
     ids = [i.pk for i in issues]
     by_number = {}
     for i in issues:
-        ref = i.invoice.reference
-        by_number[ref] = None if ref in by_number else i
+        # Older bills have only a work reference. New bills also have a printed
+        # invoice number. Both identify one obligation, even across two rows.
+        aliases = {i.invoice.reference}
+        number = getattr(i,'number',None)
+        if number and (number.tenant,number.synthetic)==(case.tenant,case.synthetic):
+            aliases.add(number.number)
+        for ref in aliases:
+            by_number[ref] = None if ref in by_number else i
     events = []
     problems = []
+    if set(manual_numbers).intersection(names.union(by_number)):
+        problems.append('Remove manual entries for Factory invoices. Applied payments and corrections are already included.')
     included = {}
     bills = []
     for r in selected:
@@ -37,14 +49,18 @@ def compiled(case,period,selected):
         if not issued:
             problems.append('Verify a single issued invoice before the cutoff for '+r['reference']+'.')
             continue
+        if issued.pk in included:
+            problems.append('List each Factory invoice only once. Check the invoice number and work reference for '+r['reference']+'.')
+            continue
         inv = issued.invoice
-        if (inv.currency!='NGN' or inv.amount_basis!='gross_including_tax' or inv.due_date is None or
+        due = signed_billing.due(inv,issued) if inv.preparation.kind==signed_billing.KIND else inv.due_date
+        if (inv.currency!='NGN' or inv.amount_basis!='gross_including_tax' or due is None or
                 inv.preparation.coverage.customer!=r['customer'] or Decimal(money(inv.amount))!=inv.amount or
                 issued.created_at.astimezone(ZONE).date().isoformat()!=r['date']):
             problems.append('Check the issue date, customer, due date and gross naira basis for '+r['reference']+'.')
             continue
         included[issued.pk] = r
-        bills.append(dict(r,amount=money(inv.amount),due=inv.due_date.isoformat(),tax='0'))
+        bills.append(dict(r,amount=money(inv.amount),due=due.isoformat(),tax='0'))
 
     def amount_event(issue_id,when,ref,signed,kind):
         row = included.get(issue_id)

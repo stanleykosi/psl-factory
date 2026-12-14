@@ -14,7 +14,7 @@ from . import (
     client_records, client_uat, clients, closure, commands, commercial, corrections, costing, costing_setup,
     delivery, documents, emergency, engagements, escalations,
     finance_operations, financial_corrections, forecasting, go_live_replies, handoffs, hr_handoffs, hypercare,
-    intake, intake_sources, invoice_recovery, issue_communications, issues, leadership_reports, ledger, meeting_records, minutes, notifications, payment_controls, payroll_identity,
+    intake, intake_sources, invoice_dispatch, invoice_recovery, issue_communications, issues, leadership_reports, ledger, meeting_records, minutes, notifications, payment_controls, payroll_identity,
     payroll_questions, payroll_sources, planning, policy_reviews, presale_setup,
     project_operations, received_bids,
     reminders, reviews,
@@ -256,6 +256,8 @@ ROUTES = (
     ('projects/<uuid:case_id>', workspaces.project),
     ('projects/<uuid:case_id>/money', workspaces.money),
     ('projects/<uuid:case_id>/billing-invoices/<int:invoice_id>', workspaces.billing_invoice),
+    ('projects/<uuid:case_id>/billing-invoices/<int:invoice_id>/pdf', invoice_dispatch.download),
+    ('projects/<uuid:case_id>/billing-invoices/<int:invoice_id>/send', invoice_dispatch.dispatch),
     ('projects/<uuid:case_id>/commercial-response', commercial.desk, commercial.command),
     ('projects/<uuid:case_id>/commercial-response/files', commercial.upload),
     ('projects/<uuid:case_id>/commercial-response/<int:evidence_id>/files/<int:upload_id>', commercial.download),
@@ -487,7 +489,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.117.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.118.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

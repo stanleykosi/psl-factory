@@ -13,7 +13,7 @@ from adapters import case_uploads
 from apps.core.services import event
 from apps.documents.contracts import digest
 from .report_calculations import TITLES, calculate, money, period_start
-from .report_models import ReportEdition, ReportAction
+from .report_models import ReportEdition, ReportAction, ReportPreparation
 from . import revenue
 
 
@@ -219,5 +219,10 @@ def board(actor,case_id,period):
     rows = active(case,period)
     lead = revenue.finance_cases(actor,True).filter(pk=case_id).exists()
     prior = ReportEdition.objects.filter(case=case).order_by('-pk').defer('result').prefetch_related('actions')[:40]
+    # Show the live wait even before an edition exists. Never send another
+    # member's prompts, sources, private findings or provider diagnostics.
+    jobs = ReportPreparation.objects.filter(case=case,period=period,
+        state__in=('queued','running','waiting','failed')).order_by('kind').values('kind','state','revision')
     return dict(reports=[heading(row) for row in rows.values()], recent=[heading(row) for row in prior],
+                preparations=list(jobs),
                 checks=cross_checks(rows), activity=[revenue.fields(r,actor,lead) for r in revenue.period_entries(case,period)[:101]])

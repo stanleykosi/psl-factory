@@ -34,6 +34,29 @@ class ServiceLinkTests(TestCase):
         data = self.client.get(self.url(kind)).json()
         return ' '.join(next(x for x in data['inputs'] if x['source']=='sales')['gaps'])
 
+    def test_later_period_waits_for_its_linked_fee_only(self):
+        from django.utils import timezone
+        from apps.finance.report_models import ReportPreparation
+        from apps.finance import generation as engine
+        line = '2026-01-03,ROW,Example,baas,verification,BaaS,,,act,'
+        self.supply('sales',line+'\n2026-02-01,none',period='2026-02')
+        old = self.supply('sales',line,period='2026-03')
+        self.supply('sales',line.replace('act,','other,'),period='2026-03',prior=old)
+        before = engine.sources(self.case,'2026-03','accounts')[3]
+        jobs = [ReportPreparation.objects.create(case=self.case,actor=self.member,
+                    period=period,kind=kind,state='waiting',available=timezone.now())
+                for period in ('2026-02','2026-03') for kind in ('accounts','units')]
+        item = self.activity(accepted=None)
+        for job in jobs:
+            job.refresh_from_db()
+        self.assertEqual([j.state for j in jobs],['queued','queued','waiting','waiting'])
+        ReportPreparation.objects.filter(pk__in=[j.pk for j in jobs]).update(state='waiting')
+        revenue.decide(self.lead,self.case.pk,item['id'],dict(accept=True,reason='Price and quantity verified'))
+        for job in jobs:
+            job.refresh_from_db()
+        self.assertEqual([j.state for j in jobs],['queued','queued','waiting','waiting'])
+        self.assertEqual(before,engine.sources(self.case,'2026-03','accounts')[3])
+
     def test_no_implied_reporting_unit_and_explicit_assignment_survives_export(self):
         self.finances()
         self.activity('Security & Control','Assessment')

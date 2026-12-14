@@ -44,6 +44,10 @@ class PreparationTests(TestCase):
             self.assertEqual(self.view(kind)['state'],'waiting')
             self.assertTrue(self.view(kind)['priority'])
         self.assertFalse(ReportEdition.objects.exists())
+        summary = self.client.get(self.base+'/month/2026-01').json()['preparations']
+        self.assertEqual([(job['kind'],job['state']) for job in summary],
+            [('accounts','waiting'),('receivables','waiting'),('units','waiting')])
+        self.assertEqual(set(summary[0]),{'kind','state','revision'})
         self.finances()
         self.bills()
         self.cash_plan()
@@ -61,6 +65,7 @@ class PreparationTests(TestCase):
             self.assertEqual(self.view(kind)['state'],'approved')
             self.assertEqual(self.start(kind)['edition'],row['id'])
         self.assertEqual(ReportEdition.objects.count(),4)
+        self.assertEqual(self.client.get(self.base+'/month/2026-01').json()['preparations'],[])
         self.assertEqual(Audit.objects.filter(action='finance.report_exported').count(),4)
         self.assertEqual(Audit.objects.filter(action='finance.report_published').count(),4)
 
