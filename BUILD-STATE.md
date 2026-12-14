@@ -2,13 +2,15 @@
 
 ## 14 December 2026 · Finance and project integration
 
-The accepted usage invoice reached verified internal delivery after Finance Lead review in Railway design. Its payment remains separate. Combined the new project Money tab and billing milestones with the Finance outcomes. New usage checks are tied to the accepted batch and original pricing decisions. API version 1.116.0 includes the visible source review.
-
-## 14 December 2026 · Accounting source connected to report preparation
+### Accounting source connected to report preparation
 
 The four Finance reports share reviewed records. A scoped worker reads the organisation books and compares the monthly result to the trial balance. The Finance Lead can substitute confirmed costs, financial position, receivables control and available bank schedules for four uploads. The April reference provides account suggestions and six separate sales comparisons. Chidi reports coverage, differences and the remaining inputs. The lead confirms how to resolve uncertain accounts. The approved report keeps its source versions. See [the operating guide](docs/lines/FINANCE-GENERATION.md).
 
 Invoice checks use the accepted billing partition. Finance can prepare, approve and issue, confirm the recipient and send the reviewed client copy. Paid amounts still require evidence. An issue receipt alone cannot prove a client received a copy. Live company books were read without posting, approving real reports or inferring missing sales.
+
+### Earlier work on the same day
+
+The accepted usage invoice reached verified internal delivery after Finance Lead review in Railway design. Its payment remains separate. Combined the new project Money tab and billing milestones with the Finance outcomes. New usage checks are tied to the accepted batch and original pricing decisions. API version 1.116.0 includes the visible source review.
 
 ## 13 December 2026 · Finance Lead outcomes
 

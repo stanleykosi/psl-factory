@@ -2,13 +2,15 @@
 
 ## 14 December 2026 · Accepted usage and signed project billing
 
-Combined the signed billing records, payment states and project Money tab with the six Finance outcomes. Kept the automatic path from a PMO milestone to the Finance queue. A new usage preparation can supply one checked set of quantities, prices and totals to its specialists under a separate model permission. The Finance Lead resolves exceptions within the same invoice. Existing requests retain their original intake identity.
-
-## 14 December 2026 · Finance close, sales attribution and invoice handoff
+### Finance close, sales attribution and invoice handoff
 
 Connected the existing Intuit grant to Finance preparation, separate from invoice lookup and assistant questions. Added period checks, private workbook matching, signed account reviews, rebinding after changed sources, monthly sales comparisons and reconciliation to the reported financial position and historical cash. Relevant source changes wake the waiting run. The review drawer shows the next missing source without another Start work entry.
 
 Aligned the project billing and usage workflows with the invoice approval, issue, PDF, delivery and recovery screens. Invoice sends bind the reviewed version to the current recipient and copy. The tax line now follows the approved calculation. The frontend and API share current delivery and ledger contracts.
+
+### Earlier work on the same day
+
+Combined the signed billing records, payment states and project Money tab with the six Finance outcomes. Kept the automatic path from a PMO milestone to the Finance queue. A new usage preparation can supply one checked set of quantities, prices and totals to its specialists under a separate model permission. The Finance Lead resolves exceptions within the same invoice. Existing requests retain their original intake identity.
 
 ## 13 December 2026 · Connected Finance review
 
