@@ -148,7 +148,7 @@ def tracking(request, work_id):
                  else 'unknown' if position < index else 'pending',
                  'owner': owner if key == station else station_actors.get(key)} for position, key in enumerate(names)]
     return {'work_id': work.pk, 'as_of': timezone.now(), 'next_step': row.get('next_action') or 'Review the current work.',
-            'line': line_read(work, row),
+            'line': line_read(work, row, request.user),
             'blocker': row.get('blocker') or '', 'owner': owner,
             'started_at': work.created_at, 'started_by': initiator,
             'verified_at': work.last_verification_at if facts['verified'] else None,
@@ -159,7 +159,7 @@ def tracking(request, work_id):
             'evidence_history_url': history + 'evidence'}
 
 
-def line_read(work, row):
+def line_read(work, row, actor=None):
     """The line's own stations and this reader's next step, or None for a line with none registered."""
     walked = line_stations.progress(work, row)
     if walked is None:
@@ -167,7 +167,7 @@ def line_read(work, row):
     rows, current = walked
     panels = {panel['key'] for panel in panels_for(work, row)[0]}
     return {'stations': rows, 'current_station': current, 'closed': work.status == 'cancelled',
-            'next_step': line_stations.next_step(work, row, current, panels)}
+            'next_step': line_stations.next_step(work, row, current, panels, actor)}
 
 
 def delivery_work(actor, work_id):

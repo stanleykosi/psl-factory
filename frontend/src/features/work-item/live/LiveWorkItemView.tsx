@@ -33,6 +33,9 @@ import {
 } from '@/components';
 import { DRAWER_PANELS, ReferenceProvider, useReference } from '@/features/costing/ReferenceDrawer';
 import { panelFor, panelOf, pslPageOf, PslStationBar, StationViewContext } from '@/features/costing/stationPage';
+import { correctItem, invoiceHeading, type InvoiceHeading } from '@/features/finance/invoice-stations/InvoiceHeader';
+import type { Readback as InvoiceReadback } from '@/features/finance/invoice-stations/model';
+import { InvoiceViewContext, useInvoiceView } from '@/features/finance/invoice-stations/view';
 import { StationBar } from '@/features/stations/StationBar';
 import { useViewing } from '@/features/stations/viewing';
 import { adapterFor, type LineContext, type PanelRef } from '@/features/workspace/adapter';
@@ -67,7 +70,10 @@ const PLANNING_LINE = 'planning/v1';
 const LEADERSHIP_LINE = 'pmo-leadership-report/v1';
 // and the weekly client report (the L10 boards)
 const WEEKLY_LINE = 'pmo-weekly-report/v1';
+// 14 Dec 2026: the invoice line (the F01 · Invoicing boards): Prepare, Send and Paid
+const INVOICE_LINE = 'pmo-finance/v1';
 const STATION_LINES: Record<string, string> = {
+  [INVOICE_LINE]: 'Invoice stations in order',
   [ENGAGEMENT_LINE]: 'Engagement stations in order',
   [PLANNING_LINE]: 'Planning stations in order',
   [LEADERSHIP_LINE]: 'Leadership report stations in order',
@@ -158,7 +164,7 @@ export function withWhom(owner: string, tracking: LiveTracking | null): string {
   return role ? `With ${role}` : 'Not assigned yet';
 }
 
-function Header({ item, tracking, base, tab, controls, turn, automatic = null }: { item: LiveWorkItem; tracking: LiveTracking | null; base: string; tab: 'overview' | 'history'; /** The More actions button, drawn in the header on a page in the Live receipt layout. */ controls?: ReactNode; /** On the Costing line: whether it is this reader's turn (null until the line has been read). */ turn?: boolean | null; /** The automatic Costing station's own tag. */ automatic?: string | null }) {
+function Header({ item, tracking, base, tab, controls, turn, automatic = null, heading = null }: { item: LiveWorkItem; tracking: LiveTracking | null; base: string; tab: 'overview' | 'history'; /** The More actions button, drawn in the header on a page in the Live receipt layout. */ controls?: ReactNode; /** On the Costing line: whether it is this reader's turn (null until the line has been read). */ turn?: boolean | null; /** The automatic Costing station's own tag. */ automatic?: string | null; /** 14 Dec 2026: a line's own title, subtitle, breadcrumb and tag (the invoice line's "Invoice"). */ heading?: InvoiceHeading | null }) {
   const phone = useIsPhone();
   const tag = STATE_TAGS[item.state];
   const tagEl = (
@@ -182,22 +188,25 @@ function Header({ item, tracking, base, tab, controls, turn, automatic = null }:
       <SampleLabel show={item.sample} />
     </div>
   );
-  const tabs = <Tabs2 base={base} tab={tab} />;
+  const tabs = heading && !heading.tabs ? null : <Tabs2 base={base} tab={tab} />;
   if (controls) {
     // 7 Dec 2026 (Live receipt): the title and its subtitle on the left; the badge, Overview | History and More actions on the right
-    const subtitle = headerSubtitle(item);
+    const subtitle = heading ? heading.subtitle : headerSubtitle(item);
+    const title = heading ? heading.title : item.title;
+    const badge = heading ? heading.badge : automatic ? <Tag tone={automatic.endsWith('DONE') ? 'done' : 'waiting'} className="work-state">{automatic}</Tag> : turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>;
+    const more = heading && !heading.tabs ? null : controls;
     if (phone) {
       // the phone board: title with the three-dot button at its right, the subtitle, the badges, then Overview | History as a full-width toggle
       return (
         <header className="work-header work-header--end sl-header sl-header--phone">
           <div className="sl-header__row">
-            <h1 className="shell-title">{item.title}</h1>
-            {controls}
+            <h1 className="shell-title">{title}</h1>
+            {more}
           </div>
           {subtitle && <p className="sl-header__sub">{subtitle}</p>}
           <div className="sl-header__right">
             <SampleLabel show={item.sample} />
-            {automatic ? <Tag tone={automatic.endsWith('DONE') ? 'done' : 'waiting'} className="work-state">{automatic}</Tag> : turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
+            {badge}
           </div>
           {tabs}
         </header>
@@ -205,17 +214,17 @@ function Header({ item, tracking, base, tab, controls, turn, automatic = null }:
     }
     return (
       <header className="work-header work-header--end sl-header">
-        {!phone && <Breadcrumb items={[{ label: 'My work', href: '/my-work' }, { label: lineName(item.line) }]} current={<span>Work {item.id}{item.reference ? ` · ${item.reference}` : ''}</span>} />}
+        {!phone && (heading ? <Breadcrumb items={heading.crumbs} current={<span>{heading.current}</span>} /> : <Breadcrumb items={[{ label: 'My work', href: '/my-work' }, { label: lineName(item.line) }]} current={<span>Work {item.id}{item.reference ? ` · ${item.reference}` : ''}</span>} />)}
         <div className="sl-header__row">
           <div className="sl-header__title">
-            <h1 className="shell-title">{item.title}</h1>
+            <h1 className="shell-title">{title}</h1>
             {subtitle && <p className="sl-header__sub">{subtitle}</p>}
           </div>
           <div className="sl-header__right">
             <SampleLabel show={item.sample} />
-            {automatic ? <Tag tone={automatic.endsWith('DONE') ? 'done' : 'waiting'} className="work-state">{automatic}</Tag> : turn !== null && turn !== undefined && <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>}
+            {badge}
             {tabs}
-            {controls}
+            {more}
           </div>
         </div>
       </header>
@@ -530,6 +539,9 @@ function Overview({
   const page = costing ?? linePageOf(tracking);
   const engage = stationLine(item.line) ? page : null;
   const [engageViewing, setEngageViewing] = useViewing(engage);
+  // 14 Dec 2026: the invoice line's station words come from its own read; while "Correct this invoice" is open there is no station row
+  const invoice = item.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
+  const { correcting } = useInvoiceView();
   const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
@@ -538,10 +550,11 @@ function Overview({
     return (
       <div className="work-columns work-columns--lone">
         <div className="work-column">
-          <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} />
+          {!(item.line === INVOICE_LINE && correcting) && <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} texts={invoice?.texts} />}
           {/* on the person's own turn the station is the instruction, so no "stuck" banner (except the PM's own "No owner yet"); the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
           {/* 10 Dec 2026: while the factory hands Planning's plan to delivery by itself there is nothing stuck and nothing for the person to do */}
-          {item.blocker && !(item.line === PLANNING_LINE && engage.current === 'handoff') && !(engage.next.for_you && !item.blocker.startsWith('No owner yet')) && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
+          {/* the invoice line says why it is held on its Prepare station, in words, with what to do */}
+          {item.blocker && item.line !== INVOICE_LINE && !(item.line === PLANNING_LINE && engage.current === 'handoff') && !(engage.next.for_you && !item.blocker.startsWith('No owner yet')) && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
             <Callout kind="warning" announce={false} className="work-next">
               {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {plainBlocker(item.blocker)}
             </Callout>
@@ -755,6 +768,11 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const finished = pslPage !== null && pslPage.current === null && pslPage.closed ? 'CLOSED' : pslPage !== null && pslPage.current === null ? 'DONE' : null;
   const automatic = finished ?? (readItem?.line === COSTING_LINE && pslPage?.current === 'costing' ? (/^Calculating/.test(pslPage.next.text) ? 'AUTOMATIC · CALCULATING' : /^The cost is calculated/.test(pslPage.next.text) ? 'AUTOMATIC · DONE' : 'AUTOMATIC · WAITING') : null);
   const base = `/work/${workId}`;
+  const [correcting, setCorrecting] = useState(false);
+  const invoiceView = useMemo(() => ({ correcting, setCorrecting }), [correcting, setCorrecting]);
+  const invoiceRead = readItem?.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
+  const heading = invoiceRead ? invoiceHeading(invoiceRead, correcting, turn, pslPage !== null && pslPage.current === null) : null;
+  const correct = invoiceRead ? correctItem(invoiceRead, () => setCorrecting(true)) : null;
   usePhoneBack(tab === 'history' ? { label: 'Work item', href: base } : { label: 'Queue', href: '/my-work' });
 
   if (state.status === 'error') return <ErrorState error={state.error} pathname={tab === 'history' ? `${base}/history` : base} onRetry={() => void retry()} what="this work item" />;
@@ -763,15 +781,16 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   return (
     <PageGate key={workId} hold={!ready}>
       {ready && (
-        <>
+        <InvoiceViewContext.Provider value={invoiceView}>
           <Header
             item={state.item}
             tracking={tracking.tracking}
             base={base}
             tab={tab}
-            controls={state.item.line === COSTING_LINE || stationLine(state.item.line) ? <ItemControls item={state.item} reload={reload} onAccessLost={lose} iconMore /> : undefined}
+            controls={state.item.line === COSTING_LINE || stationLine(state.item.line) ? <ItemControls item={state.item} reload={reload} onAccessLost={lose} iconMore extra={correct ? [correct] : undefined} /> : undefined}
             turn={turn}
             automatic={automatic}
+            heading={heading}
           />
           {state.refreshFailed && <Callout kind="warning">We couldn’t refresh this item. Showing what we had at {formatDayTime(state.loadedAt)}.</Callout>}
           {tab === 'overview' ? (
@@ -779,7 +798,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
           ) : (
             <History id={workId} />
           )}
-        </>
+        </InvoiceViewContext.Provider>
       )}
     </PageGate>
   );

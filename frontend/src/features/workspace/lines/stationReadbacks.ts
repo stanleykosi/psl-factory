@@ -69,9 +69,7 @@ function registerReadbackPanel(key: string, title: string) {
   });
 }
 
-registerReadbackPanel('invoice-milestone-proof', 'Milestone completion proof');
-registerReadbackPanel('invoice-draft-stop', 'Invoice draft hold');
-registerReadbackPanel('invoice-preparation', 'Invoice preparation');
+// 14 Dec 2026: the invoice line's old engine panels are gone from the page; its three stations draw it (finance/invoice-stations)
 registerReadbackPanel('bid-outcomes', 'Bid outcome and follow-up');
 registerReadbackPanel('security-estimate', 'Security estimate');
 registerReadbackPanel('client-testing-pack', 'Client testing pack');

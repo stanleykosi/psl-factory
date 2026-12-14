@@ -60,6 +60,7 @@ import { RELEASE_PATH, releaseLive, resetReleaseLive } from './delivery-release.
 import { GO_LIVE_PATH, goLiveLive, resetGoLiveLive } from './go-live.mjs';
 import { CHANGE_PATH, changeLive, resetChangeLive } from './change-live.mjs';
 import { ESCALATION_PATH, escalationLive, resetEscalationLive } from './escalation-live.mjs';
+import { INVOICE_STATIONS_PATH, invoiceStationsLive } from './invoice-stations-live.mjs';
 import { EMERGENCY_PATH, emergencyLive, resetEmergencyLive } from './emergency-live.mjs';
 import { PAYROLL_PATH, PAYROLL_PROJECT_PATH, payrollRunLive, resetPayrollRun } from './payroll-run.mjs';
 import { PAYROLL_FOLLOWUP_PATH, PAYROLL_FOLLOWUP_PROJECT_PATH, payrollFollowupLive, resetPayrollFollowup } from './payroll-publish.mjs';
@@ -523,6 +524,8 @@ export function createMockServer(openapi = JSON.parse(readFileSync(OPENAPI_PATH,
         const scenario = req.headers['x-mock-scenario'] ?? cookies.psl_mock_scenario;
         return send(res, ...minutesLive({ method, url, scenario, csrfOk: req.headers['x-csrftoken'] === me[persona].csrf_token, persona, rawBytes }));
       }
+      // 14 Dec 2026 (F01 · Invoicing boards): the invoice line's work page (work ids 9301 to 9310, invoice-stations-live.mjs).
+      if (INVOICE_STATIONS_PATH.test(url.pathname)) return send(res, ...invoiceStationsLive({ method, url }));
       // F-121: the escalation page (work ids 7201 to 7214, escalation-live.mjs); every other id falls through.
       if (ESCALATION_PATH.test(url.pathname)) {
         const cookies = parseCookies(req.headers.cookie);
