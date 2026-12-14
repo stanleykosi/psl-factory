@@ -593,7 +593,8 @@ def pdf(request, work_id):
     return response
 
 
-DUPLICATE = ('already registered', 'concurrently registered', 'changed facts', 'already allocated', 'semantic key')
+DUPLICATE = ('already registered', 'concurrently registered', 'changed facts', 'already allocated', 'semantic key',
+             'already has this assignment')
 
 
 @endpoint(method='POST', multipart=True, status=201,
