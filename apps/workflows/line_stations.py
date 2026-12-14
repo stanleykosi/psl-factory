@@ -877,7 +877,7 @@ def _forecast(work, row):
     saved, opened = records.latest(work, 'inputs') is not None, records.latest(work, 'opening') is not None
     after = verified(work, row)
     run = panel.get('run')
-    return {'inputs': saved or at > 1, 'opening': opened or at > 2, 'review': at > 3, 'versions': after,
+    return {'inputs': saved or at > 1 and status['stage'] != 'rework', 'opening': opened or at > 2, 'review': at > 3, 'versions': after,
             'actuals': after and bool(run is not None and run.result.get('actuals')), 'roll': False} | (
                 {'actuals': SKIP, 'roll': SKIP} if status.get('audience') == 'group' else {})
 

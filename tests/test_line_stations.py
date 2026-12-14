@@ -40,7 +40,7 @@ class Version:
 
 def work(definition, status='waiting', investigated=False, **request):
     return SimpleNamespace(definition=definition, status=status, request=request, case=None, created_at=timezone.now(),
-                           activities=Found(investigated), pk=1)
+                           activities=Found(investigated), pk=1, case_id=None, source_head_id=None)
 
 
 def walk(w, row):
@@ -362,38 +362,54 @@ class FinanceLines(TestCase):
         self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(reviews=[True], mapping=1, formula=2, document=3))[0], 'verify')
         self.assertEqual(walk(work('finance-accounts/v1'), {'accounting': {'state': None}})[0], 'investigate')   # unreadable
 
-    def test_schedules_export_is_not_on_the_verified_path(self):
+    def test_income_schedules_keep_their_own_stations(self):
         def row(stage, schedule=None):
             return {'schedules': {'native': {'stage': stage}, 'schedule': schedule}}
-        self.assertEqual(walk(work('finance-schedules/v1'), row('preparation'))[0], 'investigate')
-        self.assertEqual(walk(work('finance-schedules/v1'), row('rebuild', object()))[0], 'prepare')
-        self.assertEqual(walk(work('finance-schedules/v1'), row('returned', object()))[0], 'prepare')
-        self.assertEqual(walk(work('finance-schedules/v1'), row('output_review', object()))[0], 'review')
-        current, rows = walk(work('finance-schedules/v1', status='verified'), row('complete', object()))
+        income = dict(kind='income')
+        self.assertEqual(walk(work('finance-schedules/v1', **income), row('preparation'))[0], 'investigate')
+        self.assertEqual(walk(work('finance-schedules/v1', **income), row('rebuild', object()))[0], 'prepare')
+        self.assertEqual(walk(work('finance-schedules/v1', **income), row('output_review', object()))[0], 'review')
+        current, rows = walk(work('finance-schedules/v1', status='verified', **income), row('complete', object()))
         self.assertEqual((current, rows['verify'], rows['export']), (None, 'done', 'skipped'))
 
+    def test_schedule_inventory_stations(self):
+        """FL5: Inventory, Ask the owners, Waiting for evidence (the person's recordings), then the native review."""
+        def row(stage):
+            return {'schedules': {'native': {'stage': stage}, 'schedule': None}}
+        inventory = dict(kind='inventory')
+        current, rows = walk(work('finance-schedules/v1', **inventory), row('preparation'))
+        self.assertEqual((current, list(rows)), ('inventory', ['inventory', 'ask', 'wait', 'review', 'verify', 'export']))
+        self.assertEqual(rows['export'], 'skipped')
+        self.assertEqual(walk(work('finance-schedules/v1', **inventory), row('output_review'))[0], 'review')
+        self.assertIsNone(walk(work('finance-schedules/v1', status='verified', **inventory), row('complete'))[0])
+
     def test_fixed_assets(self):
+        """FL4: Register, Review the register, Schedule, Review the schedule, Reviewed."""
         def row(stage, schedule=None):
             return {'ppe': {'native': {'stage': stage}, 'schedule': schedule}}
-        self.assertEqual(walk(work('finance-ppe/v1', investigated=True), row('source_review'))[0], 'register')
+        current, rows = walk(work('finance-ppe/v1', investigated=True), row('source_review'))
+        self.assertEqual((current, list(rows)), ('register', ['register', 'review_register', 'prepare', 'review', 'verify']))
         self.assertEqual(walk(work('finance-ppe/v1'), row('basis_review'))[0], 'register')
         self.assertEqual(walk(work('finance-ppe/v1'), row('returned'))[0], 'register')
-        self.assertEqual(walk(work('finance-ppe/v1'), row('returned', object()))[0], 'prepare')
+        self.assertEqual(walk(work('finance-ppe/v1'), row('calculation'))[0], 'prepare')
         self.assertEqual(walk(work('finance-ppe/v1'), row('output_review', object()))[0], 'review')
         self.assertIsNone(walk(work('finance-ppe/v1', status='verified'), row('complete', object()))[0])
 
     def test_cash_forecast(self):
-        def row(stage, audience='internal', document=None):
-            return {'forecast': {'status': {'stage': stage, 'audience': audience}, 'document': document}}
-        self.assertEqual(walk(work('finance-forecast/v1'), row('source'))[0], 'investigate')
-        current, rows = walk(work('finance-forecast/v1'), row('review'))
-        self.assertEqual((current, rows['group']), ('review', 'skipped'))
-        self.assertEqual(walk(work('finance-forecast/v1'), row('group_review', 'group'))[0], 'group')
-        self.assertEqual(walk(work('finance-forecast/v1'), row('publication', document=Version()))[0], 'verify')
+        """FL8: Money in and out, Opening cash, Review, Internal and group versions, Record the actuals, Roll forward."""
+        def row(stage, audience='internal', document=None, run=None):
+            return {'forecast': {'status': {'stage': stage, 'audience': audience}, 'document': document, 'run': run}}
+        current, rows = walk(work('finance-forecast/v1'), row('source'))
+        self.assertEqual((current, list(rows)), ('inputs', ['inputs', 'opening', 'review', 'versions', 'actuals', 'roll']))
+        self.assertEqual(walk(work('finance-forecast/v1'), row('rework'))[0], 'inputs')      # returned to the preparer
+        self.assertEqual(walk(work('finance-forecast/v1'), row('review'))[0], 'review')
+        self.assertEqual(walk(work('finance-forecast/v1'), row('publication', document=Version()))[0], 'versions')
         current, rows = walk(work('finance-forecast/v1', status='verified'), row('complete', document=Version()))
-        self.assertEqual((current, rows['verify']), ('actuals', 'done'))      # later: Finance records what happened
+        self.assertEqual((current, rows['versions']), ('actuals', 'done'))      # later: Finance records what happened
         _, other = steps(work('finance-forecast/v1', status='verified'), row('complete', document=Version()))
         self.assertEqual(other['text'], 'Waiting for Finance to record and match the actuals.')
+        current, rows = walk(work('finance-forecast/v1', status='verified'), row('complete', 'group', Version()))
+        self.assertEqual((current, rows['actuals'], rows['roll']), (None, 'skipped', 'skipped'))
 
     def test_ledger_reference(self):
         def row(stage):
