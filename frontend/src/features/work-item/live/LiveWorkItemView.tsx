@@ -34,6 +34,7 @@ import {
 import { DRAWER_PANELS, ReferenceProvider, useReference } from '@/features/costing/ReferenceDrawer';
 import { panelFor, panelOf, pslPageOf, PslStationBar, StationViewContext } from '@/features/costing/stationPage';
 import { correctItem, invoiceHeading, type InvoiceHeading } from '@/features/finance/invoice-stations/InvoiceHeader';
+import { financeHeading, FINANCE_LINES, isFinanceLine } from '@/features/finance/line-stations/heading';
 import type { Readback as InvoiceReadback } from '@/features/finance/invoice-stations/model';
 import { InvoiceViewContext, useInvoiceView } from '@/features/finance/invoice-stations/view';
 import { StationBar } from '@/features/stations/StationBar';
@@ -91,6 +92,10 @@ const STATION_LINES: Record<string, string> = {
   'delivery-handover/v1': 'Support handover stations in order',
   'delivery-archive/v1': 'Project archive stations in order',
   'delivery-closure/v1': 'Project closure stations in order',
+  // 14 Dec 2026: the Finance lines of the FL4, FL5 and FL8 boards
+  'finance-ppe/v1': 'Fixed asset stations in order',
+  'finance-schedules/v1': 'Schedule stations in order',
+  'finance-forecast/v1': 'Cash forecast stations in order',
 };
 const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';
@@ -545,6 +550,7 @@ function Overview({
   const [engageViewing, setEngageViewing] = useViewing(engage);
   // 14 Dec 2026: the invoice line's station words come from its own read; while "Correct this invoice" is open there is no station row
   const invoice = item.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
+  const financeTexts = isFinanceLine(item.line) ? (reads[FINANCE_LINES[item.line].panel] as { st?: { texts?: Record<string, string | null> } } | undefined)?.st?.texts : undefined;
   const { correcting } = useInvoiceView();
   const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
@@ -556,7 +562,7 @@ function Overview({
     return (
       <div className="work-columns work-columns--lone">
         <div className="work-column">
-          {!(item.line === INVOICE_LINE && correcting) && <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} texts={invoice?.texts} />}
+          {!(item.line === INVOICE_LINE && correcting) && <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} texts={invoice?.texts ?? financeTexts} />}
           {/* on the person's own turn the station is the instruction, so no "stuck" banner (except the PM's own "No owner yet"); the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
           {/* 10 Dec 2026: while the factory hands Planning's plan to delivery by itself there is nothing stuck and nothing for the person to do */}
           {/* the invoice line says why it is held on its Prepare station, in words, with what to do */}
@@ -788,7 +794,8 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const [correcting, setCorrecting] = useState(false);
   const invoiceView = useMemo(() => ({ correcting, setCorrecting }), [correcting, setCorrecting]);
   const invoiceRead = readItem?.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
-  const heading = invoiceRead ? invoiceHeading(invoiceRead, correcting, turn, pslPage !== null && pslPage.current === null) : null;
+  const financeRead = readItem && isFinanceLine(readItem.line) ? (reads[FINANCE_LINES[readItem.line].panel] as { st?: Parameters<typeof financeHeading>[1] } | undefined)?.st : undefined;
+  const heading = invoiceRead ? invoiceHeading(invoiceRead, correcting, turn, pslPage !== null && pslPage.current === null) : financeRead && readItem ? financeHeading(readItem.line, financeRead, turn, pslPage !== null && pslPage.current === null) : null;
   const correct = invoiceRead ? correctItem(invoiceRead, () => setCorrecting(true)) : null;
   usePhoneBack(tab === 'history' ? { label: 'Work item', href: base } : { label: 'Queue', href: '/my-work' });
 
