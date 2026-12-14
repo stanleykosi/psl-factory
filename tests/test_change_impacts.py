@@ -5,7 +5,6 @@ from django.test import TestCase
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError,transaction
 from django.utils import timezone
-from django.urls import reverse
 from apps.core.services import add_evidence
 from apps.pmo.changes import assess_change,impact,decide_change,authorize_change,log_change
 from apps.pmo.change_execution import record_execution,execution_manifest,draft_change_document
@@ -30,22 +29,20 @@ class ChangeImpactTests(TestCase):
         return assess_change(self.actor,self.case.pk,self.cv.pk,team,False,False,False,self.source.pk,'Explicit synthetic owner evidence',rev(self.case),**data)
 
     def test_native_console_records_owner_fields_and_actual_scope_deviation(self):
-        self.client.force_login(self.actor);url=reverse('changes',args=[self.case.pk])
+        from apps.pmo.change_impacts import impact_rows
         data=impact_fixture('Engineering')
-        post={'action':'assess','revision':rev(self.case),'version':self.cv.pk,'contributor':'Engineering',
-              'cost_impact':'false','timeline_impact':'false','client_facing':'false','production_impact':'unknown',
-              'scope_items':'CR-001/item-1','evidence':self.source.pk,'note':'Owner-authored console statement'}
-        post.update({'impact_'+k:v for k,v in data['outputs'].items()})
-        self.assertEqual(self.client.post(url,post).status_code,302)
+        assess_change(self.actor,self.case.pk,self.cv.pk,'Engineering',False,False,False,self.source.pk,
+                      'Owner-authored console statement',rev(self.case),**data)
         assessment=self.cv.assessments.get()
         self.assertEqual(assessment.impact_details['outputs'],data['outputs'])
         self.assertEqual(assessment.impact_details['scope_items'],data['scope_items'])
-        self.assertContains(self.client.get(url),'Engineering reviewed its synthetic discipline impact')
+        row=next(r for r in impact_rows(self.actor,self.case,self.cv) if r['team']=='Engineering')
+        self.assertEqual(row['summary'],data['outputs']['discipline'])
         auth=self.authorized();events=self.ready(auth)
-        post={'action':'execution','revision':rev(self.case),'authorization':auth.pk,'kind':'implemented',
-              'scope_items':'CR-001/item-1\nextra-item','evidence':events['implemented'].evidence_id,
-              'note':'Engineering reports extra scope; authority question remains open'}
-        self.assertEqual(self.client.post(url,post).status_code,302)
+        deviation=record_execution(self.actor,self.case.pk,auth.pk,'implemented',events['implemented'].evidence_id,
+            'Engineering reports extra scope; authority question remains open',rev(self.case),
+            scope_items=['CR-001/item-1','extra-item'])
+        self.assertEqual(deviation.impact_details['extra_scope'],['extra-item'])
         with self.assertRaisesRegex(ValidationError,'Extra unapproved scope'):execution_manifest(auth)
 
     def test_p57_four_team_outputs_bound_to_current_baseline(self):
@@ -111,8 +108,9 @@ class ChangeImpactTests(TestCase):
         for team in ['Engineering','QA','Infra','Security']:
             assess_change(self.actor,self.case.pk,self.cv.pk,team,False,False,False,self.source.pk,'Historical generic owner statement',rev(self.case))
         with self.assertRaisesRegex(ValidationError,'outputs.*unknown'):impact(self.cv)
-        self.client.force_login(self.actor)
-        self.assertContains(self.client.get(reverse('changes',args=[self.case.pk])),'Historical generic owner statement')
+        from apps.pmo.change_impacts import impact_rows
+        rows=impact_rows(self.actor,self.case,self.cv)
+        self.assertEqual([r['record'].note for r in rows],['Historical generic owner statement']*4)
 
     def test_p59_extra_scope_is_recorded_and_requires_new_revision_not_later_normalization(self):
         auth=self.authorized();events=self.ready(auth)
@@ -227,17 +225,17 @@ class ChangeImpactTests(TestCase):
 
     def test_weekly_timeline_marks_superseded_revision_and_invalidates_old_report(self):
         auth,report=self.approved_report()
+        from apps.pmo.change_impacts import timeline_snapshot
+        row=timeline_snapshot(self.case)['rows'][0]
+        self.assertEqual((row['status'],row['reference'],row['revision']),('current approved','CR-001',1))
         self.client.force_login(self.actor)
-        url = reverse('design_project_tab', args=[self.case.pk, 'milestones'])
-        current = self.client.get(url, {'q': 'CR-001'})
-        self.assertContains(current, 'Current approved')
-        self.assertContains(current, 'CR-001 · version 1')
+        url=f'/api/v1/projects/{self.case.pk}/change-versions/{self.cv.pk}'
         log_change(self.actor,self.case.pk,'CR-001','Normal','Delivery','Revised scope','Owner revision',self.source.pk,rev(self.case))
         self.assert_timeline_status(report,'superseded')
-        self.assertContains(self.client.get(url), 'Superseded')
+        self.assertEqual(self.client.get(url).status_code,200)
         from apps.identity.models import Grant
         Grant.objects.filter(case=self.case, user=self.actor, action='change.read').update(active=False)
-        self.assertNotContains(self.client.get(url), 'Recorded plan changes')
+        self.assertEqual(self.client.get(url).status_code,403)
 
     def test_weekly_timeline_marks_later_returned_decision_and_invalidates_old_report(self):
         auth,report=self.approved_report()

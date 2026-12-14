@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
@@ -95,8 +94,7 @@ def prepare(station):
     else:
         work = FactoryWork.objects.get(case=case, key=WORK_KEY, definition=bu.DEFINITION)
     return {'station': station, 'case': str(case.pk), 'work': work.pk, 'preserved': not created,
-            'path': reverse('factory_invoice_decision' if station == 'return' else 'factory_detail', args=[work.pk]),
-            'recovery_path': reverse('factory_invoice_recovery', args=[work.pk])}
+            'path': f'/api/v1/work/{work.pk}', 'recovery_path': f'/api/v1/work/{work.pk}/business-units'}
 
 
 @transaction.atomic

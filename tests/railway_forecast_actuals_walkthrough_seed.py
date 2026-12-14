@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import add_evidence, event
@@ -113,7 +112,7 @@ def prepare():
             or not ForecastActualVerification.objects.filter(actual__case=case, actual_id=data['full'], actor=trial).exists()
             or selected.payload['months'][0] != data['month']):
         raise RuntimeError('Preserve the exact known full, part and Unknown sample facts.')
-    path = reverse('finance_forecast_actuals', args=[case.pk, selected.pk])
+    path = f'/projects/{case.pk}/money'
     return {**data, 'case': str(case.pk), 'path': f'{path}?month={data["month"]}', 'preserved': not created,
             'match_amount': '15', 'note': NOTE, 'reversal': REVERSAL,
             'part_already_verified': ForecastActualVerification.objects.filter(actual_id=data['part']).exists(),

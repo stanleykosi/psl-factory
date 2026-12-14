@@ -2,6 +2,7 @@
 
 These checks do not establish full-process acceptance or live distribution.
 """
+from tests import current_factory_checks as factory_api
 import json
 from unittest.mock import patch
 from datetime import timedelta
@@ -10,7 +11,6 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, DatabaseError, transaction
-from django.urls import reverse
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
@@ -484,25 +484,25 @@ class FactoryReportingTests(TestCase):
         self.start_work()
         self.assertTrue(factory.run_once(self.work.pk))
         self.client.force_login(self.actor)
-        detail = reverse('factory_detail', args=[self.work.pk])
-        recovery = reverse('factory_invoice_recovery', args=[self.work.pk])
+        detail = f'work/{self.work.pk}'
         label = 'Assembling the weekly report'
         test = self
 
         class ObserveAssembly(SyntheticFactoryCoordinator):
             def choose(self, context):
                 test.assertEqual(context['eligible'], ['ACT09'])
-                test.assertContains(test.client.get(detail), label)
-                test.assertNotContains(test.client.get(recovery), label)
+                activity = factory_api.read(test, detail)['current_activity']
+                test.assertEqual(activity['label'], label)
+                test.assertTrue(activity['watching'])
                 test.assertIsNone(reporting.document(test.work))
                 api = test.client.get(f'/api/v1/work/{test.work.pk}')
                 test.assertEqual(api.json()['state'], 'processing')
                 test.assertIsNone(api.json()['output_url'])
                 return super().choose(context)
 
-        self.assertNotContains(self.client.get(detail), label)
+        self.assertNotIn('current_activity', factory_api.read(self, detail))
         self.assertTrue(factory.run_once(self.work.pk, provider=ObserveAssembly()))
-        self.assertNotContains(self.client.get(detail), label)
+        self.assertNotIn('current_activity', factory_api.read(self, detail))
         version = reporting.document(self.work)
         self.assertIsNotNone(version)
         self.assertTrue(HumanTask.objects.filter(version=version, status='open').exists())
@@ -531,13 +531,10 @@ class FactoryReportingTests(TestCase):
         self.assertEqual(binding.report.kind, 'weekly_client')
         self.assertEqual(binding.report.start_at.isoformat(), self.inputs['start_at'])
         self.client.force_login(self.actor)
-        approval = reverse('factory_invoice_decision', args=[self.work.pk])
-        recovery = reverse('factory_invoice_recovery', args=[self.work.pk])
-        self.assertContains(self.client.get(approval), 'Approve exact report')
-        self.assertNotContains(self.client.get(recovery), 'Approve exact report')
-        self.assertEqual(self.client.post(approval, {'action': 'review', 'version': version.pk, 'verdict': 'approve',
-                             'note': 'Exact synthetic weekly report verified', 'revision': self.work.revision,
-                             'case_revision': rev(self.case)}).status_code, 200)
+        detail = f'work/{self.work.pk}/weekly-report'
+        self.assertIn('approve', factory_api.read(self, detail)['review_verdicts'])
+        factory_api.review(self, self.work, 'document', version_id=version.pk, verdict='approve',
+                           note='Exact synthetic weekly report verified', status=422)
         self.assertFalse(version.reviews.filter(verdict='approve').exists())
         self.review()
         self.advance()
@@ -548,7 +545,8 @@ class FactoryReportingTests(TestCase):
         self.assertEqual(receipt.payload, version.payload)
         self.assertEqual(receipt.payload_sha256, version.payload_sha256)
         self.assertEqual(receipt.publication.factory_source_id, self.work.source_head_id)
-        self.assertContains(self.client.get(recovery), 'Recorded delivery')
+        delivered = factory_api.read(self, detail)['recipients']
+        self.assertEqual([item['receipt_id'] for item in delivered], [receipt.pk])
         self.assertEqual(connection.vendor, 'postgresql')
 
     def test_client_payload_is_four_topic_aggregate_without_internal_source_text(self):
@@ -582,36 +580,38 @@ class FactoryReportingTests(TestCase):
         self.assertFalse(Publication.objects.exists())
 
         self.client.force_login(self.actor)
-        detail = reverse('factory_detail', args=[self.work.pk])
-        held = self.client.get(detail)
-        self.assertContains(held, '<h2>Report template needed</h2>', html=True)
-        self.assertContains(held, f'<p role="status">{reporting.TEMPLATE_REQUIRED}</p>', html=True)
-        self.assertContains(held, 'href="#report-correction"')
-        self.assertContains(held, 'Source investigation')
-        self.assertNotContains(held, 'Prepare the native client-safe weekly report')
-        self.assertNotContains(held, 'Continue eligible work')
-        self.assertNotContains(held, 'Approve exact report')
-        self.assertTrue(held.context['row']['correction_required'])
-        self.assertTrue(held.context['row']['needs_me'])
-        self.assertContains(self.client.get(reverse('home'), {'queue': 'exceptions'}), 'Report template needed')
+        detail = f'work/{self.work.pk}/weekly-report'
+        held = factory_api.read(self, detail)
+        row = factory_api.row(self.actor, self.work)
+        self.assertEqual(row['state'], 'Report template needed')
+        self.assertEqual(row['reporting']['template_required'], reporting.TEMPLATE_REQUIRED)
+        self.assertTrue(held['can_correct'])
+        self.assertFalse(held['review_verdicts'])
+        self.assertFalse(row['can_advance'])
+        self.assertTrue(row['correction_required'])
+        self.assertTrue(row['needs_me'])
+        self.assertIn(self.work.pk, [item['id'] for item in factory_api.queue(self, 'exceptions')])
 
         limited = Grant.objects.filter(case=self.case, user=self.actor, action='factory.manage')
         limited.update(active=False)
-        read_only = self.client.get(detail)
-        self.assertContains(read_only, reporting.TEMPLATE_REQUIRED)
-        self.assertNotContains(read_only, 'href="#report-correction"')
-        self.assertFalse(read_only.context['row']['needs_me'])
+        read_only = factory_api.read(self, detail)
+        row = factory_api.row(self.actor, self.work)
+        self.assertEqual(row['reporting']['template_required'], reporting.TEMPLATE_REQUIRED)
+        self.assertFalse(read_only['can_correct'])
+        self.assertFalse(row['needs_me'])
         limited.update(active=True)
 
         original = self.work.source_head_id
         spent = self.work.budget_used
-        corrected = self.client.post(detail, dict(self.inputs, action='correct', revision=self.work.revision,
-            case_revision=rev(self.case), reason='Select the existing controlled template for this report.'))
-        self.assertRedirects(corrected, detail, fetch_redirect_response=False)
+        factory_api.send(self, detail, {
+            **factory_api.versions(self.work), 'action': 'correct', 'draft_id': None, 'selection': self.inputs,
+            'parts': {key: {'text': '', 'evidence_ids': []} for key in self.narrative},
+            'reason': 'Select the existing controlled template for this report.',
+        }, status=201)
         self.work.refresh_from_db()
         self.assertNotEqual(self.work.source_head_id, original)
         self.assertEqual(self.work.budget_used, spent)
-        self.assertNotContains(self.client.get(detail), 'Report template needed')
+        self.assertFalse(factory_api.row(self.actor, self.work)['reporting']['template_required'])
         self.finish()
 
     def test_missing_preparer_holds_only_dependent_action(self):
@@ -709,10 +709,11 @@ class FactoryReportingTests(TestCase):
         self.advance()
         self.assertFalse(Publication.objects.exists())
         self.client.force_login(self.actor)
-        page = self.client.get(reverse('factory_detail', args=[self.work.pk]), {'edit': '1'})
-        self.assertContains(page, 'Returned for changes')
-        self.assertTrue(page.context['inputs_form'].initial['status'])
-        self.assertEqual(page.context['inputs_form'].initial['status_citations'], [self.notes.pk])
+        returned = factory_api.read(self, f'work/{self.work.pk}/weekly-report')
+        self.assertIsNotNone(returned['return_review_id'])
+        self.assertEqual(returned['document_version_id'], old.pk)
+        self.assertTrue(returned['editable_parts']['status']['text'])
+        self.assertEqual(returned['editable_parts']['status']['evidence_ids'], [self.notes.pk])
         spent = self.work.budget_used
         self.correct()
         self.assertEqual(self.work.budget_used, spent)
@@ -944,10 +945,10 @@ class FactoryReportingTests(TestCase):
         with self.assertRaises(PermissionDenied):
             reporting.projection(self.actor, self.work)
         self.client.force_login(self.actor)
-        response = self.client.get(reverse('factory_detail', args=[self.work.pk]))
-        self.assertIn(response.status_code, [403, 404])
-        self.assertNotContains(response, 'Selected private source inventory', status_code=response.status_code)
-        self.assertNotContains(response, self.narrative['status'], status_code=response.status_code)
+        response = self.client.get(f'/api/v1/work/{self.work.pk}/weekly-report')
+        self.assertIn(response.status_code, (403, 404))
+        self.assertNotIn('Selected private source inventory', str(response.json()))
+        self.assertNotIn(self.narrative['status'], str(response.json()))
 
     def test_citation_choices_exclude_ungranted_native_sources(self):
         form = InputsForm(self.case, actor=self.actor)
@@ -972,34 +973,34 @@ class FactoryReportingTests(TestCase):
         with self.assertNumQueries(1):
             self.assertEqual(client_citation_ids(self.case, snapshot), {self.notes.pk, recent})
         self.client.force_login(self.actor)
-        url = reverse('factory_create')
-        response = self.client.get(url, {'definition': reporting.DEFINITION, 'case': self.case.pk})
-        self.assertContains(response, 'Records for risks and issue impact')
-        self.assertNotContains(response, 'name="citation_ids"')
-        data = dict(
-            {**self.inputs, **self.narrative}, content_id='', definition=reporting.DEFINITION,
-            case=self.case.pk, revision=rev(self.case), key='WEEKLY-THEME-SOURCES',
-            reference='Weekly client report with distinct sources',
-            status_citations=[self.notes.pk], risks='TBD', risks_citations=[old],
-            timeline_citations=[recent],
-        )
+        url = f'projects/{self.case.pk}/weekly-report-intake'
+        options = factory_api.read(self, url, query={key: self.inputs[key] for key in ('start_at', 'end_at')})
+        parts = {
+            'status': {'text': self.narrative['status'], 'evidence_ids': [self.notes.pk]},
+            'risks': {'text': 'TBD', 'evidence_ids': [recent]},
+            'timeline': {'text': self.narrative['timeline'], 'evidence_ids': [recent]},
+            'next_steps': {'text': self.narrative['next_steps'], 'evidence_ids': []},
+        }
+        data = {
+            'action': 'start', 'case_revision': options['case_revision'], 'draft_id': None,
+            'selection': dict(self.inputs, content_id=None), 'parts': parts,
+            'key': 'WEEKLY-THEME-SOURCES', 'reference': 'Weekly client report with distinct sources', 'background': False,
+        }
         evidence_count = Evidence.objects.count()
-        invalid = self.client.post(url, data)
-        self.assertEqual(invalid.status_code, 200)
-        errors = invalid.context['inputs_form'].errors
-        self.assertIn('Write this part or explain what information is missing.', errors['risks'])
-        self.assertIn('Choose at least one record for this part.', errors['next_steps_citations'])
-        data.update(risks=self.narrative['risks'], next_steps_citations=[self.notes.pk, recent])
-        invalid = self.client.post(url, data)
-        self.assertEqual(invalid.status_code, 200)
-        self.assertIn('Choose records from the selected reporting period and project inventory.',
-                      invalid.context['inputs_form'].errors['risks_citations'])
+        invalid = factory_api.send(self, url, data, status=422)
+        self.assertIn('Write this part or explain what information is missing.', str(invalid))
+        parts['risks']['text'] = self.narrative['risks']
+        invalid = factory_api.send(self, url, data, status=422)
+        self.assertIn('Choose at least one record for this part.', str(invalid))
+        parts['next_steps']['evidence_ids'] = [self.notes.pk, recent]
+        parts['risks']['evidence_ids'] = [old]
+        invalid = factory_api.send(self, url, data, status=422)
+        self.assertIn('Choose records from the selected reporting period and project inventory.', str(invalid))
         self.assertEqual(Evidence.objects.count(), evidence_count)
         self.assertFalse(FactoryWork.objects.filter(case=self.case, key=data['key']).exists())
 
-        data['risks_citations'] = [recent]
-        response = self.client.post(url, data)
-        self.assertEqual(response.status_code, 302)
+        parts['risks']['evidence_ids'] = [recent]
+        factory_api.send(self, url, data, status=201)
         self.work = FactoryWork.objects.get(case=self.case, key=data['key'])
         work_inputs = reporting.source(self.work, self.actor)['inputs']
         narrative = Evidence.objects.get(pk=work_inputs['content_id'])
@@ -1203,37 +1204,36 @@ class FactoryReportingTests(TestCase):
 
     def test_intake_and_review_ui_preserve_read_only_observations(self):
         self.client.force_login(self.actor)
-        url = reverse('factory_create')
-        response = self.client.get(url, {'definition': reporting.DEFINITION, 'case': self.case.pk})
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Selected period')
-        response = self.client.post(url, dict(self.inputs, definition=reporting.DEFINITION,
-                                             case=self.case.pk, revision=rev(self.case),
-                                             key='WEEKLY-UI', reference='Client weekly reporting UI'))
-        self.assertEqual(response.status_code, 302)
+        url = f'projects/{self.case.pk}/weekly-report-intake'
+        options = factory_api.read(self, url, query={key: self.inputs[key] for key in ('start_at', 'end_at')})
+        self.assertIsNotNone(options['inventory'])
+        factory_api.send(self, url, {
+            'action': 'start', 'case_revision': options['case_revision'], 'draft_id': None, 'selection': self.inputs,
+            'parts': {key: {'text': '', 'evidence_ids': []} for key in self.narrative},
+            'key': 'WEEKLY-UI', 'reference': 'Client weekly reporting UI', 'background': False,
+        }, status=201)
         self.work = FactoryWork.objects.get(case=self.case, key='WEEKLY-UI')
         self.advance()
         version = reporting.document(self.work)
-        detail = reverse('factory_detail', args=[self.work.pk])
+        detail = f'work/{self.work.pk}/weekly-report'
         before = (rev(self.case), self.work.revision, Evidence.objects.count(),
                   FactoryAttempt.objects.count(), HumanTask.objects.count(), Publication.objects.count())
-        response = self.client.get(detail)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Source investigation')
-        self.assertContains(response, self.narrative['status'])
-        self.assertNotContains(response, 'Reviewed weekly client report')
+        panel = factory_api.read(self, detail)
+        self.assertEqual(panel['document_version_id'], version.pk)
+        self.assertIsNotNone(panel['week'])
+        self.assertIn(self.narrative['status'], str(panel['preview']))
+        self.assertFalse(any(item['receipt_id'] for item in panel['recipients']))
         self.work.refresh_from_db()
         self.assertEqual(before, (rev(self.case), self.work.revision, Evidence.objects.count(),
                                   FactoryAttempt.objects.count(), HumanTask.objects.count(), Publication.objects.count()))
-        response = self.client.post(detail, {'action': 'review', 'revision': self.work.revision,
-                                            'case_revision': rev(self.case), 'version': version.pk,
-                                            'verdict': 'approve', 'note': 'PMO Lead meaning and safety review in native work UI'})
-        self.assertEqual(response.status_code, 200)
+        factory_api.review(self, self.work, 'document', version_id=version.pk, verdict='approve',
+                           note='PMO Lead meaning and safety review in native work UI', status=422)
         self.assertFalse(version.reviews.filter(verdict='approve').exists())
         self.review()
         self.advance()
         self.assertEqual(self.work.status, 'verified', self.work.finding)
-        self.assertContains(self.client.get(detail), 'Recorded delivery')
+        delivered = factory_api.read(self, detail)['recipients']
+        self.assertEqual([item['receipt_id'] for item in delivered], reporting.verify(self.work)['receipt_ids'])
 
     def test_reporting_policy_cannot_replace_prescribed_native_review_role(self):
         original = self.config.pk

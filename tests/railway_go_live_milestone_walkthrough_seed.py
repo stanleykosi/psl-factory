@@ -5,7 +5,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -134,9 +133,9 @@ def prepare(pm, operator, admission):
             ).exists()):
         raise RuntimeError('The sample no longer matches the recorded fictional go-live lineage.')
     return {**marker.data, 'case': str(case.pk), 'sponsor': marker.actor_id, 'preserved': not created,
-            'milestone_name': MILESTONE_NAME, 'work_path': reverse('factory_detail', args=[work.pk]),
-            'policy_path': reverse('policy', args=[case.pk]),
-            'evidence_path': reverse('case', args=[case.pk]) + '#add-document'}
+            'milestone_name': MILESTONE_NAME, 'work_path': f'/work/{work.pk}',
+            'policy_path': '/setup/rules/delivery',
+            'evidence_path': f'/projects/{case.pk}/documents'}
 
 
 @transaction.atomic

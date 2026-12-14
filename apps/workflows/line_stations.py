@@ -230,6 +230,10 @@ def next_step(work, row, current, panels, actor=None):
         mine = bool(row.get('can_release_invoice'))
     if work.definition == 'engagement/v1':
         mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
+    if work.definition == 'finance-ledger/v1' and current in ('trial', 'units', 'unitreview'):
+        mine = current in ((row.get('ledger_flow') or {}).get('acts') or ())   # 14 Dec 2026: the reader's turn on this very station
+    if work.definition in ('finance-payroll/v1', 'finance-bu/v1'):
+        mine = current in (row.get('finance_acts') or ())   # 14 Dec 2026: the reader's turn on this very station
     if work.definition == 'planning/v1':
         mine = current in (row.get('plan') or {}).get('acts', ())   # 10 Dec 2026: the PM's turn on this very station
     if work.definition == 'delivery-go-live/v1' and current == 'send' and not (row.get('go_live') or {}).get('sending_set_up'):
@@ -809,66 +813,98 @@ def _forecast(work, row):
 
 
 # Ledger source reference (finance-ledger/v1). Boards: FL2 Ledger (14 Dec 2026): Check a transaction, Review the check. Native: factory_ledger
-# (capture, observation, review, complete, held). Chidi reading the supplied reference is the working state of the first station. The boards'
-# Trial balance, Business units and Review unit totals stations have no record on this line yet, so they are not drawn.
+# (capture, observation, review, complete, held). Chidi reading the supplied reference is the working state of the first station. Trial balance,
+# Business units and Review unit totals follow it on records a person makes (apps/finance/ledger_stations); the native verification of the
+# reference does not wait for them, so they are read from those records and not from the work's status.
 @line('finance-ledger/v1',
       Station('observe', 'Check a transaction', PERSON, 'the ledger verifier', 'Look the reference up in QuickBooks, then confirm what you saw.',
               'look up and confirm the reference', 'incumbent-reference', 'Go to the check'),
       Station('review', 'Review the check', PERSON, 'the ledger reviewer', 'Review the confirmed check, then approve it or send it back.',
-              'review the check', 'incumbent-reference', 'Go to the review'))
+              'review the check', 'incumbent-reference', 'Go to the review'),
+      Station('trial', 'Trial balance', PERSON, 'the Finance preparer', 'Check Chidi’s read of the trial balance, then accept it.',
+              'accept the trial balance', 'ledger-stations', 'Go to the trial balance'),
+      Station('units', 'Business units', PERSON, 'the Finance preparer', 'Check Chidi’s business unit proposals, then send them for review.',
+              'send the unit proposals for review', 'ledger-stations', 'Go to the business units'),
+      Station('unitreview', 'Review unit totals', PERSON, 'the BU reviewer', 'Review the unit totals, then approve them or send them back.',
+              'review the unit totals', 'ledger-stations', 'Go to the review'))
 def _ledger(work, row):
     stage = (row['ledger'].get('native') or {}).get('stage')
-    return {'observe': stage in ('review', 'complete'), 'review': stage == 'complete'}
+    later = (row.get('ledger_flow') or {}).get('done') or {}
+    return {'observe': stage in ('review', 'complete'), 'review': stage == 'complete', 'trial': bool(later.get('trial')),
+            'units': bool(later.get('units')), 'unitreview': bool(later.get('unitreview'))}
 
 
-# Business-unit totals (finance-bu/v1). Board: LINE-finance-bu (7 steps). Native: factory_bu.report (source_review, calculate,
-# result_review or historical_review, disclosure_held or publish, receipt, complete).
+# Business-unit report (finance-bu/v1). Boards: FL7 Business-unit report (8 stations, 14 Dec 2026): Revenue split, Costs and shared costs,
+# Totals against accounts, Year to date, Chart and commentary, Review the report, Publish, and Scope change (any time). Chidi's reading
+# is each station's "Chidi is working" state. Native: factory_bu.report (source_review, calculate, result_review or historical_review,
+# disclosure_held or publish, receipt, complete); Year to date, Chart and commentary, the report review and Scope change are saved by
+# people (apps/workflows/finance_station_records) because PSL's rules for them are not set.
 BU_AT = {'source_review': 1, 'calculate': 2, 'result_review': 3, 'historical_review': 3, 'disclosure_held': 4, 'publish': 4, 'receipt': 5,
          'complete': 6}
+BU_PANEL = 'bu-stations'
+
+
+def _bu_station(key, label, role, act, wait, button):
+    return Station(key, label, PERSON, role, act, wait, BU_PANEL, button)
 
 
 @line('finance-bu/v1',
-      agent('investigate', 'Investigate', 'Chidi', 'investigating the BU sources'),
-      Station('rule', 'Prepare the rule', PERSON, 'the BU rule owner', 'Prepare the BU rule and its sources for review.', 'prepare the rule',
-              'business-units', 'Go to the rule'),
-      auto('calculate', 'Calculate', 'calculating the BU totals'),
-      Station('review', 'Review', PERSON, 'the BU reviewer', 'Review the BU totals, then approve or return them.', 'review the totals',
-              'business-units', 'Go to the review'),
-      Station('publish', 'Publish', PERSON, 'the BU publisher', 'Publish the reviewed totals to their recipients.', 'publish the totals',
-              'business-units', 'Go to the publication'),
-      Station('receipts', 'Recipients confirm', PERSON, 'the recipients', 'Confirm you received the totals.', 'confirm receipt',
-              'business-units', 'Go to the receipt'),
-      verify())
+      _bu_station('revenue', 'Revenue split', 'the Finance Lead', 'Check Chidi’s revenue split, decide any open account, then save it.',
+                  'save the revenue split', 'Go to the revenue split'),
+      _bu_station('costs', 'Costs and shared costs', 'the Finance preparer', 'Check Chidi’s costs and shared costs, then calculate the totals.',
+                  'calculate the cost totals', 'Go to the costs'),
+      _bu_station('totals', 'Totals against accounts', 'the BU reviewer', 'Review the totals against the accounts, then approve or return them.',
+                  'review the totals', 'Go to the review'),
+      _bu_station('ytd', 'Year to date', 'the Finance Lead', 'Check the year to date, then save it as a draft.', 'save the year to date',
+                  'Go to the year to date'),
+      _bu_station('chart', 'Chart and commentary', 'the Finance Lead', 'Check Chidi’s chart and commentary, then save the draft.',
+                  'save the chart and commentary', 'Go to the chart'),
+      _bu_station('review', 'Review the report', 'the BU reviewer', 'Review the report, then approve or return it.', 'review the report',
+                  'Go to the review'),
+      _bu_station('publish', 'Publish', 'the BU publisher', 'Publish the reviewed report to its recipients.', 'publish the report',
+                  'Go to the publication'),
+      _bu_station('scope', 'Scope change', 'the Finance Lead', 'Decide the reporting change that came in, or leave it.',
+                  'decide the reporting change', 'Go to the scope change'))
 def _bu(work, row):
-    at = BU_AT.get((row.get('bu_observation') or {}).get('stage'), 0)
-    return {'investigate': investigated(work) or at > 1, 'rule': at > 1, 'calculate': at > 2, 'review': at > 3, 'publish': at > 4,
-            'receipts': at > 5}
+    at = BU_AT.get(row.get('bu_stage') or (row.get('bu_observation') or {}).get('stage'), 0)
+    saved = row.get('finance_saved') or {}
+    scope = saved.get('scope')
+    return {'revenue': at > 1, 'costs': at > 2, 'totals': at > 3, 'ytd': bool(saved.get('ytd')), 'chart': bool(saved.get('chart')),
+            'review': bool(saved.get('report_review')), 'publish': at > 5, 'scope': SKIP if scope is None else scope == 'decided'}
 
 
-# Payroll (finance-payroll/v1, restricted). Board: LINE-finance-payroll (9 steps; no separate verify, so the recipients' receipts
-# finish it). Native: factory_payroll.report (input_review, combine, combine_review, match, match_review, aggregate,
-# aggregate_review, publish, receipt, complete).
+# Payroll costs (finance-payroll/v1, restricted). Boards: FL6 Payroll costs (7 stations, 14 Dec 2026): Combine the files, Match to HR,
+# Review the match, Review the totals, Publish the totals, BU staff costs and Other staff costs. Chidi's reading is each station's
+# "Chidi is working" state. Native: factory_payroll.report (input_review, combine, combine_review, match, match_review, aggregate,
+# aggregate_review, publish, receipt, complete); the reviewer's approval of the files and the combined sheet is part of Combine the files.
+# BU staff costs and Other staff costs are saved by people (apps/workflows/finance_station_records).
 PAYROLL_ORDER = ('input_review', 'combine', 'combine_review', 'match', 'match_review', 'aggregate', 'aggregate_review', 'publish',
                  'receipt', 'complete')
+PAYROLL_PANEL = 'payroll-stations'
+
+
+def _payroll_station(key, label, role, act, wait, button):
+    return Station(key, label, PERSON, role, act, wait, PAYROLL_PANEL, button)
 
 
 @line('finance-payroll/v1',
-      agent('investigate', 'Investigate', 'Zainab', 'investigating the payroll inputs'),
-      auto('combine', 'Combine the inputs', 'combining the payroll inputs'),
-      Station('combine_review', 'Review the combined inputs', PERSON, 'the payroll reviewer', 'Review the combined inputs, then approve or return them.',
-              'review the combined inputs', 'payroll-operations', 'Go to the review'),
-      auto('match', 'Match to the HR snapshot', 'matching staff to the HR snapshot'),
-      Station('match_review', 'Review the match', PERSON, 'the payroll reviewer', 'Review the staff match, then approve or return it.',
-              'review the staff match', 'payroll-operations', 'Go to the review'),
-      auto('aggregate', 'Aggregate', 'adding up the totals'),
-      Station('totals_review', 'Review totals', PERSON, 'the payroll reviewer', 'Review the totals, then approve or return them.',
-              'review the totals', 'payroll-operations', 'Go to the review'),
-      Station('publish', 'Publish', PERSON, 'the payroll publisher', 'Publish the reviewed totals to their recipients.', 'publish the totals',
-              'payroll-operations', 'Go to the publication'),
-      Station('receipts', 'Recipients confirm', PERSON, 'the recipients', 'Confirm you received the totals.', 'confirm receipt',
-              'payroll-operations', 'Go to the receipt'))
+      _payroll_station('combine', 'Combine the files', 'the payroll preparer', 'Check Chidi’s combined sheet, then combine the files.',
+                       'combine the files', 'Go to the combined sheet'),
+      _payroll_station('match', 'Match to HR', 'the payroll preparer', 'Check Chidi’s match to HR’s staff list, then send it for review.',
+                       'send the match for review', 'Go to the match'),
+      _payroll_station('match_review', 'Review the match', 'the payroll reviewer', 'Review the staff match, then approve or return it.',
+                       'review the match', 'Go to the review'),
+      _payroll_station('totals_review', 'Review the totals', 'the payroll reviewer', 'Review the totals, then approve or return them.',
+                       'review the totals', 'Go to the review'),
+      _payroll_station('publish', 'Publish the totals', 'the payroll publisher', 'Publish the reviewed totals to their recipients.',
+                       'publish the totals', 'Go to the publication'),
+      _payroll_station('bu_costs', 'BU staff costs', 'the Finance Lead', 'Check the staff costs for the BU report, then add them to the draft.',
+                       'add the staff costs to the BU report draft', 'Go to the staff costs'),
+      _payroll_station('other_costs', 'Other staff costs', 'the Finance Lead', 'Check the shared staff costs. Rules PSL has not set stay held.',
+                       'save the other staff costs', 'Go to the other staff costs'))
 def _payroll(work, row):
-    stage = (row.get('payroll') or {}).get('stage')
-    at = PAYROLL_ORDER.index(stage) if stage in PAYROLL_ORDER else -1
-    return {key: at > i for i, key in enumerate(('investigate', 'combine', 'combine_review', 'match', 'match_review', 'aggregate',
-                                                   'totals_review', 'publish', 'receipts'))}
+    stage = row.get('payroll_stage') or (row.get('payroll') or {}).get('stage')
+    at = PAYROLL_ORDER.index(stage) if stage in PAYROLL_ORDER else 2 if stage in ('draft_match', 'draft_match_held') else -1
+    saved = row.get('finance_saved') or {}
+    return {'combine': at > 2, 'match': at > 4 or (at > 3 and bool(saved.get('match'))), 'match_review': at > 4, 'totals_review': at > 6,
+            'publish': at > 7, 'bu_costs': bool(saved.get('bu_costs')), 'other_costs': bool(saved.get('other_costs'))}

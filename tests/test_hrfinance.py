@@ -6,7 +6,6 @@ from django.test import TestCase
 from django.db import connection,transaction,DatabaseError
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.contrib.auth import get_user_model
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Evidence,Audit
 from apps.core.services import add_evidence
@@ -38,8 +37,12 @@ class HRFinanceTests(TestCase):
   f=self.f;s=capture(f);u=get_user_model().objects.create_user(username='case-reader',is_superuser=True)
   for action in ['case.read','hrfinance.read']:Grant.objects.create(case=f['case'],user=u,action=action)
   with self.assertRaises(PermissionDenied):domain.read_snapshot(u,s)
-  self.client.force_login(u);res=self.client.get(reverse('hrfinance',args=[f['case'].pk]));self.assertEqual(res.status_code,200);self.assertNotContains(res,'private-staff-001');self.assertNotContains(res,'HR supply an authorised read-only export')
-  self.assertEqual(self.client.get(reverse('hrfinance_snapshot',args=[f['case'].pk,s.pk])).status_code,403)
+  self.client.force_login(u)
+  url=f"/api/v1/projects/{f['case'].pk}/hr-disclosures"
+  res=self.client.get(url)
+  self.assertNotContains(res,'private-staff-001')
+  self.assertNotIn('capture',res.json()['actions'])
+  self.assertEqual(self.client.get(f'{url}/snapshots/{s.pk}/rows').status_code,403)
  def test_read_grant_alone_is_not_recipient_nomination(self):
   f=self.f;s=capture(f)
   with self.assertRaises(PermissionDenied):domain.read_snapshot(f['hr'],s)
@@ -124,20 +127,34 @@ class HRFinanceTests(TestCase):
  def test_cross_case_snapshot_and_source_contract_denied(self):
   f=self.f;s=capture(f);a,c=setup_case(username='other')
   with self.assertRaises(ValidationError):domain.receive(a,c.pk,s.pk,'foreign',f['e']['hr_disclosure_decision'].pk,rev(c))
-  self.client.force_login(f['finance']);self.assertEqual(self.client.get(reverse('hrfinance_snapshot',args=[c.pk,s.pk])).status_code,404)
+  self.client.force_login(f['finance'])
+  self.assertEqual(self.client.get(f'/api/v1/projects/{c.pk}/hr-disclosures/snapshots/{s.pk}/rows').status_code,404)
  def test_private_snapshot_endpoint_and_board_never_inline_rows(self):
-  f=self.f;s=capture(f);self.client.force_login(f['finance']);res=self.client.get(reverse('hrfinance_snapshot',args=[f['case'].pk,s.pk]));self.assertEqual(res.status_code,200);self.assertEqual(res['Cache-Control'],'no-store');self.assertEqual(res.json()['data']['rows'][0]['employee_id'],'private-staff-001')
-  board=self.client.get(reverse('hrfinance',args=[f['case'].pk]));self.assertNotContains(board,'private-staff-001');self.assertContains(board,'Read authorised period snapshot')
+  f=self.f;s=capture(f);self.client.force_login(f['finance'])
+  url=f"/api/v1/projects/{f['case'].pk}/hr-disclosures"
+  res=self.client.get(f'{url}/snapshots/{s.pk}/rows')
+  self.assertEqual(res.status_code,200);self.assertIn('no-store',res['Cache-Control'])
+  self.assertEqual(res.json()['rows'][0]['employee_id'],'private-staff-001')
+  board=self.client.get(f"{url}/{f['contract'].pk}")
+  self.assertNotContains(board,'private-staff-001')
+  self.assertEqual(board.json()['snapshots'][0]['id'],s.pk)
  def test_agent_uses_metadata_only_and_cannot_expand_disclosure(self):
   f=self.f;s=capture(f);r=investigate(f['hr'],f['case'].pk,rev(f['case']));self.assertFalse(r.result['private_rows_read']);self.assertFalse(r.result['disclosure_approved']);self.assertNotIn('private-staff-001',json.dumps(r.result));self.assertNotIn('monthly_pay',json.dumps(r.result));self.assertEqual(r.result['findings'][0]['contracts'][0]['snapshots'][0]['snapshot_id'],s.pk)
  def test_UI_rejects_extra_authority_claims_and_stale_revision(self):
-  f=self.f;self.client.force_login(f['hr']);url=reverse('hrfinance',args=[f['case'].pk])
-  self.assertContains(self.client.post(url,{'action':'investigate','revision':rev(f['case']),'role':'HR'},follow=True),'Unexpected command fields')
-  self.assertContains(self.client.post(url,{'action':'investigate','revision':0},follow=True),'Stale revision')
+  f=self.f;self.client.force_login(f['hr']);url=f"/api/v1/projects/{f['case'].pk}/hr-disclosures"
+  response=self.client.post(url,{'action':'investigate','revision':rev(f['case']),'role':'HR'},content_type='application/json')
+  self.assertEqual((response.status_code,response.json()['code']),(422,'invalid_input'))
+  response=self.client.post(url,{'action':'investigate','revision':rev(f['case'])+1},content_type='application/json')
+  self.assertEqual((response.status_code,response.json()['code']),(409,'stale_version'))
  def test_UI_rejected_medical_export_does_not_reflect_values(self):
   f=self.f;self.client.force_login(f['hr']);v=json.loads(body(f));v['rows'][0]['medical']='SENSITIVE-RESPONSE-SENTINEL'
-  response=self.client.post(reverse('hrfinance',args=[f['case'].pk]),{'action':'capture','revision':rev(f['case']),'contract':f['contract'].pk,'operation_key':'bad-ui','body':json.dumps(v)},follow=True)
-  self.assertNotContains(response,'SENSITIVE-RESPONSE-SENTINEL');self.assertContains(response,'out_of_contract_fields');self.assertEqual(HRReadSnapshot.objects.get(operation_key='bad-ui').payload,{})
+  from django.core.files.uploadedfile import SimpleUploadedFile
+  url=f"/api/v1/projects/{f['case'].pk}/hr-disclosures/{f['contract'].pk}/exports"
+  response=self.client.post(url,{'revision':rev(f['case']),'operation_key':'bad-ui',
+                                 'file':SimpleUploadedFile('outside.json',json.dumps(v).encode())})
+  self.assertNotContains(response,'SENSITIVE-RESPONSE-SENTINEL',status_code=201)
+  self.assertEqual(response.json()['findings'],['out_of_contract_fields'])
+  self.assertEqual(HRReadSnapshot.objects.get(operation_key='bad-ui').payload,{})
 
  def test_configured_effective_end_semantics_are_explicit(self):
   f=self.f;v=deepcopy(f['config']['export']['rows']);v[0]['effective_until']=f['config']['need']['as_of'];s=capture(f,'inclusive',rows=v);self.assertEqual(s.status,'accepted')
@@ -149,15 +166,24 @@ class HRFinanceTests(TestCase):
   with self.assertRaises(ValidationError):policy(f['hr'],f['case'],DISCLOSURE,v,f['e']['owner'])
  def test_policy_draft_UI_then_shared_validation_and_activation(self):
   from apps.policy.models import Configuration
-  f=self.f;self.client.force_login(f['hr']);res=self.client.post(reverse('hrfinance',args=[f['case'].pk]),{'action':'policy','revision':rev(f['case']),'component':DISCLOSURE,'content':json.dumps(f['config']['disclosure']),'evidence':f['e']['owner'].pk,'effective_from':(timezone.now()-timedelta(seconds=1)).isoformat()})
-  self.assertEqual(res.status_code,302);r=Configuration.objects.filter(component=DISCLOSURE).latest('pk');transition(f['hr'],r.pk,'validated');transition(f['hr'],r.pk,'active');self.assertEqual(resolve(DISCLOSURE,f['case']).configuration.pk,r.pk)
+  f=self.f;self.client.force_login(f['hr'])
+  res=self.client.post(f"/api/v1/projects/{f['case'].pk}/hr-disclosures",{
+   'action':'draft_policy','revision':rev(f['case']),'policy':{'component':DISCLOSURE,'content':f['config']['disclosure']},
+   'evidence_id':f['e']['owner'].pk,'effective_from':(timezone.now()-timedelta(seconds=1)).isoformat()
+  },content_type='application/json')
+  self.assertEqual(res.status_code,200,res.content)
+  r=Configuration.objects.get(component=DISCLOSURE,pk=res.json()['record_id'])
+  self.assertEqual(r.states.latest('pk').state,'draft')
+  transition(f['hr'],r.pk,'validated');transition(f['hr'],r.pk,'active');self.assertEqual(resolve(DISCLOSURE,f['case']).configuration.pk,r.pk)
  def test_schema_exception_message_never_contains_private_bad_value(self):
   f=self.f;v=json.loads(body(f));v['rows'][0]['bu']={'medical':'PRIVATE-BAD-VALUE'};s=domain.capture(f['hr'],f['case'].pk,f['contract'].pk,'bad-value',json.dumps(v),rev(f['case']))
   self.assertEqual(s.payload,{});self.assertEqual(s.manifest['findings'],['bu_identity_schema']);self.assertNotIn('PRIVATE-BAD-VALUE',str(s.manifest))
  def test_exact_snapshot_retention_expiry_endpoint_holds_without_rows(self):
   f=self.f;s=capture(f);self.client.force_login(f['finance'])
   with patch('apps.finance.hrfinance.timezone.now',return_value=s.retain_until+timedelta(seconds=1)):
-   res=self.client.get(reverse('hrfinance_snapshot',args=[f['case'].pk,s.pk]));self.assertEqual(res.status_code,409);self.assertNotContains(res,'private-staff',status_code=409)
+   res=self.client.get(f"/api/v1/projects/{f['case'].pk}/hr-disclosures/snapshots/{s.pk}/rows")
+   self.assertNotContains(res,'private-staff',status_code=409)
+   self.assertEqual(res.json()['code'],'disclosure_held')
 
  def test_payroll_fields_need_separate_explicit_purpose_and_HR_approval(self):
   f=self.f;rules=deepcopy(f['config']['disclosure']);rules['allowed_fields']+=['monthly_pay','currency'];rules['purposes']+=['payroll_support'];policy(f['hr'],f['case'],DISCLOSURE,rules,f['e']['owner'])
@@ -167,7 +193,7 @@ class HRFinanceTests(TestCase):
   for row in rows:row.update(monthly_pay=None,currency='NGN')
   rows[0]['monthly_pay']='123.45';s=capture(f,'payroll-copy',rows=rows);receive(f,s);data=domain.read_snapshot(f['finance'],s);self.assertEqual(data['rows'][0]['monthly_pay'],'123.45');self.assertIsNone(data['rows'][1]['monthly_pay'])
   with self.assertRaises(ValidationError):domain.draft_basis(f['finance'],f['case'].pk,s.pk,f['e']['owner'].pk,rev(f['case']))
-  self.client.force_login(f['finance']);self.assertNotContains(self.client.get(reverse('hrfinance',args=[f['case'].pk])),'123.45')
+  self.client.force_login(f['finance']);self.assertNotContains(self.client.get(f"/api/v1/projects/{f['case'].pk}/hr-disclosures"),'123.45')
  def test_disclosure_for_attribution_does_not_grant_project_costing(self):
   f=self.f;p=deepcopy(f['config']['need']);p['purpose']='project_costing';n=domain.need(f['finance'],f['case'].pk,'costing-request',p,f['e']['hr_finance_need'].pk,rev(f['case']))
   with self.assertRaises(ValidationError):domain.contract(f['finance'],f['case'].pk,n.pk,'not-authorised',f['e']['hr_contract_source'].pk,rev(f['case']))
@@ -177,5 +203,5 @@ class HRFinanceTests(TestCase):
   def forbidden(_):raise AssertionError('Metadata path must not load the private snapshot payload')
   with patch.object(HRReadSnapshot,'payload',new=property(forbidden)):
    run=investigate(f['hr'],f['case'].pk,rev(f['case']));self.assertFalse(run.result['private_rows_read'])
-   self.client.force_login(f['finance']);self.assertEqual(self.client.get(reverse('hrfinance',args=[f['case'].pk])).status_code,200)
+   self.client.force_login(f['finance']);self.assertEqual(self.client.get(f"/api/v1/projects/{f['case'].pk}/hr-disclosures").status_code,200)
    self.assertEqual(len(LocalHRFinanceInbox().read(f['finance'],f['case'])),1)

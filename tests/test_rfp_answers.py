@@ -4,9 +4,8 @@ from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
-from django.test import SimpleTestCase, TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents import assistant
@@ -251,39 +250,38 @@ class RFPAnswerTests(TestCase):
         self.assertEqual(suggestion.turn.status, 'held')
         self.assertEqual(suggestion.turn.answer, '')
         self.client.force_login(data['actor'])
-        self.assertEqual(self.client.get(reverse('factory_rfp_answers', args=[data['work'].pk])).status_code, 403)
+        self.assertEqual(self.client.get(f"/api/v1/work/{data['work'].pk}/bid-answers").status_code, 403)
         Grant.objects.filter(case=data['case'], user=data['actor'], action='rfp.prepare').update(active=True)
         fresh = request(data)
         answer(fresh)
         self.save([decision(fresh, verdict='replace', answer='SAMPLE current own answer.', note='SAMPLE private reason.')])
         Grant.objects.filter(case=data['case'], user=data['actor'], action='evidence.add').update(active=False)
-        page = self.client.get(reverse('factory_rfp_answers', args=[data['work'].pk]))
+        page = self.client.get(f"/api/v1/work/{data['work'].pk}/bid-answers")
         self.assertNotContains(page, 'SAMPLE private reason.')
         self.assertNotContains(page, 'SAMPLE supported answer.')
         self.assertNotContains(page, 'SAMPLE current own answer.')
-        self.assertNotContains(page, 'Requirement source · version')
+        self.assertIsNone(page.json()['rows'][0]['source'])
 
-    def test_http_review_replay_filters_and_retained_replacement_fields(self):
+    def test_http_review_replay_and_invalid_replacement(self):
         data = self.data
         suggestion = request(data)
         answer(suggestion)
         self.client.force_login(data['actor'])
-        url = reverse('factory_rfp_answers', args=[data['work'].pk])
-        page = self.client.get(url + '?status=suggested')
-        self.assertContains(page, 'Suggested by Tola')
-        self.assertContains(page, 'Requirement source · version')
-        self.assertContains(page, data['evidence']['requirements'].body)
-        values = dict(decision(suggestion, verdict='replace', note='SAMPLE kept explanation.'),
-            action='review', requirement='R1', revision=data['work'].revision, case_revision=rev(data['case']))
-        self.assertContains(self.client.post(url, values), 'SAMPLE kept explanation.')
-        values['answer'] = 'SAMPLE browser reviewed replacement.'
-        self.assertEqual(self.client.post(url, values).status_code, 302)
+        url = f"/api/v1/work/{data['work'].pk}/bid-answers"
+        row = self.client.get(url).json()['rows'][0]
+        self.assertEqual(row['status'], 'suggested')
+        self.assertEqual(row['source']['id'], data['evidence']['requirements'].pk)
+        values = {'action': 'review', 'decisions': [decision(suggestion, verdict='replace', note='SAMPLE kept explanation.')],
+                  'expected_revision': data['work'].revision, 'case_revision': rev(data['case'])}
+        self.assertEqual(self.client.post(url, values, content_type='application/json').status_code, 422)
+        values['decisions'][0]['answer'] = 'SAMPLE browser reviewed replacement.'
+        self.assertEqual(self.client.post(url, values, content_type='application/json').status_code, 201)
         self.assertEqual(RFPAnswerReview.objects.count(), 1)
-        self.assertContains(self.client.post(url, values), 'bid changed')
+        self.assertEqual(self.client.post(url, values, content_type='application/json').status_code, 422)
         self.assertEqual(RFPAnswerReview.objects.count(), 1)
-        page = self.client.get(url + '?status=accepted&q=R1')
-        self.assertContains(page, 'Own answer')
-        self.assertContains(page, 'Undo this answer')
+        row = self.client.get(url).json()['rows'][0]
+        self.assertEqual(row['response'], values['decisions'][0]['answer'])
+        self.assertTrue(row['can_undo'])
 
     def test_pending_request_replays_and_conflicting_identity_or_changed_row_is_rejected(self):
         data = self.data
@@ -313,13 +311,12 @@ class RFPAnswerTests(TestCase):
         self.save([decision(current)])
         data['work'].refresh_from_db()
         self.client.force_login(data['actor'])
-        url = reverse('factory_rfp_answers', args=[data['work'].pk])
-        values = dict(decision(second), action='review', requirement='R2',
-            revision=data['work'].revision, case_revision=rev(data['case']))
-        response = self.client.post(url, values)
-        self.assertRedirects(response, url + '?requirement=R2')
+        url = f"/api/v1/work/{data['work'].pk}/bid-answers"
+        values = {'action': 'review', 'decisions': [decision(second)],
+                  'expected_revision': data['work'].revision, 'case_revision': rev(data['case'])}
+        self.assertEqual(self.client.post(url, values, content_type='application/json').status_code, 201)
         self.assertFalse(old.reviews.exists())
-        self.assertContains(self.client.get(url), 'Discard your answer edits?')
+        self.assertEqual([row['review_verdict'] for row in self.client.get(url).json()['rows']], ['accept', 'accept'])
         reviewed = RFPAnswerReview.objects.get(suggestion=current)
         data['work'].refresh_from_db()
         rfp_answers.undo(data['actor'], data['work'].pk, reviewed.pk,
@@ -327,9 +324,10 @@ class RFPAnswerTests(TestCase):
         replacement = request(data, 'R2')
         answer(replacement, 'SAMPLE newer second draft.')
         data['work'].refresh_from_db()
-        values = dict(decision(replacement), action='review', requirement='R2',
-            revision=data['work'].revision, case_revision=rev(data['case']))
-        self.assertRedirects(self.client.post(url, values), url + '?requirement=R1')
+        values = {'action': 'review', 'decisions': [decision(replacement)],
+                  'expected_revision': data['work'].revision, 'case_revision': rev(data['case'])}
+        self.assertEqual(self.client.post(url, values, content_type='application/json').status_code, 201)
+        self.assertEqual([row['review_verdict'] for row in self.client.get(url).json()['rows']], ['undo', 'accept'])
 
     def test_many_requirement_rows_share_authority_and_source_reads(self):
         data = self.data
@@ -341,9 +339,9 @@ class RFPAnswerTests(TestCase):
             'SAMPLE hundred-requirement source inventory.')
         self.client.force_login(data['actor'])
         with CaptureQueriesContext(connection) as queries:
-            page = self.client.get(reverse('factory_rfp_answers', args=[work.pk]))
+            page = self.client.get(f'/api/v1/work/{work.pk}/bid-answers')
         self.assertEqual(page.status_code, 200)
-        self.assertContains(page, '100 of 100 requirements')
+        self.assertEqual(len(page.json()['rows']), 100)
         print('PSL_RFP_ANSWER_LIST_QUERIES=' + str(len(queries)))
         self.assertLess(len(queries), 180)
 
@@ -386,15 +384,15 @@ class RFPAnswerTests(TestCase):
         answer(suggestion)
         self.save([decision(suggestion, verdict='edit', answer='SAMPLE reviewed change.', note='SAMPLE internal review history.')])
         self.client.force_login(reviewer)
-        page = self.client.get(reverse('factory_rfp_answers', args=[data['work'].pk]))
+        page = self.client.get(f"/api/v1/work/{data['work'].pk}/bid-answers")
         self.assertContains(page, 'SAMPLE supported answer.')
-        self.assertContains(page, 'SAMPLE internal review history.')
-        self.assertNotContains(page, 'Undo this answer')
-        self.assertNotContains(page, 'Ask Tola for an answer')
+        self.assertFalse(page.json()['can_write'])
+        self.assertFalse(page.json()['rows'][0]['can_undo'])
+        self.assertEqual(page.json()['rows'][0]['response'], 'SAMPLE reviewed change.')
         with self.assertRaises(PermissionDenied):
             rfp_answers.writable(reviewer, data['work'])
         Grant.objects.filter(case=case, user=reviewer, action='rfp.review').update(active=False)
-        self.assertEqual(self.client.get(reverse('factory_rfp_answers', args=[data['work'].pk])).status_code, 403)
+        self.assertEqual(self.client.get(f"/api/v1/work/{data['work'].pk}/bid-answers").status_code, 403)
 
 
 @patch.dict(os.environ, {'OPENROUTER_MODEL': 'synthetic-model', 'OPENROUTER_API_KEY': 'synthetic'})
@@ -421,14 +419,3 @@ class RFPAnswerConcurrencyTests(TransactionTestCase):
             results = list(pool.map(reserve, range(2)))
         self.assertEqual(sum(item is not None for item in results), 1)
         self.assertEqual(RFPAnswerSuggestion.objects.count(), 1)
-
-
-class RFPAnswerFormTests(SimpleTestCase):
-    def test_typed_review_and_templates(self):
-        from apps.pmo.rfp_answer_views import AnswerForm
-        from django.template.loader import get_template
-
-        self.assertIsNotNone(get_template('factory/rfp_answers.html'))
-        self.assertTrue(AnswerForm(decision(type('Suggestion', (), {'pk': 1})())).is_valid())
-        self.assertFalse(AnswerForm({'suggestion': 1, 'predecessor': 0, 'verdict': 'replace',
-                                    'answer': '', 'disposition': 'addressed'}).is_valid())

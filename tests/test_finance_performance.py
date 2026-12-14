@@ -35,20 +35,19 @@ class FinancePerformanceTests(TestCase):
     def setUpTestData(cls):cls.data=fixture_performance()
 
     def test_factory_month_end_shows_only_current_reviewed_figures(self):
-        from django.urls import reverse
 
         actor, case = self.data[:2]
         self.client.force_login(actor)
-        url = reverse('design_project_tab', args=[case.pk, 'month-end'])
+        url = f'/api/v1/projects/{case.pk}/month-end'
         self.assertContains(self.client.get(url, {'month': '2026-10'}), '609.99')
-        self.assertContains(self.client.get(url, {'month': '2026-09'}), 'No reviewed figures')
-        self.assertNotContains(self.client.get(url, {'month': '2026-13'}), '609.99')
+        self.assertEqual(self.client.get(url, {'month': '2026-09'}).json()['periods'], [])
+        self.assertEqual(self.client.get(url, {'month': '2026-13'}).status_code, 422)
         Grant.objects.filter(user=actor, case=case, action='finance.seal').update(active=False)
         response = self.client.get(url, {'month': '2026-10'})
         self.assertContains(response, 'Needs a fresh review')
         self.assertNotContains(response, '609.99')
         Grant.objects.filter(user=actor, case=case, action='finance.read').update(active=False)
-        self.assertEqual(self.client.get(url, {'month': '2026-10'}).status_code, 404)
+        self.assertEqual(self.client.get(url, {'month': '2026-10'}).status_code, 403)
 
     def test_explicit_budget_ytd_comparison_and_undefined_ratio(self):
         report=build(self.data)
@@ -110,12 +109,13 @@ class FinancePerformanceTests(TestCase):
         self.assertFalse(preflight(document));reserve_publication(a,c.pk,document.pk,rev(c));self.assertTrue(run_publication_once())
         receipt=PublicationReceipt.objects.get();payload=json.dumps(receipt.payload)
         self.assertIn('122.00',payload);self.assertIn('signed_grouped_bars_v1',payload);self.assertNotIn('opaque-synthetic',payload)
-        self.client.force_login(self.data[11]);self.assertContains(self.client.get('/documents/inbox/'),'Reviewed charts from this exact published payload')
-        self.assertContains(self.client.get('/documents/inbox/'),'109.99')
+        from apps.finance.documents import binding_for, publication_requirements
+        self.assertEqual(receipt.recipient_id,self.data[11].pk)
+        publication_requirements(binding_for(document),[receipt.recipient_id])
+        self.assertIn('109.99',payload)
         agent=investigate(a,c.pk,report.pk,rev(c));self.assertFalse(agent.result['history_rewritten']);self.assertIn(self.data[9].approval_evidence_id,[x['id'] for x in agent.result['citations']])
-        self.client.force_login(a);url=f'/cases/{c.pk}/finance/performance/'
-        self.assertContains(self.client.get(url),'Budget, YTD performance and historical rework');self.assertContains(self.client.get(url),'609.99')
-        self.assertEqual(self.client.post(url,{'action':'build','cutoff':'2026-10','periods':[self.data[8].pk],'budget':self.data[9].pk,'revision':rev(c)}).status_code,302)
+        rebuilt = performance.build(a,c.pk,'2026-10',[self.data[8].pk],self.data[9].pk,[],rev(c))
+        self.assertEqual(rebuilt.result['company']['pbt']['value'],'609.99')
 
     def test_budget_supersession_holds_queued_publication_without_rewriting(self):
         a,c,e,*_=self.data;report=build(self.data);d=self.approve_and_document(report);reserve_publication(a,c.pk,d.pk,rev(c))

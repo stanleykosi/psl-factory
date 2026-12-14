@@ -1,7 +1,6 @@
 from unittest.mock import patch
 
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.agents import assistant, assistant_access
 from apps.core.services import add_evidence
@@ -36,8 +35,8 @@ class ProjectAssistantAccessTests(TestCase):
         chat = assistant.AssistantConversation.objects.create(actor=actor, case=case, persona='tola')
         rows = [{'record':{'field':field}} for field in ['meeting', 'payroll_report']]
         self.assertEqual(assistant_access.project_sources(chat, rows), [dict(rows[0], permission_version=config.pk)])
-        self.client.force_login(actor)
-        self.assertContains(self.client.get(reverse('project_data_use', args=[case.pk]) + '?rule=' + assistant_access.CHAT),
-                            'Exact approved OpenRouter model')
+        self.assertEqual(assistant_access.model_rule(case, 'tola').pk, config.pk)
+        with patch.dict('os.environ', {'OPENROUTER_MODEL': 'unapproved'}):
+            self.assertIsNone(assistant_access.model_rule(case, 'tola'))
         transition(actor, config.pk, 'revoked')
         self.assertFalse(assistant.cases_for(actor, 'tola').filter(pk=case.pk).exists())

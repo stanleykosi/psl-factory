@@ -9,7 +9,6 @@ from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import DatabaseError,close_old_connections,connection,transaction
 from django.test import TestCase,TransactionTestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from apps.core.models import Case
 from apps.documents.contracts import digest
@@ -52,22 +51,24 @@ class StaffProfileTests(TestCase):
         starting, additional = [scope['case'] for scope in data['scopes']]
         actor = data['actor']
         self.client.force_login(actor)
-        path = reverse('staff_invites', args=[starting.pk])
-        form = self.client.get(path).context['form']
+        path = f'/api/v1/setup/{starting.pk}/invitations'
+        page = self.client.get(path).json()
         response = self.client.post(path, {
             'name': 'Sample invited staff', 'username': 'sample-cross-workspace-invite', 'email': 'cross-sample@example.invalid',
-            'profile': 'sample-reader', 'revision': rev(starting), 'project_review': form.initial['project_review'],
+            'profile': 'sample-reader', 'revision': page['revision'], 'authority_id': page['authority_id'],
+            'role': 'ceo', 'mode': 'standalone', 'team_id': None, 'membership_id': None, 'preceding_id': None,
             f'profile_{additional.pk.hex}': 'sample-contributor',
-        })
-        self.assertNotContains(response,'Invitation is ready')
+        }, content_type='application/json')
+        self.assertEqual(response.status_code,422)
+        self.assertFalse(StaffInvitation.objects.filter(username='sample-cross-workspace-invite').exists())
         invitation, token = staff.invite(actor,starting.pk,'sample-cross-workspace-invite','Sample invited staff',
             'cross-sample@example.invalid',['case.read'],rev(starting),profile_key='sample-reader',
             expected_authority=data['authority'].pk,workspace_choices={additional.pk:(rev(additional),'sample-contributor')})
         self.assertEqual(invitation.workspace_profiles, [staff.workspace_pin(additional, PROFILES[0])])
         self.client.logout()
-        accept_path = reverse('staff_accept_invite')
-        preview = self.client.post(accept_path, {'action': 'preview', 'token': token})
-        self.assertContains(preview,'invitation is unavailable')
+        preview = self.client.post('/api/v1/accounts/invitations/preview', {'token': token}, content_type='application/json')
+        self.assertEqual(preview.status_code,422)
+        self.assertEqual(preview.json()['code'],'invitation_unavailable')
         self.assertFalse(StaffAdmission.objects.filter(invitation=invitation).exists())
         person = staff.accept(token, 'Synthetic!access.acceptance.204')
         grants = set(Grant.objects.filter(user=person, active=True).values_list('case_id', 'action'))
@@ -210,7 +211,9 @@ class StaffProfileTests(TestCase):
             'mode': 'event', 'payroll_id': None, 'source_id': sample.pk, 'rule_ids': [], 'comparison': None,
         }, 'Sample restricted title never shown on Staff', rev(case))
         self.client.force_login(manager)
-        self.assertEqual(self.client.get(reverse('factory_detail', args=[work.pk])).status_code, 403)
+        response = self.client.get(f'/api/v1/work/{work.pk}')
+        self.assertEqual(response.status_code, 404)
+        self.assertNotContains(response, 'Sample restricted title never shown on Staff', status_code=404)
         with CaptureQueriesContext(connection) as captured:
             handover = staff.handover_links(manager, case, preparer)
         self.assertEqual(handover, {'rows': [], 'other_work': True})
@@ -233,11 +236,8 @@ class StaffProfileTests(TestCase):
         row = next(row for row in handover['rows'] if row['pk'] == work.pk)
         self.assertTrue(row['can_release_claim'])
         self.client.force_login(operator)
-        route = reverse('factory_detail', args=[work.pk])
-        self.assertContains(self.client.get(route), 'Release task claim')
-        response = self.client.post(route, {'action': 'release_claim', 'task': task.pk,
-            'task_revision': claimed.revision, 'reason': 'Sample staff departure review'})
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.get(f'/api/v1/work/{work.pk}').status_code, 200)
+        factory.release_task_claim(operator, task.pk, claimed.revision, 'Sample staff departure review')
         task.refresh_from_db()
         self.assertIsNone(task.claimed_by_id)
 
@@ -287,13 +287,14 @@ class StaffProfileTests(TestCase):
     def test_roster_profile_labels_are_bounded_and_current_after_individual_change(self):
         d=self.data;apply(d);self.client.force_login(d['actor'])
         with CaptureQueriesContext(connection) as queries:
-            page=self.client.get(reverse('staff_roster'),{'q':d['target'].username})
+            page=self.client.get('/api/v1/staff',{'q':d['target'].username})
         self.assertContains(page,PROFILES[0]['label']);self.assertLess(len(queries),55)
-        self.assertContains(page,'Profile shown for the first workspace')
-        self.assertContains(self.client.get(reverse('case_access',args=[d['scopes'][0]['case'].pk])),'Review named access')
+        self.assertEqual(page.json()['people'][0]['workspace_count'],2)
+        profile_url=f"/api/v1/setup/{d['scopes'][0]['case'].pk}/people/{d['target'].pk}/profile"
+        self.assertEqual(self.client.get(profile_url).json()['profile'],PROFILES[0]['label'])
         for enabled in [False,True]:intake.change_access(d['actor'],d['scopes'][0]['case'].pk,d['target'].pk,
             'meeting.read',enabled,'Synthetic explicit individual access change')
-        self.assertContains(self.client.get(reverse('staff_roster'),{'q':d['target'].username}),'Access changed')
+        self.assertContains(self.client.get('/api/v1/staff',{'q':d['target'].username}),'Access changed')
 
     def test_unconfigured_profile_controls_hold_only_dependent_change(self):
         d=self.data;value=deepcopy(d['value']);value['staff_lifecycle']['allow_profile_edit']=None
@@ -350,18 +351,21 @@ class StaffProfileTests(TestCase):
 
     def test_http_profile_review_cancel_save_and_paged_access_metadata(self):
         d=self.data;case=d['scopes'][0]['case'];self.client.force_login(d['actor'])
-        url=reverse('staff_profile_access',args=[case.pk,d['target'].pk])
-        page=self.client.get(url);self.assertContains(page,'Save reviewed access');self.assertContains(page,'Cancel')
-        self.assertFalse(StaffProfileChange.objects.exists());form=page.context['form']
-        post={'profile':PROFILES[0]['key'],'fingerprint':form.initial['fingerprint'],'operation':form.initial['operation'],
-              'reason':'Synthetic HTTP reviewed profile','confirmed':'on'}
-        self.assertEqual(self.client.post(url,post).status_code,302)
+        url=f"/api/v1/setup/{case.pk}/people/{d['target'].pk}/profile"
+        person=f"/api/v1/staff/{d['target'].pk}"
+        page=self.client.get(url).json()
+        self.assertEqual(page['profiles'],PROFILES)
+        self.assertFalse(StaffProfileChange.objects.exists())
+        post={'profile':PROFILES[0]['key'],'fingerprint':page['fingerprint'],'operation':str(uuid4()),
+              'reason':'Synthetic HTTP reviewed profile','confirmed':True}
+        response=self.client.post(url,post,content_type='application/json')
+        self.assertEqual(response.json(),{'person_id':d['target'].pk})
         with CaptureQueriesContext(connection) as queries:
-            detail=self.client.get(reverse('staff_person',args=[d['target'].pk]))
+            detail=self.client.get(person)
         self.assertContains(detail,PROFILES[0]['label']);self.assertLess(len(queries),55)
-        self.assertEqual(len(detail.context['workspaces']),2)
+        self.assertEqual(len(detail.json()['workspaces']),2)
         Grant.objects.filter(case=case,user=d['target'],action='meeting.read').update(active=False)
-        self.assertContains(self.client.get(reverse('staff_person',args=[d['target'].pk])),'Access changed')
+        self.assertContains(self.client.get(person),'Access changed')
         Grant.objects.filter(case=case,user=d['actor'],action='case.read').update(active=False)
         self.assertEqual(self.client.get(url).status_code,404)
 
@@ -373,43 +377,49 @@ class StaffProfileTests(TestCase):
         new,token=staff.invite(d['actor'],case.pk,row.username,row.name,row.email,PROFILES[0]['actions'],case.revision,
                              preceding=row.pk,profile_key=PROFILES[0]['key'])
         self.client.force_login(d['actor'])
-        page=self.client.get(reverse('staff_roster'),{'q':'pending-visible'})
-        self.assertEqual([i.pk for i in page.context['invitations']],[new.pk])
-        self.assertContains(page,PROFILES[0]['label']);self.assertContains(page,'Renew invitation')
+        page=self.client.get('/api/v1/staff',{'q':'pending-visible'})
+        self.assertEqual([row['id'] for row in page.json()['invitations']],[new.pk])
+        self.assertContains(page,PROFILES[0]['label'])
+        self.assertEqual(page.json()['invitations'][0]['status'],'pending')
         self.assertNotContains(page,token);self.assertNotContains(page,oldtoken)
         staff.accept(token,'Synthetic!NamedInvite.732')
-        self.assertEqual(self.client.get(reverse('staff_roster'),{'q':'pending-visible'}).context['invitations'].paginator.count,0)
+        self.assertEqual(self.client.get('/api/v1/staff',{'q':'pending-visible'}).json()['invitations_total'],0)
 
     def test_configuration_ui_versions_definitions_and_preserves_grants_expiry_and_unknowns(self):
         d=self.data;self.client.force_login(d['root']);before=Grant.objects.count()
-        url=reverse('staff_profile_configuration',args=[d['authority'].pk])
-        self.assertContains(self.client.get(url),'Named access profiles')
-        post={'authority':d['authority'].pk,'reason':'Synthetic configured named access',
-              'form-TOTAL_FORMS':'2','form-INITIAL_FORMS':'2','form-MIN_NUM_FORMS':'0','form-MAX_NUM_FORMS':'30',
-              'form-0-key':PROFILES[0]['key'],'form-0-label':PROFILES[0]['label'],'form-0-actions':PROFILES[0]['actions'],
-              'form-1-DELETE':'on'}
-        self.assertEqual(self.client.post(url,post).status_code,302)
+        url=f"/api/v1/staff/delegations/{d['authority'].pk}"
+        self.assertEqual(self.client.get(url).json()['profiles'],PROFILES)
+        post={'action':'profiles','profiles':[PROFILES[0]],'reason':'Synthetic configured named access'}
+        response=self.client.post(url,post,content_type='application/json')
+        self.assertEqual(response.status_code,201,response.content)
         cfg=TenantAuthority.objects.filter(user=d['actor'],tenant='staff-accounts').latest('version')
         self.assertEqual(cfg.value['staff_lifecycle']['profiles'],[PROFILES[0]])
         self.assertIsNone(cfg.value['staff_lifecycle']['allow_reactivation'])
         self.assertEqual(cfg.expires_at,d['authority'].expires_at);self.assertEqual(Grant.objects.count(),before)
-        self.assertContains(self.client.post(url,post),'Delegation changed')
+        self.assertContains(self.client.post(url,post,content_type='application/json'),'Delegation changed',status_code=422)
         self.client.force_login(d['actor']);self.assertEqual(self.client.get(url).status_code,403)
 
     def test_configuration_rejects_missing_existing_profile_review(self):
-        d=self.data;self.client.force_login(d['root']);url=reverse('staff_profile_configuration',args=[d['authority'].pk])
-        post={'authority':d['authority'].pk,'reason':'Synthetic malformed review',
-              'form-TOTAL_FORMS':'0','form-INITIAL_FORMS':'0','form-MIN_NUM_FORMS':'0','form-MAX_NUM_FORMS':'30'}
-        self.assertContains(self.client.post(url,post),'Review every existing profile')
+        d=self.data;self.client.force_login(d['root'])
+        url=f"/api/v1/staff/delegations/{d['authority'].pk}"
+        post={'action':'profiles','reason':'Synthetic malformed review'}
+        response=self.client.post(url,post,content_type='application/json')
+        self.assertEqual(response.status_code,422)
+        self.assertEqual(response.json()['code'],'invalid_input')
         self.assertEqual(TenantAuthority.objects.filter(user=d['actor'],tenant='staff-accounts').latest('version').pk,d['authority'].pk)
 
     def test_legacy_delegation_cannot_invite_without_role_administration(self):
         d=self.data;value=deepcopy(d['value']);value['format']='psl.tenant-access/v1'
         value['staff_lifecycle']={'invite_minutes':30,'allow_invite':True,'allow_deactivation':True}
-        intake.provision(d['root'],d['actor'],'staff-accounts',value,d['authority'].expires_at,True,'Legacy exact access remains supported')
+        authority=intake.provision(d['root'],d['actor'],'staff-accounts',value,d['authority'].expires_at,True,
+                                   'Legacy exact access remains supported')
         case=d['scopes'][0]['case'];case.refresh_from_db();self.client.force_login(d['actor'])
-        response=self.client.post(reverse('staff_invites',args=[case.pk]),{'name':'SAMPLE legacy colleague',
-            'username':'legacy-profile-free','email':'legacy@example.invalid','actions':['case.read'],'revision':case.revision})
+        url=f'/api/v1/setup/{case.pk}/invitations'
+        self.assertEqual(self.client.get(url).status_code,403)
+        response=self.client.post(url,{'name':'SAMPLE legacy colleague',
+            'username':'legacy-profile-free','email':'legacy@example.invalid','revision':case.revision,
+            'authority_id':authority.pk,'role':'ceo','mode':'standalone','team_id':None,
+            'membership_id':None,'preceding_id':None},content_type='application/json')
         self.assertEqual(response.status_code,403)
         self.assertFalse(StaffInvitation.objects.filter(username='legacy-profile-free').exists())
 

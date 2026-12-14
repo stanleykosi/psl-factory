@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 import json
 from queue import Queue
 from threading import Event
@@ -9,7 +10,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, close_old_connections, connection, transaction
 from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
 
 from apps.core.services import add_evidence
 from apps.finance import cash, cash_reported_amount
@@ -94,9 +94,7 @@ class CashReportedAmountBrowserTests(TestCase):
         issue=issue_identified(actor,case,draft(actor,case,preparation,'SAMPLE-UNKNOWN-BANK'),proof)
         self.client.force_login(actor)
         original,_=receipt(actor,case,amount=None,ref='sample-bank-readback',verify=False)
-        url=reverse('finance_bank_receipt',args=[case.pk,issue.pk,original.pk])
         balance=cash.open_amount(issue)
-        self.assertContains(self.client.get(url),'Record confirmed amount')
         stored={}
         with (patch('adapters.case_uploads.put',side_effect=stored.__setitem__),
               patch('adapters.case_uploads.read',side_effect=lambda proof:stored[proof.key]) as read):
@@ -110,16 +108,16 @@ class CashReportedAmountBrowserTests(TestCase):
             self.assertEqual(captured.status_code, 201, captured.content)
             supplied=CashReportedAmount.objects.get(receipt=original)
             self.assertEqual(self.client.get(api).json()['amount_update_id'], supplied.pk)
-            page=self.client.get(url)
-            self.assertContains(page,'<dt>Reported amount</dt><dd>Unknown</dd>',html=True)
-            self.assertContains(page,'Amount supplied from bank proof')
-            self.assertContains(page,'sample-confirmed-amount.pdf')
-            self.assertNotContains(page,'Apply verified payment')
-            verify={'action':'verify','revision':rev(case),'role':'Finance','confirmed':'on'}
-            self.assertContains(self.client.post(url,verify),'Review the current reported amount and proof')
+            page=self.client.get(api).json()
+            self.assertEqual(Decimal(page['reported']['amount']),Decimal('12.50'))
+            self.assertEqual(page['report_url'],api+'/proof/reported-amount')
+            self.assertEqual(page['allocation_roles'],[])
+            verify={'revision':rev(case),'role':'Finance','confirmed':'on'}
+            self.assertContains(self.client.post(api+'/verification',verify),'Review the current reported amount and proof',status_code=422)
             self.assertFalse(CashVerification.objects.filter(receipt=original).exists())
             self.assertEqual(read.call_count,0)
-            self.assertRedirects(self.client.post(url,{**verify,'reported_amount_id':supplied.pk}),url)
+            verified=self.client.post(api+'/verification',{**verify,'reported_amount_id':supplied.pk})
+            self.assertEqual(verified.status_code,201,verified.content)
             self.assertEqual(CashVerification.objects.get(receipt=original).reported_amount_id,supplied.pk)
             self.assertEqual(cash.open_amount(issue),balance)
             self.assertIsNone(CashReceipt.objects.get(pk=original.pk).payload['amount'])
@@ -128,9 +126,9 @@ class CashReportedAmountBrowserTests(TestCase):
             for action in ('case.read','finance.read'):
                 Grant.objects.create(case=case,user=reader,action=action)
             self.client.force_login(reader)
-            self.assertNotContains(self.client.get(url),'sample-confirmed-amount.pdf')
+            self.assertIsNone(self.client.get(api).json()['report_url'])
             before=read.call_count
-            source_url=reverse('finance_bank_proof',args=[case.pk,issue.pk,original.pk,'reported-amount'])
+            source_url=page['report_url']
             self.assertEqual(self.client.get(source_url).status_code,403)
             self.assertEqual(read.call_count,before)
 

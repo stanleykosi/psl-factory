@@ -9,7 +9,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, connections, transaction
 from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.services import add_evidence
@@ -19,7 +18,7 @@ from apps.pmo.issue_team_models import IssueTeamAssignment, IssueTeamReply
 from apps.policy.issue_team_validators import COMPONENT
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
-from apps.workflows import factory, factory_issues, factory_progress
+from apps.workflows import factory, factory_issues, factory_issue_views, factory_progress
 from apps.workflows.models import FactoryAttempt, HumanTask
 from tests.helpers import roles, rev
 from tests import test_factory_issues as issue_helpers
@@ -93,9 +92,11 @@ class IssueTeamTests(TestCase):
             activity__kind='ACT04', phase='observed').last()
         self.assertEqual(observed.result['investigation']['owner_context']['label'], 'SAMPLE Engineering')
         self.client.force_login(self.a)
-        page = self.client.get(reverse('factory_detail', args=[self.work.pk]))
-        self.assertContains(page, 'Sample Engineering responder')
-        self.assertContains(page, 'Follow-up coordinator')
+        page = self.client.get(f'/api/v1/work/{self.work.pk}/issue-followup').json()
+        self.assertEqual(page['team']['assignment_id'], assignment.pk)
+        self.assertEqual(page['team']['label'], 'SAMPLE Engineering')
+        self.assertEqual(issue_teams.validate_reply(reply, self.issue).party, 'Sample Engineering responder')
+        self.assertEqual(reply.assignment.recorder_id, self.a.pk)
 
     def test_api_issue_owner_assignment_exact_response_and_verified_investigation(self):
         self.client.force_login(self.a)
@@ -208,7 +209,7 @@ class IssueTeamTests(TestCase):
         from apps.core.factory_api.planning import handoff_label
         self.client.force_login(self.a)
         project = self.client.get(f'/api/v1/work/{self.work.pk}').json()['project']
-        self.assertEqual(project['title'], self.c.title)
+        self.assertEqual(project['title'], 'Project workspace')
         self.assertIn(project['pm'], (None, self.a.get_full_name() or self.a.get_username()))
         made = datetime(2026, 12, 9, tzinfo=tz.utc)
         self.assertEqual(handoff_label('planning-packet-188', made), 'Planning handoff, 9 Dec 2026')
@@ -444,12 +445,11 @@ class IssueTeamTests(TestCase):
                 self.e['requirements'].pk, 'Legacy generic owner claim', rev(self.c), next_action='Investigate')
         self.assertFalse(IssueTeamReply.objects.exists())
         self.client.force_login(self.a)
-        page = self.client.get(reverse('issues', args=[self.c.pk]))
-        self.assertContains(page, 'SAMPLE Engineering')
-        self.assertNotContains(page, 'Owner acknowledges')
-        source = self.client.get(reverse('factory_create')+'?definition=pmo-issues/v1&case='+
-            str(self.c.pk)+'&issue='+str(self.issue.pk))
-        self.assertEqual(source.context['form'].fields['issue'].initial.pk, self.issue.pk)
+        page = self.client.get(f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}').json()
+        self.assertEqual(page['team']['label'], 'SAMPLE Engineering')
+        self.assertEqual(page['team']['mode'], 'team')
+        self.assertIsNone(page['issue']['acknowledged_at'])
+        self.assertEqual(page['issue']['id'], self.issue.pk)
 
     def test_reply_idempotency_preserves_exact_source_intent_and_stale_variants_are_refused(self):
         assignment = self.assign()
@@ -490,60 +490,67 @@ class IssueTeamTests(TestCase):
 
     def test_owner_form_get_is_read_only_and_post_continues_exact_existing_work(self):
         self.client.force_login(self.a)
-        url = reverse('issue_team_owner', args=[self.c.pk, self.issue.pk])+'?work='+str(self.work.pk)
+        url = f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}'
         before = rev(self.c)
-        page = self.client.get(url)
-        self.assertContains(page, 'Team without a factory account')
+        page = self.client.get(f'/api/v1/work/{self.work.pk}/issue-followup').json()
+        self.assertIn({'key': 'sample-engineering', 'label': 'SAMPLE Engineering'}, page['assignment']['teams'])
         self.assertEqual(rev(self.c), before)
-        posted = self.client.post(url, {'mode': 'team', 'team_key': 'sample-engineering',
-            'recorder': self.a.pk, 'recorder_role': 'PM', 'evidence': self.e['requirements'].pk,
-            'reason': 'Synthetic reviewed external owner', 'state': self.issue.current_id,
-            'revision': rev(self.c), 'work': self.work.pk, 'source': self.work.source_head_id})
-        self.assertRedirects(posted, reverse('factory_detail', args=[self.work.pk]), fetch_redirect_response=False)
+        posted = self.client.post(url + '/assignment', {'mode': 'team', 'team_key': 'sample-engineering',
+            'recorder_id': self.a.pk, 'recorder_role': 'PM', 'evidence_id': self.e['requirements'].pk,
+            'reason': 'Synthetic reviewed external owner', 'state_id': page['issue']['state_id'],
+            'case_revision': before, 'work_id': self.work.pk, 'source_id': page['source_id']},
+            content_type='application/json')
+        self.assertEqual(posted.status_code, 201, posted.content)
         self.assertEqual(IssueTeamAssignment.objects.count(), 1)
         self.work.refresh_from_db()
         self.assertNotEqual(self.work.source_head_id, IssueTeamAssignment.objects.get().requested_source_id)
 
     def test_team_rule_editor_preserves_existing_team_identity_and_creates_only_draft(self):
-        self.client.force_login(self.a)
-        url = reverse('issue_team_configuration', args=[self.c.pk])
-        page = self.client.get(url)
-        self.assertContains(page, 'SAMPLE Engineering')
-        posted = self.client.post(url, {'recorder_roles': ['PM'], 'teams': 'SAMPLE Engineering',
-            'channels': ['email'], 'evidence': self.e['policy_decision'].pk, 'revision': rev(self.c)})
-        self.assertRedirects(posted, url)
+        prior, rules = issue_teams.rules(self.c)
+        self.assertEqual(rules['teams'][0]['label'], 'SAMPLE Engineering')
+        draft_operator_policy(self.a, self.c.pk, COMPONENT,
+                              dict(rules, recorder_roles=['PM'], channels=['email']),
+                              self.e['policy_decision'].pk, timezone.now())
+        self.assertEqual(issue_teams.rules(self.c)[0].pk, prior.pk)
         from apps.policy.services import reference_values
         from apps.policy.models import Configuration
         latest = Configuration.objects.filter(case=self.c, component=COMPONENT).latest('pk')
         self.assertEqual(latest.states.order_by('-pk').first().state, 'draft')
         self.assertEqual(reference_values(latest)[0]['teams'][0]['key'], 'sample-engineering')
 
-    def test_invalid_reply_ui_preserves_fields_with_plain_error_and_current_update_choices(self):
-        self.assign()
+    def test_invalid_team_response_retains_current_task_and_rejects_future_time(self):
+        assignment = self.assign()
         factory_issues.sync_owner(self.work.pk)
         factory.run_until_wait(self.work.pk)
         self.client.force_login(self.a)
-        url = reverse('factory_detail', args=[self.work.pk])
-        page = self.client.get(url)
-        form = page.context['team_reply_form']
-        self.assertEqual(list(form.fields['operation'].choices), [('acknowledge', 'Acknowledge')])
-        self.assertContains(page, 'Africa/Lagos')
-        data = dict(form.initial, action='team_respond', operation='acknowledge', party='Sample engineer',
-            channel='email', responded_at=(timezone.now()+timedelta(days=1)).isoformat(),
-            source_ref='synthetic:invalid-time', evidence=self.e['requirements'].pk,
-            note='Sample source update', next_action='Investigate sample cause')
-        refused = self.client.post(url, data)
-        self.assertEqual(refused.status_code, 200)
-        self.assertContains(refused, 'The actual reply time cannot be in the future.')
-        self.assertNotContains(refused, '[&#x27;The actual reply time')
-        self.assertEqual(refused.context['team_reply_form']['party'].value(), 'Sample engineer')
+        url = f'/api/v1/work/{self.work.pk}/issue-followup'
+        page = self.client.get(url).json()
+        task = page['response_task']
+        self.assertIsNone(page['issue']['acknowledged_at'])
+        self.assertTrue(page['team']['can_record'])
+        reply = {'assignment_id': assignment.pk, 'operation_key': str(uuid4()), 'party': 'Sample engineer',
+                 'channel': 'email', 'responded_at': (timezone.now()+timedelta(days=1)).isoformat(),
+                 'source_ref': 'synthetic:invalid-time'}
+        data = {'action': 'respond', 'operation': 'acknowledge', 'team_reply': reply,
+                'expected_revision': page['expected_revision'], 'case_revision': page['case_revision'],
+                'task_id': task['id'], 'task_revision': task['revision'], 'evidence_id': self.e['requirements'].pk,
+                'note': 'Sample source update', 'next_action': 'Investigate sample cause'}
+        refused = self.client.post(url, data, content_type='application/json')
+        self.assertEqual(refused.status_code, 422, refused.content)
+        self.assertEqual(self.client.get(url).json()['response_task'], task)
         self.assertFalse(IssueTeamReply.objects.exists())
 
-    def test_malformed_owner_work_link_is_a_not_found_response(self):
+    def test_malformed_owner_work_link_rejected_without_changing_owner(self):
         self.client.force_login(self.a)
-        base = reverse('issue_team_owner', args=[self.c.pk, self.issue.pk])
-        for value in ['abc', '-1', '0', '999999999999999999999999']:
-            self.assertEqual(self.client.get(base+'?work='+value).status_code, 404)
+        url = f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}/assignment'
+        state = self.client.get(f'/api/v1/work/{self.work.pk}/issue-followup').json()
+        for value in ['abc', -1, 0, 999999999999999999999999]:
+            body = {'work_id': value, 'source_id': state['source_id'], 'case_revision': state['case_revision'],
+                    'state_id': state['issue']['state_id'], 'mode': 'team', 'team_key': 'sample-engineering',
+                    'recorder_id': self.a.pk, 'recorder_role': 'PM', 'evidence_id': self.e['requirements'].pk,
+                    'reason': 'Reject a malformed work link.'}
+            self.assertEqual(self.client.post(url, body, content_type='application/json').status_code, 422)
+        self.assertFalse(IssueTeamAssignment.objects.exists())
 
     def test_progress_command_enforces_its_batch_bound_through_native_steps(self):
         from io import StringIO
@@ -584,11 +591,10 @@ class IssueTeamTests(TestCase):
         self.complete_followup(assignment)
         self.assertIn('PM severity classification is not recorded', factory_issues.report(self.work, self.a)['gaps'])
         self.assertTrue(factory_issues.verify(self.work, self.a)['verified'])
-        self.client.force_login(self.a)
-        page = self.client.get(reverse('factory_detail', args=[self.work.pk]))
-        self.assertContains(page, 'Project manager severity assessment is not recorded')
-        self.assertNotContains(page, 'PM severity classification is not recorded')
-        self.assertContains(page, 'Request another owner update')
+        row = factory_issue_views.presentation(self.a, self.work)
+        self.assertIn('Project manager severity assessment is not recorded', row['issues']['display_gaps'])
+        self.assertNotIn('PM severity classification is not recorded', row['issues']['display_gaps'])
+        self.assertTrue(row['can_request_update'])
         self.assertTrue(factory_issues.verify(self.work, self.a)['verified'])
 
     def test_another_update_preserves_allowance_history_and_rejects_old_response_forms(self):
@@ -609,9 +615,10 @@ class IssueTeamTests(TestCase):
             factory_issues.respond(self.a, self.work.pk, self.work.revision, rev(self.c), old_task.pk,
                 old_task.revision, 'progress', self.e['requirements'].pk, 'Stale old form', 'Old source')
         self.client.force_login(self.a)
-        page = self.client.get(reverse('factory_detail', args=[self.work.pk]))
-        self.assertEqual(list(page.context['team_reply_form'].fields['operation'].choices),
-                         [('start', 'Started'), ('progress', 'Progress update')])
+        page = self.client.get(f'/api/v1/work/{self.work.pk}/issue-followup').json()
+        self.assertEqual(page['response_task']['id'], current_task.pk)
+        self.assertIsNotNone(page['issue']['acknowledged_at'])
+        self.assertTrue(page['team']['can_record'])
         self.complete_followup(assignment)
         self.assertEqual(IssueTeamReply.objects.count(), 2)
         self.assertEqual(factory_issues.tasks(self.work).filter(status='completed').count(), 2)
@@ -638,11 +645,12 @@ class IssueTeamTests(TestCase):
 
     def test_issue_intake_uses_named_projects_and_one_project_control(self):
         self.client.force_login(self.a)
-        url = reverse('factory_create')+'?definition=pmo-issues/v1&case='+str(self.c.pk)
-        page = self.client.get(url)
-        self.assertNotContains(page, 'Case object (')
-        self.assertContains(page, 'Open issue follow-up')
-        self.assertEqual(page.content.decode().count('name="case"'), 1)
+        response = self.client.get('/api/v1/lines/projects', {'line': 'pmo-issues/v1'})
+        self.assertEqual(response.status_code, 200, response.content)
+        project, = [item for item in response.json()['items'] if item['case_id'] == str(self.c.pk)]
+        self.assertEqual(project['title'], 'Project workspace')
+        self.assertTrue(project['sample'])
+        self.assertEqual(project['workflow_intake_url'], f'/api/v1/projects/{self.c.pk}/issues')
 
     def test_another_manager_can_request_an_update_without_worker_execution_grant(self):
         assignment = self.assign()
@@ -652,17 +660,15 @@ class IssueTeamTests(TestCase):
         for action in ['case.read','issue.read','factory.read','factory.manage','evidence.add']:
             Grant.objects.create(user=other, case=self.c, action=action)
         self.client.force_login(other)
-        page = self.client.get(reverse('factory_detail', args=[self.work.pk]))
-        self.assertContains(page, 'Request another owner update')
-        self.assertNotContains(page, 'Continue in background after requesting')
+        page = factory_issue_views.presentation(other, self.work)
+        self.assertTrue(page['can_request_update'])
+        self.assertFalse(page['can_background_update'])
         factory_issues.request_update(other, self.work.pk, self.work.revision, rev(self.c), False)
         self.work.refresh_from_db()
         self.assertEqual(self.work.source_head.created_by_id, other.pk)
-        page = self.client.get(reverse('factory_detail', args=[self.work.pk]))
-        self.assertNotContains(page, 'Continue source checks')
+        self.assertFalse(factory_issue_views.presentation(other, self.work)['can_advance'])
         Grant.objects.create(user=other, case=self.c, action='factory.execute')
-        page = self.client.get(reverse('factory_detail', args=[self.work.pk]))
-        self.assertContains(page, 'Continue source checks')
+        self.assertTrue(factory_issue_views.presentation(other, self.work)['can_advance'])
 
     def legacy_investigation(self, state, report):
         """Persist an earlier-format observation as migration compatibility input."""

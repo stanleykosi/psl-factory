@@ -10,7 +10,6 @@ from django.core.exceptions import PermissionDenied,ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection,DatabaseError,transaction,close_old_connections
 from django.test import TestCase,TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 from adapters import client_uat as contract
 from apps.agents import upload_jobs
@@ -176,10 +175,9 @@ class ClientUATTests(ClientUATFixture,TestCase):
         factory.run_until_wait(work.pk);work.refresh_from_db();self.assertEqual(work.status,'verified',work.finding)
         self.assertFalse(factory_delivery.verify(work)['deployment_authorized'])
         self.client.force_login(self.actor)
-        page=self.client.get(reverse('factory_detail',args=[work.pk]));self.assertContains(page,'Open client testing response')
-        url=reverse('client_uat',args=[self.case.pk,self.d.pk])+'?work='+str(work.pk)
-        self.assertContains(self.client.get(url),'Back to the work item')
-        self.assertNotContains(self.client.get(url+'9'*30),'Back to the work item')
+        page=self.client.get(f'/api/v1/projects/{self.case.pk}/delivery/{self.d.pk}/client-testing').json()
+        self.assertEqual(page['binding_id'],binding.pk)
+        self.assertTrue(page['binding_current'])
 
     def test_missing_rule_holds_only_confirmation_and_rejection_is_not_approval(self):
         response=self.response(outcome='rejected');inspection=self.check(response)
@@ -189,9 +187,9 @@ class ClientUATTests(ClientUATFixture,TestCase):
         self.rule();review=self.review(response,inspection)
         self.assertEqual(review.result['decision'],'rejected')
         self.client.force_login(self.actor)
-        page=self.client.get(reverse('client_uat',args=[self.case.pk,self.d.pk]))
-        self.assertContains(page,'The client has not approved this version')
-        self.assertNotContains(page,'Use reviewed response in delivery checks')
+        page=self.client.get(f'/api/v1/projects/{self.case.pk}/delivery/{self.d.pk}/client-testing').json()
+        self.assertEqual(page['outcome'],'rejected')
+        self.assertFalse(page['binding_current'])
         with self.assertRaises(ValidationError):self.export(response,review)
         self.assertFalse(ClientUATGateBinding.objects.exists())
 
@@ -270,22 +268,25 @@ class ClientUATTests(ClientUATFixture,TestCase):
 
     def test_human_form_records_actual_response_and_rejects_missing_genuineness(self):
         self.rule();target=self.target();proof=self.proof();self.client.force_login(self.actor)
-        url=reverse('client_uat',args=[self.case.pk,self.d.pk]);instant=timezone.now()-timedelta(minutes=30)
-        data={'action':'response','revision':rev(self.case),'operation_key':str(uuid4()),'target':target.pk,'previous':0,
-              'day':instant.date().isoformat(),'clock':instant.time().isoformat(),'zone':'UTC','outcome':'approved','proofs':[proof.pk]}
-        self.assertContains(self.client.post(url,data),'This field is required')
+        url=f'/api/v1/projects/{self.case.pk}/delivery/{self.d.pk}/client-testing'
+        data={'action':'response','case_revision':rev(self.case),'operation_key':str(uuid4()),
+              'target_id':target.pk,'previous_id':None,'responded_at':(timezone.now()-timedelta(minutes=30)).isoformat(),
+              'outcome':'approved','proof_ids':[proof.pk],'note':'Reviewed client response',
+              'workaround':None,'source_reference':None}
+        self.assertEqual(self.client.post(url,data,content_type='application/json').status_code,422)
         self.assertFalse(DeliverySource.objects.filter(dossier=self.d,kind=contract.RESPONSE).exists())
-        data['genuine']='on';result=self.client.post(url,data)
-        self.assertEqual(result.status_code,302)
+        data['genuine']=True;result=self.client.post(url,data,content_type='application/json')
+        self.assertEqual(result.status_code,201,result.content)
         response=DeliverySource.objects.get(dossier=self.d,kind=contract.RESPONSE)
         self.assertEqual(response.payload['outcome'],'approved')
         self.assertFalse(ClientUATGateBinding.objects.exists())
-        data.update(previous=response.pk,revision=rev(self.case),operation_key=str(uuid4()),day=(timezone.now()+timedelta(days=1)).date().isoformat())
-        refused=self.client.post(url,data)
-        self.assertContains(refused,'Response time must follow the actual test request')
-        self.assertNotContains(refused,"[&#x27;Response time")
-        self.assertContains(refused,'SAMPLE Client Witness')
-        self.assertContains(refused,'Correct the testing request')
+        data.update(previous_id=response.pk,case_revision=rev(self.case),operation_key=str(uuid4()),
+                    responded_at=(timezone.now()+timedelta(days=1)).isoformat())
+        refused=self.client.post(url,data,content_type='application/json')
+        self.assertContains(refused,'Response time must follow the actual test request',status_code=422)
+        current=self.client.get(url).json()
+        self.assertEqual(current['response_id'],response.pk)
+        self.assertIn('SAMPLE Client Witness',[row['name'] for row in current['contact_choices']])
 
     def test_wrong_contact_version_workaround_and_retraction_preserve_history(self):
         self.rule(workaround_mode=None)
@@ -339,19 +340,18 @@ class ClientUATTests(ClientUATFixture,TestCase):
     def test_validation_private_downloads_ui_drafts_and_postgres_history_guards(self):
         self.rule();response=self.response();review=self.review(response);binding=self.export(response,review)
         self.client.force_login(self.actor)
-        url=reverse('client_uat',args=[self.case.pk,self.d.pk])
-        page=self.client.get(url);self.assertEqual(page.status_code,200);self.assertContains(page,'Client proof confirmed')
-        delivery_page=self.client.get(reverse('delivery',args=[self.case.pk]))
-        self.assertNotIn(contract.TARGET,delivery_page.context['kinds']);self.assertNotIn(contract.RESPONSE,delivery_page.context['kinds'])
-        private=reverse('client_uat_proof',args=[self.case.pk,response.pk,response.payload['proofs'][0]['id']])
-        download=self.client.get(private);self.assertEqual(download.status_code,200);self.assertEqual(download['Cache-Control'],'no-store')
+        url=f'/api/v1/projects/{self.case.pk}/delivery/{self.d.pk}/client-testing'
+        page=self.client.get(url).json()
+        self.assertTrue(page['proof_current'])
+        self.assertEqual(page['binding_id'],binding.pk)
+        private=f"{url}/{response.pk}/files/{response.payload['proofs'][0]['id']}"
+        download=self.client.get(private);self.assertEqual(download.status_code,200);self.assertIn('no-store',download['Cache-Control'])
         outsider=get_user_model().objects.create_user(username='ordinary-delivery-reader')
         for action in ['case.read','delivery.read','engagement.read']:Grant.objects.create(user=outsider,case=self.case,action=action)
         self.client.force_login(outsider)
         self.assertEqual(self.client.get(private).status_code,403)
-        self.assertNotContains(self.client.get(url),'Download SAMPLE-client-proof.txt')
-        self.client.force_login(self.actor)
-        self.assertEqual(self.client.get(reverse('client_uat_rules',args=[self.case.pk])).status_code,200)
+        self.assertEqual(self.client.get(url).json()['proof_files'],[])
+        self.assertIn(self.actor.pk,domain.rules(self.case)[1]['reviewer_ids'])
         for query in [lambda:ClientUATGateBinding.objects.filter(pk=binding.pk).update(snapshot={}),
                       lambda:DeliverySource.objects.filter(pk=response.pk).update(payload={})]:
             with self.assertRaises(DatabaseError),transaction.atomic():query()
@@ -361,13 +361,13 @@ class ClientUATTests(ClientUATFixture,TestCase):
         with self.assertRaises(ValidationError):verify_gate(self.actor,self.case.pk,binding.verification.record_id,rev(self.case))
 
     def test_owner_rule_form_saves_nullable_draft_then_uses_native_validation(self):
-        self.client.force_login(self.actor)
-        url=reverse('client_uat_rules',args=[self.case.pk])
-        page=self.client.get(url);self.assertContains(page,'Not decided')
-        result=self.client.post(url,{'revision':rev(self.case),'operation_key':str(uuid4()),'head':0,
-            'qualification_mode':'','reviewer_role':'','independent_review':'','agent_review_required':'',
-            'exact_mentions_required':'','workaround_mode':'','evidence':self.e['policy_decision'].pk})
-        self.assertEqual(result.status_code,302)
+        from apps.policy.approval_drafts import draft_approval_policy
+        draft_approval_policy(self.actor,self.case.pk,COMPONENT,{
+            'format':'psl.client-uat-rules/v1','human_only':True,'qualification_mode':None,
+            'reviewer_ids':[],'reviewer_role':None,'independent_review':None,'agent_review_required':None,
+            'exact_mentions_required':None,'proof_formats':[],'workaround_mode':None,
+            'assurance':'human_witnessed_not_external_authentication','financial_controls':'independent',
+        },self.e['policy_decision'].pk,timezone.now())
         from apps.policy.models import Configuration
         from apps.policy.services import reference_values
         draft=Configuration.objects.get(case=self.case,component=COMPONENT)
@@ -376,17 +376,16 @@ class ClientUATTests(ClientUATFixture,TestCase):
         transition(self.actor,draft.pk,'validated');transition(self.actor,draft.pk,'active')
         response=self.response();self.assertEqual(response.kind,contract.RESPONSE)
         with self.assertRaises((ValidationError,PermissionDenied)):self.review(response)
-        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertEqual(domain.rules(self.case)[0].pk,draft.pk)
 
     def test_incomplete_owner_draft_keeps_configuration_repair_available(self):
         from apps.policy.approval_drafts import draft_approval_policy
         cfg=draft_approval_policy(self.actor,self.case.pk,COMPONENT,{},self.e['policy_decision'].pk,timezone.now())
-        self.client.force_login(self.actor)
-        response=self.client.get(reverse('client_uat_rules',args=[self.case.pk]))
-        self.assertEqual(response.status_code,200)
-        self.assertContains(response,'The earlier draft needs repair')
-        self.assertContains(response,'Save proof rule draft')
         with self.assertRaises(ValidationError):transition(self.actor,cfg.pk,'validated')
+        self.rule()
+        current,value=domain.rules(self.case)
+        self.assertNotEqual(current.pk,cfg.pk)
+        self.assertEqual(value['reviewer_ids'],[self.actor.pk])
 
     def test_history_reads_only_closed_metadata_after_original_witness_authority(self):
         from django.test.utils import CaptureQueriesContext
@@ -411,11 +410,11 @@ class ClientUATTests(ClientUATFixture,TestCase):
             Grant.objects.create(case=self.case,user=replacement,action=action)
         Grant.objects.filter(case=self.case,user=self.actor,action='client_uat.export').update(active=False)
         self.client.force_login(replacement)
-        refused=self.client.post(reverse('client_uat',args=[self.case.pk,self.d.pk]),{'action':'export',
-            'revision':rev(self.case),'operation_key':str(uuid4()),'response':response.pk,'review':review.pk,'previous_binding':old.pk})
-        self.assertContains(refused,'Review the earlier delivery handoff and give a reason for replacing it')
-        self.assertNotContains(refused,'__all__')
-        self.assertContains(refused,'The earlier delivery handoff needs a reviewed replacement')
+        url=f'/api/v1/projects/{self.case.pk}/delivery/{self.d.pk}/client-testing'
+        refused=self.client.post(url,{'action':'export','case_revision':rev(self.case),'reason':None,
+            'response_id':response.pk,'review_id':review.pk,'previous_binding_id':old.pk},content_type='application/json')
+        self.assertContains(refused,'Review the earlier delivery handoff and give a reason for replacing it',status_code=422)
+        self.assertFalse(self.client.get(url).json()['binding_current'])
         with self.assertRaises(ValidationError):domain.export_gate(replacement,self.case.pk,response.pk,review.pk,rev(self.case))
         newer=domain.export_gate(replacement,self.case.pk,response.pk,review.pk,rev(self.case),previous_binding_id=old.pk,correction_reason='SAMPLE new current recorder reviewed the same source')
         self.assertNotEqual(newer.pk,old.pk);domain.gate_current(self.candidate,newer.verification)

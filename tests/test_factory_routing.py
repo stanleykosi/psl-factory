@@ -1,8 +1,8 @@
 """Actual native PostgreSQL Finance review and deterministic accountability routing."""
+from tests import current_factory_checks as factory_api
 import tempfile
 from copy import deepcopy
-from django.test import TestCase,TransactionTestCase,Client,override_settings
-from django.urls import reverse
+from django.test import TestCase,TransactionTestCase,override_settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError,close_old_connections
 from concurrent.futures import ThreadPoolExecutor
@@ -101,19 +101,24 @@ class FactoryRoutingTests(TransactionTestCase):
         self.assertFalse(InvoiceReview.objects.exists())
 
     def test_policy_ui_and_validator_reject_cross_scope_bool_float_and_unimplemented_methods(self):
-        f=fixture();a=f['actor'];c=f['case'];client=Client();client.force_login(a)
-        url=reverse('factory_responsibility',args=[c.pk]);self.assertContains(client.get(url),'Invoice responsibilities')
-        data={'action':'draft','process_owner_id':'','activity_owner_id':'','policy_owner_id':'','governance_resolver_id':a.pk,'evidence':f['evidence']['policy_decision'].pk}
-        self.assertEqual(client.post(url,data).status_code,302)
-        config=__import__('apps.policy.models',fromlist=['Configuration']).Configuration.objects.filter(case=c,component=COMPONENT).latest('pk')
-        self.assertEqual(client.post(url,{'action':'transition','configuration':config.pk,'state':'validated'}).status_code,302)
-        self.assertEqual(client.post(url,{'action':'transition','configuration':config.pk,'state':'active'}).status_code,302)
+        f = fixture()
+        a, c = f['actor'], f['case']
+        self.client.force_login(a)
+        config = draft_operator_policy(a, c.pk, COMPONENT, {
+            'definition': 'pmo-finance/v1', 'process_id': 'F30', 'activity': 'ACT10',
+            'method': 'native_finance_single_review/v1', 'process_owner_id': None, 'activity_owner_id': None,
+            'policy_owner_id': None, 'governance_resolver_id': a.pk,
+        }, f['evidence']['policy_decision'].pk, timezone.now())
+        for state in ('validated', 'active'):
+            self.assertEqual(factory_api.policy_review(self, c, config, state)['state'], state)
         self.assertEqual(routing.binding(f['work'])['configuration'],config.pk)
         for changes in [{'process_owner_id':True},{'activity_owner_id':float(a.pk)},{'method':'quorum'},{'process_id':'P02'},{'governance_resolver_id':999999}]:
             with self.subTest(changes=changes),self.assertRaises(ValidationError):configure(f,**changes)
         foreign,_=setup_case(username='foreign-owner')
         with self.assertRaises(ValidationError):configure(f,policy_owner_id=foreign.pk)
-        csrf=Client(enforce_csrf_checks=True);csrf.force_login(a);self.assertEqual(csrf.post(url,data).status_code,403)
+        factory_api.csrf_denied(self, a, f'setup/{c.pk}/policy-configurations/{config.pk}/review', {
+            'case_revision': rev(c), 'state_id': config.states.latest('pk').pk, 'transition': 'revoked',
+        })
 
     def test_governance_task_identity_is_immutable_and_stop_removes_controls(self):
         f=fixture(responsibility=False);configure(f,policy_owner_id=None);w=f['work'];factory.run_until_wait(w.pk)
@@ -122,8 +127,9 @@ class FactoryRoutingTests(TransactionTestCase):
             HumanTask.objects.filter(pk=task.pk).update(context={'work':w.pk,'approval_granted':True})
         task=factory.claim_task(f['actor'],task.pk,task.revision);w.refresh_from_db();factory.manage(f['actor'],w.pk,w.revision,'cancel')
         with self.assertRaises(ValidationError):routing.recheck(f['actor'],task.pk,task.revision,'Stopped')
-        client=Client();client.force_login(f['actor']);response=client.get(reverse('factory_detail',args=[w.pk]))
-        self.assertContains(response,'No action required');self.assertNotContains(response,'name="action" value="responsibility_recheck"')
+        row = factory_api.row(f['actor'], w)
+        self.assertFalse(row['needs_me'])
+        self.assertFalse(any(t.can_recheck for t in row['tasks']))
 
     def test_positive_lost_response_is_reconciled_after_owner_revocation_without_resend(self):
         from .obligation_helpers import factory_approve_identified

@@ -2,7 +2,6 @@ import json
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.services import add_evidence
@@ -81,9 +80,8 @@ class PortalPricingTests(TestCase):
         self.assertEqual(decision['outcome']['comparison']['quote_currency'], 'NGN')
         self.assertEqual(list(rfp_followup.reminders(actor)), [])
         self.assertIsNone(rfp_followup.panel(actor,case,pending))
-        self.client.force_login(actor)
-        page = self.client.get(reverse('factory_work_response', args=[work.pk]))
-        self.assertContains(page, 'PORTAL-01')
-        self.assertContains(page, 'The award differs from the reviewed submitted quote.')
-        self.assertContains(page, 'NGN 100.00')
-        self.assertContains(page, 'NGN 101.25')
+        self.assertEqual(self.client.get(portal).json()['receipt']['reference'], 'PORTAL-01')
+        self.assertEqual(decision['outcome']['award_currency'], 'NGN')
+        from decimal import Decimal
+        self.assertEqual(Decimal(decision['outcome']['award_amount']), Decimal('101.25'))
+        self.assertNotEqual(decision['outcome']['award_amount'], decision['outcome']['comparison']['quote_amount'])

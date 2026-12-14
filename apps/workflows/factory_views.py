@@ -658,6 +658,8 @@ def _presentation(actor,work,*,focus=None,include_progress=False,queue=False):
     if work.definition=='finance-ledger/v1':
         from .factory_ledger import projection
         row['ledger']=projection(actor,work,include_progress=include_progress);panel=row['ledger']
+        from apps.finance import ledger_stations
+        row['ledger_flow']={'done':ledger_stations.flags(work),'acts':ledger_stations.acts(actor,work)}   # 14 Dec 2026: stations 3 to 5
         row.update(next_action=panel['next_action'],blocker=panel['finding'],readiness_changed=panel['readiness_changed'],can_reassess=False)
         row['can_advance']=row['can_advance'] and bool(panel['next_options'])
         if panel['readiness_changed']:row['state']='Supplied incumbent verification needs revalidation'

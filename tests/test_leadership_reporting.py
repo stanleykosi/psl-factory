@@ -4,7 +4,6 @@ from datetime import timedelta
 from django.test import TestCase
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth import get_user_model
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.services import add_evidence
 from apps.core.models import Evidence
@@ -110,10 +109,8 @@ class LeadershipReportTests(TestCase):
         Grant.objects.filter(case=self.case, user=self.actor, action='meeting.read').update(active=False)
         with self.assertRaises(PermissionDenied): self.prepare()
         with self.assertRaises(PermissionDenied): reports.binding_access(self.actor, b.version)
-        self.client.force_login(self.actor)
-        response = self.client.get(reverse('documents', args=[self.case.pk]))
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, 'The selected meeting does not establish complete')
+        from apps.core.factory_api.leadership_reports import document_view
+        self.assertIsNone(document_view(self.actor, self.case, b.version))
 
     def test_recipient_requires_source_domain_not_just_document_receipt(self):
         b = self.prepare(); self.approve(b)
@@ -148,28 +145,31 @@ class LeadershipReportTests(TestCase):
         p.job.refresh_from_db(); self.assertEqual(p.job.status, 'confirmed')
         self.assertEqual(PublicationReceipt.objects.filter(publication=p).count(), 1)
 
-    def test_typed_http_preparation_and_repeated_post(self):
-        self.client.force_login(self.actor)
-        url = reverse('leadership_report', args=[self.case.pk, self.kind])
-        self.assertEqual(self.client.get(url).status_code, 200)
-        data = {'start_at': self.start.isoformat(), 'end_at': self.end.isoformat(), 'revision': rev(self.case),
-                'audience': 'internal', 'template': self.template.pk, 'source_meetings': [self.meeting.meeting_id]}
-        for theme in reports.THEMES[self.kind]:
-            data.update({theme: self.payload['sections'][theme]['text'], theme+'_coverage': 'unknown', theme+'_citations': [self.notes.pk]})
-        response = self.client.post(url, data)
-        self.assertContains(response, 'Draft prepared')
-        count = Version.objects.count(); data['revision'] = rev(self.case)
-        self.assertContains(self.client.post(url, data), 'Draft prepared')
+    def test_typed_preparation_and_repeated_request(self):
+        from apps.core.factory_api.leadership_reports import compose
+
+        def prepare():
+            fields = compose(self.actor, self.case,
+                {'kind': self.kind, 'audience': 'internal', 'template_id': self.template.pk,
+                 'selections': self.selections}, self.payload['sections'])
+            return self.prepare(content_id=fields['content_id'], selections=fields['selections'])
+
+        first = prepare()
+        self.assertEqual(first.version.template_id, self.template.pk)
+        count = Version.objects.count()
+        self.assertEqual(prepare().version_id, first.version_id)
         self.assertEqual(Version.objects.count(), count)
 
     def test_historical_recipient_inbox_hides_withdrawn_source_access(self):
         b = self.prepare(); self.approve(b)
         p = reserve_publication(self.actor, self.case.pk, b.version_id, rev(self.case))
         run_publication_once(case_id=self.case.pk, job_id=p.job.pk)
-        self.client.force_login(self.recipient)
-        self.assertContains(self.client.get(reverse('document_inbox')), 'The selected meeting')
+        receipt = PublicationReceipt.objects.get(publication=p, recipient=self.recipient)
+        reports.recipient_access(b.version, [self.recipient.pk])
+        self.assertIn('The selected meeting', str(receipt.payload))
         Grant.objects.filter(case=self.case, user=self.recipient, action='meeting.read').update(active=False)
-        self.assertNotContains(self.client.get(reverse('document_inbox')), 'The selected meeting')
+        with self.assertRaises(PermissionDenied):
+            reports.recipient_access(b.version, [self.recipient.pk])
         self.assertEqual(PublicationReceipt.objects.filter(publication=p).count(), 1)
 
     def test_unappointed_reviewer_cannot_approve(self):

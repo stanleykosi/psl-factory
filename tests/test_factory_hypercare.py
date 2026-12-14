@@ -1,8 +1,8 @@
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from django.test import TestCase,TransactionTestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 from django.db import connection,transaction,DatabaseError
 from django.core.exceptions import ValidationError,PermissionDenied
@@ -24,6 +24,7 @@ def setup(configure=True):
     f=DeliveryFixture();f.setup_delivery()
     if configure:
         value=json.loads(Path('fixtures/factory-hypercare.json').read_text());value.pop('classification')
+        f.initial_token_limit = value['max_tokens']
         p=draft_operator_policy(f.actor,f.case.pk,'OPS.factory_hypercare_execution',value,f.e['policy_decision'].pk,timezone.now())
         transition(f.actor,p.pk,'validated');transition(f.actor,p.pk,'active');f.execution_profile=p
     f.work=factory_hypercare.start(f.actor,f.case.pk,'HYPERCARE-1',f.d.pk,'Release follow-up example',rev(f.case));return f
@@ -79,48 +80,45 @@ class FactoryHypercareTests(TestCase):
         enrolled = factory_progress.set_progress(f.actor, f.work.pk, f.work.revision, True)
         self.assertEqual(factory_progress.claim().pk, enrolled.pk)
         self.client.force_login(f.actor)
-        url = reverse('factory_detail', args=[f.work.pk])
-        self.assertContains(self.client.get(url), 'The factory is checking release stability against the recorded observations.')
         api = f'/api/v1/work/{f.work.pk}'
         in_progress = self.client.get(api).json()
         self.assertEqual(in_progress['progress']['status'], 'running')
         self.assertIsNone(self.client.get(api + '/stability').json()['assessment_id'])
         enrolled.available_at = timezone.now() - timedelta(seconds=1)
         enrolled.save(update_fields=['available_at'])
-        self.assertContains(self.client.get(url), 'The background step is waiting to be checked again.')
+        reclaimed = factory_progress.claim(f.work.pk)
+        self.assertEqual(reclaimed.pk, enrolled.pk)
+        self.assertNotEqual(reclaimed.token, enrolled.token)
         factory.run_until_wait(f.work.pk)
         f.work.refresh_from_db()
         self.assertEqual(f.work.status, 'verified', f.work.finding)
-        self.assertNotContains(self.client.get(url), 'The factory is checking release stability against the recorded observations.')
+        self.assertEqual(factory_api.read(self, f'work/{f.work.pk}')['state'], 'verified')
         self.assertTrue(self.client.get(api + '/stability').json()['verified'])
 
     def test_typed_observation_uses_current_rule_unknown_metrics_and_source_permissions(self):
         f=setup();f.accepted();f.criteria();f.observations(errors=2)
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.client.force_login(f.actor)
-        url=reverse('factory_detail',args=[f.work.pk])
-        page = self.client.get(url)
-        self.assertContains(page,'Engineering stability observation')
-        self.assertTrue(page.context['row']['needs_me'])
-        waiting = self.client.get(reverse('home'), {'queue': 'waiting'})
-        self.assertNotIn(f.work.pk, [row['work'].pk for row in waiting.context['rows']])
+        url = f'work/{f.work.pk}/stability'
+        panel = factory_api.read(self, url)
+        self.assertIn('Engineering', panel['observation_owners'])
+        self.assertTrue(factory_api.row(f.actor, f.work)['needs_me'])
+        self.assertNotIn(f.work.pk, [row['id'] for row in factory_api.queue(self, 'waiting')])
         from apps.pmo.models import DeliverySource
-        from apps.workflows.stability_forms import observation_forms
-        form=observation_forms(f.actor,f.work)[0]
-        values={'action':'stability_source','revision':f.work.revision,'case_revision':rev(f.case),
-            'configuration':form.configuration_id,'owner':'Engineering',
-            'observed_at':timezone.now().isoformat(),'confirmed':'yes','reference':'SUPPLIED-METRICS',
-            'evidence':f.e['requirements'].pk,'verify_sample':'on','metric_0':''}
-        self.assertRedirects(self.client.post(url,values),url)
+        values = {
+            **factory_api.versions(f.work), 'configuration_id': panel['configuration_id'], 'owner': 'Engineering',
+            'observed_at': timezone.now().isoformat(), 'confirmed': True, 'reference': 'SUPPLIED-METRICS',
+            'evidence_id': f.e['requirements'].pk, 'verify_sample': True, 'metrics': {'errors': None},
+        }
+        factory_api.send(self, url, values, status=201)
         source=DeliverySource.objects.filter(dossier=f.d,kind='hypercare_engineering').latest('pk')
         self.assertIsNone(source.payload['metrics']['errors']['value'])
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertNotEqual(f.work.status,'verified')
-        values.update(revision=f.work.revision,case_revision=rev(f.case),configuration=0,metric_0='0')
+        values.update(factory_api.versions(f.work), metrics={'errors': 0})
         count=DeliverySource.objects.filter(dossier=f.d).count()
-        self.assertContains(self.client.post(url,values),'stability rule or source owner changed')
+        factory_api.send(self, url, {**values, 'configuration_id': panel['configuration_id'] + 1}, status=409)
         self.assertEqual(DeliverySource.objects.filter(dossier=f.d).count(),count)
-        values['configuration']=form.configuration_id
         api = f'/api/v1/work/{f.work.pk}/stability'
         before = self.client.get(api)
         self.assertEqual(before.status_code, 200, before.content)
@@ -143,13 +141,12 @@ class FactoryHypercareTests(TestCase):
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'verified',f.work.finding)
         self.assertTrue(self.client.get(api).json()['verified'])
-        values.update(revision=f.work.revision,case_revision=rev(f.case),metric_0='2')
-        self.assertRedirects(self.client.post(url,values),url)
+        values.update(factory_api.versions(f.work), metrics={'errors': 2}, observed_at=timezone.now().isoformat())
+        factory_api.send(self, url, values, status=201)
         f.work.refresh_from_db()
         self.assertTrue(factory_hypercare.projection(f.actor,f.work)['readiness_changed'])
         Grant.objects.filter(case=f.case,user=f.actor,action='delivery.source').update(active=False)
-        values.update(revision=f.work.revision,case_revision=rev(f.case))
-        self.assertEqual(self.client.post(url,values).status_code,403)
+        factory_api.send(self, url, {**values, **factory_api.versions(f.work)}, status=403)
 
     def test_technical_policy_refuses_business_authority_invalid_allowance_and_private_source_requirements(self):
         from apps.policy.factory_validators import validate_reference,HYPERCARE_COMPONENT,HYPERCARE_SCHEMA
@@ -188,13 +185,13 @@ class FactoryHypercareTests(TestCase):
         self.assertTrue(factory_hypercare.projection(f.actor,f.work)['readiness_changed'])
         with self.assertRaises(ValidationError):factory_hypercare.verify(f.work)
         self.client.force_login(f.actor)
-        self.assertNotContains(self.client.get(reverse('home')+'?queue=verified'),f.work.request['reference'])
+        factory_api.changed_after_verification(self, f.work)
         factory_hypercare.reassess(f.actor,f.work.pk,f.work.revision,'Review changed Engineering source observations')
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'waiting',f.work.finding)
         self.assertIs(factory_hypercare.assessed(f.work).snapshot['qualified'],False)
         self.assertTrue(DeliveryRecord.objects.filter(pk=original.pk).exists());self.assertGreater(f.work.budget_used,spent)
         f.observations();factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
-        self.assertEqual(f.work.status,'verified',f.work.finding);self.assertEqual(f.work.budget_limit,20000)
+        self.assertEqual(f.work.status,'verified',f.work.finding);self.assertEqual(f.work.budget_limit, f.initial_token_limit)
         self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='hypercare').count(),3)
 
     def test_actual_event_rejects_future_naive_private_stale_and_revoked_requests(self):
@@ -238,9 +235,12 @@ class FactoryHypercareTests(TestCase):
         f.source('technical_design',evidence=restricted)
         reader=get_user_model().objects.create_user(username='hypercare-reader')
         Grant.objects.bulk_create([Grant(case=f.case,user=reader,action=a) for a in ['case.read','delivery.read','factory.read']])
-        self.client.force_login(reader);url=reverse('factory_detail',args=[f.work.pk])
-        page=self.client.get(url);self.assertEqual(page.status_code,200);self.assertNotContains(page,'PRIVATE-HYPERCARE-SECRET')
-        self.assertNotContains(page,'Record actual release evidence');self.assertNotContains(page,'Continue eligible work')
+        self.client.force_login(reader)
+        detail = factory_api.read(self, f'work/{f.work.pk}')
+        events = factory_api.read(self, f'work/{f.work.pk}/stability/events')
+        self.assertNotIn('PRIVATE-HYPERCARE-SECRET', str([detail, events]))
+        self.assertFalse(events['can_record_release'])
+        self.assertNotIn('background', detail['actions'])
         Grant.objects.filter(case=f.case,user=f.actor,action='factory.start').update(active=False)
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'blocked')
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='hypercare').exists())
@@ -250,7 +250,7 @@ class FactoryHypercareTests(TestCase):
         self.assertEqual(f.work.status,'waiting',f.work.finding);spent=f.work.budget_used
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='release_outcome').exists())
         f.accepted();f.criteria();f.observations();factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
-        self.assertEqual(f.work.status,'verified',f.work.finding);self.assertGreater(f.work.budget_used,spent);self.assertEqual(f.work.budget_limit,20000)
+        self.assertEqual(f.work.status,'verified',f.work.finding);self.assertGreater(f.work.budget_used,spent);self.assertEqual(f.work.budget_limit, f.initial_token_limit)
         row=factory_hypercare.assessed(f.work);self.assertEqual(row.snapshot,closure.hypercare_inputs(f.d));self.assertIs(row.snapshot['qualified'],True)
         proof=factory_hypercare.verify(f.work);self.assertFalse(proof['closure_approved']);self.assertFalse(proof['financial_release_granted']);self.assertFalse(proof['deployment_dispatched']);self.assertFalse(proof['external_authenticity_verified'])
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='closure').exists());self.assertFalse(HumanTask.objects.filter(case=f.case,kind='factory_review').exists())
@@ -258,16 +258,22 @@ class FactoryHypercareTests(TestCase):
     def test_actual_release_ui_remains_available_before_execution_and_stability_configuration(self):
         f=setup(configure=False);ready=f.ready();factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'configuration_needed');self.assertEqual(f.work.budget_used,0)
-        self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk])
-        self.assertContains(self.client.get(url),'Record the observed release')
-        data={'action':'hypercare_observation','kind':'release','revision':f.work.revision,'case_revision':rev(f.case),
-            'readiness':ready.pk,'released_at':timezone.now().isoformat(),'reference':'SYNTHETIC-OBSERVED-RELEASE',
-            'evidence':f.e['completion'].pk,'note':'Human source fixture attests the actual release, no deployment command'}
-        self.assertRedirects(self.client.post(url,data),url);f.work.refresh_from_db()
+        self.client.force_login(f.actor)
+        url = f'work/{f.work.pk}/stability/events'
+        self.assertTrue(factory_api.read(self, url)['can_record_release'])
+        factory_api.send(self, url, {
+            **factory_api.versions(f.work), 'action': 'release', 'readiness_id': ready.pk,
+            'released_at': timezone.now().isoformat(), 'reference': 'SYNTHETIC-OBSERVED-RELEASE',
+            'evidence_id': f.e['completion'].pk, 'environment': None, 'private_log_id': None,
+            'note': 'Human source fixture attests the actual release, no deployment command',
+        }, status=201)
+        f.work.refresh_from_db()
         self.assertEqual(f.work.status,'configuration_needed');self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='release_outcome').count(),1)
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='hypercare').exists())
-        self.assertContains(self.client.get(reverse('factory_create')+'?definition=delivery-hypercare/v1&case='+str(f.case.pk)),'Start release follow-up')
-        self.assertContains(self.client.get(reverse('factory_configuration',args=[f.case.pk])+'?definition=delivery-hypercare/v1'),'Release observations and hypercare')
+        lines = factory_api.read(self, 'lines')['items']
+        self.assertTrue(any(row['key'] == f.work.definition and row['can_submit_via_api'] for row in lines))
+        settings = factory_api.read(self, f'setup/{f.case.pk}/execution-settings')['items']
+        self.assertIn(f.work.definition, [row['line'] for row in settings])
 
     def test_api_records_observed_release_and_acceptance_before_stability_work_runs(self):
         from tests.test_delivery import CRITERIA
@@ -338,7 +344,7 @@ class FactoryHypercareTests(TestCase):
         self.assertFalse(unmet['verified'])
         f.observations();factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'verified',f.work.finding);self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='hypercare').count(),3)
-        self.assertEqual(f.work.budget_limit,20000)
+        self.assertEqual(f.work.budget_limit, f.initial_token_limit)
         self.assertTrue(self.client.get(url).json()['qualified'])
 
     def test_current_go_live_receipt_and_distinct_signature_evidence_are_human_controlled(self):
@@ -347,17 +353,27 @@ class FactoryHypercareTests(TestCase):
         version=draft_delivery_document(f.actor,f.case.pk,f.d.pk,'go_live',f.t.pk,data,rev(f.case));receipt=f.publish(version)
         pm=f.evidence('signature','Synthetic actual PM signature for this report');client=f.evidence('signature','Synthetic actual Client signature for this report')
         panel=factory_hypercare.projection(f.actor,f.work);self.assertTrue(panel['can_accept_go_live'])
-        self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk])
-        payload={'action':'hypercare_observation','kind':'acceptance','revision':f.work.revision,'case_revision':rev(f.case),
-            'receipt':receipt.pk,'pm_signature':pm.pk,'client_signature':pm.pk,'attestation':json.dumps(f.attestation(receipt,pm,client)),'packet':panel['acceptance_packet'],'note':'Actual fixture go-live source observation'}
-        page=self.client.get(url);self.assertContains(page,'Review the signature evidence')
-        self.assertContains(page,'Synthetic actual PM signature for this report');self.assertContains(page,'<h4>Executive summary</h4>',html=True)
-        self.assertNotContains(page,'&#x27;sections&#x27;:')
-        self.assertContains(self.client.post(url,payload),'distinct exact signature evidence')
-        self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='go_live').exists())
-        payload.update(client_signature=client.pk,packet='0'*64)
-        self.assertContains(self.client.post(url,payload),'STALE_VERSION');self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='go_live').exists())
-        payload['packet']=panel['acceptance_packet'];self.assertRedirects(self.client.post(url,payload),url)
+        self.client.force_login(f.actor)
+        url = f'work/{f.work.pk}/stability/events'
+        options = factory_api.read(self, url)
+        self.assertEqual(options['acceptance_packet'], panel['acceptance_packet'])
+        self.assertTrue({pm.pk, client.pk} <= {item['id'] for item in options['signatures']})
+        self.assertEqual(options['receipts'][0]['version_id'], version.pk)
+        self.assertIn('executive_summary', [row['heading'] for row in receipt.payload['sections']])
+        signatures = f.attestation(receipt, pm, client)['signatures']
+        payload = {
+            **factory_api.versions(f.work), 'action': 'acceptance', 'receipt_id': receipt.pk,
+            'pm_signature_id': pm.pk, 'client_signature_id': client.pk, 'packet': options['acceptance_packet'],
+            'signers': {role: {key: value for key, value in fact.items() if key not in {'evidence', 'purpose'}}
+                        for role, fact in signatures.items()},
+            'note': 'Actual fixture go-live source observation',
+        }
+        duplicate = factory_api.send(self, url, {**payload, 'client_signature_id': pm.pk}, status=422)
+        self.assertIn('two distinct signature sources', str(duplicate))
+        self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='go_live').exists())
+        factory_api.send(self, url, {**payload, 'packet': '0' * 64}, status=409)
+        self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='go_live').exists())
+        factory_api.send(self, url, payload, status=201)
         self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='go_live').count(),1)
 
     def test_missing_business_criterion_holds_only_assessment_and_resumes_after_reviewed_configuration(self):
@@ -369,8 +385,10 @@ class FactoryHypercareTests(TestCase):
         held = self.client.get(url).json()
         self.assertIsNone(held['configuration_id'])
         self.assertFalse(held['verified'])
-        f.criteria();self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]))
-        self.assertContains(page,'Prerequisites need recheck');self.assertNotContains(page,'A current stability period, confirmation and metric rule is required.')
+        f.criteria()
+        row = factory_api.row(f.actor, f.work)
+        self.assertEqual(row['state'], 'Prerequisites need recheck')
+        self.assertNotIn('A current stability period, confirmation and metric rule is required.', row['blocker'])
         factory.manage(f.actor,f.work.pk,f.work.revision,'resume');factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'verified',f.work.finding)
         self.assertTrue(self.client.get(url).json()['verified'])
@@ -415,4 +433,4 @@ class FactoryHypercareConcurrencyTests(TransactionTestCase):
         resumed=subprocess.run([sys.executable,'-m','tests.factory_worker_scenario',str(f.work.pk),'resume'],env=env,capture_output=True,timeout=90)
         self.assertEqual(resumed.returncode,0,resumed.stderr.decode());factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'verified',f.work.finding);self.assertGreater(f.work.budget_used,spent)
-        self.assertEqual(f.work.budget_limit,20000);self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='hypercare').count(),1)
+        self.assertEqual(f.work.budget_limit, f.initial_token_limit);self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='hypercare').count(),1)

@@ -9,7 +9,6 @@ from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import DatabaseError,close_old_connections,connection,transaction
 from django.test import Client,TestCase,TransactionTestCase,override_settings
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core import account_delivery,alerts
@@ -84,9 +83,9 @@ class StaffAccountTests(TestCase):
         Grant.objects.create(case=other,user=d['target'],action='case.read')
         with self.assertRaises(PermissionDenied):domain.prepare(d['actor'],d['target'].pk)
         self.client.force_login(d['actor'])
-        response=self.client.get(reverse('staff_account_departure',args=[d['target'].pk]))
-        self.assertContains(response,'every affected workspace')
-        self.assertNotContains(response,'PRIVATE unrelated workspace')
+        response=self.client.get(f"/api/v1/staff/{d['target'].pk}/deactivation")
+        self.assertEqual(response.status_code,403)
+        self.assertNotContains(response,'PRIVATE unrelated workspace',status_code=403)
         self.assertEqual(StaffDeparture.objects.count(),0)
         self.assertTrue(Grant.objects.filter(case=other,user=d['target'],active=True).exists())
 
@@ -155,26 +154,28 @@ class StaffAccountTests(TestCase):
 
     def test_roster_and_departure_http_use_native_services_without_get_mutations(self):
         d=self.data;self.client.force_login(d['actor'])
-        url=reverse('staff_account_departure',args=[d['target'].pk])
-        page=self.client.get(url)
-        self.assertContains(page,'Owner needed — no successor')
+        url=f"/api/v1/staff/{d['target'].pk}/deactivation"
+        page=self.client.get(url).json()
+        self.assertFalse(page['blocked'])
         self.assertFalse(StaffDeparture.objects.exists())
-        form=page.context['form']
-        post={'fingerprint':form.initial['fingerprint'],'operation':form.initial['operation'],
-              'reason':'Synthetic departure checked in HTTP','confirmed':'on'}
-        post.update({group['evidence'].name:next(s['proof'].pk for s in d['scopes'] if s['case'].pk==group['case'].pk)
-                     for group in form.groups})
-        self.assertRedirects(self.client.post(url,post),reverse('staff_roster'),fetch_redirect_response=False)
-        inactive=self.client.get(reverse('staff_roster'),{'q':d['target'].username,'status':'inactive'})
+        self.assertTrue(all(item['may_be_unassigned'] for row in page['workspaces'] for item in row['actions']))
+        post={'fingerprint':page['fingerprint'],'operation':str(uuid4()),
+              'reason':'Synthetic departure checked in HTTP','confirmed':True,
+              'actions':[{'action_id':s['item'].pk,'successor_id':None} for s in d['scopes']],
+              'evidence':[{'case_id':str(s['case'].pk),'evidence_id':s['proof'].pk} for s in d['scopes']]}
+        response=self.client.post(url,post,content_type='application/json')
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json(),{'person_id':d['target'].pk,'active':False})
+        inactive=self.client.get('/api/v1/staff',{'q':d['target'].username,'status':'inactive'})
         self.assertContains(inactive,d['target'].email)
-        self.assertContains(inactive,'Inactive')
+        self.assertFalse(inactive.json()['people'][0]['active'])
         for scope in d['scopes']:
-            page=self.client.get(reverse('design_project_action',args=[scope['case'].pk,scope['item'].pk]))
-            self.assertContains(page,d['target'].username)
-            self.assertContains(page,'Owner needed')
-            self.assertContains(page,'Version 2')
-            self.assertContains(page,'Version 1')
-            self.assertContains(page,'Deadline:')
+            page=self.client.get(f"/api/v1/projects/{scope['case'].pk}/actions/{scope['item'].pk}").json()
+            self.assertEqual([state['revision'] for state in page['history']],[2,1])
+            self.assertEqual(page['history'][1]['owner']['id'],d['target'].pk)
+            self.assertIsNone(page['current']['owner'])
+            self.assertTrue(page['current']['deadline'])
+            self.assertEqual(page['current']['deadline'],page['history'][1]['deadline'])
 
     def test_action_history_is_bounded_and_current_permission_is_rechecked(self):
         from apps.pmo.meetings import change_action
@@ -183,15 +184,15 @@ class StaffAccountTests(TestCase):
             state=change_action(d['actor'],scope['case'].pk,item.pk,'reassign',scope['proof'].pk,
                 'Explicit synthetic historical assignment '+str(index),rev(scope['case']),number,owner_id=d['target'].pk)
             number=state.number
-        self.client.force_login(d['actor']);url=reverse('design_project_action',args=[scope['case'].pk,item.pk])
+        self.client.force_login(d['actor']);url=f"/api/v1/projects/{scope['case'].pk}/actions/{item.pk}"
         with CaptureQueriesContext(connection) as queries:page=self.client.get(url)
-        self.assertEqual(len(page.context['history']),20)
-        self.assertContains(page,'Earlier changes')
+        self.assertEqual(len(page.json()['history']),20)
+        self.assertEqual(page.json()['next_page'],2)
         self.assertLess(len(queries),60)
         earlier=self.client.get(url,{'page':2})
-        self.assertEqual(len(earlier.context['history']),3)
-        self.assertContains(earlier,'Version 1')
-        self.assertContains(earlier,d['target'].username)
+        self.assertEqual(len(earlier.json()['history']),3)
+        self.assertEqual(earlier.json()['history'][-1]['revision'],1)
+        self.assertEqual(earlier.json()['history'][-1]['owner']['id'],d['target'].pk)
         Grant.objects.filter(user=d['actor'],case=scope['case'],action='meeting.read').update(active=False)
         self.assertEqual(self.client.get(url).status_code,403)
 
@@ -199,10 +200,10 @@ class StaffAccountTests(TestCase):
         d=self.data;devices=[Client(),Client()]
         for device in devices:self.assertTrue(device.login(username=d['target'].username,password='Synthetic!staff.account.51'))
         command(d)
-        for device in devices:self.assertEqual(device.get(reverse('design_setup')).status_code,302)
+        for device in devices:self.assertEqual(device.get('/api/v1/setup/scopes').status_code,401)
         d['target'].is_active=True;d['target'].save(update_fields=['is_active'])
         # A technical flag change cannot revive an old session or any old grant.
-        for device in devices:self.assertEqual(device.get(reverse('design_setup')).status_code,302)
+        for device in devices:self.assertEqual(device.get('/api/v1/setup/scopes').status_code,401)
         self.assertFalse(Grant.objects.filter(user=d['target'],active=True).exists())
         self.assertTrue(Client().login(username=d['target'].username,password='Synthetic!staff.account.51'))
 
@@ -215,23 +216,25 @@ class StaffAccountTests(TestCase):
             person=get_user_model().objects.create_user('roster-person-'+str(number))
             Grant.objects.create(case=d['scopes'][0]['case'],user=person,action='case.read')
         self.client.force_login(d['actor'])
-        with CaptureQueriesContext(connection) as queries:page=self.client.get(reverse('staff_roster'))
-        self.assertEqual(len(page.context['people']),25)
-        self.assertContains(page,'Next')
+        with CaptureQueriesContext(connection) as queries:page=self.client.get('/api/v1/staff')
+        self.assertEqual(len(page.json()['people']),25)
+        self.assertEqual(page.json()['next_page'],2)
         self.assertNotContains(page,hidden.username)
         self.assertLess(len(queries),50)
 
     def test_controls_ui_versions_unknown_values_without_business_role_grants(self):
         d=self.data;self.client.force_login(d['root'])
-        before=Grant.objects.count();url=reverse('staff_account_controls',args=[d['authority'].pk])
-        page=self.client.get(url);self.assertContains(page,'Staff account controls')
-        post={'authority':d['authority'].pk,'allow_roster':'true','allow_account_deactivation':'unknown',
-              'allow_unassigned_departure':'unknown','reason':'Keep owner controls deferred'}
-        self.assertEqual(self.client.post(url,post).status_code,302)
+        before=Grant.objects.count();url=f"/api/v1/staff/delegations/{d['authority'].pk}"
+        page=self.client.get(url).json()
+        self.assertTrue(page['controls']['allow_account_deactivation'])
+        post={'action':'controls','controls':{**page['controls'],'allow_roster':True,
+              'allow_account_deactivation':None,'allow_unassigned_departure':None},'reason':'Keep owner controls deferred'}
+        response=self.client.post(url,post,content_type='application/json')
+        self.assertEqual(response.status_code,201,response.content)
         current=TenantAuthority.objects.filter(user=d['actor'],tenant='staff-accounts').latest('version')
         self.assertIsNone(current.value['staff_lifecycle']['allow_account_deactivation'])
         self.assertEqual(Grant.objects.count(),before)
-        self.assertContains(self.client.post(url,post),'Delegation changed')
+        self.assertContains(self.client.post(url,post,content_type='application/json'),'Delegation changed',status_code=422)
         self.client.force_login(d['actor'])
         self.assertEqual(self.client.get(url).status_code,403)
 

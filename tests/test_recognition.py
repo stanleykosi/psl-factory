@@ -2,7 +2,6 @@ from copy import deepcopy
 from django.test import TestCase
 from django.db import connection,transaction,DatabaseError
 from django.core.exceptions import ValidationError,PermissionDenied
-from django.urls import reverse
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
 from apps.policy.services import transition,resolve,register_reference
@@ -92,7 +91,8 @@ class RecognitionTests(TestCase):
  def test_cross_case_sources_and_packet_denied(self):
   f=self.f;a,c=setup_case(username='other');e=add_evidence(a,c.pk,'completion','Other confidential','synthetic:test');p=deepcopy(f['packet'].payload);p['facts'][1]['evidence_id']=e.pk
   with self.assertRaises(ValidationError):domain.prepare(f['actor'],f['case'].pk,'bad',p,f['decision'].pk,rev(f['case']))
-  self.client.force_login(f['finance']);self.assertEqual(self.client.get(reverse('recognition_export',args=[c.pk,f['packet'].pk])).status_code,404)
+  with self.assertRaisesMessage(ValidationError, 'Scoped progress packet required'):
+   domain.guard_record(a, c, f['packet'].pk, 'review', 'foreign-packet', e.pk, 'Not this project')
  def test_cash_cannot_be_classified_as_completion(self):
   f=self.f;e=add_evidence(f['actor'],f['case'].pk,'cash_report','100 TEST cash','synthetic:test');p=deepcopy(f['packet'].payload);p['facts'][1]['evidence_id']=e.pk
   with self.assertRaises(ValidationError):domain.prepare(f['actor'],f['case'].pk,'bad',p,e.pk,rev(f['case']))
@@ -103,14 +103,19 @@ class RecognitionTests(TestCase):
    with self.assertRaises(ValidationError):domain.prepare(f['actor'],f['case'].pk,'bad',p,f['decision'].pk,rev(f['case']))
  def test_scoped_agent_cites_categories_drafts_questions_never_approves(self):
   f=self.f;r=investigate(f['actor'],f['case'].pk,rev(f['case']));self.assertEqual(r.process_id,'F33');self.assertFalse(r.result['authority_granted']);self.assertIsNone(r.result['recognised_amount']);self.assertEqual(len(r.result['findings'][0]['citations']),2);self.assertEqual(RecognitionRecord.objects.count(),0)
- def test_ui_and_whitelisted_report_no_raw_source(self):
-  f=self.f;reviewed(f);self.client.force_login(f['finance'])
-  self.assertContains(self.client.get(reverse('recognition',args=[f['case'].pk])),'Recognised amount: UNKNOWN')
-  report=self.client.get(reverse('recognition_export',args=[f['case'].pk,f['packet'].pk]));self.assertEqual(report.status_code,200);self.assertNotIn('facts',report.json());self.assertFalse(report.json()['accounting_posted'])
- def test_ui_rejects_claim_fields_and_stale_revision(self):
-  f=self.f;self.client.force_login(f['actor']);url=reverse('recognition',args=[f['case'].pk])
-  self.assertContains(self.client.post(url,{'action':'investigate','revision':rev(f['case']),'role':'Finance'}),'Unexpected fields')
-  self.assertContains(self.client.post(url,{'action':'investigate','revision':0}),'Stale revision')
+ def test_finance_position_omits_raw_packet_and_preserves_unknown_amount(self):
+  f=self.f
+  reviewed(f)
+  report=domain.position(f['packet'])
+  self.assertNotIn('facts', report)
+  self.assertIsNone(report['recognised_amount'])
+  self.assertFalse(report['accounting_posted'])
+ def test_investigation_rejects_claimed_role_and_stale_revision(self):
+  f=self.f
+  with self.assertRaises(TypeError):
+   investigate(f['actor'], f['case'].pk, rev(f['case']), role='Finance')
+  with self.assertRaises(ValidationError):
+   investigate(f['actor'], f['case'].pk, 0)
  def test_validator_actual_pm_finance_human_and_no_formula(self):
   f=self.f
   for mutate in ['human','role','formula']:
@@ -138,19 +143,25 @@ class RecognitionTests(TestCase):
  def test_actual_finance_grant_revocation_invalidates_current_decision(self):
   f=self.f;r=reviewed(f);Grant.objects.filter(case=f['case'],user=f['finance'],action='recognition.review').update(active=False)
   with self.assertRaises(PermissionDenied):domain.record_current(r)
- def test_typed_policy_draft_ui_and_shared_lifecycle(self):
-  import json
+ def test_typed_policy_draft_and_shared_lifecycle(self):
+  from apps.policy.recognition_drafts import draft_recognition_policy
   from django.utils import timezone
   from apps.policy.models import Configuration
-  f=self.f;self.client.force_login(f['actor'])
-  response=self.client.post(reverse('recognition',args=[f['case'].pk]),{'action':'policy','revision':rev(f['case']),'component':REVIEW,'content':json.dumps(f['config']['review']),'evidence':f['evidence']['policy_decision'].pk,'effective_from':timezone.now().isoformat()})
-  self.assertEqual(response.status_code,302);r=Configuration.objects.filter(component=REVIEW).latest('pk')
+  f=self.f
+  r=draft_recognition_policy(f['actor'], f['case'].pk, REVIEW, f['config']['review'], f['evidence']['policy_decision'].pk, timezone.now())
+  self.assertEqual(Configuration.objects.filter(component=REVIEW).latest('pk'), r)
   transition(f['actor'],r.pk,'validated');transition(f['actor'],r.pk,'active');self.assertEqual(resolve(REVIEW,f['case']).configuration.pk,r.pk)
- def test_revised_signed_baseline_invalidates_use(self):
+ def test_direct_rewrite_cannot_replace_the_signed_baseline_under_an_existing_review(self):
   from apps.pmo.models import Baseline
   f=self.f;r=reviewed(f);e=add_evidence(f['actor'],f['case'].pk,'signature','Revised signed baseline evidence','synthetic:test')
-  b=Baseline.objects.get(case=f['case']);b.signed=e;b.save(update_fields=['signed'])
-  with self.assertRaises(ValidationError):domain.record_current(r)
+  b=Baseline.objects.get(case=f['case'])
+  original=b.signed_id
+  with self.assertRaises(DatabaseError), transaction.atomic():
+   b.signed=e
+   b.save(update_fields=['signed'])
+  b.refresh_from_db()
+  self.assertEqual(b.signed_id, original)
+  domain.record_current(r)
  def test_unknown_scoped_source_and_milestone_are_validation_errors(self):
   f=self.f
   for k in ['source_ids','milestone_ids']:

@@ -3,7 +3,6 @@
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.documents.models import Publication
@@ -13,7 +12,7 @@ from apps.pmo.models import CommercialDecision, RFPReview, RFPSubmission
 from apps.policy import role_assignments
 from apps.policy.change_drafts import draft_standard_policy
 from apps.policy.services import active_component, reference_values, transition
-from apps.workflows import factory, factory_rfp
+from apps.workflows import factory, factory_rfp, factory_rfp_returns
 from tests import factory_rfp_helpers as helpers
 from tests.helpers import rev
 
@@ -55,33 +54,26 @@ class BidReturnHandoffTests(TestCase):
 
     def decision(self, action, target, role, verdict, note):
         self.work.refresh_from_db()
-        return self.client.post(reverse('factory_invoice_decision', args=[self.work.pk]), {
-            'action': action, 'revision': self.work.revision, 'case_revision': rev(self.case),
-            'target': target, 'role': role, 'verdict': verdict, 'note': note, 'evidence': self.proof.pk,
-        })
+        return self.client.post(f'/api/v1/work/{self.work.pk}/reviews', {
+            'kind': 'bid', 'subject': action, 'expected_revision': self.work.revision, 'case_revision': rev(self.case),
+            'target_id': target, 'role': role, 'verdict': verdict, 'note': note, 'evidence_id': self.proof.pk,
+        }, content_type='application/json')
 
     def correct(self, text):
         self.work.refresh_from_db()
         source = self.sample['payload']
-        return self.client.post(reverse('factory_detail', args=[self.work.pk]), {
-            'action': 'correct', 'revision': self.work.revision, 'case_revision': rev(self.case),
-            'reason': 'Address the precise sample return.', 'response_evidence': source['response_evidence'],
-            'public_terms': source['public_terms'], 'lessons': source['lessons'], **source['sources'],
-            'requirements-INITIAL_FORMS': 1, 'requirements-TOTAL_FORMS': 1,
-            'requirements-0-key': 'R1', 'requirements-0-evidence_id': source['sources']['requirements'],
-            'requirements-0-response': text, 'requirements-0-disposition': 'addressed',
-        })
+        payload = dict(source, matrix=[dict(source['matrix'][0], response=text)])
+        return self.client.post(f'/api/v1/work/{self.work.pk}/corrections', {
+            'line': self.work.definition, 'expected_revision': self.work.revision, 'case_revision': rev(self.case),
+            'reason': 'Address the precise sample return.', 'source': {'payload': payload},
+        }, content_type='application/json')
 
-    def assert_successor(self, reason, current_heading):
+    def assert_successor(self, reason, kind):
         self.client.force_login(self.maker)
-        decision = reverse('factory_invoice_decision', args=[self.work.pk])
-        link = reverse('factory_detail', args=[self.work.pk])
-        current = self.client.get(decision + '?queue=decisions&q=sample')
-        self.assertContains(current, current_heading)
-        self.assertContains(current, reason)
-        self.assertContains(current, f'Response version {self.original.number}')
-        self.assertContains(current, f'{link}?queue=decisions&amp;q=sample#correct-response')
-        self.assertEqual(self.correct('Revised sample coverage with the reviewed requirement.').status_code, 302)
+        current = factory_rfp_returns.project(self.maker, self.work)['current']
+        self.assertEqual((current['note'], current['response_number'], current['kind']), (reason, self.original.number, kind))
+        saved = self.correct('Revised sample coverage with the reviewed requirement.')
+        self.assertEqual(saved.status_code, 200, saved.content)
         factory.run_until_wait(self.work.pk)
         self.work.refresh_from_db()
         successor = factory_rfp.response_for(self.work)
@@ -92,11 +84,9 @@ class BidReturnHandoffTests(TestCase):
         self.assertFalse(successor.commercial.decisions.exists())
         self.assertFalse(Publication.objects.filter(factory_work=self.work).exists())
         self.assertFalse(RFPSubmission.objects.filter(response__rfp=self.original.rfp).exists())
-        history = self.client.get(decision)
-        self.assertContains(history, 'Earlier returns')
-        self.assertContains(history, reason)
-        self.assertContains(history, f'Response version {self.original.number}')
-        self.assertNotContains(history, current_heading)
+        history = factory_rfp_returns.project(self.maker, self.work)
+        self.assertIsNone(history['current'])
+        self.assertEqual(history['history'][0], current)
         return successor
 
     def test_independent_return_reaches_preparer_and_fresh_response_review(self):
@@ -105,19 +95,17 @@ class BidReturnHandoffTests(TestCase):
         self.client.force_login(self.maker)
         self.assertEqual(self.decision('response', self.original.pk, 'Engineering Lead', 'return', reason).status_code, 403)
         self.client.force_login(self.reviewer)
-        self.assertEqual(self.decision('response', self.original.pk, 'Engineering Lead', 'return', reason).status_code, 302)
+        self.assertEqual(self.decision('response', self.original.pk, 'Engineering Lead', 'return', reason).status_code, 200)
         returned = RFPReview.objects.get(response=self.original, verdict='return')
         self.assertEqual((returned.actor_id, returned.evidence_id), (self.reviewer.pk, self.proof.pk))
-        decision = reverse('factory_invoice_decision', args=[self.work.pk])
-        self.assertNotContains(self.client.get(decision), '#correct-response')
         self.assertEqual(self.correct('The reviewer cannot correct the preparer source.').status_code, 403)
 
-        successor = self.assert_successor(reason, 'Response returned for changes')
+        successor = self.assert_successor(reason, 'response')
         self.client.force_login(self.reviewer)
         old = self.decision('response', self.original.pk, 'Engineering Lead', 'approve', 'This old version stays returned.')
-        self.assertContains(old, 'Review the exact current response')
+        self.assertEqual(old.status_code, 422, old.content)
         self.assertEqual(self.decision('response', successor.pk, 'Engineering Lead', 'approve',
-                                       'Reviewed the fresh response version.').status_code, 302)
+                                       'Reviewed the fresh response version.').status_code, 200)
         self.assertEqual(successor.reviews.get().actor_id, self.reviewer.pk)
         returned.refresh_from_db()
         self.assertEqual(returned.note, reason)
@@ -132,18 +120,17 @@ class BidReturnHandoffTests(TestCase):
                                    'Reviewed the exact synthetic costing.', rev(self.case))
         reason = 'Correct the staffing assumption in the sample proposal.'
         self.client.force_login(self.reviewer)
-        self.assertEqual(self.decision('commercial', self.original.commercial_id, 'Head of PMO', 'return', reason).status_code, 302)
+        self.assertEqual(self.decision('commercial', self.original.commercial_id, 'Head of PMO', 'return', reason).status_code, 200)
         returned = CommercialDecision.objects.get(revision_id=self.original.commercial_id, verdict='return')
         self.assertEqual(returned.actor_id, self.reviewer.pk)
-        decision = reverse('factory_invoice_decision', args=[self.work.pk])
-        self.assertContains(self.client.get(decision), f'Costing version {self.original.commercial.number}')
-        self.client.force_login(self.reader)
-        self.assertNotContains(self.client.get(decision), reason)
+        current = factory_rfp_returns.project(self.reviewer, self.work)['current']
+        self.assertEqual(current['costing_number'], self.original.commercial.number)
+        self.assertIsNone(factory_rfp_returns.project(self.reader, self.work)['current'])
 
-        successor = self.assert_successor(reason, 'Costing returned for changes')
+        successor = self.assert_successor(reason, 'costing')
         self.assertNotEqual(successor.commercial_id, returned.revision_id)
         self.client.force_login(self.reviewer)
         old = self.decision('commercial', returned.revision_id, 'Head of PMO', 'approve', 'The return cannot be replaced.')
-        self.assertContains(old, 'Decide the exact current response costing')
+        self.assertEqual(old.status_code, 422, old.content)
         returned.refresh_from_db()
         self.assertEqual(returned.note, reason)

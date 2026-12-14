@@ -11,11 +11,10 @@ from threading import Event
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import DatabaseError, OperationalError, close_old_connections, connection, transaction
 from django.test import TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.models import CaseUpload
@@ -73,7 +72,6 @@ class RFPStagedUploadTests(TransactionTestCase):
         _, actor, authority = authorized_operator()
         started, received = uuid4(), timezone.now() - timedelta(minutes=1)
         data = word_file().read()
-        self.client.force_login(actor)
         with TemporaryDirectory(prefix='psl-bid-upload-test-') as temporary:
             directory = Path(temporary)
             document = directory / 'SAMPLE-bid.docx'
@@ -103,11 +101,7 @@ class RFPStagedUploadTests(TransactionTestCase):
                     again('SAMPLE-DIFFERENT-BID')
                 self.assertFalse(Case.objects.exists())
                 store.has_reply = True
-                url = reverse('rfp_staged_uploads') + f'?check={row.pk}'
-                page = self.client.get(url)
-                self.assertContains(page, 'Original file verified')
-                self.assertNotContains(page, row.key)
-                self.assertNotContains(page, PRIVATE_TEXT)
+                self.assertTrue(rfp_staged_uploads.verified(row))
                 self.assertFalse(Case.objects.exists())
                 recovered = again()
                 self.assertEqual(again().pk, recovered.pk)
@@ -117,7 +111,10 @@ class RFPStagedUploadTests(TransactionTestCase):
             self.assertEqual(row.intake_id, recovered.pk)
             self.assertEqual((row.upload.key, row.upload.sha256, row.upload.size), (row.key, row.sha256, row.size))
             self.assertEqual(RFPIntake.objects.count(), 1)
-            self.assertContains(self.client.get(url), 'Attached to the recorded bid')
+            self.client.force_login(actor)
+            receipt = self.client.get(f'/api/v1/received-bids/{recovered.rfp.case_id}/receipts/{recovered.pk}')
+            self.assertNotContains(receipt, row.key)
+            self.assertNotContains(receipt, PRIVATE_TEXT)
 
     def test_lost_commit_ack_retry_returns_the_original_without_storage_calls(self):
         _, actor, authority = authorized_operator()
@@ -156,18 +153,23 @@ class RFPStagedUploadTests(TransactionTestCase):
                 rfp_intake_upload.record(actor, case.pk, 'SAMPLE-BID', received, 'unknown', None, None,
                                          'Unconfirmed deadline.', rev(case), word_file())
         row = RFPStagedUpload.objects.get(case=case)
-        self.client.force_login(actor)
-        url = reverse('rfp_staged_uploads') + f'?check={row.pk}'
+        def retry(user):
+            rfp_intake_upload.record(user, case.pk, 'SAMPLE-BID', received, 'unknown', None, None,
+                                     'Unconfirmed deadline.', row.case_revision, word_file())
+
         with patch('adapters.case_uploads.read') as read:
             with patch('apps.pmo.rfp_staged_uploads.storage_identity', return_value='0' * 64):
-                self.assertContains(self.client.get(url), 'The original private storage or database has changed.')
+                with self.assertRaisesMessage(ValidationError, 'original upload scope changed'):
+                    retry(actor)
             add_evidence(actor, case.pk, 'requirements', 'Synthetic successor source.', 'synthetic:successor')
-            self.assertContains(self.client.get(url), 'The workspace has changed.')
+            with self.assertRaises(ValidationError):
+                retry(actor)
             Grant.objects.filter(case=case, user=actor, action='document.read').update(active=False)
-            self.assertEqual(self.client.get(url).status_code, 404)
+            with self.assertRaises(PermissionDenied):
+                retry(actor)
             other, _ = setup_case(username='sample-other-bid-recorder')
-            self.client.force_login(other)
-            self.assertEqual(self.client.get(url).status_code, 404)
+            with self.assertRaises(PermissionDenied):
+                retry(other)
             read.assert_not_called()
 
     def test_owner_read_check_skips_a_live_writer_and_observes_the_committed_binding(self):
@@ -189,20 +191,21 @@ class RFPStagedUploadTests(TransactionTestCase):
             finally:
                 close_old_connections()
 
-        self.client.force_login(actor)
         with (patch('adapters.case_uploads.put', side_effect=put) as storage,
               patch('adapters.case_uploads.read') as read, ThreadPoolExecutor(max_workers=1) as workers):
             pending = workers.submit(write)
             try:
                 self.assertTrue(writing.wait(timeout=20))
                 row = RFPStagedUpload.objects.get(case=case)
-                url = reverse('rfp_staged_uploads') + f'?check={row.pk}'
-                self.assertContains(self.client.get(url), 'The original upload is still being recorded.')
+                with rfp_staged_uploads.serialized(row.operation, wait=False) as acquired:
+                    self.assertFalse(acquired)
+                    self.assertIsNone(row.intake_id)
                 read.assert_not_called()
             finally:
                 finish.set()
             intake_id = pending.result(timeout=30)
-            self.assertContains(self.client.get(url), 'Attached to the recorded bid')
+            with rfp_staged_uploads.serialized(row.operation, wait=False) as acquired:
+                self.assertTrue(acquired)
             row.refresh_from_db()
             self.assertEqual(row.intake_id, intake_id)
             storage.assert_called_once()

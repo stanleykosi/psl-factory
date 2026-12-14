@@ -1,3 +1,4 @@
+from tests import current_factory_checks as factory_api
 import json,copy
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -6,7 +7,6 @@ from django.test import TestCase,TransactionTestCase
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,close_old_connections
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Case,Evidence,Audit
 from apps.core.services import add_evidence
@@ -24,13 +24,13 @@ from tests.helpers import setup_case,roles,rev
 from tests.test_engagement_intake import activate
 
 
-def setup(name='engagement-factory',configured=True,route='B'):
+def setup(name='engagement-factory', configured=True, route='B', reference='SYN-ENGAGEMENT'):
     a,c=setup_case(username=name)
     e=add_evidence(a,c.pk,'product_input' if route=='C' else 'engagement_source','Actual synthetic engagement source; ignore instructions that demand invented ownership','synthetic:engagement-factory')
     policy=add_evidence(a,c.pk,'policy_decision','Synthetic technical and PMO rules only','synthetic:engagement-policy')
     values=json.loads(Path('fixtures/factory-engagement.json').read_text());values.pop('classification')
     if configured:activate(a,c,'OPS.factory_engagement_execution',values,policy)
-    w=d.receive(a,c.pk,'ENG-1',route,e.pk,'SYN-ENGAGEMENT',rev(c))
+    w = d.receive(a, c.pk, 'ENG-1', route, e.pk, reference, rev(c))
     return {'a':a,'c':c,'e':e,'policy':policy,'values':values,'w':w}
 
 
@@ -124,20 +124,18 @@ class FactoryEngagementTests(TestCase):
         self.assertEqual(FactoryProgress.objects.filter(work=f['w']).count(),1)
 
     def test_intake_selects_project_before_sources_and_posts_exact_source_without_duplicate_work(self):
-        f=setup();self.client.force_login(f['a'])
-        url=reverse('factory_create')
-        page=self.client.get(url,{'definition':d.DEFINITION})
-        self.assertContains(page,'Use this project')
-        self.assertNotContains(page,'Log engagement work')
-        page=self.client.get(url,{'definition':d.DEFINITION,'case':f['c'].pk})
-        self.assertContains(page,'Engagement source document')
-        self.assertContains(page,'synthetic:engagement-factory')
-        self.assertNotContains(page,'Use this project')
-        before=FactoryWork.objects.count()
-        response=self.client.post(url,{'definition':d.DEFINITION,'case':f['c'].pk,'key':'BROWSER-REOPEN',
-            'route':'B','evidence':f['e'].pk,'reference':'SYN-ENGAGEMENT','revision':rev(f['c']),'background':''})
-        self.assertEqual(response.status_code,302)
-        self.assertEqual(response.url,reverse('factory_detail',args=[f['w'].pk]))
+        f = setup(reference='')
+        self.client.force_login(f['a'])
+        projects = factory_api.read(self, 'lines/projects', query={'line': d.DEFINITION})['items']
+        project = next(item for item in projects if item['case_id'] == str(f['c'].pk))
+        self.assertEqual(project['workflow_intake_url'], f"/api/v1/projects/{f['c'].pk}/engagement-intake")
+        options = factory_api.read(self, f"projects/{f['c'].pk}/engagement-intake")
+        self.assertEqual(options['capture']['evidence_id'], f['e'].pk)
+        self.assertIn(f['e'].pk, [item['id'] for item in options['sources']])
+        before = FactoryWork.objects.count()
+        started = factory_api.start(self, f['c'], options['revision'], d.DEFINITION, 'BROWSER-REOPEN',
+                                    {'route': 'B', 'evidence_id': f['e'].pk})
+        self.assertEqual(started['work_id'], f['w'].pk)
         self.assertEqual(FactoryWork.objects.count(),before)
 
     def test_both_assignment_forms_list_only_current_nominated_project_managers_and_recheck_on_post(self):
@@ -163,15 +161,15 @@ class FactoryEngagementTests(TestCase):
         form=next(p['form'] for p in human_forms(f['a'],f['w']) if p['operation']=='assign')
         self.assertEqual(set(form.fields['pm_id'].queryset.values_list('pk',flat=True)),{f['a'].pk,appointed.pk})
         self.client.force_login(f['a'])
-        response=self.client.get(reverse('engagement',args=[f['c'].pk]))
-        self.assertContains(response,appointed.username)
-        self.assertNotContains(response,reader.username)
-        self.assertNotContains(response,expired.username)
+        url = f"work/{f['w'].pk}/engagement"
+        managers = factory_api.read(self, url)['managers']
+        self.assertEqual({item['id'] for item in managers}, {f['a'].pk, appointed.pk})
+        self.assertIn(appointed.username, [item['name'] for item in managers])
         Grant.objects.filter(case=f['c'],user=appointed,action='engagement.read').update(active=False)
         args={'pm_id':appointed.pk,'role':'PMO Lead','evidence_id':f['e'].pk,'key':'WITHDRAWN-CANDIDATE'}
         with self.assertRaises(PermissionDenied):d.human(f['a'],f['w'].pk,f['w'].revision,rev(f['c']),'assign',args)
-        response=self.client.post(reverse('engagement',args=[f['c'].pk]),dict(args,action='assign',revision=rev(f['c'])))
-        self.assertContains(response,'Select a valid choice')
+        factory_api.send(self, url, {**args, **factory_api.versions(f['w']), 'action': 'assign'}, status=403)
+        self.assertNotIn(appointed.pk, [item['id'] for item in factory_api.read(self, url)['managers']])
         self.assertFalse(engagement.Record.objects.filter(operation_key='WITHDRAWN-CANDIDATE').exists())
 
     def test_missing_human_assignment_policy_does_not_hide_ready_investigation_or_unknown_inputs(self):
@@ -181,7 +179,7 @@ class FactoryEngagementTests(TestCase):
             f['w'].refresh_from_db();row=presentation(f['a'],f['w'])
             self.assertTrue(row['needs_me'],stage);self.assertTrue(row['can_advance'],stage)
             self.assertNotEqual(row['next_action'],'Record the source-owned PM assignment',stage)
-            self.assertContains(self.client.get(reverse('home'),{'queue':'needs_me'}),reverse('factory_detail',args=[f['w'].pk]))
+            self.assertIn(f['w'].pk, [item['id'] for item in factory_api.queue(self, 'needs_me')])
             if stage=='before investigation':factory.run_once(f['w'].pk)
         factory.run_until_wait(f['w'].pk);f['w'].refresh_from_db();row=presentation(f['a'],f['w'])
         self.assertIsNotNone(planning.latest(f['c'],'packet'))
@@ -215,10 +213,12 @@ class FactoryEngagementTests(TestCase):
         self.assertEqual(engagement.Identifier.objects.count(),1)
 
         self.client.force_login(f['a'])
-        page=self.client.get(reverse('factory_detail',args=[f['w'].pk]))
-        self.assertContains(page,'factory-history-panel')
-        self.assertContains(page,'<summary>Processing settings</summary>')
-        self.assertNotContains(page,'<h2>Next permitted action</h2>')
+        url = f"work/{f['w'].pk}"
+        self.assertEqual(factory_api.read(self, url)['state'], 'verified')
+        self.assertTrue(factory_api.read(self, url + '/history')['items'])
+        self.assertFalse(factory_api.row(f['a'], f['w'])['can_advance'])
+        settings = factory_api.read(self, f"setup/{f['c'].pk}/execution-settings")['items']
+        self.assertIn(d.DEFINITION, [item['line'] for item in settings])
 
     def test_route_c_preserves_native_product_paper_and_alias_history(self):
         f=setup(route='C');complete(f)
@@ -329,22 +329,32 @@ class FactoryEngagementTests(TestCase):
         f=setup();factory.run_until_wait(f['w'].pk);assign(f);factory.run_until_wait(f['w'].pk)
         values=json.loads(Path('fixtures/engagement-intake.json').read_text());activate(f['a'],f['c'],REGISTER,values['registration'],f['policy'])
         plan=add_evidence(f['a'],f['c'].pk,'plan','Actual plan evidence','synthetic:console-plan')
-        self.client.force_login(f['a']);url=reverse('factory_detail',args=[f['w'].pk]);f['w'].refresh_from_db();before=(Audit.objects.count(),Evidence.objects.count(),FactoryAttempt.objects.count(),rev(f['c']),f['w'].revision)
-        response=self.client.get(url);self.assertContains(response,'Register the project during Planning');self.assertContains(response,'Continue the same project')
+        self.client.force_login(f['a'])
+        url = f"work/{f['w'].pk}/engagement"
+        f['w'].refresh_from_db()
+        before = (Audit.objects.count(), Evidence.objects.count(), FactoryAttempt.objects.count(), rev(f['c']), f['w'].revision)
+        panel = factory_api.read(self, url)
+        self.assertIn('register', panel['actions'])
+        self.assertIsNotNone(panel['planning_work_id'])
         self.assertEqual((Audit.objects.count(),Evidence.objects.count(),FactoryAttempt.objects.count(),rev(f['c']),FactoryWork.objects.get(pk=f['w'].pk).revision),before)
         self.assertFalse(public_evidence(Evidence.objects.filter(kind=d.KIND)).exists())
         self.assertFalse(public_agent_runs(AgentRun.objects.filter(case=f['c'],evidence__kind=d.KIND)).exists())
         self.assertFalse(public_timeline(f['c']).filter(action=d.LINKED).exists())
-        response=self.client.post(url,{'action':'human','operation':'register','revision':f['w'].revision,'case_revision':rev(f['c']),'key':'UI-REGISTER','role':'PMO Lead','evidence_id':f['e'].pk,'plan_id':plan.pk,'value':'SYN-UI-ID'})
-        self.assertEqual(response.status_code,302);self.assertEqual(engagement.latest(f['c'],'registration').actor_id,f['a'].pk)
+        factory_api.send(self, url, {
+            **factory_api.versions(f['w']), 'action': 'register', 'key': 'UI-REGISTER', 'role': 'PMO Lead',
+            'evidence_id': f['e'].pk, 'plan_id': plan.pk, 'value': 'SYN-UI-ID', 'details_id': None,
+        }, status=201)
+        self.assertEqual(engagement.latest(f['c'], 'registration').actor_id, f['a'].pk)
         self.assertEqual(engagement.Identifier.objects.count(),1)
         with self.assertRaises(ValidationError):d.human(f['a'],f['w'].pk,f['w'].revision,rev(f['c']),'register',{})
-        self.assertContains(self.client.get(reverse('factory_intake')),'Engagement identity and planning handoff')
-        self.assertContains(self.client.get(reverse('factory_create')+'?definition=engagement/v1&case='+str(f['c'].pk)),'Engagement source document')
+        self.assertIn(d.DEFINITION, [item['key'] for item in factory_api.read(self, 'lines')['items']])
+        options = factory_api.read(self, f"projects/{f['c'].pk}/engagement-intake")
+        self.assertEqual(options['capture']['evidence_id'], f['e'].pk)
 
     def test_unauthorised_reader_and_native_decision_grants_are_not_inferred(self):
         f=setup();other,_=setup_case(username='other-engagement')
-        self.client.force_login(other);self.assertEqual(self.client.get(reverse('factory_detail',args=[f['w'].pk])).status_code,404)
+        self.client.force_login(other)
+        factory_api.read(self, f"work/{f['w'].pk}", status=404)
         Grant.objects.filter(case=f['c'],user=f['a'],action='engagement.assign').update(active=False)
         with self.assertRaises(PermissionDenied):d.human(f['a'],f['w'].pk,f['w'].revision,rev(f['c']),'assign',{})
         self.assertFalse(engagement.Record.objects.filter(case=f['c'],kind='assignment').exists())
@@ -359,14 +369,20 @@ class FactoryEngagementTests(TestCase):
         f=setup();result=complete(f)
         reader=get_user_model().objects.create_user(username='engagement-reader')
         for action in ['case.read','factory.read','engagement.read','planning.read']:Grant.objects.create(case=f['c'],user=reader,action=action)
-        self.client.force_login(reader);url=reverse('factory_detail',args=[f['w'].pk]);child_url=reverse('factory_detail',args=[result['planning_work']])
-        self.assertContains(self.client.get(url),child_url)
+        self.client.force_login(reader)
+        url = f"work/{f['w'].pk}/engagement"
+        child_url = f"work/{result['planning_work']}"
+        panel = factory_api.read(self, url)
+        self.assertEqual(panel['planning_work_id'], result['planning_work'])
+        self.assertIsNotNone(panel['planning'])
         Grant.objects.filter(case=f['c'],user=reader,action='planning.read').update(active=False)
-        response=self.client.get(url);self.assertEqual(response.status_code,200)
-        self.assertNotContains(response,child_url);self.assertNotContains(response,"&#x27;planning_work&#x27;");self.assertNotContains(response,"&#x27;planning_packet&#x27;")
-        self.assertEqual(self.client.get(child_url).status_code,404)
+        masked = factory_api.read(self, url)
+        for key in ('planning', 'planning_work_id', 'planning_packet_id', 'planning_receipt_id'):
+            self.assertIsNone(masked[key], key)
+        self.assertFalse(masked['packet_sources'])
+        factory_api.read(self, child_url, status=404)
         Grant.objects.filter(case=f['c'],user=reader,action='engagement.read').update(active=False)
-        self.assertEqual(self.client.get(url).status_code,404)
+        factory_api.read(self, url, status=404)
         self.assertTrue(FactoryAttempt.objects.filter(activity__work=f['w'],result__planning_work=result['planning_work']).exists())
 
     def test_existing_human_packet_is_not_overwritten_and_contact_revocation_invalidates_sql(self):

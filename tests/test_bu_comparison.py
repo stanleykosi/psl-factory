@@ -1,7 +1,6 @@
 from copy import deepcopy
 from django.test import TestCase
 from unittest.mock import patch
-from django.urls import reverse
 from apps.identity.models import Grant
 from apps.finance.models import FinanceRun,BUWork,BUReport
 from apps.agents.bu import investigate
@@ -36,4 +35,7 @@ class BUFinanceComparisonTests(TestCase):
   f=self.f;publish(f,event(f,comparison=f['comparison']))
   def forbidden(_):raise AssertionError('Finance result values accessed on metadata-only path')
   with patch.object(FinanceRun,'result',new=property(forbidden)),patch.object(BUWork,'payload',new=property(forbidden)),patch.object(BUReport,'payload',new=property(forbidden)):
-   a=investigate(f['preparer'],f['case'].pk,rev(f['case']));self.assertFalse(a.result['finance_comparison_values_read']);self.client.force_login(f['manager']);r=self.client.get(reverse('bu',args=[f['case'].pk]));self.assertEqual(r.status_code,200);self.assertContains(r,'verification runs on controlled inspection');self.assertNotContains(r,'-1000.00')
+   a=investigate(f['preparer'],f['case'].pk,rev(f['case']));self.assertFalse(a.result['finance_comparison_values_read']);self.client.force_login(f['manager'])
+   r=self.client.get(f"/api/v1/projects/{f['case'].pk}/business-unit-intake")
+   self.assertNotContains(r,'E900',status_code=403)
+   self.assertNotContains(r,'-1000.00',status_code=403)

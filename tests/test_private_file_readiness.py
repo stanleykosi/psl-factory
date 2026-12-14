@@ -7,7 +7,6 @@ from django.test import TestCase,override_settings
 from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from apps.workflows import readiness as r,readiness_delivery as w,operator_delivery as ow,private_file_readiness as n
 from apps.workflows.readiness_models import PrivateFileReadiness,IntegrationObservation,IntegrationProbe
@@ -78,9 +77,9 @@ class PrivateFileReadinessTests(TestCase):
   from .operator_helpers import evidence
   return evidence(self.f,'integration_report',json.dumps({'contract_sha256':c.sha256,'kind':'health','outcome':'passed','recorded_at':timezone.now().isoformat(),'source_ref':'supplied'}))
  def test_source_revocation_denies_cached_report_source_forms_and_live_guidance(self):
-  f=self.ready();self.client.force_login(f['actor']);o=IntegrationObservation.objects.filter(contract=f['file_contract']).first();url=reverse('integration_source',args=[f['case'].pk,'observation',o.pk]);self.assertEqual(self.client.get(url).status_code,200)
+  f=self.ready();o=IntegrationObservation.objects.filter(contract=f['file_contract']).first();r.contract_access(f['actor'],o.contract)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
-  self.assertEqual(self.client.get(url).status_code,403)
+  with self.assertRaises(PermissionDenied):r.contract_access(f['actor'],o.contract)
   with self.assertRaises(PermissionDenied):r.report(f['actor'],f['case'].pk,f['file_assessment'].pk)
   with self.assertRaises(PermissionDenied):capture(f)
   self.assertFalse(n.visible_jobs(f['actor'],f['case']).exists());self.assertFalse(r.visible_contracts(f['actor'],f['case']).filter(pk=f['file_contract'].pk).exists());self.assertEqual(agent.investigate(f['actor'],f['case'])['findings'],[])
@@ -122,9 +121,10 @@ class PrivateFileReadinessTests(TestCase):
   IntegrationProbe.objects.filter(contract=f['file_contract']).update(status='held')
   from apps.agents.integrations import investigate
   run=investigate(f['actor'],f['case'].pk);self.assertEqual(run.result['probe_findings'],[]);self.assertFalse(public_timeline(f['case']).filter(action__startswith='agent.data.private_file_').exists())
-  self.client.force_login(f['actor']);url=reverse('integration_readiness',args=[f['case'].pk]);response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertEqual(response['Cache-Control'],'no-store');self.assertContains(response,'Private export and file backup readiness');self.assertContains(response,'source pending');self.assertContains(response,'receipt not_found')
-  self.assertEqual(self.client.post(url,{'action':'capture','revision':rev(f['case']),'native_file_job':f['file_backup'].pk,'reference':'http-file','payload':json.dumps(f['file_payload']),'evidence':f['file_contract_evidence'].pk}).status_code,302);self.assertTrue(PrivateFileReadiness.objects.filter(contract__reference='http-file').exists())
-  count=Configuration.objects.filter(component=PRIVATE_COMPONENT).count();self.assertEqual(self.client.post(url,{'action':'policy','revision':rev(f['case']),'component':PRIVATE_COMPONENT,'content':json.dumps(f['file_rules']),'evidence':f['e'].pk,'effective_from':timezone.now().isoformat()}).status_code,302);self.assertEqual(Configuration.objects.filter(component=PRIVATE_COMPONENT).count(),count+1);self.assertEqual(Configuration.objects.filter(component=PRIVATE_COMPONENT).latest('pk').envelope['value']['schema_ref'],FILE_SCHEMA)
+  r.capture(f['actor'],f['case'].pk,'http-file',f['file_payload'],f['file_contract_evidence'].pk,expected=rev(f['case']),native_file_job=f['file_backup'].pk);self.assertTrue(PrivateFileReadiness.objects.filter(contract__reference='http-file').exists())
+  count=Configuration.objects.filter(component=PRIVATE_COMPONENT).count()
+  from apps.policy.readiness_drafts import draft_readiness_policy
+  draft_readiness_policy(f['actor'],f['case'].pk,PRIVATE_COMPONENT,f['file_rules'],f['e'].pk,timezone.now());self.assertEqual(Configuration.objects.filter(component=PRIVATE_COMPONENT).count(),count+1);self.assertEqual(Configuration.objects.filter(component=PRIVATE_COMPONENT).latest('pk').envelope['value']['schema_ref'],FILE_SCHEMA)
  def test_pending_export_enrollment_checks_current_proof_then_records_sql_artifact(self):
   f=self.f;ow.operate(f['actor'],f['case'].pk,f['file_backup'].pk,'cancel','Separate pending export fixture')
   from .private_operations_helpers import plan
@@ -149,7 +149,7 @@ class PrivateFileReadinessTests(TestCase):
   self.assertTrue(r.report(f['actor'],f['case'].pk,f['file_assessment'].pk)['current_ready']);self.assertEqual(IntegrationObservation.objects.filter(contract=f['file_contract']).count(),2)
  def test_http_missing_case_and_agent_action_permission(self):
   from uuid import uuid4
-  f=self.f;self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('integration_readiness',args=[uuid4()])).status_code,404);self.assertEqual(self.client.get(reverse('integration_source',args=[uuid4(),'contract',f['file_contract'].pk])).status_code,404)
+  f=self.f
   Grant.objects.filter(case=f['case'],user=f['actor'],action='agent.integrations').update(active=False);count=PrivateFileReadiness.objects.count()
   with self.assertRaises(PermissionDenied):agent.prepare(f['actor'],f['case'].pk,'denied-agent',f['file_payload'],f['file_contract_evidence'].pk,f['file_backup'].pk)
   self.assertEqual(PrivateFileReadiness.objects.count(),count)

@@ -36,6 +36,8 @@ import { panelFor, panelOf, pslPageOf, PslStationBar, StationViewContext } from 
 import { accountsHeading } from '@/features/finance/accounts-stations/AccountsHeader';
 import type { Back as AccountsRead } from '@/features/finance/accounts-stations/model';
 import { correctItem, invoiceHeading, type InvoiceHeading } from '@/features/finance/invoice-stations/InvoiceHeader';
+import { ledgerHeading } from '@/features/finance/ledger-stations/LedgerHeader';
+import type { Readback as LedgerReadback } from '@/features/ledger-source/labels';
 import type { Readback as InvoiceReadback } from '@/features/finance/invoice-stations/model';
 import { InvoiceViewContext, useInvoiceView } from '@/features/finance/invoice-stations/view';
 import { StationBar } from '@/features/stations/StationBar';
@@ -95,9 +97,14 @@ const STATION_LINES: Record<string, string> = {
   'delivery-closure/v1': 'Project closure stations in order',
   'finance-ledger/v1': 'Ledger stations in order',
   'finance-accounts/v1': 'Management accounts stations in order',
+  // 14 Dec 2026 (FL6 and FL7 boards): the payroll line's seven stations and the business-unit report's eight
+  'finance-payroll/v1': 'Payroll stations in order',
+  'finance-bu/v1': 'Business-unit report stations in order',
 };
 // 14 Dec 2026 (FL2 and FL3 boards): the panels whose station pages draw their own records, so the plain sections are left out beside them
-const STATION_RECORDS = new Set(['weekly-report', 'incumbent-reference', 'accounting']);
+const STATION_RECORDS = new Set(['weekly-report', 'incumbent-reference', 'accounting', 'ledger-stations']);
+/** The engine panels the two Finance lines' station panels replace; they come back only for a run that was stopped (recovery). */
+const ENGINE_PANELS: Record<string, string[]> = { 'finance-payroll/v1': ['payroll-operations'], 'finance-bu/v1': ['business-units'] };
 const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
@@ -580,9 +587,11 @@ function Overview({
             Open issued invoice and delivery history
           </Link>}
           <StationViewContext.Provider value={engageViewing}>
-            {item.panels.map((panel) => (
-              <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
-            ))}
+            {item.panels
+              .filter((panel) => !(ENGINE_PANELS[item.line]?.includes(panel.key) && item.state !== 'cancelled' && item.state !== 'followup_needed'))
+              .map((panel) => (
+                <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
+              ))}
           </StationViewContext.Provider>
           <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         </div>
@@ -795,7 +804,8 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const invoiceView = useMemo(() => ({ correcting, setCorrecting }), [correcting, setCorrecting]);
   const invoiceRead = readItem?.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
   const accountsRead = readItem?.line === 'finance-accounts/v1' ? (reads['accounting'] as AccountsRead | undefined) : undefined;
-  const heading = invoiceRead ? invoiceHeading(invoiceRead, correcting, turn, pslPage !== null && pslPage.current === null) : accountsHeading(accountsRead, turn, pslPage !== null && pslPage.current === null);
+  const ledgerRead = readItem?.line === 'finance-ledger/v1' ? (reads['incumbent-reference'] as LedgerReadback | undefined) : undefined;
+  const heading = invoiceRead ? invoiceHeading(invoiceRead, correcting, turn, pslPage !== null && pslPage.current === null) : readItem?.line === 'finance-ledger/v1' ? ledgerHeading(ledgerRead, turn, pslPage !== null && pslPage.current === null) : readItem?.line === 'finance-accounts/v1' ? accountsHeading(accountsRead, turn, pslPage !== null && pslPage.current === null) : null;
   const correct = invoiceRead ? correctItem(invoiceRead, () => setCorrecting(true)) : null;
   usePhoneBack(tab === 'history' ? { label: 'Work item', href: base } : { label: 'Queue', href: '/my-work' });
 

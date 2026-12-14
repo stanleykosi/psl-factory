@@ -5,7 +5,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError,close_old_connections
 from django.test import TestCase,TransactionTestCase,Client
-from django.urls import reverse
 from apps.identity.models import Grant
 from apps.policy import impact
 from apps.policy.models import ImpactAssessment,ImpactReview
@@ -22,7 +21,7 @@ from tests.helpers import rev
 KEY='finance.correction_effects'
 
 
-def pending(*,identity=False):
+def pending(*,identity=True):
     a,c,cov,issue,e=fixture(identity=identity);r=note(a,c,issue,e);review(a,c,r,e)
     e['policy_decision']=evidence(a,c,'policy_decision','Synthetic correction impact reassessment evidence')
     job=corrections.reserve(a,c.pk,r.pk,'adjust','Finance',rev(c))
@@ -138,21 +137,30 @@ class CorrectionImpactTests(TransactionTestCase):
         for call in [lambda:self.rows(a,c,old),lambda:impact.inspect(a,c.pk,row.pk),lambda:investigate(a,c.pk,row.pk)]:
             with self.assertRaises(PermissionDenied):call()
         client=Client();client.force_login(a)
-        self.assertNotContains(client.get(reverse('policy_impact',args=[c.pk])),KEY)
-        self.assertEqual(client.get(reverse('policy_impact_assessment',args=[c.pk,row.pk])).status_code,403)
+        url=f'/api/v1/setup/{c.pk}/policy-impact'
+        self.assertNotContains(client.get(url),KEY)
+        self.assertEqual(client.get(f'{url}/{row.pk}').status_code,403)
         self.assertEqual(InvoiceJob.objects.get(pk=job.pk).attempts,0)
 
     def test_correction_ui_csrf_capture_review_agent_and_closed_current_adapter_sql_contract(self):
         a,c,issue,e,r,job,old=pending();new=successor(a,c,old)
-        client=Client(enforce_csrf_checks=True);client.force_login(a);url=reverse('policy_impact',args=[c.pk])
-        self.assertContains(client.get(url),KEY);self.assertEqual(client.post(url,{}).status_code,403)
-        result=client.post(url,{'previous':old.pk,'successor':new.pk,'adapters':[KEY],'evidence':e['policy_decision'].pk,'reason':'Review exact correction metadata','csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-        self.assertEqual(result.status_code,302);row=ImpactAssessment.objects.get()
-        self.assertContains(client.get(result.url),'Correction application and note delivery have separate receipts')
-        self.assertContains(client.get(reverse('policy_impact_agent',args=[c.pk,row.pk])),'canonical debt')
-        # All sixteen adapters are a valid closed selection, including empty selected domains.
+        client=Client(enforce_csrf_checks=True);client.force_login(a)
+        url=f'/api/v1/setup/{c.pk}/policy-impact'
+        csrf=client.get('/api/v1/session').json()['csrf_token']
+        self.assertIn(KEY,client.get(url).json()['available_adapters'])
+        values={'previous_id':old.pk,'successor_id':new.pk,'adapters':[KEY],
+                'evidence_id':e['policy_decision'].pk,'reason':'Review exact correction metadata'}
+        self.assertEqual(client.post(url,values,content_type='application/json').status_code,403)
+        result=client.post(url,values,content_type='application/json',HTTP_X_CSRFTOKEN=csrf)
+        self.assertEqual(result.status_code,201,result.content)
+        row=ImpactAssessment.objects.get(pk=result.json()['assessment_id'])
+        self.assertTrue(client.get(f'{url}/{row.pk}').json()['records'])
+        report=investigate(a,c.pk,row.pk)
+        self.assertEqual(report['effect_tools'],[])
+        self.assertFalse(report['business_approval'])
+        # The full current registry is a valid selection, including empty domains.
         all_row=impact.capture(a,c.pk,old.pk,new.pk,list(adapter.REGISTRY),e['policy_decision'].pk,'All declared adapters with authorized access')
-        self.assertEqual(len(all_row.adapters),16)
+        self.assertCountEqual(all_row.adapters,adapter.REGISTRY)
         values={f.name:getattr(all_row,f.name) for f in all_row._meta.fields if f.name not in ['id','created_at']}
         for bad in [[KEY,KEY],['unknown.adapter']]:
             with self.assertRaises(ValidationError):impact.selected(bad)

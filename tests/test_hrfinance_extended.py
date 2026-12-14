@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.hrfinance import investigate
@@ -67,7 +66,7 @@ class ExtendedHRContractTests(TestCase):
         run = investigate(f['hr'], f['case'].pk, rev(f['case']))
         self.assertNotIn('000123-SAMPLE', json.dumps(run.result))
         self.client.force_login(f['hr'])
-        self.assertNotContains(self.client.get(reverse('hrfinance', args=[f['case'].pk])), '000123-SAMPLE')
+        self.assertNotContains(self.client.get(f"/api/v1/projects/{f['case'].pk}/hr-disclosures"), '000123-SAMPLE')
         with self.assertRaises(ValidationError):
             domain.draft_basis(f['finance'], f['case'].pk, snapshot.pk, f['e']['owner'].pk, rev(f['case']))
 
@@ -102,15 +101,15 @@ class ExtendedHRContractTests(TestCase):
         f = self.f
         configured, _, _ = extended(f, REQUIRED)
         self.client.force_login(f['hr'])
-        url = reverse('workspace_settings', args=[f['case'].pk]) + '?area=payroll'
-        page = self.client.get(url)
-        self.assertContains(page, 'Bank account')
-        self.assertEqual({key for key, _ in page.context['visibility_form'].fields['fields'].choices},
-                         set(EXAMPLE['source_fields']))
+        url = f"/api/v1/setup/{f['case'].pk}/hr-field-visibility"
+        page = self.client.get(url).json()
+        self.assertEqual({item['key'] for item in page['fields'] if item['supported']}, set(EXAMPLE['source_fields']))
         values = {'fields': REQUIRED + ['bank_account'], 'base_id': configured.pk,
-            'latest_revision': configured.revision, 'revision': rev(f['case']), 'evidence': f['e']['owner'].pk,
+            'latest_version': configured.revision, 'case_revision': rev(f['case']), 'evidence_id': f['e']['owner'].pk,
             'effective_from': timezone.now().isoformat(), 'reason': 'SAMPLE explicit bank-reference test'}
-        self.assertContains(self.client.post(url, values, follow=True), 'Visibility draft')
+        result = self.client.post(url, values, content_type='application/json')
+        self.assertEqual(result.status_code, 201, result.content)
+        self.assertEqual(result.json()['state'], 'draft')
         from apps.policy.models import Configuration
         draft = Configuration.objects.filter(case=f['case'], component=DISCLOSURE).latest('revision')
         self.assertEqual(reference_values(draft)[0]['format'], EXAMPLE['format'])

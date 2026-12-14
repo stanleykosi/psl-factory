@@ -4,7 +4,6 @@ from django.test import TestCase,Client
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity.models import Grant
 from apps.core.models import Audit
@@ -47,15 +46,11 @@ class ProjectViewTests(TestCase):
         self.assertEqual(investigate(self.b,self.c.pk,'synthetic_team')['actions_with_unknown_deadline'],[self.item.pk])
         self.assertEqual(Audit.objects.count(),before);self.assertEqual(value['effect_tools'],[])
         client=Client();client.force_login(self.b)
-        self.assertEqual(client.get(reverse('case',args=[self.c.pk])).status_code,404)
-        self.assertEqual(client.get('/cases/'+str(self.c.pk)+'/documents/').status_code,404)
-        self.assertEqual(client.get(reverse('project_view_configuration',args=[self.c.pk])).status_code,404)
-        self.assertContains(client.get(reverse('project_views')),'synthetic_team')
-        result=client.get(reverse('project_audience',args=[self.c.pk,'synthetic_team']))
-        self.assertContains(result,'&lt;script&gt;milestone');self.assertNotContains(result,'<script>milestone')
-        self.assertEqual(result['Cache-Control'],'no-store')
-        self.assertContains(result,'Recorded actions');self.assertContains(result,'Unknown / not recorded')
-        self.assertEqual(client.get(reverse('project_audience',args=[self.c.pk,'synthetic_team']),{'inspect':'1'}).json()['effect_tools'],[])
+        self.assertEqual(client.get(f'/api/v1/projects/{self.c.pk}').status_code, 404)
+        self.assertEqual(client.get(f'/api/v1/projects/{self.c.pk}/document-versions').status_code, 404)
+        self.assertIn(client.get(f'/api/v1/setup/{self.c.pk}/policy-configurations').status_code, (403, 404))
+        self.assertIn('synthetic_team', str(d.discover(self.b)))
+        self.assertIn('<script>milestone', json.dumps(value))
 
     def test_current_recipient_discloser_source_and_policy_changes(self):
         for principal,action in [(self.b,'project.view'),(self.a,'project.share'),(self.a,'meeting.read')]:
@@ -70,7 +65,7 @@ class ProjectViewTests(TestCase):
         with self.assertRaises(ValidationError):d.projection(self.b,self.c.pk,'synthetic_team')
         self.assertFalse(d.discover(self.b))
         client=Client();client.force_login(self.a)
-        self.assertEqual(client.get(reverse('case',args=[self.c.pk])).status_code,200)
+        self.assertEqual(client.get(f'/api/v1/projects/{self.c.pk}').status_code, 200)
 
     def test_audience_successor_and_cached_inactive_recipient_do_not_retain_disclosure(self):
         old=self.policy.pk
@@ -81,8 +76,6 @@ class ProjectViewTests(TestCase):
         with self.assertRaises(PermissionDenied):d.projection(self.b,self.c.pk,'synthetic_team')
         self.assertFalse(d.discover(self.b))
         self.assertTrue(d.projection(replacement,self.c.pk,'synthetic_team')['groups'])
-        client=Client();client.force_login(replacement)
-        self.assertNotContains(client.get(reverse('project_audience',args=[self.c.pk,'synthetic_team'])),'?inspect=1')
         with self.assertRaises(PermissionDenied):investigate(replacement,self.c.pk,'synthetic_team')
         get_user_model().objects.filter(pk=replacement.pk).update(is_active=False)
         with self.assertRaises(PermissionDenied):d.projection(replacement,self.c.pk,'synthetic_team')
@@ -123,13 +116,16 @@ class ProjectViewTests(TestCase):
         for values in invalid:
             with self.assertRaises(ValidationError),transaction.atomic():self.configure(values)
         client=Client(enforce_csrf_checks=True);client.force_login(self.a)
-        url=reverse('project_view_configuration',args=[self.c.pk]);self.assertContains(client.get(url),'Configuration guide')
-        payload={'content':json.dumps(self.values),'evidence':self.e['policy_decision'].pk}
-        self.assertEqual(client.post(url,payload).status_code,403)
-        payload['csrfmiddlewaretoken']=client.cookies['csrftoken'].value
-        self.assertEqual(client.post(url,payload).status_code,302)
+        url = f'/api/v1/setup/{self.c.pk}/policy-configurations'
+        session = client.get('/api/v1/session')
+        self.assertEqual(session.status_code, 200)
+        self.c.refresh_from_db()
+        payload = {'case_revision': self.c.revision, 'envelope': self.policy.envelope}
+        self.assertEqual(client.post(url, payload, content_type='application/json').status_code, 403)
+        saved = client.post(url, payload, content_type='application/json', HTTP_X_CSRFTOKEN=client.cookies['csrftoken'].value)
+        self.assertEqual(saved.status_code, 201, saved.content)
         self.assertEqual(active_component(COMPONENT,self.c).pk,self.policy.pk)
-        self.assertContains(client.get(reverse('case',args=[self.c.pk])),'Sharing and audiences')
+        self.assertNotEqual(saved.json()['id'], self.policy.pk)
 
     def test_recorded_identifiers_use_real_registered_source(self):
         from tests.test_engagement_intake import EngagementIntakeTests

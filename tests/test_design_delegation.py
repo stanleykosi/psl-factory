@@ -2,7 +2,6 @@ from datetime import timedelta
 from uuid import uuid4
 
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.services import add_evidence
@@ -97,43 +96,45 @@ class DesignDelegationTests(TestCase):
         Grant.objects.create(case=case, user=other, action='case.read')
         proof = add_evidence(actor, case.pk, 'policy_decision', 'Synthetic draft authorisation', 'synthetic:delegation')
         self.client.force_login(actor)
-        url = reverse('design_delegation', args=[case.pk])
-        self.assertContains(self.client.get(url), 'Add a delegation draft')
+        url = f'/api/v1/setup/{case.pk}/delegations'
+        self.assertEqual(self.client.get(url + '/options').json()['roles'], [])
         now = timezone.now()
-        self.assertContains(self.client.get(url), 'Record the workspace’s role assignments')
+
+        def submit(payload):
+            return self.client.post(url + '/drafts', payload, content_type='application/json')
         assignments = draft_roles(actor, case.pk, [{'role': 'PM', 'user_id': actor.pk},
             {'role': 'PM', 'user_id': delegate.pk}, {'role': 'CEO', 'user_id': other.pk}], proof.pk, now)
         transition(actor, assignments.pk, 'validated')
         transition(actor, assignments.pk, 'active')
         data = {'principal': actor.pk, 'delegate': delegate.pk, 'role': 'PM', 'revision': rev(case),
                 'starts': now.isoformat(), 'ends': (now + timedelta(days=1)).isoformat(), 'effective': now.isoformat(),
-                'evidence': proof.pk}
-        self.assertContains(self.client.get(url, {'role': 'PM'}), f'{other.username} (Chief executive)')
-        invalid = self.client.post(url, {**data, 'delegate': other.pk, 'ends': now.isoformat()})
-        self.assertContains(invalid, 'Choose someone with a current project manager assignment.')
-        self.assertContains(invalid, 'Enter a time after the start.')
-        self.assertEqual(invalid.context['form']['delegate'].value(), str(other.pk))
+                'evidence': proof.pk, 'submission_key': str(uuid4())}
+        options = self.client.get(url + '/options', {'role': 'PM'}).json()
+        data['source_configuration'] = options['source_configuration']
+        self.assertNotIn(other.pk, [row['id'] for row in options['people']])
+        invalid = submit({**data, 'delegate': other.pk, 'ends': now.isoformat()})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertEqual({row['name'] for row in invalid.json()['fields']}, {'delegate', 'ends'})
         self.assertFalse(Configuration.objects.filter(case=case, component='D05.delegation_rules').exists())
-        self.assertContains(self.client.post(url, {**data, 'delegate': actor.pk}), 'Choose a different person')
-        self.assertContains(self.client.post(url, {**data, 'ends': now.isoformat()}), 'Enter a time after the start')
-        self.assertRedirects(self.client.post(url, data), url)
+        self.assertContains(submit({**data, 'delegate': actor.pk}), 'Choose a different person', status_code=422)
+        self.assertContains(submit({**data, 'ends': now.isoformat()}), 'Enter a time after the start', status_code=422)
+        self.assertEqual(submit(data).status_code, 201)
         draft = Configuration.objects.get(case=case, component='D05.delegation_rules')
         self.assertEqual(list(draft.states.values_list('state', flat=True)), ['draft'])
         self.assertEqual(reference_values(draft)[0]['delegate_id'], delegate.pk)
         self.assertNotEqual(resolve('D05.delegation_rules', case).status, 'ACTIVE')
-        self.client.post(url, data)
+        self.assertEqual(submit(data).json()['configuration_id'], draft.pk)
         self.assertEqual(Configuration.objects.filter(case=case, component='D05.delegation_rules').count(), 1)
 
-        keyed = {**data, 'revision': rev(case), 'submission_key': uuid4(), 'principal': delegate.pk, 'delegate': actor.pk}
-        saved = self.client.post(url, keyed)
-        readback = self.client.get(saved.url)
-        self.assertContains(readback, 'Your submission was recorded as delegation draft version')
-        self.assertRedirects(self.client.post(url, keyed), saved.url)
-        self.assertContains(self.client.post(url, {**keyed, 'ends': (now + timedelta(days=2)).isoformat()}),
-                            'This submission already saved a different draft')
+        keyed = {**data, 'revision': rev(case), 'submission_key': str(uuid4()), 'principal': delegate.pk, 'delegate': actor.pk}
+        saved = submit(keyed)
+        self.assertEqual(saved.status_code, 201, saved.content)
+        self.assertNotEqual(saved.json()['configuration_id'], draft.pk)
+        self.assertEqual(submit(keyed).json(), saved.json())
+        self.assertContains(submit({**keyed, 'ends': (now + timedelta(days=2)).isoformat()}),
+                            'This submission already saved a different draft', status_code=409)
         self.assertEqual(Configuration.objects.filter(case=case, component='D05.delegation_rules').count(), 2)
         Grant.objects.create(case=case, user=delegate, action='policy.read')
         self.client.force_login(delegate)
-        self.assertNotContains(self.client.get(url), 'Add a delegation draft')
-        self.assertNotContains(self.client.get(saved.url), 'Your submission was recorded')
-        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.assertEqual(self.client.get(url + '/options').status_code, 404)
+        self.assertEqual(submit(data).status_code, 403)

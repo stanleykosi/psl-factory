@@ -55,6 +55,18 @@ def latest_decisions(revision):
     return result
 
 
+def decision_for_role(decisions, role):
+    """Read the recorded decision, including the earlier name for the PMO step.
+
+    Prefer the exact role on historical chains that recorded both titles. Authority
+    is always rechecked on the original decision with its original role.
+    """
+    decision = decisions.get(role)
+    if decision is not None or role not in PMO_STEP_ALIASES:
+        return decision
+    return next((decisions[key] for key in PMO_STEP_ALIASES if key in decisions), None)
+
+
 def check_decision(decision):
     case = decision.revision.dossier.case
     from apps.identity.services import require
@@ -169,9 +181,7 @@ def _valid_approvals(dossier, revision_id, roles, *, check_authority=True, legac
         roles = required_roles(revision, roles, decisions)
     matched = []
     for role in roles:
-        d = decisions.get(role)
-        if not d and role in PMO_STEP_ALIASES:
-            d = decisions.get('Head of PMO' if role == 'PMO Lead' else 'PMO Lead')
+        d = decision_for_role(decisions, role)
         if not d or d.verdict != 'approve':
             raise ValidationError('Current commercial approvals missing: ' + role)
         if check_authority:check_decision(d)

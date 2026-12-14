@@ -8,7 +8,6 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.agents.models import CaseUpload
 from apps.core.models import Audit
@@ -28,7 +27,7 @@ class PPEAssetDateProofTests(TestCase):
         self.sample = fixture.f
         self.maker, self.case, self.reviewer = (self.sample[key] for key in ('actor', 'case', 'reviewer'))
         self.original = self.sample['register']
-        self.asset_path = reverse('ppe', args=[self.case.pk])
+        self.asset_path = f'/api/v1/projects/{self.case.pk}/asset-registers/{self.original.pk}/dates'
         self.bucket = Mock()
         self.files = {}
         self.bucket.put_object.side_effect = lambda **args: self.files.__setitem__(args['Key'], args['Body'])
@@ -40,9 +39,9 @@ class PPEAssetDateProofTests(TestCase):
         self.client.force_login(self.maker)
 
     def date_command(self, content, *, expected=None):
-        return {'action': 'record_dates', 'register': self.original.pk, 'asset_id': 'A1', 'delivery_date': '2026-10-02',
-            'in_service_date': '2026-10-10', 'fraction_basis': ppe_dates.DERIVED, 'evidence': self.sample['e']['ppe_event'].pk,
-            'revision': rev(self.case) if expected is None else expected,
+        return {'asset_id': 'A1', 'delivery_date': '2026-10-02',
+            'in_service_date': '2026-10-10', 'fraction_basis': ppe_dates.DERIVED, 'evidence_id': self.sample['e']['ppe_event'].pk,
+            'case_revision': rev(self.case) if expected is None else expected,
             'file': SimpleUploadedFile('sample-date-explanation.pdf', content, content_type='application/pdf')}
 
     def test_api_register_capture_date_proof_and_independent_basis_review(self):
@@ -86,12 +85,12 @@ class PPEAssetDateProofTests(TestCase):
     def test_pdf_is_pinned_to_exact_dates_and_remains_separate_from_finance_approval(self):
         self.assertEqual(connection.vendor, 'postgresql')
         original_decisions = list(self.original.reviews.values_list('pk', flat=True))
-        self.assertContains(self.client.get(self.asset_path), 'Date explanation PDF')
         body, _ = pdf_file()
         posted = self.date_command(body)
-        self.assertRedirects(self.client.post(self.asset_path, posted), self.asset_path, fetch_redirect_response=False)
-        self.assertRedirects(self.client.post(self.asset_path, self.date_command(body, expected=posted['revision'])),
-                             self.asset_path, fetch_redirect_response=False)
+        first = self.client.post(self.asset_path, posted)
+        self.assertEqual(first.status_code, 201, first.content)
+        retry = self.client.post(self.asset_path, self.date_command(body, expected=posted['case_revision']))
+        self.assertEqual(retry.status_code, 409, retry.content)
         receipt = Audit.objects.get(case=self.case, action=factory_ppe_date_proof.ATTACHED)
         successor = ScheduleWork.objects.get(case=self.case, pk=receipt.data['register'])
         dates = successor.payload['assets'][0]['dates']
@@ -101,26 +100,26 @@ class PPEAssetDateProofTests(TestCase):
         self.assertEqual(list(self.original.reviews.values_list('pk', flat=True)), original_decisions)
         self.assertFalse(successor.reviews.exists())
         self.assertFalse(CaseUpload.objects.filter(case=self.case).exists())
-        self.assertNotContains(self.client.get(reverse('case', args=[self.case.pk])), receipt.data['storage_key'])
+        self.assertNotContains(self.client.get(f'/api/v1/projects/{self.case.pk}'), receipt.data['storage_key'])
         self.bucket.put_object.assert_called_once()
 
         ppe_helpers.review(self.sample, successor, 'register')
         work = factory_ppe.start(self.maker, self.case.pk, 'date-pdf-review', successor.pk, None,
                                  self.sample['parent'].pk, 'SAMPLE-DATED-ASSET', rev(self.case))
         factory.run_until_wait(work.pk)
-        decision = reverse('factory_invoice_decision', args=[work.pk])
-        proof = reverse('factory_ppe_date_proof', args=[work.pk, dates['evidence_id']])
-        self.assertNotContains(self.client.get(decision), 'Approve exact basis')
+        decision = f'/api/v1/work/{work.pk}/assets'
+        proof = decision + f"/date-proofs/{dates['evidence_id']}"
+        self.assertFalse(self.client.get(decision).json()['review_options'])
         self.client.force_login(self.reviewer)
-        self.assertContains(self.client.get(decision), 'Date explanation proof')
-        self.assertContains(self.client.get(decision), f'href="{proof}"')
-        self.assertContains(self.client.get(decision), 'Approve exact basis')
+        detail = self.client.get(decision).json()
+        self.assertEqual(detail['date_attachment_ids'], [dates['evidence_id']])
+        self.assertIn('basis', [option['purpose'] for option in detail['review_options']])
         response = self.client.get(proof)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers['Content-Type'], 'application/pdf')
         self.assertIn('no-store', response.headers['Cache-Control'])
         self.assertEqual(b''.join(response.streaming_content), body)
-        self.assertEqual(self.client.get(reverse('factory_ppe_date_proof', args=[work.pk, dates['support_evidence_id']])).status_code, 404)
+        self.assertEqual(self.client.get(decision + f"/date-proofs/{dates['support_evidence_id']}").status_code, 404)
         self.assertIsNone(factory_ppe.schedule(work))
         basis = ppe_helpers.review(self.sample, successor, 'basis')
         self.assertEqual(ppe.latest(successor, 'basis'), basis)
@@ -139,7 +138,7 @@ class PPEAssetDateProofTests(TestCase):
     def test_invalid_pdf_and_failed_private_storage_keep_the_original_register(self):
         self.assertEqual(connection.vendor, 'postgresql')
         bad = self.client.post(self.asset_path, self.date_command(b'not a PDF'), follow=True)
-        self.assertContains(bad, 'Choose a valid PDF proof file')
+        self.assertEqual(bad.status_code, 422, bad.content)
         self.bucket.put_object.assert_not_called()
         body, _ = pdf_file()
 
@@ -149,7 +148,7 @@ class PPEAssetDateProofTests(TestCase):
 
         self.bucket.put_object.side_effect = failing_put
         failed = self.client.post(self.asset_path, self.date_command(body), follow=True)
-        self.assertContains(failed, 'Private storage is unavailable')
+        self.assertEqual(failed.status_code, 422, failed.content)
         self.assertEqual(self.files, {})
         self.bucket.delete_object.assert_called_once()
         self.assertFalse(Audit.objects.filter(case=self.case, action=factory_ppe_date_proof.ATTACHED).exists())

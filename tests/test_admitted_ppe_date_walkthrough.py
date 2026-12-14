@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from django.urls import reverse
+from apps.core.services import add_evidence
 
 from apps.core.models import Case, Evidence
 from apps.finance import ppe
@@ -53,62 +53,63 @@ class AdmittedPPEDateWalkthroughTests(TestCase):
         self.assertFalse(FactoryWork.objects.filter(case=case).exists())
 
         self.client.force_login(maker)
-        self.assertContains(self.client.get(sample['start_path']), 'Start asset schedule work')
-        start = self.client.post(sample['start_path'], {'definition': flow.DEFINITION, 'case': case.pk,
-            'key': 'sample-asset-dates-start', 'reference': sample['reference'], 'revision': rev(case),
-            'register_id': register.pk, 'ledger_id': sample['mapping'], 'background': 'on'})
-        work = FactoryWork.objects.get(case=case, actor=maker, definition=flow.DEFINITION)
-        self.assertRedirects(start, reverse('factory_detail', args=[work.pk]), fetch_redirect_response=False)
-        decision = reverse('factory_invoice_decision', args=[work.pk])
+        started = self.client.post(sample['start_path'], {
+            'line': flow.DEFINITION, 'case_id': str(case.pk), 'case_revision': rev(case),
+            'idempotency_key': 'sample-asset-dates-start', 'background': True,
+            'intake': {'register_id': register.pk, 'prior_id': None, 'ledger_id': sample['mapping']},
+        }, content_type='application/json')
+        self.assertEqual(started.status_code, 200, started.content)
+        work = FactoryWork.objects.get(pk=started.json()['work_id'], case=case, actor=maker, definition=flow.DEFINITION)
+        decision = f'/api/v1/work/{work.pk}/reviews'
+        detail = f'/api/v1/work/{work.pk}/assets'
         factory.run_until_wait(work.pk)
 
         def decide(target, purpose, verdict, evidence, note):
             work.refresh_from_db()
-            return self.client.post(decision, {'action': 'review', 'target': target.pk, 'purpose': purpose,
-                'verdict': verdict, 'evidence': evidence, 'note': note, 'revision': work.revision,
-                'case_revision': rev(case)})
+            return self.client.post(decision, {'kind': 'asset', 'target_id': target.pk, 'purpose': purpose,
+                'verdict': verdict, 'evidence_id': evidence, 'note': note, 'expected_revision': work.revision,
+                'case_revision': rev(case)}, content_type='application/json')
 
-        self.assertNotContains(self.client.get(decision), 'Approve exact basis')
+        self.assertEqual(self.client.get(detail).json()['review_options'], [])
         denied = decide(register, 'basis', 'approve', sample['initial_basis'], 'Wrong role for dates.')
         self.assertEqual(denied.status_code, 403)
         self.assertFalse(register.reviews.exists())
 
         self.client.force_login(reviewer)
-        self.assertRedirects(decide(register, 'register', 'approve', sample['review_evidence'],
-                                   'The supplied synthetic register is in scope. Review the dates separately.'),
-                             decision, fetch_redirect_response=False)
+        self.assertEqual(decide(register, 'register', 'approve', sample['review_evidence'],
+                                   'The supplied synthetic register is in scope. Review the dates separately.').status_code, 200)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         self.assertEqual(flow.report(work, reviewer)['stage'], 'basis_review')
         self.assertIsNone(flow.schedule(work))
-        self.assertContains(self.client.get(decision), 'Reporting dates decision')
+        self.assertIn('basis', [row['purpose'] for row in self.client.get(detail).json()['review_options']])
         returned_reason = 'Explain the difference between the printed label and the reporting period.'
-        self.assertRedirects(decide(register, 'basis', 'return', sample['initial_basis'], returned_reason),
-                             decision, fetch_redirect_response=False)
+        self.assertEqual(decide(register, 'basis', 'return', sample['initial_basis'], returned_reason).status_code, 200)
         returned = ppe.latest(register, 'basis')
         self.assertEqual((returned.verdict, returned.actor_id, returned.note), ('return', reviewer.pk, returned_reason))
-        self.assertContains(self.client.get(decision), returned_reason)
+        basis = self.client.get(detail).json()
+        self.assertEqual(basis['stage'], 'basis_review')
+        self.assertIsNone(basis['schedule'])
+        self.assertIn('basis', [option['purpose'] for option in basis['review_options']])
         self.assertIsNone(flow.schedule(work))
 
         unchanged = decide(register, 'basis', 'approve', sample['initial_basis'], 'Attempt to reuse the first proof.')
-        self.assertContains(unchanged, 'Record corrected asset evidence before a fresh Finance decision')
+        self.assertContains(unchanged, 'Record corrected asset evidence before a fresh Finance decision', status_code=422)
         self.assertEqual(ppe.latest(register, 'basis').pk, returned.pk)
         self.assertIsNone(flow.schedule(work))
 
         self.client.force_login(maker)
-        self.assertNotContains(self.client.get(decision), 'Approve exact basis')
-        supplied = self.client.post(sample['evidence_path'], {'action': 'evidence', 'kind': 'ppe_basis_explanation',
-            'body': seed.corrected_explanation(sample), 'source': seed.CORRECTED_SOURCE, 'revision': rev(case)})
-        self.assertRedirects(supplied, sample['evidence_path'], fetch_redirect_response=False)
+        self.assertEqual(self.client.get(detail).json()['review_options'], [])
+        add_evidence(maker, case.pk, 'ppe_basis_explanation', seed.corrected_explanation(sample),
+                     seed.CORRECTED_SOURCE, rev(case))
         fresh = Evidence.objects.get(case=case, kind='ppe_basis_explanation', source=seed.CORRECTED_SOURCE,
                                      created_by=maker)
         self.assertGreater(fresh.version, returned.evidence.version)
         self.assertNotEqual(fresh.sha256, returned.evidence.sha256)
 
         self.client.force_login(reviewer)
-        self.assertRedirects(decide(register, 'basis', 'approve', fresh.pk,
-                                   'The corrected explanation reconciles the reporting period and printed label.'),
-                             decision, fetch_redirect_response=False)
+        self.assertEqual(decide(register, 'basis', 'approve', fresh.pk,
+                                   'The corrected explanation reconciles the reporting period and printed label.').status_code, 200)
         confirmed = ppe.latest(register, 'basis')
         self.assertEqual((confirmed.evidence_id, confirmed.verdict, confirmed.actor_id), (fresh.pk, 'approve', reviewer.pk))
         self.assertTrue(register.reviews.filter(pk=returned.pk, verdict='return').exists())
@@ -122,9 +123,8 @@ class AdmittedPPEDateWalkthroughTests(TestCase):
         work.refresh_from_db()
         self.assertEqual(flow.report(work, reviewer)['stage'], 'output_review')
 
-        self.assertRedirects(decide(schedule, 'schedule', 'approve', sample['review_evidence'],
-                                   'Finance reviewed the schedule against the corrected reporting basis.'),
-                             decision, fetch_redirect_response=False)
+        self.assertEqual(decide(schedule, 'schedule', 'approve', sample['review_evidence'],
+                                   'Finance reviewed the schedule against the corrected reporting basis.').status_code, 200)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
@@ -133,5 +133,7 @@ class AdmittedPPEDateWalkthroughTests(TestCase):
                          (register.pk, schedule.pk, sample['mapping']))
         self.assertFalse(verification['ledger_posted'])
         self.assertEqual(verification['full_owner_oracle_acceptance'], 'unresolved')
-        self.assertContains(self.client.get(decision), 'Open exact reviewed schedule and note reference')
+        final = self.client.get(detail).json()
+        self.assertEqual((final['stage'], final['accounting_note_id']), ('complete', sample['mapping']))
+        self.assertIsNotNone(final['schedule'])
         self.assertEqual(seed.prepare(invitation.pk, maker.pk)['existing_work'], work.pk)
