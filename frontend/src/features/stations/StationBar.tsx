@@ -12,11 +12,11 @@ import { blocksOf, StationBlocks } from '@/features/work-item/live/StationBlocks
 
 import './stations.css';
 
-export function StationBar({ page, label, viewing, onSelect }: { page: LinePage; label: string; viewing: string | null; onSelect: (key: string) => void }) {
+export function StationBar({ page, label, viewing, onSelect, texts }: { page: LinePage; label: string; viewing: string | null; onSelect: (key: string) => void; /** A station's own words, by key (the invoice line's "Sent 15 Apr"). */ texts?: Partial<Record<string, string | null>> }) {
   const phone = useIsPhone();
   const [open, setOpen] = useState(false);
-  if (!phone) return <StationBlocks page={page} label={label} viewing={viewing} onSelect={onSelect} />;
-  const blocks = blocksOf(page);
+  if (!phone) return <StationBlocks page={page} label={label} viewing={viewing} onSelect={onSelect} texts={texts} />;
+  const blocks = blocksOf(page, undefined, texts);
   const finished = page.current === null;
   const at = Math.max(0, blocks.findIndex((b) => b.key === (viewing ?? page.current)));
   const here = blocks[at];

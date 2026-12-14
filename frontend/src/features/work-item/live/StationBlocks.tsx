@@ -19,23 +19,25 @@ type Block = { key: string; label: string; kind: Kind; text: string };
 
 /** `current`: 7 Dec 2026, the Costing boards draw the current block orange in every state (the reader's turn, someone else's, the automatic
  *  Costing) with the board's words; other lines keep the pale blue Waiting/Working block. */
-export function blocksOf(page: LinePage, current?: { text: string }): Block[] {
+export function blocksOf(page: LinePage, current?: { text: string }, texts?: Partial<Record<string, string | null>>): Block[] {
   return page.stations.map((s): Block => {
-    if (s.status === 'done') return { key: s.key, label: s.label, kind: 'done', text: 'Done' };
+    // 14 Dec 2026 (F01 invoice boards): a line may give a station's own words ("Sent 15 Apr", "Overdue · 3 days") for a done or current block
+    const own = texts?.[s.key] ?? null;
+    if (s.status === 'done') return { key: s.key, label: s.label, kind: 'done', text: own ?? 'Done' };
     if (s.status === 'skipped') return { key: s.key, label: s.label, kind: 'todo', text: 'Skipped' };
     if (s.status === 'todo') return { key: s.key, label: s.label, kind: 'todo', text: 'Not yet' };
     if (page.closed) return { key: s.key, label: s.label, kind: 'stopped', text: 'Closed' };
-    if (page.next.for_you) return { key: s.key, label: s.label, kind: 'you', text: 'Your turn' };
+    if (page.next.for_you) return { key: s.key, label: s.label, kind: 'you', text: own ?? 'Your turn' };
     if (current) return { key: s.key, label: s.label, kind: 'you', text: current.text };
-    return { key: s.key, label: s.label, kind: 'waiting', text: s.agent ? 'Working' : 'Waiting' };
+    return { key: s.key, label: s.label, kind: 'waiting', text: own ?? (s.agent ? 'Working' : 'Waiting') };
   });
 }
 
 const MINI: Record<Kind, StationStatus> = { done: 'done', you: 'person', waiting: 'waiting', stopped: 'stopped', todo: 'todo' };
 
-export function StationBlocks({ page, label = 'Stations', viewing, onSelect, current }: { page: LinePage; label?: string; /** The station key being looked at (the current one by default). */ viewing?: string | null; onSelect?: (key: string) => void; /** The current block's words when it is not the reader's turn (drawn orange, as the Costing boards do). */ current?: { text: string } }) {
+export function StationBlocks({ page, label = 'Stations', viewing, onSelect, current, texts }: { page: LinePage; label?: string; /** The station key being looked at (the current one by default). */ viewing?: string | null; onSelect?: (key: string) => void; /** The current block's words when it is not the reader's turn (drawn orange, as the Costing boards do). */ current?: { text: string }; /** A station's own words, by key, from the line's read. */ texts?: Partial<Record<string, string | null>> }) {
   const phone = useIsPhone();
-  const blocks = blocksOf(page, current);
+  const blocks = blocksOf(page, current, texts);
   const at = Math.max(0, blocks.findIndex((b) => b.kind !== 'done' && b.kind !== 'todo'));
   const finished = page.current === null;
   if (phone) {

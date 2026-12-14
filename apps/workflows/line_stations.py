@@ -148,10 +148,11 @@ def invoice_check(work):
     }.get(work.finding)
 
 
-def next_step(work, row, current, panels):
+def next_step(work, row, current, panels, actor=None):
     """What this reader does now, in plain words: {text, for_you, target, button}. `panels` are the work page's panel keys.
 
-    for_you is the presentation row's `needs_me`: the line's own permission and assignment answer for this reader."""
+    for_you is the presentation row's `needs_me`: the line's own permission and assignment answer for this reader. The invoice
+    line's Send and Paid come after the factory's work, so they ask the reader's own Finance permission (`actor`)."""
     stations, _ = LINES[work.definition]
     if work.definition == 'pmo-finance/v1':
         stations = _invoice_stations(work, row, stations)
@@ -179,6 +180,11 @@ def next_step(work, row, current, panels):
     if current is None:
         return _step('Done. Nothing more is needed on this line.')
     station = next(s for s in stations if s.key == current)
+    if work.definition == 'pmo-finance/v1':
+        from apps.finance import invoice_stations
+        text, mine = invoice_stations.next_step(work, row, current, actor)
+        target = station.panel if mine and station.panel in panels else None
+        return _step(text, mine, target, station.button if target else None)
     if work.definition == 'pmo-weekly-report/v1' and current == 'publish' and (row.get('reporting') or {}).get('record_mode'):
         mine = bool(row['reporting']['can_record_sent'])   # 9 Dec 2026: sending is not set up; the PM records the send
         target = 'weekly-report' if mine and 'weekly-report' in panels else None
@@ -648,21 +654,25 @@ def _closure(work, row):
 
 # --- Finance and HR lines ----------------------------------------------------------------------------------------------------
 
-# Invoice (pmo-finance/v1). Board: LINE-pmo-finance (10 steps). Native: factory.py's invoice work and its tasks.
-@line('pmo-finance/v1',
-      agent('evidence', 'Check the milestone evidence', 'Chidi', 'checking the milestone evidence'),
-      Station('supply', 'Supply missing evidence', PERSON, 'whoever holds the information', 'Supply the information Chidi asked for.',
-              'supply the missing information', 'invoice-milestone-proof', 'Go to the request'),
-      agent('match', 'Match to the PMO handoff', 'Chidi', 'matching the evidence to the PMO handoff'),
-      agent('draft', 'Draft the invoice', 'Chidi', 'drafting the invoice from the contract terms'),
-      agent('packet', 'Review packet', 'Chidi', 'assembling the review packet'),
-      auto('route', 'Route to a reviewer', 'routing the invoice to an eligible reviewer'),
-      Station('review', 'Review the invoice', PERSON, 'the Finance reviewer', 'Choose Open decision to review the invoice, then approve, return or reject it.',
-              'review the invoice'),
-      auto('issue', 'Issue & deliver', 'issuing and delivering the invoice', 'the configured Finance executor'),
-      auto('check', 'Check delivery', 'checking whether the invoice arrived'),
-      verify('Verify receipts', 'checking the issue and delivery receipts'))
-def _invoice(work, row):
+# Invoice (pmo-finance/v1). Boards: F01 · Invoicing (design/canvas/pm-lines/project/F01-invoice-*; 14 Dec 2026): three stations,
+# Prepare, Send and Paid. The factory's ten invoice steps (INVOICE_STEPS, the earlier LINE-pmo-finance board) run behind Prepare;
+# Send and Paid read the invoice's recorded sends and its plain state (apps/finance/invoice_stations).
+INVOICE_STEPS = (
+    agent('evidence', 'Check the milestone evidence', 'Chidi', 'checking the milestone evidence'),
+    Station('supply', 'Supply missing evidence', PERSON, 'whoever holds the information', 'Supply the information Chidi asked for.',
+            'supply the missing information'),
+    agent('match', 'Match to the PMO handoff', 'Chidi', 'matching the evidence to the PMO handoff'),
+    agent('draft', 'Draft the invoice', 'Chidi', 'filling the invoice in from the signed SOW and the plan'),
+    agent('packet', 'Review packet', 'Chidi', 'putting the invoice together for approval'),
+    auto('route', 'Route to a reviewer', 'sending the invoice to the Finance Lead for approval'),
+    Station('review', 'Review the invoice', PERSON, 'the Finance Lead', 'Check Chidi’s invoice, then approve it.', 'approve the invoice'),
+    auto('issue', 'Issue & deliver', 'giving the invoice its number and filing it', 'the configured Finance executor'),
+    auto('check', 'Check delivery', 'checking the invoice was filed'),
+    verify('Verify receipts', 'checking the issue and filing receipts'))
+
+
+def invoice_steps(work, row):
+    """The factory's ten invoice steps for this work: {key: bool | SKIP}."""
     from apps.finance.models import InvoiceDelivery, InvoiceReview
     tasks = row.get('tasks', ())
     asked = [t for t in tasks if t.kind == 'factory_information']
@@ -673,6 +683,29 @@ def _invoice(work, row):
             'match': drafted, 'draft': drafted, 'packet': bool(reviews), 'route': bool(reviews), 'review': verdict == 'approve',
             'issue': drafted and InvoiceDelivery.objects.filter(invoice_id=work.invoice_id).exists(),
             'check': False if uncertain(row.get('jobs')) else SKIP}
+
+
+def invoice_step(work, row):
+    """The factory step the invoice is at behind Prepare (a Station of INVOICE_STEPS), or None once all ten are done. The same walk
+    as `progress`: the first step not done is the current one, and Verify receipts is done only when the work is verified."""
+    try:
+        done = invoice_steps(work, row)
+    except UNREADABLE:
+        done = {}
+    done['verify'] = verified(work, row)
+    return next((s for s in INVOICE_STEPS if done.get(s.key, False) not in (True, SKIP)), None)
+
+
+@line('pmo-finance/v1',
+      Station('prepare', 'Prepare', PERSON, 'the Finance Lead', 'Check Chidi’s invoice, then approve it.', 'approve the invoice',
+              'invoice-stations', 'Go to the invoice'),
+      Station('send', 'Send', PERSON, 'Finance', 'Send the invoice from PSL Factory, or record how you sent it.',
+              'send the invoice to the client', 'invoice-stations', 'Go to the send'),
+      Station('paid', 'Paid', PERSON, 'Finance', 'Record the client’s payment when it arrives.', 'record the client’s payment',
+              'invoice-stations', 'Go to the payment'))
+def _invoice(work, row):
+    from apps.finance import invoice_stations
+    return invoice_stations.done(work, row)
 
 
 # Management accounts (finance-accounts/v1). Board: LINE-finance-accounts (6 steps). Native: factory_accounting.snapshot.
