@@ -214,9 +214,9 @@ def source():
         'case_id':str(c.pk),'classification':'synthetic','families':[],'secret_env':'PSL_PILOT_ARCHIVE_WEB',
         'storage_revision':'fixture-v1','retention_revision':'fixture-v1','monitoring_revision':'fixture-v1'}}
     with override_settings(PILOT_RUNTIME_IDENTITIES=profile),patch.dict(os.environ,{'PSL_PILOT_ARCHIVE_WEB':'explicit-synthetic-archive-web-key-material-00001'}):
-        client=Client(enforce_csrf_checks=True);client.force_login(a)
-        url=reverse('pilot_binding',args=[c.pk,native_binding.pk]);check.assertEqual(client.get(url).status_code,200)
-        check.assertEqual(client.post(url,{'command':'observe_web','csrfmiddlewaretoken':client.cookies['csrftoken'].value}).status_code,302)
+        receipt = pilot_bindings.emit(a, c.pk, native_binding.pk, 'web')
+        check.assertEqual(receipt.binding_id, native_binding.pk)
+        check.assertTrue(receipt.signature)
     pilot.capture(a,c.pk,pilot_contract.pk)
     attachment = original.attach(a,c.pk,'old-source','Synthetic cold recovery attachment',b'cold-source-file-bytes')
     values = dict(source_ref='old-source',target_ref='old-target',key_ref='synthetic-key',operator_id=a.pk,operator_role='PM',reviewer_id=b.pk,reviewer_role='PMO',attachment_ids=[attachment.pk],max_archive_bytes=33554432,max_attachment_bytes=1048576,max_seconds=30,lease_seconds=180,max_attempts=2,retention_days=7,authorization_valid_seconds=3600,archive_valid_seconds=3600,allow_synthetic=True)

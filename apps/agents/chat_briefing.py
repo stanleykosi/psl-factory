@@ -88,14 +88,17 @@ def _lines(conversation, cases, items):
 
     actor = conversation.actor
     scope = discoverable_work(actor).filter(case__in=cases, definition__in=work_definitions(conversation.persona))
-    work = list(queue_observations(scope.exclude(status='cancelled'), actor).order_by('-updated_at', '-pk')[:51])
+    # The staff queue closes an invoice line on verification. The payment register
+    # below still checks outstanding balances, including invoices outside these 50.
+    scope = scope.exclude(status='cancelled').exclude(status='verified', definition='pmo-finance/v1')
+    work = list(queue_observations(scope, actor).order_by('-updated_at', '-pk')[:51])
     checked = 0
     deadline = monotonic() + 3
     for row in work[:50]:
         try:
             with limit_queries(1400, deadline=deadline):
                 view = factory.listed_presentation(actor, row)
-                mine = view['needs_me'] and (row.status != 'verified' or row.definition != 'pmo-finance/v1')
+                mine = view['needs_me']
                 if mine and row.status != 'verified' and factory.decision_inbox_row(view):
                     group = 'Review'
                 elif factory.exception_inbox_row(view, row.status):

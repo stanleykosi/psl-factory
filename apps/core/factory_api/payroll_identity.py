@@ -51,11 +51,12 @@ def options(request, case_id):
             'can_compare': compare, 'can_route_difference': compare and 'payroll.hr_correction' in grants}
 
 
+# The native transaction wrapper receives private values as positional arguments.
 @endpoint(method='POST', request=obj({'revision': REVISION, 'side': SIDE, 'record_id': ID, 'row_key': KEY,
     'name': {**TEXT, 'maxLength': 160}, 'source_reference': {**TEXT, 'maxLength': 160}}),
     response=obj({'attestation_id': ID, 'revision': REVISION}), status=201,
     summary='Record a private name exactly as held by the authorised owner of that payroll or HR source')
-@sensitive_variables('body')
+@sensitive_variables()
 def attest(request, case_id, *, body):
     case, _ = workspace(request.user, case_id)
     row = native.capture(request.user, case.pk, body['side'], body['record_id'], body['row_key'], body['name'],

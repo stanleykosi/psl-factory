@@ -73,7 +73,7 @@ function PassTo({ message, current, agents }: { message: Message; current: Agent
 
 const AnswerSources = memo(function AnswerSources({ message, chat }: { message: Message; chat: Conversation }) {
   const sources = message.sources.map((source, index) => (
-    <SourceEvidence key={index + '-' + source.django_url} source={source} chat={chat} />
+    <SourceEvidence key={index + '-' + source.django_url} label={source.label} url={source.django_url} chat={chat} />
   ));
   if (sources.length <= 3) return <>{sources}</>;
   return (

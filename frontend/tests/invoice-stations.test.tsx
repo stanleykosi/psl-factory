@@ -312,7 +312,7 @@ describe('Prepare', () => {
   it('ready: Chidi’s invoice, each value with its reason, no tax line, and Approve sends the two revisions', async () => {
     await open(ready(), 'Bill to');
     expect(screen.getByRole('group', { name: 'Client' }).textContent).toBe('Harbourline Fresh Foods Ltd');
-    expect(screen.getByRole('group', { name: 'Contact' }).textContent).toBe('Adaora Nwosu · Operations Director Named in the signed SOW for invoices and notices');
+    expect(screen.getByRole('group', { name: 'Contact' }).textContent).toBe('Adaora Nwosu · Operations Director Billing contact');
     expect(screen.getByRole('group', { name: 'Tax' }).textContent).toContain('Tax: not applied');
     expect(screen.queryByText(/₦0\b|Tax: ₦/)).toBeNull();
     expect(screen.getByRole('group', { name: 'Invoice number' }).textContent).toContain('Draft · number assigned on issue');

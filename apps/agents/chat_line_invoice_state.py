@@ -11,10 +11,12 @@ from django.utils.dateparse import parse_datetime
 
 from apps.core.factory_api import invoice_stations, work
 from apps.core.factory_api.invoice_dispatch import printable
+from apps.core.read_observation import read_observation
 from apps.finance import invoice_stations as stations, signed_billing
 from apps.finance.fixed_charge import preparation_access
+from apps.finance.invoice_numbers import of_issue
 from apps.finance.models import FinancialCorrectionReview, InvoiceCorrection, InvoiceDelivery, InvoiceIssue, InvoiceReview
-from apps.identity.services import can
+from apps.identity.services import can, require
 
 from .chat_line_actions import bound, recorded, title
 from .chat_line_billing import ACTIONS, money
@@ -38,6 +40,30 @@ def target(panel):
     return [item['id'], item['issue_id']] if item else None
 
 
+def records(conversation, row):
+    """Use after bound() has checked exact work and conversation scope.
+
+    Match invoice_stations.read's case, Finance and latest preparation checks
+    even when all we need is identity. Never infer authority from a stored ID.
+    """
+    if conversation.persona != 'chidi' or row.definition != INVOICE:
+        raise PermissionDenied
+    actor = conversation.actor
+    for action in ('case.read', 'finance.read'):
+        require(actor, row.case, action)
+    invoice = stations.following(row)
+    if invoice is not None:
+        if invoice.case_id != row.case_id or invoice.preparation.case_id != row.case_id:
+            raise PermissionDenied
+        preparation_access(actor, invoice.preparation)
+    return invoice, stations.issue_of(invoice)
+
+
+def identity(invoice, issue):
+    return [invoice.pk, issue.pk if issue else None] if invoice else None
+
+
+@read_observation
 def resolve(conversation, previous, *, replacement=False):
     """Bind a billing action to one authorised, current, numbered issue.
 
@@ -50,22 +76,21 @@ def resolve(conversation, previous, *, replacement=False):
     row = bound(conversation, previous['work_id'])
     if row.definition != INVOICE or str(row.case_id) != previous.get('case_id'):
         raise PermissionDenied
-    panel = read(conversation, row)
-    item = panel['invoice']
-    if 'invoice_target' in previous and previous['invoice_target'] != target(panel):
+    invoice, issued = records(conversation, row)
+    if 'invoice_target' in previous and previous['invoice_target'] != identity(invoice, issued):
         raise Unavailable(CHANGED)
-    if not item:
+    if not invoice:
         raise Unavailable('There’s no draft on this work yet. Check progress for the next preparation step.')
-    if panel['prepare']['replacement'] and 'invoice_target' not in previous:
+    if invoice.pk != row.invoice_id and 'invoice_target' not in previous:
         raise Unavailable(CHANGED)
     if not replacement:
-        if not item['issue_id'] or not item['number']:
+        if not issued or not getattr(of_issue(issued), 'number', None):
             raise Unavailable('This invoice has no issued number yet. Check progress for its review and issue steps.')
-        return str(row.case_id), item['issue_id']
-    if item['issue_id'] or not panel['prepare']['replacement']:
+        return str(row.case_id), issued.pk
+    if issued or invoice.pk == row.invoice_id:
         raise Unavailable('I can’t find an unissued replacement on this work. Check progress before continuing.')
     chain = stations.chain(row.invoice)
-    if len(chain) < 2 or chain[-1].pk != item['id']:
+    if len(chain) < 2 or chain[-1].pk != invoice.pk:
         raise Unavailable(CHANGED)
     before, draft = chain[-2:]
     issue = stations.issue_of(before)
@@ -163,7 +188,7 @@ def _replacement(actor, row, item, phrases, lines):
     return 'Replacement draft'
 
 
-def _issued(actor, row, panel, phrases, lines, metrics):
+def _issued(actor, row, panel, phrases, lines, metrics, printable_info):
     item, send, paid = panel['invoice'], panel['send'], panel['paid']
     currency, state, correction = item['currency'], paid['state'], paid['correction']
     issue = InvoiceIssue.objects.select_related('invoice__preparation', 'invoice__case').filter(
@@ -174,7 +199,7 @@ def _issued(actor, row, panel, phrases, lines, metrics):
     numbered = item['number'] and (signed or issue.invoice.preparation.kind == 'usage')
     registered = InvoiceDelivery.objects.filter(invoice=issue.invoice, job__status='confirmed').exists()
     lines.append('Internal register · ' + ('Receipt confirmed.' if registered else 'Awaiting confirmation.'))
-    info = printable(actor, issue.invoice, issue) if numbered else None
+    info = (printable_info or printable(actor, issue.invoice, issue)) if numbered else None
     # The native delivery read also covers an older pending send outside the
     # station's latest 20 rows and a worker that stopped during SMTP.
     latest = (info and info['delivery'] or {}).get('latest')
@@ -245,8 +270,8 @@ def _history(panel):
         lines.append('Invoice history · ' + ' → '.join(r['reference'] for r in chain))
     for event in panel['events']:
         if event['key'] in ('approved', 'issued', 'milestone') and event['at']:
-            at = parse_datetime(event['at']).astimezone(ZONE).strftime('%d %b %Y, %H:%M WAT')
-            lines.append(f"{at} · {event['label']}")
+            at = parse_datetime(event['at']) if isinstance(event['at'], str) else event['at']
+            lines.append(f"{at.astimezone(ZONE):%d %b %Y, %H:%M WAT} · {event['label']}")
     sends = panel['send']['sends']
     for sent in sends[:8]:
         what = 'Client copy' if sent['copy'] else 'Client send'
@@ -264,7 +289,7 @@ def _history(panel):
     return lines
 
 
-def card(conversation, row, panel, *, detail=None, polling=False, recovery=(), history=False):
+def card(conversation, row, panel, *, detail=None, polling=False, recovery=(), history=False, printable_info=None):
     """Show the three independent stations using the same record as the work page."""
     item, prepare = panel['invoice'], panel['prepare']
     if not item:
@@ -286,7 +311,7 @@ def card(conversation, row, panel, *, detail=None, polling=False, recovery=(), h
         lines.append('Verify the original register operation before trying again.')
         status = 'Register check needed'
     elif item['issue_id']:
-        status = _issued(conversation.actor, row, panel, phrases, lines, metrics)
+        status = _issued(conversation.actor, row, panel, phrases, lines, metrics, printable_info)
     elif prepare['replacement']:
         status = _replacement(conversation.actor, row, item, phrases, lines)
     elif row.status == 'cancelled':

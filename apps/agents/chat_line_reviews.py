@@ -39,6 +39,10 @@ def finance_action(f, action, row):
         return milestone_proof(f)
     if action in ('invoice_findings', 'invoice_recheck') and row.definition == INVOICE:
         return specialist(f, row)
+    if (row.definition == INVOICE and row.invoice_id and f.conversation.persona == 'chidi'
+            and action in ('stations', 'invoice_history')):
+        from .chat_line_actions import track_bound
+        return track_bound(f.conversation, f.state, row, history=action == 'invoice_history')
     detail = invoke(f.actor, work.detail, row.pk)
     if action in INFORMATION and row.definition == INVOICE:
         return invoice_information(f, action, detail)
@@ -55,8 +59,8 @@ def finance_action(f, action, row):
         f.state['invoice_target'] = invoice.target(panel)
         if not panel['invoice']:
             raise Unavailable(invoice.CHANGED)
-        if action in ('stations', 'invoice_history') or panel['prepare']['replacement'] or panel['invoice']['issue_id']:
-            return invoice.card(f.conversation, row, panel, detail=detail, history=action == 'invoice_history')
+        if panel['prepare']['replacement'] or panel['invoice']['issue_id']:
+            return invoice.card(f.conversation, row, panel, detail=detail)
         if action == 'release_invoice':
             if 'release_invoice' not in detail['actions']:
                 return invoice.card(f.conversation, row, panel, detail=detail)

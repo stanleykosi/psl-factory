@@ -116,7 +116,7 @@ jobs:
             suites: >-
               tests.test_factory_api tests.test_api_only_surface tests.test_factory_error_pages
               tests.test_frontend_connection tests.test_factory_progress
-              tests.test_assistant_links tests.test_assistant_bu_aggregate
+              tests.test_assistant_links tests.test_assistant_bu_aggregate tests.test_payroll_identity
               tests.test_quickbooks_native_link tests.test_quickbooks_mcp_native
               tests.test_invoice_processing_seed tests.test_invoice_recipient_stale
               tests.test_invoice_walkthrough_stations
@@ -130,7 +130,7 @@ jobs:
             suites: >-
               tests.test_chat_processes tests.test_chat_lines tests.test_chat_line_stations
               tests.test_chat_line_responses tests.test_chat_line_sow
-              tests.test_chat_line_invoice_state tests.test_chat_line_retrospective
+              tests.test_chat_line_invoice_state tests.test_chat_line_invoice_summary tests.test_chat_line_retrospective
           - group: Recovery and handoffs
             suites: >-
               tests.test_chat_line_recovery tests.test_chat_line_support

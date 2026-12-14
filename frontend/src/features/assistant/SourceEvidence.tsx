@@ -7,9 +7,8 @@ import { UUID } from '@/shell/staffHref';
 
 import { fetchEvidence, type EvidenceTarget } from './api';
 import { workspaceHref } from './model';
-import type { Conversation, Message } from './types';
+import type { Conversation } from './types';
 
-type Source = Message['sources'][number];
 type Readback = Awaited<ReturnType<typeof fetchEvidence>>;
 type State = { state: 'reading' | 'unavailable' } | { state: 'ready'; content: Readback };
 
@@ -29,10 +28,10 @@ function targetFor(url: string, chat: Conversation): EvidenceTarget | undefined 
   }
 }
 
-export function SourceEvidence({ source, chat }: { source: Source; chat: Conversation }) {
-  const target = targetFor(source.django_url, chat);
-  if (!target) return <SourceTag prefetch={false} label={source.label} href={workspaceHref(source.django_url)} />;
-  return <PrivateEvidence label={source.label} target={target} />;
+export function SourceEvidence({ label, url, chat }: { label: string; url: string; chat: Conversation }) {
+  const target = targetFor(url, chat);
+  if (!target) return <SourceTag prefetch={false} label={label} href={workspaceHref(url)} />;
+  return <PrivateEvidence label={label} target={target} />;
 }
 
 function PrivateEvidence({ label, target }: { label: string; target: EvidenceTarget }) {

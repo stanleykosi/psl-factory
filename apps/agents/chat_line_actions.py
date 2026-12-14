@@ -339,8 +339,8 @@ def current(conversation, state):
         if state.get('line') != row.definition or state.get('case_id') != str(row.case_id):
             return False
         if 'invoice_target' in state and state.get('flow') == 'track':
-            from .chat_line_invoice_state import read, target
-            if row.definition != INVOICE or state['invoice_target'] != target(read(conversation, row)):
+            from .chat_line_invoice_summary import current_target
+            if row.definition != INVOICE or state['invoice_target'] != current_target(conversation, row):
                 return False
         if state.get('handover_preview'):
             from apps.documents.contracts import digest
@@ -460,8 +460,21 @@ def recorded(f, message, *, suggestions=(), status='Recorded'):
 
 
 def track(conversation, state):
-    row = bound(conversation, state['work_id'])
+    return track_bound(conversation, state, bound(conversation, state['work_id']))
+
+
+def track_bound(conversation, state, row, *, history=False):
     actor = conversation.actor
+    # A synchronous verification can finish before its queued worker wakes.
+    # factory_progress.inspect treats a verified invoice as finished.
+    finished = history or (row.definition == INVOICE and row.status == 'verified')
+    active = None if finished else getattr(row, 'background_progress', None)
+    polling = bool(active and active.status in ('queued', 'running') and not row.cancel_requested)
+    if row.definition == INVOICE and conversation.persona == 'chidi' and row.invoice_id:
+        from .chat_line_invoice_summary import summary
+        invoice = summary(conversation, row, polling=polling, history=history)
+        if invoice:
+            return invoice
     data = cache_read(conversation, ('track', row.pk), lambda: invoke(actor, work_tracking.tracking, row.pk))
     facts, line = data['facts'], data['line']
     decision = data['station']['key'] == 'decision'
@@ -471,8 +484,6 @@ def track(conversation, state):
     step = line['next_step']['text'] if line else data['next_step']
     blocked = data['blocker']
     pending = data['uncertain_effects']
-    active = getattr(row, 'background_progress', None)
-    polling = bool(active and active.status in ('queued', 'running') and not row.cancel_requested)
     suggestions = []
     if pending:
         message = 'Delivery still needs verification. Check the original operation before trying again.'
@@ -495,7 +506,7 @@ def track(conversation, state):
         from .chat_line_invoice_state import card, read
         panel = read(conversation, row)
         if panel['invoice']:
-            return card(conversation, row, panel, polling=polling, recovery=suggestions if pending else ())
+            return card(conversation, row, panel, polling=polling, recovery=suggestions if pending else (), history=history)
     if blocked:
         message += '\n' + display(blocked)
     if step and display(step) != display(blocked):
@@ -577,7 +588,8 @@ def apply(f):
     row = select(f)
     action = f.state.get('action')
     if not action:
-        return track(f.conversation, f.state)
+        # select() just bound this exact item to the reader and the conversation.
+        return track_bound(f.conversation, f.state, row)
     if row.definition == COMMERCIAL and f.conversation.persona == 'chidi':
         from .chat_line_costing import finance_proposal
         return finance_proposal(f, action)

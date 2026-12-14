@@ -142,5 +142,6 @@ def download(request, case_id, template_id):
             raise Http404
         data = read(attachment.upload)
     except (ValidationError, OSError, ReadLimit):
-        return render(request, 'design/template_download_unavailable.html', {'case': case}, status=503)
+        from apps.core.factory_api.http import error
+        return error(503, 'file_unavailable', 'The template file is temporarily unavailable. Please try again.')
     return FileResponse(BytesIO(data), as_attachment=True, filename=attachment.filename, content_type='application/octet-stream')

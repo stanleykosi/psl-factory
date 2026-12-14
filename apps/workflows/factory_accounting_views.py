@@ -347,7 +347,7 @@ def accounting_setup(work, state, value, can_read_rules):
     account_map = state['policies'].get('D06.account_bu_maps',{})
     return {'missing':missing,'mapping_revision':account_map['revision'] if account_map.get('status')=='ACTIVE' else None,
             'hold': work.status=='configuration_needed',
-            'rules_url':reverse('workspace_settings',args=[work.case_id])+'?area=finance' if can_read_rules else None}
+            'rules_url':'/setup/rules/finance' if can_read_rules else None}
 
 
 def review_stations(work, state, tasks):
