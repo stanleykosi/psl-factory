@@ -48,6 +48,10 @@ def amounts(invoice):
             ctx.prec = 512
             net = tax = Decimal(0)
             for line in lines:
+                if not line['period'] or not line['unit']:
+                    return unavailable
+                if not all(n.is_finite() and n >= 0 for n in (Decimal(line['quantity']), Decimal(line['rate']))):
+                    return unavailable
                 fee, charge, total = (Decimal(line[k]) for k in ('net','tax','total'))
                 if not all(n.is_finite() and n >= 0 for n in (fee,charge,total)) or fee + charge != total:
                     return unavailable
@@ -74,6 +78,26 @@ def _issue(case, issue_id):
     return issue
 
 
+def billed_periods(invoice):
+    """A year-long service agreement can yield a single month's bill."""
+    if invoice.preparation.kind == 'usage':
+        return sorted({row['period'] for row in invoice.payload.get('lines') or []
+                       if isinstance(row,dict) and isinstance(row.get('period'),str) and row['period']})
+    return []
+
+
+def review_details(invoice):
+    from .billing_math import usage_groups
+    cover = invoice.preparation.coverage
+    value, stage = signed_billing.stage_invoice(invoice)
+    breakdown = amounts(invoice)
+    return dict(customer=value['client'] if value else cover.customer,
+                service=cover.service, contract=cover.contract,
+                stage=stage['name'] if stage else None,
+                due_date=invoice.due_date, amounts=breakdown,
+                charges=usage_groups(invoice.payload['lines']) if breakdown['basis']=='itemised' else [])
+
+
 def document(issue):
     """What the PDF shows."""
     from apps.pmo.sow_document import ORGANISATION, money, office_address
@@ -82,7 +106,8 @@ def document(issue):
     value, stage = signed_billing.stage_invoice(invoice)
     number = of_issue(issue)
     due = signed_billing.due(invoice, issue) if invoice.preparation.kind == signed_billing.KIND else invoice.due_date
-    breakdown = amounts(invoice)
+    review = review_details(invoice)
+    breakdown = review['amounts']
     usage = breakdown['basis']=='itemised'
     day = lambda d: f'{d.day} {d:%B %Y}' if d else None
     return {'organisation': ORGANISATION, 'office': office_address(invoice.case), 'number': number.number,
@@ -90,6 +115,7 @@ def document(issue):
             'issued_on': day(timezone.localdate(issue.created_at)), 'due_on': day(due),
             'client': value['client'] if value else invoice.preparation.coverage.customer,
             'project': value['project'] if value else invoice.case.title, 'contract': invoice.preparation.coverage.contract,
+            'usage': review['charges'], 'currency': invoice.currency,
             'description': f'{stage["name"]} ({stage["percent"]}% of the signed contract)' if stage else invoice.preparation.coverage.service,
             'net': money(invoice.currency, Decimal(breakdown['net'])) if usage else None,
             'tax': money(invoice.currency, Decimal(breakdown['tax'])) if usage else None,

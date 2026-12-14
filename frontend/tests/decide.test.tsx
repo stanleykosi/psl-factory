@@ -311,6 +311,32 @@ describe('evidence and the decision body (criteria 2 and 3)', () => {
 });
 
 describe('Finance Lead invoice decisions', () => {
+  it('distinguishes the customer, exact charges and register destination before issue', async () => {
+    const read = claimed();
+    const finding = 'Check the service price against the agreement. '.repeat(26) + 'Include the last line.';
+    answers.task = () => json(200, {
+      ...read, review_evidence: [], recipient_change: { earlier:null, current:'Internal register' },
+      invoice_packet: { ...read.invoice_packet, reference:'TRAINING-DAY-14', can_review_by_note:true,
+        identity_state:'ready', amount:'2150.00', basis:'gross_including_tax',
+        billing:{customer:'Sample customer',contract:'C-14',service:'Verification',stage:null,due_date:'2027-01-20',
+          amounts:{basis:'itemised',net:'2000.00',tax:'150.00'},
+          check:{steps:[{role:'A07',assessment:'supported',focus:['December service agreement']}],
+            findings:[{issue:finding,evidence:'The current service price.'}],reviewed:true},
+          charges:[{period:'2026-12',unit:'request',quantity:'800',rate:'2.50',count:4,total:'2150.00'}]} },
+    });
+    await openReady();
+    for (const label of ['Draft reference','Sample customer','Register recipient','Internal register',
+      '2027-01-20','₦2,000.00','₦150.00']) expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.getByText(/800 × NGN 2.50 per request · 4 records/)).toBeTruthy();
+    expect(screen.queryByText('Invoice number')).toBeNull();
+    const checks = screen.getByText('How this invoice was checked');
+    expect(checks.closest('details')?.open).toBe(false);
+    fireEvent.click(checks);
+    expect(screen.getByText(finding)).toBeTruthy();
+    expect(screen.getByText('The current service price.')).toBeTruthy();
+    expect(counts().decides).toHaveLength(0);
+  });
+
   it('reads the evidence disclosed after claiming the invoice before offering a verdict', async () => {
     answers.task = n => json(200, n === 0
       ? readOf({ kind: 'factory_review' }, { review_evidence: [] })

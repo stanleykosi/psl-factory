@@ -61,6 +61,7 @@ class PreparationTests(TestCase):
             status = self.view(kind)
             self.assertEqual(status['state'],'draft',status)
             row = self.client.get(self.base+'/edition/'+str(status['edition'])).json()
+            self.assertNotIn('preparation_steps',row)
             self.review(row)
             self.assertEqual(self.view(kind)['state'],'approved')
             self.assertEqual(self.start(kind)['edition'],row['id'])
@@ -176,6 +177,13 @@ class PreparationTests(TestCase):
         self.assertNotIn('Example',str(model.call_args_list))
         self.assertNotIn('650',str(model.call_args_list))
         self.assertEqual(self.view('receivables')['state'],'draft')
+        url = self.base+'/edition/'+str(self.view('receivables')['edition'])
+        steps = self.client.get(url).json()['preparation_steps']
+        self.assertEqual([step['step'] for step in steps],['calculation','evidence'])
+        self.assertEqual(steps[0]['records'][0],'Customer invoices and opening debts')
+        self.assertEqual(steps[1]['records'],[])
+        self.assertNotIn('r1',str(steps))
+        self.assertEqual(model.call_count,3)
         self.assertEqual(self.start('receivables')['state'],'draft')
         self.assertFalse(preparation.process())
 

@@ -71,6 +71,40 @@ def log(job,action,**fields):
           report=job.kind,period=job.period,**fields)
 
 
+def checked_steps(edition):
+    """Only show the order actually recorded for this edition and its exact input versions."""
+    from apps.core.models import Audit
+    pin = edition.result.get('source_pin')
+    sources = edition.result.get('input_ids')
+    if not pin or not sources:
+        return None
+    scope = Audit.objects.filter(case_id=edition.case_id, actor_id=edition.actor_id,
+        data__report=edition.kind, data__period=edition.period)
+    draft = scope.filter(action='finance.preparation_draft', data__edition=edition.pk,
+                         data__pin=pin).order_by('pk').first()
+    if not draft:
+        return None
+    checked = scope.filter(action='finance.preparation_checked',pk__lt=draft.pk,
+        data__request=draft.data['request'],data__revision=draft.data['revision'],
+        data__sources=sources).order_by('-pk').first()
+    if not checked:
+        return None
+    route = checked.data.get('route',{})
+    if route.get('source') != 'openrouter' or route.get('process') != agents.PROCESSES[edition.kind]:
+        return None
+    order, priority = route.get('order',[]), route.get('priority',{})
+    receipts = route.get('receipts',[])
+    tools = checked.data.get('tools',[])
+    if (sorted(order) != ['A03','A05'] or set(priority) != set(order)
+            or [r.get('role') for r in receipts] != ['O01', *order]
+            or len({r.get('generation') for r in receipts if r.get('generation') and r.get('model')}) != 3
+            or [r.get('role') for r in tools if r.get('pin')==pin and r.get('result')] != order
+            or sorted(priority['A03']+priority['A05']) != sorted(sources)):
+        return None
+    return [dict(step='evidence' if role=='A03' else 'calculation',
+                 records=[report_inputs.SPECS[key][0] for key in priority[role]]) for role in order]
+
+
 def queue(job,reason):
     job.state = 'queued'
     job.revision += 1

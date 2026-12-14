@@ -27,6 +27,7 @@ from apps.workflows.models import FactoryAttempt, HumanTask
 from apps.workflows.native_station_contracts import DEFINITION as DEPARTMENT_HANDOFF
 from apps.workflows.screen_focus import SCREENS
 
+from . import invoice_dispatch
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 
 
@@ -823,9 +824,9 @@ PACKET = obj({
     'can_review_by_note': BOOLEAN, 'reference': TEXT, 'billing_reference': nullable(TEXT),
     'identity_state': choice('ready', 'needs_reference', 'setup_required', 'held'),
     'recipient': nullable(TEXT), 'preparation_id': ID, 'basis': TEXT, 'prepared_by': TEXT,
-    'prepared_at': DATETIME,
+    'prepared_at': DATETIME, 'billing': invoice_dispatch.REVIEW,
     'sources': array(obj({'id': ID, 'version': REVISION, 'kind': TEXT, 'sha256': TEXT})),
-}, optional=('can_review_by_note', 'reference', 'identity_state', 'billing_reference'))
+}, optional=('can_review_by_note', 'reference', 'identity_state', 'billing_reference', 'billing'))
 
 
 @endpoint(response=obj({'task': TASK, 'work_id': ID, 'label': TEXT, 'invoice_packet': nullable(PACKET),
@@ -860,7 +861,7 @@ def task(request, task_id):
             from apps.finance.models import Invoice
 
             exact = Invoice.objects.filter(case_id=work.case_id, pk=packet['invoice'],
-                preparation_id=packet['preparation']).select_related('preparation', 'actor').first()
+                preparation_id=packet['preparation']).select_related('preparation__coverage', 'actor').first()
             if exact is not None:
                 try:
                     preparation_access(request.user, exact.preparation)
@@ -886,6 +887,16 @@ def task(request, task_id):
                       'prepared_at': exact.created_at,
                       'sources': [{'id': item.pk, 'version': item.version, 'kind': item.kind, 'sha256': item.sha256}
                                   for item in selected.source_records]}
+            if selected.can_read_invoice_destination and exact.sha256 == packet['payload_hash']:
+                from apps.finance.invoice_sends import review_details
+                from apps.identity.services import can
+                if can(request.user,work.case,'finance.read'):
+                    fields['billing'] = review_details(exact)
+                    if lead and exact.pk == work.invoice_id and not row['review_needs_update']:
+                        from apps.agents.usage_invoice_review import coordinator_check
+                        checked = coordinator_check(work,request.user)
+                        if checked:
+                            fields['billing']['check'] = checked
             previous = Invoice.objects.filter(case_id=work.case_id, obligation_key=exact.obligation_key,
                 pk__lt=exact.pk).select_related('preparation').order_by('-pk').first()
             if previous:

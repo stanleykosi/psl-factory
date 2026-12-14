@@ -882,6 +882,33 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "preparation_steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "enum": [
+                              "evidence",
+                              "calculation"
+                            ]
+                          },
+                          "records": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "records"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -1629,6 +1656,33 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "preparation_steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "enum": [
+                              "evidence",
+                              "calculation"
+                            ]
+                          },
+                          "records": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "records"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -2274,6 +2328,33 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "preparation_steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "enum": [
+                              "evidence",
+                              "calculation"
+                            ]
+                          },
+                          "records": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "records"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -2590,6 +2671,33 @@
                           "at",
                           "key",
                           "actor"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "preparation_steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "enum": [
+                              "evidence",
+                              "calculation"
+                            ]
+                          },
+                          "records": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "records"
                         ],
                         "additionalProperties": false
                       }
@@ -87604,6 +87712,206 @@
                               "type": "string",
                               "format": "date-time"
                             },
+                            "billing": {
+                              "type": "object",
+                              "properties": {
+                                "customer": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "service": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "contract": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "stage": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "due_date": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "date"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "amounts": {
+                                  "type": "object",
+                                  "properties": {
+                                    "basis": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_applied",
+                                        "itemised",
+                                        "unitemised"
+                                      ]
+                                    },
+                                    "net": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "tax": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "basis",
+                                    "net",
+                                    "tax"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "check": {
+                                  "type": "object",
+                                  "properties": {
+                                    "steps": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "role": {
+                                            "type": "string",
+                                            "enum": [
+                                              "A03",
+                                              "A05",
+                                              "A07"
+                                            ]
+                                          },
+                                          "assessment": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "focus": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "role",
+                                          "assessment",
+                                          "focus"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "findings": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "issue": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "evidence": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          }
+                                        },
+                                        "required": [
+                                          "issue",
+                                          "evidence"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "reviewed": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "steps",
+                                    "findings",
+                                    "reviewed"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "charges": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "period": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "unit": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "rate": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "count": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9223372036854775807
+                                      },
+                                      "quantity": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "total": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "period",
+                                      "unit",
+                                      "rate",
+                                      "count",
+                                      "quantity",
+                                      "total"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "customer",
+                                "service",
+                                "contract",
+                                "stage",
+                                "due_date",
+                                "amounts",
+                                "charges"
+                              ],
+                              "additionalProperties": false
+                            },
                             "sources": {
                               "type": "array",
                               "items": {
@@ -91240,6 +91548,13 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "periods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
                         },
                         "amounts": {
                           "type": "object",

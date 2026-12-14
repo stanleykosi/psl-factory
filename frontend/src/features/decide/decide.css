@@ -62,6 +62,11 @@
 .decide-what .decide-row dt { font-size: var(--text-body-size); }
 .decide-what .decide-list { padding: 0; list-style: none; }
 .decide-what .psl-amount { font-size: var(--text-sheet-title-size); }
+.decide-invoice details summary { cursor: pointer; color: var(--signal-ink); }
+.decide-invoice details ul { max-height: 14rem; overflow: auto; }
+.decide-checks { max-height: 22rem; overflow: auto; padding-right: var(--space-2); overflow-wrap: anywhere; }
+.decide-checks ol { padding-left: var(--space-4); }
+.decide-checks li, .decide-checks p { margin-block: var(--space-2); white-space: pre-wrap; }
 /* wide desktops: Version and Prepared by (rows 5 and 6) sit beside the first rows, so the card keeps the board's height */
 @media (min-width: 1080px) {
   .decide-what > .decide-rows { grid-template-columns: fit-content(170px) minmax(0, 1fr) auto minmax(0, auto); }
@@ -71,6 +76,8 @@
   .decide-what .decide-row:nth-child(6) > * { grid-row: 2; }
   .decide-what .decide-row:nth-child(n + 5) > dt { grid-column: 3; }
   .decide-what .decide-row:nth-child(n + 5) > dd { grid-column: 4; }
+  .decide-what > .decide-invoice { grid-template-columns: fit-content(155px) minmax(0, 1fr); }
+  .decide-what .decide-invoice .decide-row:nth-child(n + 1) > * { grid-row: auto; grid-column: auto; }
 }
 
 /* agent card */

@@ -6729,6 +6729,11 @@ export interface operations {
                             key: string;
                             actor: number;
                         }[];
+                        preparation_steps?: {
+                            /** @enum {string} */
+                            step: "evidence" | "calculation";
+                            records: string[];
+                        }[];
                     };
                 };
             };
@@ -6953,6 +6958,11 @@ export interface operations {
                             key: string;
                             actor: number;
                         }[];
+                        preparation_steps?: {
+                            /** @enum {string} */
+                            step: "evidence" | "calculation";
+                            records: string[];
+                        }[];
                     };
                 };
             };
@@ -7149,6 +7159,11 @@ export interface operations {
                             key: string;
                             actor: number;
                         }[];
+                        preparation_steps?: {
+                            /** @enum {string} */
+                            step: "evidence" | "calculation";
+                            records: string[];
+                        }[];
                     };
                 };
             };
@@ -7246,6 +7261,11 @@ export interface operations {
                             at: string;
                             key: string;
                             actor: number;
+                        }[];
+                        preparation_steps?: {
+                            /** @enum {string} */
+                            step: "evidence" | "calculation";
+                            records: string[];
                         }[];
                     };
                 };
@@ -30343,6 +30363,40 @@ export interface operations {
                             prepared_by: string;
                             /** Format: date-time */
                             prepared_at: string;
+                            billing?: {
+                                customer: string;
+                                service: string;
+                                contract: string;
+                                stage: string | null;
+                                due_date: string | null;
+                                amounts: {
+                                    /** @enum {string} */
+                                    basis: "not_applied" | "itemised" | "unitemised";
+                                    net: string | null;
+                                    tax: string | null;
+                                };
+                                check?: {
+                                    steps: {
+                                        /** @enum {string} */
+                                        role: "A03" | "A05" | "A07";
+                                        assessment: string;
+                                        focus: string[];
+                                    }[];
+                                    findings: {
+                                        issue: string;
+                                        evidence: string;
+                                    }[];
+                                    reviewed: boolean;
+                                };
+                                charges: {
+                                    period: string;
+                                    unit: string;
+                                    rate: string;
+                                    count: number;
+                                    quantity: string;
+                                    total: string;
+                                }[];
+                            };
                             sources: {
                                 id: number;
                                 version: number;
@@ -31238,6 +31292,7 @@ export interface operations {
                         printable?: {
                             number: string | null;
                             replaces: string | null;
+                            periods?: string[];
                             amounts: {
                                 /** @enum {string} */
                                 basis: "not_applied" | "itemised" | "unitemised";

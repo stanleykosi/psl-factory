@@ -28,7 +28,7 @@ export function InvoiceDocument({ invoice }: { invoice: LiveInvoice }) {
         <h1 className="invdoc__title">{draft ? 'DRAFT INVOICE' : copy ? 'INVOICE · COPY' : 'INVOICE'}</h1>
         <div className="invdoc__head">
           <div>
-            <p className="invdoc__ref">Invoice No: {m.reference}</p>
+            <p className="invdoc__ref">{draft ? 'Draft reference' : 'Invoice No'}: {m.reference}</p>
             {invoice.printable?.replaces && <p>Replaces {invoice.printable.replaces}</p>}
             <dl className="invdoc__meta">
               <dt>DATE ISSUED:</dt>
