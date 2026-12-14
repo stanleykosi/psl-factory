@@ -177,3 +177,6 @@
   .ov-work { grid-template-columns: 1fr 1fr; }
   .ov-open { min-height: 44px; }
 }
+.ov-srow--link, .ov-srow--link strong, .ov-srow--link .ov-mono, .ov-card-row--link, .ov-card-row--link strong, .ov-card-row--link .ov-mono { color: var(--ink); }
+.ov-srow--link .ov-open, .ov-card-row--link .ov-open { color: var(--action); }
+.ov-srow--link .ov-muted, .ov-card-row--link .ov-muted { color: var(--ink-muted); }
