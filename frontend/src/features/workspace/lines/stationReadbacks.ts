@@ -65,7 +65,22 @@ function registerReadbackPanel(key: string, title: string, itemsOf: (data: unkno
   });
 }
 
-// 14 Dec 2026: the invoice line's old engine panels are gone from the page; its three stations draw it (finance/invoice-stations)
+// Older open work may still link to the proof and stop readbacks. Only display actual records.
+registerReadbackPanel('invoice-milestone-proof', 'Milestone completion proof', data => {
+  const result = data as { proof?: { filename: string } | null; request?: { milestone: string } | null };
+  return [
+    ...(result?.proof ? [{ id: 'proof', label: 'File', value: summarizeValue(result.proof.filename) }] : []),
+    ...(result?.request ? [{ id: 'request', label: 'Proof requested for', value: summarizeValue(result.request.milestone) }] : []),
+  ];
+});
+// Eligibility to stop a draft does not mean the draft has been stopped.
+registerReadbackPanel('invoice-draft-stop', 'Invoice checks', data => {
+  const result = data as { existing_issue?: { reference: string } | null; recorded_stop?: { reason: string } | null };
+  return [
+    ...(result?.existing_issue ? [{ id: 'issue', label: 'Already issued', value: summarizeValue(result.existing_issue.reference) }] : []),
+    ...(result?.recorded_stop ? [{ id: 'stop', label: 'Draft stopped', value: summarizeValue(result.recorded_stop.reason) }] : []),
+  ];
+});
 registerReadbackPanel('bid-outcomes', 'Bid outcome and follow-up');
 registerReadbackPanel('security-estimate', 'Security estimate');
 registerReadbackPanel('client-testing-pack', 'Client testing pack');

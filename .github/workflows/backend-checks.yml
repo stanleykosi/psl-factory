@@ -78,6 +78,8 @@ jobs:
           tests.test_finance_lead_guards
           tests.test_report_editions
           tests.test_finance_generation
+          tests.test_finance_report_ledger
+          tests.test_finance_invoice_panels
           tests.test_invoice_document_api
           tests.test_finance_preparation
           tests.test_finance_service_links

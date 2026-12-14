@@ -83,8 +83,8 @@ def verified(work, row):
 
 # --- the walk and the next step ----------------------------------------------------------------------------------------------
 
-def _invoice_stations(work, row, stations):
-    """Use the exact intake and approved sending path in both the progress bar and its instructions."""
+def _invoice_steps(work, row):
+    """Use the precise intake and release gate behind the three public stations."""
     preparation = (row.get('preparation_selection') or getattr(work, 'request', None) or {}).get('preparation')
     replacements = {}
     if isinstance(preparation, dict):
@@ -92,14 +92,15 @@ def _invoice_stations(work, row, stations):
         source = 'accepted usage' if usage else 'the billing preparation'
         replacements['evidence'] = agent('evidence', f'Check {source}', 'Chidi', f'checking {source}')
         replacements['match'] = agent('match', 'Check the billing terms', 'Chidi', f'matching {source} to the billing terms')
+        replacements['draft'] = agent('draft','Draft the invoice','Chidi',f'drafting the invoice from {source}')
     if not row.get('jobs') and work.status in ('ready', 'waiting'):
         decisions = row.get('invoice_decisions')
         latest = decisions[0] if decisions else None
         if row.get('can_release_invoice') or (latest and latest.verdict == 'approve' and (latest.authority or {}).get('invoice_finance_lead')):
-            replacements['issue'] = Station('issue', 'Confirm sending', PERSON, 'a Finance Lead',
-                                            'Check the approved invoice, then choose Send invoice and confirm.',
-                                            'confirm sending the approved invoice')
-    return tuple(replacements.get(s.key, s) for s in stations)
+            replacements['issue'] = Station('issue', 'Confirm issue', PERSON, 'a Finance Lead',
+                                            'Choose Issue invoice to assign its number. Send the client copy separately.',
+                                            'confirm issue of the approved invoice')
+    return tuple(replacements.get(s.key, s) for s in INVOICE_STEPS)
 
 
 def progress(work, row):
@@ -109,8 +110,6 @@ def progress(work, row):
     if entry is None:
         return None
     stations, derive = entry
-    if work.definition == 'pmo-finance/v1':
-        stations = _invoice_stations(work, row, stations)
     try:
         done = derive(work, row)
     except UNREADABLE:
@@ -154,8 +153,6 @@ def next_step(work, row, current, panels, actor=None):
     for_you is the presentation row's `needs_me`: the line's own permission and assignment answer for this reader. The invoice
     line's Send and Paid come after the factory's work, so they ask the reader's own Finance permission (`actor`)."""
     stations, _ = LINES[work.definition]
-    if work.definition == 'pmo-finance/v1':
-        stations = _invoice_stations(work, row, stations)
     if work.status == 'cancelled':
         return _step('This work was stopped. Its history is kept below.')
     if work.status == 'followup_needed':
@@ -168,7 +165,7 @@ def next_step(work, row, current, panels, actor=None):
     if check == 'checking':
         return _step('Chidi is checking the billing evidence. This page will update when the checks finish.')
     if row.get('invoice_sending') and not row.get('review_needs_update'):
-        return _step('Chidi is checking the issue and delivery receipts. No further send is needed.')
+        return _step('Chidi is checking the invoice register. Wait for its number before sending a client copy.')
     if row.get('readiness_changed'):
         mine = bool(row.get('can_reassess') or row.get('needs_me'))
         return _step('A record this work relied on has changed. Check the change before the work goes on.' if mine
@@ -693,7 +690,7 @@ def invoice_step(work, row):
     except UNREADABLE:
         done = {}
     done['verify'] = verified(work, row)
-    return next((s for s in INVOICE_STEPS if done.get(s.key, False) not in (True, SKIP)), None)
+    return next((s for s in _invoice_steps(work, row) if done.get(s.key, False) not in (True, SKIP)), None)
 
 
 @line('pmo-finance/v1',

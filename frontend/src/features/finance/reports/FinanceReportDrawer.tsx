@@ -18,7 +18,7 @@ export function FinanceReportDrawer({ kind, title, onBack, onClose }: Props) {
   const [busy,setBusy] = useState(false);
   const writing = useRef(false);
   const [notice,setNotice] = useState('');
-  const id = scope || (data?.finance.length===1 ? data.finance[0].id : '');
+  const id = scope || data?.company?.id || (data?.finance.length===1 ? data.finance[0].id : '');
   const start = async () => {
     if (!id || !period || writing.current) return;
     writing.current = true;
@@ -57,6 +57,7 @@ export function FinanceReportDrawer({ kind, title, onBack, onClose }: Props) {
     {data && data.finance.length > 0 && <>
       <Select label="Finance workspace" placeholder="Choose a workspace" options={data.finance.map(s=>({value:s.id,label:s.name+(s.sample?' (sample)':'')}))}
         value={id} onChange={s=>{ setScope(s); setFile(undefined); setNotice(''); }} disabled={busy} />
+      {id && id===data.company?.id && <p>Chidi will check the connected books for this period. You can review the figures before using them.</p>}
       <TextField label={kind==='forecast' ? 'First month in the forecast' : 'Report month'} type="month" disabled={busy} value={period} onChange={e=>{ setPeriod(e.target.value); setFile(undefined); setNotice(''); }} />
       <p className="psl-hint">Chidi checks the records for this period, prepares a draft or opens the current version, and explains any gaps. Finance reviews the figures before approval.</p>
       <details><summary>Check a completed workbook instead</summary>

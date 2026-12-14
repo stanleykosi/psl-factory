@@ -1,0 +1,195 @@
+"""Accounting records through the regular Finance services. All rows here are synthetic.
+
+No token exchange, provider or language model is used by these isolated assertions.
+The Railway read-only diagnostic covers the real Intuit response separately.
+"""
+from datetime import timedelta
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.core.exceptions import ValidationError
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
+
+from adapters import quickbooks_close as reader, quickbooks_reports as qb
+from apps.core.models import Audit, Case
+from apps.finance import intuit_connection as oauth, ledger_schedules, report_ledger as ledger
+from apps.finance.report_models import ReportInput, ReportLedgerReading, ReportLedgerSource
+from apps.policy import organisation_rules
+from . import test_finance_generation as fixtures, test_intuit_connection as grants
+
+
+def account(key, category, closing, opening=None, months=()):
+    return dict(id=key, name='Private account '+key, number=key, unique=True, type=category,
+                closing=closing, opening=opening, monthly=list(months), journal=None)
+
+
+def sample(lane):
+    common = dict(start='2026-01-01', through='2026-01-31', complete=True, lane=lane,
+                  issues={}, counts=dict(trial=5, JournalEntry=2, lines=8, customer=0,
+                                          classified=0, Invoice=0, Payment=0, Budget=0))
+    if lane=='receivables':
+        return dict(common, period='2026-01', accounts=[account('306','Other Current Asset','650.00')])
+    if lane=='forecast':
+        return dict(common, period='2026-02', accounts=[account('301','Bank','150.00')])
+    common['counts']['profit'] = 4
+    return dict(common, period='2026-01', accounts=[
+        account('301','Bank','650.00','0.00'), account('401','Income','-1000.00',months=['-1000.00']),
+        account('501','Cost of Goods Sold','100.00',months=['100.00']),
+        account('502','Expense','50.00',months=['50.00']),
+        account('503','Expense','200.00',months=['200.00'])])
+
+
+class Controls(SimpleTestCase):
+    def test_exact_trial_totals_and_duplicates(self):
+        columns = [{'ColType':'Account'}, {'ColType':'Money','ColTitle':'Debit'}, {'ColType':'Money','ColTitle':'Credit'}]
+        def line(key,left,right):
+            return {'type':'Data','ColData':[{'id':key},{'value':left},{'value':right}]}
+        rows = [line('1','100.50',''),line('2','','100.50'),
+                {'type':'Section','group':'GrandTotal','Summary':line('total','100.50','100.50')}]
+        trial = {'Columns':{'Column':columns},'Rows':{'Row':rows}}
+        self.assertEqual(reader.trial_balance(trial),{'1':Decimal('100.50'),'2':Decimal('-100.50')})
+        for invalid in [line('2','99.00',''),line('1','','100.50'),line('2','','100.501'),line('2','','')]:
+            rows[1]=invalid
+            with self.assertRaises(qb.Unavailable):
+                reader.trial_balance(trial)
+
+    def test_blank_income_is_unknown_and_totals_are_signed(self):
+        data=sample('company')
+        self.assertEqual(ledger.monthly_summary(data)[0],dict(month='2026-01',sales='1000.00',profit='650.00'))
+        data['accounts'][1]['monthly']=[None]
+        self.assertIsNone(ledger.monthly_summary(data)[0]['sales'])
+
+    def test_closed_period_and_single_selection(self):
+        from types import SimpleNamespace
+        reading=SimpleNamespace(period='2026-02',payload=sample('forecast'))
+        picked=dict(ref=ledger_schedules.identity(reading.payload['accounts'][0]),code='',unit='')
+        for rows in [[],[picked,picked],[dict(picked,unit='Bank')],[dict(picked,ref='deadbeef')]]:
+            with self.assertRaises(ValidationError):
+                ledger_schedules.materialise(reading,'banks',rows)
+        reading.payload['complete']=False
+        with self.assertRaises(ValidationError):
+            ledger_schedules.materialise(reading,'banks',[picked])
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class LedgerReports(TestCase):
+    fixtures_class = fixtures.GenerationTests
+    setUpTestData = classmethod(fixtures_class.setUpTestData.__func__)
+    post = fixtures_class.post
+    supply = fixtures_class.supply
+    finances = fixtures_class.finances
+    operating = fixtures_class.operating
+    cash_plan = fixtures_class.cash_plan
+    bills = fixtures_class.bills
+    url = fixtures_class.url
+    generate = fixtures_class.generate
+    review = fixtures_class.review
+
+    def setUp(self):
+        self.fixtures_class.setUp(self)
+        self.enterContext(patch.dict('os.environ',dict(grants.CFG,PSL_QBO_TENANT=self.case.tenant)))
+        organisation_rules.register(self.admin,self.case,self.admin)
+        self.consent = oauth.IntuitConnection.objects.create(home=self.case,status='connected',
+            configuration=oauth.fingerprint(oauth.options()),refresh_until=timezone.now()+timedelta(days=2))
+        self.client.force_login(self.lead)
+        self.tag = ledger.grant(self.lead,self.case)[2]
+
+    def reading(self,lane,*,changed=False):
+        data = sample(lane)
+        period = data['period']
+        if changed:
+            data['counts']['JournalEntry'] += 1
+        return ReportLedgerReading.objects.create(case=self.case,actor=self.lead,period=period,
+            lane=lane,grant=self.tag,payload=data,fingerprint=ledger.fingerprint(self.case,period,lane,self.tag,data))
+
+    def choices(self,kind,source,period='2026-01'):
+        pending = self.client.get(self.url(kind,period)).json()
+        view = pending['books']
+        self.assertEqual(view['state'],'ready')
+        rows=[r for r in view['rows'] if r['source']==source]
+        decisions={'301':('bank',''),'501':('baas_cost','BaaS'),'502':('rent','SaaS'),'503':('payroll','')}
+        def choose(r):
+            code,unit=decisions[r['number']] if source in ('costs','position') else ('','')
+            return dict(ref=r['ref'],code=code,unit=unit)
+        previous = next(i['prior'] for i in pending['inputs'] if i['source']==source)
+        return self.url(kind,period).replace('/generate/','/ledger/'),dict(source=source,
+            pin=view['pin'],prior=previous,selection=[choose(r) for r in rows],confirmed=True,note='Checked the statement')
+
+    def confirm(self,*args):
+        path, body=self.choices(*args)
+        response=self.post(path,**body)
+        self.assertEqual(response.status_code,201,response.content[:200])
+        self.assertEqual(self.post(path,**body).status_code,409)
+        return ReportInput.objects.get(pk=response.json()['id'])
+
+    def test_lead_only_and_no_grant_crossover(self):
+        self.reading('company')
+        self.assertEqual(self.client.get('/api/v1/finance/reports').json()['company']['id'],str(self.case.pk))
+        another=Case.objects.create(kind='project',title='Other project',tenant=self.case.tenant,synthetic=True)
+        self.assertIsNone(ledger.inspect_current(self.lead,another,'2026-01','accounts'))
+        path,body=self.choices('accounts','costs')
+        self.client.force_login(self.member)
+        self.assertNotIn('books',self.client.get(self.url('accounts')).json())
+        self.assertNotIn('company',self.client.get('/api/v1/finance/reports').json())
+        self.assertEqual(self.post(path,**body).status_code,403)
+        self.client.force_login(self.lead)
+        self.consent.status='disconnected'
+        self.consent.save()
+        self.assertNotIn('books',self.client.get(self.url('accounts')).json())
+        self.assertIn(self.post(path,**body).status_code,(403,409,422))
+        self.assertFalse(ReportLedgerSource.objects.exists())
+
+    def test_finance_can_replace_synthetic_file_with_a_confirmed_schedule(self):
+        self.finances()
+        self.reading('company')
+        path,body=self.choices('accounts','costs')
+        for bad in [dict(confirmed=False),dict(note=' '),dict(selection=body['selection'][:-1])]:
+            self.assertIn(self.post(path,**{**body,**bad}).status_code,(400,422))
+        costs=self.confirm('accounts','costs')
+        self.assertEqual(costs.version,2)
+        self.assertEqual(len(costs.records),2)  # payroll is supplied by HR, once
+        self.assertNotIn('Private account',str(costs.records))
+        self.confirm('accounts','position')
+        self.assertEqual(Audit.objects.filter(action='finance.ledger_schedule_confirmed').count(),2)
+        units=self.client.get(self.url('units')).json()['books']
+        self.assertTrue(units['schedules'][0]['accepted'])
+        self.assertTrue(all(r['reused'] for r in units['rows'] if r['source']=='costs'))
+        self.client.force_login(self.member)
+        for kind in ('accounts','units'):
+            report=self.generate(kind)
+            self.assertNotIn('Private account',str(report))
+            self.assertEqual([check['difference'] for check in report['checks'] if 'less ledger' in check['label']],
+                             ['0.00','0.00','0.00'])
+            self.review(report)
+
+    def test_collections_and_cash_share_only_their_reviewed_inputs(self):
+        self.bills()
+        self.cash_plan()
+        self.reading('receivables')
+        self.reading('forecast')
+        debt=self.confirm('receivables','control')
+        self.assertEqual(debt.records[0]['amount'],'650.00')
+        self.client.force_login(self.member)
+        self.review(self.generate('receivables'))
+        self.client.force_login(self.lead)
+        banks=self.confirm('forecast','banks','2026-02')
+        self.assertEqual(banks.records[0]['amount'],'150.00')
+        self.assertEqual(banks.records[0]['date'],'2026-02-01')
+        self.client.force_login(self.member)
+        self.review(self.generate('forecast','2026-02'))
+
+    def test_refresh_invalidates_stale_schedule_and_pending_approval(self):
+        self.bills()
+        self.reading('receivables')
+        self.confirm('receivables','control')
+        url,body=self.choices('receivables','control')
+        result=self.generate('receivables')
+        base=self.base+'/edition/'+str(result['id'])
+        before=self.post(base,action='submitted',pin=result['pin'],note='Checked').json()
+        self.reading('receivables',changed=True)
+        self.assertEqual(self.post(url,**body).status_code,409)
+        self.assertNotEqual(self.post(base,action='approved',pin=before['pin'],note='Previous read').status_code,200)
+        data=self.client.get(self.url('receivables')).json()
+        source=next(item for item in data['inputs'] if item['source']=='control')
+        self.assertEqual(source['status'],'incomplete')

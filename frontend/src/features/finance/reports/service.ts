@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { operations } from '@/api/live-schema';
@@ -16,8 +16,9 @@ export type Month = Awaited<ReturnType<typeof month>>;
 export type Report = Awaited<ReturnType<typeof report>>;
 export type Kind = Report['kind'];
 const preparationPath = '/api/v1/finance/reports/{case_id}/month/{period}/coordinate/{kind}';
-export const coordinate = (case_id: string, period: string, kind: Kind) =>
-  call(liveApi.POST(preparationPath, { params: { path: { case_id, period, kind }, ...csrfHeader }, body: {} }));
+export const coordinate = (case_id: string, period: string, kind: Kind, refresh = false) =>
+  call(liveApi.POST(preparationPath, { params: { path: { case_id, period, kind }, ...csrfHeader },
+    body: refresh ? { refresh_books: true } : {} }));
 export const progress = (case_id: string, period: string, kind: Kind) =>
   call(liveApi.GET(preparationPath, { params: { path: { case_id, period, kind } } }));
 export type Preparation = Awaited<ReturnType<typeof progress>>;
@@ -27,6 +28,20 @@ export const readiness = (case_id: string, period: string, kind: Kind) =>
   }));
 export type Requirements = Awaited<ReturnType<typeof readiness>>;
 export type Source = Requirements['inputs'][number];
+export type Books = NonNullable<Requirements['books']>;
+export type LedgerApproval = operations['finance_reports_confirm_books']['requestBody']['content']['application/json'];
+export function confirmBooks(case_id:string, period:string, kind:Kind, body:LedgerApproval) {
+  return call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/ledger/{kind}', {
+    params: {path:{ case_id, period, kind }, ...csrfHeader}, body,
+  }));
+}
+export function installLayout(case_id:string, file:File) {
+  const form = new FormData();
+  form.append('file',file);
+  return call(liveApi.POST('/api/v1/finance/reports/{case_id}/ledger-template', {
+    params:{path:{case_id}, ...csrfHeader},body:{file:file.name},bodySerializer:()=>form,
+  }));
+}
 export const generate = (case_id: string, period: string, kind: Kind, prior: number, pin: string) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}', {
     params: { path: { case_id, period, kind }, ...csrfHeader }, body: { prior: String(prior), pin },
@@ -74,6 +89,7 @@ export function nextMonthUpdate(board: Month) {
 
 export function useData<T>(load: () => Promise<T>, updateAfter?: (value:T) => number | undefined) {
   const [data, setData] = useState<T>();
+  const [revision, refresh] = useState(0);
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
@@ -92,8 +108,9 @@ export function useData<T>(load: () => Promise<T>, updateAfter?: (value:T) => nu
     };
     void read();
     return () => { active = false; clearTimeout(timer); };
-  }, [load,updateAfter]);
-  return { data, error };
+  }, [load,updateAfter,revision]);
+  const reload = useCallback(() => refresh(old=>old+1), []);
+  return { data, error, reload };
 }
 
 export function errorText(e: unknown) {

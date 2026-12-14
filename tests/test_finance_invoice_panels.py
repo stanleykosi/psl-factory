@@ -15,15 +15,14 @@ class FinanceInvoicePanelTests(SimpleTestCase):
                                        invoice_id=None, status='waiting')
                 row = {'invoice_decisions': [SimpleNamespace(verdict='approve', authority={'invoice_finance_lead': True})]}
                 stations, _ = line_stations.progress(work, row)
-                titles = {s['key']: s['label'] for s in stations}
-                self.assertEqual(titles['evidence'], f'Check {source}')
-                self.assertEqual(titles['match'], 'Check the billing terms')
-                self.assertEqual(titles['issue'], 'Confirm sending')
-                self.assertFalse(line_stations.next_step(work, {**row, 'needs_me': True}, 'issue', set())['for_you'])
-                offered = line_stations.next_step(work, {**row, 'can_release_invoice': True}, 'issue', set())
-                self.assertTrue(offered['for_you'])
-                self.assertIn('Send invoice', offered['text'])
-                self.assertNotIn('Send invoice', line_stations.next_step(work, {**row, 'jobs': [object()]}, 'issue', set())['text'])
+                self.assertEqual([s['key'] for s in stations], ['prepare','send','paid'])
+                steps = {s.key:s for s in line_stations._invoice_steps(work,row)}
+                self.assertEqual(steps['evidence'].label, f'Check {source}')
+                self.assertEqual(steps['match'].label, 'Check the billing terms')
+                self.assertEqual(steps['issue'].label, 'Confirm issue')
+                self.assertEqual(steps['issue'].kind,line_stations.PERSON)
+                self.assertNotEqual(next(s for s in line_stations._invoice_steps(work, {'jobs':[object()]})
+                                         if s.key=='issue').kind,line_stations.PERSON)
 
     def test_invoice_work_only_advertises_readable_applicable_panels(self):
         for request in ({'usage_id': 4}, {'preparation': 8}, {'handoff': 12}):
@@ -34,8 +33,6 @@ class FinanceInvoicePanelTests(SimpleTestCase):
                 keys = [panel['key'] for panel in panels]
                 self.assertIsNone(output)
                 self.assertNotIn('invoice-preparation', keys)
-                self.assertEqual('invoice-milestone-proof' in keys, 'handoff' in request)
-                self.assertIn('invoice', keys)
-                self.assertIn('invoice-draft-stop', keys)
+                self.assertEqual(keys, ['invoice-stations'])
                 for panel in panels:
                     self.assertTrue(panel['contract_path'], panel['url'])

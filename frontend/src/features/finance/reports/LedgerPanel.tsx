@@ -1,0 +1,190 @@
+'use client';
+
+import { useState } from 'react';
+import { Button, Checkbox, FileUpload, TextField } from '@/components';
+import { confirmBooks, installLayout, errorText, naira, type Books, type LedgerApproval, type Kind, type Source } from './service';
+import './ledger.css';
+
+type Account = NonNullable<Books['rows']>[number];
+type Schedule = NonNullable<Books['schedules']>[number];
+type Pick = LedgerApproval['selection'][number];
+type Props = {
+  scope:string; period:string; kind:Kind; inputs:Source[]; books:Books;
+  disabled:boolean; checking:boolean; refresh:()=>Promise<void>; saved:(message:string)=>void;
+};
+const groups:Record<string,string> = {
+  other_assets:'Other assets', bank:'Bank balances', placements:'Placements', premium:'Share premium',
+  retained:'Retained earnings', directors_balance:'Directors’ balances', payroll:'Staff costs · check against HR totals',
+  baas_cost:'BaaS cost', finance_charge:'Finance charges', exchange_gain:'Foreign exchange gain',
+  associates:'Investments in associates', intangibles:'Intangible assets', revaluation:'Revaluation',
+};
+const label = (code:string) => groups[code] ?? (code.charAt(0).toUpperCase()+code.slice(1)).replaceAll('_',' ');
+const needsUnit = (code:string) => code && !['payroll','tax','other_income','exchange_gain','revaluation'].includes(code);
+const keyFor = (row:Account)=>[row.number,row.name].filter(Boolean).join(' · ');
+
+function Details({row}:{row:Account}) {
+  const differences=row.comparison==='different';
+  return <div className="fr-account-meta">
+    <strong>{keyFor(row)}</strong>
+    <small>{row.category}{row.template ? ' · Trial Balance row '+row.template : ''}{row.reused ? ' · Previous choice' : ''}</small>
+    {differences && <b>Differs from the April workbook</b>}
+    {row.comparison==='matches' && <small>Agrees with April</small>}
+    <details>
+      <summary>{row.closing!==null ? naira(row.closing) : 'See monthly figures'}</summary>
+      {row.opening!==null && <div>Opening {naira(row.opening)}</div>}
+      {row.months.map((amount,i)=><div key={i}>{new Intl.DateTimeFormat('en',{month:'long',timeZone:'UTC'}).format(Date.UTC(2000,i,1))} · {naira(amount)}</div>)}
+      {row.journal && <div>{row.journal.entries} journal lines · Debits {naira(row.journal.debits)} · Credits {naira(row.journal.credits)}</div>}
+    </details>
+  </div>;
+}
+
+function Review({books,schedule,scope,period,kind,disabled,input,saved}:Props & {schedule:Schedule;input:Source}) {
+  const classify = schedule.source==='position' || schedule.source==='costs';
+  const items = (books.rows ?? []).filter(a=>a.source===schedule.source);
+  const [choices,setChoices]=useState<Record<string,Pick>>(()=>Object.fromEntries(items
+    .filter(a=>classify || a.reused).map(a=>[a.ref,{ref:a.ref,code:a.code,unit:a.unit}])));
+  const [note,setNote]=useState('');
+  const [checked,setChecked]=useState(false);
+  const [working,setWorking]=useState(false);
+  const [notice,setNotice]=useState('');
+  const [filter,setFilter]=useState('');
+  const [incomplete,setIncomplete]=useState(false);
+  const busy=disabled || working;
+  const update = (ref:string,choice?:Pick)=>{
+    const next = {...choices};
+    if (choice) next[ref]=choice; else delete next[ref];
+    setChoices(next);setChecked(false);setNotice('');
+  };
+  const missing=(row:Account)=>{
+    const choice=choices[row.ref];
+    return classify && (!choice?.code || (schedule.source==='costs' && needsUnit(choice.code) && !choice.unit));
+  };
+  const remaining=items.filter(missing).length;
+  const visible=items.filter(a=>(!incomplete || missing(a)) && keyFor(a).toLowerCase().includes(filter.trim().toLowerCase()));
+  const submit=async()=>{
+    if (busy || !books.pin || remaining || !checked || !note.trim()) return;
+    setWorking(true);setNotice('');
+    try {
+      const row=await confirmBooks(scope,period,kind,{pin:books.pin,prior:input.prior,confirmed:checked,
+        source:schedule.source,note:note.trim(),selection:Object.values(choices)});
+      saved(schedule.title+' confirmed from the books · Version '+row.version+'.');
+    } catch(e){setNotice(errorText(e));setWorking(false);}
+  };
+  return <div className="fr-account-review">
+    <p>{schedule.guidance}</p>
+    {!items.length ? <p>No matching accounts were returned. Supply a reviewed file below.</p> : <>
+      <div className="fr-fields">
+        <TextField label="Find an account" value={filter} onChange={e=>setFilter(e.target.value)} />
+        {classify && <Checkbox label={'Only incomplete ('+remaining+')'} checked={incomplete} onChange={e=>setIncomplete(e.target.checked)} />}
+      </div>
+      <small>Amounts use the signs in the trial balance. Credits appear as negative. Open an amount for details.</small>
+      {schedule.source==='costs' && <small>Staff costs come from the HR file. Shared expenses need monthly shares for the pool @shared.</small>}
+      <div className="fr-account-list" role="region" aria-label={schedule.title} tabIndex={0}>
+        {visible.map(row=>{
+          const choice=choices[row.ref];
+          return <div className="fr-account-row" key={row.ref}>
+            <Details row={row} />
+            <div className="fr-account-choice">
+              {classify ? <>
+                <select aria-label={'Report line for '+keyFor(row)} disabled={busy} value={choice.code}
+                  onChange={e=>update(row.ref,{...choice,code:e.target.value,unit:''})}>
+                  <option value="">Choose a report line</option>
+                  {row.options.map(c=><option key={c} value={c}>{label(c)}</option>)}
+                </select>
+                {schedule.source==='costs' && needsUnit(choice.code) && <select aria-label={'Business unit for '+keyFor(row)}
+                  disabled={busy} value={choice.unit} onChange={e=>update(row.ref,{...choice,unit:e.target.value})}>
+                  <option value="">Choose a business unit</option>
+                  {['BaaS','IT Services','SaaS','Bank','@shared'].map(u=><option key={u} value={u}>{u==='@shared'?'Shared expense':u}</option>)}
+                </select>}
+              </> : <Checkbox label="Use this balance" checked={!!choice} disabled={busy}
+                onChange={e=>update(row.ref,e.target.checked?{ref:row.ref,code:'',unit:''}:undefined)} />}
+            </div>
+          </div>;
+        })}
+        {!visible.length && <p>No accounts match this filter.</p>}
+      </div>
+      {books.complete ? <>
+        <p>{classify ? remaining ? remaining+' accounts still need a choice.' : 'All accounts have a report line.'
+          : Object.keys(choices).length+' of '+items.length+' accounts selected.'} {input.version>0 &&
+            'Confirming replaces version '+input.version+' for this period. The previous version stays in the history.'}</p>
+        <TextField label="What did you check?" value={note} disabled={busy} onChange={e=>{setNote(e.target.value.slice(0,800));setChecked(false);}} />
+        <Checkbox label={'I have checked these accounts and any differences for '+period+'.'} disabled={busy}
+          checked={checked} onChange={e=>setChecked(e.target.checked)} />
+        {notice && <p role="alert">{notice}</p>}
+        <Button kind="secondary" disabled={busy || !checked || !!remaining || !note.trim() || !Object.keys(choices).length}
+          onClick={()=>void submit()}>{working ? 'Saving…' : 'Confirm '+schedule.title.toLowerCase()}</Button>
+      </> : <p>Wait until the period closes to confirm these accounts.</p>}
+    </>}
+  </div>;
+}
+
+function Reference({scope,disabled,saved}:Props) {
+  const [file,setFile]=useState<File>();
+  const [working,setWorking]=useState(false);
+  const [error,setError]=useState('');
+  const update=async()=>{
+    if (!file || working || disabled) return;
+    setWorking(true);setError('');
+    try {
+      await installLayout(scope,file);
+      saved('April workbook matched. Review the suggested lines before using them.');
+    } catch(e){setError(errorText(e));setWorking(false);}
+  };
+  return <details><summary>Match account numbers to the April 2026 workbook</summary>
+    <p>Use the original management accounts once. We keep the account matches for comparison. The figures in the file do not replace the books.</p>
+    <FileUpload label="Management accounts" accept={['.xlsx']} pending={working} maxBytes={5242880}
+      state={file ? {status:'uploaded',name:file.name,size:file.size} : {status:'empty'}}
+      onFile={f=>{setFile(f);setError('');}} onRemove={()=>setFile(undefined)} />
+    {error && <p role="alert">{error}</p>}
+    <Button kind="secondary" disabled={!file || working || disabled} onClick={()=>void update()}>Match accounts</Button>
+  </details>;
+}
+
+export function LedgerPanel(props:Props) {
+  const {books,inputs,kind,disabled,checking,refresh}=props;
+  const [open,setOpen]=useState('');
+  const income=books.rows?.filter(r=>!r.source) ?? [];
+  const ready=books.state==='ready';
+  return <div className="fr-books">
+    <header>
+      <div><h3>Connected books</h3>{books.observed && <small>Checked {new Date(books.observed).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} · Lagos</small>}</div>
+      <Button kind="secondary" disabled={checking || disabled} onClick={()=>void refresh()}>
+        {checking ? 'Checking…' : ready ? 'Refresh books' : 'Check books'}</Button>
+    </header>
+    <p role={books.state==='failed'?'alert':'status'}>{books.message}</p>
+    {ready && <>
+      <small>This is a read-only check. Confirmed schedules are saved in Finance. Nothing is posted back.</small>
+      <details>
+        <summary>See what Chidi found</summary>
+        {books.summaries?.map(m=><p key={m}>{m}</p>)}
+        {!!books.amounts?.length && <div className="fr-books-table">
+          <table><caption>Posted amounts before Finance adjustments</caption>
+            <thead><tr><th>Month</th><th>Sales</th><th>Net result</th></tr></thead>
+            <tbody>{books.amounts.map(r=><tr key={r.month}><th scope="row">{r.month}</th>
+              <td>{naira(r.sales)}</td><td>{naira(r.profit)}</td></tr>)}</tbody>
+          </table>
+        </div>}
+        {!!income.length && <details><summary>Income accounts · {income.length}</summary>
+          <p>Credits appear as negative amounts. These totals check the sales records. They are never added twice.</p>
+          {income.map(row=><Details key={row.ref} row={row} />)}
+        </details>}
+      </details>
+      {(kind==='accounts'||kind==='units') && !books.has_layout && <Reference {...props} />}
+      {books.schedules?.map(s=>{
+        const input=inputs.find(i=>i.source===s.source);
+        if (!input) return null;
+        return <div key={s.source} className="fr-books-schedule">
+          <Button type="button" kind="bare" aria-expanded={open===s.source} onClick={()=>setOpen(open===s.source?'':s.source)}>
+            <strong>{s.title}</strong><span>{s.accepted?'Confirmed':open===s.source?'Close':'Review accounts'} {open===s.source?'−':'+'}</span>
+          </Button>
+          <div hidden={open!==s.source}>{open===s.source && <Review {...props} disabled={disabled||checking} schedule={s} input={input} />}</div>
+        </div>;
+      })}
+      {books.guidance?.some(g=>!books.schedules?.some(s=>s.source===g.source)) && <details>
+        <summary>What else is needed?</summary>
+        {books.guidance.filter(g=>!books.schedules?.some(s=>s.source===g.source)).map(g=>
+          <p key={g.source}><b>{inputs.find(s=>s.source===g.source)?.title}</b> · {g.message}</p>)}
+      </details>}
+    </>}
+  </div>;
+}
