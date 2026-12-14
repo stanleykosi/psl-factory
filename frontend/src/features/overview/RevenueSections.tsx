@@ -126,7 +126,7 @@ function Chart({ revenue, phone }: { revenue: Revenue; phone: boolean }) {
   const line = (vs: number[]) => vs.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
   const last = days;
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
-  const labelAt = Array.from(new Set([0, Math.round(days * 0.25), Math.round(days * 0.5), Math.round(days * 0.75), days])).filter((i) => i >= 0 && i <= days);
+  const labelAt = Array.from(new Set(phone ? [0, Math.round(days * 0.4), Math.round(days * 0.7), days] : [0, Math.round(days * 0.25), Math.round(days * 0.5), Math.round(days * 0.75), days])).filter((i) => i >= 0 && i <= days);
   const dayAt = (i: number) => (i === 0 ? period.from : series[i - 1].day);
   const endR = received[last];
   const endI = invoiced ? invoiced[last] : null;
@@ -380,7 +380,7 @@ export function Sources({ revenue }: { revenue: Revenue }) {
         aside={phone ? `${coverage.connected} of ${coverage.total} connected` : `${coverage.connected} of ${coverage.total} connected · as of ${asOfText(revenue.as_of)}`}
       />
       {!phone && (
-        <div className="ov-srow ov-srow--head" aria-hidden="true">
+        <div className="ov-srow ov-srow--head">
           {['SOURCE', 'RECEIVED', 'INVOICED', 'STILL OWED', 'SIGNED', 'RECEIVED EACH WEEK', ''].map((h, i) => (
             <span key={i} className="ov-label">{h}</span>
           ))}
