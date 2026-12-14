@@ -32,7 +32,7 @@ ACTIONS = {
     'outcomes': r'(?:show|read|check) (?:the |my |this )?(?:bid|rfp|submission) (?:outcomes?|results?|history)',
     'outcome': r'(?:record|capture|log) (?:the |a |this )?(?:submitted bid|rfp|submission) (?:outcome|result|decision)',
     'follow': r'(?:show|check) (?:the |this )?(?:bid|rfp) follow ?up',
-    'follow_draft': r'(?:draft|prepare) (?:the |a )?(?:bid|rfp) follow ?up',
+    'follow_draft': r'(?:start|create|write|draft|prepare) (?:the |a |an |this )?(?:bid|rfp) follow ?up',
     'follow_review': r'(?:review|edit) (?:the |this )?(?:bid|rfp) follow ?up',
     'follow_send': r'(?:release|send) (?:the |this )?(?:bid|rfp) follow ?up',
     'follow_confirm': r'(?:record|confirm) (?:the |a )?(?:bid|rfp) follow ?up receipt',
@@ -49,7 +49,11 @@ def submission(f, action):
     if panel['sample']:
         f.facts.append(('Environment', 'Synthetic project'))
     file = panel['file']
-    if file:
+    if f.state.get('approved_copy') and not panel['approval_recorded']:
+        f.facts.append(('Download', 'This version has no verified approval yet. I’ve withheld the file.'))
+    elif not file and f.state.get('export'):
+        f.facts.append(('Download', 'There is no retained client PDF for this version.'))
+    elif file:
         f.links.append(link('Download exact bid PDF', f'/api/v1/work/{pk}/bid-submission/pdf/{version}', download=True))
         f.facts.append(('File', f"{file['size']:,} bytes · SHA-256 {file['sha256'][:16]}"))
         f.facts.extend(('File check', item) for item in file['findings'])

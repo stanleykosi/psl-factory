@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, Checkbox, FileUpload, TextField } from '@/components';
+import { Button, Checkbox, FileUpload, Select, Table, TextField } from '@/components';
 import { confirmBooks, installLayout, errorText, naira, type Books, type LedgerApproval, type Kind, type Source } from './service';
 import './ledger.css';
 
@@ -46,6 +46,7 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved}:Props & 
   const [note,setNote]=useState('');
   const [checked,setChecked]=useState(false);
   const [working,setWorking]=useState(false);
+  const [limit,setLimit]=useState(12);
   const [notice,setNotice]=useState('');
   const [filter,setFilter]=useState('');
   const [incomplete,setIncomplete]=useState(false);
@@ -79,29 +80,28 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved}:Props & 
       </div>
       <small>Amounts use the signs in the trial balance. Credits appear as negative. Open an amount for details.</small>
       {schedule.source==='costs' && <small>Staff costs come from the HR file. Shared expenses need monthly shares for the pool @shared.</small>}
-      <div className="fr-account-list" role="region" aria-label={schedule.title} tabIndex={0}>
-        {visible.map(row=>{
+      <div className="fr-account-list" role="region" aria-label={schedule.title}>
+        {visible.slice(0,limit).map(row=>{
           const choice=choices[row.ref];
           return <div className="fr-account-row" key={row.ref}>
             <Details row={row} />
             <div className="fr-account-choice">
               {classify ? <>
-                <select aria-label={'Report line for '+keyFor(row)} disabled={busy} value={choice.code}
-                  onChange={e=>update(row.ref,{...choice,code:e.target.value,unit:''})}>
-                  <option value="">Choose a report line</option>
-                  {row.options.map(c=><option key={c} value={c}>{label(c)}</option>)}
-                </select>
-                {schedule.source==='costs' && needsUnit(choice.code) && <select aria-label={'Business unit for '+keyFor(row)}
-                  disabled={busy} value={choice.unit} onChange={e=>update(row.ref,{...choice,unit:e.target.value})}>
-                  <option value="">Choose a business unit</option>
-                  {['BaaS','IT Services','SaaS','Bank','@shared'].map(u=><option key={u} value={u}>{u==='@shared'?'Shared expense':u}</option>)}
-                </select>}
+                <Select label={'Report line for '+keyFor(row)} hideLabel disabled={busy} value={choice.code}
+                  placeholder="Choose a report line" options={row.options.map(c=>({value:c,label:label(c)}))}
+                  onChange={code=>update(row.ref,{...choice,code,unit:''})} />
+                {schedule.source==='costs' && needsUnit(choice.code) && <Select label={'Business unit for '+keyFor(row)}
+                  hideLabel placeholder="Choose a business unit" disabled={busy} value={choice.unit}
+                  onChange={unit=>update(row.ref,{...choice,unit})}
+                  options={['BaaS','IT Services','SaaS','Bank','@shared'].map(u=>({value:u,label:u==='@shared'?'Shared expense':u}))} />}
               </> : <Checkbox label="Use this balance" checked={!!choice} disabled={busy}
                 onChange={e=>update(row.ref,e.target.checked?{ref:row.ref,code:'',unit:''}:undefined)} />}
             </div>
           </div>;
         })}
         {!visible.length && <p>No accounts match this filter.</p>}
+        {visible.length>limit && <Button kind="secondary" onClick={()=>setLimit(n=>n+12)}>
+          Show more accounts · {visible.length-limit} remaining</Button>}
       </div>
       {books.complete ? <>
         <p>{classify ? remaining ? remaining+' accounts still need a choice.' : 'All accounts have a report line.'
@@ -143,6 +143,7 @@ function Reference({scope,disabled,saved}:Props) {
 export function LedgerPanel(props:Props) {
   const {books,inputs,kind,disabled,checking,refresh}=props;
   const [open,setOpen]=useState('');
+  const [visited,setVisited]=useState<string[]>([]);
   const income=books.rows?.filter(r=>!r.source) ?? [];
   const ready=books.state==='ready';
   return <div className="fr-books">
@@ -158,11 +159,14 @@ export function LedgerPanel(props:Props) {
         <summary>See what Chidi found</summary>
         {books.summaries?.map(m=><p key={m}>{m}</p>)}
         {!!books.amounts?.length && <div className="fr-books-table">
-          <table><caption>Posted amounts before Finance adjustments</caption>
-            <thead><tr><th>Month</th><th>Sales</th><th>Net result</th></tr></thead>
-            <tbody>{books.amounts.map(r=><tr key={r.month}><th scope="row">{r.month}</th>
-              <td>{naira(r.sales)}</td><td>{naira(r.profit)}</td></tr>)}</tbody>
-          </table>
+          <strong>Posted amounts before Finance adjustments</strong>
+          <Table caption="Posted amounts before Finance adjustments" rows={books.amounts}
+            rowKey={r=>r.month} empty="No monthly figures are available."
+            columns={[
+              {key:'month',header:'Month',cell:r=>r.month},
+              {key:'sales',header:'Sales',num:true,cell:r=>naira(r.sales)},
+              {key:'profit',header:'Net result',num:true,cell:r=>naira(r.profit)},
+            ]} />
         </div>}
         {!!income.length && <details><summary>Income accounts · {income.length}</summary>
           <p>Credits appear as negative amounts. These totals check the sales records. They are never added twice.</p>
@@ -174,10 +178,13 @@ export function LedgerPanel(props:Props) {
         const input=inputs.find(i=>i.source===s.source);
         if (!input) return null;
         return <div key={s.source} className="fr-books-schedule">
-          <Button type="button" kind="bare" aria-expanded={open===s.source} onClick={()=>setOpen(open===s.source?'':s.source)}>
+          <Button type="button" kind="bare" aria-expanded={open===s.source} onClick={()=>{
+            setOpen(open===s.source?'':s.source);
+            if (!visited.includes(s.source)) setVisited([...visited,s.source]);
+          }}>
             <strong>{s.title}</strong><span>{s.accepted?'Confirmed':open===s.source?'Close':'Review accounts'} {open===s.source?'−':'+'}</span>
           </Button>
-          <div hidden={open!==s.source}>{open===s.source && <Review {...props} disabled={disabled||checking} schedule={s} input={input} />}</div>
+          <div hidden={open!==s.source}>{visited.includes(s.source) && <Review {...props} disabled={disabled||checking} schedule={s} input={input} />}</div>
         </div>;
       })}
       {books.guidance?.some(g=>!books.schedules?.some(s=>s.source===g.source)) && <details>

@@ -249,6 +249,9 @@ def document_action(f, action):
     warnings = [x['text'] for x in panel.get('review_notes', [])] + list(checks.get('details', []))
     if panel.get('return_note'):
         warnings.insert(0, panel['return_note'])
+    if f.state.get('export') and not panel.get('deck_url'):
+        warnings.insert(0, 'This version has no approved PowerPoint available. You can copy the review text here.'
+                        if line == WEEKLY else 'This report has no downloadable file here. You can copy the review text.')
     if line == WEEKLY and 'approve' in verdicts and (
             document.get('id') != version or not parts or panel.get('source_checks') is not None and not checks.get('token')):
         verdicts = [item for item in verdicts if item != 'approve']

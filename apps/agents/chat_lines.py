@@ -98,7 +98,21 @@ def identify(conversation, q):
     return ''
 
 
+def pmo_followup(conversation, question, previous):
+    if conversation.persona != 'tola' or previous.get('asking'):
+        return question
+    q = normal(question)
+    if ((previous.get('action') or '').startswith('tracker_')
+            and re.fullmatch(r'(?:download|export|get) (?:the |this )?(?:excel )?template', q)):
+        return 'Download issue template'
+    if (previous.get('flow') == 'bid_receipt' or previous.get('action') == 'bid_document') and re.fullmatch(
+            r'(?:download|export|get) (?:the |this )?original(?: file| document)?', q):
+        return 'Download original bid document'
+    return question
+
+
 def intent(conversation, question, previous):
+    question = pmo_followup(conversation, question, previous)
     if previous.get('asking') in (None, 'work', 'project', 'line', 'recheck'):
         question = numbered(conversation, question)
     q = normal(command_text(question))
@@ -110,7 +124,7 @@ def intent(conversation, question, previous):
     # The menu is a picker, never a constraint on the next request. Keep its
     # ordered choices for short answers, while handling explicit requests afresh.
     if (stage == 'line' and previous.get('flow') == 'browse' or
-            stage in ('work', 'project', 'recheck') and re.match(r'^(?:please )?(?:show|review|check|start|log|prepare|list|record|what|where)\b', q)):
+            stage in ('work', 'project', 'recheck') and re.match(r'^(?:please )?(?:show|review|check|start|log|prepare|list|record|what|where|download|export)\b', q)):
         explicit = intent(conversation, question, {})
         if explicit:
             return explicit
@@ -132,7 +146,7 @@ def intent(conversation, question, previous):
         return 'action'
     if not stage and conversation.persona == 'chidi' and billing.command(q):
         return 'billing'
-    if not stage and actions.transition(q, conversation.persona)[1]:
+    if not stage and actions.transition(q, conversation.persona, previous)[1]:
         return 'action'
     if not stage and conversation.persona == 'chidi' and payments.command(q):
         return 'payment'
@@ -140,14 +154,17 @@ def intent(conversation, question, previous):
         return 'status'
     if not stage and actions.command(q, line, previous, explicit=bool(actions.work_ref(question))):
         return 'action'
-    if line and (has(BEGIN, q) or q == normal(MENU[line][0]) or has(
-            'archive|hand ?over|add a module|close (?:this |the )?project|check release readiness|'
+    # “Status of the handover” and “where is the archive?” are reads. Keep the
+    # verb forms “hand over to support” and “archive project records” as starts.
+    transfer = re.match(r'^(?:(?:please|could you|can you|would you|help me|i want to) )*(?:archive|hand ?over)\b', q)
+    if line and (has(BEGIN, q) or q == normal(MENU[line][0]) or transfer and not has(CHECK, q) or has(
+            'add a module|close (?:this |the )?project|check release readiness|'
             'escalate|follow up|plan (?:this|the|a) project', q)):
         if not stage or stage == 'line' or re.match(r'^(?:please )?(?:'+BEGIN+r')\b', q):
             return 'start'
     if not stage and (has(CHECK, q) or actions.work_ref(question)):
         return 'status'
-    if not stage and line and has('show|find|list|review|check|open my|see|pull up|locate', q):
+    if not stage and line and has('show|find|list|review|check|open my|see|pull up|locate|where is|where s|how is', q):
         return 'status'
     if not stage and previous.get('flow') == 'payment_receipt' and q in ('check again', 'refresh', 'show receipt'):
         return 'payment'
@@ -245,6 +262,7 @@ def seed(flow, line, hint):
 
 
 def route(conversation, question, previous, key, hint):
+    question = pmo_followup(conversation, question, previous)
     if previous.get('asking') in (None, 'work', 'project', 'line', 'recheck'):
         question = numbered(conversation, question)
     mode = intent(conversation, question, previous)

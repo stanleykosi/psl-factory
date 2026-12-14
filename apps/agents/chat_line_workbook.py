@@ -23,7 +23,7 @@ PATTERNS = {
     'tracker_import': r'(?:import|upload|load) ' + TRACKER + r'|import (?:the |project )?issues(?: from excel)?',
     'tracker_link': r'(?:link|connect|replace|change) ' + TRACKER,
     'tracker_sync': r'(?:sync|synchroni[sz]e|refresh|recheck) ' + TRACKER + r'|check ' + TRACKER + ' now',
-    'tracker_status': r'(?:show|review|check|read|download|get|open) (?:me )?' + TRACKER,
+    'tracker_status': r'(?:show|review|check|read|download|export|get|open) (?:me )?' + TRACKER,
 }
 
 

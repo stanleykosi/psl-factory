@@ -10,13 +10,13 @@
 .fr-account-review {display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr);justify-items:start;padding-block:8px}
 .fr-account-review>* {max-width:100%;min-width:0}
 .fr-account-review .psl-field {width:100%}
-.fr-account-list {max-height:430px;overflow:auto;width:100%;overscroll-behavior:contain}
+.fr-account-list {width:100%}
 .fr-account-row {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);padding:14px 8px;align-items:start;gap:12px;border-top:1px solid var(--rule-soft)}
 .fr-account-meta {overflow-wrap:anywhere}
 .fr-account-meta b {font-size:13px;color:var(--waiting-ink)}
 .fr .fr-account-meta details {font-size:14px;border:none;font-variant-numeric:tabular-nums;padding:6px 0}
 .fr-account-choice {display:grid;gap:6px}
-.fr-account-choice select {appearance:auto;max-width:100%;width:100%;min-width:0;min-height:42px;border:1px solid var(--ink);background:var(--surface);color:var(--ink);font-size:14px;padding:6px}
+.fr-account-choice .psl-field {width:100%;min-width:0}
 @media(max-width:660px) {
   .fr-account-row {grid-template-columns:minmax(0,1fr)}
   .fr-books-schedule>button {white-space:normal}

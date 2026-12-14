@@ -35,6 +35,8 @@ class BidDelivery(TestCase):
         current = ask(self.room, 'Confirm submission outcome', unknown)
         self.assertEqual(current.work_id, self.work.pk, current.answer)
         self.assertEqual(submission.outcomes.get().result, 'unknown')
+        proposal = ask(self.room, 'Start a bid follow-up', current)
+        self.assertIn('Confirm follow-up draft', proposal.answer)
         draft = ask(self.room, 'Draft bid follow-up', current)
         drafted = ask(self.room, 'Confirm follow-up draft', draft)
         self.assertEqual(drafted.work_id, self.work.pk, drafted.answer)

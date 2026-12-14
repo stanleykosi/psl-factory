@@ -74,6 +74,9 @@ def apply(f, panel, action):
         f.links.append(link('Download SOW', panel['pdf_url'], download=True))
     sent, previous = send['sent'], desk.get('witness')
     f.facts.append(('SOW version', f'#{version}'))
+    if f.state.get('signed_copy'):
+        f.facts.append(('Signed copy', 'The generated SOW PDF is separate from the client’s signed evidence. '
+                        'Check the recorded client response for signature evidence.'))
     if sent:
         channel = sent['how_label'] or 'Factory receipt'
         f.facts.append(('Delivered version', f"{sent['to']} · {channel} · {sent['sent_on']}"))

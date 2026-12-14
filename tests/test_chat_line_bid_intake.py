@@ -67,6 +67,10 @@ class ReplaceBid(TestCase):
         room = conversation(self.pat, self.project, 'tola')
         current = ask(room, 'Show received bid document')
         self.assertIn('wrong.docx', current.answer)
+        for phrase in ('Show bid progress', 'Download original file'):
+            opened = ask(room, phrase, current)
+            self.assertIn('wrong.docx', opened.answer)
+            self.assertEqual(opened.links, current.links)
         self.assertIn('Replace bid document', current.suggestions)
         prompt = ask(room, 'Replace bid document; deadline: skip; reason: Corrected copy from the client.', current)
         self.assertEqual(prompt.upload_case_id, str(self.project.pk), prompt.answer)

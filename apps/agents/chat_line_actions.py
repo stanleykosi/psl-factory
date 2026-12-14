@@ -155,7 +155,46 @@ def work_ref(text):
         return int(result[1])
 
 
-def transition(q, persona='tola'):
+def pmo_output(q, previous):
+    """Resolve a named document or an unambiguous follow-up, never an arbitrary project's latest file."""
+    from .chat_line_reports import WEEK, LEADERSHIP as LEADERSHIP_NAME
+    read = (r'\b(?:show|read|review|view|see|open|display|pull up|download|export|get|give|save a copy of) '
+            r'(?:(?:me|the|a|my|our|this|that|current|latest|approved|final|exact|copy of) )*')
+
+    def asks(pattern):
+        return bool(re.search(read + r'(?:' + pattern + r')\b', q))
+
+    if asks(WEEK + r'|weekly (?:power ?point|deck|pptx)|friday report|client (?:weekly |status )?(?:report|update)'):
+        return WEEKLY, 'preview'
+    if asks(LEADERSHIP_NAME + r'|monthly executive update'):
+        return LEADERSHIP, 'preview'
+    if asks(r'meeting minutes|minutes of (?:the )?meeting'):
+        return MINUTES, 'preview'
+    if asks(r'(?:signed|client signed) (?:sow|(?:statement|scope) of work)'):
+        return COMMERCIAL, 'sow_status'
+    if asks(r'sow|(?:statement|scope) of work|proposal'):
+        return COMMERCIAL, 'preview'
+    if asks(r'(?:bid|rfp) (?:submission|(?:pack )?pdf)'):
+        return RFP, 'submission'
+    if asks(r'(?:support )?hand ?over'):
+        return 'delivery-handover/v1', 'preview'
+    if asks(r'(?:project )?archive'):
+        return 'delivery-archive/v1', 'preview'
+    if asks(r'(?:emergency|incident) report'):
+        return 'pmo-emergency/v1', 'preview'
+    if asks(r'(?:power ?point|pptx|deck)'):
+        return WEEKLY, 'preview'
+    if asks(r'report|it|file|document|pdf|draft'):
+        line = previous.get('line')
+        if previous.get('work_id'):
+            if line in DOCUMENTS or line in (COMMERCIAL, 'pmo-emergency/v1'):
+                return line, 'preview'
+            if line == RFP and previous.get('action') == 'submission':
+                return RFP, 'submission'
+    return '', ''
+
+
+def transition(q, persona='tola', previous=None):
     from .chat_line_costing import ACTIONS as costing
     if persona == 'chidi':
         if re.search(r'\b(?:show|check|review|open|see) (?:me )?(?:the |this )?invoice (?:stations?|steps?|progress)\b', q):
@@ -179,7 +218,7 @@ def transition(q, persona='tola'):
         for action, pattern in operations.items():
             if re.search(r'\b(?:' + pattern + r')\b', q):
                 return name, action
-    return '', ''
+    return pmo_output(q, previous or {})
 
 
 def invoice_question(q, previous):
@@ -225,7 +264,7 @@ def plan(f, previous, hint):
     action = command(q, line, previous, explicit=bool(pk)) if f.state['flow'] == 'action' else ''
     if f.state['flow'] == 'action' and action not in RECOVERY:
         inquiry = invoice_question(q, previous) if f.conversation.persona == 'chidi' else ''
-        forced_line, step = (INVOICE, inquiry) if inquiry else transition(q, f.conversation.persona)
+        forced_line, step = (INVOICE, inquiry) if inquiry else transition(q, f.conversation.persona, previous)
         if step == 'bid_outcome' and previous.get('line') == RFP and (
                 not pk or pk == previous.get('work_id')) and not f.raw.get('project'):
             forced_line, step = RFP, 'outcome'
@@ -238,6 +277,16 @@ def plan(f, previous, hint):
     if not pk and previous.get('work_id') and (not line or previous.get('line') == line):
         if not f.raw.get('project') and not re.search(r'\b(?:my|all|another|different|other|list|invoices|issues)\b', q):
             pk = previous['work_id']
+    if f.conversation.persona == 'tola' and line == BID:
+        # Fresh bid intake is a project receipt. Existing work IDs belong to the response line.
+        f.state['line'] = line = RFP
+    if (f.conversation.persona == 'tola' and action in ('preview', 'submission', 'sow_status')
+            and re.search(r'\b(?:download|export|copy of|pdf|power ?point|pptx|deck)\b', q)):
+        f.state['export'] = True
+        if line == RFP and re.search(r'\bapproved\b', q):
+            f.state['approved_copy'] = True
+        if line == COMMERCIAL and re.search(r'\bsigned\b', q):
+            f.state['signed_copy'] = True
     f.state.update(action=action, work_id=pk, request_key=f.key)
     if not line and (action in INFORMATION or action in ('proof', 'reference', 'invoice_findings', 'invoice_recheck', 'release_invoice')):
         f.state['line'] = INVOICE
@@ -374,6 +423,10 @@ def select(f):
             ref = invoice or reference
             label = f'{title(row)} · {ref} · #{row.pk}' if ref else f'{title(row)} · #{row.pk}'
             rows.append((row.pk, label, row.case.title, reference, invoice, f'work {row.pk}'))
+        if not rows and line == RFP:
+            f.reply('I couldn’t find an existing bid response in this scope. Check the received file and team inputs '
+                    'before preparing a response. I haven’t opened a new bid.', 'Bid response needed',
+                    suggestions=['Show received bid document', 'Show bid team inputs'])
         if not rows:
             raise Unavailable('I couldn’t find matching work in these projects. Try another project or ask “What can I start?”')
         if f.waiting != 'work' and not term:

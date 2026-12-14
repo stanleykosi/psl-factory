@@ -154,6 +154,17 @@ async function download(expectBooks, report) {
     'assert not any(fromstring(z.read(n)).findall(".//{*}f") for n in z.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))',
     'info=dict(sheets=len(tabs),quickbooks=any(x.startswith("QuickBooks") for x in tabs),income="Income statement" in tabs)',
     'info.update(statements=sum(n in tabs for n in ("QuickBooks P&L", "QuickBooks balance sheet", "QuickBooks cash flow")))',
+    'def sheet(name):',
+    '    return fromstring(z.read("xl/worksheets/sheet%d.xml" % (tabs.index(name)+1)))',
+    'if "Draft and coverage" in tabs:',
+    '    title=" ".join(sheet("Draft and coverage").find(".//{*}row").itertext())',
+    '    assert "Private" in title and "Unapproved" in title',
+    '    assert "Incomplete working draft" in title or "Input checklist" in title',
+    '    checks=sheet("Inputs and checks")',
+    '    info.update(private=True, gaps=sum("Unknown" in " ".join(r.itertext()) for r in checks.findall(".//{*}row")))',
+    '    missing=[r for r in checks.findall(".//{*}row") if any("Unknown" in "".join(c.itertext()) and c.attrib.get("r","").startswith("E") for c in r)]',
+    '    assert all(all(c.find("{*}v") is None for c in row if c.attrib.get("r","").startswith("E")) for row in missing)',
+    '    info.update(unknownCounts=len(missing))',
     'if "Ledger accounts" in tabs:',
     '    page=tabs.index("Ledger accounts")+1',
     '    ledger=fromstring(z.read(f"xl/worksheets/sheet{page}.xml"))',
@@ -166,7 +177,7 @@ async function download(expectBooks, report) {
   const info=JSON.parse(verified.stdout);
   output(current, info);
   assert(!expectBooks || info.quickbooks);
-  assert(!report || info.income);
+  assert(!report || (info.income && info.private));
   if(live && report && expectBooks) {
     assert(info.entries>0 && info.linked>0 && info.linked<=info.entries, 'expected verified ledger details');
     assert.equal(info.statements,3,'expected three source statements');
@@ -275,6 +286,8 @@ try {
       await ask('invoices','Review my invoices',/invoice|project|work|payment/i,'lines');
     }
     if(live && running('desk')) {
+      const list=await ask('process catalogue','Show all Finance processes',/F01/i,'processes');
+      assert.equal(list.reply.result.metrics[0].value,'45');
       for(const [label,query,expected] of [
         ['close','Check month-end close',/close|month|project|workspace|snapshot|case|capture|receivables/i],
         ['reviews','Show open Finance reviews',/review|workspace|project|assignment|case/i],
@@ -299,7 +312,8 @@ try {
     }
   }else{
     await ask('available work','What can I start?',/work|start|role/i,'lines');
-    await ask('process catalogue','Show all PMO processes',/P01/i,'processes');
+    const list=await ask('process catalogue','Show all PMO processes',/P01/i,'processes');
+    assert.equal(list.reply.result.metrics[0].value,'63');
     await ask('issue preview','Log an issue',/project|issue|role/i,'lines');
     await screen('intake');
     await ask('cancel','Cancel',/cancel|aside|unchanged/i);

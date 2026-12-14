@@ -419,6 +419,8 @@ def apply(f, action):
                                 panel['pdf_url'], download=True))
         except PermissionDenied:
             pass
+    if f.state.get('export') and not any(x['download'] for x in f.links):
+        f.facts.append(('Download', 'No current SOW PDF is available to you for this version.'))
     describe(f, panel)
     if action in VERDICTS:
         return approvals(f, panel, action)

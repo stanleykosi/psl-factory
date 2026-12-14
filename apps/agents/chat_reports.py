@@ -17,7 +17,8 @@ from apps.finance.report_models import ReportAction, ReportEdition, ReportInput,
 from apps.policy.organisation_rules import current_set
 
 from . import chat_report_analysis as analysis, chat_report_book as workbook, chat_report_intents as language
-from . import chat_report_ledger as ledger_review, chat_report_uploads as uploads, report_answers
+from . import chat_report_history as history, chat_report_ledger as ledger_review, chat_report_uploads as uploads
+from . import report_answers
 from .chat_report_intents import has, month_label, references_books, text
 from .chat_types import Reply, link, metric
 
@@ -39,7 +40,8 @@ def matches(conversation, question, previous=None):
     previous = previous or {}
     if conversation.persona != 'chidi':
         return False
-    if previous.get('attachments') or ledger_review.matches(question, previous) or language.matches(question, previous):
+    if (previous.get('attachments') or ledger_review.matches(question, previous)
+            or history.matches(question, previous) or language.matches(question, previous)):
         return True
     if not previous and language.legacy_input(question):
         # A company projection or several workspaces need an explicit scope and a follow-up context.
@@ -68,6 +70,8 @@ def needs_worker(conversation, question, previous, *, hint=None):
     if ledger_review.matches(question, previous):
         return ledger_review.needs_worker(question, previous)
     request = language.intent(question, previous, hint)
+    if history.matches(question, previous) or request['action'] == history.ACTION:
+        return True
     if _file_prompt(question, previous, request['action']):
         return False
     if request['action'] == 'download' and previous.get('stage') == 'comparison' and not request.get('time_explicit'):
@@ -164,6 +168,8 @@ def _file(state, label):
 def _context(request, key, stage='', **extra):
     state = {field: request[field] for field in ('kind', 'period', 'cutoff', 'day_explicit', 'case_id', 'other', 'other_cutoff', 'action')
              if request.get(field)}
+    if request.get('action') == history.ACTION and request.get('signed_version'):
+        state['signed_version'] = request['signed_version']
     state.update(key=str(key), stage=stage, **extra)
     return state
 
@@ -344,6 +350,8 @@ def current(conversation, state):
                 return False
         if state.get('case_id'):
             case = _workspace(conversation, state['case_id'])
+            if state.get('stage') == history.ACTION:
+                return history.current(conversation, case, state)
             if state.get('stage') == 'ledger':
                 target = (str(case.pk), state.get('ledger_pin'), state.get('step') == 'saved',
                           state.get('batch'), state.get('reading'), state.get('grant'))
@@ -690,6 +698,9 @@ def _edition(case, request, key, view, question='', previous=None, *, refreshing
         lines.append('The records changed after this version was prepared. I’ve withheld its figures. '
                      'Check the latest inputs before using it.')
         status = 'Sources changed'
+        if history.offered(view):
+            lines.append('You can request the historical workbook Finance approved at the time.')
+            suggest.append(f"Download signed copy v{view['version']}")
         if 'returned' in view['allowed']:
             suggest.append(DECISIONS['returned'])
         suggest.append(REFRESH)
@@ -1005,6 +1016,20 @@ def handle(conversation, question, previous, key, *, hint=None):
         scope = {k: previous[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if previous.get(k)}
         request = language.intent(question, scope) if ledger_review.START.match(q) else scope
         request['action'] = action = ledger_review.command(question)
+    elif history.matches(question, previous):
+        scope = {k: previous[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if previous.get(k)}
+        request = language.intent(question, scope)
+        request['action'] = action = history.ACTION
+    if action == history.ACTION:
+        try:
+            request['signed_version'] = history.version(question, previous, request)
+        except ValidationError as exc:
+            return Reply(exc.messages[0], title='Choose a signed copy', status='Version needed',
+                         state=_context(dict(request, action='summary'), key, 'ready'),
+                         suggestions=['Show my latest reports'])
+    if previous.get('stage') == history.ACTION and action in (*DECISIONS, 'note', 'confirm', 'confirm_prompt'):
+        return Reply('A signed copy is read-only. Open the current report before taking a review decision.',
+                     title='Historical signed copy', status='No decision taken', suggestions=['Show my latest reports'])
     ledger_action = action in ('ledger_review', 'ledger_refresh')
     if ledger_action and not ledger_review.available():
         return ledger_review.unavailable()
@@ -1076,6 +1101,13 @@ def handle(conversation, question, previous, key, *, hint=None):
         return target
     case = target
     request['case_id'] = str(case.pk)
+    if action == history.ACTION:
+        if request.get('day_explicit') and workbook.interim(kind, request.get('cutoff')):
+            return Reply('Signed copies cover a full calendar month. Choose the month of the original approval.',
+                         title=TITLES[kind], status='Month needed',
+                         state=_context(dict(request, period='', cutoff='', day_explicit=False), key, 'period'),
+                         suggestions=[month_label(period), 'Show my latest reports'])
+        return history.handle(conversation, case, request, key)
     if ledger_action:
         return ledger_review.handle(conversation, case, request, question, previous, key)
     if _file_prompt(question, previous, action):
@@ -1211,11 +1243,17 @@ def handle(conversation, question, previous, key, *, hint=None):
 
 def download(conversation, state):
     """Verify ownership, current grants, native source versions and any pinned external observation."""
-    if not current(conversation, state) or state.get('stage') not in ('preview', 'edition', 'comparison', 'upload', 'ledger'):
+    if not current(conversation, state) or state.get('stage') not in (
+            'preview', 'edition', 'comparison', 'upload', 'ledger', history.ACTION):
         raise PermissionDenied
     actor = conversation.actor
     case = _workspace(conversation, state['case_id'])
     stem = f"{state['kind']}-{state['period']}"
+    if state['stage'] == history.ACTION:
+        result = history.download(conversation, case, state)
+        event(actor, case, 'finance.report_signed_copy_exported', edition=state['edition'], turn=state['key'],
+              approval=state['approval'], version=state['version'])
+        return result
     if state['stage'] == 'ledger':
         result = ledger_review.download(conversation, case, state)
         event(actor, case, 'finance.ledger_proposal_downloaded', source=state['source'],

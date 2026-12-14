@@ -18,7 +18,9 @@ QUESTION = 'Record bid question'
 REPLY = 'Record bid clarification reply'
 REVIEW = {key: key.title() + ' bid answer' for key in ('accept', 'edit', 'replace', 'undo')}
 ACTIONS = {
-    'answers': r'(?:show|list|check|read|review) (?:the |my |this )?(?:rfp|bid) (?:answers|requirements|matrix)',
+    'answers': (r'(?:show|list|check|read|review) (?:the |my |this )?(?:rfp|bid) (?:answers|requirements|matrix)|'
+                r'(?:start|open|create|prepare|draft|write|build|generate) (?:a |an |the |my |this )?'
+                r'(?:(?:bid|rfp) response|response to (?:this |the |an? )?(?:rfp|bid))'),
     'answer': r'(?:show|read|review) (?:the |my |this )?(?:rfp|bid) (?:answer|requirement)',
     'suggest': r'(?:draft|propose|suggest) (?:the |a |an )?(?:rfp|bid|requirement) answer',
     'reuse': r'(?:use|reuse|choose) (?:the |a )?winning (?:bid )?answer',

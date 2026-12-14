@@ -23,12 +23,20 @@ PATTERNS = {
     'team_request': r'(?:record|log|capture) (?:a |the )?(?:bid|rfp) team (?:input )?request',
     'team_block': r'(?:record|log|capture) (?:a |the )?blocked (?:bid|rfp) (?:team )?input',
     'team_input': r'(?:record|log|add|capture|update) (?:a |the )?(?:bid|rfp) team (?:input|reply|estimate)',
-    'bid_document': r'(?:show|check|review|read|download) (?:the |this |my )?(?:received |original )?(?:bid|rfp) (?:document|file|receipt|instructions)',
+    'bid_document': (r'(?:show|check|review|read|download|export) (?:the |this |my )?(?:received |original )?(?:bid|rfp) '
+                     r'(?:document|file|receipt|instructions)|(?:download|export) (?:the |this )?(?:received|original) (?:bid|rfp)'),
     'replace_bid': r'(?:replace|correct|update) (?:the |this |my )?(?:received |original )?(?:bid|rfp) (?:document|file)',
 }
 
 
 def command(q):
+    # A received bid lives on the project. Only an existing response can be
+    # selected by a work number. More specific response commands stay separate.
+    if not re.search(r'\bwork (?:item )?\d+\b', q) and re.search(
+            r'\b(?:(?:show|check|review|inspect|list|find|view|open|where is|how is|what s|what is) '
+            r'(?:me |the |this |my |our |all |current |received |pending |status of |progress of )*(?:bids?|rfps?)'
+            r'(?: progress| status| details| going| overview)?|(?:bid|rfp) (?:progress|status))(?: (?:for|in|on) .+)?$', q):
+        return 'bid_document'
     return next((key for key, pattern in PATTERNS.items() if re.search(r'\b(?:' + pattern + r')\b', q)), '')
 
 

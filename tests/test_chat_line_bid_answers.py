@@ -24,6 +24,9 @@ class Answers(TestCase):
 
     def test_separate_draft_turn_review_and_undo_then_role_revocation(self):
         self.assertNotIn(self.work.definition, chat_lines.catalogue('tola'))
+        started = ask(self.room, 'Create an RFP response')
+        self.assertEqual(started.work_id, self.work.pk, started.answer)
+        self.assertIn('R1', started.answer)
         view = ask(self.room, 'Show bid answers')
         self.assertIn('R1', view.answer)
         self.assertIn('Suggest bid answer', view.suggestions)
