@@ -1,9 +1,6 @@
 // The printed invoice from one billing-invoice read. Nothing is invented: a value the record does not hold reads "—", never 0.
-// Stage amounts are gross including tax, so the subtotal and VAT are derived from the gross at the demo rate in settings.ts and
-// the balance due is the invoice amount exactly. Money is whole minor units in BigInt: no floating point touches an amount.
+// The amount billed and the current unpaid balance are separate. Never infer tax from an example rate.
 import type { LiveInvoice } from '@/api/types';
-
-import { INVOICE_SETTINGS } from './settings';
 
 export const DASH = '—';
 const SYMBOLS: Record<string, string> = { NGN: '₦' };
@@ -22,13 +19,6 @@ export function money(minor: bigint | null, currency: string): string {
   if (minor === null) return DASH;
   const symbol = SYMBOLS[currency] ?? `${currency} `;
   return `${symbol}${grouped(minor / 100n)}.${(minor % 100n).toString().padStart(2, '0')}`;
-}
-
-/** The gross split at the configured VAT rate: net rounded half up to the kobo, VAT the remainder, so the two add back to the gross. */
-export function splitGross(gross: bigint, basisPoints: number = INVOICE_SETTINGS.vatBasisPoints) {
-  const divisor = BigInt(10000 + basisPoints);
-  const net = (gross * 10000n + divisor / 2n) / divisor;
-  return { net, vat: gross - net };
 }
 
 /** The stage as a share of the whole contract ("27.5%"), only when both are known and the contract is above zero. */
@@ -70,32 +60,36 @@ export type InvoiceDocumentModel = {
   tranche: string;
   lineTotal: string;
   subtotal: string;
-  vat: string;
+  tax: string | null;
+  taxExcluded: boolean;
+  total: string;
   balanceDue: string;
-  vatLabel: string;
 };
 
 export function documentModel(invoice: LiveInvoice): InvoiceDocumentModel {
   const { document: doc, currency } = invoice;
   const gross = toMinor(invoice.amount);
-  const split = gross === null ? null : splitGross(gross);
+  const parts = invoice.printable?.amounts;
+  const net = toMinor(parts?.net);
+  const tax = toMinor(parts?.tax);
+  const itemised = parts?.basis === 'itemised' && net !== null && tax !== null && net + tax === gross;
   const stage = doc.milestone ? `${doc.stage_label} (${doc.milestone})` : doc.stage_label;
-  const rate = INVOICE_SETTINGS.vatBasisPoints / 100;
   return {
-    reference: invoice.reference,
+    reference: invoice.printable?.number ?? invoice.reference,
     dateIssued: dateIssued(invoice.issued_at),
     billingPeriod: billingPeriod(doc.period_from, doc.period_to),
     customer: doc.customer_legal_name ?? doc.customer ?? DASH,
     address: doc.customer_address ? doc.customer_address.split('\n').filter(Boolean) : [DASH],
     description: doc.service ? `${doc.service} · ${stage}` : stage,
     // A milestone-stage invoice covers a stage, not a service month: the record holds no service period.
-    servicePeriod: DASH,
+    servicePeriod: doc.stage === 'usage' ? billingPeriod(doc.period_from, doc.period_to) : DASH,
     contractTotal: money(toMinor(doc.contract_total), currency),
     tranche: tranche(gross, toMinor(doc.contract_total)),
-    lineTotal: money(split?.net ?? null, currency),
-    subtotal: money(split?.net ?? null, currency),
-    vat: money(split?.vat ?? null, currency),
-    balanceDue: money(gross, currency),
-    vatLabel: `VAT @ ${rate}%`,
+    lineTotal: money(itemised ? net : gross, currency),
+    subtotal: money(itemised ? net : null, currency),
+    tax: itemised ? money(tax, currency) : null,
+    taxExcluded: parts?.basis === 'not_applied',
+    total: money(gross, currency),
+    balanceDue: money(toMinor(invoice.owed), currency),
   };
 }

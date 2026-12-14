@@ -147,7 +147,25 @@ class ServiceInvoiceJourney(TransactionTestCase):
         proofs = {key: evidence(owner, case, key, 'Sample payment allocation')
                   for key in ('cash_correction', 'cash_allocation')}
         assign(owner, case, receipt, coverage, proofs)
+        from apps.finance.report_models import ReportInput, ReportPreparation
+        from apps.finance.report_calculations import period_after, period_start
+        month = issue.created_at.astimezone(revenue.ZONE).strftime('%Y-%m')
+
+        def subscribe(offset, refs, state='waiting'):
+            period = period_after(period_start(month), offset)
+            for version, ref in enumerate(refs,1):
+                ReportInput.objects.create(case=case,actor=owner,source='bills',period=period,version=version,
+                    key='test',sha256='test',size=1,records=[dict(type='factory',invoice=ref)])
+            return ReportPreparation.objects.create(case=case,actor=owner,kind='receivables',
+                period=period,state=state,available=timezone.now())
+
+        number = issue.number.number
+        jobs = [subscribe(-1,[number]),subscribe(0,[number]),subscribe(1,[work.invoice.reference],'draft'),
+                subscribe(2,[number,'UNRELATED']),subscribe(3,[number],'submitted'),subscribe(4,[number],'approved')]
         allocate(owner, case, lot, issue, '12', proofs)
+        for job in jobs:
+            job.refresh_from_db()
+        self.assertEqual([j.state for j in jobs],['waiting','queued','queued','waiting','submitted','approved'])
         self.assertEqual(cash.open_amount(issue), Decimal('8'))
         day = issue.created_at.astimezone(revenue.ZONE).date().isoformat()
         selection = [dict(reference='Usage', customer=coverage.customer, invoice=work.invoice.reference,
@@ -156,6 +174,17 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.assertFalse(gaps)
         self.assertEqual([x['amount'] for x in bills], ['20.00'])
         self.assertEqual([x['amount'] for x in payments], ['12.00'])
+        printed = [dict(selection[0], invoice=number, reference='Printed')]
+        bills, payments, gaps = report_invoices.compiled(case, day[:7], printed)
+        self.assertFalse(gaps)
+        self.assertEqual([(r['invoice'], r['amount']) for r in bills + payments],
+                         [(number, '20.00'), (number, '12.00')])
+        bills, payments, gaps = report_invoices.compiled(case, day[:7], printed + selection)
+        self.assertIn('only once', gaps[0])
+        self.assertEqual((len(bills), len(payments)), (1, 1))
+        for rows, duplicate in ((printed, work.invoice.reference), (selection, number)):
+            _, _, gaps = report_invoices.compiled(case, day[:7], rows, manual_numbers=[duplicate])
+            self.assertIn('Remove manual entries', gaps[0])
 
     def test_missing_rules_withdrawal_and_permissions_hold_only_this_start(self):
         usage = self.accept()
@@ -239,7 +268,10 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.assertEqual(work.status, 'waiting', work.finding)
         self.assertFalse(InvoiceJob.objects.filter(invoice=work.invoice).exists())
         detail = f'/work/{work.pk}'
-        self.assertIn('release_invoice', self.client.get('/api/v1' + detail).json()['actions'])
+        ready = self.client.get('/api/v1' + detail).json()
+        self.assertIn('release_invoice', ready['actions'])
+        self.assertEqual(ready['invoice_release']['reference'],work.invoice.reference)
+        self.assertEqual(ready['invoice_release']['amount'],work.invoice.payload['amount'])
         queue = self.client.get('/api/v1/work?queue=needs_me&line=pmo-finance%2Fv1').json()
         self.assertIn(work.pk, [item['id'] for item in queue['items']])
         send = {'action': 'release_invoice', 'expected_revision': work.revision}
@@ -249,6 +281,10 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.client.force_login(lead)
         self.post(detail + '/actions', send, expected=202)
         self.post(detail + '/actions', send, expected=409)
+        processing = self.client.get('/api/v1' + detail).json()
+        self.assertNotIn('invoice_release',processing)
+        self.assertNotIn('release_invoice',processing['actions'])
+        self.assertEqual(processing['current_activity'],dict(label='Confirming invoice delivery',watching=True))
         with tempfile.TemporaryDirectory() as directory, self.settings(
                 FACTORY_ADAPTERS={str(work.case_id): MockFactoryInvoiceAdapter(directory)}):
             for _ in range(12):

@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the four report versions and revenue inputs for a month */
+        /** Read report versions, active preparation states and revenue inputs for a month */
         get: operations["finance_reports_month"];
         put?: never;
         /** Read the selected Excel layout and prepare a private, versioned Finance draft */
@@ -3936,6 +3936,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{case_id}/billing-invoices/{invoice_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the issued invoice or a marked copy after a confirmed client send */
+        get: operations["invoice_dispatch_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/billing-invoices/{invoice_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email a confirmed invoice contact, record a manual send, or reconcile an uncertain email */
+        post: operations["invoice_dispatch_dispatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/commercial-response": {
         parameters: {
             query?: never;
@@ -6589,6 +6623,13 @@ export interface operations {
                             state: string;
                             reason: string;
                             can_review: boolean;
+                        }[];
+                        preparations?: {
+                            /** @enum {string} */
+                            kind: "accounts" | "units" | "receivables" | "forecast";
+                            /** @enum {string} */
+                            state: "queued" | "running" | "waiting" | "failed";
+                            revision: number;
                         }[];
                     };
                 };
@@ -13237,6 +13278,12 @@ export interface operations {
                         };
                         /** @enum {string} */
                         invoice_check?: "checking" | "review" | "paused";
+                        invoice_release?: {
+                            reference: string;
+                            customer: string;
+                            currency: string;
+                            amount: string;
+                        };
                         tracking_url: string | null;
                         proofs_url: string | null;
                         project?: {
@@ -31188,6 +31235,37 @@ export interface operations {
                         preparation_id: number;
                         issue_id: number | null;
                         delivery_id: number | null;
+                        printable?: {
+                            number: string | null;
+                            replaces: string | null;
+                            amounts: {
+                                /** @enum {string} */
+                                basis: "not_applied" | "itemised" | "unitemised";
+                                net: string | null;
+                                tax: string | null;
+                            };
+                            pdf: boolean;
+                            delivery: {
+                                revision: string;
+                                copy: boolean;
+                                configured: boolean;
+                                recipient: string | null;
+                                address: string | null;
+                                latest: {
+                                    id: number;
+                                    /** @enum {string} */
+                                    status: "pending" | "sent" | "failed" | "unknown";
+                                    /** @enum {string} */
+                                    how: "email" | "portal" | "by_hand" | "whatsapp" | "courier" | "other";
+                                    recipient: string;
+                                    address: string;
+                                    /** Format: date */
+                                    date: string;
+                                    copy: boolean;
+                                } | null;
+                            } | null;
+                            hold: string | null;
+                        };
                         payments_url: string | null;
                         corrections_url: string;
                         document: {
@@ -31213,6 +31291,122 @@ export interface operations {
             405: components["responses"]["Http405"];
             409: components["responses"]["Http409"];
             422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_dispatch_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                invoice_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_dispatch_dispatch: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                invoice_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "email";
+                    revision: string;
+                } | {
+                    /** @enum {string} */
+                    action: "record";
+                    revision: string;
+                    /** @enum {string} */
+                    how: "email" | "portal" | "by_hand" | "whatsapp" | "courier" | "other";
+                    recipient: string;
+                    address: string;
+                    /** Format: date */
+                    date: string;
+                } | {
+                    /** @enum {string} */
+                    action: "reconcile";
+                    send_id: number;
+                    sent: boolean;
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @enum {string} */
+                        status: "pending" | "sent" | "failed" | "unknown";
+                        copy: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */

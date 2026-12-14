@@ -69,9 +69,10 @@ DETAIL = obj({
     'profile_adoption': obj({'configuration_id': ID, 'version': REVISION}),
     'current_activity': obj({'label': TEXT, 'watching': BOOLEAN}),
     'invoice_check': choice('checking', 'review', 'paused'),
+    'invoice_release': obj({'reference': TEXT, 'customer': TEXT, 'currency': TEXT, 'amount': TEXT}),
     'tracking_url': nullable(TEXT), 'proofs_url': nullable(TEXT),
     'project': nullable(obj({'title': TEXT, 'client': nullable(TEXT), 'pm': nullable(TEXT)})),
-}, optional=('department_handoff_url', 'profile_adoption', 'current_activity', 'project', 'invoice_check'))
+}, optional=('department_handoff_url', 'profile_adoption', 'current_activity', 'project', 'invoice_check','invoice_release'))
 # Optional: steps staff record for roles with no login (change, go-live, handover lines only).
 STAFF_RECORD_STEPS = array(obj({'key': TEXT, 'for_role': TEXT, 'label': TEXT, 'can_record': BOOLEAN,
     'recorders': array(TEXT, limit=20), 'held_reason': nullable(TEXT), 'url': TEXT}), limit=10)
@@ -599,6 +600,20 @@ def detail(request, work_id):
     check = invoice_check(work)
     if check == 'checking':
         activity = {'label': 'Checking billing evidence', 'watching': bool(progress and progress.status in factory_progress.ACTIVE)}
+    elif not check and row.get('invoice_sending') and not row.get('review_needs_update'):
+        activity = {'label': 'Confirming invoice delivery', 'watching': True}
+    release = None
+    if 'release_invoice' in actions:
+        from apps.finance.fixed_charge import preparation_access
+        from apps.identity.services import require
+        try:
+            require(request.user, work.case, 'finance.read')
+            preparation_access(request.user,work.invoice.preparation)
+        except (PermissionDenied,ValidationError):
+            actions.remove('release_invoice')
+        else:
+            release = dict(reference=work.invoice.reference,customer=work.invoice.preparation.coverage.customer,
+                           currency=work.invoice.currency,amount=work.invoice.payload['amount'])
     return {
         **summary(row), 'revision': work.revision, 'case_revision': work.case.revision,
         'tracking_url': f'/api/v1/work/{work.pk}/tracking',
@@ -616,6 +631,7 @@ def detail(request, work_id):
         'progress': {'status': progress.status, 'updated_at': progress.updated_at} if progress else None,
         **({'current_activity': activity} if activity else {}),
         **({'invoice_check': check} if check else {}),
+        **({'invoice_release': release} if release else {}),
         **staff_record_steps(request.user, work),
         **preparation(request.user, work),
     }

@@ -199,10 +199,26 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         first = of_invoice(issue.invoice)
         self.assertEqual(first, f'PSL-INV-{year}-0001')
         self.assertEqual(invoice_state.stage_list(c)[1]['invoice_reference'], first)
+        url = f'/api/v1/projects/{c.pk}/billing-invoices/{work.invoice_id}'
+        self.client.force_login(outsider)
+        self.assertIn(self.client.get(url+'/pdf').status_code,(403,404))
+        self.client.force_login(lead)
+        detail = self.client.get(url).json()['printable']
+        self.assertEqual(detail['number'],first)
+        self.assertEqual(detail['amounts']['basis'],'not_applied')
+        self.assertIsNone(detail['amounts']['tax'])
+        self.assertTrue(detail['pdf'])
+        self.assertIsNone(detail['delivery']['latest'])
+        send = dict(action='email',revision=detail['delivery']['revision'])
+        self.assertEqual(self.client.post(url+'/send',{**send,'address':'stranger@example.test'},
+                         content_type='application/json').status_code,422)
 
         # (a) Sent from PSL Factory by email to the client contact on the signed SOW, with the PDF attached.
         with override_settings(**EMAIL):
-            emailed = invoice_sends.send_email(lead, c.pk, issue.pk)
+            response = self.client.post(url+'/send',send,content_type='application/json')
+            self.assertEqual(response.status_code,200,response.content[:300])
+            emailed = invoice_sends.InvoiceSend.objects.get(pk=response.json()['id'])
+            self.assertEqual(self.client.post(url+'/send',send,content_type='application/json').status_code,409)
         self.assertEqual((emailed.status, emailed.kind, emailed.address, emailed.copy), ('sent', 'email', 'procurement@client.example', False))
         self.assertEqual(len(mail.outbox), 1)
         message = mail.outbox[0]
@@ -219,7 +235,15 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         filename, download = invoice_sends.pdf(member, c.pk, issue.pk)
         self.assertEqual(filename, f'{first}-copy.pdf')
         self.assertIn('COPY', text_of(download))
-        by_hand = invoice_sends.record_sent(lead, c.pk, issue.pk, 'by_hand', 'Client finance office', today)
+        self.assertEqual(self.client.get(url+'/pdf').content,download)
+        copy = self.client.get(url).json()['printable']['delivery']
+        self.assertTrue(copy['copy'])
+        manual = dict(action='record',revision=copy['revision'],how='by_hand',recipient='Client finance office',
+                      date=today.isoformat(),address='')
+        recorded = self.client.post(url+'/send',manual,content_type='application/json')
+        self.assertEqual(recorded.status_code,200,recorded.content[:300])
+        by_hand = invoice_sends.InvoiceSend.objects.get(pk=recorded.json()['id'])
+        self.assertEqual(self.client.post(url+'/send',manual,content_type='application/json').status_code,409)
         self.assertEqual((by_hand.status, by_hand.kind, by_hand.copy), ('sent', 'recorded', True))
         self.assertEqual((InvoiceIssue.objects.filter(invoice__case=c).count(), InvoiceNumber.objects.count()), (1, 1))
         # Without a mail provider nothing is sent and Finance is told to send it by hand.

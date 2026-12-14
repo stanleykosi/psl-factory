@@ -120,6 +120,8 @@ def capture(actor,case_id,body):
         raise ValidationError('This source reference already exists. Reconcile the original before recording a correction.')
     row = RevenueEntry.objects.create(case=case,actor=actor,**data)
     event(actor,case,'finance.activity_received',entry=row.pk)
+    from .preparation import fee_changed
+    fee_changed(row)
     return fields(row,actor,finance_cases(actor,True).filter(pk=case.pk).exists())
 
 
@@ -134,8 +136,8 @@ def decide(actor,case_id,entry_id,body):
     RevenueDecision.objects.create(actor=actor,entry=row,accepted=body['accept'],reason=body['reason'].strip())
     event(actor,case,'finance.activity_reviewed',entry=row.pk,accepted=body['accept'],
           prepared_by_reviewer=row.actor_id==actor.pk)
-    from .preparation import wake
-    wake(case,row.day.strftime('%Y-%m'),['accounts','units'],'activity_review')
+    from .preparation import fee_changed
+    fee_changed(row,reviewed=True)
     return fields(RevenueEntry.objects.get(pk=row.pk),actor,False)
 
 

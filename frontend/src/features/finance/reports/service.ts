@@ -65,14 +65,34 @@ export const capture = (case_id: string, body: Activity) =>
 export const decide = (case_id: string, entry_id: number, accept: boolean, reason: string) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/activity/{entry_id}', { params: { path: { case_id, entry_id }, ...csrfHeader }, body: { accept, reason } }));
 
-export function useData<T>(load: () => Promise<T>) {
+export function nextMonthUpdate(board: Month) {
+  const jobs = board.preparations ?? [];
+  if (jobs.some(j => j.state === 'queued' || j.state === 'running')) return 3000;
+  if (jobs.some(j => j.state === 'waiting')) return 15000;
+  return undefined;
+}
+
+export function useData<T>(load: () => Promise<T>, updateAfter?: (value:T) => number | undefined) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    void load().then((next) => { if (active) setData(next); }, (e) => { if (active) setError(errorText(e)); });
-    return () => { active = false; };
-  }, [load]);
+    let timer:ReturnType<typeof setTimeout>;
+    const read = async () => {
+      try {
+        const next = await load();
+        if (!active) return;
+        setData(next);
+        setError('');
+        const delay = updateAfter?.(next);
+        if (delay) timer = setTimeout(read,delay);
+      } catch (e) {
+        if (active) setError(errorText(e));
+      }
+    };
+    void read();
+    return () => { active = false; clearTimeout(timer); };
+  }, [load,updateAfter]);
   return { data, error };
 }
 

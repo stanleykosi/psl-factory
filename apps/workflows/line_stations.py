@@ -166,6 +166,8 @@ def next_step(work, row, current, panels):
         return _step('An invoice check could not finish. Review the reason before continuing.')
     if check == 'checking':
         return _step('Chidi is checking the billing evidence. This page will update when the checks finish.')
+    if row.get('invoice_sending') and not row.get('review_needs_update'):
+        return _step('Chidi is checking the issue and delivery receipts. No further send is needed.')
     if row.get('readiness_changed'):
         mine = bool(row.get('can_reassess') or row.get('needs_me'))
         return _step('A record this work relied on has changed. Check the change before the work goes on.' if mine

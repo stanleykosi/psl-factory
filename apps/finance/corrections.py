@@ -155,4 +155,6 @@ def apply_local(job):
         p={'correction':r.pk,'obligation_key':r.issue.obligation_key,'kind':r.kind,'amount':number(r.amount),'signed_delta':number(delta),
             'prior_face':job.intent['snapshot']['state']['face'],'adjusted_face':number(adjusted_face(r.issue)+delta),'review':job.intent['review'],'source_hash':r.evidence.sha256}
     a=InvoiceCorrectionAcceptance.objects.create(correction=r,job=job,payload=p,sha256=digest(p))
+    from .preparation import invoice_changed
+    invoice_changed(r.case,{r.issue_id},a.created_at,'invoice_corrected')
     event(job.actor,r.case,'invoice.correction_applied',correction=r.pk,acceptance=a.pk,kind=r.kind);return a.pk

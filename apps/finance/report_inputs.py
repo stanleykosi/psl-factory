@@ -60,7 +60,7 @@ SPECS = {
              'Year to date. Use positive cash in and negative cash out. Include non-cash adjustments with their effect on cash.'),
     'budget': ('Monthly targets','code amount','Monthly plan for the whole year. Use the same classifications as sales, costs and pay.'),
     'bills': ('Customer invoices and opening debts','customer invoice due type amount tax',
-              'Use one opening balance or new invoice per customer and invoice number. For new bills give the fee before tax and tax separately. For a factory bill use type factory, customer, invoice and issue date. Leave amount, tax and due blank. Its corrections and applied payments are included automatically.'),
+              'Use one opening balance or new invoice per customer and invoice number. For new bills give the fee before tax and tax separately. For a Factory invoice enter type factory, customer, issue date and the printed invoice number or original work reference. Leave amount, tax and due blank. Corrections and applied payments are included automatically.'),
     'settlements': ('Payments and corrections','customer invoice type amount',
                     'Enter positive amounts against the original bill. Separate cash applied, accepted withholding and corrections.'),
     'control': ('Customer debt in the ledger','account amount',

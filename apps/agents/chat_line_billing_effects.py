@@ -46,12 +46,13 @@ def _send_state(f, issue):
 
 
 def _document(f, issue):
-    copy = invoice_sends.sent_before(issue)
+    state = invoice_sends.delivery_state(issue)
+    copy = state['copy']
     document = invoice_sends.document(issue)
     f.facts.extend([('PDF', 'Copy' if copy else 'Original'), ('Billing stage', document['description']),
                     ('Due', document['due_on'] or 'No due date recorded')])
     latest = issue.sends.order_by('-pk').first()
-    return dict(document=document, copy=copy, latest=latest.pk if latest else None,
+    return dict(document=document, copy=copy, dispatch=state['revision'], latest=latest.pk if latest else None,
                 status=latest.status if latest else None)
 
 
@@ -76,8 +77,7 @@ def email(f, issue):
             'I’ll email this PDF to the recorded client contact. This sends a real message.',
             durable=True, contact=contact, **data)
     row = invoice_sends.send_email(f.actor, f.case.pk, issue.pk, operation_key=UUID(f.key),
-                                    expected=f.case.revision, expected_contact=contact,
-                                    expected_copy=data['copy'], expected_last_send=data['latest'])
+                                    expected=data['dispatch'], expected_case=f.case.revision)
     if row.status == 'sent':
         description = 'a copy of' if row.copy else 'invoice'
         return receipt(f, issue, f'The mail server accepted {description} {issue.number.number} for {address}.',
@@ -102,8 +102,12 @@ def _manual(f, issue):
                   suggestions=['Today', 'Yesterday'])
     where = f.field('where', 'Address', 'Which address or destination did you use? Say “skip” if it isn’t needed.',
                     max_len=300, skip=True, suggestions=['Skip'])
+    if date.fromisoformat(day) < timezone.localdate(issue.created_at):
+        f.clear('sent_on')
+        f.ask('sent_on', 'The delivery cannot predate the issued invoice. When did you send it?')
     confirm(f, issue, 'Confirm manual send', 'I’ll record the delivery you already made. No email will be sent.', **data)
-    row = invoice_sends.record_sent(f.actor, f.case.pk, issue.pk, how, who, date.fromisoformat(day), where or '')
+    row = invoice_sends.record_sent(f.actor, f.case.pk, issue.pk, how, who, date.fromisoformat(day), where or '',
+                                    expected=data['dispatch'])
     return receipt(f, issue, f'I recorded your delivery of {issue.number.number} to {row.sent_to} '
                    f'on {say_day(row.sent_on)} · {row.get_how_display()}.',
                    'Copy recorded' if row.copy else 'Send recorded', ['Check invoice status', 'Download invoice PDF'],
@@ -124,7 +128,7 @@ def _settle(f, issue):
                    max_len=300)
     confirm(f, issue, 'Confirm email reconciliation', 'I’ll record your verified outcome. This won’t send another email.',
             send=row.pk, pdf=row.pdf_sha256, status=row.status)
-    settled = invoice_sends.settle(f.actor, f.case.pk, row.pk, result == 'sent', note)
+    settled = invoice_sends.settle(f.actor, f.case.pk, row.pk, result == 'sent', note, issue_id=issue.pk)
     return receipt(f, issue, f'Your mailbox check is recorded for {issue.number.number}. '
                    f'You confirmed “{settled.get_status_display()}”.', 'Reconciled', ['Check invoice status'],
                    send_id=settled.pk)

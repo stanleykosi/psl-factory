@@ -95,8 +95,12 @@ def options(request):
                 drivers=[dict(unit=k,services=v) for k,v in revenue.DRIVERS.items()])
 
 
-@endpoint(response=obj(dict(reports=array(obj(TITLE)),recent=array(obj(TITLE)),checks=array(CHECK),activity=array(ENTRY))),
-          summary='Read the four report versions and revenue inputs for a month')
+PENDING = obj(dict(kind=KIND,state=choice('queued','running','waiting','failed'),revision=COUNT))
+
+
+@endpoint(response=obj(dict(reports=array(obj(TITLE)),recent=array(obj(TITLE)),checks=array(CHECK),activity=array(ENTRY),
+                            preparations=array(PENDING,limit=4)),optional=('preparations',)),
+          summary='Read report versions, active preparation states and revenue inputs for a month')
 def month(request,case_id,period):
     return reports.board(request.user,case_id,period)
 

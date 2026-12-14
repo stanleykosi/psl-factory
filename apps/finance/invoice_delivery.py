@@ -82,6 +82,9 @@ def _record_reserved_receipt(job,value):
         # PSL's client-facing number, once, when the invoice is first issued (apps/finance/invoice_numbers.py).
         from .invoice_numbers import assign
         assign(receipt)
+        if created:
+            from .preparation import invoice_changed
+            invoice_changed(i.case,{receipt.pk},receipt.created_at,'invoice_issued')
     else:
         receipt,created=InvoiceDelivery.objects.get_or_create(invoice=i,defaults={'job':job,'recipient_id':value['recipient'],'payload':invoices.delivery_payload(i),'sha256':value['delivery_hash']})
         if receipt.recipient_id!=value['recipient']:raise ValidationError('Invoice already delivered to a different reserved principal')

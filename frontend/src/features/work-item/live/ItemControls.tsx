@@ -10,6 +10,7 @@ import type { ApiError } from '@/api/errors';
 import type { LiveWorkItem } from '@/api/types';
 import { Button, Callout, Dialog, IconButton, MenuButton, useToastWhen, type MenuItem } from '@/components';
 import { workItemCommands } from '@/features/workspace/workItemCommands';
+import { money, toMinor } from '@/features/finance/invoice-document/model';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
 import { heldMark, readMark, useReleaseMark, writeMark } from './releaseMark';
@@ -141,7 +142,13 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false }: {
           onCancel={() => setConfirmingRelease(null)}
           onAction={() => void confirmRelease()}
         >
-          <p>This requests delivery to the approved recipient. You can’t undo it here.</p>
+          {item.invoice_release ? (
+            <>
+              <p><strong>{item.invoice_release.reference}</strong> · {item.invoice_release.customer}</p>
+              <p>{money(toMinor(item.invoice_release.amount), item.invoice_release.currency)} will be issued to the PSL invoice register.</p>
+              <p>Open the issued invoice to send a client copy or record how you sent it. Issuing cannot be undone here.</p>
+            </>
+          ) : <p>This requests delivery to the approved recipient. You can’t undo it here.</p>}
         </Dialog>
       )}
       {confirming && cancel && (

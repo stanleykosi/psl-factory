@@ -3,9 +3,21 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ActivityForm } from '@/features/finance/reports/ActivityForm';
 import type { Month, Options } from '@/features/finance/reports/service';
+import { nextMonthUpdate } from '@/features/finance/reports/service';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 afterEach(cleanup);
+
+it('refreshes pending Finance checks, backs off while waiting for inputs, and stops on failure or completion',()=>{
+  const board: Month = { reports:[],recent:[],checks:[],activity:[] };
+  const follow = (state:NonNullable<Month['preparations']>[number]['state']) =>
+    nextMonthUpdate({...board,preparations:[{kind:'accounts',revision:1,state}]});
+  expect(follow('queued')).toBe(3000);
+  expect(follow('running')).toBe(3000);
+  expect(follow('waiting')).toBe(15000);
+  expect(follow('failed')).toBeUndefined();
+  expect(nextMonthUpdate(board)).toBeUndefined();
+});
 
 const options:Options = { finance:[], tracking:[], drivers:[{ unit:'BaaS', services:['Verification'] }] };
 const activity:Month['activity'][number] = {

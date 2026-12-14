@@ -11,6 +11,7 @@ import { Link, Loading, PageTitle } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { InvoiceDocument } from './InvoiceDocument';
+import { ClientDelivery } from './ClientDelivery';
 
 type State = { status: 'loading' } | { status: 'error'; error: ApiError } | { status: 'ready'; invoice: LiveInvoice };
 
@@ -39,5 +40,14 @@ export function InvoiceDocumentView({ caseId, invoiceId }: { caseId: string; inv
       </section>
     );
   }
-  return <InvoiceDocument invoice={state.invoice} />;
+  const reload = async () => {
+    const invoice = await call(liveApi.GET('/api/v1/projects/{case_id}/billing-invoices/{invoice_id}', {
+      params: {path:{case_id:caseId,invoice_id:invoiceId}},
+    }));
+    setState({status:'ready',invoice});
+  };
+  return <>
+    <ClientDelivery key={`${caseId}/${invoiceId}`} caseId={caseId} invoice={state.invoice} reload={reload} />
+    <InvoiceDocument invoice={state.invoice} />
+  </>;
 }

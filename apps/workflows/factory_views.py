@@ -441,6 +441,16 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
                 row.update(state='Original receipt recorded', blocker='', can_reconcile=True, needs_me=True,
                            recorded_invoice_receipt=True, next_action='Check the recorded invoice receipt before continuing')
         row['invoice_decisions']=InvoiceReview.objects.filter(invoice=work.invoice).select_related('actor').order_by('-pk')[:10]
+        # A confirmed issue is not the final receipt. Keep the same reservation
+        # visible while the worker delivers and checks it. A hold, expired lease
+        # or unknown outcome always belongs to the reconciliation controls.
+        if (jobs and work.status in ('ready','waiting') and not work.cancel_requested
+                and not work.finding.startswith('The source findings')
+                and all(j.status in ('pending','leased','confirmed') and not d.uncertain_job(j) for j in jobs)
+                and not any(t.status=='open' for t in tasks)
+                and getattr(getattr(work,'background_progress',None),'status',None) in ('queued','running','waiting')):
+            row.update(invoice_sending=True,needs_me=False,state='Confirming invoice delivery',
+                       next_action='Checking the issue and delivery receipts. No further send is needed.')
         if not jobs and work.status in ('ready', 'waiting') and row['invoice_decisions'] and row['invoice_decisions'][0].verdict == 'approve':
             from .factory_progress import invoice_release_ready
             try:

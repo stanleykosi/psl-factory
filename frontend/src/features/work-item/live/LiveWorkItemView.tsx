@@ -43,6 +43,7 @@ import { usePhoneBack } from '@/shell/AppShell';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 import { SampleLabel } from '@/shell/SampleLabel';
 import type { LiveTracking, LiveWorkItem } from '@/api/types';
+import { documentHref } from '@/features/projects/moneyModel';
 
 import { ACTOR_TAGS, nextStepKind, STATE_TAGS } from '../labels';
 import { NoAccessState, WorkErrorCard } from '../WorkItemStates';
@@ -507,7 +508,7 @@ function Overview({
   trackingError: ApiError | null;
   retryTracking: () => void;
 }) {
-  const outputHref = safeHref(item.output_url);
+  const outputHref = item.line === 'pmo-finance/v1' ? documentHref(item.output_url ?? '') : safeHref(item.output_url);
   // 6 Dec 2026 ("Yes, all lines"): every line's own stations and one real next step replace the generic five steps and figures
   // (the tracking read's `line`). On PSL's Costing line the SOW read (psl_layout) says more, and its current station's form comes
   // first. A line that serves no stations keeps the generic top.
@@ -644,7 +645,7 @@ function Overview({
         {outputHref && (
           <p>
             <a className="psl-link cmp-target" href={outputHref}>
-              Open the output
+              {item.line === 'pmo-finance/v1' ? 'Open invoice' : 'Open the output'}
             </a>
           </p>
         )}

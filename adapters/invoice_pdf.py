@@ -61,11 +61,15 @@ def render(document, *, copy=False):
     _text(c, WIDTH - MARGIN - 150, y, 'Amount', 9, colour=MUTED)
     y -= 20
     _text(c, MARGIN, y, document['description'], 10)
-    _text(c, WIDTH - MARGIN - 150, y, document['amount'], 10)
+    _text(c, WIDTH - MARGIN - 150, y, document.get('net') or document['amount'], 10)
     y -= 26
     c.line(MARGIN, y, WIDTH - MARGIN, y)
     y -= 20
-    _text(c, MARGIN, y, 'Tax: not applied', 10)
+    if document.get('tax') is None:
+        _text(c, MARGIN, y, 'Tax: not applied', 10)
+    else:
+        _text(c, MARGIN, y, 'Tax', 10)
+        _text(c, WIDTH - MARGIN - 150, y, document['tax'], 10)
     y -= 22
     _text(c, MARGIN, y, 'Total due', 11, BOLD)
     _text(c, WIDTH - MARGIN - 150, y, document['amount'], 11, BOLD)

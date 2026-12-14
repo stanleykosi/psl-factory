@@ -166,13 +166,15 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
 
     def test_reservation_pins_timeout_reconciliation_and_no_blind_retry(self):
         key = uuid4()
-        values = dict(operation_key=key, expected=rev(self.case), expected_contact=invoice_sends.contact(self.issue),
-                      expected_copy=False, expected_last_send=None)
+        values = dict(operation_key=key, expected_case=rev(self.case),
+                      expected=invoice_sends.delivery_state(self.issue)['revision'])
         with patch('adapters.invoice_email.send', side_effect=TimeoutError) as provider:
-            for stale in [dict(expected=values['expected'] - 1), dict(expected_copy=True),
-                          dict(expected_last_send=999), dict(expected_contact=('Another', 'different@example.invalid'))]:
+            for stale in [dict(expected_case=values['expected_case'] - 1), dict(expected='0' * 64), dict(expected=None)]:
                 with self.assertRaises(ValidationError):
                     invoice_sends.send_email(self.lead, self.case.pk, self.issue.pk, **(values | stale))
+            for lookup, changed in [('contact', ('Another', 'different@example.invalid')), ('sent_before', True)]:
+                with patch.object(invoice_sends, lookup, return_value=changed), self.assertRaises(ValidationError):
+                    invoice_sends.send_email(self.lead, self.case.pk, self.issue.pk, **values)
             self.assertEqual(provider.call_count, 0)
             self.assertFalse(InvoiceSend.objects.exists())
             proposed = ask(self.room, f'Email invoice {self.number}')
@@ -191,7 +193,8 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
             send.refresh_from_db()
             self.assertEqual(send.status, 'failed')
             with self.assertRaises(ValidationError):
-                invoice_sends.send_email(self.lead, self.case.pk, self.issue.pk, **(values | {'expected_last_send': send.pk}))
+                current = invoice_sends.delivery_state(self.issue)['revision']
+                invoice_sends.send_email(self.lead, self.case.pk, self.issue.pk, **(values | {'expected': current}))
             self.assertEqual(provider.call_count, 1)
             refreshed = ask(self.room, 'Confirm invoice email', proposed)
             self.assertEqual(refreshed.state.get('asking'), 'confirm')

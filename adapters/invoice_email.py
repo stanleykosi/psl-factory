@@ -28,5 +28,6 @@ def send(to, subject, body, filename, pdf, message_id):
     message = EmailMessage(subject, body, settings.INVOICE_EMAIL_FROM, [to], headers={'Message-ID': message_id},
                            connection=get_connection(timeout=getattr(settings, 'EMAIL_TIMEOUT', None)))
     message.attach(filename, pdf, 'application/pdf')
-    message.send(fail_silently=False)
+    if message.send(fail_silently=False) != 1:
+        raise NotSent('The mail server did not accept the message.')
     return message_id

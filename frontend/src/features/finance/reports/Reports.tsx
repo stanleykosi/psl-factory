@@ -10,7 +10,7 @@ import { PrepareInvoiceButton } from '../PrepareInvoiceButton';
 import { ActivityForm } from './ActivityForm';
 import { ReportReader } from './ReportReader';
 import { Generate } from './Generate';
-import { coordinate, errorText, month, naira, options, today, upload, useData, type Kind, type Options } from './service';
+import { coordinate, errorText, month, naira, nextMonthUpdate, options, today, upload, useData, type Kind, type Options } from './service';
 import './reports.css';
 
 export const names: Record<Kind, string> = {
@@ -67,7 +67,7 @@ type Props = { scope: string; period: string; data: Options; edition: number; op
 
 function Board({ scope, period, data, edition, open, changeMonth, reload }: Props) {
   const load = useCallback(() => month(scope,period), [scope,period]);
-  const { data: board, error } = useData(load);
+  const { data: board, error } = useData(load, nextMonthUpdate);
   const params = useSearchParams();
   const requested = params.get('generate');
   const [kind, setKind] = useState<Kind | null>(!edition && requested && Object.hasOwn(names,requested) ? requested as Kind : null);
@@ -78,11 +78,13 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
   if (error) return <p role="alert">{error}</p>;
   if (!board) return <p role="status">Reading the selected month…</p>;
   const existing = board.reports.find(r => r.kind === kind);
-  async function select(k:Kind,id?:number) {
+  async function select(k:Kind,id?:number,follow=false) {
     if (saving) return;
     setSaving(true); setNotice(''); setFile(undefined);
     try {
-      const saved = id ?? (await coordinate(scope,period,k)).edition;
+      // Opening an active or failed check is read-only. It cannot spend
+      // another provider call or silently restart a failed preparation.
+      const saved = follow ? null : id ?? (await coordinate(scope,period,k)).edition;
       setMonitor(!saved);
       setKind(saved ? null : k);
       open(saved ?? 0);
@@ -92,10 +94,12 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
     {notice && <p role="alert">{notice}</p>}
     <div className="fr-grid">{(Object.keys(names) as Kind[]).map(k => {
       const item = board.reports.find(r => r.kind===k);
-      return <Button kind="bare" key={k} className="fr-tile" aria-pressed={item ? edition===item.id : kind===k}
-        disabled={saving} onClick={() => void select(k,item?.id)}>
-        <small>{item ? 'Version ' + item.version + ' / ' + item.state : 'From available records'}</small>
-        <strong>{names[k]}</strong><span>{summaries[k]}</span><b>{item ? 'Open report' : 'Prepare report'} →</b>
+      const job = board.preparations?.find(p=>p.kind===k);
+      const label = job && ({queued:'Queued',running:'Preparing',waiting:'Waiting for records',failed:'Needs attention'}[job.state]);
+      return <Button kind="bare" key={k} className="fr-tile" aria-pressed={kind===k || (!!item && edition===item.id)}
+        disabled={saving} onClick={() => void select(k,item?.id,!!job)}>
+        <small aria-live="polite">{label ?? (item ? 'Version ' + item.version + ' / ' + item.state : 'From available records')}</small>
+        <strong>{names[k]}</strong><span>{summaries[k]}</span><b>{job ? 'View progress' : item ? 'Open report' : 'Prepare report'} →</b>
       </Button>;
     })}</div>
     <div className="fr-actions">
