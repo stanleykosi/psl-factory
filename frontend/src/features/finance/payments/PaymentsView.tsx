@@ -109,18 +109,25 @@ function Reference({ row }: { row: InvoiceRow }) {
   );
 }
 
-/** Open the reminder, Record a payment, Review the payment: a plain link to the returned address, or its disabled form with the reason. */
+/** Recording and checking share one scoped screen. Its next action depends on the selected receipt. */
 function Actions({ row }: { row: InvoiceRow }) {
   const reasonId = `payments-why-${row.invoice_id}`;
-  const history = linkOf(row.review_payment_url) ?? linkOf(row.record_payment_url);
+  const record = linkOf(row.record_payment_url);
+  const review = linkOf(row.review_payment_url);
+  const history = review ?? record;
   if (row.status === 'paid' && history) {
     return <span className="payments__actions"><a href={history}>View payment history</a></span>;
   }
+  const shared = `${PAYMENTS_PATH}/${row.case_id}/invoices/${row.issue_id}/record`;
   const actions = [
     { key: 'reminder', label: 'Open the reminder', href: reminderLink(row), extra: row.has_reminder_draft ? 'Draft ready' : undefined },
-    { key: 'record', label: 'Record a payment', href: linkOf(row.record_payment_url) },
-    { key: 'review', label: 'Review the payment', href: linkOf(row.review_payment_url) },
-  ];
+    { key: 'record', label: 'Record a payment', href: record },
+    { key: 'review', label: 'Review the payment', href: review },
+  ].filter(({ key, href }) => {
+    if (key === 'review' && record === shared) return Boolean(href && href !== shared);
+    if (key === 'record' && review === shared) return Boolean(href);
+    return true;
+  });
   return (
     <span className="payments__actions">
       {actions.map((action) =>

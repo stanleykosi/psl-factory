@@ -8,7 +8,7 @@ export const pmoFinance = engineForm({
   startLabel: 'Start invoice',
   projectBound: ['due_date'],
   labels: {
-    mode: { label: 'Start from', valueLabels: { completion: 'A completed milestone', preparation: 'An existing preparation', usage: 'Accepted service usage' } },
+    mode: { label: 'Start from', valueLabels: { signing: 'An amount due on signing', completion: 'A completed milestone', preparation: 'An existing preparation', usage: 'Accepted service usage' } },
     coverage_id: { label: 'Billing coverage', emptyLink: {
       text: 'No billing coverage is available. Ask Finance to confirm the services and dates covered by the agreement.',
       label: 'Review project billing', path: '/money',

@@ -5,6 +5,7 @@ import json
 import tempfile
 
 from django.contrib.auth import get_user_model
+from django.db import DatabaseError, transaction
 from django.test import TransactionTestCase
 from django.utils import timezone
 
@@ -23,6 +24,28 @@ from tests.obligation_helpers import configure, factory_approve_identified
 from tests.settlement_helpers import allocate, assign, configured
 from tests.test_factory_invoice_intake import configuration
 from tests.usage_intake_helpers import fixture, prices, receive
+
+
+class UsageProtocolGuard(TransactionTestCase):
+    def test_only_the_current_exact_usage_protocol_can_start(self):
+        from apps.finance import billing, invoices
+        from apps.workflows import factory_invoice_intake as intake
+        from tests.test_factory_invoice_intake import prepared, start
+
+        sample = prepared('typed-usage-version')
+        prep = sample['prep']
+        body = dict(mode=intake.MODE, coverage=prep.coverage_id, preparation=intake.pins(prep),
+                    reference='USAGE-INVOICE', due_date='2026-11-20', existing_invoice=None)
+        for extra in ({}, {'usage_review': None}, {'usage_review': 'v2'},
+                      {'usage_review': 'v1', 'skip_review': True}):
+            payload = {**body, **extra}
+            with self.subTest(extra=extra), self.assertRaisesRegex(DatabaseError, 'Exact explicit preparation'), transaction.atomic():
+                FactoryWork.objects.create(case=sample['case'], actor=sample['actor'], key='EXACT-1',
+                    request=payload, request_hash=billing.digest(payload),
+                    preparation=prep, business_key=invoices.obligation(prep))
+        work = start(sample)
+        self.assertEqual(work.request, {**body, 'usage_review': 'v1'})
+        self.assertEqual(start(sample).pk, work.pk)
 
 
 class ServiceInvoiceJourney(TransactionTestCase):

@@ -100,7 +100,7 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
     return out;
   }, [shown]);
   const actions = finance ? [...reports,
-    ...(invoice ? [{ kind:'invoice' as const, title:startLineTitle(invoice), description:'Use a completed milestone, accepted usage or an existing preparation.' }] : []),
+    ...(invoice ? [{ kind:'invoice' as const, title:startLineTitle(invoice), description:'Bill on signing, at a completed milestone, from accepted usage or from an existing preparation.' }] : []),
     {kind:'payments' as const,title:'Review invoices and record payments',description:'Review a bill, send an approved invoice, match a payment or follow up on a balance.'},
   ] : [];
   const matching = actions.filter(r => !wide || (r.title+' '+r.description).toLowerCase().includes(q.trim().toLowerCase()));
