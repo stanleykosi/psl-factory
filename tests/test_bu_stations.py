@@ -1,0 +1,150 @@
+"""The business-unit line's eight stations (FL7 Business-unit report boards, 14 Dec 2026) over the API, on real services and PostgreSQL.
+
+Intake (a supplied event source) → the reviewer approves the sources → Chidi calculates → the totals are returned and reworked → approved →
+the Finance Lead's year to date and chart → the report's own review → publication → the recipient's receipt. A reader who may not see
+private BU figures gets none. Whatever PSL has not set stays a draft and is never decided here.
+"""
+import json
+from pathlib import Path
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+
+from apps.identity.models import Grant
+from apps.policy.operator_drafts import draft_operator_policy
+from apps.policy.services import transition
+from apps.workflows import factory, factory_bu as bu
+from apps.workflows.line_stations import LINES
+from tests import test_bu_comparison as native_fixture
+from tests.bu_helpers import source
+from tests.helpers import rev
+
+JSON = 'application/json'
+KEYS = ['revenue', 'costs', 'totals', 'ytd', 'chart', 'review', 'publish', 'scope']
+
+
+class BUStationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        native_fixture.BUFinanceComparisonTests.setUpTestData.__func__(cls)
+        f = cls.f
+        value = json.loads(Path('fixtures/factory-bu.json').read_text())
+        value.pop('classification')
+        policy = draft_operator_policy(f['preparer'], f['case'].pk, 'OPS.factory_bu_execution', value, f['e']['policy_decision'].pk, timezone.now())
+        transition(f['preparer'], policy.pk, 'validated')
+        transition(f['preparer'], policy.pk, 'active')
+        for user in (f['preparer'], f['manager']):
+            Grant.objects.get_or_create(case=f['case'], user=user, action='factory.read')
+        outsider = get_user_model().objects.create_user('bu-outsider')
+        Grant.objects.get_or_create(case=f['case'], user=outsider, action='case.read')
+        Grant.objects.get_or_create(case=f['case'], user=outsider, action='factory.read')
+        cls.outsider = outsider
+
+    def start(self):
+        f = self.f
+        self.source = source(f)
+        inputs = {'mode': 'event', 'payroll_id': None, 'source_id': self.source.pk, 'rule_ids': [], 'comparison': f['comparison']}
+        self.work = bu.start(f['preparer'], f['case'].pk, 'STATIONS', inputs, 'Selected event source', rev(f['case']))
+
+    def settle(self):
+        factory.run_until_wait(self.work.pk)
+        self.work.refresh_from_db()
+
+    def read(self, user, status=200):
+        self.client.force_login(user)
+        response = self.client.get(f'/api/v1/work/{self.work.pk}/bu-stations')
+        self.assertEqual(response.status_code, status, response.content[:400])
+        return response.json() if status == 200 else None
+
+    def act(self, user, body, status=200):
+        self.client.force_login(user)
+        self.work.refresh_from_db()
+        self.work.case.refresh_from_db(fields=['revision'])
+        payload = {'expected_revision': self.work.revision, 'case_revision': self.work.case.revision, **body}
+        response = self.client.post(f'/api/v1/work/{self.work.pk}/bu-stations', payload, content_type=JSON)
+        self.assertEqual(response.status_code, status, response.content[:500])
+        return response.json()
+
+    def test_the_stations_are_the_boards_eight_in_order(self):
+        stations, _ = LINES['finance-bu/v1']
+        self.assertEqual([s.key for s in stations], KEYS)
+        self.assertEqual([s.panel for s in stations], ['bu-stations'] * 8)
+
+    def test_a_run_from_the_source_to_the_recipients_receipt(self):
+        f = self.f
+        preparer, manager = f['preparer'], f['manager']
+        self.start()
+        self.settle()
+        page = self.read(preparer)
+        self.assertEqual((page['view'], page['stage']), ('full', 'source_review'))
+        self.assertEqual((page['sources']['count'], page['sources']['reviewed']), (1, 0))
+        self.act(preparer, {'action': 'approve_sources'})
+        self.act(preparer, {'action': 'calculate'}) if self.read(preparer)['stage'] == 'calculate' else None
+        self.settle()
+        page = self.read(preparer)
+        self.assertEqual(page['stage'], 'result_review')
+        self.assertTrue(page['viewer']['can_see_figures'])
+        self.assertEqual([u['unit'] for u in page['result']['units']], ['alpha'])
+        # a return needs a reason; the Finance Lead answers it and the totals are reviewed again
+        self.act(preparer, {'action': 'decide', 'verdict': 'return', 'note': ''}, 422)
+        self.act(preparer, {'action': 'decide', 'verdict': 'return', 'note': 'Check the alpha line.'})
+        page = self.read(preparer)
+        self.assertEqual(page['returned']['note'], 'Check the alpha line.')
+        self.act(preparer, {'action': 'send_back', 'reason': 'Checked and unchanged.'})
+        self.settle()
+        page = self.read(preparer)
+        self.assertEqual((page['stage'], page['returned']), ('result_review', None))
+        self.act(preparer, {'action': 'decide', 'verdict': 'approve'})
+        self.settle()
+        self.assertEqual(self.read(preparer)['stage'], 'publish')
+        # the saved stations come in the boards' order, and publication waits for all of them
+        self.act(preparer, {'action': 'publish'}, 409)
+        self.act(preparer, {'action': 'save', 'station': 'chart', 'values': {'points': ['alpha is the largest unit.']}}, 409)
+        self.act(preparer, {'action': 'save', 'station': 'ytd', 'values': {'draft': 'sometimes'}}, 422)
+        self.act(preparer, {'action': 'save', 'station': 'ytd', 'values': {'draft': 'held'}})
+        self.act(preparer, {'action': 'save', 'station': 'chart', 'values': {'points': []}}, 422)
+        self.act(preparer, {'action': 'save', 'station': 'chart', 'values': {'points': ['alpha is the largest unit.']}})
+        self.act(preparer, {'action': 'publish'}, 409)
+        self.act(manager, {'action': 'review_report', 'verdict': 'approve'}, 403)      # not a BU reviewer
+        self.act(preparer, {'action': 'review_report', 'verdict': 'approve'}, 403)     # the chart's own saver never reviews it
+        # the policy lets the same person review the totals, but not their own chart: a second reviewer is needed
+        reviewer = get_user_model().objects.create_user('bu-report-reviewer')
+        for action in ('case.read', 'factory.read', 'bu.review', 'evidence.add'):
+            Grant.objects.get_or_create(case=f['case'], user=reviewer, action=action)
+        self.act(reviewer, {'action': 'review_report', 'verdict': 'return', 'note': ''}, 422)
+        self.act(reviewer, {'action': 'review_report', 'verdict': 'approve'})
+        self.act(preparer, {'action': 'publish'})
+        self.settle()
+        page = self.read(manager)
+        self.assertEqual(page['view'], 'recipient')
+        self.act(manager, {'action': 'receive'})
+        self.settle()
+        self.assertEqual(self.work.status, 'verified')
+        # Scope change is never decided here
+        saved = self.act(preparer, {'action': 'save', 'station': 'scope', 'values': {'kind': 'business_unit', 'past': 'restate', 'name': 'Gamma'}})
+        self.assertIn('id', saved) if isinstance(saved, dict) else None
+        self.assertEqual(self.read(preparer)['saved']['scope']['values']['decision'], 'asked')
+
+    def test_a_reader_without_private_bu_access_gets_no_figures(self):
+        self.start()
+        self.settle()
+        self.act(self.f['preparer'], {'action': 'approve_sources'})
+        self.settle()
+        page = self.read(self.outsider)
+        self.assertIsNone(page['result'])
+        self.assertFalse(page['viewer']['can_see_figures'])
+        self.assertNotIn('1000', json.dumps(page))
+
+    def test_the_refusal_family(self):
+        self.start()
+        self.settle()
+        for body in ({'action': 'decide', 'verdict': 'approve'}, {'action': 'approve_sources'}, {'action': 'calculate'},
+                     {'action': 'save', 'station': 'ytd', 'values': {'draft': 'held'}}, {'action': 'publish'},
+                     {'action': 'review_report', 'verdict': 'approve'}, {'action': 'receive'}):
+            self.client.force_login(self.outsider)
+            payload = {'expected_revision': self.work.revision, 'case_revision': self.work.case.revision, **body}
+            response = self.client.post(f'/api/v1/work/{self.work.pk}/bu-stations', payload, content_type=JSON)
+            self.assertIn(response.status_code, (403, 404, 409), (body, response.content[:200]))
+        stranger = get_user_model().objects.create_user('bu-stranger')
+        self.read(stranger, 404)

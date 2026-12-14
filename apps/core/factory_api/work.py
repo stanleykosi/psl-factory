@@ -452,8 +452,9 @@ STATION_PANELS = {
     'finance-schedules/v1': ('finance-schedule',),
     'finance-ppe/v1': ('assets',),
     'finance-forecast/v1': ('forecast', 'forecast/disclosure', 'forecast/lifecycle'),
-    'finance-payroll/v1': ('payroll-operations', 'payroll-recovery'),
-    'finance-bu/v1': ('business-units',),
+    # 14 Dec 2026 (FL6 and FL7 boards): one panel draws each line's stations; the engine panels stay behind them for recovery
+    'finance-payroll/v1': ('payroll-stations', 'payroll-operations', 'payroll-recovery'),
+    'finance-bu/v1': ('bu-stations', 'business-units'),
     'finance-ledger/v1': ('incumbent-reference',),
     # 14 Dec 2026 (F01 · Invoicing boards): one panel draws the three stations; the old engine panels are behind it
     FINANCE_INVOICE: ('invoice-stations',),

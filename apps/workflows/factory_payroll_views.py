@@ -66,8 +66,15 @@ def presentation(actor,work):
             row['payroll']={'publication':history['publication'],'recipient_only':True,'withdrawn':True,
                             'withdrawal_history':history}
             return row
-        row.update(state='Restricted payroll work',next_action='A current nominated source reader or report recipient is required')
-        row['payroll']={'restricted':True};return row
+        try:require(actor,work.case,'payroll.read')
+        except PermissionDenied:
+            row.update(state='Restricted payroll work',next_action='A current nominated source reader or report recipient is required')
+            row['payroll']={'restricted':True};return row
+        # 14 Dec 2026 (FL6 3c): a reader the payroll visibility setting does not admit still sees where the run stands, by counts and row numbers
+        row.update(state='Totals only',next_action='Payroll rows are for admitted readers. You can see counts and held row numbers.')
+        row['payroll']={'counts_only':True}
+        from .finance_line_rows import add_payroll
+        add_payroll(actor,work,row);return row
     try:state=payroll.report(work,actor)
     except (PermissionDenied,ValidationError):state={'stage':'source','finding':'Source changed or expired. Select an exact source-owned replacement.','runs':{}}
     changed=work.status=='verified' and state['stage']!='complete'
@@ -90,4 +97,6 @@ def presentation(actor,work):
     if row['payroll']['can_publish']:
         try:payroll.native.authority(actor,q,'publish')
         except (ValidationError,PermissionDenied):row['payroll']['can_publish']=False
-    row['needs_me']=row['can_advance'] or row['payroll']['can_review'];return row
+    row['needs_me']=row['can_advance'] or row['payroll']['can_review']
+    from .finance_line_rows import add_payroll
+    add_payroll(actor,work,row);return row
