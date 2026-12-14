@@ -37,6 +37,89 @@ class DialogueChatTests(TestCase):
     ask = ops.OperationTests.ask
     complete = ops.OperationTests.complete
 
+    def test_finance_catalogue_reaches_all_guides_in_saved_conversation(self, _today):
+        from uuid import uuid4
+        from apps.agents import assistant, chat_operations
+        before = FactoryWork.objects.count()
+        for i in range(1, 46):
+            pid = f'F{i:02d}'
+            with self.subTest(process=pid):
+                turn = assistant.reserve(self.lead, self.chat.pk, uuid4(), 'Explain ' + pid)
+                self.assertEqual(turn.status, 'answered')
+                self.assertEqual(turn.operation['state']['pid'], pid)
+                self.assertTrue(chat_operations.verified(turn))
+                self.assertTrue(turn.answer.strip())
+        self.assertEqual(FactoryWork.objects.count(), before)
+
+    def test_finance_source_shortcuts_use_live_readers_or_private_forms(self, _today):
+        from uuid import uuid4
+        from apps.agents import assistant, chat_operations
+        before = FactoryWork.objects.count()
+        self.connected()
+        seen = set()
+        for tool, ids in {
+            'lines': (1, 3, 7, 9, 12, 13, 22, 23, 29, 30, 32, 39),
+            'books': (2,), 'reports': (5, 6, 8, 14, 15), 'briefing': (34,),
+            'budget': (11,), 'usage': (28,),
+            'finance_index': (16, 17, 18, 21, 31, 40, 41, 43, 44, 45),
+            'adjustments': (4,), 'performance': (10, 24, 25, 26),
+            'allocations': (19, 20), 'restatements': (27,), 'progress': (33,),
+            'hr_disclosures': (35,), 'scenarios': (36, 37, 38, 42),
+        }.items():
+            for i in ids:
+                with self.subTest(process=i):
+                    seen.add(i)
+                    turn = assistant.reserve(self.lead, self.chat.pk, uuid4(), f'Start F{i:02d}')
+                    if turn.status == 'queued':
+                        self.assertTrue(assistant.answer_claim(assistant.claim_turn(turn.pk), 'mock/flash'))
+                        turn.refresh_from_db()
+                    self.assertEqual(turn.status, 'answered')
+                    self.assertEqual(turn.operation['tool'], tool)
+                    if i in (12, 13) and turn.operation['state'].get('asking') == 'project':
+                        kind = 'inventory' if i == 13 else 'income'
+                        self.assertEqual(turn.operation['state']['raw']['kind'], kind)
+                        self.assertIn(kind, turn.operation['result']['title'])
+                    self.assertTrue(chat_operations.verified(turn), turn.answer)
+        self.assertEqual(seen, set(range(1, 46)))
+        self.assertEqual(FactoryWork.objects.count(), before)
+
+    def test_discovery_uses_the_launcher_and_switching_topics_drops_the_report(self, _today):
+        from apps.agents import chat_lines
+        from apps.core.factory_api.intake import report_choices
+        entries = chat_lines.finance_starts(self.chat, chat_lines.choices(self.chat))
+        self.assertEqual(entries[:4], report_choices(self.lead))
+        self.assertEqual(len(entries), 6)
+        menu = self.ask('What can I start?')
+        for row in entries:
+            self.assertIn(row['title'], menu['answer'])
+        self.assertNotRegex(menu['answer'], r'F[0-9]{2}')
+        from apps.agents import chat_reports
+        question = 'Switch to the invoices. Did the client pay for signing? Check what we can bill next.'
+        state = dict(stage='draft', kind='forecast', period='2026-12')
+        self.assertFalse(chat_reports.matches(self.chat, question, state))
+        self.assertTrue(chat_dialogue.freeform(self.chat, 'lines', 'reports', state, question))
+
+    def test_model_can_offer_but_not_fill_a_private_intake(self, _today):
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('prepare_work', target='new_forecast')]):
+            result = self.complete(self.ask('Help me map tomorrow’s cash needs from a new scenario.'))
+        self.assertEqual(AssistantTurn.objects.get(pk=result['id']).operation['tool'], 'scenarios')
+
+    def test_invented_references_months_and_extra_arguments_rejected(self, _today):
+        s = chat_dialogue.Session(self.chat, 'key', 'Look at work #215 in 2026-11')
+        for kwargs in [dict(number=15, month='2026-11'), dict(number=215, month='2026-12'),
+                       dict(number=215, month='2026-11', confirm=True)]:
+            with self.assertRaises((ValueError, TypeError)):
+                s.open_record('forecast_actuals', **kwargs)
+
+    def test_spoken_procedure_can_be_investigated_by_model(self, _today):
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('workflow'), call('workflow', process='F13'), answer('Check the schedule inventory.')]) as model:
+            result = self.complete(self.ask('What do we need for the loan schedule?'))
+        self.assertEqual(result['answer'], 'Check the schedule inventory.')
+        self.assertIn('F45', str(model.call_args.args[1]))
+        self.assertIn('Have these ready', str(model.call_args.args[1]))
+
     def test_model_selects_and_chains_sources_and_calculations(self, _today):
         self.connected()
         before = FactoryWork.objects.count()
@@ -54,7 +137,8 @@ class DialogueChatTests(TestCase):
         self.assertIn('Half is 22.975', result['answer'])
         self.assertTrue(result['result']['comparison']['rows'])
         self.assertEqual(self.client.get('/api/v1/assistant/turns/' + result['id'] + '/download').status_code, 200)
-        with patch('adapters.openrouter.chat_step', return_value=answer('Here’s the simpler version.')) as model:
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('recall', term='prior-1'), answer('Here’s the simpler version.')]) as model:
             reply = self.complete(self.ask('Explain that to someone who has never seen a spreadsheet.'))
         self.assertIn('simpler version', reply['answer'])
         self.assertIn('Half is 22.975', str(model.call_args.args[1]))
@@ -62,6 +146,12 @@ class DialogueChatTests(TestCase):
         row = AssistantTurn.objects.get(pk=reply['id'])
         with patch.object(chat_books, 'evidence_current', return_value=False):
             self.assertFalse(chat_dialogue.current(row.conversation, row.operation['state']))
+
+    def test_recurring_share_is_readable_without_changing_the_calculation(self, _today):
+        from apps.agents.chat_calculator import calculate
+        result = calculate(formula='(2000000 / 3871800) * 100')
+        self.assertEqual(chat_dialogue._display_number(result), '≈ 51.65556072')
+        self.assertGreater(len(result['result']), 20)
 
     def test_arbitrary_dialogue_can_change_subject_and_recover_from_a_bad_call(self, _today):
         with patch('adapters.openrouter.chat_step', side_effect=[

@@ -20,6 +20,14 @@ think with them about any subject, help write, challenge assumptions, reason thr
 on a real task. Follow the user's purpose even across digressions. Match their expertise. Default to everyday
 words and short paragraphs. Lead with the useful answer, explain unfamiliar terms through the situation,
 connect causes only when supported, and distinguish facts, possible explanations and what to check next.
+Separate book records from bank evidence. Receipt timestamps describe internal recording, verification and
+allocation. Do not infer bank clearance or advise chasing a settled invoice from timestamp spacing alone.
+Separate snapshots from activity. Equal balances show zero net change only. A claim about activity,
+ageing, recurrence, data quality or cause needs independent evidence. Cite the dates and scope of the
+observations. When several explanations fit, say what evidence would distinguish them. Never invent
+a likely cause or imply that you checked transactions when you only read closing totals.
+Use Start work for the main choices. Supporting processes are conditional steps, not extra launch options.
+Use ordinary business names. Never ask the user to remember internal process IDs or type a numbered command.
 Do not narrate tool use or give canned introductions. Use the space needed. Never patronise.
 Use the smallest set of tools that answers the question. Stop when the evidence is sufficient.
 The work tool already checks assignments, line status, invoices and report gaps across the user's workspaces.
@@ -47,16 +55,39 @@ def _schema(name, description, properties, required=()):
             parameters=dict(type='object', properties=properties, required=list(required), additionalProperties=False))}
 
 
+OPEN_RECORD = {
+    'forecast_run': ('forecast_publication', 'Draft forecast report for run'),
+    'forecast_version': ('forecast_publication', 'Show forecast report version'),
+    'contract_evidence': ('contract_terms', 'Draft contract terms from evidence'),
+    'contract_terms': ('contract_terms', 'Show contract terms'),
+    'contract_preparation': ('contract_terms', 'Show contract preparation'),
+    'forecast_actuals': ('forecast_actuals', 'Show forecast actuals for work'),
+    'adjustment': ('adjustments', 'Show reporting adjustment'),
+}
+
+
 def tools(conversation):
     available = [
         chat_calculator.SCHEMA,
-        _schema('open_station', 'Open private payroll or business unit stations using the work number in the request. '
+        _schema('open_station', 'Open the named Finance stations using the work number in the request. '
                 'Returns the station directly to the user. Does not make decisions.',
-                {'line': {'type': 'string', 'enum': ['Payroll', 'BU']},
+                {'line': {'type': 'string', 'enum': ['Payroll', 'BU', 'Fixed asset', 'Schedule', 'Forecast']},
                  'work': {'type': 'integer', 'minimum': 1, 'maximum': 9999999999999999}}, ['line', 'work']),
+        _schema('inspect_finance', 'Open a private Finance record using an explicit number from the user. '
+                'For forecast_actuals supply a work number and exact YYYY-MM month. contract_evidence '
+                'opens a draft form from evidence. Other references are record numbers. No changes.',
+                {'source': {'type': 'string', 'enum': list(OPEN_RECORD)},
+                 'number': {'type': 'integer', 'minimum': 1, 'maximum': 9999999999999999},
+                 'month': {'type': 'string', 'pattern': r'^20[0-9]{2}-(0[1-9]|1[0-2])$'}}, ['source', 'number']),
+        _schema('workflow', 'Look up Finance capabilities, required inputs and human decisions. '
+                'Omit process to list available workflows. Supply a process ID for its details. '
+                'This describes a procedure and does not check whether work happened.',
+                {'process': {'type': 'string', 'pattern': '^F(0[1-9]|[1-3][0-9]|4[0-5])$'}}),
         _schema('work', 'Current responsibilities, waits, exceptions and next steps in your scope.', {}),
         _schema('records', 'Retrieve one authorised Finance register by category. For personal priorities use work '
-                'instead. Topic can include an exact project title or record reference.',
+                'instead. Invoice covers issued balances, verified receipt allocations AND signed stages ready to bill '
+                'in one read, even before invoicing. Use this alone for customer billing status. Use the invoice reference '
+                'as topic to trace a settlement. Topic can also be a project title or record reference.',
                 {'category': {'type': 'string', 'enum': list(REGISTERS)},
                  'topic': {'type': 'string', 'maxLength': 180}}, ['category', 'topic']),
         _schema('reports', 'Latest saved Finance report versions and decision status, optionally by YYYY-MM.',
@@ -65,7 +96,7 @@ def tools(conversation):
                 'For forecast use its starting month. A check does not start a preparation.',
                 {'month': {'type': 'string', 'pattern': r'^20[0-9]{2}-(0[1-9]|1[0-2])$'},
                  'kind': {'type': 'string', 'enum': list(chat_reports.TITLES)}}, ['month', 'kind']),
-        _schema('recall', 'Find earlier relevant exchanges in this same thread by a word or short phrase.',
+        _schema('recall', 'Read an earlier exchange by phrase or the exact recall token in history. Resolve references before answering.',
                 {'term': {'type': 'string', 'minLength': 2, 'maxLength': 80}}, ['term']),
     ]
     try:
@@ -85,11 +116,21 @@ def freeform(conversation, name, active, state, question):
     """Native controls own form answers. Let the model disambiguate overlapping read intents."""
     import re
     q = qb.text(question)
+    if name == 'processes' and not state.get('step') and not state.get('asking') and not state.get('attachments'):
+        from . import chat_processes
+        # Let the model reason about spoken requests. Exact process controls and
+        # pending decisions stay with their native readers.
+        return chat_processes._staff_request(conversation, question, state) != chat_processes._text(question)
     if name not in ('lines', 'reports', 'books') or active in ('lines', 'stations', 'accounting'):
         return False
     if state.get('attachments') or state.get('asking') or re.search(
             r'\b(?:payroll|staff costs?|work #?\d+|invoice #?\d+|psl.inv|upload|attach\w*|download|export)\b|[;\n@]', question, re.I):
         return False
+    if (active == 'reports' and name in ('lines', 'reports') and state.get('stage') not in ('note', 'confirm')
+            and qb.has('invoices?|payments?|milestones?', q)
+            and not qb.has('reports?|workbooks?|forecasts?|receivables?|inputs?|ledger|source|template', q)
+            and ('?' in question or qb.has('switch|instead', q))):
+        return True
     if name == 'books':
         if qb.has(qb.INSPECT, q) and qb.has(r'files?|attachments?|documents?', q):
             return False
@@ -119,26 +160,42 @@ REGISTERS = ('projects', 'work', 'invoice', 'receipt', 'verified_cash', 'allocat
 
 
 def _facts(conversation, topic, category):
-    from django.db.models import Value
+    from django.db.models import Q, Value
     from django.db.models.functions import Lower, StrIndex
     from . import department_context as department
 
     if category not in REGISTERS or conversation.persona != 'chidi':
         raise PermissionDenied
     cases = department.conversation_cases(conversation)
+    # Readiness applies its own project and finance grants, including a project
+    # also used as an organisation anchor. Keep the register's narrower scope.
+    stage_scope = chat_briefing._scope(conversation) if category == 'invoice' else None
     if topic:
-        named = cases.annotate(mentioned=StrIndex(Lower(Value(topic)), Lower('title'))).filter(mentioned__gt=0)
+        match = Q(mentioned__gt=0)
+        if len(topic.strip()) >= 3:
+            match |= Q(title__icontains=topic.strip()) | Q(rfpcase__reference__iexact=topic.strip())
+        named = cases.annotate(mentioned=StrIndex(Lower(Value(topic)), Lower('title'))).filter(match)
         if named.exists():
             cases = named
+            stage_scope = named
     if category == 'projects':
         return dict(count=cases.count(), projects=list(cases.order_by('title', 'pk').values_list('title', flat=True)[:30]))
     groups = department.registers('chidi', cases, conversation.actor)
     group = next((g for g in groups if g.key == category), None)
     if not group:
         raise PermissionDenied
-    rows = [group.source('chidi', row) for row in group.matching_entries(topic)[:4]]
-    return dict(register=group.title, total_in_scope=group.rows.count(),
-                matching_or_recent=[dict(label=r['label'], fact=r['fact']) for r in rows])
+    rows = list(group.matching_entries(topic)[:4])
+    facts = [group.source('chidi', row) for row in rows]
+    result = [dict(label=r['label'], fact=r['fact']) for r in facts]
+    response = dict(register=group.title, total_in_scope=group.rows.count(), matching_or_recent=result)
+    if category == 'invoice':
+        from . import chat_invoice_readiness
+        from .chat_settlement_trace import attach
+        if rows:
+            attach(rows, result, cases)
+        stages, limited = chat_invoice_readiness.available(conversation, stage_scope)
+        response.update(ready_to_bill=[stage['text'] for stage in stages], limited_stage_check=limited)
+    return response
 
 
 def current(conversation, state):
@@ -183,6 +240,15 @@ def _json(value):
     return json.dumps(value, default=str, ensure_ascii=False, separators=(',', ':'))
 
 
+def _display_number(calculation):
+    """Limit recurring fractions on the card only. Keep the full tool output for reasoning."""
+    from decimal import Decimal
+    value = calculation['result']
+    if calculation.get('rounded') and len(value) > 18:
+        return '≈ ' + format(Decimal(value), '.10g')
+    return value
+
+
 class Session:
     def __init__(self, conversation, key, question):
         self.c, self.key, self.question = conversation, key, question
@@ -198,19 +264,54 @@ class Session:
             self.guards.append(row)
 
     def history(self, term=''):
+        # Share the presentation memo only while verifying this batch of prior turns.
+        # Drop it before the next model call, action or final evidence validation.
+        if hasattr(self.c, '_chat_read_cache'):
+            return self._history(term)
+        self.c._chat_read_cache = {}
+        try:
+            return self._history(term)
+        finally:
+            del self.c._chat_read_cache
+
+    def _history(self, term):
         from .chat_operations import verified, CHECK_ERRORS
         turns = self.c.turns.filter(status='answered', operation__isnull=False).exclude(pk=self.key)
-        if term:
+        import re
+        token = re.fullmatch(r'prior-([1-9]|[12][0-9]|30)', term)
+        if token:
+            turns = turns.order_by('-created_at', '-pk')[int(token[1]) - 1:int(token[1])]
+        elif term:
             from django.db.models import Q
             turns = turns.filter(Q(question__icontains=term) | Q(answer__icontains=term))
         history = []
-        for index, row in enumerate(turns.order_by('-created_at', '-pk')[:6 if term else 30]):
+        if not token:
+            turns = turns.order_by('-created_at', '-pk')[:6 if term else 30]
+        for index, row in enumerate(turns):
             op = row.operation
             state = op.get('state', {})
+            # A topic label orients follow-ups without exposing the form, its values or a record ID.
+            if not term and index < 4 and op.get('tool') == 'lines' and not op.get('files'):
+                from .chat_line_inputs import catalogue
+                label = catalogue('chidi').get(state.get('line'))
+                if label:
+                    history.append(dict(earlier_topic=label, detail='Check current records before inferring progress.'))
+                continue
             # Never pass file contents, invoice names, form answers, approval reasons or private uploads.
             if op.get('tool') not in ('guidance', 'books', 'reports', 'briefing') or op.get('files'):
                 continue
             if op['tool'] == 'books' and state.get('view') not in VIEWS:
+                continue
+            if not term and op['tool'] == 'briefing':
+                # Only a topic marker, no private question or answer. The work tool fetches
+                # the current queue if needed, so an unrelated turn never rebuilds it.
+                history.append(dict(earlier_topic='briefing', detail='Use work for the latest personal queue.'))
+                continue
+            if not term and any(g['kind'] == 'work' for g in state.get('evidence', [])):
+                # A synthesized answer can contain the whole queue. Keep its location, not its
+                # contents, until the model actually needs it. Never inherit an unrelated pin.
+                history.append(dict(earlier_topic='Finance analysis including personal work',
+                                    recall=f'prior-{index + 1}'))
                 continue
             if not term and index and (
                     op['tool'] in ('reports', 'briefing') or any(
@@ -218,6 +319,8 @@ class Session:
                 # Don't rebuild old work queues for every new question. The recall tool loads
                 # their contents only on demand and re-authorises them before returning text.
                 history.append(dict(earlier_topic=op['tool'], detail='Use recall for this earlier exchange.'))
+                continue
+            if index >= 10 and (not state.get('dialogue') or state.get('evidence')):
                 continue
             try:
                 row.conversation = self.c
@@ -274,6 +377,22 @@ class Session:
                     controls=data, movements=reply.comparison, warnings=s.get('reading_note', ''),
                     matched_accounts=qb._drivers(s.get('reports', []), s.get('windows', [])))
 
+    def open_record(self, source, number, month=None):
+        import re
+        from .chat_operations import _tool
+        if (self.c.persona != 'chidi' or type(number) is not int or not 1 <= number < 10**16
+                or str(number) not in re.findall(r'\b[0-9]+\b', self.question)):
+            raise ValueError
+        name, command = OPEN_RECORD[source]
+        prompt = f'{command} #{number}'
+        if source == 'forecast_actuals':
+            if not re.fullmatch(r'20[0-9]{2}-(0[1-9]|1[0-2])', month or '') or month not in self.question:
+                raise ValueError
+            prompt += ' in ' + month
+        elif month is not None:
+            raise ValueError
+        return name, _tool(name).handle(self.c, prompt, {}, self.key)
+
     def invoke(self, name, args):
         if name == 'calculate':
             calculation = chat_calculator.calculate(**args)
@@ -293,6 +412,18 @@ class Session:
                 return {'already_read': True, 'instruction': 'Use the existing statement controls for those dates.'}
             return self.read_books(qb._summarise(self.c, self.key, args['view'], periods, '',
                                                  args.get('fresh', False), False))
+        if name == 'workflow':
+            from . import chat_processes
+            catalogue = chat_processes.catalogue(self.c.persona)
+            if not args.get('process'):
+                from . import chat_lines
+                return {'Start work': chat_lines.finance_starts(self.c, chat_lines.choices(self.c)),
+                        'Process directory': {pid: record[0] for pid, record in catalogue.items()}}
+            pid = args['process']
+            if pid not in catalogue:
+                raise ValueError
+            reply = chat_processes._explain(self.c, pid)
+            return dict(name=reply.title, requirements=reply.answer, entry_points=reply.suggestions)
         if name == 'work':
             pin, items, checked, limited, spaces, month = chat_briefing._snapshot(self.c)
             self.guard('work', pin)
@@ -324,7 +455,7 @@ class Session:
         import re
         available = tools(self.c)
         if not re.search(r'\b[0-9]+\b', self.question):
-            available = [t for t in available if t['function']['name'] != 'open_station']
+            available = [t for t in available if t['function']['name'] not in ('open_station', 'inspect_finance')]
         names = {entry['function']['name'] for entry in available}
         context = dict(today=qb._day(), history=self.history(), request=self.question)
         if seed:
@@ -363,11 +494,16 @@ class Session:
                     self.trace.append(name)
                     self.used[identity] = call['id']
                     try:
+                        if name == 'inspect_finance':
+                            return self.open_record(**args)
                         if name == 'open_station':
                             from . import chat_finance_stations
                             if str(args['work']) not in re.findall(r'\b[0-9]+\b', self.question):
                                 raise ValueError
                             prompt = f"{args['line']} stations for work #{args['work']}"
+                            if args['line'] in ('Fixed asset', 'Schedule', 'Forecast'):
+                                from . import chat_station_records
+                                return 'station_records', chat_station_records.handle(self.c, prompt, {}, self.key)
                             return 'stations', chat_finance_stations.handle(self.c, prompt, {}, self.key)
                         if name == 'prepare_work':
                             return chat_finance_proposals.propose(self.c, self.question, self.key, **args)
@@ -389,13 +525,13 @@ class Session:
             stamp = (note + ' Oldest reading · ' if note else 'QuickBooks · ') + reply.state['as_of']
             reply.answer += '\n\n' + stamp
         if self.computations and self.primary and not reply.comparison:
-            reply.metrics = reply.metrics[:3] + [metric('Calculation', self.computations[-1]['result'],
+            reply.metrics = reply.metrics[:3] + [metric('Calculation', _display_number(self.computations[-1]),
                                                        self.computations[-1]['formula'])]
         if self.computations and not self.primary:
-            reply.metrics = [metric('Calculation', c['result'], c['formula']) for c in self.computations[-3:]]
+            reply.metrics = [metric('Calculation', _display_number(c), c['formula']) for c in self.computations[-3:]]
         reply.state.update(dialogue=True, evidence=self.guards, calls=self.trace, calculations=self.computations)
         if reply.state.get('calls'):
-            labels = {'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',
+            labels = {'workflow': 'Process guide', 'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',
                       'readiness': 'Report inputs', 'calculate': 'Calculator', 'recall': 'Conversation'}
             used = [labels[n] for n in dict.fromkeys(self.trace) if n in labels]
             if not self.primary and used:

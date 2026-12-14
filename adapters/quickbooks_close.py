@@ -149,22 +149,40 @@ def journal_entries(company, token, first, last, count, *, annual=False):
     require(type(count) is int and 0 <= count <= CAPACITY, 'capacity')
     entries = {}
     large = annual and count > qb.PAGE_SIZE
-    while len(entries) < count:
-        try:
-            raw = qb._query(company, token, 'JournalEntry', count=False, start=first, end=last,
-                            offset=len(entries) + 1, journal_page=large)
-        except qb.Unavailable as exc:
-            # Keep the original response bound, even for unusually large journals.
-            if not large or str(exc) != 'too_large':
-                raise
-            large = False
-            continue
-        require(len(raw) == min(qb.JOURNAL_PAGE_SIZE if large else qb.PAGE_SIZE, count - len(entries)), 'partial')
-        for item in raw:
-            key = item['Id']
-            require(key and key not in entries and first <= qb.iso(item['TxnDate']) <= last, 'partial')
-            require(item.get('CurrencyRef', {}).get('value', 'NGN') == 'NGN', 'wrong_currency')
-            entries[key] = item
+
+    def page(offset, size):
+        return qb._query(company, token, 'JournalEntry', count=False, start=first, end=last,
+                         offset=offset, journal_page=size == qb.JOURNAL_PAGE_SIZE)
+
+    # The annual count fixes the offsets. Overlap one adjacent page with the
+    # current request, then validate and consume them strictly in offset order.
+    # Keep the smaller-page fallback at the first unconsumed entry.
+    with ThreadPoolExecutor(max_workers=1) as ahead:
+        while len(entries) < count:
+            size = qb.JOURNAL_PAGE_SIZE if large else qb.PAGE_SIZE
+            offset = len(entries) + 1
+            pending = ahead.submit(page, offset + size, size) if annual and offset + size <= count else None
+            try:
+                for future in ([None, pending] if pending else [None]):
+                    raw = future.result() if future else page(offset, size)
+                    require(len(raw) == min(size, count - len(entries)), 'partial')
+                    for item in raw:
+                        key = item['Id']
+                        require(key and key not in entries and first <= qb.iso(item['TxnDate']) <= last, 'partial')
+                        require(item.get('CurrencyRef', {}).get('value', 'NGN') == 'NGN', 'wrong_currency')
+                        entries[key] = item
+            except qb.Unavailable as exc:
+                if not large or str(exc) != 'too_large':
+                    raise
+                # A large first page can fail while the second request is
+                # already in flight. Never hide a concurrent auth or rate error.
+                if pending and not pending.cancel():
+                    try:
+                        pending.result()
+                    except qb.Unavailable as other:
+                        if str(other) != 'too_large':
+                            raise
+                large = False
     require(len(entries) == count, 'partial')
     return entries
 

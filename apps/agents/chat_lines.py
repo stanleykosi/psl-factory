@@ -293,7 +293,32 @@ def choices(conversation, only=()):
     return result
 
 
+def finance_starts(conversation, options):
+    """Use the same report catalogue as Start work. Keep supporting stations separate."""
+    from apps.core.factory_api.intake import report_choices
+    from . import chat_reports
+    entries = []
+    if chat_reports._cases(conversation).exists():
+        entries.extend(report_choices(conversation.actor))
+    if INVOICE in dict(options):
+        entries.extend([
+            dict(kind='invoice', title=MENU[INVOICE][0],
+                 description='Check the signed agreement, completed milestone or accepted usage before billing.'),
+            dict(kind='collections', title='Review invoices and record payments',
+                 description='Check what is still owed and match payment evidence to the right invoice.'),
+        ])
+    return entries
+
+
 def browse(flow):
+    if flow.conversation.persona == 'chidi':
+        entries = finance_starts(flow.conversation, choices(flow.conversation))
+        if entries:
+            return Reply('Tell me what you want to get done. I’ll check the records and flag anything missing.\n\n'
+                         + '\n\n'.join(f"• {row['title']} — {row['description']}" for row in entries),
+                         title='Start work', status='Finance',
+                         suggestions=['Review my invoices' if row['kind'] == 'collections' else row['title']
+                                      for row in entries])
     topic = flow.state.get('topic')
     flow.title, only, prompt = PMO_MENUS.get(topic, (
         'Start work', (), 'Which would you like to start? Give me a name or number and I’ll check the source records.'))
@@ -316,6 +341,9 @@ def browse(flow):
 def seed(flow, line, hint):
     """Capture optional natural phrasing. The same project picker and form still validate every input."""
     text, raw = command_text(flow.text), flow.raw
+    if line == INVOICE and not text and isinstance(hint, dict) and hint.get('billing_request'):
+        text = hint['billing_request']
+        flow.billing_request = text
     q = normal(text)
     project = hint.get('project') if isinstance(hint, dict) else None
     if isinstance(project, str) and project.strip() and project.casefold() in text.casefold():
@@ -329,11 +357,12 @@ def seed(flow, line, hint):
                                  r'approval|review|billing|a customer', normal(candidate)):
             raw.setdefault('project', candidate)
     if line == INVOICE:
-        for match, value in [('usage', 'usage'), ('milestone|completion', 'milestone'),
-                             ('signing|signed agreement|signed sow', 'signing'), ('existing preparation', 'preparation')]:
-            if has(match, q):
-                raw.setdefault('mode', value)
-                break
+        modes = [value for pattern, value in (
+            ('usage', 'usage'), ('milestone|completion', 'milestone'),
+            ('signing|signed', 'signing'), ('existing preparation', 'preparation'),
+        ) if has(pattern, q)]
+        if len(modes) == 1 and not has('not|never|unsure|instead|without|haven t|hasn t|didn t', q):
+            raw.setdefault('mode', modes[0])
     if line == LEADERSHIP:
         if has('monthly|tuesday', q):
             raw.setdefault('kind', 'monthly' if 'monthly' in q else 'tuesday')

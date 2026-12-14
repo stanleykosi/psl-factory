@@ -1,5 +1,21 @@
 # PSL Operations Factory build state
 
+## 16 December 2026 · Finance journeys
+
+Invoice lookup includes eligible signed billing stages alongside applied cash. Calculator cards shorten recurring fractions without changing numeric evidence.
+
+Chidi can trace active allocations to the receipt and verification behind an invoice. A forecast reviewer can mention payments in their note without starting a different task.
+
+Four reports and two billing choices are visible in production. See docs/runbooks/finance-chat-coverage.md for ownership, conditional branches and required evidence. Native report preparations and source workflows have independent receipts.
+
+## 16 December 2026 · Finance chat execution
+
+Chidi can open the same fixed asset, schedule and forecast checks as the work page. Recording an inspection requires the current work revision and explicit confirmation.
+
+The 45 Finance start commands enter native tools. Accessible work is listed for payroll, forecast, business units and contract coverage. Empty results are recorded as source holds.
+
+Private Finance forms now cover adjustments, HR requests, restatements, forecast capture and reconciliation, reviewed delivery and contract terms. Payroll and business unit stations show permitted steps after intake.
+
 ## 16 December 2026 · Finance conversations and month-end preparation
 
 Chidi can select tools through OpenRouter, combine dated accounting controls with department facts, inspect report readiness and use exact arithmetic. Staff can inspect four month-end preparations together and a configured reviewer can handle a short payment. Each decision remains subject to the native policy.
