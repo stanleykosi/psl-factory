@@ -449,9 +449,10 @@ STATION_PANELS = {
     'pmo-emergency/v1': ('emergency',),
     'pmo-change/v1': ('change',),
     'pmo-issues/v1': ('issue-followup',),
-    'finance-schedules/v1': ('finance-schedule',),
-    'finance-ppe/v1': ('assets',),
-    'finance-forecast/v1': ('forecast', 'forecast/disclosure', 'forecast/lifecycle'),
+    # 14 Dec 2026 (FL4, FL5, FL8 boards): one panel draws each line's stations; an income detail keeps the schedule panel (panels_for)
+    'finance-schedules/v1': ('schedules-stations',),
+    'finance-ppe/v1': ('ppe-stations',),
+    'finance-forecast/v1': ('forecast-stations',),
     # 14 Dec 2026 (FL6 and FL7 boards): one panel draws each line's stations; the engine panels stay behind them for recovery
     'finance-payroll/v1': ('payroll-stations', 'payroll-operations', 'payroll-recovery'),
     'finance-bu/v1': ('bu-stations', 'business-units'),
@@ -462,6 +463,8 @@ STATION_PANELS = {
     'rfp-response/v1': ('bid-review', 'bid-answers', 'bid-pricing', 'bid-submission', 'bid-outcomes', 'security-estimate'),
 }
 OUTPUT_PANEL = {
+    'finance-ppe/v1': 'assets',
+    'finance-schedules/v1': 'finance-schedule',
     'delivery-go-live/v1': 'go-live-milestone',
     'rfp-response/v1': 'bid-submission',
     'finance-forecast/v1': 'forecast',
@@ -485,6 +488,8 @@ def panels_for(work, row):
     root = f'/api/v1/work/{work.pk}'
     case = f'/api/v1/projects/{work.case_id}'
     keys = STATION_PANELS.get(work.definition, ())
+    if work.definition == 'finance-schedules/v1' and (work.request or {}).get('kind') == 'income':
+        keys = ('finance-schedule',)
     panels = [{'key': key, 'url': f'{root}/{key}'} for key in keys]
     output_key = OUTPUT_PANEL.get(work.definition)
     output = f'{root}/{output_key}' if output_key else panels[0]['url'] if panels else None

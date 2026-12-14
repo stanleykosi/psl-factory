@@ -1,4 +1,9 @@
 {
+  "finance_dialogue_20261216": {
+    "completed": "Model tool selection, report checks, calculations and preparation forms.",
+    "current": "Verify the model and the native controls separately on Railway.",
+    "next": "Review additional user journeys against actual permissions and source availability."
+  },
   "staff_route_test_migration_20261216": {
     "completed": "Replaced named staff route dependencies across the 641-method inventory and its shared fixtures. Added route checks for both URL configurations.",
     "current": "All 640 retained methods passed on Railway PostgreSQL. The other method tested only the retired redirect.",

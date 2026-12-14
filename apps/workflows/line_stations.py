@@ -103,6 +103,13 @@ def invoice_preparation_steps(work, row):
     return tuple(replacements.get(s.key, s) for s in INVOICE_STEPS)
 
 
+def stations_of(work, stations):
+    """The line's stations for this work: an income detail on the schedules line keeps the line's own five."""
+    if work.definition == 'finance-schedules/v1' and (work.request or {}).get('kind') == 'income':
+        return INCOME_STATIONS
+    return stations
+
+
 def progress(work, row):
     """The line's stations in order, each 'done', 'current', 'todo' or 'skipped', and the current key (None: all done).
     None for a line with no registered stations."""
@@ -110,6 +117,7 @@ def progress(work, row):
     if entry is None:
         return None
     stations, derive = entry
+    stations = stations_of(work, stations)
     try:
         done = derive(work, row)
     except UNREADABLE:
@@ -136,6 +144,53 @@ def _step(text, for_you=False, target=None, button=None):
     return {'text': text, 'for_you': for_you, 'target': target, 'button': button}
 
 
+# FL4, FL5 and FL8 (14 Dec 2026): these three Finance lines say the reader's own turn from the grant each station needs, and the first
+# station of each says "Chidi is working" while the agent reads.
+FINANCE_STATION_LINES = ('finance-ppe/v1', 'finance-schedules/v1', 'finance-forecast/v1')
+
+
+def finance_step(work, row, current, station, panels, actor):
+    """{text, for_you, target, button} for a station of FL4, FL5 or FL8, or None for the generic wording."""
+    from . import finance_line_records as records
+    if actor is None or (work.definition == 'finance-schedules/v1' and (work.request or {}).get('kind') == 'income'):
+        return None
+    key, definition = station.key, work.definition
+    panel = row.get({'finance-ppe/v1': 'ppe', 'finance-schedules/v1': 'schedules', 'finance-forecast/v1': 'forecast'}[definition]) or {}
+    stage = ((panel.get('status') if definition == 'finance-forecast/v1' else panel.get('native')) or {}).get('stage')
+    target = station.panel if station.panel in panels else None
+    waiting = None
+    mine = False
+    if key in ('register', 'inventory', 'inputs') and not investigated(work):
+        waiting = 'Chidi is reading the ' + {'register': 'asset register', 'inventory': 'workbook', 'inputs': 'open invoices and payments'}[key] + '. Nothing is needed from you now.'
+    elif key == 'register':
+        mine = records.may_record(actor, work, 'register')
+    elif key == 'inventory':
+        mine = records.may_record(actor, work, 'inventory')
+    elif key == 'ask':
+        mine = records.may_record(actor, work, 'requests')
+    elif key == 'wait':
+        mine = records.may_record(actor, work, 'reminder')
+        if not mine:
+            waiting = 'Waiting for the schedule owners to send what they were asked for.'
+    elif key == 'inputs':
+        mine = records.may_record(actor, work, 'inputs')
+    elif key == 'opening':
+        mine = records.may_record(actor, work, 'opening')
+    elif key == 'review' and definition == 'finance-forecast/v1' and stage in (None, 'source', 'calculate', 'rework'):
+        waiting = 'The factory is calculating the forecast. Nothing is needed from you now.'
+    elif key in ('review_register', 'review', 'versions'):
+        mine = bool(row.get('needs_me'))
+    elif key in ('actuals', 'roll'):
+        mine = records.holds(actor, work.case, 'finance.forecast.actual' if key == 'actuals' else 'finance.forecast.capture')
+    if waiting:
+        return _step(waiting)
+    if not mine:
+        if key in ('register', 'inventory', 'ask', 'inputs', 'opening', 'roll', 'actuals'):
+            return _step(f'Waiting for {station.role} to {station.wait}.')
+        return None
+    return _step(station.act, True, target, station.button if target else None)
+
+
 def invoice_check(work):
     """Use the recorded wait reason, never assume that every wait means a human review."""
     if work.definition != 'pmo-finance/v1' or work.status != 'waiting' or work.cancel_requested:
@@ -153,6 +208,7 @@ def next_step(work, row, current, panels, actor=None):
     for_you is the presentation row's `needs_me`: the line's own permission and assignment answer for this reader. The invoice
     line's Send and Paid come after the factory's work, so they ask the reader's own Finance permission (`actor`)."""
     stations, _ = LINES[work.definition]
+    stations = stations_of(work, stations)
     if work.status == 'cancelled':
         return _step('This work was stopped. Its history is kept below.')
     if work.status == 'followup_needed':
@@ -183,6 +239,10 @@ def next_step(work, row, current, panels, actor=None):
     if current is None:
         return _step('Done. Nothing more is needed on this line.')
     station = next(s for s in stations if s.key == current)
+    if work.definition in FINANCE_STATION_LINES:
+        step = finance_step(work, row, current, station, panels, actor)
+        if step is not None:
+            return step
     if work.definition == 'pmo-finance/v1':
         from apps.finance import invoice_stations
         text, mine = invoice_stations.next_step(work, row, current, actor)
@@ -735,66 +795,98 @@ def _accounts(work, row):
             'verify': bool(state['document'])}
 
 
-# Income detail and schedule inventory (finance-schedules/v1). Board: LINE-finance-schedules (5 steps; the export is optional
-# and comes after verification). Native: factory_schedules.report (preparation, rebuild, returned, withdrawn, output_review, complete).
+# Income detail and schedule inventory (finance-schedules/v1). Board: LINE-finance-schedules, and for the inventory FL5 (14 Dec 2026): Inventory,
+# Ask the owners, Waiting for evidence, then the native review and the factory's check. Chidi's reading is the first station's working state.
+# Native: factory_schedules.report (preparation, rebuild, returned, withdrawn, output_review, complete); the person's recordings:
+# finance_line_records ('inventory', 'requests'). An income detail keeps the line's own five stations (INCOME_STATIONS).
+INCOME_STATIONS = (
+    agent('investigate', 'Investigate', 'Chidi', 'investigating the supplied detail'),
+    auto('prepare', 'Prepare the schedule', 'preparing the schedule', 'the schedules preparer'),
+    Station('review', 'Review the schedule', PERSON, 'the schedules reviewer', 'Review the schedule, then approve or return it.',
+            'review the schedule', 'finance-schedule', 'Go to the review'),
+    verify(),
+    Station('export', 'Export (optional)', PERSON, 'the Finance adjuster', 'Export the verified schedule if you need it.', 'export the schedule',
+            'finance-schedule', 'Go to the schedule'))
+
+
 @line('finance-schedules/v1',
-      agent('investigate', 'Investigate', 'Chidi', 'investigating the supplied detail'),
-      auto('prepare', 'Prepare the schedule', 'preparing the schedule', 'the schedules preparer'),
+      Station('inventory', 'Inventory', PERSON, 'the Finance Lead', 'Check Chidi’s inventory of the other schedules, then save it.', 'save the inventory',
+              'schedules-stations', 'Go to the inventory'),
+      Station('ask', 'Ask the owners', PERSON, 'the Finance Lead', 'Check Chidi’s requests, change the words, then send them.', 'send the requests to the owners',
+              'schedules-stations', 'Go to the requests'),
+      Station('wait', 'Waiting for evidence', PERSON, 'the schedule owners', 'Remind the owners who have not answered.', 'send what they were asked for',
+              'schedules-stations', 'Go to the evidence'),
       Station('review', 'Review the schedule', PERSON, 'the schedules reviewer', 'Review the schedule, then approve or return it.',
-              'review the schedule', 'finance-schedule', 'Go to the review'),
+              'review the schedule', 'schedules-stations', 'Go to the review'),
       verify(),
       Station('export', 'Export (optional)', PERSON, 'the Finance adjuster', 'Export the verified schedule if you need it.', 'export the schedule',
               'finance-schedule', 'Go to the schedule'))
 def _schedules(work, row):
     panel = row['schedules']
     stage = (panel.get('native') or {}).get('stage')
-    return {'investigate': investigated(work) or panel['schedule'] is not None, 'prepare': stage in ('output_review', 'complete'),
-            'review': stage == 'complete', 'export': SKIP}
+    if (work.request or {}).get('kind') == 'income':
+        return {'investigate': investigated(work) or panel['schedule'] is not None, 'prepare': stage in ('output_review', 'complete'),
+                'review': stage == 'complete', 'export': SKIP}
+    from . import finance_line_records as records
+    prepared = stage in ('output_review', 'complete')
+    saved, asked = records.latest(work, 'inventory') is not None, records.latest(work, 'requests') is not None
+    finished = stage == 'complete'
+    return {'inventory': saved or finished, 'ask': asked or finished, 'wait': prepared, 'review': stage == 'complete', 'export': SKIP}
 
 
-# Fixed asset schedule (finance-ppe/v1). Board: LINE-finance-ppe (5 steps). Native: factory_ppe.report (source_review,
-# basis_review, returned, calculation, output_review, complete).
+# Fixed asset schedule (finance-ppe/v1). Boards: FL4 Fixed assets (14 Dec 2026): Register, Review the register, Schedule, Review the schedule,
+# Reviewed. Chidi's check of the register is the first station's working state; the person records that they checked it
+# (finance_line_records 'register'). Native: factory_ppe.report (source_review, basis_review, returned, calculation, output_review, complete).
 @line('finance-ppe/v1',
-      agent('investigate', 'Investigate', 'Chidi', 'investigating the asset register'),
-      Station('register', 'Review the register', PERSON, 'the PPE reviewer', 'Review the asset register (and its dates if unclear), then approve or return it.',
-              'review the asset register', 'assets', 'Go to the review'),
-      auto('prepare', 'Prepare the schedule', 'preparing the asset schedule', 'the PPE preparer'),
+      Station('register', 'Register', PERSON, 'the Finance preparer', 'Check Chidi’s register, add any missing dates, then send it for review.',
+              'check the asset register and send it for review', 'ppe-stations', 'Go to the register'),
+      Station('review_register', 'Review the register', PERSON, 'the PPE reviewer', 'Review the asset register (and its dates if unclear), then approve or return it.',
+              'review the asset register', 'ppe-stations', 'Go to the review'),
+      auto('prepare', 'Schedule', 'preparing the asset schedule', 'the PPE preparer'),
       Station('review', 'Review the schedule', PERSON, 'the PPE reviewer', 'Review the asset schedule, then approve or return it.',
-              'review the asset schedule', 'assets', 'Go to the review'),
-      verify())
+              'review the asset schedule', 'ppe-stations', 'Go to the review'),
+      auto('verify', 'Reviewed', 'checking the reviewed schedule'))
 def _ppe(work, row):
+    from . import finance_line_records as records
     panel = row['ppe']
     stage = (panel.get('native') or {}).get('stage')
     scheduled = stage in ('calculation', 'output_review', 'complete') or stage == 'returned' and panel['schedule'] is not None
-    return {'investigate': investigated(work) or stage not in (None, 'source', 'source_review'), 'register': scheduled,
+    sent = records.latest(work, 'register') is not None
+    return {'register': scheduled or sent and stage != 'returned', 'review_register': scheduled,
             'prepare': stage in ('output_review', 'complete'), 'review': stage == 'complete'}
 
 
-# Cash forecast (finance-forecast/v1). Board: LINE-finance-forecast (7 steps; the group review for the group audience only, and the
-# actuals later, after verification). Native: factory_forecast (source, calculate, rework, review, group_policy, group_review,
-# publication, complete).
+# Cash forecast (finance-forecast/v1). Boards: FL8 Cash forecast (14 Dec 2026): Money in and out, Opening cash, Review the forecast, Internal and
+# group versions, Record the actuals, Roll forward. Chidi's reading is the first station's working state and the calculation follows the
+# second station's record. The group review is on the group audience's own work. Native: factory_forecast (source, calculate, rework, review,
+# group_policy, group_review, publication, complete); the person's recordings: finance_line_records ('inputs', 'opening').
 FORECAST_ORDER = ('source', 'calculate', 'rework', 'review', 'group_policy', 'group_review', 'publication', 'complete')
 
 
 @line('finance-forecast/v1',
-      agent('investigate', 'Investigate', 'Chidi', 'investigating the forecast sources'),
-      auto('calculate', 'Calculate the forecast', 'calculating the forecast', 'the forecast preparer'),
+      Station('inputs', 'Money in and out', PERSON, 'the forecast preparer', 'Check Chidi’s cash in and out, then save the inputs.', 'save the inputs',
+              'forecast-stations', 'Go to the inputs'),
+      Station('opening', 'Opening cash', PERSON, 'the forecast preparer', 'Check Chidi’s opening cash, then save it.', 'save the opening cash',
+              'forecast-stations', 'Go to the opening cash'),
       Station('review', 'Review the forecast', PERSON, 'the forecast reviewer', 'Review the forecast, then approve or return it.',
-              'review the forecast', 'forecast', 'Go to the forecast'),
-      Station('group', 'Group review', PERSON, 'the group reviewer', 'Review the group forecast, then approve or return it.',
-              'review the group forecast', 'forecast', 'Go to the forecast'),
-      agent('draft', 'Draft', 'Chidi', 'drafting the forecast report'),
-      auto('verify', 'Publish & verify', 'sending the forecast and checking its receipts'),
-      Station('actuals', 'Record & match actuals', PERSON, 'Finance', 'Record what actually happened and match it to the forecast.',
-              'record and match the actuals', 'forecast/lifecycle', 'Go to the actuals'))
+              'review the forecast', 'forecast-stations', 'Go to the forecast'),
+      Station('versions', 'Internal and group versions', PERSON, 'the Finance Lead', 'Check the internal version, then review the group version if there is one.',
+              'review the internal and group versions', 'forecast-stations', 'Go to the versions'),
+      Station('actuals', 'Record the actuals', PERSON, 'Finance', 'Record what actually happened and match it to the forecast.',
+              'record and match the actuals', 'forecast-stations', 'Go to the actuals'),
+      Station('roll', 'Roll forward', PERSON, 'the Finance Lead', 'Roll the unsettled items into the next forecast.', 'roll the items forward',
+              'forecast-stations', 'Go to the roll'))
 def _forecast(work, row):
+    from . import finance_line_records as records
     panel = row['forecast']
     status = panel['status']
     at = FORECAST_ORDER.index(status['stage']) if status.get('stage') in FORECAST_ORDER else -1
-    group = status.get('audience') == 'group'
-    return {'investigate': investigated(work) or at > 1, 'calculate': at > 2, 'review': at > 3,
-            'group': at > 5 if group else SKIP, 'draft': panel['document'] is not None or at > 6,
-            'actuals': False if verified(work, row) else SKIP}
+    saved, opened = records.latest(work, 'inputs') is not None, records.latest(work, 'opening') is not None
+    after = verified(work, row)
+    run = panel.get('run')
+    return {'inputs': saved or at > 3, 'opening': opened or at > 3, 'review': at > 3, 'versions': after,
+            'actuals': after and bool(run is not None and run.result.get('actuals')), 'roll': False} | (
+                {'actuals': SKIP, 'roll': SKIP} if status.get('audience') == 'group' else {})
 
 
 # Ledger source reference (finance-ledger/v1). Boards: FL2 Ledger (14 Dec 2026): Check a transaction, Review the check. Native: factory_ledger

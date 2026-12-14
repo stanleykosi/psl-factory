@@ -41,6 +41,7 @@ class BillingRouting(SimpleTestCase):
                 ('Prepare a usage invoice', 'start'),
                 ('Prepare replacement invoice', 'billing'), ('Apply approved void', 'billing'),
                 ('Record invoice payment', 'billing'), ('Reconcile invoice email', 'billing'),
+                ('The client underpaid', 'billing'), ('Review short payment', 'billing'),
                 ('Prepare an invoice from a signed SOW', 'start'), ('Review my invoices', 'status'),
                 ('Record a payment for SAMPLE-BANK-INVOICE', 'payment'), ('Verify a payment', 'payment'),
                 ('Apply this payment', 'payment'), ('Read QuickBooks invoices', '')):
@@ -268,6 +269,49 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
         self.assertIn('separate', independent.answer)
         self.assertEqual(CashAllocation.objects.count(), 1)
         self.assertEqual(CashReceipt.objects.count(), 1)
+
+    def test_short_payment_review_keeps_debt_and_rechecks_authority(self):
+        from apps.finance.models import PaymentReleaseReservation, PaymentReminderDispatch
+        from apps.policy.operator_drafts import draft_operator_policy
+        from apps.policy.services import transition
+        from apps.policy.short_payment_validators import COMPONENT
+
+        for action in ('finance.short_payment.read', 'finance.short_payment.decide'):
+            Grant.objects.get_or_create(case=self.case, user=self.lead, action=action)
+        command = f'Record invoice payment {self.number}; received on: today; how: Bank transfer; bank reference: GTB-1'
+        proposal = ask(self.room, 'Skip', ask(self.room, command + '; amount: 200000.25'))
+        paid = self.confirm(proposal, 'Confirm invoice payment')
+        debt = cash.open_amount(self.issue)
+        self.assertIn('Check short payment', paid.suggestions)
+        blocked = ask(self.room, 'The client underpaid', paid)
+        self.assertIn('Short-payment rule needed', blocked.answer)
+        self.assertIn('200,000.25', blocked.answer)
+        self.assertNotIn('Review short payment', blocked.suggestions)
+        config = draft_operator_policy(self.lead, self.case.pk, COMPONENT,
+            {'reviewer_id': self.lead.pk, 'treatments': ['record_exception']},
+            evidence(self.lead, self.case, 'policy_decision', 'Synthetic short payment decision').pk,
+            timezone.now() - timedelta(seconds=1))
+        transition(self.lead, config.pk, 'validated')
+        transition(self.lead, config.pk, 'active')
+        view = ask(self.room, f'Check short payment {self.number}')
+        self.assertIn('Review short payment', view.suggestions)
+        options = ask(self.room, 'Review short payment', view)
+        self.assertEqual(options.state.get('asking'), 'treatment', options.answer)
+        reason = ask(self.room, '1', options)
+        confirm = ask(self.room, 'Remittance checked against the signed agreement.', reason)
+        ask(self.room, 'yes', confirm)
+        self.assertFalse(self.issue.short_payment_decisions.exists())
+        saved = self.confirm(confirm, 'Confirm short payment decision')
+        row = self.issue.short_payment_decisions.get()
+        self.assertEqual(row.treatment, 'record_exception')
+        self.assertEqual(row.actor_id, self.lead.pk)
+        self.assertIn(f'Decision #{row.pk}', saved.answer)
+        self.assertIn('Approve an exception', ask(self.room, 'Check short payment', saved).answer)
+        self.assertEqual(cash.open_amount(self.issue), debt)
+        self.assertFalse(PaymentReleaseReservation.objects.exists())
+        self.assertFalse(PaymentReminderDispatch.objects.exists())
+        Grant.objects.filter(case=self.case, user=self.lead, action='finance.short_payment.decide').update(active=False)
+        self.assertFalse(lines.current(self.room, saved.state))
 
     def test_request_review_apply_replace_review_issue_and_verify_internal_delivery(self):
         original = ask(self.room, f'Download invoice PDF {self.number}')

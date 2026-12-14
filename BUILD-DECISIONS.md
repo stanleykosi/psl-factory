@@ -1,5 +1,9 @@
 # Build decisions
 
+## 16 December 2026 · Finance conversations and month-end preparation
+
+Use native function calls with automatic selection in the Finance department. Limit a turn to six provider steps and ten tool calls. Recheck evidence on display and after model work. Send named controls and selected facts, keep raw files and private form answers out of memory, and preserve direct operations for time-sensitive confirmations. PSL_FINANCE_REASONING=0 disables new dialogue routing.
+
 ## 16 December 2026 · Move retired page tests to current services
 
 Keep business assertions about grants, stale inputs, approvals, receipts, retries and unknown values. Use API responses and persisted records for evidence. Drop checks tied only to HTML forms, redirect parameters and widget attributes. Check literal Django reverse calls against both supported URL configurations in ContractTests. This check does not inspect arbitrary strings or exercise every URL.
