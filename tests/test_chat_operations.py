@@ -79,6 +79,23 @@ class ReadContractTests(SimpleTestCase):
             with self.assertRaises(qb.Unavailable):
                 qb.records(('sandbox', '123'), 'wrong', 'Invoice')
 
+    def test_drivers_need_one_matching_account_in_each_period_and_same_basis(self):
+        def statement(*values, currency='NGN', basis='Accrual'):
+            return dict(name='ProfitAndLoss', columns=[('Account', 'Account'), ('Total', 'Money')],
+                        empty=False, currency=currency, basis=basis, rows=[
+                            dict(account_id=k, label=label, section='Expenses', cells=[label, value], total=False)
+                            for k, label, value in values])
+        older = statement(('04', 'Hosting', '0'), ('2', 'Testing', '8877'), ('3', 'Subscriptions', '92.49'))
+        newer = statement(('04', 'Hosting', '17.50'), ('1', 'Testing', '0'), ('3', 'Subscriptions', None))
+        observed = books._drivers([newer, older], [1, 2])
+        self.assertIn('Hosting · up ₦17.50', observed)
+        self.assertNotIn('Subscriptions', observed)
+        self.assertNotIn('Testing', observed)
+        for params in [{'basis': 'Cash'}, {'currency': 'GHS'}, {'basis': ''}]:
+            self.assertFalse(books._drivers([newer, dict(older, **params)], [1, 2]))
+        newer['rows'].append(newer['rows'][0])
+        self.assertFalse(books._drivers([newer, older], [1, 2]))
+
     def test_date_and_currency_are_verified_on_return(self):
         for field, value in [('ReportName', 'BalanceSheet'), ('EndPeriod', '2026-10-31'), ('Currency', '')]:
             data = accounting(('sandbox', '123'), 'temporary-auth', 'reports/ProfitAndLoss',
@@ -293,6 +310,12 @@ class OperationTests(TestCase):
         self.assertIn('left income blank', current['answer'])
         self.assertIn('debits and credits agree', current['answer'])
         self.assertIn('91-day-and-over', current['answer'])
+        calls = self.transport.call_count
+        guidance = self.complete(self.ask('What stands out in these numbers?'))
+        self.assertIn('What I’d check next', guidance['answer'])
+        self.assertIn('oldest receivables', guidance['answer'])
+        self.assertIn('November 2026', guidance['answer'])
+        self.assertEqual(calls, self.transport.call_count)
         diff = self.complete(self.ask('Compare with the previous month'))
         self.assertIn('rose by ₦22.04', diff['answer'])
         self.assertNotIn('Income rose', diff['answer'])

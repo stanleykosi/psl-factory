@@ -79,6 +79,10 @@ def _route(conversation, question, active, state, files):
         return 'lines'
     if chat_processes.matches(conversation, question, state if active == 'processes' else {}):
         return 'processes'
+    if (active == 'books' and state.get('reports') and chat_books.has(chat_books.ADVICE, q)
+            and not re.search(r'\b(?:dashboard|tasks?|assignments?|start|approv\w*|projects?|generate|prepare|send|pay)\b', q)
+            and re.search(r'\b(?:these|those|that|this|balances?|numbers?|check|suggest|recommend|stands? out|risks?|red flags?)\b', q)):
+        return 'books'
     if chat_briefing.matches(conversation, question, state if active == 'briefing' else {}):
         return 'briefing'
     if chat_lines.intent(conversation, question, {}) == 'browse':

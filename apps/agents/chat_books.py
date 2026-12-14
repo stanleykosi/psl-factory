@@ -76,6 +76,7 @@ COMPARE = r'compar\w*|versus|vs|change\w*|difference|trend|previous period|how d
 TOP = r'top|largest|highest|biggest|what drove|break(?: it)? down|breakdown|explain|why|detail\w*|drivers?'
 MONTH = r'(?:last|this|prior|current|previous) month|today|yesterday|20\d\d-\d{1,2}|to date|ytd'
 INVENTORY = r'inventory|what (?:can you see|is available|do we have|do you see|records|data|is in)|everything|all records|what.s (?:available|in)|connection|connected|access'
+ADVICE = r'what (?:would you|should (?:we|i)|do you) (?:do|check|recommend|suggest|look at)|action plan|red flags?|risks?|what (?:stands|stood) out|what.s worrying|next steps?|where (?:should|do) (?:we|i) start|what does (?:that|this) mean|your (?:take|advice|view|recommendations?)|what about (?:these|those) numbers'
 OVERVIEW = r'overview|summari[sz]\w*|summary|snapshot|how (?:did|are|is)|financial health|how.s|performance|headlines?|brief\w*|highlights?'
 DATE_WORDS = '|'.join(w.casefold() for w in [*calendar.month_name, *calendar.month_abbr] if w)
 
@@ -234,11 +235,13 @@ def matches(conversation, question, previous=None):
         return True
     if previous and previous.get('view') == 'Attachable' and has(INSPECT, q):
         return True
-    if previous and (has(TOP + '|' + MONTH + '|' + DATE_WORDS + '|' + REFRESH + '|' + COMPARE +
+    if previous and (has(TOP + '|' + ADVICE + '|' + MONTH + '|' + DATE_WORDS + '|' + REFRESH + '|' + COMPARE +
                          r'|next page|more|excel|export|download|what about|drill down|which|how much|repeat|again|what else', q)
                      or any(has(phrase, q) for _, phrase in REPORT_TERMS + ENTITY_TERMS)):
         return True
-    return has(r'chart of accounts|general ledger|journal entries|trial balance|p\s*&\s*l|aged payables|'
+    return has(r'(?:how (?:is the company|are we) doing|how did we do) (?:financially|this month|last month)|'
+               r'financial (?:position|overview|health|snapshot)|who owes us|who do we owe|cash in the bank|'
+               r'chart of accounts|general ledger|journal entries|trial balance|p\s*&\s*l|aged payables|'
                r'how much (?:did we (?:make|spend|earn)|do we owe|are we owed)|'
                r'(?:top|largest|biggest) (?:expenses?|costs?|income|revenue)|'
                r'(?:our|company|monthly|total) (?:expenses?|profits?|revenue|income)', q)
@@ -263,6 +266,8 @@ def _kind(q, previous, hint):
         return names[0]
     if has(OVERVIEW, q):
         return 'summary'
+    if has(ADVICE, q):
+        return previous['view'] if previous.get('view') in qb.REPORTS else 'summary'
     if has(INVENTORY, q):
         return 'inventory'
     for name, pattern in ENTITY_TERMS:
@@ -526,6 +531,76 @@ def _movements(now, prior):
     return differences
 
 
+def _drivers(reports, periods):
+    """Rank matched account changes only. A line that disappears is not a zero amount."""
+    statements = [report for report in reports if report['name'] == 'ProfitAndLoss' and not report['empty']]
+    if len(statements) != 2 or len(periods) != 2:
+        return ''
+    now, prior = statements
+    if (now['currency'] != prior['currency'] or not now['basis'] or now['basis'] != prior['basis']
+            or any(r['columns'][-1][1] != 'Money' for r in statements)):
+        return ''
+    def accounts(report):
+        found = {}
+        for row in report['rows']:
+            if not row.get('account_id') or row['total'] or row['section'] not in ('Income', 'COGS', 'Expenses'):
+                continue
+            key = row['section'], row['account_id']
+            found[key] = None if key in found else row
+        return found
+    current, before = accounts(now), accounts(prior)
+    changes = []
+    for key, row in current.items():
+        previous = before.get(key)
+        if not row or not previous or not row['label']:
+            continue
+        left, right = row['cells'][-1], previous['cells'][-1]
+        if left is None or right is None:
+            continue
+        move = Decimal(left) - Decimal(right)
+        if move:
+            group = {'Expenses': 'Expense', 'Income': 'Income', 'COGS': 'Cost of sales'}[key[0]]
+            changes.append((move, row['label'], group))
+    changes.sort(key=lambda item: abs(item[0]), reverse=True)
+    if not changes:
+        return ''
+    lines = ['Largest movements on matched accounts']
+    for delta, label, group in changes[:4]:
+        direction = 'up' if delta > 0 else 'down'
+        lines.append(f"• {group} · {label} · {direction} {_money(abs(delta), now['currency'])}")
+    lines.append('I compared only accounts with a reported figure and the same identity in both periods.')
+    return '\n'.join(lines)
+
+
+def _review_steps(view, facts, failures):
+    """Turn known controls into concrete verification tasks without prescribing a decision."""
+    steps = []
+    if failures:
+        steps.append('Recheck the unavailable sources before relying on this reading.')
+    for key in ('Income', 'Net income', 'Closing cash', 'Receivables'):
+        if key in facts and facts[key]['amount'] is None:
+            steps.append(f'{key} is blank. Trace the underlying postings before using a total or percentage.')
+    def positive(name):
+        figure = facts.get(name)
+        return figure and figure['amount'] is not None and Decimal(figure['amount']) > 0
+    if positive('Receivables · 91 and over'):
+        steps.append('Match the oldest receivables to journal entries, deposits and payment allocations. '
+                     'Confirm the remaining customer balance before sending a reminder.')
+    if positive('Payables · 91 and over') or positive('Payables · 91 and Over'):
+        steps.append('Reconcile the oldest supplier balances against approved bills and settled payments.')
+    if positive('Operating expenses'):
+        steps.append('Check the largest expense lines against their supporting records and classifications.')
+    if view == 'CashFlow' or 'Closing cash' in facts:
+        steps.append('Compare the closing cash figure with bank evidence and any restrictions on those funds.')
+    if view in ('TrialBalance', 'BalanceSheet'):
+        steps.append('Review unnumbered accounts and unusual balances before mapping them to the Finance template.')
+    if view in ('AgedReceivables', 'AgedReceivableDetail') and not steps:
+        steps.append('Match each open entry to the customer ledger, receipts and any credits before following up.')
+    if not steps:
+        steps.append('Check the dates and classifications on the underlying records before using this in a report.')
+    return 'What I’d check next\n' + '\n'.join(f'{i}. {step}' for i, step in enumerate(steps[:4], 1))
+
+
 def _detail(report, q):
     if not report or report['empty']:
         return ''
@@ -659,17 +734,24 @@ def _summarise(conversation, key, view, periods, q, fresh, *, original=''):
         if diffs:
             selected = sorted(diffs, key=lambda item: item[0] not in
                               ('Income', 'Net income', 'Operating expenses', 'Closing cash', 'Receivables'))[:5]
+            drivers = _drivers(details, periods)
+            if drivers:
+                lines.insert(0, drivers)
             comparison = [f'{label} ' + (('rose by ' if value > 0 else 'fell by ') + _money(abs(value), currency)
                                          if value else 'was unchanged') for label, value, currency, _ in selected]
             lines.insert(0, f'{titles[0]} compared with {titles[1]}\n' + '\n'.join('• ' + line for line in comparison))
         else:
             lines.append('I couldn’t match reported amounts in the same currency for both periods.')
+    if has(ADVICE, q) and lists and lists[0]:
+        lines.insert(0, _review_steps(view, {f['label']: f for f in lists[0]}, bool(result['errors'])))
     status_title = qb.REPORTS.get(view, 'Financial overview')
     state = dict(view=view, start=start, end=end, reports=details)
     suggestions = ['Compare with the previous month', 'Show my biggest expenses', 'Generate management accounts for ' + start[:7]]
     if view.startswith('Aged'):
         suggestions = ['QuickBooks receivables detail', 'Prepare receivables for ' + start[:7], 'Show QuickBooks cash flow']
     if view == 'summary':
+        if not has(ADVICE, q):
+            suggestions.insert(1, 'What stands out in these numbers?')
         lines.append('These are the company’s accounting reports. Finance has not verified a PSL close through this chat.')
     result['errors'] = {qb.REPORTS.get(k.split('_')[0], k): v for k, v in result['errors'].items()}
     return _reply(result, key, state, status_title, lines, metrics, suggestions)
