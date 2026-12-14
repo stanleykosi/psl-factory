@@ -108,6 +108,7 @@ ROUTES = (
     ('work/<int:work_id>/invoice-source-review', invoice_recovery.source_findings, invoice_recovery.resolve_findings),
     ('work/<int:work_id>/invoice-stations', invoice_stations.read),
     ('work/<int:work_id>/invoice-stations/approve', invoice_stations.approve),
+    ('work/<int:work_id>/invoice-stations/refresh', invoice_stations.refresh),
     ('work/<int:work_id>/invoice-stations/email', invoice_stations.email),
     ('work/<int:work_id>/invoice-stations/sent', invoice_stations.record_sent),
     ('work/<int:work_id>/invoice-stations/pdf', invoice_stations.pdf),

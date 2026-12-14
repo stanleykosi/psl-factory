@@ -89,7 +89,7 @@ function ready(): Readback {
         payment_instructions: 'PSL’s bank details for client payments are not set yet.',
       },
     },
-    prepare: { state: 'ready', doing: null, held: null, can_approve: true, approve_reason: null, replacement: false, approved: null, alerted_at: '2027-04-14T10:20:00Z' },
+    prepare: { state: 'ready', doing: null, held: null, can_approve: true, approve_reason: null, can_refresh: false, replacement: false, approved: null, alerted_at: '2027-04-14T10:20:00Z' },
     send: { email: { set_up: true, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: null, note: null, attachment: null }, can_email: false, email_reason: NOT_ISSUED, can_record: false, record_reason: NOT_ISSUED, how: HOW, sends: [], delivery_revision: null, last_send_id: null },
     paid: {
       state: null,
@@ -294,6 +294,19 @@ describe('Prepare', () => {
     expect(screen.getByText(/Ask the PM for the client’s sign-off/)).toBeTruthy();
     expect(screen.queryByText(/INVOICE_DRAFT_HOLD|can_stop|Why it is stuck/)).toBeNull();
     expect((within(receipt()).getByRole('button', { name: 'Approve invoice' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('held because the approval request is out of date: Put it together again posts the revision, never an approval', async () => {
+    const r = ready();
+    const held = { reason: 'A rule, an assignment or the invoice changed after it was put together for approval.', todo: 'Choose Put it together again so Chidi rebuilds it for your approval under the current rules.', mine: true };
+    await open({ ...r, prepare: { ...r.prepare, state: 'held', held, can_approve: false, can_refresh: true, approve_reason: held.reason } }, /On hold\./);
+    expect(screen.queryByText(/More menu/)).toBeNull();
+    expect(within(receipt()).queryByRole('button', { name: 'Approve invoice' })).toBeNull();
+    expect(within(receipt()).getByText(/Nothing is approved or sent by this\./)).toBeTruthy();
+    fireEvent.click(within(receipt()).getByRole('button', { name: 'Put it together again' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(new URL(writes()[0][0].url).pathname).toBe(`/api/v1/work/${ID}/invoice-stations/refresh`);
+    expect(await body()).toEqual({ expected_revision: 5 });
   });
 
   it('ready: Chidi’s invoice, each value with its reason, no tax line, and Approve sends the two revisions', async () => {
