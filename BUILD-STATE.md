@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 14 December 2026 · Finance and project integration
+
+The accepted usage invoice reached verified internal delivery after Finance Lead review in Railway design. Its payment remains separate. Combined the new project Money tab and billing milestones with the Finance outcomes. New usage checks are tied to the accepted batch and original pricing decisions. API version 1.116.0 includes the visible source review.
+
 ## 13 December 2026 · Finance Lead outcomes
 
 Finance Lead Start work now offers four reports, invoice preparation and invoice review with payments. Members see the reports and scoped invoice queue. Evidence checks, source linking, allocation calculations, recovery and delivery tracking run within those journeys. Finance Lead can prepare, approve and explicitly send an invoice, and can approve a checked report they prepared. PMO still owns completion evidence. Daily earnings remain restricted to CEO and Admin.

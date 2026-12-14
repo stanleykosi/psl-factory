@@ -115,8 +115,13 @@ def projection(actor, case, figure=None, *, include_change_links=False):
 
 
 def build(case, records, baseline, cover, invoices, figure, budget, configuration, signed=None):
+    from django.utils import timezone
+
+    from . import invoice_state, signed_billing
+
     rows = []
     selected = None
+    as_of = timezone.localdate()
     finance_url = reverse('finance_settlement', args=[case.pk])
     money_url = reverse('design_project_tab', args=[case.pk, 'money'])
     contract_url = reverse('commercial', args=[case.pk])
@@ -127,14 +132,16 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
             grouped.setdefault(prep.kind, []).append(invoice)
 
     def add(key, label, amount, currency, completion, attached, sources, *, due_date=None, contract_stage=False,
-            missing_reason=None, expected_name=None, billing_stage=None, position=None):
+            missing_reason=None, expected_name=None, billing_stage=None, position=None, state=None):
         nonlocal selected
         lines = []
         for invoice in attached:
             paid, owed, corrections_used, allocations = balance(invoice, budget)
+            # 13 Dec 2026: the one plain invoice state, from these same records.
             lines.append({'reference': invoice.reference, 'version': invoice.version, 'at': invoice.created_at,
                           'currency': invoice.currency, 'paid': paid, 'owed': owed, 'invoice': invoice,
-                          'status': 'Delivered' if hasattr(invoice, 'invoicedelivery') else 'Issued' if paid is not None else 'Draft'})
+                          'status': 'Delivered' if hasattr(invoice, 'invoicedelivery') else 'Issued' if paid is not None else 'Draft',
+                          'state': invoice_state.of_invoice(invoice, as_of, balance=(paid, owed, corrections_used))})
             if key == figure:
                 sources = sources + [{'label': f'Invoice {invoice.reference} · version {invoice.version}', 'url': finance_url,
                                       'record_kind': 'invoice', 'record_id': invoice.pk, 'reference': invoice.reference,
@@ -150,7 +157,9 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
                 'due_date': due_date, 'contract_stage': contract_stage,
                 'url': money_url + '?' + urlencode({'figure': key}) if has_figure else None,
                 'sources': sources, 'missing_reason': missing_reason, 'expected_name': expected_name,
-                'billing_stage': billing_stage, 'position': position}
+                'billing_stage': billing_stage, 'position': position,
+                'state': state if state is not None or not attached else next(
+                    line['state'] for line in lines if line['invoice'] is invoice_state.current(attached))}
         rows.append(item)
         if key == figure and has_figure:
             selected = item
@@ -180,8 +189,12 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
             reason = None
             if amount is None:
                 reason = 'The reviewed stage terms do not state an amount.' if record else 'There are no current reviewed terms for this stage.'
+            due = amount is not None and (completion or stage == 'signed_sow')
+            pending = None if attached else invoice_state.state(
+                'ready' if due else 'waiting', due_date=record.get('due_date'),
+                detail='Ready to prepare.' if due else reason or 'Bills when its milestone is complete.')
             add(stage, label, amount, cover.currency, completion, attached, sources,
-                due_date=record.get('due_date'), contract_stage=True, missing_reason=reason, expected_name=expected_name)
+                due_date=record.get('due_date'), contract_stage=True, missing_reason=reason, expected_name=expected_name, state=pending)
 
     else:
         # No signed stage terms are bound yet: the milestones of the plan the PM confirmed are the project's delivery milestones, each with the
@@ -195,17 +208,36 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
         except ValidationError:
             currency = ''
         done = Milestone.objects.filter(case=case, evidence__in=public_evidence(case.evidence.all()))
+        # 13 Dec 2026: the billing record made when the client signed carries each stage's amount, invoices and plain state.
+        auto, value = signed_billing.record(case)
+        stage_rows = signed_billing.stages(auto, value) if auto else []
+        staged = signed_billing.invoices_by_stage(auto, invoices) if auto else {}
+        grouped.update({('stage', position): attached for position, attached in staged.items()})
+        signed_source = [{'label': 'From the signed SOW', 'url': contract_url, 'at': auto.created_at, 'record_kind': 'agreement',
+                          'record_id': value['signature']['id']}] if auto else []
+        for row in stage_rows:
+            if row['on_signing']:
+                attached = staged.get(row['position'], [])
+                add(f'stage-{auto.pk}-{row["position"]}', row['name'], Decimal(row['amount']), value['currency'], None, attached,
+                    signed_source, due_date=row['plan_date'], contract_stage=True, expected_name=None,
+                    billing_stage={key: row[key] for key in ('name', 'percent', 'trigger')},
+                    state=None if attached else invoice_state.of_stage(row, None, value['currency'], as_of))
+        by_planned = {row['planned'].pk: row for row in stage_rows if row['planned']}
         for number, planned in enumerate(confirmed_milestones(case), start=1):
             stage = planned.billing_stage
             # The signed SOW's split row for this milestone's billing stage; a milestone with no billing stage keeps no amount.
             share = next((row for row in (signed or {}).get('split', []) if stage and all(row[key] == stage.get(key) for key in ('name', 'percent', 'trigger'))), None)
             sources = [{'label': 'From the signed SOW', 'url': contract_url, 'at': signed['signed_at'], 'record_kind': 'agreement',
                         'record_id': signed['signed_id']}] if share else []
-            add(f'planned-{planned.pk}', planned.name, share['amount'] if share else None, signed['currency'] if share else currency,
-                done.filter(name=planned.name).order_by('-pk').first(), [],
-                sources, contract_stage=True,
-                missing_reason='PSL to confirm: the amount comes from the reviewed stage terms of the signed agreement.' if stage else 'No billing stage',
-                expected_name=planned.name, billing_stage=stage and {key: stage.get(key) for key in ('name', 'percent', 'trigger')}, position=number)
+            row = by_planned.get(planned.pk)
+            attached = staged.get(row['position'], []) if row else []
+            amount = share['amount'] if share else Decimal(row['amount']) if row else None
+            add(f'planned-{planned.pk}', planned.name, amount, signed['currency'] if share else value['currency'] if row else currency,
+                done.filter(name=planned.name).order_by('-pk').first(), attached,
+                sources or (signed_source if row else []), contract_stage=True, due_date=row['plan_date'] if row else None,
+                missing_reason=None if row else 'PSL to confirm: the amount comes from the reviewed stage terms of the signed agreement.' if stage else 'No billing stage',
+                expected_name=planned.name, billing_stage=stage and {key: stage.get(key) for key in ('name', 'percent', 'trigger')}, position=number,
+                state=None if attached or not row else invoice_state.of_stage(row, None, value['currency'], as_of))
 
     grouped_ids = {item.pk for values in grouped.values() for item in values}
     for invoice in invoices:

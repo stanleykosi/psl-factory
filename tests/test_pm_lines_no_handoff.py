@@ -1,4 +1,4 @@
-"""11 Dec 2026 (design engineer: "Remove from PM lines"): no hidden department review on any PM line.
+"""11 Dec 2026 (design engineer: "Remove from PM lines"): no hidden department review on any PM line; 13 Dec: none on any Finance step.
 A non-synthetic case with the real specialist-source policy listing PMO and non-PMO processes. Real services and PostgreSQL."""
 import json
 from importlib import import_module
@@ -53,20 +53,27 @@ class PmLinesHaveNoHandoffTests(TestCase):
         for process in processes:
             self.assertIn(process, listed)
 
-    def test_every_pm_line_is_exempt_and_finance_and_documents_are_not(self):
+    def test_every_pm_and_finance_step_is_exempt(self):
         exempt = native_stations.no_handoff_processes()
         self.assertEqual(exempt, {row['id'] for row in json.loads(Path('contracts/process-map.json').read_text())['rows']
-                                  if row['department'] == 'PMO' and row['id'] in native_stations.PROCESSES} | {'F34'})
-        self.assertEqual(len(exempt), 35)
+                                  if row['department'] in ('PMO', 'Finance') and row['id'] in native_stations.PROCESSES})
+        self.assertEqual(len(exempt), 63)
         self.assertTrue({'P01', 'P02', 'P08', 'P09', 'P19', 'P22', 'P45', 'P63'} <= exempt)
         self.assertTrue({'P04', 'P05', 'P10', 'P11', 'P12', 'P13', 'P15', 'P20', 'P52', 'P53'} <= exempt)  # 12 Dec: whole PMO department
-        self.assertFalse({'F02', 'F40'} & exempt)
+        self.assertTrue({'F02', 'F32', 'F34', 'F36', 'F40', 'F45'} <= exempt)  # 13 Dec: "Yes, all Finance"
 
-    def test_the_milestone_hand_off_to_finance_has_no_review(self):
-        # 13 Dec 2026 (finding 68): a completed milestone goes straight to Finance; other Finance processes keep theirs.
-        self.policy_lists('F34', 'F02')
-        self.assertFalse(native_stations.enabled_for(self.case, 'F34'))
-        self.assertTrue(native_stations.enabled_for(self.case, 'F02'))
+    def test_no_finance_step_has_a_review(self):
+        # 13 Dec 2026: first the milestone hand-off (finding 68), then every Finance step ("Yes, all Finance").
+        self.policy_lists('F34', 'F02', 'F32', 'F40')
+        for process in ('F34', 'F02', 'F32', 'F40'):
+            self.assertFalse(native_stations.enabled_for(self.case, process), process)
+
+    def test_finance_and_pmo_work_runs_without_an_in_work_source_review(self):
+        from apps.agents import specialist_packets
+
+        skipped = specialist_packets.no_source_review()
+        self.assertTrue({'F02', 'F32', 'F36', 'F45', 'P08'} <= skipped)
+        self.assertNotIn('P41', skipped)  # the weekly report's checks are accepted on a visible station
 
     def test_the_sow_step_makes_no_handoff_and_does_not_block(self):
         self.policy_lists('P08', 'P09', 'P11')
@@ -76,11 +83,10 @@ class PmLinesHaveNoHandoffTests(TestCase):
         version = h.draft_submission(self.actor, self.case.pk, self.revision.pk, self.template.pk, rev(self.case))
         self.assertTrue(CommercialDocumentBinding.objects.filter(version=version).exists())
 
-    def test_another_department_still_hands_off(self):
-        self.policy_lists('P11', 'F02')
+    def test_a_shared_pmo_step_makes_no_handoff(self):
+        self.policy_lists('P11')
         self.assertFalse(native_stations.enabled_for(self.case, 'P11'))  # 12 Dec: shared PMO steps have none either
         self.assertFalse(NativeStation.objects.filter(process='P11', subject_pk=str(self.template.pk)).exists())
-        self.assertTrue(native_stations.enabled_for(self.case, 'F02'))
 
     def test_the_migration_stops_a_waiting_p09_handoff_and_the_blocked_sow_work_carries_on(self):
         self.policy_lists('P09')
@@ -161,3 +167,44 @@ class PmLinesHaveNoHandoffTests(TestCase):
         self.assertEqual(FactoryProgress.objects.get(work=stuck).status, 'waiting')
         self.assertEqual(other.status, 'blocked')
         self.assertEqual(FactoryProgress.objects.get(work=other).status, 'held')
+
+    def test_the_finance_migration_stops_finance_reviews_and_wakes_the_work_waiting_on_them(self):
+        source = self.e['requirements']
+        with patch.object(native_stations, 'no_handoff_processes', return_value=frozenset()):
+            paid = NativeStation.objects.create(process='F32', subject_model='finance.x', subject_pk='1')
+            pmo = NativeStation.objects.create(process='P09', subject_model='pmo.commercialrevision', subject_pk=str(self.revision.pk))
+
+        def work(definition, status, finding, tag, station=None):
+            with connection.cursor() as cursor:  # stand-in rows for production's stuck work: skip the intake guards, test session only
+                cursor.execute("SET session_replication_role = replica")
+            row = FactoryWork.objects.create(definition=definition, actor=self.actor, case=self.case, key='k' + tag, business_key='b' + tag,
+                request={'station': station.pk, 'process': station.process} if station else {}, request_hash='h', source_head=source, status=status, finding=finding)
+            if station:
+                station.work = row
+                station.save(update_fields=['work'])
+            FactoryProgress.objects.create(work=row, requested_by=self.actor, status='held', available_at=timezone.now())
+            return row
+
+        handoff = work('process-handoff/v1', 'waiting', 'The source findings need a decision from the information reviewer.', 'h', paid)
+        done = work('process-handoff/v1', 'verified', '', 'd', pmo)
+        receipt = work('pmo-finance/v1', 'blocked', str([WAITING]), 'r')  # stored joined, as on production
+        elsewhere = work('pmo-finance/v1', 'blocked', 'Something else is wrong.', 'e')
+
+        import_module('apps.workflows.migrations.0137_stop_finance_hidden_reviews').stop(django_apps, None)
+        with connection.cursor() as cursor:
+            cursor.execute("SET session_replication_role = DEFAULT")
+
+        for row in (handoff, done, receipt, elsewhere):
+            row.refresh_from_db()
+        self.assertEqual((handoff.status, handoff.cancel_requested), ('cancelled', True))
+        self.assertEqual(handoff.finding, 'Not needed: hidden reviews removed from Finance steps (13 Dec 2026).')
+        self.assertEqual(FactoryProgress.objects.get(work=handoff).status, 'paused')
+        self.assertEqual(done.status, 'verified')                       # finished work is not touched
+        self.assertEqual((receipt.status, receipt.finding), ('ready', ''))
+        self.assertEqual(FactoryProgress.objects.get(work=receipt).status, 'waiting')
+        self.assertEqual(elsewhere.status, 'blocked')                   # unrelated blocks stay
+        # Running it again changes nothing.
+        import_module('apps.workflows.migrations.0137_stop_finance_hidden_reviews').stop(django_apps, None)
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.status, 'ready')
+

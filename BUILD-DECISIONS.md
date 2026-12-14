@@ -1,5 +1,9 @@
 # Build decisions
 
+## 14 December 2026 · Usage invoice evidence
+
+Use a single price check for each new usage preparation. Do not send the original multi-customer usage file. The coordinator and the three assigned specialists can read the accepted partition under the invoice_usage_check purpose only. In a real project the model, process F29, roles A03, A05 and A07, and purpose must be explicitly allowed. Preserve the signed project route, ordinary Finance review and separate delivery confirmation. No extra source review for a PMO milestone.
+
 ## 13 December 2026 · Finance Lead authority
 
 Keep the named information reviewer when a workflow specifies one. For invoices without a named reviewer, the active Finance Lead in the same workspace may resolve an exact set of source findings. Require a reason, verify the evidence digest at decision time and reject stale or repeat decisions. This grants no other department's approval power.

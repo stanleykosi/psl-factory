@@ -10,6 +10,12 @@ Preparation resumes when records arrive. Finance can preview an incomplete draft
 
 Use **My work** for reviews and returns. **Prepare an invoice** starts from a completed project milestone, an existing preparation or accepted service usage. **Review invoices and record payments** brings together invoice decisions, sending, payment evidence and allocations. A Finance Lead can approve their own invoice. Approval, issue, delivery, verification and application each have separate records. A delivery receipt does not settle a debt.
 
+## Invoice checks
+
+For a service bill, the accepted customer batch and the active price and tax rules must already agree. The specialist check uses just that customer's priced rows. Large batches show totals grouped by period, unit and rate, with an explicit totals-only notice if there are too many groups. For a real project the administrator must authorise the invoice_usage_check input for F29, the assigned specialists and the configured model before it can be shared. A signed project follows its own billing stages.
+
+If the invoice asks for evidence, check the current terms and quantities, record what resolved the difference and continue. Leave the invoice on hold if the figures still disagree. Confirm the source billing reference, review the exact amount and recipient, then approve. Sending requires a separate confirmation. Record proof of payment, verify its amount and apply it to the invoice before treating the balance as settled.
+
 ## Reproduce a Finance month
 
 Run `python scripts/finance_month_example.py` in an empty working directory to write twelve CSV files. Import the ten April files and two May files into an isolated training workspace only. These prices, customers, cost splits and payment terms are synthetic. None define PSL policy.

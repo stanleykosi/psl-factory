@@ -1,280 +1,288 @@
 'use client';
 
-// SCR-12 Money tab: each item of GET /projects/{case_id}/money in the order sent (a table on desktop, cards on phones)
-// and, for a pressed amount, where that figure comes from (`?figure=<key>`: an aside on desktop, a bottom sheet on
-// phones). `?figure=<key>` names the figure so it can be linked and reloaded. Reads only: nothing here totals, rounds,
-// infers or decides; the backend decides access (INV-ACCESS).
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+// F01 Money tab (the PM's view): the billing record made when the client signed the SOW, read only. Each stage shows its
+// milestone, planned due date and the plain invoice state the backend sends, and a summary sits beside it. Reads only:
+// nothing here totals, rounds, infers or decides (INV-ACCESS, INV-UNKNOWN); a figure the API does not send reads Unknown.
+// The stages come from the project read (the PM can read them without Finance); the money read adds due dates, completion
+// and the printable invoice, and a refusal of it leaves the stages as they are.
+import type { ReactNode } from 'react';
 
 import type { ApiError } from '@/api/errors';
-import { BottomSheet, Callout, EmptyState, ErrorState, Link, Loading, Panel, Table, useGateSlot, useIsPhone, When, type Column } from '@/components';
+import { EmptyState, formatDate, formatDayMonth, Link, Unknown, When } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
-import { InvoiceCell, PaidCell, Value } from './MoneyCells';
-import { amountText, stageLabel, type MoneyItem, type MoneySource } from './moneyModel';
-import { useMoney, type FigureState } from './useMoney';
+import { clientOf, type Journey } from './model';
+import { approverList, contractBasis, signedSource, stageAmount, stageRows, stateTag, weekdayDate, type BillingRecord, type MoneyItem, type StageRow } from './moneyModel';
+import { useMoney } from './useMoney';
 
 import './money.css';
 
-const PROMPT = 'Choose an amount to see where it comes from.';
-const IDLE_HEAD = 'Where a figure comes from';
-const NO_SOURCE = 'No source recorded';
 const refused = (error: ApiError) => error.kind === 'forbidden' || error.kind === 'not_found';
 
-type Pick = {
-  base: string;
-  selectedKey: string | undefined;
-  onPress: () => void;
-  amountRef: (key: string) => (el: HTMLAnchorElement | null) => void;
-};
-
-/** The amount, a link to its figure when it is known or has sources; the backend's reason under an Unknown one. */
-function AmountCell({ item, pick }: { item: MoneyItem; pick: Pick }) {
-  const text = amountText(item.amount, item.currency);
-  const amount =
-    text !== undefined || item.sources.length > 0 ? (
-      <Link
-        ref={pick.amountRef(item.key)}
-        href={`${pick.base}/money?figure=${encodeURIComponent(item.key)}`}
-        replace
-        scroll={false}
-        aria-current={pick.selectedKey === item.key ? 'true' : undefined}
-        className="money__amountlink"
-        onClick={pick.onPress}
-      >
-        <Value text={text} />
-      </Link>
-    ) : (
-      <span className="money__amount">
-        <Value text={text} />
-      </span>
-    );
-  return (
-    <>
-      {amount}
-      {text === undefined && item.missing_reason && <span className="money__note">{item.missing_reason}</span>}
-    </>
-  );
+function Amount({ row }: { row: StageRow }) {
+  const text = stageAmount(row.amount, row.currency);
+  return text ? <span className="money__amount">{text}</span> : <Unknown />;
 }
 
-function SourceItem({ source }: { source: MoneySource }) {
+function StateTag({ row }: { row: StageRow }) {
+  const { tone, text } = stateTag(row.state, row.paidOn);
+  return <span className={`money__tag money__tag--${tone}`}>{text}</span>;
+}
+
+/** "Met Mon 7 Dec 2026" on the stage billed at signing, "Completed Wed 14 Apr 2027" once done, else "Planned". */
+function MilestoneStatus({ row }: { row: StageRow }) {
+  const done = weekdayDate(row.completedAt);
+  if (!done) return <span className="money__sub">Planned</span>;
+  return <span className="money__met">{row.onSigning ? 'Met' : 'Completed'} {done}</span>;
+}
+
+function Stage({ row }: { row: StageRow }) {
+  const due = weekdayDate(row.due);
+  const milestone = row.milestone ?? (row.onSigning ? 'Signed SOW received' : undefined);
+  const reference = row.reference && (row.document ? <Link href={row.document}>{row.reference}</Link> : row.reference);
+  // The tag already says paid or overdue, so a sent day replaces the state's sentence.
+  const detail = row.sentOn ? `sent ${formatDayMonth(row.sentOn)}` : row.state.detail;
   return (
-    <li>
-      {source.label}
-      {source.reference && <> <span className="money__ref">{source.reference}</span></>}
-      {source.kind && <> · {source.kind}</>}
-      {source.at && (
-        <>
-          {' · '}
-          <When value={source.at} show="daytime" />
-        </>
-      )}
+    <li className="money__stage">
+      <span className="money__title">
+        <strong className="money__name">{row.name}</strong>
+        <span className="money__pct">{row.percent}%</span>
+      </span>
+      <Amount row={row} />
+      <span className="money__milestone">
+        {milestone ? <span className="money__ms">{milestone}</span> : <Unknown />}
+        <MilestoneStatus row={row} />
+      </span>
+      <span className="money__due">
+        <span className="money__label">Planned due </span>
+        {due ? <strong>{due}</strong> : <Unknown />}
+      </span>
+      <span className="money__invoice">
+        <StateTag row={row} />
+        <span className="money__sub">
+          {reference}
+          {reference && detail && ' · '}
+          {detail}
+        </span>
+      </span>
     </li>
   );
 }
 
-/** The figure's sources in the order sent; else "No source recorded". */
-function Sources({ item }: { item: MoneyItem }) {
-  if (item.sources.length === 0) return <p className="money__plain">{NO_SOURCE}</p>;
+function RecordLine({ client, signedAt, approvers }: { client: string | undefined; signedAt: string | null | undefined; approvers: readonly string[] }) {
   return (
-    <ol className="money__sources">
-      {item.sources.map((s, i) => (
-        <SourceItem key={`${s.label}-${i}`} source={s} />
-      ))}
-    </ol>
-  );
-}
-
-/** The drill-down's head: the chosen item's label, the prompt when none is chosen. */
-function headOf(figure: FigureState, selectedKey: string | undefined, items: MoneyItem[]): string {
-  if (selectedKey === undefined) return IDLE_HEAD;
-  if (figure.status === 'ready') return figure.item.label;
-  return items.find((i) => i.key === selectedKey)?.label ?? 'Where this figure comes from';
-}
-
-/** The drill-down body, the same in the aside and the sheet. */
-function Explanation({ figure, onRetry }: { figure: FigureState; onRetry: () => void }) {
-  // a page opened on a figure waits for its sources with the rest of the page; a figure pressed later reads in place
-  useGateSlot(figure.status !== 'loading');
-  if (figure.status === 'idle') return <p className="money__plain">{PROMPT}</p>;
-  if (figure.status === 'loading') return <Loading>Loading sources…</Loading>;
-  if (figure.status === 'missing') return <p className="money__plain">That figure isn&rsquo;t available.</p>;
-  if (figure.status === 'error') {
-    if (refused(figure.error)) return <p className="money__plain">You can&rsquo;t see where this figure comes from.</p>;
-    return (
-      <ErrorState title="We couldn’t load where this figure comes from." retryLabel="Try again" onRetry={onRetry}>
-        Your work is safe; nothing was changed.
-      </ErrorState>
-    );
-  }
-  return <Sources item={figure.item} />;
-}
-
-function Drilldown({ figure, head, onRetry }: { figure: FigureState; head: string; onRetry: () => void }) {
-  return (
-    <Panel as="aside" kind="agent" head={head} className="money__aside" headClassName="money__asidehead" bodyClassName="money__asidebody">
-      <div className="money__explain">
-        <Explanation figure={figure} onRetry={onRetry} />
-      </div>
-    </Panel>
-  );
-}
-
-function StageTable({ items, pick }: { items: MoneyItem[]; pick: Pick }) {
-  const columns: Column<MoneyItem>[] = [
-    { key: 'stage', header: 'STAGE', cell: (item) => (item.contract_stage ? stageLabel(item) : item.label) },
-    { key: 'amount', header: 'AMOUNT', cell: (item) => <AmountCell item={item} pick={pick} /> },
-    { key: 'invoice', header: 'INVOICE', cell: (item) => <InvoiceCell item={item} documents /> },
-    { key: 'paid', header: 'PAID', cell: (item) => <PaidCell item={item} /> },
-  ];
-  return <Table caption="Billing by contract stage" columns={columns} rows={items} rowKey={(item) => item.key} empty="No contract stages yet" className="money__table" />;
-}
-
-function StageCards({ items, pick }: { items: MoneyItem[]; pick: Pick }) {
-  return (
-    <ol className="money__cards" aria-label="Billing by contract stage">
-      {items.map((item) => (
-        <li key={item.key} className="money__card">
-          <span className="money__stage">{item.contract_stage ? stageLabel(item) : item.label}</span>
-          <AmountCell item={item} pick={pick} />
-          <span className="money__line">
-            <InvoiceCell item={item} documents />
-          </span>
-          <span className="money__line">
-            <PaidCell item={item} />
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** A 403 or 404 on the money read (Conflicts 14, Option B): the project's name stays in the header above, so the
- *  line says only that its money is not shown. No stage, amount, report title or server message appears. */
-function MoneyNoAccess() {
-  return (
-    <section className="psl-panel money__noaccess" aria-label="No access">
-      <div className="psl-panel__body">
-        <p className="money__plain">You can&rsquo;t see this project&rsquo;s money.</p>
-      </div>
-    </section>
-  );
-}
-
-function AsOf({ value }: { value: string | undefined }) {
-  return (
-    <p className="money__asof">
-      As of <When value={value} show="daytime" />
+    <p className="money__note">
+      <strong>
+        From the signed SOW · created automatically when {client ?? 'the client'} signed{signedAt ? <> on <When value={signedAt} show="date" /></> : ''}.
+      </strong>{' '}
+      The price and the billing split were approved at Costing{approvers.length > 0 && ` by ${approverList(approvers)}`}, so nothing is typed in again and no one checks it here. A change to the contract goes through Request a change.
     </p>
   );
 }
 
-function MoneyContent({ caseId, base }: { caseId: string; base: string }) {
-  const params = useSearchParams();
-  const selectedKey = params.get('figure') ?? undefined;
-  const { money, figure, retryMoney, retryFigure } = useMoney(caseId, selectedKey);
-  const phone = useIsPhone();
-  const router = useRouter();
-  const [pressed, setPressed] = useState(false);
-  const amounts = useRef(new Map<string, HTMLAnchorElement>());
-  const returnFocus = useRef<HTMLAnchorElement | null>(null);
+function Fact({ term, detail, children }: { term: string; detail?: string; children?: ReactNode }) {
+  return (
+    <div className="money__fact">
+      <span className="money__factterm">
+        <span>{term}</span>
+        {detail && <span className="money__sub">{detail}</span>}
+      </span>
+      <span className="money__factval">{children}</span>
+    </div>
+  );
+}
 
-  useEffect(() => {
-    // Kept after the sheet closes, so focus can go back to the amount that opened it.
-    if (selectedKey !== undefined && amounts.current.has(selectedKey)) returnFocus.current = amounts.current.get(selectedKey) ?? null;
-  });
+const names = (rows: StageRow[]) => rows.map((r) => r.name).join(', ');
 
-  const sheetOpen = phone && selectedKey !== undefined;
-  useEffect(() => {
-    // Escape closes the sheet even when focus is not inside it.
-    if (!sheetOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') router.replace(`${base}/money`, { scroll: false });
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [sheetOpen, router, base]);
-
-  if (money.status === 'loading') return <LoadingState />;
-  if ((money.status === 'error' && money.error.kind === 'unauthenticated') || (figure.status === 'error' && figure.error.kind === 'unauthenticated')) {
-    return <SignedOutState pathname={`${base}/money`} />;
-  }
-  if (money.status === 'error') {
-    if (refused(money.error)) return <MoneyNoAccess />;
-    return <WorkErrorCard message="We couldn’t load this project’s money. Your work is safe; nothing was changed." error={money.error} onRetry={() => void retryMoney()} />;
-  }
-
-  const { items, limited, as_of: asOf } = money.money;
-  const incomplete = limited && <Callout kind="warning">Some figures may be incomplete.</Callout>;
-  if (items.length === 0) {
-    return (
-      <>
-        {incomplete}
-        <EmptyState level={2} title="No contract stages yet" className="money__empty">
-          Stages appear here once the SOW is signed.
-        </EmptyState>
-      </>
-    );
-  }
-
-  const pick: Pick = {
-    base,
-    selectedKey,
-    onPress: () => setPressed(true),
-    amountRef: (key) => (el) => {
-      if (el) amounts.current.set(key, el);
-      else amounts.current.delete(key);
-    },
-  };
-  const head = headOf(figure, selectedKey, items);
-  const explanation: ReactNode = <Explanation figure={figure} onRetry={retryFigure} />;
-
-  if (phone) {
-    return (
-      <>
-        {incomplete}
-        <h2 className="cmp-sr">Billing by contract stage</h2>
-        <StageCards items={items} pick={pick} />
-        <p className="money__hint">Tap an amount to see where it comes from</p>
-        <AsOf value={asOf} />
-        {selectedKey !== undefined && (
-          <BottomSheet title={head} returnFocus={returnFocus} onClose={() => router.replace(`${base}/money`, { scroll: false })}>
-            <div className="money__explain">{explanation}</div>
-          </BottomSheet>
+/** The summary beside the stages: counts of stages and each stage's own figure; no amount is added to another. */
+function Summary({ title, rows, asOf, record, base }: { title: string; rows: StageRow[]; asOf: string | undefined; record: BillingRecord | null; base: string }) {
+  // A total shows only when the API sends it; a null one adds nothing, and nothing is worked out here.
+  const total = (amount: string | null | undefined) => (record && amount ? stageAmount(amount, record.currency) : undefined);
+  const invoiced = rows.filter((r) => ['sent', 'part_paid', 'overdue', 'paid'].includes(r.state.code));
+  const paid = rows.filter((r) => r.state.code === 'paid');
+  const overdue = rows.filter((r) => r.state.code === 'overdue');
+  const left = rows.filter((r) => r.state.code === 'waiting' || r.state.code === 'ready');
+  const next = left[0];
+  return (
+    <aside aria-label="Summary" className="money__summary">
+      <div className="money__summaryhead">MONEY · {title.toUpperCase()}</div>
+      <div className="money__summarybody">
+        {total(record?.contract) && <Fact term="Contract" detail={`Signed SOW ${record?.reference}`}>{total(record?.contract)}</Fact>}
+        <Fact term="Invoiced so far" detail={`${invoiced.length} of ${rows.length} stages`}>{total(record?.invoiced)}</Fact>
+        {paid.length > 0 && (
+          <Fact term="Paid so far" detail={paid.map((r) => (r.paidOn ? `${r.name} · paid ${formatDate(r.paidOn)}` : r.name)).join(', ')}>
+            {total(record?.paid)}
+          </Fact>
         )}
-      </>
-    );
-  }
+        {overdue.map((row) => (
+          <Fact key={row.position} term="Overdue" detail={`${row.name} · due ${weekdayDate(row.due) ?? 'date unknown'}`}>
+            {row.state.days_overdue !== null && <span className="money__tag money__tag--overdue money__tag--small">{row.state.days_overdue} {row.state.days_overdue === 1 ? 'day' : 'days'}</span>}{' '}
+            {stageAmount(row.state.owed, row.currency) ?? <Unknown />}
+          </Fact>
+        ))}
+        {left.length > 0 && <Fact term="Left to invoice" detail={names(left)}>{total(record?.left_to_invoice)}</Fact>}
+        {next && (
+          <>
+            <div className="money__next">
+              <strong>Next stage</strong>
+              <span className="money__nextdate">{weekdayDate(next.due)?.split(' ').slice(1, 3).join(' ') ?? <Unknown />}</span>
+            </div>
+            <p className="money__sub money__nextnote">
+              {next.name} · {stageAmount(next.amount, next.currency) ?? 'amount unknown'}{next.milestone ? `, when ${next.milestone} is done` : ''}.
+            </p>
+          </>
+        )}
+      </div>
+      <div className="money__summaryfoot">
+        <span className="money__sub">
+          From Finance’s invoices for {title}. {asOf && <>Updated <When value={asOf} show="daytime" />.</>}
+        </span>
+        {record && (
+          <span className="money__refs">
+            <span className="money__reflabel">REFERENCE</span>
+            <Link href={`${base}/documents`}>Signed SOW</Link>
+            {record.plan_version !== null && <Link href={`${base}/milestones`}>Plan version {record.plan_version}</Link>}
+            {record.approvers.length > 0 && <Link href={`${base}/documents`}>Costing approval</Link>}
+          </span>
+        )}
+      </div>
+    </aside>
+  );
+}
 
+/** What happens next, in the PM's and Finance's words: the next stage's milestone and any overdue invoice. */
+function Next({ rows }: { rows: StageRow[] }) {
+  const next = rows.find((r) => r.state.code === 'waiting' || r.state.code === 'ready');
+  const overdue = rows.filter((r) => r.state.code === 'overdue');
+  if (!next && overdue.length === 0) return null;
+  const due = weekdayDate(next?.due);
   return (
     <>
-      <div className="money__intro">
-        <p className="money__lead">Each figure shows where it comes from when a source is recorded. Unknown amounts are shown as Unknown, never as 0.</p>
+      <div className="money__strip">
+        <span>WHAT HAPPENS NEXT</span>
+        <span>YOU AND FINANCE</span>
       </div>
-      {incomplete}
-      <div className="money__body">
-        <div className="money__main">
-          <h2 className="cmp-sr">Billing by contract stage</h2>
-          <StageTable items={items} pick={pick} />
-          <AsOf value={asOf} />
-        </div>
-        <Drilldown figure={figure} head={head} onRetry={retryFigure} />
-      </div>
-      <p className="cmp-sr" aria-live="polite">
-        {pressed && figure.status === 'ready' ? `Showing where ${figure.item.label} comes from` : ''}
+      <p className="money__note">
+        {next && next.milestone && (
+          <>
+            {next.milestone} is planned to end {due ? <strong>{due}</strong> : <Unknown />}. When you mark it complete, Finance is alerted at once to prepare the {next.name} invoice.{' '}
+          </>
+        )}
+        {overdue.map((row) => `${row.name}’s invoice is overdue.`).join(' ')}
       </p>
     </>
   );
 }
 
-/** /projects/<case_id>/money inside the project page's tab panel. */
-export function MoneyTab({ caseId, base }: { caseId: string; base: string }) {
-  // useSearchParams needs a Suspense boundary so `next build` can prerender the route.
+function BillingRecord({ journey, rows, items, base }: { journey: Journey; rows: StageRow[]; items: MoneyItem[]; base: string }) {
+  const client = clientOf(journey.title);
+  const source = signedSource(items);
+  const record = journey.facts.finance?.record ?? null;
+  const signedOn = weekdayDate(source?.at ?? record?.signed_on);
+  const contract = record?.contract ? stageAmount(record.contract, record.currency) : undefined;
   return (
-    <Suspense fallback={<LoadingState />}>
-      <MoneyContent caseId={caseId} base={base} />
-    </Suspense>
+    <section aria-label="Billing record" className="money__record">
+      <div className="money__recordhead">
+        <strong>Billing record · read only</strong>
+        <span className="money__tag money__tag--paid">FROM THE SIGNED SOW</span>
+      </div>
+      <RecordLine client={client} signedAt={source?.at ?? record?.signed_on} approvers={record?.approvers ?? []} />
+      {client && (
+        <Row term="Client">
+          {client}
+          {record?.contact && <span className="money__sub">Contact for invoices: {[record.contact.name, record.contact.role].filter(Boolean).join(', ')}</span>}
+        </Row>
+      )}
+      <Row term="Contract" action={<Link href={`${base}/documents`}>Open SOW</Link>}>
+        Signed SOW{record && ` ${record.reference}`}
+        {signedOn && (
+          <span className="money__sub">
+            Signed {signedOn}
+            {record?.recorded_by && ` · recorded by ${record.recorded_by}`}
+          </span>
+        )}
+      </Row>
+      {record && contract && (
+        <Row term="Contract value">
+          <span className="money__value">{contract}</span>
+          <span className="money__sub">{contractBasis(record)}</span>
+        </Row>
+      )}
+      <div className="money__stageshead">
+        <span className="money__stagestitle">
+          <strong>Billing stages</strong>
+          <span className="money__sub">Each is invoiced when its milestone is complete. Due at the milestone’s planned end, or when sent if later.</span>
+        </span>
+        <span className="money__tag money__tag--draft">{rows.length} {rows.length === 1 ? 'STAGE' : 'STAGES'}</span>
+      </div>
+      <div className="money__cols" aria-hidden="true">
+        {['STAGE', 'SHARE', 'AMOUNT', 'MILESTONE', 'PLANNED DUE', 'INVOICE'].map((c) => (
+          <span key={c}>{c}</span>
+        ))}
+      </div>
+      <ol className="money__stages" aria-label="Billing stages">
+        {rows.map((row) => (
+          <Stage key={row.position} row={row} />
+        ))}
+      </ol>
+      {contract && (
+        <div className="money__total">
+          <strong>Total · {rows.length} {rows.length === 1 ? 'stage' : 'stages'}</strong>
+          <span className="money__value">{contract}</span>
+          <span className="money__sub">The signed SOW’s total fee</span>
+        </div>
+      )}
+      <Next rows={rows} />
+      <p className="money__foot">Read only for the PM. Finance prepares, sends and marks invoices paid; you see each state here as it changes.</p>
+    </section>
+  );
+}
+
+function Row({ term, action, children }: { term: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="money__row">
+      <strong>{term}</strong>
+      <span className="money__rowval">{children}</span>
+      <span className="money__rowaction">{action}</span>
+    </div>
+  );
+}
+
+/** /projects/<case_id>/money inside the project page's tab panel. */
+export function MoneyTab({ journey, base }: { journey: Journey; base: string }) {
+  const { money, retryMoney } = useMoney(journey.case_id);
+  const billing = journey.facts.finance?.billing ?? [];
+
+  if (money.status === 'loading') return <LoadingState />;
+  if (money.status === 'error' && money.error.kind === 'unauthenticated') return <SignedOutState pathname={`${base}/money`} />;
+  const noAccess = money.status === 'error' && refused(money.error);
+  if (money.status === 'error' && !noAccess && billing.length === 0) {
+    return <WorkErrorCard message="We couldn’t load this project’s money. Your work is safe; nothing was changed." error={money.error} onRetry={() => void retryMoney()} />;
+  }
+  if (billing.length === 0) {
+    if (noAccess) {
+      return (
+        <section className="psl-panel money__noaccess" aria-label="No access">
+          <div className="psl-panel__body">
+            <p className="money__plain">You can&rsquo;t see this project&rsquo;s money.</p>
+          </div>
+        </section>
+      );
+    }
+    return (
+      <EmptyState level={2} title="No billing record yet." className="money__empty">
+        It&apos;s created when the client signs the SOW.
+      </EmptyState>
+    );
+  }
+
+  const items = money.status === 'ready' ? money.money.items : [];
+  const rows = stageRows(billing, items);
+  return (
+    <div className="money__body">
+      <BillingRecord journey={journey} rows={rows} items={items} base={base} />
+      <Summary title={journey.title} rows={rows} asOf={money.status === 'ready' ? money.money.as_of : undefined} record={journey.facts.finance?.record ?? null} base={base} />
+    </div>
   );
 }

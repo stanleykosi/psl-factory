@@ -71,11 +71,20 @@ def start(actor,case_id,key,coverage_id,handoff_id,reference,expected):
     from .reference_rule import MESSAGE
     if not isinstance(reference,str) or not KEY.fullmatch(reference):raise ValidationError(MESSAGE)
     cov=BillingCoverage.objects.filter(case=case,pk=coverage_id).first()
-    handoff=Handoff.objects.filter(case=case,pk=handoff_id).first()
-    if not cov or not handoff:raise ValidationError('Exact same-case contract coverage and native PMO handoff required')
-    payload={'coverage':cov.pk,'handoff':handoff.pk,'reference':reference,'stage':'completion'};sha=digest(payload)
-    from types import SimpleNamespace
-    business_key=invoices.obligation(SimpleNamespace(coverage=cov,case_id=case.pk,kind='completion',usage_id=None))
+    handoff=Handoff.objects.filter(case=case,pk=handoff_id).first() if handoff_id is not None else None
+    if not cov or handoff_id is not None and not handoff:raise ValidationError('Exact same-case contract coverage and native PMO handoff required')
+    # 13 Dec 2026: a billing record made from the signed SOW bills one stage, the one on this milestone or the one billed on signing.
+    from apps.finance import signed_billing
+    position=signed_billing.position_for(cov,handoff)
+    if position is None:
+        if not handoff:raise ValidationError('Exact same-case contract coverage and native PMO handoff required')
+        payload={'coverage':cov.pk,'handoff':handoff.pk,'reference':reference,'stage':'completion'}
+        from types import SimpleNamespace
+        business_key=invoices.obligation(SimpleNamespace(coverage=cov,case_id=case.pk,kind='completion',usage_id=None))
+    else:
+        payload={'coverage':cov.pk,'handoff':handoff.pk if handoff else None,'reference':reference,'stage':signed_billing.KIND,'position':position}
+        business_key=signed_billing.obligation(case.pk,cov,position)
+    sha=digest(payload)
     old=Work.objects.filter(case=case).filter(Q(key=key)|Q(definition='pmo-finance/v1',business_key=business_key)).first()
     if old:
         if old.request_hash!=sha or old.actor_id!=actor.pk:raise ValidationError('IDEMPOTENCY_CONFLICT: same work key has different payload or initiator')
@@ -206,12 +215,16 @@ def _snapshot(work,value,reader=None):
         preparation_access(reader or work.execution_actor,work.preparation)
     records=sources(work);latest={}
     if work.definition=='pmo-finance/v1':
+        from apps.finance.signed_billing import stage_sources
+        records=stage_sources(work,records)
         from .factory_invoice_information import current as milestone_proof
         proof=milestone_proof(work,value)
         if proof is not None:records.append(proof.evidence)
     for e in records:latest.setdefault(e.kind,e)
-    missing=[kind for kind in value['required_evidence_kinds'] if kind not in latest]
-    stale=[kind for kind in value['required_evidence_kinds'] if kind in latest and latest[kind].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
+    from apps.finance.signed_billing import aging_kinds,required_kinds
+    required=required_kinds(work,value['required_evidence_kinds'])
+    missing=[kind for kind in required if kind not in latest]
+    stale=[kind for kind in aging_kinds(work,required) if kind in latest and latest[kind].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     tasks=list(HumanTask.objects.filter(case=work.case,factory_key__startswith=f'factory:{work.pk}:').order_by('pk'))
     jobs=invoice_jobs(work)
     state={'case_revision':work.case.revision,'profile':work.policy_id,'sources':[(e.pk,e.sha256) for e in records],
@@ -334,7 +347,7 @@ def eligible(work,value,observed,latest,missing,stale,tasks,jobs):
     from .factory_invoice_intake import bound as preparation_bound, check as preparation_check
     explicit = preparation_bound(work)
     if explicit: preparation_check(work, work.execution_actor)
-    completion=None if explicit else latest.get('completion')
+    completion=None if explicit or work.request.get('handoff') is None else latest.get('completion')
     if completion and Handoff.objects.get(pk=work.request['handoff'],case=work.case).milestone.evidence_id!=completion.pk:
         return ['ACT06'],'Reconcile changed completion evidence with PMO'
     if work.preparation_id:
@@ -497,6 +510,9 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         return {'task':t.pk,'waiting':'input'}
     from .factory_invoice_intake import bound as preparation_bound, draft as preparation_draft
     if kind=='ACT08' and preparation_bound(work):return preparation_draft(work)
+    if kind in ['ACT06','ACT08'] and work.request.get('stage')=='sow_stage':
+        from apps.finance.signed_billing import factory_step
+        return factory_step(work,kind,latest)
     if kind in ['ACT06','ACT08']:
         h=Handoff.objects.select_related('milestone__evidence').get(case=case,pk=work.request['handoff'])
         if h.payload['evidence_sha256']!=h.milestone.evidence.sha256 or h.payload['evidence_id']!=h.milestone.evidence_id:raise ValidationError('Native PMO handoff/evidence mismatch')

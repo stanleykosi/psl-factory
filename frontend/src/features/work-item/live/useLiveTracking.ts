@@ -14,16 +14,20 @@ export type LiveTrackingState = { tracking: LiveTracking | null; error: ApiError
  *  Nothing is read when the item has no tracking_url. A failed read keeps the last good tracking; lost access goes to `onAccessLost`. */
 export function useLiveTracking(id: number, hasTracking: boolean, readAt: Date | null, onAccessLost: (error: ApiError) => void) {
   const [state, setState] = useState<LiveTrackingState>({ tracking: null, error: null });
-  // An answer to an earlier read is dropped.
+  // An answer is kept unless a newer read's answer was already kept: a slow answer is not thrown away by the next read starting.
   const request = useRef(0);
+  const kept = useRef(0);
 
   const load = useCallback(async () => {
     const n = ++request.current;
     try {
       const tracking = await call(liveApi.GET('/api/v1/work/{work_id}/tracking', { params: { path: { work_id: id } } }));
-      if (n === request.current) setState({ tracking, error: null });
+      if (n > kept.current) {
+        kept.current = n;
+        setState({ tracking, error: null });
+      }
     } catch (caught) {
-      if (n !== request.current) return;
+      if (n < kept.current) return;
       const error = caught instanceof ApiError ? caught : networkError();
       if (ACCESS_LOST.has(error.kind)) onAccessLost(error);
       else setState((s) => ({ ...s, error }));

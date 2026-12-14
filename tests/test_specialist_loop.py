@@ -133,6 +133,11 @@ class LoopSetup:
                     case_uploads.discard_unbound(row.key)
 
     def start_invoice(self):
+        # 13 Dec 2026: invoice preparation (P34) runs without the in-work source review too; these mechanics tests keep
+        # exercising the review machinery on the invoice line.
+        patcher = patch.object(packets, "no_source_review", lambda: frozenset())
+        patcher.start()
+        self.addCleanup(patcher.stop)
         data = fixture(tokens_per_call=650, username="specialist-source-preparer")
         self.actor, self.work = data["actor"], data["work"]
         self.client.force_login(self.actor)
@@ -264,6 +269,19 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
                 },
             )
         )
+
+    def test_invoice_preparation_runs_without_the_in_work_source_review(self):
+        # 13 Dec 2026 (design engineer): invoice preparation (P34) never waits for an "information reviewer" decision that has
+        # no screen. The Finance review of the invoice stays.
+        from apps.workflows import factory
+
+        self.assertIn("P34", packets.no_source_review())
+        work = fixture(tokens_per_call=650, username="specialist-source-skipped")["work"]
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertFalse(SpecialistPacket.objects.filter(work=work).exists())
+        self.assertEqual(work.finding, "Awaiting Finance review")
+        self.assertIsNotNone(work.invoice_id)
 
     def test_multi_specialist_loop(self):
         data = self.start_invoice()
@@ -466,7 +484,7 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
         self.assertIn("P43", packets.no_source_review())
         self.assertIn("P16", packets.no_source_review())
         self.assertNotIn("P41", packets.no_source_review())
-        self.assertNotIn("P34", packets.no_source_review())
+        self.assertIn("P34", packets.no_source_review())     # 13 Dec 2026: invoice preparation too
         self.assertNotIn("F02", packets.no_source_review())
         work, packet = self.pmo_group("P43")
         with transaction.atomic():

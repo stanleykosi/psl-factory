@@ -3593,6 +3593,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/minutes/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the meeting notes again when the notes on file are too old to draft the minutes from */
+        post: operations["commands_renew_minutes_notes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/minutes/sent": {
         parameters: {
             query?: never;
@@ -12405,6 +12422,10 @@ export interface operations {
                     idempotency_key: string;
                     background?: boolean;
                     intake: {
+                        /** @constant */
+                        mode: "signing";
+                        coverage_id: number;
+                    } | {
                         /** @constant */
                         mode: "completion";
                         coverage_id: number;
@@ -26676,6 +26697,8 @@ export interface operations {
                             added_by: string;
                             /** Format: date-time */
                             added_at: string;
+                            too_old: boolean;
+                            can_replace: boolean;
                         };
                         earlier: {
                             kind: string;
@@ -28634,6 +28657,7 @@ export interface operations {
                             client_contact: boolean;
                         };
                         project_name: string;
+                        client_name: string | null;
                         contact: {
                             id: number;
                             name: string;
@@ -29418,6 +29442,65 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     version_id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commands_renew_minutes_notes: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    expected_revision: number;
+                    case_revision: number;
+                    /** Format: binary */
+                    notes_file: string;
                 };
             };
         };
@@ -30523,6 +30606,16 @@ export interface operations {
                             face: string | null;
                             reason: string | null;
                             has_reminder_draft: boolean;
+                            invoice_state?: {
+                                /** @enum {string} */
+                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                label: string;
+                                detail: string;
+                                due_date: string | null;
+                                days_overdue: number | null;
+                                paid: string | null;
+                                owed: string | null;
+                            };
                         }[];
                         totals: {
                             currency: string;
@@ -30811,6 +30904,47 @@ export interface operations {
                                 delivered: number | null;
                                 next: string | null;
                                 limited: boolean;
+                                billing?: {
+                                    position: number;
+                                    name: string;
+                                    percent: string;
+                                    on_signing: boolean;
+                                    milestone: string | null;
+                                    amount: string | null;
+                                    currency: string;
+                                    invoice_reference: string | null;
+                                    state: {
+                                        /** @enum {string} */
+                                        code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                        label: string;
+                                        detail: string;
+                                        due_date: string | null;
+                                        days_overdue: number | null;
+                                        paid: string | null;
+                                        owed: string | null;
+                                    };
+                                    sent_on?: string | null;
+                                    paid_on?: string | null;
+                                }[];
+                                record?: {
+                                    reference: string;
+                                    version: number;
+                                    /** Format: date */
+                                    signed_on: string;
+                                    recorded_by: string | null;
+                                    contact: {
+                                        name: string;
+                                        role: string | null;
+                                    } | null;
+                                    approvers: string[];
+                                    plan_version: number | null;
+                                    currency: string;
+                                    basis: string;
+                                    contract: string | null;
+                                    invoiced: string | null;
+                                    paid: string | null;
+                                    left_to_invoice: string | null;
+                                } | null;
                             } | null;
                             engagement: {
                                 route: string;
@@ -30896,6 +31030,16 @@ export interface operations {
                                 /** Format: date-time */
                                 at: string;
                                 api_url: string;
+                                state?: {
+                                    /** @enum {string} */
+                                    code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                    label: string;
+                                    detail: string;
+                                    due_date: string | null;
+                                    days_overdue: number | null;
+                                    paid: string | null;
+                                    owed: string | null;
+                                };
                             }[];
                             sources: {
                                 label: string;
@@ -30916,6 +31060,16 @@ export interface operations {
                                 additional_amount: null;
                                 api_url: string;
                             }[];
+                            state?: {
+                                /** @enum {string} */
+                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                label: string;
+                                detail: string;
+                                due_date: string | null;
+                                days_overdue: number | null;
+                                paid: string | null;
+                                owed: string | null;
+                            } | null;
                         }[];
                         limited: boolean;
                         /** Format: date-time */

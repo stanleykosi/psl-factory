@@ -103,7 +103,11 @@ def finance_facts(actor, case, *, milestones_only=False):
                     count = max(sum(1 for row in planned if row.billing_stage), len(costing_stages(case)))
                     done = set(Milestone.objects.filter(case=case, evidence__in=public_evidence(case.evidence.all())).values_list('name', flat=True))
                     next_milestone = next((row.name for row in planned if row.name not in done), None)
-            return {'stages': count, 'delivered': delivered, 'next': next_milestone}
+            # 13 Dec 2026: each billing stage of the signed SOW with its plain invoice state (no amounts for milestones_only).
+            from apps.finance.invoice_state import billing
+
+            stages_list, record = billing(case, amounts=not milestones_only)
+            return {'stages': count, 'delivered': delivered, 'next': next_milestone, 'billing': stages_list, 'record': record}
     except ReadLimit:
         return {'limited': True}
 

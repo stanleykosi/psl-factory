@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { MinutesActions } from '@/features/minutes/MinutesActions';
-import { heldReason, minutesCommands, openingRows, type Readback } from '@/features/minutes/minutesModel';
+import { heldReason, minutesCommands, NOTES_TOO_OLD, openingRows, type Readback } from '@/features/minutes/minutesModel';
+import { StationViewContext } from '@/features/stations/viewing';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -124,6 +125,61 @@ describe('Tola’s suggestions', () => {
     expect(actions[1]).not.toHaveProperty('client_owner');
     expect(actions[2]).toMatchObject({ owner_id: null });
     expect(actions[2]).not.toHaveProperty('client_owner');
+  });
+});
+
+describe('who was there', () => {
+  it('stays marked when Tola’s reading arrives and the form opens again from her suggestions (finding 65)', async () => {
+    const view = (r: Readback, at: string) => (
+      <ToastProvider>
+        <StationViewContext.Provider value={at}>
+          <MinutesActions readback={r} ctx={ctx} commands={minutesCommands(r, ctx)} reload={async () => null} onAccessLost={() => undefined} />
+        </StationViewContext.Provider>
+      </ToastProvider>
+    );
+    const { rerender } = render(view(readback({ state: 'working', message: null, summary: null, purpose: null, held_at: null }), 'meeting'));
+    await waitFor(() => expect(fetchStub.mock.calls.some(([r]) => r.url.endsWith('/meetings/options'))).toBe(true));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Camala Chelsea/ }));
+    expect(screen.getByRole('checkbox', { name: /Camala Chelsea/ }).getAttribute('aria-checked')).toBe('true');
+    // Tola's reading lands: a new extraction opens the form again
+    rerender(view(readback(ready, suggested), 'meeting'));
+    expect((await screen.findByRole('checkbox', { name: /Camala Chelsea/ })).getAttribute('aria-checked')).toBe('true');
+    rerender(view(readback(ready, suggested), 'actions'));
+    expect(screen.getByText(/1 person marked present/)).toBeTruthy();
+  });
+});
+
+describe('notes that are too old', () => {
+  const tooOld = (can: boolean) => ({ ...readback({ state: 'reading', message: null, summary: null, purpose: null, held_at: null }), stage: 'draft', can_confirm: false,
+    notes: { source: 'upload', filename: 'kickoff.pdf', added_by: 'Camala Chelsea', added_at: '2026-12-09T08:40:00Z', too_old: true, can_replace: can } }) as Readback;
+  const view = (r: Readback) => (
+    <ToastProvider>
+      <StationViewContext.Provider value="draft">
+        <MinutesActions readback={r} ctx={ctx} commands={minutesCommands(r, ctx)} reload={async () => null} onAccessLost={() => undefined} />
+      </StationViewContext.Provider>
+    </ToastProvider>
+  );
+
+  it('says so plainly instead of "Nothing is needed from you now", and the PM uploads the notes again from the step (finding 67)', async () => {
+    render(view(tooOld(true)));
+    expect(screen.getAllByText(NOTES_TOO_OLD).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Nothing is needed from you now/)).toBeNull();
+    const send = screen.getByRole('button', { name: 'Upload the notes again' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['notes'], 'kickoff.txt', { type: 'text/plain' })] } });
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Upload the notes again' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload the notes again' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [request] = posts()[0];
+    expect(new URL(request.url).pathname).toBe('/api/v1/work/7/minutes/notes');
+    expect(request.headers.get('Content-Type') ?? '').toContain('multipart/form-data');
+  });
+
+  it('offers no upload to someone who may not add notes, but still says why Tola waits', () => {
+    render(view(tooOld(false)));
+    expect(screen.getAllByText(NOTES_TOO_OLD).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Upload the notes again' })).toBeNull();
   });
 });
 

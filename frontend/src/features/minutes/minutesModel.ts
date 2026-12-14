@@ -14,8 +14,12 @@ export const IDS = {
   review: 'review.document',
   sent: 'minutes.sent',
   answer: 'minutes.client_answer',
+  notes: 'minutes.notes_again',
 } as const;
 export const ALL_IDS: string[] = Object.values(IDS);
+
+/** What the page says when the notes on file are too old for Tola to draft from (finding 67). */
+export const NOTES_TOO_OLD = 'These notes are more than a day old, so Tola can’t draft from them. Upload them again to continue.';
 
 export const KINDS: { value: string; label: string }[] = [
   { value: 'status', label: 'Status meeting' },
@@ -189,6 +193,7 @@ export function minutesCommands(r: Readback, ctx: Pick<LineContext, 'workId' | '
     makeCommand({ id: IDS.requestReview, label: 'Send for review', url: `${route}/minutes/review-request`, tokens, action: null, fixed: { version_id: version }, successStatuses: [200], ...noVersion, ...noToken }),
     makeCommand({ id: IDS.review, label: 'Review the minutes', url: `${route}/reviews`, tokens, action: null, fixed: { kind: 'document', version_id: version }, successStatuses: [200], ...noVersion, ...noToken }),
     makeCommand({ id: IDS.sent, label: 'Record that it was sent', url: `${route}/minutes/sent`, tokens, action: null, keyField: 'operation_key', successStatuses: [200], ...noToken }),
+    makeCommand({ id: IDS.notes, label: 'Add the notes again', url: `${route}/minutes/notes`, tokens, action: null, successStatuses: [200], contentType: 'multipart/form-data', ...noToken }),
     makeCommand({ id: IDS.answer, label: 'Record the client’s answer', url: `${route}/minutes/client-answer`, tokens, action: null, successStatuses: [200], ...noToken }),
   ];
 }

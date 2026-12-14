@@ -10,7 +10,7 @@ from apps.documents.template_access import visible_templates
 from apps.finance.fixed_charge import preparation_access
 from apps.finance.forecast_workbook import source_ids as workbook_source_ids
 from apps.finance.models import BillingCoverage, BillingPreparation, FinanceAdjustment, FinanceRun, FinanceSource
-from apps.finance.models import ForecastScenario, Handoff, Invoice, LedgerLineage, ScheduleWork
+from apps.finance.models import ForecastScenario, Invoice, LedgerLineage, ScheduleWork
 from apps.identity.services import require
 from apps.pmo.issue_access import public_current_issues
 from apps.pmo import commercial_intake
@@ -158,7 +158,8 @@ def source_choices(actor, case, line, parent_id):
         coverage = BillingCoverage.objects.filter(case=case)
         current = coverage.exclude(Exists(coverage.filter(reference=OuterRef('reference'), version__gt=OuterRef('version'))))
         choices['coverage_id'] = (current, ('reference', 'version'), version_text)
-        choices['handoff_id'] = (Handoff.objects.filter(case=case), ('milestone__name',), lambda name: name)
+        from apps.finance.signed_billing import billing_handoffs
+        choices['handoff_id'] = (billing_handoffs(case), ('milestone__name',), lambda name: name)
         preparation = BillingPreparation.objects.filter(case=case).filter(
             Q(kind='fixed_contract') | Q(kind='usage', usage__collective_acceptance__isnull=False))
         choices['preparation_id'] = (preparation, ('kind', 'coverage__reference'),

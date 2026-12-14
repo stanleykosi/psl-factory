@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { amountText, invoiceLines, isMoney, stageLabel, type Money, type MoneyItem } from '@/features/projects/moneyModel';
+import { amountText, approverList, contractBasis, invoiceLines, isMoney, stageAmount, stageLabel, stateTag, weekdayDate, type InvoiceState, type Money, type MoneyItem } from '@/features/projects/moneyModel';
 
 const item = (over: Partial<MoneyItem> = {}): MoneyItem => ({
   key: 'k',
@@ -97,5 +97,49 @@ describe('isMoney guard', () => {
     ['a change with an amount', body([item({ changes: [{ link_id: 1, version_id: 1, reference: 'C', number: 1, note: 'n', plan_id: 1, additional_amount: '5.00' as unknown as null, api_url: '/x' }] })])],
   ])('rejects %s', (_name, value) => {
     expect(isMoney(value)).toBe(false);
+  });
+});
+
+describe('F01 billing record helpers', () => {
+  const st = (over: Partial<InvoiceState>): InvoiceState => ({ code: 'sent', label: 'Sent', detail: '', due_date: null, days_overdue: null, paid: null, owed: null, ...over });
+
+  it('stateTag keeps the API label and adds the due date or the days', () => {
+    expect(stateTag(st({ due_date: '2027-04-16' }))).toEqual({ tone: 'sent', text: 'Sent · due 16 Apr' });
+    expect(stateTag(st({ code: 'overdue', label: 'Overdue', days_overdue: 3 }))).toEqual({ tone: 'overdue', text: 'Overdue · 3 days' });
+    expect(stateTag(st({ code: 'overdue', label: 'Overdue', days_overdue: null }))).toEqual({ tone: 'overdue', text: 'Overdue' });
+    expect(stateTag(st({ code: 'waiting', label: 'Not due yet' }))).toEqual({ tone: 'waiting', text: 'Not due yet' });
+    expect(stateTag(st({ code: 'unknown', label: 'Awaiting verification' })).tone).toBe('waiting');
+  });
+
+  it('stageAmount writes naira without cents and never makes 0 of an unknown', () => {
+    expect(stageAmount('8580000.00', 'NGN')).toBe('₦8,580,000');
+    expect(stageAmount('1200.50', 'NGN')).toBe('₦1,200.50');
+    expect(stageAmount('1000.00', 'USD')).toBe('USD 1,000');
+    expect(stageAmount(null, 'NGN')).toBeUndefined();
+    expect(stageAmount('abc', 'NGN')).toBeUndefined();
+  });
+
+  it('weekdayDate reads a calendar date as written and a timestamp in WAT', () => {
+    expect(weekdayDate('2027-04-16')).toBe('Fri 16 Apr 2027');
+    expect(weekdayDate('2026-12-07T23:30:00Z')).toBe('Tue 8 Dec 2026');
+    expect(weekdayDate(null)).toBeUndefined();
+    expect(weekdayDate('nope')).toBeUndefined();
+  });
+});
+
+describe('the record facts', () => {
+  const paid: InvoiceState = { code: 'paid', label: 'Paid', detail: 'Paid in full.', due_date: null, days_overdue: null, paid: null, owed: null };
+  it('names a paid state with its day, and a paid state without one plainly', () => {
+    expect(stateTag(paid, '2026-12-19')).toEqual({ tone: 'paid', text: 'Paid · 19 Dec' });
+    expect(stateTag(paid)).toEqual({ tone: 'paid', text: 'Paid' });
+  });
+  it('lists the approvers in the order sent', () => {
+    expect(approverList(['PM', 'PMO Lead', 'Finance Lead', 'CEO'])).toBe('the PM, PMO Lead, Finance Lead and CEO');
+    expect(approverList(['CEO'])).toBe('the CEO');
+    expect(approverList([])).toBe('');
+  });
+  it('names the currency and keeps an unnamed code', () => {
+    expect(contractBasis({ currency: 'NGN', basis: 'fixed price, billed by milestone' })).toBe('Naira · fixed price, billed by milestone');
+    expect(contractBasis({ currency: 'XOF', basis: 'fixed price' })).toBe('XOF · fixed price');
   });
 });

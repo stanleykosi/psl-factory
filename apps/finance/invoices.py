@@ -31,6 +31,9 @@ def obligation(prep):
     if prep.kind == "fixed_contract":
         from .fixed_charge import obligation as fixed_obligation
         return fixed_obligation(prep.fixed_charge)
+    if prep.kind == "sow_stage":
+        from .signed_billing import obligation as stage_obligation
+        return stage_obligation(prep.case_id, prep.coverage, prep.snapshot['stage'])
     cov=prep.coverage
     identity={'case':str(prep.case_id),'customer':cov.customer,'contract':cov.contract,'kind':prep.kind}
     identity['usage']=prep.usage_id if prep.kind=='usage' else None
@@ -145,8 +148,9 @@ def review_packet(invoice):
     if work and work.policy_id and not preserve_native:
         from apps.core.evidence_access import INVOICE_MILESTONE_PROOF, public_evidence
         from apps.core.models import Evidence
-        value=reference_values(work.policy)[0];required=value['required_evidence_kinds'];latest={}
-        for e in public_evidence(Evidence.objects.filter(case=invoice.case,kind__in=required)).order_by('kind','-version'):
+        from .signed_billing import required_kinds,stage_sources
+        value=reference_values(work.policy)[0];required=required_kinds(work,value['required_evidence_kinds']);latest={}
+        for e in stage_sources(work,list(public_evidence(Evidence.objects.filter(case=invoice.case,kind__in=required)).order_by('kind','-version'))):
             latest.setdefault(e.kind,{'id':e.pk,'version':e.version,'sha256':e.sha256})
         if INVOICE_MILESTONE_PROOF in required:
             from apps.workflows.factory_invoice_information import current
@@ -186,9 +190,10 @@ def factory_binding(actor,invoice,work_id):
     from apps.core.models import Evidence
     from django.utils import timezone
     observed=list(Evidence.objects.filter(case=work.case,pk__in=[row['id'] for row in refs.values()]))
-    if set(refs)!=set(value['required_evidence_kinds']) or len(observed)!=len(refs):raise ValidationError('Current factory source evidence is required before a new send')
-    now=timezone.now()
-    if any(not 0<=(now-record.created_at).total_seconds()<=value['max_age_seconds'] for record in observed):
+    from .signed_billing import aging_kinds,required_kinds
+    if set(refs)!=set(required_kinds(work,value['required_evidence_kinds'])) or len(observed)!=len(refs):raise ValidationError('Current factory source evidence is required before a new send')
+    now=timezone.now();aging=aging_kinds(work,refs)
+    if any(not 0<=(now-record.created_at).total_seconds()<=value['max_age_seconds'] for record in observed if record.kind in aging):
         raise ValidationError('Stale factory source evidence prevents a new send; original receipt lookup remains available')
     return {'schema':'factory-invoice-execution/v1','work':work.pk,'profile':config.pk,'executor':actor.pk}
 

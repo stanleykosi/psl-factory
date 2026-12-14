@@ -12,7 +12,7 @@ from apps.core.read_budget import limit_queries
 from apps.identity.services import active_case_grants, require
 from apps.pmo import engagement, engagement_details
 from apps.pmo.engagement_forms import PROOFS
-from apps.pmo.sow_document import signed_billing_stages, signed_price
+from apps.pmo.sow_document import client_of, signed_billing_stages, signed_price
 from apps.policy.document_validators import ROLES
 from apps.policy.engagement_validators import REGISTER
 from apps.policy.services import active_component, reference_values
@@ -113,7 +113,7 @@ def options(request, case_id):
                                  'evidence_id': nullable(ID), 'url': nullable(TEXT)}), limit=3),
     'details': nullable(DETAILS), 'project_contact_id': nullable(ID), 'request_source_id': nullable(ID),
     'registration_needs': obj({'planned_start': BOOLEAN, 'brief': BOOLEAN, 'client_contact': BOOLEAN}),
-    'project_name': TEXT, 'contact': nullable(CONTACT), 'contract_total': nullable(TEXT), 'contract_currency': nullable(TEXT), 'billing_stage_count': nullable({'type': 'integer', 'minimum': 0}),
+    'project_name': TEXT, 'client_name': nullable(TEXT), 'contact': nullable(CONTACT), 'contract_total': nullable(TEXT), 'contract_currency': nullable(TEXT), 'billing_stage_count': nullable({'type': 'integer', 'minimum': 0}),
     'pm': nullable(obj({'name': TEXT, 'role': TEXT})), 'steps': obj({'details': nullable(STEP), 'assignment': nullable(STEP), 'registration': nullable(STEP)})},
     optional=('request_source_id',)),
     summary='Read the exact engagement assignment, registration inputs and Planning handoff')
@@ -143,12 +143,15 @@ def detail(request, work_id):
         if current:
             try:
                 details, contact = engagement_details.current(case, current.pk)
+                contact_id = contact.pk if contact else None
             except (ValidationError, PermissionDenied):
-                pass
-            else:
-                saved = {'id': details.pk, 'reference': details.reference, 'plan_id': details.plan_id,
-                         'evidence_id': details.evidence_id, 'planned_start': details.planned_start,
-                         'contact_id': contact.pk if contact else None, 'brief': details.brief}
+                # 13 Dec 2026 (finding 63): the contact was recorded again after these details were saved, so they no longer bind a
+                # registration. The PM still sees what they entered (with the project's current contact) and confirms again.
+                details = current
+                contact_id = ClientContactRevision.objects.filter(case=case, purpose='project', customer='').order_by('-number').values_list('pk', flat=True).first() if current.contact_id else None
+            saved = {'id': details.pk, 'reference': details.reference, 'plan_id': details.plan_id,
+                     'evidence_id': details.evidence_id, 'planned_start': details.planned_start,
+                     'contact_id': contact_id, 'brief': details.brief}
         evidence_ids = {row for row in (capture['evidence_id'] if capture else None, saved['plan_id'] if saved else None) if row}
         admitted = set(public_evidence(case.evidence.filter(pk__in=evidence_ids)).values_list('pk', flat=True))
         packet = []
@@ -175,9 +178,11 @@ def detail(request, work_id):
             contact = ClientContactRevision.objects.filter(case=case, purpose='project', customer='', pk=current.contact_id).first()
         # the signed SOW's total and number of billing stages, for the readers who may see the project's money
         contract_total = contract_currency = billing_stage_count = None
-        if 'finance.read' in grants:
+        # 13 Dec 2026 (finding 62): the PM who confirms the project details reads the signed total there even where their project
+        # grants hold no Finance read (only the total, currency and number of stages; the money pages stay with Finance readers).
+        if 'finance.read' in grants or 'engagement.capture' in grants:
             try:
-                signed = signed_billing_stages(actor, case)
+                signed = signed_billing_stages(actor, case) if 'finance.read' in grants else None
             except (PermissionDenied, ValidationError):
                 signed = None
             if signed:
@@ -185,11 +190,12 @@ def detail(request, work_id):
             else:
                 # 10 Dec 2026 (finding 41): the SOW document may not be kept as its own record; the signed proposal's price is the same total.
                 try:
-                    agreed = signed_price(actor, case)
+                    agreed = signed_price(actor, case, 'engagement.capture' if 'finance.read' not in grants else 'finance.read')
                 except (PermissionDenied, ValidationError):
                     agreed = None
                 if agreed:
                     contract_total, contract_currency, billing_stage_count = agreed['total'], agreed['currency'], agreed['stages']
+        client_name = contact.client_name if contact else client_of(case)
         name_of = lambda user: user.get_full_name() or user.username
         pm = None
         if latest_assignment and native['assignment']:
@@ -206,7 +212,7 @@ def detail(request, work_id):
             'project': {'label': workspace_name(case), 'url': prefix}, 'planning': link_to_planning, 'packet_sources': packet,
             'source_proofs': proof_rows(choices), 'details': saved, 'project_contact_id': contact_id,
             'request_source_id': capture['evidence_id'] if capture and manage and not case.synthetic else None,
-            'registration_needs': registration_needs(case), 'project_name': workspace_name(case),
+            'registration_needs': registration_needs(case), 'project_name': workspace_name(case), 'client_name': client_name,
             'contact': {'id': contact.pk, 'name': contact.name, 'role': contact.role, 'client_name': contact.client_name, 'email': contact.email} if contact else None,
             'contract_total': contract_total, 'contract_currency': contract_currency, 'billing_stage_count': billing_stage_count, 'pm': pm, 'steps': steps}
 

@@ -21,21 +21,23 @@ from .specialists import routes
 
 
 INDEPENDENT = {"ACT04", "ACT05", "ACT12"}
-# The weekly report keeps its source checks (the PMO Lead accepts them on the visible review station, weekly_draft_checks), and
-# invoice preparation from a completed milestone (P34) keeps its check: it moves money, so removing it waits for the design engineer.
-KEEPS_SOURCE_REVIEW = {"P41", "P34"}
+# The weekly report keeps its source checks (the PMO Lead accepts them on the visible review station, weekly_draft_checks).
+# 13 Dec 2026 (design engineer): invoice preparation from a completed milestone (P34) no longer waits for an "information reviewer"
+# decision that has no screen; the Finance Lead's own approval of the invoice stays the check.
+KEEPS_SOURCE_REVIEW = {"P41"}
 
 
 @lru_cache(maxsize=1)
 def no_source_review():
-    """PMO-department processes whose work runs without an in-work specialist source review.
+    """PMO- and Finance-department processes whose work runs without an in-work specialist source review.
 
     12 Dec 2026 (production, Ogun minutes): the review waited for an "information reviewer" decision that has no screen, so the
     minutes never drafted. Same decision as the hidden department reviews (native_stations.no_handoff_processes): PM lines carry
-    on without them, whatever the specialist-source policy lists. Finance and BaaS keep theirs.
+    on without them, whatever the specialist-source policy lists. 13 Dec 2026 (design engineer, "Yes, all Finance"): Finance steps
+    too; Finance people's own visible decisions stay the check. BaaS keeps its reviews.
     """
     rows = json.loads((settings.BASE_DIR / "contracts/process-map.json").read_text(encoding="utf-8"))["rows"]
-    return frozenset(row["id"] for row in rows if row["department"] == "PMO") - KEEPS_SOURCE_REVIEW
+    return frozenset(row["id"] for row in rows if row["department"] in ("PMO", "Finance")) - KEEPS_SOURCE_REVIEW
 
 
 def skipped_reviews(work):

@@ -20,6 +20,7 @@ from apps.policy.role_assignments import invoice_delegation_source
 from apps.workflows.factory_definitions import DEFINITIONS
 from apps.workflows.factory_views import intake_options
 
+from . import invoice_states
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .work import PAGE, page_number
 from .role_work import POSITION
@@ -123,7 +124,8 @@ COUNTS = {'type': 'integer', 'minimum': 0}
 TAB_LINK = obj({**LINK['properties'], 'api_url': TEXT})
 JOURNEY_FACTS = obj({'total': COUNTS, 'waiting': COUNTS, 'stopped': COUNTS,
     'finance': nullable(obj({'stages': nullable(COUNTS), 'delivered': nullable(COUNTS),
-        'next': nullable(TEXT), 'limited': BOOLEAN})),
+        'next': nullable(TEXT), 'limited': BOOLEAN, 'billing': invoice_states.STAGES,
+        'record': nullable(invoice_states.RECORD)}, optional=('billing', 'record'))),
     'engagement': nullable(obj({'route': TEXT, 'reference': TEXT, 'manager': nullable(TEXT)}))})
 
 
@@ -152,7 +154,9 @@ def project(request, case_id):
         'next_page': page.next_page_number() if page.has_next() else None, 'as_of': journey['as_of'],
         'facts': {**{key: journey[key] for key in ('total', 'waiting', 'stopped')},
                   'finance': {**{key: finance.get(key) for key in ('stages', 'delivered', 'next')},
-                              'limited': finance.get('limited', False)} if finance is not None else None,
+                              'limited': finance.get('limited', False),
+                              'billing': invoice_states.stages(finance.get('billing', [])),
+                              'record': invoice_states.record(finance.get('record'))} if finance is not None else None,
                   'engagement': {**engagement, 'manager': engagement.get('manager')} if engagement else None},
         'assistant': [{'agent': key, 'scope': 'project', 'api_url': '/api/v1/assistant/conversations'}
                       for key in PERSONAS if cases_for(request.user, key).filter(pk=case.pk).exists()]}
@@ -234,7 +238,8 @@ def project_tab(request, case_id, tab):
 
 
 INVOICE = obj({'id': ID, 'reference': TEXT, 'version': REVISION, 'currency': TEXT,
-               'paid': MONEY, 'owed': MONEY, 'status': TEXT, 'at': DATETIME, 'api_url': TEXT})
+               'paid': MONEY, 'owed': MONEY, 'status': TEXT, 'at': DATETIME, 'api_url': TEXT,
+               'state': invoice_states.STATE}, optional=('state',))
 MONEY_SOURCE = obj({'label': TEXT, 'django_url': TEXT, 'at': nullable(DATETIME), 'kind': nullable(TEXT),
                    'record_id': nullable(ID), 'reference': nullable(TEXT), 'api_url': nullable(TEXT)})
 STAGE_CHANGE = obj({'link_id': ID, 'version_id': ID, 'reference': TEXT, 'number': REVISION, 'note': TEXT,
@@ -245,7 +250,8 @@ FIGURE = obj({
     'billing_stage': nullable(obj({'name': TEXT, 'percent': TEXT, 'trigger': TEXT})),
     'completed_at': nullable(DATETIME), 'contract_stage': BOOLEAN, 'missing_reason': nullable(TEXT),
     'invoices': array(INVOICE), 'sources': array(MONEY_SOURCE), 'changes': array(STAGE_CHANGE, limit=12),
-}, optional=('billing_stage',))
+    'state': nullable(invoice_states.STATE),
+}, optional=('billing_stage', 'state'))
 
 
 def money_source(case, source):
@@ -284,11 +290,13 @@ def money(request, case_id):
              {**{field: invoice[field] for field in ('reference', 'version', 'currency', 'at', 'status')},
               'id': invoice['invoice'].pk, 'paid': str(invoice['paid']) if invoice['paid'] is not None else None,
               'api_url': f"/api/v1/projects/{case.pk}/billing-invoices/{invoice['invoice'].pk}",
-              'owed': str(invoice['owed']) if invoice['owed'] is not None else None}
+              'owed': str(invoice['owed']) if invoice['owed'] is not None else None,
+              'state': invoice_states.payload(invoice['state'])}
              for invoice in row['invoices']
          ], 'sources': [money_source(case, source) for source in row['sources']],
          'changes': [{**change, 'additional_amount': None, 'api_url': f"/api/v1/projects/{case.pk}/change-versions/{change['version_id']}"}
-                     for change in row.get('change_links', [])]}
+                     for change in row.get('change_links', [])],
+         'state': invoice_states.payload(row['state']) if row.get('state') else None}
         for row in rows
     ], 'limited': value.get('limited', False) or value.get('change_links_limited', False), 'as_of': timezone.now(),
         'finance_url': reverse('finance_settlement', args=[case.pk])}
@@ -304,11 +312,17 @@ def invoice_document(row):
     policy = resolve('D12.currency_amount_basis', row.case)
     basis = [v for v in reference_values(policy.configuration) if v['coverage_id'] == cover.pk] if policy.status == 'ACTIVE' else []
     handoff = row.preparation.handoff
-    return {'stage': row.preparation.kind, 'stage_label': project_money.STAGES.get(row.preparation.kind, row.preparation.kind),
+    # 13 Dec 2026: a stage of the signed SOW names itself and carries the signed contract value.
+    from apps.finance.signed_billing import due, stage_invoice
+
+    signed, stage = stage_invoice(row)
+    return {'stage': row.preparation.kind,
+            'stage_label': stage['name'] if stage else project_money.STAGES.get(row.preparation.kind, row.preparation.kind),
             'service': cover.service, 'milestone': handoff.milestone.name if handoff else None, 'customer': cover.customer,
             'customer_legal_name': identity.legal_name if identity else None,
             'customer_address': identity.billing_address if identity else None,
-            'contract_total': basis[0].get('contract_value') if len(basis) == 1 else None, 'due_date': row.due_date,
+            'contract_total': signed['total'] if signed else basis[0].get('contract_value') if len(basis) == 1 else None,
+            'due_date': due(row) if signed else row.due_date,
             'period_from': cover.from_period, 'period_to': cover.to_period}
 
 

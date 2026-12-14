@@ -45,7 +45,7 @@ def invoice_rows(cases, search, before):
         'case', 'invoiceissue', 'preparation__coverage',
     ).only('id', 'reference', 'due_date', 'amount', 'currency', 'amount_basis', 'case__title', 'case__kind',
            'case__tenant', 'case__synthetic', 'case__revision', 'invoiceissue__id', 'preparation__coverage__customer',
-           'preparation__coverage__contract')
+           'preparation__coverage__contract', 'invoiceissue__created_at', 'preparation__kind')
     if search:
         rows = rows.filter(Q(reference__icontains=search) | Q(case__title__icontains=search)
                            | Q(preparation__coverage__customer__icontains=search)
@@ -109,7 +109,16 @@ def observation(invoice, scope, as_of, budget):
         'set_aside__pk', 'dispatch__receipt__pk').first() if reminder else None
     has_draft = draft == (None, None)
     return {**row, 'key': key, 'issued': True, 'age_days': age_days, 'paid': paid, 'owed': owed,
-            'face': face, 'reminder': reminder, 'has_draft': has_draft}
+            'face': face, 'reminder': reminder, 'has_draft': has_draft, 'balance': (paid, owed, applied_changes)}
+
+
+def plain_state(invoice, row, as_of):
+    """13 Dec 2026: the one plain invoice state, from the balance just read (Awaiting verification while the queue cannot read it)."""
+    from . import invoice_state
+
+    if 'balance' in row:
+        return invoice_state.of_invoice(invoice, as_of, balance=row.pop('balance'))
+    return invoice_state.state('unknown', detail=row.get('reason') or '', paid=row.get('paid'))
 
 
 def matches(row, state):
@@ -166,6 +175,7 @@ def page(actor, cases, search, state, before, as_of):
                             more = True
                             break
                         row['state'] = LABELS[row['key']]
+                        row['invoice_state'] = plain_state(invoice, row, as_of)
                         rows.append(row)
                     seen = invoice.pk
                 more = more or len(candidates) > SCAN_LIMIT

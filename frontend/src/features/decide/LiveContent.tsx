@@ -135,7 +135,8 @@ export function DecisionRows({ read }: { read: LiveTaskRead }) {
         </Row>
       )}
       {packet && (
-        <Row label="Basis">{packet.basis}</Row>
+        <Row label="Basis">{packet.basis === 'gross_including_tax' ? 'Including tax'
+          : packet.basis === 'net_excluding_tax' ? 'Excluding tax' : packet.basis}</Row>
       )}
       {read.changes_from_previous && read.changes_from_previous.changes.length > 0 && (
         <Row label={`Changed since v${read.changes_from_previous.version}`}>
@@ -161,7 +162,7 @@ export function DecisionRows({ read }: { read: LiveTaskRead }) {
           <ul className="decide-list">
             {packet.sources.map((source) => (
               <li key={source.id}>
-                {source.kind} version {source.version} <span className="decide-muted decide-tech">· {shortHash(source.sha256)}</span>
+                {source.kind === 'billing_coverage' ? 'Billing agreement' : source.kind.replaceAll('_', ' ')} version {source.version} <span className="decide-muted decide-tech">· {shortHash(source.sha256)}</span>
               </li>
             ))}
           </ul>

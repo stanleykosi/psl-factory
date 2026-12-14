@@ -288,7 +288,7 @@ class RfpHasNoReviewBeforeProjectManagerTests(TestCase):
         self.policy()
         exempt = native_stations.no_handoff_processes()
         self.assertTrue({'P09', 'P11', 'P45', 'P51'} <= exempt)    # every PMO-department step (12 Dec 2026)
-        self.assertFalse({'F02', 'F40'} & exempt)    # Finance keeps its handoffs
+        self.assertTrue({'F02', 'F40'} <= exempt)    # every Finance step too (13 Dec 2026, "Yes, all Finance")
         self.assertFalse(native_stations.enabled_for(self.project, 'P51'))
         self.assertFalse(native_stations.enabled_for(self.project, 'P11'))
-        self.assertTrue(native_stations.enabled_for(self.project, 'F02'))
+        self.assertFalse(native_stations.enabled_for(self.project, 'F02'))

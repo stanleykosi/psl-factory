@@ -1,3 +1,7 @@
+## 14 December 2026 · Combined Finance and project work
+
+The six Finance Lead choices remain the entry points. Keep the signed project billing stages and Money tab from main. The lead resolved three legacy source holds, approved and sent the November training invoice to the internal register. New usage work carries a versioned reading limited to the accepted partition at pricing. The public contract includes the private invoice review route. Validate the new route on a fresh accepted batch. Real customer records, actual bank access and outbound customer delivery are outside this test.
+
 ## 13 December 2026 · Six Finance outcomes and live acceptance
 
 Start with [Finance generation](docs/lines/FINANCE-GENERATION.md). The current lead can approve their own checked Finance work. The older independent-lead restriction below is historical. Finance decisions remain explicit and tied to a current version. Keep PMO completion, bank proof, separation where configured and uncertain-send recovery intact.

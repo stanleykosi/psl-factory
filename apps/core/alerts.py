@@ -19,6 +19,8 @@ def items(actor):
     from apps.workflows.factory_invoice_review import assigned_alerts
     rows = list(reminders(actor))
     rows.extend(assigned_alerts(actor))
+    from apps.finance.invoice_state import alerts as invoice_alerts
+    rows.extend(invoice_alerts(actor))
     from apps.documents.models import PublicationReceipt
     reports = PublicationReceipt.objects.filter(recipient=actor, publication__factory_work__definition='pmo-weekly-report/v1',
         publication__version__audience='client').select_related('publication__factory_work__case','publication__version').order_by('-pk')[:25]
