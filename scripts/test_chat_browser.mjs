@@ -32,7 +32,7 @@ const page = await context.newPage();
 page.setDefaultTimeout(35000);
 let current = 'login', signedIn = false, polls = 0, appErrors = 0, latest, duringVoice = false;
 const voiceRequests = [];
-let openPosts = 0, turnPosts = 0;
+let openPosts = 0, turnPosts = 0, openedId = '';
 page.on('request', r => {
   const url = new URL(r.url());
   if (r.method() === 'POST' && url.origin === origin) {
@@ -82,6 +82,9 @@ async function ask(id, text, pattern, kind) {
     assert.equal(openPosts, 0, 'opening chat used a separate request');
     assert.equal(turnPosts, 1, 'first send was submitted more than once');
     assert(payload.conversation?.conversation_id && payload.message_id, 'missing opening receipt');
+    openedId = payload.conversation.conversation_id;
+    assert.equal(payload.conversation.agent,agent);
+    assert.equal(new URL(response.url()).pathname,'/api/v1/assistant/conversations/'+openedId+'/messages');
     output('first send', {openPosts, turnPosts});
   }
   const posted = payload.message;
@@ -109,6 +112,51 @@ async function ask(id, text, pattern, kind) {
   assert(layout.reachable, 'composer out of reach');
   return {answer, reply};
 }
+async function organizeThisTest() {
+  // Only the fresh conversation opened by this run may be renamed or archived.
+  assert(/^[a-f0-9-]{36}$/.test(openedId));
+  assert.equal(new URL(page.url()).pathname, '/assistant/'+openedId);
+  current = 'personal history';
+  if (small) {
+    await page.goto(origin+'/assistant?agent='+agent);
+    await page.getByRole('button',{name:/earlier|History/i}).first().click();
+    await page.getByRole('dialog',{name:'Earlier conversations'}).waitFor();
+  }
+  const entry = page.locator('.as-entry[data-conversation="'+openedId+'"]');
+  const action = async (label, expected) => {
+    current = 'history '+label.toLowerCase();
+    await entry.locator('button[aria-haspopup=menu]').click();
+    const response = page.waitForResponse(r=>r.url()===origin+'/api/v1/assistant/conversations/'+openedId+'/organize'
+      && r.request().method()==='POST');
+    await page.getByRole('menuitem',{name:label,exact:true}).click();
+    if (label==='Rename') {
+      const dialog = page.getByRole('dialog',{name:'Rename conversation'});
+      await dialog.getByRole('textbox',{name:'Conversation name'}).fill(expected.custom_title);
+      await dialog.getByRole('button',{name:'Save name'}).click();
+    }
+    const saved = await response;
+    assert.equal(saved.status(),200);
+    const row = await saved.json();
+    assert.equal(row.conversation_id,openedId);
+    for(const [field,value] of Object.entries(expected)) assert.equal(row[field],value);
+    if(label==='Archive'||label==='Restore') await entry.waitFor({state:'hidden'});
+    output(current, {ok:true});
+  };
+  if(!small && mode==='full') {
+    const name = 'Finance rehearsal · '+lastMonth;
+    await action('Rename', {custom_title:name});
+    await entry.getByText(name,{exact:true}).waitFor();
+    await action('Pin', {pinned:true});
+    await entry.getByText('Pinned',{exact:true}).waitFor();
+    await action('Archive', {archived:true,pinned:false});
+    await page.getByRole('radio',{name:'Archived',exact:true}).click();
+    await entry.getByText(name,{exact:true}).waitFor();
+    await action('Restore', {archived:false});
+    await page.getByRole('radio',{name:'Recent',exact:true}).click();
+  }
+  await action('Archive',{archived:true,pinned:false});
+}
+
 async function dictate(reopen=false) {
   current='voice setup';
   const button = name => page.getByRole('button',{name,exact:true});
@@ -222,12 +270,14 @@ try {
     const { info, paths }=await response.json();
     for (const name of ['/api/v1/work/{work_id}/invoice-stations/refresh',
       '/api/v1/projects/{case_id}/assistant/shared-bids/{bid_id}/releases/{sharing_id}',
+      '/api/v1/assistant/conversations/{conversation_id}/organize',
       '/api/v1/assistant/conversations/{conversation_id}/messages']) assert(Object.hasOwn(paths,name));
     output(current,{version:info.version,paths:Object.keys(paths).length});
   }
   if (audio) await dictate();
   const priority=await ask('priorities','What do I have left to do?',/checked|briefing/i,'briefing');
   assert(priority.reply.result.metrics.length>=2);
+  output('priority coverage',{complete:priority.reply.result.status==='Checked'});
   await screen('briefing');
   if(audio) await dictate(true);
   if(agent==='chidi'){
@@ -342,6 +392,10 @@ try {
       const writing=await ask('guidance','How can we improve collections?',/guidance|collections?/i,'guidance');
       assert.equal(writing.reply.result.status,'No company records used');
       assert(writing.reply.answer.length>64);
+      if (mode==='full') {
+        await ask('voice-friendly help','What can you help me with?',/report|invoice|QuickBooks/i,'briefing');
+        await ask('my approvals','Which decisions are waiting on my approval?',/reviews|review|approval|decision/i,'briefing');
+      }
     }
   }else{
     await ask('available work','What can I start?',/work|start|role/i,'lines');
@@ -358,6 +412,17 @@ try {
   await input.waitFor();
   await page.locator('.as-answer').first().waitFor();
   output('reopened',{turns:await page.locator('.as-turn').count(),errors:appErrors});
+  if(live && mode==='full' && agent==='chidi') {
+    current='earlier messages';
+    assert(turnPosts>30);
+    await page.getByRole('button',{name:'Show earlier messages'}).click();
+    const history=page.getByRole('region',{name:'Earlier messages'});
+    await history.locator('[data-earlier-turn]').first().waitFor();
+    assert.equal(await history.locator('[data-earlier-turn]').count(),turnPosts-30);
+    assert((await history.innerText()).includes('What do I have left to do?'));
+    output(current,{earlier:turnPosts-30, readOnly:true});
+  }
+  if (live) await organizeThisTest();
   assert.equal(appErrors,0);
   output('complete',{ok:true});
 } catch(error) {

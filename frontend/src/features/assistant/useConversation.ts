@@ -25,7 +25,11 @@ export type ConversationState =
 function withMessage(current: Conversation, message: Message): Conversation {
   const exists = current.messages.some((m) => m.id === message.id);
   const messages = exists ? current.messages.map((m) => m.id === message.id ? message : m) : [...current.messages, message].slice(-30);
-  return { ...current, messages, last_status: messages.at(-1)?.status ?? null };
+  // A single-turn receipt can displace the oldest live message. Previous pages
+  // are exclusive of their cursor, so start from the first message still here.
+  const shifted = !exists && current.messages.length >= 30 && 'earlier_before' in current;
+  return { ...current, messages, last_status: messages.at(-1)?.status ?? null,
+    ...(shifted ? { earlier_before: messages[0].id } : {}) };
 }
 
 function activeMessage(messages: Message[]) {

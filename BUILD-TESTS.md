@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Production observations and history checks
+
+On 95d4fa76d, 6,396 frontend tests and 14 Chromium scenarios passed on Railway alongside lint and type checking. Production Chromium confirmed one request for the first turn, 30 Finance turns on desktop, 12 Finance and six PMO turns on mobile. The QuickBooks inventory took 3.30 s, then 0.43 s from cache. The November workbook had 14 tabs, three statement schedules, six gaps and 141 ledger rows with 140 linked numbers. Simulated audio produced editable text twice with no audio requests. This run did not check a human microphone or authorise a financial action.
+
+The next Railway build passed 51 assistant integration checks, ten PostgreSQL history tests, 14 earlier-message component tests, five targeted PMO checks and 18 native validation tests. The PostgreSQL history cases cover 52 active chats, 26 archived chats, 61 turns, cursor access, permission changes and recovery of archived conversations. Only the independent emergency console retains Django recovery templates.
+
 ## 14 December 2026 · Staff routes and first question on Railway
 
 At e8d7a9260 the full frontend run passed 6,386 tests plus lint and type checking. The staff API passed 85 tests. Production Chromium showed the invoice in 2.49 s and its history in 1.95 s after an earlier 10.85 s invoice lookup. Both environments returned JSON 404s for retired pages and the old staff script. On the next change, 49 report and activity tests, 46 assistant tests and two targeted opening checks passed on PostgreSQL. The initial 82 browser component tests passed. Live opening timing and the expanded suite are pending.

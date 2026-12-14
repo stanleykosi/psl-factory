@@ -13,6 +13,10 @@ class AssistantConversation(models.Model):
     scope = models.CharField(max_length=12, choices=[('project', 'Project'), ('department', 'Department')],
                              default='project')
     updated_at = models.DateTimeField(auto_now=True)
+    # Personal labels and ordering never change the conversation's actor, work or last-message time.
+    custom_title = models.CharField(max_length=88, null=True, blank=True)
+    pinned_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=['actor', '-updated_at'], name='assistant_owner_activity')]

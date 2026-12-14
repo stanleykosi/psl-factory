@@ -41,7 +41,7 @@ const suggestions: Record<AgentName, Starter[]> = {
 
 /** Phone bar: "← Home" and "N earlier", which opens the conversation list (the boards draw both in the bar). */
 function PhoneHome({ home, count, onOpen }: { home: string; count: number; onOpen: () => void }) {
-  usePhoneBack({ label: 'Home', href: home, note: count > 0 ? `${count} earlier` : undefined, onNote: onOpen });
+  usePhoneBack({ label: 'Home', href: home, note: count > 0 ? `${count} earlier` : 'History', onNote: onOpen });
   return null;
 }
 
@@ -80,7 +80,7 @@ function HomeFor({ agent, me, project, prompt }: { agent: AgentName; me: Me; pro
       prepare: (id) => router.prefetch('/assistant/' + encodeURIComponent(id)),
       open: (row, message) => {
         if (message && row.agent === agent) {
-          handoff?.({ ...row, messages: [message], last_status: message.status, available_sources: [], question_options: [] });
+          handoff?.({ ...row, messages: [message], last_status: message.status, earlier_before: null, available_sources: [], question_options: [] });
         }
         startTransition(() => router.push('/assistant/' + encodeURIComponent(row.conversation_id)));
       },
@@ -109,7 +109,7 @@ function HomeFor({ agent, me, project, prompt }: { agent: AgentName; me: Me; pro
   return (
     <>
       <div className="as__center">
-        <PhoneHome home={visibleDestinations(me.destinations)[0]?.href ?? '/my-work'} count={list.state.status === 'ready' ? list.state.items.length : 0} onOpen={showList} />
+        <PhoneHome home={visibleDestinations(me.destinations)[0]?.href ?? '/my-work'} count={!list.history.archived && list.state.status === 'ready' ? list.state.items.length : 0} onOpen={showList} />
         <TalkTo agents={agents} selected={agent} onPick={(next) => router.replace(`/assistant?agent=${next}`, { scroll: false })} />
         <section className="as__home" aria-label="Start a conversation">
           <div className="as-homebody">

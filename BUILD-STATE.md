@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Personal history and live work
+
+API 1.126.0 lets staff page through recent, pinned and archived conversations and load the earlier messages of long exchanges. Only the owner can organise a thread. Read access is checked again with each page. The work overview avoids preparing unused delivery detail panels. PMO still sees outstanding client decisions after a statement of work is verified. Finance includes the latest Lagos reporting dates and issue-before-send checks.
+
 ## 14 December 2026 · One request for the first question
 
 API 1.125.0 supports an optional agent on the first message. Existing conversations and project-scoped openings retain their original contract. The source guide uses the active report and checked ledger evidence, with a new check if the source changes.

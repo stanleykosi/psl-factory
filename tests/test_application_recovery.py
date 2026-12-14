@@ -7,6 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from shutil import which
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event
 from unittest.mock import patch
@@ -18,13 +19,12 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction, close_old_connections, DatabaseError
-from django.test import TestCase, TransactionTestCase, override_settings
-from django.urls import reverse
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from apps.core.models import Case
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
-from apps.policy.services import register_reference, transition
+from apps.policy.services import register_reference, resolve, transition
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.application_recovery_validators import COMPONENT, SCHEMA, validate_reference
 from apps.workflows import application_recovery as d
@@ -47,10 +47,14 @@ class RecoveryFixture:
         for p in roots:
             p.mkdir()
         self.target = 'test_psl_recovery_' + uuid4().hex[:16]
+        pg_bin = settings.BASE_DIR / '.runtime/pgsql/bin'
+        if not pg_bin.is_dir() and (executable := which('pg_dump')):
+            # Keep the command directory for distributions using pg_wrapper symlinks.
+            pg_bin = Path(executable).absolute().parent
         self.runtime = {'sources': {'synthetic-source': {'database': connection.settings_dict['NAME'], 'archives': str(roots[0]), 'attachments': str(roots[1]), 'revision': 'synthetic-v1'}},
                         'targets': {'synthetic-target': {'database': self.target, 'attachments': str(roots[2]), 'revision': 'synthetic-v1'}},
                         'keys': {'test-key': os.urandom(32)}, 'principals': [self.a.pk, self.b.pk],
-                        'build_ref': 'synthetic-reviewed-build-v1', 'pg_bin': str(settings.BASE_DIR / '.runtime/pgsql/bin')}
+                        'build_ref': 'synthetic-reviewed-build-v1', 'pg_bin': str(pg_bin)}
         self.enterContext(override_settings(APPLICATION_RECOVERY=self.runtime))
         self.ev = add_evidence(self.a, self.c.pk, 'policy_decision', 'Explicit synthetic recovery configuration; no actual owner appointment', 'synthetic:native-archive')
         refs = [register_reference(self.a, self.c.pk, 'archive-role:' + str(a.pk), 'schema:psl/role-assignment/v1', {'user_id': a.pk, 'role': role}, self.ev.pk).ref for a, role in [(self.a, 'PM'), (self.b, 'PMO')]]
@@ -65,6 +69,11 @@ class RecoveryFixture:
         if target:
             self.provision(self.target)
         return self.plan
+
+    @transaction.atomic
+    def attachment_inventory(self):
+        case_ids = d.access(self.a, self.c, locked=True)
+        return list(d.Attachment.objects.filter(case_id__in=case_ids).values_list('label', 'sha256'))
 
     def configure(self, changes=None):
         self.config = draft_operator_policy(self.a, self.c.pk, COMPONENT, {**self.values, **(changes or {})}, self.ev.pk, timezone.now() - timedelta(seconds=1))
@@ -93,25 +102,38 @@ class RecoveryFixture:
 class ApplicationRecoveryPolicyTests(RecoveryFixture, TestCase):
     def test_actual_http_policy_activation_human_authorization_queue_and_live_guidance(self):
         self.fixture(configured=False, attachment=False)
-        self.client.force_login(self.a)
-        url = reverse('application_recovery', args=[self.c.pk])
-        self.assertEqual(self.client.post(url, {'action': 'capture', 'reference': 'ui-native', **self.plan.payload}).status_code, 302)
-        p = d.Plan.objects.get(case=self.c, reference='ui-native')
-        self.assertEqual(self.client.post(url, {'action': 'policy', 'content': json.dumps(self.values), 'evidence_id': self.ev.pk}).status_code, 302)
-        from apps.policy.models import Configuration
-        config = Configuration.objects.get(case=self.c, component=COMPONENT)
-        for state in ['validated', 'active']:
-            self.assertEqual(self.client.post(reverse('policy', args=[self.c.pk]), {'action': state, 'configuration': config.pk}).status_code, 302)
-        self.client.force_login(self.b)
-        self.assertEqual(self.client.post(url, {'action': 'review', 'plan': p.pk, 'phase': 'authorize', 'decision': 'approve', 'rationale': 'Synthetic independent native UI authorization', 'operation_key': 'ui-authorize'}).status_code, 302)
-        self.client.force_login(self.a)
-        self.assertEqual(self.client.post(url, {'action': 'reserve', 'plan': p.pk, 'kind': 'archive'}).status_code, 302)
+        p = d.capture(self.a, self.c.pk, 'ui-native', self.plan.payload)
+        config = draft_operator_policy(self.a, self.c.pk, COMPONENT, self.values, self.ev.pk,
+                                       timezone.now() - timedelta(seconds=1))
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.a)
+        csrf = client.get('/api/v1/session').json()['csrf_token']
+        url = f'/api/v1/setup/{self.c.pk}/policy-configurations'
+        for state in ('validated', 'active'):
+            response = client.get(url, {'component': COMPONENT})
+            self.assertEqual(response.status_code, 200, response.content)
+            version, = response.json()['items']
+            self.assertEqual(version['id'], config.pk)
+            self.assertEqual(version['actions'], [state])
+            body = {'case_revision': response.json()['case_revision'], 'state_id': version['state_id'],
+                    'transition': state}
+            path = f'{url}/{config.pk}/review'
+            self.assertEqual(client.post(path, body, content_type='application/json').status_code, 403)
+            response = client.post(path, body, content_type='application/json', HTTP_X_CSRFTOKEN=csrf)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertIn('no-store', response['Cache-Control'])
+            self.assertEqual(response.json()['state'], state)
+        approval = d.review(self.b, self.c.pk, p.pk, 'authorize', 'approve',
+                            'Synthetic independent native authorization', 'ui-authorize')
+        job = d.reserve(self.a, self.c.pk, p.pk, 'archive')
+        self.assertEqual(job.intent['pin']['authorization_review'], approval.pk)
         self.assertEqual(Job.objects.get(plan=p, kind='archive').status, 'pending')
         count = AgentRun.objects.count()
-        response = self.client.post(url, {'action': 'investigate', 'plan': p.pk})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['effect_tools'], [])
-        self.assertEqual(response['Cache-Control'], 'no-store')
+        result = agent.investigate(self.a, self.c.pk, p.pk)
+        self.assertEqual(result['effect_tools'], [])
+        self.assertTrue(result['authorization_current'])
+        self.assertEqual(result['jobs'], [{'id': job.pk, 'kind': 'archive', 'status': 'pending',
+                                           'attempts': 0, 'physical_receipt_current': False}])
         self.assertEqual(AgentRun.objects.count(), count)
         Grant.objects.filter(user=self.b, action='recovery.database').update(active=False)
         self.assertFalse(d.report(self.a, self.c.pk, p.pk)['authorization_current'])
@@ -122,6 +144,23 @@ class ApplicationRecoveryPolicyTests(RecoveryFixture, TestCase):
         after = "CHECK (x = ANY (ARRAY[('confirm'::character varying)::text, ('return'::character varying)::text]))"
         self.assertEqual(native.canonical_definition(before), after)
         self.assertNotEqual(native.canonical_definition(before.replace('confirm', 'hold')), after)
+        roles = before.replace('confirm', 'pmo-lead').replace('return', 'finance-lead')
+        expected = after.replace('confirm', 'pmo-lead').replace('return', 'finance-lead')
+        self.assertEqual(native.canonical_definition(expected), roles)
+        self.assertEqual(native.canonical_definition(roles), roles)
+        self.assertNotEqual(native.canonical_definition(expected.replace('finance-lead', 'finance')), roles)
+        self.assertEqual(native.canonical_definition(after.replace('confirm', 'QA')), before.replace('confirm', 'QA'))
+        for code in ('pmo lead', 'pmo--lead', 'pmo-lead/v1'):
+            other = roles.replace('pmo-lead', code)
+            self.assertEqual(native.canonical_definition(other), other)
+        size = "(size >= 1) AND (size <= 1048576)"
+        proof = ("(size = octet_length(content)) AND (SUBSTRING(content FROM 1 FOR 5) = "
+                 "decode('255044462d'::text, 'hex'::text)) AND ((sha256)::text = encode(sha256(content), 'hex'::text))")
+        grouped, flat = f'CHECK ((({size}) AND {proof}))', f'CHECK (({size} AND {proof}))'
+        self.assertEqual(native.canonical_definition(flat), grouped)
+        for changed in (flat.replace('1048576', '2048576'), flat.replace('AND', 'OR', 1),
+                        flat.replace('sha256(content)', 'sha256(other)'), flat.replace('25504446', '00112233')):
+            self.assertEqual(native.canonical_definition(changed), changed)
         for value in [before.replace('character varying', 'character varying(3)'), "CHECK (x = ANY ((ARRAY[function_call()])::text[]))", 'CHECK (amount > 0)']:
             self.assertEqual(native.canonical_definition(value), value)
     def test_capture_missing_policy_typed_validation_ui_agent_and_private_scope(self):
@@ -129,14 +168,14 @@ class ApplicationRecoveryPolicyTests(RecoveryFixture, TestCase):
         self.assertEqual(d.capture(self.a, self.c.pk, self.plan.reference, self.plan.payload).pk, self.plan.pk)
         with self.assertRaises(ValidationError):
             d.reserve(self.a, self.c.pk, self.plan.pk, 'archive')
+        self.assertEqual(resolve(COMPONENT, self.c).status, 'MISSING')
+        self.assertTrue(d.report(self.a, self.c.pk, self.plan.pk)['holds'])
+        self.assertEqual(self.attachment_inventory(), [('Synthetic managed attachment', self.attachment.sha256)])
         self.client.force_login(self.a)
-        url = reverse('application_recovery', args=[self.c.pk])
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'MISSING')
-        self.assertContains(response, 'Synthetic managed attachment')
-        self.assertContains(response, self.attachment.sha256)
-        self.assertEqual(response['Cache-Control'], 'no-store')
+        response = self.client.get(f'/api/v1/setup/{self.c.pk}/policy-configurations', {'component': COMPONENT})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['items'], [])
+        self.assertIn('no-store', response['Cache-Control'])
         for changes in [{'reviewer_id': self.a.pk}, {'max_seconds': 0}, {'attachment_ids': [1, 1]}, {'lease_seconds': 10}, {'max_archive_bytes': None}, {'arbitrary_shell': 'forbidden'}, {'allow_synthetic': False}]:
             bad = type('Reference', (), {'schema_ref': SCHEMA, 'content': {**self.values, **changes}})()
             with self.assertRaises(ValidationError):
@@ -160,8 +199,10 @@ class ApplicationRecoveryPolicyTests(RecoveryFixture, TestCase):
         other = Case.objects.create(tenant='private-foreign', title='Foreign private data', kind='support', synthetic=True)
         with self.assertRaises(PermissionDenied):
             agent.investigate(self.a, self.c.pk, self.plan.pk)
-        self.assertEqual(self.client.get(url).status_code, 403)
-        self.assertEqual(self.client.get(reverse('application_recovery_report', args=[self.c.pk, self.plan.pk])).status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            self.attachment_inventory()
+        with self.assertRaises(PermissionDenied):
+            d.report(self.a, self.c.pk, self.plan.pk)
 
     def test_policy_lifecycle_runtime_identity_and_sql_immutability(self):
         self.fixture()
@@ -193,9 +234,7 @@ class ApplicationRecoveryPolicyTests(RecoveryFixture, TestCase):
 class NativeApplicationRecoveryTests(RecoveryFixture, TransactionTestCase):
     def test_concurrent_foreign_case_cannot_enter_authorized_ui_inventory(self):
         self.fixture(configured=False)
-        self.client.force_login(self.a)
         ready, proceed = Event(), Event()
-        url = reverse('application_recovery', args=[self.c.pk])
         def request():
             close_old_connections()
             paused = False
@@ -208,8 +247,7 @@ class NativeApplicationRecoveryTests(RecoveryFixture, TransactionTestCase):
                 return execute(statement, params, many, context)
             try:
                 with connection.execute_wrapper(gate):
-                    response = self.client.get(url)
-                    return response.status_code, response.content.decode()
+                    return self.attachment_inventory()
             finally:
                 close_old_connections()
         with ThreadPoolExecutor(max_workers=1) as executor:
@@ -222,12 +260,11 @@ class NativeApplicationRecoveryTests(RecoveryFixture, TransactionTestCase):
                 d.attach(other, case.pk, 'synthetic-source', 'FOREIGN_PRIVATE_NEW_ATTACHMENT', b'actual foreign managed attachment bytes')
             finally:
                 proceed.set()
-            status, body = result.result(timeout=30)
-        self.assertEqual(status, 200)
-        self.assertIn('Synthetic managed attachment', body)
-        self.assertNotIn('FOREIGN_PRIVATE_NEW_CASE', body)
-        self.assertNotIn('FOREIGN_PRIVATE_NEW_ATTACHMENT', body)
-        self.assertEqual(self.client.get(url).status_code, 403)
+            inventory = result.result(timeout=30)
+        self.assertEqual(inventory, [('Synthetic managed attachment', self.attachment.sha256)])
+        self.assertTrue(d.Attachment.objects.filter(case=case, label='FOREIGN_PRIVATE_NEW_ATTACHMENT').exists())
+        with self.assertRaises(PermissionDenied):
+            self.attachment_inventory()
 
     def test_real_archive_isolated_restore_human_review_and_physical_counterexamples(self):
         self.fixture(target=True)
@@ -397,9 +434,9 @@ class NativeApplicationRecoveryTests(RecoveryFixture, TransactionTestCase):
             self.assertEqual(native.tables(db), [])
             self.assertEqual(db.execute("SELECT current_setting('psl.recovery_quarantined')").fetchone()[0], 'on')
         self.assertIsNone(d.lookup(restore))
-        self.client.force_login(self.a)
-        response = self.client.post(reverse('application_recovery', args=[self.c.pk]), {'action': 'retry', 'job': restore.pk})
-        self.assertEqual(response.status_code, 302)
+        retry = d.retry(self.a, self.c.pk, restore.pk)
+        self.assertEqual((retry.pk, retry.status, retry.attempts), (restore.pk, 'pending', restore.attempts))
+        self.assertEqual(retry.intent, restore.intent)
         # Fault injection only at post-effect persistence: native SQL/files actually commit.
         with patch('apps.workflows.application_recovery.finish', side_effect=RuntimeError('simulated process loss after native commit')):
             with self.assertRaises(RuntimeError):

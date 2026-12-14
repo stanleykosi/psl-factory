@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Finance and PMO rehearsal
+
+Verified the production books, source guide and incomplete workbook on 95d4fa76d. Added history controls, older read-only exchanges and access checks for restricted payroll conversations. Updated recovery checks for Linux PostgreSQL and staff API access. Integrated the Finance changes through 5ee4cb699. The staff server has no fallback renderer. The separate emergency console remains operational.
+
 ## 14 December 2026 · First question and missing records
 
 Combined a department chat opening and its first question in one authenticated request. A Finance user can ask where to obtain each missing record for the selected template and period. The follow-up keeps the checked inputs available for an incomplete draft.

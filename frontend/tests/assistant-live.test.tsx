@@ -72,8 +72,12 @@ afterEach(() => {
 
 const AGENTS: Me['assistant_agents'] = ['tola', 'chidi', 'zainab'];
 const refresh = vi.fn(async () => undefined);
+const emptyList = () => ({
+  state: { status: 'ready' as const, items: [], asOf: '2026-11-26T09:00:00Z' }, refresh, retry: vi.fn(),
+  history: { archived: false, select: vi.fn(), more: vi.fn(), organize: vi.fn() },
+});
 function thread(conversationId: string, agents = AGENTS) {
-  const list = { state: { status: 'ready' as const, items: [], asOf: '2026-11-26T09:00:00Z' }, refresh, retry: vi.fn() };
+  const list = emptyList();
   return render(
     <AssistantContext.Provider value={{ me: {} as Me, agents, list, openNew: vi.fn(), showList: vi.fn() }}>
       <ThreadPage id={conversationId} />
@@ -158,6 +162,213 @@ describe('the list (AC1, AC2, AC3)', () => {
     render(<ConversationList state={result.current.state} onRetry={vi.fn()} pathname="/assistant" onNew={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.queryByText('No conversations yet.')).toBeNull();
+  });
+});
+
+describe('personal conversation history', () => {
+  const base = '/api/v1/assistant/conversations';
+  const endpoint = (n: number) => base + '/' + id(n);
+  const option = (n: number) => within(document.querySelector<HTMLElement>('.as-entry[data-conversation="' + id(n) + '"]')!)
+    .getByRole('button', { name: /^Options for/ });
+  const tab = (name: 'Recent' | 'Archived') => screen.getByRole('radio', { name });
+  const menu = (name: string) => screen.getByRole('menuitem', { name });
+  const action = (n: number, name: string) => {
+    fireEvent.click(option(n));
+    fireEvent.click(menu(name));
+  };
+  function History({ current }: { current?: string }) {
+    const list = useConversationList();
+    return (
+      <AssistantContext.Provider value={{ me: {} as Me, agents: AGENTS, list, openNew: vi.fn(), showList: vi.fn() }}>
+        <ConversationList state={list.state} currentId={current} history={list.history} onRetry={list.retry} pathname="/assistant" />
+        {current && <ThreadPage id={current} />}
+      </AssistantContext.Provider>
+    );
+  }
+  async function openHistory(current?: string) {
+    render(<History current={current} />);
+    await screen.findByRole('link', { name: /Ojo Foods weekly report/ });
+  }
+
+  it('anchors keyboard actions to their own row and restores focus after dismissing a rename', async () => {
+    await openHistory();
+    const button = option(1);
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(menu('Rename'));
+    fireEvent.keyDown(menu('Rename'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(menu('Pin'));
+    fireEvent.keyDown(menu('Pin'), { key: 'Escape' });
+    expect(document.activeElement).toBe(button);
+    action(1, 'Rename');
+    const name = screen.getByRole('textbox', { name: 'Conversation name' });
+    expect(document.activeElement).toBe(name);
+    fireEvent.keyDown(name, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(button);
+    expect(writes()).toHaveLength(0);
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('renames only the selected chat and its open heading, limits length and resets with a blank name', async () => {
+    await openHistory(id(1));
+    await screen.findByRole('heading', { name: 'Ojo Foods weekly report' });
+    action(1, 'Rename');
+    const name = screen.getByRole('textbox', { name: 'Conversation name' });
+    const save = screen.getByRole('button', { name: 'Save name' }) as HTMLButtonElement;
+    fireEvent.change(name, { target: { value: 'x'.repeat(89) } });
+    expect(save.disabled).toBe(true);
+    expect(writes()).toHaveLength(0);
+    fireEvent.change(name, { target: { value: '  Ọjọ    <plan>  ' } });
+    fireEvent.click(save);
+    await screen.findByRole('heading', { name: 'Ọjọ <plan>' });
+    expect(screen.getByRole('link', { name: /Ọjọ <plan>/ }).getAttribute('href')).toBe('/assistant/' + id(1));
+    expect(document.querySelector('plan')).toBeNull();
+    expect(await sent()).toEqual([{ path: endpoint(1) + '/organize', body: { action: 'rename', name: 'Ọjọ <plan>' } }]);
+    expect(writes()[0][0].headers.get('X-CSRFToken')).toBe('t');
+    fireEvent.click(tab('Archived'));
+    await screen.findByText('No archived conversations.');
+    expect(screen.getByRole('heading', { name: 'Ọjọ <plan>' })).toBeTruthy();
+    fireEvent.click(tab('Recent'));
+    await screen.findByRole('link', { name: /Ọjọ <plan>/ });
+    const filter = screen.getByRole('searchbox', { name: 'Find a conversation' });
+    fireEvent.change(filter, { target: { value: 'ojo <plan>' } });
+    expect(screen.getByText('1 match')).toBeTruthy();
+    fireEvent.keyDown(filter, { key: 'Escape' });
+    action(1, 'Rename');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Conversation name' }), { target: { value: '  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    await screen.findByRole('heading', { name: 'Ojo Foods weekly report' });
+    expect((await sent())[1].body).toEqual({ action: 'rename', name: '' });
+    expect(screen.getByText('The report is drafted and waiting for the PMO review.')).toBeTruthy();
+  });
+
+  it('keeps server pin order, clears the pin on archive and restores the same conversation with its work', async () => {
+    await openHistory();
+    const top = () => screen.getAllByRole('link')[0].getAttribute('href');
+    action(8, 'Pin');
+    await waitFor(() => expect(top()).toBe('/assistant/' + id(8)));
+    expect(screen.getByText('Pinned')).toBeTruthy();
+    action(8, 'Unpin');
+    await waitFor(() => expect(top()).toBe('/assistant/' + id(1)));
+    action(8, 'Pin');
+    await screen.findByText('Pinned');
+    action(8, 'Archive');
+    await screen.findByText(/Moved to Archived/);
+    expect(screen.queryByRole('link', { name: /Started planning/ })).toBeNull();
+    fireEvent.click(tab('Archived'));
+    await screen.findByRole('link', { name: /Started planning/ });
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.queryByText('Pinned')).toBeNull();
+    expect(new URL(reads(/conversations$/).at(-1)![0].url).searchParams.get('archived')).toBe('1');
+    fireEvent.click(option(8));
+    expect(screen.queryByRole('menuitem', { name: 'Pin' })).toBeNull();
+    fireEvent.click(menu('Restore'));
+    await screen.findByText('No archived conversations.');
+    fireEvent.click(tab('Recent'));
+    await screen.findByRole('link', { name: /Started planning/ });
+    expect(screen.queryByText('Pinned')).toBeNull();
+    const details = assistantLive({ method: 'get', url: new URL('http://x' + endpoint(8)), persona: 'pm' })[1];
+    expect(details.messages[0].started_work_id).toBe(9601);
+    expect((await sent()).map((entry) => entry.body.action)).toEqual(['pin', 'unpin', 'pin', 'archive', 'restore']);
+  });
+
+  it('lets a person reply in an archived chat without silently restoring it', async () => {
+    await openHistory(id(1));
+    await screen.findByText('The report is drafted and waiting for the PMO review.');
+    action(1, 'Archive');
+    await screen.findByText(/Moved to Archived/);
+    fireEvent.click(tab('Archived'));
+    await screen.findByRole('link', { name: /Ojo Foods weekly report/ });
+    type('Follow up on this report');
+    send();
+    await screen.findByText('Working on it');
+    const detail = assistantLive({ method: 'get', url: new URL('http://x' + endpoint(1)), persona: 'pm' })[1];
+    expect(detail.archived).toBe(true);
+    expect(detail.messages.at(-1).question).toBe('Follow up on this report');
+    expect(tab('Archived').getAttribute('aria-checked')).toBe('true');
+    expect((await sent()).map((entry) => entry.path)).toEqual([endpoint(1) + '/organize', endpoint(1) + '/messages']);
+  });
+
+  it('checks a lost acknowledgement once, distinguishes an unwritten change and never replays it', async () => {
+    await openHistory();
+    scenario = 'wdrop';
+    action(1, 'Pin');
+    await screen.findByText('Pinned');
+    scenario = 'wdrop0';
+    action(1, 'Unpin');
+    await screen.findByText(/couldn’t confirm the change/);
+    expect(screen.getByText('Pinned')).toBeTruthy();
+    expect(writes()).toHaveLength(2);
+    const lookups = reads(/conversations\/[^/]+$/);
+    expect(lookups).toHaveLength(2);
+    for (const [request] of lookups) expect(request.url).toContain(endpoint(1) + '?compact=1');
+  });
+
+  it('uses the exact cursor, retains the filter on failure and searches newly loaded conversations', async () => {
+    // 16 additional owner-authorised conversations put two beyond the first 25.
+    for (let n = 40; n < 56; n += 1) {
+      const result = assistantLive({
+        method: 'post', url: new URL('http://x' + endpoint(n) + '/messages'), persona: 'pm', csrfOk: true,
+        rawBytes: Buffer.from(JSON.stringify({ text: 'Brief ' + n, open_with: 'chidi', idempotency_key: turn(n) })),
+      });
+      expect(result[0]).toBe(202);
+    }
+    await openHistory();
+    expect(screen.getAllByRole('link')).toHaveLength(25);
+    const filter = screen.getByRole('searchbox', { name: 'Find a conversation' });
+    fireEvent.change(filter, { target: { value: 'brief 40' } });
+    expect(screen.getByText('No matching conversations.')).toBeTruthy();
+    override = (_, url) => url.searchParams.has('before') ? json(503, {}) : undefined;
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Couldn’t load more conversations.');
+    expect((filter as HTMLInputElement).value).toBe('brief 40');
+    override = undefined;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const added = await screen.findByRole('link', { name: /Brief 40/ });
+    expect(document.activeElement).toBe(added);
+    expect(screen.getByText('1 match')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    const requests = reads(/conversations$/).map(([r]) => new URL(r.url).searchParams.get('before'));
+    expect(requests).toEqual([null, id(42), id(42)]);
+    fireEvent.keyDown(filter, { key: 'Escape' });
+    expect(screen.getAllByRole('link')).toHaveLength(27);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('ignores an older view still in flight and clears private items if sign-in expires', async () => {
+    await openHistory();
+    let finish!: (response: Response) => void;
+    const slow = new Promise<Response>((resolve) => (finish = resolve));
+    override = (_, url) => url.searchParams.get('archived') === '1' ? slow : undefined;
+    fireEvent.click(tab('Archived'));
+    await waitFor(() => expect(reads(/conversations$/)).toHaveLength(2));
+    const pending = reads(/conversations$/)[1][0];
+    fireEvent.click(tab('Recent'));
+    await screen.findByRole('link', { name: /Ojo Foods weekly report/ });
+    expect(pending.signal.aborted).toBe(true);
+    finish(json(200, { items: [], as_of: '2026-11-26T10:00:00Z' }));
+    scenario = '401';
+    action(1, 'Pin');
+    await screen.findByRole('link', { name: 'Sign in' });
+    expect(screen.queryByText('Ojo Foods weekly report')).toBeNull();
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('omits restricted names and does not claim success on a denied change', async () => {
+    override = (request, url) => {
+      if (url.pathname !== base || request.method !== 'GET') return;
+      const page = assistantLive({ method: 'get', url, persona: 'pm' })[1];
+      page.items[0].can_rename = false;
+      return json(200, page);
+    };
+    await openHistory();
+    fireEvent.click(option(1));
+    expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull();
+    scenario = 'w403';
+    fireEvent.click(menu('Archive'));
+    await screen.findByText('This conversation is no longer available to change.');
+    expect(screen.getByRole('link', { name: /Ojo Foods weekly report/ })).toBeTruthy();
+    expect(writes()).toHaveLength(1);
   });
 });
 
@@ -781,7 +992,7 @@ describe('the feature talks only to the live operations (AC21)', () => {
 
 describe('actionable chat', () => {
   function home(agent: 'chidi' | 'tola', handoff?: (data?: Conversation) => void) {
-    const list = { state: { status: 'ready' as const, items: [], asOf: '2026-11-26T09:00:00Z' }, refresh, retry: vi.fn() };
+    const list = emptyList();
     render(
       <AssistantContext.Provider value={{ me: { name: 'Ayo Adele', destinations: [] } as unknown as Me, agents: [agent], list, handoff, openNew: vi.fn(), showList: vi.fn() }}>
         <AssistantHome />
@@ -1015,7 +1226,7 @@ describe('actionable chat', () => {
     const initial = handoff.mock.calls[0][0]!;
     expect(initial.messages[0].question).toBe('What can you see in QuickBooks?');
     cleanup();
-    const list = { state: { status: 'ready' as const, items: [], asOf: '2026-11-26T09:00:00Z' }, refresh, retry: vi.fn() };
+    const list = emptyList();
     render(
       <AssistantContext.Provider value={{ me: {} as Me, agents: ['chidi'], list, openNew: vi.fn(), showList: vi.fn(), first: initial, handoff }}>
         <ThreadPage id={initial.conversation_id} />

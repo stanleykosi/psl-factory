@@ -4,7 +4,7 @@
 // on the right. It lives in the route layout, so the list is read once and kept while the person moves between
 // conversations. On phones the list is the "earlier" sheet. The New conversation sheet is opened from here.
 import { usePathname } from 'next/navigation';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { Me } from '@/api/types';
 import { BottomSheet, Button, PageGate, useIsPhone } from '@/components';
@@ -36,6 +36,7 @@ function AuthorizedAssistant({ me, children }: { me: Me; children: ReactNode }) 
   const phone = useIsPhone();
   const list = useConversationList();
   const [sheet, setSheet] = useState(false);
+  const historyPicker = useRef<HTMLButtonElement>(null);
   const [creating, setCreating] = useState<{ agent?: AgentName }>();
   const showList = useCallback(() => setSheet(true), []);
   const openNew = useCallback((preset?: { agent?: AgentName }) => setCreating(preset ?? {}), []);
@@ -50,7 +51,8 @@ function AuthorizedAssistant({ me, children }: { me: Me; children: ReactNode }) 
   const current = /^\/assistant\/([^/]+)/.exec(pathname)?.[1];
   const currentId = current ? decodeURIComponent(current) : undefined;
   const rows = (
-    <ConversationList state={list.state} currentId={currentId} onRetry={list.retry} pathname={pathname} onOpen={() => setSheet(false)} />
+    <ConversationList state={list.state} history={list.history} currentId={currentId} onRetry={list.retry}
+      initialFocus={phone ? historyPicker : undefined} pathname={pathname} onOpen={() => setSheet(false)} />
   );
 
   return (
@@ -67,7 +69,7 @@ function AuthorizedAssistant({ me, children }: { me: Me; children: ReactNode }) 
         )}
         {children}
         {phone && sheet && (
-          <BottomSheet title="Earlier conversations" onClose={() => setSheet(false)}>
+          <BottomSheet title="Earlier conversations" initialFocus={historyPicker} onClose={() => setSheet(false)}>
             {rows}
           </BottomSheet>
         )}

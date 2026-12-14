@@ -388,6 +388,7 @@ ROUTES = (
     ('assistant/conversations', agents.conversations, agents.start_conversation),
     ('assistant/conversations/<uuid:conversation_id>', agents.conversation),
     ('assistant/conversations/<uuid:conversation_id>/messages', agents.message),
+    ('assistant/conversations/<uuid:conversation_id>/organize', agents.organize_conversation),
     ('assistant/turns/<uuid:turn_id>', agents.chat_turn),
     ('assistant/turns/<uuid:turn_id>/download', agents.chat_download),
     ('assistant/turns/<uuid:turn_id>/invoice.pdf', agents.chat_invoice_pdf),
@@ -504,7 +505,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.125.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.126.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

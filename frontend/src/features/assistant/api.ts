@@ -4,12 +4,20 @@
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, errorFromResponse } from '@/api/errors';
 
-import type { AgentName, Conversation, ConversationRow, DraftRead, DraftSubmission, Message, MessageBody, MessageResult, NewConversationBody } from './types';
+import type { AgentName, Conversation, ConversationRow, DraftRead, DraftSubmission, HistoryChange, Message, MessageBody, MessageResult, NewConversationBody } from './types';
 
-export const fetchConversations = () => call(liveApi.GET('/api/v1/assistant/conversations'));
+export const fetchConversations = (archived = false, before?: string, signal?: AbortSignal) =>
+  call(liveApi.GET('/api/v1/assistant/conversations', {
+    cache: 'no-store', signal, params: { query: { archived: archived ? '1' : undefined, before } },
+  }));
 
 export const fetchConversation = (id: string, compact = true, signal?: AbortSignal): Promise<Conversation> =>
   call(liveApi.GET('/api/v1/assistant/conversations/{conversation_id}', { signal, params: { path: { conversation_id: id }, query: compact ? { compact: '1' } : undefined } }));
+
+export const fetchEarlier = (id: string, before: string, signal?: AbortSignal): Promise<Conversation> =>
+  call(liveApi.GET('/api/v1/assistant/conversations/{conversation_id}', {
+    cache: 'no-store', signal, params: { path: { conversation_id: id }, query: { compact: '1', before } },
+  }));
 
 export const fetchTurn = (turnId: string, signal?: AbortSignal): Promise<Message> =>
   call(liveApi.GET('/api/v1/assistant/turns/{turn_id}', { signal, params: { path: { turn_id: turnId } } }));
@@ -56,6 +64,11 @@ async function write<T>(send: () => Promise<{ response: Response; data?: unknown
 
 export const createConversation = (body: NewConversationBody) =>
   write<ConversationRow>(() => liveApi.POST('/api/v1/assistant/conversations', { params: { header: csrfHeader.header }, body }));
+
+export const organizeConversation = (id: string, body: HistoryChange) =>
+  write<ConversationRow>(() => liveApi.POST('/api/v1/assistant/conversations/{conversation_id}/organize', {
+    params: { path: { conversation_id: id }, header: csrfHeader.header }, body,
+  }));
 
 export const postMessage = (id: string, body: MessageBody) =>
   write<MessageResult>(() =>

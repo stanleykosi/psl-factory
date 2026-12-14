@@ -478,6 +478,14 @@ def _context_access(conversation):
     elif conversation.persona == 'zainab':
         from apps.finance.bu_models import BUReceipt
         from apps.finance.payroll_models import PayrollReportReceipt
+        # Receipt metadata and amounts depend on the publisher's and reviewer's live
+        # authority, which can change without a new turn or grant for the reader.
+        if payroll_report_only(conversation) or (conversation.scope == 'project' and (
+                PayrollReportReceipt.objects.filter(actor_id=conversation.actor_id,
+                                                    publication__request__case_id=conversation.case_id).exists() or
+                BUReceipt.objects.filter(actor_id=conversation.actor_id,
+                                         report__work__case_id=conversation.case_id).exists())):
+            return None
         access.append(PayrollReportReceipt.objects.filter(
             publication__request__case__tenant=tenant, publication__request__case__synthetic=synthetic,
         ).aggregate(latest=Max('pk'))['latest'])

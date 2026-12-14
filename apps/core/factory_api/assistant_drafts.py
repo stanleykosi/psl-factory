@@ -75,6 +75,9 @@ def draft_values(actor, turn, body):
         if not submitted['reference']:
             raise Problem(422, 'invalid_input', 'Enter a work reference.')
         return {**submitted, 'case': case}
+    # Bound planning and commercial forms require a definition. Only the authorised
+    # turn can supply it, including when the caller edits a previously saved draft.
+    submitted['definition'] = turn.next_work
     form = FORMS[turn.next_work](actor, submitted, case.pk)
     if not form.is_valid():
         raise Problem(422, 'invalid_input', 'Review the draft and select its current project sources.',

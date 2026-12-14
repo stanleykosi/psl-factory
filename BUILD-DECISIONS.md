@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Reading history without repeating actions
+
+A personal archive or pin cannot close a case, advance a job or change the last exchange time. Loading a prior page must never reactivate a decision or upload. Recheck the current user, role and source on every request. Omit private HR questions, images and custom titles from the view limited to a received payroll report. Keep exact delivery controls on the work detail. Use a lighter list only when its work status and outstanding human decision agree with the detailed view.
+
 ## 14 December 2026 · Chat retries and source evidence
 
 Open a department thread and reserve the first message in one transaction with separate keys. After an uncertain response, read the original thread before offering a retry. A pending confirmation from an older thread cannot become a first question. Show the relevant month and ledger coverage for each missing input. Leave financial decisions with the assigned person.

@@ -1,3 +1,7 @@
+## 15 December 2026 · Review the source before sharing
+
+Start with the Finance Lead in docs/runbooks/agent-chat-demo.md. Confirm the reporting dates, the open inputs and the missing account number before presenting November’s private draft. A full report still needs the native Finance checks. Try a long conversation, load earlier messages, rename and pin it, then archive and restore it. Archive affects personal history only. Keep the release code aligned across both Railway environments while leaving the books and credentials in their own environment.
+
 ## 14 December 2026 · Rehearsing the first question
 
 Use docs/runbooks/agent-chat-demo.md. After selecting management accounts and a month, ask “Where do I get the missing inputs?” before asking for a private draft. Show the inspection date and incomplete label. Verify the first turn has one message request, then reopen the chat. Production and design run the same staff application with separate credentials and records.

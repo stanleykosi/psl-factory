@@ -246,10 +246,10 @@ def permitted(actor,work,action):
     except PermissionDenied:return False
 
 @read_observation
-def presentation(actor,work,*,focus=None,include_progress=False):
+def presentation(actor,work,*,focus=None,include_progress=False,queue=False):
     from apps.agents.factory_coordinator import decorate
     from .factory_preparers import decorate as preparation
-    return decorate(actor,work,preparation(actor,work,_presentation(actor,work,focus=focus,include_progress=include_progress)))
+    return decorate(actor,work,preparation(actor,work,_presentation(actor,work,focus=focus,include_progress=include_progress,queue=queue)))
 
 LIST_ROW_SECONDS=60
 
@@ -272,13 +272,13 @@ def listed_presentation(actor,work):
         work.updated_at.isoformat() if work.updated_at else '',repr(access)]).encode()).hexdigest()
     row=cache.get(key)
     if row is None:
-        row=presentation(actor,work)
+        row=presentation(actor,work,queue=True)
         cache.set(key,row,LIST_ROW_SECONDS)
     # The remembered row carries the work as it was first read; callers rely on their own instance (queue
     # annotations such as assistant_agent, has_attempt and last_verification_at), so hand back this one.
     return settled({**row,'work':work} if 'work' in row else row)
 
-def _presentation(actor,work,*,focus=None,include_progress=False):
+def _presentation(actor,work,*,focus=None,include_progress=False,queue=False):
     if work.definition=='pmo-issues/v1':
         from .factory_issue_views import presentation as issue_presentation
         return issue_presentation(actor,work)
@@ -478,7 +478,7 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
             if turn:row.update(needs_me=True,next_action=turn,client_step=turn,owner=actor.get_full_name() or actor.username,department_wait=True)
     if work.definition=='delivery-release/v1':
         from .factory_delivery import projection
-        row['delivery']=projection(actor,work)
+        row['delivery']=projection(actor,work,include_panels=not queue)
         # 10 Dec 2026 (L13 stations): whether the release is recorded, and whether this reader may prepare or record it
         from apps.pmo import delivery as delivery_records
         from apps.identity.factory_access import project_actions

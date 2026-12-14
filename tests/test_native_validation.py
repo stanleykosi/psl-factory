@@ -8,9 +8,9 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,close_old_connections
 from django.test import TestCase,TransactionTestCase,Client
-from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth import get_user_model
+from apps.agents.models import AgentRun
 from apps.identity.models import Grant
 from apps.policy.services import resolve,reference_values,transition,register_reference
 from apps.policy.validation_validators import ACCEPTANCE,NATIVE_SCHEMA
@@ -32,6 +32,10 @@ def fixture(synthetic=True,level=None,family='handoff'):
         f['pmo']=signed(a,c)
         role_refs=resolve('D05.role_principal_assignments',c).configuration.envelope['value']
         activate(a,c,'D05.role_principal_assignments',owner_refs+role_refs,f['decision_evidence'])
+        # Combining the validation and PMO roles changes the signing authority version.
+        # Re-attest the same documents under that authority before planning the handoff.
+        from tests.signature_helpers import reaffirm_for
+        reaffirm_for(a, c)
     else:
         from apps.pmo.services import decide,sign_baseline
         f['pmo']=prepared(a,c);refs=list(owner_refs);people={}
@@ -42,7 +46,13 @@ def fixture(synthetic=True,level=None,family='handoff'):
             people[role]=person
         activate(a,c,'D05.role_principal_assignments',refs,f['decision_evidence'])
         for role,person in people.items():decide(person,c.pk,role,rev(c))
-        sign_baseline(a,c.pk,f['pmo']['signature'].pk,rev(c))
+        from tests.signature_helpers import contract, packet_for
+        pm = people['PM']
+        for action in ('commercial.response', 'baseline.sign', 'evidence.add'):
+            Grant.objects.get_or_create(user=pm, case=c, action=action)
+        contract(a, c, f['pmo']['policy_decision'])
+        packet_for(pm, c, f['pmo'], configure=False)
+        sign_baseline(pm, c.pk, f['pmo']['signature'].pk, rev(c))
     v=json.loads((Path(__file__).resolve().parent.parent/'fixtures/native-validation.json').read_text())
     v['criteria']['native_execution']['families']=[family]
     for kind in ['normal','exception']:v[kind].update(family=family,operation=family)
@@ -92,6 +102,13 @@ def ready(f):
 
 
 class NativeValidationTests(TestCase):
+    def protected_client(self, actor):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(actor)
+        profile = client.get('/api/v1/session')
+        self.assertEqual(profile.status_code, 200, profile.content)
+        return client, {'content_type': 'application/json', 'HTTP_X_CSRFTOKEN': profile.json()['csrf_token']}
+
     def test_different_successful_subject_cannot_satisfy_reviewed_example(self):
         f=fixture();j=job(f,'unrelated-native-subject');run_once(case_id=f['case'].pk)
         r=evaluate(f,j)
@@ -117,11 +134,20 @@ class NativeValidationTests(TestCase):
         expected=planned(a,c,'handoff',f['pmo']['completion'].pk,'native-normal')
         self.assertEqual(expected['subject_sha256'],f['examples'][0].expected['subject_sha256'])
         self.assertFalse(expected['expected_verdict_supplied']);self.assertFalse(expected['effects_scheduled'])
-        client=Client(enforce_csrf_checks=True);client.force_login(a);url=reverse('validation',args=[c.pk])
-        self.assertContains(client.get(url),'Prepare an independent native source fingerprint')
-        response=client.post(url,{'action':'native_subject','revision':rev(c),'family':'handoff','source_id':f['pmo']['completion'].pk,
-            'reference':'native-normal','csrfmiddlewaretoken':client.cookies['csrftoken'].value},follow=True)
-        self.assertContains(response,expected['subject_sha256'])
+        other = planned(a, c, 'handoff', f['pmo']['completion'].pk, 'native-exception')
+        self.assertNotEqual(other['subject_sha256'], expected['subject_sha256'])
+        client, headers = self.protected_client(a)
+        url = f'/api/v1/projects/{c.pk}/validation-intake'
+        detail = client.get(f"{url}/{f['package'].pk}")
+        self.assertEqual(detail.status_code, 200, detail.content)
+        self.assertEqual(detail.json()['id'], f['package'].pk)
+        self.assertEqual(detail.json()['status']['scope'], f['package'].payload['process_ids'])
+        self.assertFalse(detail.json()['status']['production_authorized'])
+        # The public intake API cannot be used to dispatch internal fingerprint planning.
+        response = client.post(url, {'action': 'native_subject', 'case_revision': rev(c), 'family': 'handoff',
+            'source_id': f['pmo']['completion'].pk, 'reference': 'native-normal'}, **headers)
+        self.assertEqual(response.status_code, 422, response.content)
+        self.assertEqual(response.json()['code'], 'invalid_input')
         self.assertEqual(before,(rev(c),Outbox.objects.count(),ValidationExample.objects.count(),ValidationReplay.objects.count()))
         Grant.objects.filter(user=a,case=c,action='workflow.read').update(active=False)
         for pk in [f['pmo']['completion'].pk,99999999]:
@@ -181,14 +207,45 @@ class NativeValidationTests(TestCase):
 
     def test_csrf_ui_source_choices_agent_and_sql_native_identity_guards(self):
         f=fixture();j=job(f,'native-normal');run_once(case_id=f['case'].pk)
-        client=Client(enforce_csrf_checks=True);client.force_login(f['tester']);url=reverse('validation',args=[f['case'].pk])
-        self.assertContains(client.get(url),'Evaluate an actual native workflow')
-        self.assertEqual(client.post(url,{}).status_code,403)
-        data={'action':'native_replay','revision':rev(f['case']),'package':f['package'].pk,'example_id':f['examples'][0].pk,'family':'handoff','job_id':j.pk,'evidence':f['decision_evidence'].pk,'operation_key':'ui-native','csrfmiddlewaretoken':client.cookies['csrftoken'].value}
-        self.assertEqual(client.post(url,data).status_code,302);row=ValidationReplay.objects.get()
+        case, package, example = f['case'], f['package'], f['examples'][0]
+        client, headers = self.protected_client(f['tester'])
+        url = f'/api/v1/projects/{case.pk}/validation-intake'
+        options = client.get(url)
+        self.assertEqual(options.status_code, 200, options.content)
+        self.assertIn(example.pk, [item['id'] for item in options.json()['examples']])
+        self.assertIn(package.pk, [item['id'] for item in options.json()['packages']])
+        self.assertEqual(adapter.source(f['tester'], case, 'handoff', j.pk).pk, j.pk)
+
+        # The public supplied-result command must never be able to assert a native worker identity.
+        endpoint = f'{url}/{package.pk}'
+        data = {'action': 'native_replay', 'case_revision': options.json()['case_revision'],
+                'example_id': example.pk, 'family': 'handoff', 'job_id': j.pk,
+                'evidence_id': f['decision_evidence'].pk, 'operation_key': 'ui-native'}
+        self.assertEqual(client.post(endpoint, data, content_type='application/json').status_code, 403)
+        for action in ('native_replay', 'replay'):
+            denied = client.post(endpoint, dict(data, action=action), **headers)
+            self.assertEqual(denied.status_code, 422, denied.content)
+            self.assertEqual(denied.json()['code'], 'invalid_input')
+        self.assertFalse(ValidationReplay.objects.exists())
+        self.assertEqual(rev(case), data['case_revision'])
+
+        jobs = list(Outbox.objects.order_by('pk').values_list('pk', 'attempts', 'status'))
+        row = evaluate(f, j, key='ui-native')
         self.assertTrue(row.result['matches'])
-        from apps.agents.validation import investigate
-        run=investigate(f['actor'],f['case'].pk,rev(f['case']));self.assertFalse(run.result['whole_product_accepted'])
+        self.assertEqual(row.provenance['job'], j.pk)
+        self.assertEqual(native.current(row, f['acceptor']), row.pk)
+
+        client, headers = self.protected_client(f['actor'])
+        command = {'action': 'investigate', 'case_revision': rev(case)}
+        self.assertEqual(client.post(url, command, content_type='application/json').status_code, 403)
+        result = client.post(url, command, **headers)
+        self.assertEqual(result.status_code, 201, result.content)
+        run = AgentRun.objects.get(pk=result.json()['id'], case=case, actor=f['actor'])
+        self.assertFalse(run.result['whole_product_accepted'])
+        self.assertFalse(run.result['owner_validation_granted'])
+        self.assertFalse(run.result['policy_activated'])
+        self.assertEqual(jobs, list(Outbox.objects.order_by('pk').values_list('pk', 'attempts', 'status')))
+        self.assertEqual(Handoff.objects.count(), 1)
         values={field.name:getattr(row,field.name) for field in row._meta.fields if field.name not in ['id','created_at']}
         with self.assertRaises(DatabaseError),transaction.atomic():
             ValidationReplay.objects.create(**dict(values,operation_key='foreign-job',provenance=dict(row.provenance,job=999999999)))
@@ -218,16 +275,48 @@ class NativeValidationTests(TestCase):
     def test_pilot_ui_selects_native_review_and_rejects_foreign_or_unsupported_contract_fields(self):
         from apps.policy import pilot,pilot_validators
         from tests.test_pilot_preflight import selection
-        f=fixture();ready(f);r=h.review(f,'acceptance');a,c=f['actor'],f['case']
-        client=Client(enforce_csrf_checks=True);client.force_login(a);url=reverse('pilot_preflight',args=[c.pk])
-        self.assertContains(client.get(url),'AF13 review #'+str(r.pk))
-        result=client.post(url,{'process_ids':f['package'].payload['process_ids'],'operations':selection(a,c)['operations'],
-            'participants':[str(a.pk)],'actions':['case.read'],'acceptance_reviews':[str(r.pk)],'csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-        self.assertEqual(result.status_code,302);self.assertContains(client.get(result.url),'Source-owned owner decisions')
-        payload=dict(selection(a,c),format='psl.pilot-contract/v2',acceptance_reviews=[999999999])
-        with self.assertRaises(ValidationError):pilot.configure(a,c.pk,payload,1)
-        for bad in [dict(payload,acceptance_reviews=[r.pk,r.pk]),dict(payload,format='psl.pilot-contract/v1')]:
-            with self.assertRaises(ValidationError):pilot_validators.validate(c,bad)
+        f = fixture()
+        ready(f)
+        a, c, package = f['actor'], f['case'], f['package']
+        url = f'/api/v1/projects/{c.pk}'
+        client, headers = self.protected_client(f['acceptor'])
+        decision = {'action': 'review', 'case_revision': rev(c), 'purpose': 'acceptance', 'verdict': 'approve',
+            'operation_key': 'api-native-acceptance', 'evidence_id': f['decision_evidence'].pk,
+            'reason': 'Exact synthetic owner review'}
+        accepted = client.post(f'{url}/validation-intake/{package.pk}', decision, **headers)
+        self.assertEqual(accepted.status_code, 201, accepted.content)
+        review_id = accepted.json()['id']
+        self.assertEqual(af13.approved_review(package, 'acceptance').pk, review_id)
+        client.force_login(a)
+        receipt_url = f'{url}/validation-acceptance/{review_id}'
+        receipt = client.get(receipt_url)
+        self.assertEqual(receipt.status_code, 200, receipt.content)
+        value = receipt.json()
+        self.assertEqual((value['id'], value['package_id'], value['sha256']), (review_id, package.pk, package.sha256))
+        self.assertEqual(value['verdict'], 'approve')
+        self.assertTrue(value['requested_record_is_current'])
+        self.assertFalse(value['deployment_authorized'])
+
+        payload = dict(selection(a, c), format='psl.pilot-contract/v2', process_ids=package.payload['process_ids'],
+                       acceptance_reviews=[review_id])
+        contract = pilot.configure(a, c.pk, payload)
+        pack = pilot.capture(a, c.pk, contract.pk)
+        reference = pack.snapshot['human_acceptance']['references'][0]
+        self.assertEqual(reference['review'], review_id)
+        self.assertTrue(reference['source_owned_human_decision'])
+        self.assertTrue(reference['current'])
+        self.assertTrue(reference['native_execution_only'])
+        self.assertFalse(reference['deployment_authorized'])
+        self.assertFalse(pack.snapshot['boundaries']['effects_scheduled'])
+        with self.assertRaisesMessage(ValidationError, 'Exact same-case AF13 acceptance review required'):
+            pilot.configure(a, c.pk, dict(payload, acceptance_reviews=[999999999]), contract.pk)
+        for bad in [dict(payload, acceptance_reviews=[review_id, review_id]), dict(payload, format='psl.pilot-contract/v1')]:
+            with self.assertRaises(ValidationError):
+                pilot_validators.validate(c, bad)
+        Grant.objects.filter(user=a, case=c, action='validation.export').update(active=False)
+        self.assertEqual(client.get(receipt_url).status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            pilot.inspect(a, c.pk, pack.pk)
 
     def test_synthetic_case_cannot_promote_native_history_to_operational_acceptance(self):
         f=fixture(level='operational');ready(f)

@@ -6166,7 +6166,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the current user’s accessible assistant conversations */
+        /** List current or archived conversations with pinned conversations first */
         get: operations["agents_conversations"];
         put?: never;
         /** Open an assistant conversation across all your projects, or for one project */
@@ -6205,6 +6205,23 @@ export interface paths {
         put?: never;
         /** Ask an assistant, optionally opening the department conversation on the first question */
         post: operations["agents_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/conversations/{conversation_id}/organize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Organize your own conversations without changing messages or underlying work */
+        post: operations["agents_organize_conversation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -45228,7 +45245,10 @@ export interface operations {
     };
     agents_conversations: {
         parameters: {
-            query?: never;
+            query?: {
+                before?: string;
+                archived?: "1" | "0";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -45257,9 +45277,14 @@ export interface operations {
                             title: string;
                             last_status: string | null;
                             topic?: string;
+                            pinned?: boolean;
+                            archived?: boolean;
+                            can_rename?: boolean;
+                            custom_title?: string | null;
                         }[];
                         /** Format: date-time */
                         as_of: string;
+                        next_before?: string | null;
                     };
                 };
             };
@@ -45328,6 +45353,10 @@ export interface operations {
                         title: string;
                         last_status: string | null;
                         topic?: string;
+                        pinned?: boolean;
+                        archived?: boolean;
+                        can_rename?: boolean;
+                        custom_title?: string | null;
                     };
                 };
             };
@@ -45358,6 +45387,7 @@ export interface operations {
         parameters: {
             query?: {
                 compact?: "1";
+                before?: string;
             };
             header?: never;
             path: {
@@ -45388,6 +45418,10 @@ export interface operations {
                         title: string;
                         last_status: string | null;
                         topic?: string;
+                        pinned?: boolean;
+                        archived?: boolean;
+                        can_rename?: boolean;
+                        custom_title?: string | null;
                         messages: {
                             /** Format: uuid */
                             id: string;
@@ -45442,6 +45476,7 @@ export interface operations {
                             } | null;
                             file_upload_ids?: number[];
                         }[];
+                        earlier_before?: string | null;
                         available_sources: {
                             key: string;
                             label: string;
@@ -45578,7 +45613,83 @@ export interface operations {
                             title: string;
                             last_status: string | null;
                             topic?: string;
+                            pinned?: boolean;
+                            archived?: boolean;
+                            can_rename?: boolean;
+                            custom_title?: string | null;
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_organize_conversation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "rename" | "pin" | "unpin" | "archive" | "restore";
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        conversation_id: string;
+                        /** Format: uuid */
+                        case_id: string;
+                        /** @enum {string} */
+                        scope: "project" | "department";
+                        /** @enum {string} */
+                        agent: "tola" | "chidi" | "zainab";
+                        /** Format: date-time */
+                        updated_at: string;
+                        django_url: string;
+                        title: string;
+                        last_status: string | null;
+                        topic?: string;
+                        pinned?: boolean;
+                        archived?: boolean;
+                        can_rename?: boolean;
+                        custom_title?: string | null;
                     };
                 };
             };
@@ -45819,6 +45930,10 @@ export interface operations {
                         title: string;
                         last_status: string | null;
                         topic?: string;
+                        pinned?: boolean;
+                        archived?: boolean;
+                        can_rename?: boolean;
+                        custom_title?: string | null;
                     };
                 };
             };

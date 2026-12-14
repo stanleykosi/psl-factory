@@ -25,6 +25,12 @@ Use an authorised test identity in the correct organisation. Start with [Chidi, 
 - Ask **Check invoice** followed by its complete PSL-INV number. Check the current amount, tax treatment, client delivery and balance. Do not demonstrate client email by sending to a real person. A recorded internal delivery is separate from a confirmed send to a customer. An uncertain email needs a mailbox check before another attempt.
 - Tola can record evidence from an actual signed agreement or support handover, ask for a go-live response or clarify a pending bid. Do not manufacture a business event to advance a live record.
 
+## Return to a conversation
+
+Open **Earlier conversations** on a phone or use the sidebar on desktop. From the options next to your chat, choose **Rename** or **Pin** so it is easy to find again. Choose **Archive** to remove it from Recent. Open **Archived** and choose **Restore** to bring it back. Work already submitted continues independently.
+
+In a long chat, **Show earlier messages** loads the preceding exchanges without repeating old actions. Ask for a fresh check before acting on an older balance or review.
+
 ## Voice and recovery
 
 - Use HTTPS and an up-to-date browser. Choose the microphone, follow the on-device setup prompt and allow time for the English speech pack on the first use. Start speaking once the listening indicator appears. Stop, review names and numbers, edit, then send. Discard or press Escape to abandon the recording. No voice recording is sent to a transcription API.
@@ -36,7 +42,7 @@ Use an authorised test identity in the correct organisation. Start with [Chidi, 
 
 Run the isolated PostgreSQL suites for chat operations, reports, process navigation, station actions, billing and role revocation. Build the app on Railway. Verify that each API and worker runs the same revision, that migrations are applied and the frontends forward to their own environment. Keep production data in production.
 
-The real-browser rehearsal is in `scripts/test_chat_browser.mjs`. It reads sign-in fields through a private standard-input pipe, checks the fixed destination, exercises the application as a staff member, verifies workbook structure and signs out. Live mode records timings and coverage only. It deliberately does not publish, send, approve, alter QuickBooks or save production screenshots. The optional microphone test requires the private Railway browser service and a fixed synthetic WAV file.
+The real-browser rehearsal is in `scripts/test_chat_browser.mjs`. It reads sign-in fields through a private standard-input pipe, checks the fixed destination, exercises the application as a staff member, verifies workbook structure, archives the new test conversation and signs out. Live mode records timings and coverage only. It deliberately does not publish, send, approve, alter QuickBooks or save production screenshots. The optional microphone test requires the private Railway browser service and a fixed synthetic WAV file.
 
 ## Design and integration references
 

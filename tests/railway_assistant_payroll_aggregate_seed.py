@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 
 from apps.agents.assistant_models import AssistantConversation
 from apps.agents.payroll import received_report_context
@@ -80,10 +79,12 @@ def prepare():
     if (not context or (context['publication_id'], context['report_version']) != (pinned['report'], pinned['version'])
             or receipt.publication.actor_id != pinned['publisher']):
         raise RuntimeError('Use only the current original reviewed publication and the exact recipient receipt.')
-    report_path = reverse('payroll_inspect', args=[case.pk, 'report', pinned['report']])
-    return {**pinned, 'case': str(case.pk), 'preserved': not created, 'report_path': report_path,
-            'assistant_path': reverse('assistant_start', args=['zainab']) + '?' + urlencode({'workspace': case.pk}),
-            'question_path': reverse('payroll_questions', args=[case.pk]) + '?' + urlencode({'report': pinned['report']})}
+    payroll_path = f'/api/v1/projects/{case.pk}/payroll'
+    return {**pinned, 'case': str(case.pk), 'preserved': not created,
+            'report_path': f"{payroll_path}/reports/{pinned['report']}",
+            'assistant_path': '/api/v1/assistant/conversations',
+            'assistant_request': {'agent': 'zainab', 'case_id': str(case.pk), 'scope': 'project'},
+            'question_path': payroll_path + '/questions?' + urlencode({'report': pinned['report']})}
 
 
 def run():

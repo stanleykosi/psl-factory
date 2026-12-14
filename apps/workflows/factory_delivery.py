@@ -269,7 +269,8 @@ def verify(work,actor=None):
     return {'head':work.source_head_id,'dossier':d.pk,'release_ready':row.pk,'verified':True,
         'verification_scope':'synthetic_native_release_evidence_readiness','deployment_authorized':False,'deployment_dispatched':False,'financial_release_granted':False,'external_authenticity_verified':False}
 
-def projection(actor,work,*,decision_evidence_limit=None,decision_only=False):
+def projection(actor,work,*,decision_evidence_limit=None,decision_only=False,include_panels=True):
+    """Queue entries need current decisions and checks, without building the two drill-down panels."""
     from .factory import access
     access(actor,work.case,envelope=DEFINITION);current=True;intake_finding=None
     try:d=subject(work,actor,current=False);subject(work,actor)
@@ -386,7 +387,8 @@ def projection(actor,work,*,decision_evidence_limit=None,decision_only=False):
         'planning_owner_names':owner_names,'design_signoff_hold':design_hold,'public_sources':sources,'source_coverage':coverage,'decision_packet':packet,'allowed_verdicts':list(authorities),
         'last_decision':prior,'returned':returned,'remedy_finding':remedy_finding,'return_issue':return_issue,'return_issues':return_issues,
         'workaround_option':workaround_option,'reviewed_workaround':bool(workaround),'workaround_statement':workaround_statement,
-        'progress_tracking':optional_report(actor,d),'phase_evidence':phase_projection(actor,work.case_id,d.pk),
+        'progress_tracking':optional_report(actor,d) if include_panels else None,
+        'phase_evidence':phase_projection(actor,work.case_id,d.pk) if include_panels else None,
         'decision_evidence':decision_evidence}
 
 @transaction.atomic

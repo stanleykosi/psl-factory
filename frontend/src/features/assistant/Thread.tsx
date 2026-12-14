@@ -11,6 +11,7 @@ import { AnswerBody } from './AnswerBody';
 import { AnswerTools, ResultSummary } from './AnswerTools';
 import { fetchTurn, transferTurn } from './api';
 import { DraftPanel } from './DraftPanel';
+import { EarlierMessages } from './EarlierMessages';
 import { SourceEvidence } from './SourceEvidence';
 import { imagesAttached, NO_QUESTIONS, SENDING, TRANSFER_REFUSED, watWords, WRITE_UNSURE } from './labels';
 import { activity, handoff, messageState, questionsOnly, workHref } from './model';
@@ -148,6 +149,12 @@ export const Thread = memo(function Thread({ conversation, agents, pending, onAs
   const listed = pending ? conversation.messages.some((m) => m.id === pending.id) : true;
   return (
     <div className="as__thread" role="log" aria-label="Conversation" aria-relevant="additions text">
+      {conversation.earlier_before && conversation.earlier_before === conversation.messages[0]?.id && (
+        <EarlierMessages
+          key={[conversation.conversation_id, conversation.case_id, conversation.agent, conversation.scope, limited, conversation.earlier_before].join(':')}
+          conversation={conversation} before={conversation.earlier_before} onReload={onReload}
+        />
+      )}
       {conversation.messages.map((message) => {
         const state = messageState(message);
         const answered = state.kind === 'answered' || state.kind === 'drafted';

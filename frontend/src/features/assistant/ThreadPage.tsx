@@ -4,7 +4,7 @@
 // running, and holds the composer for the agent of the conversation. A conversation that is not the person's, or unknown,
 // shows nothing of it. Opening or reloading only reads.
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AGENTS, Button, EmptyState, ErrorState, GateSlot, Link, Loading, Skeleton, useIsPhone } from '@/components';
 import { usePhoneBack } from '@/shell/AppShell';
@@ -38,8 +38,15 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
   const requested = useSearchParams().get('assistant_turn');
   const linked = requested && conversation.messages.some((message) => message.id === requested) ? requested : undefined;
   const opened = useRef<string | undefined>(undefined);
-  const topic = list.state.status === 'ready' ? list.state.items.find((row) => row.conversation_id === conversation.conversation_id)?.topic : undefined;
-  const title = topic || conversation.title;
+  const listed = list.state.status === 'ready' ? list.state.items.find((row) => row.conversation_id === conversation.conversation_id) : undefined;
+  // Switching between Recent and Archived can remove the open row. Keep the
+  // last name from this thread's authorised history until it is re-read.
+  const heading = listed ?? conversation;
+  const display = heading.custom_title || heading.topic || heading.title;
+  const [previousTitle, setPreviousTitle] = useState(display);
+  const title = !listed && conversation.can_rename && (list.state.status === 'ready' || list.state.status === 'loading')
+    ? previousTitle : display;
+  if (title !== previousTitle) setPreviousTitle(title);
   const last = conversation.messages.at(-1);
   const uploadCaseId = last?.status === 'answered' ? last.result?.upload_case_id || undefined : undefined;
   const send = useSend({

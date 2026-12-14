@@ -6,6 +6,7 @@ import os
 import sys
 import subprocess
 from pathlib import Path
+from shutil import which
 from datetime import timedelta
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
@@ -38,6 +39,17 @@ from tests.helpers import setup_case, activate
 check = SimpleTestCase()
 v = {}
 stage = None
+
+
+def postgres_bin():
+    # The Windows test bundle is optional on Linux. Keep the installed command
+    # directory intact for distributions that dispatch through pg_wrapper.
+    supplied = Path(v['pg_bin'])
+    if supplied == settings.BASE_DIR / '.runtime/pgsql/bin' and not supplied.is_dir():
+        executable = which('pg_dump')
+        if executable:
+            return str(Path(executable).absolute().parent)
+    return str(supplied)
 
 
 def source():
@@ -173,7 +185,7 @@ def source():
     settings.APPLICATION_RECOVERY = {'sources':{'old-source':{'database':v['source'],'archives':str(r/'archives'),'attachments':str(r/'attachments'),'revision':'synthetic-v1'}},
         'targets':{'old-target':{'database':'test_psl_recovery_unused_'+uuid4().hex[:8],'attachments':str(r/'old-target-files'),'revision':'synthetic-v1'}},
         'keys':{'synthetic-key':base64.b64decode(v['key'])},'principals':[a.pk,b.pk],
-        'build_ref':'synthetic-reviewed-build','pg_bin':v['pg_bin']}
+        'build_ref':'synthetic-reviewed-build','pg_bin':postgres_bin()}
     e = add_evidence(a,c.pk,'policy_decision','Synthetic archive policy evidence, no real appointment','synthetic:cold-source')
     from tests.helpers import envelope
     from apps.policy.services import save_draft, resolve
@@ -238,7 +250,7 @@ def runtime():
             'operation_key':v['archive']['operation_key'],'sha256':v['archive']['sha256'],'revision':'synthetic-v1'}},
         'targets':{'isolated-target':{'database':v.get('target','test_psl_recovery_unused'),
             'attachments':v.get('target_files',str(root/'old-target-files')),'revision':'synthetic-v1'}},
-        'keys':{'synthetic-key':base64.b64decode(v['key'])},'build_ref':'synthetic-reviewed-build','pg_bin':v['pg_bin']}
+        'keys':{'synthetic-key':base64.b64decode(v['key'])},'build_ref':'synthetic-reviewed-build','pg_bin':postgres_bin()}
 
 
 def fixture():

@@ -121,6 +121,11 @@ jobs:
               tests.test_quickbooks_native_link tests.test_quickbooks_mcp_native
               tests.test_invoice_processing_seed tests.test_invoice_recipient_stale
               tests.test_invoice_walkthrough_stations
+          - group: History and permissions
+            suites: >-
+              tests.test_assistant_history tests.test_department_assistant
+              tests.test_assistant_payroll_aggregate tests.test_assistant_payroll_aggregate_walkthrough
+              tests.test_chat_briefing_queue
           - group: Finance
             suites: >-
               tests.test_chat_operations tests.test_chat_reports tests.test_chat_billing

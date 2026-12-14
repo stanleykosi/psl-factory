@@ -13,7 +13,7 @@ const CASE = (n) => `00000000-0000-4000-8000-0000000096${String(n).padStart(2, '
 const NOW = '2026-11-26T09:00:00Z';
 const SHA = 'a'.repeat(64);
 
-export const ASSISTANT_LIVE_PATH = /^\/api\/v1\/assistant\/(conversations(?:\/([^/]+)(\/messages)?)?|turns\/([^/]+)(?:\/(transfer|draft|draft-options|start))?)$/;
+export const ASSISTANT_LIVE_PATH = /^\/api\/v1\/assistant\/(conversations(?:\/([^/]+)(\/(?:messages|organize))?)?|turns\/([^/]+)(?:\/(transfer|draft|draft-options|start))?)$/;
 export const ASSISTANT_FILES_PATH = /^\/api\/v1\/cases\/([0-9a-f-]{36})\/files$/;
 export const ASSISTANT_INTAKE_PATH = /^\/api\/v1\/projects\/([0-9a-f-]{36})\/intake-sources$/;
 
@@ -54,14 +54,54 @@ const seed = () => [
 
 let state;
 export function resetAssistantLive() {
-  state = { conversations: seed(), keys: new Map(), requests: new Map(), reads: new Map(), drafts: new Map(), uploads: 0, log: [] };
+  state = { conversations: seed(), keys: new Map(), requests: new Map(), pinOrder: 0, reads: new Map(), drafts: new Map(), uploads: 0, log: [] };
 }
 resetAssistantLive();
 
 export const assistantLiveLog = () => state.log;
 
 const lastStatus = (c) => (c.messages.length === 0 ? null : c.messages[c.messages.length - 1].status);
-const row = (c) => ({ conversation_id: c.conversation_id, case_id: c.case_id, scope: c.scope, agent: c.agent, updated_at: c.updated_at, django_url: c.django_url, title: c.title, last_status: lastStatus(c) });
+const row = (c) => ({
+  conversation_id: c.conversation_id, case_id: c.case_id, scope: c.scope, agent: c.agent, updated_at: c.updated_at,
+  django_url: c.django_url, title: c.title, last_status: lastStatus(c),
+  pinned: !!c.pinOrder, archived: !!c.archived, can_rename: c.can_rename !== false,
+  custom_title: c.custom_title ?? null, topic: c.custom_title || c.topic || '',
+});
+
+function historyPage(url) {
+  const archived = url.searchParams.get('archived') === '1';
+  const before = url.searchParams.get('before');
+  const order = state.conversations.filter((c) => !!c.archived === archived)
+    .sort((a, b) => (b.pinOrder ?? 0) - (a.pinOrder ?? 0)
+      || b.updated_at.localeCompare(a.updated_at) || b.conversation_id.localeCompare(a.conversation_id));
+  const start = before ? order.findIndex((c) => c.conversation_id === before) + 1 : 0;
+  if (before && !start) return [404, BODIES[404]];
+  const items = order.slice(start, start + 25).map(row);
+  const next_before = order.length > start + items.length ? items.at(-1).conversation_id : null;
+  return [200, { items, as_of: NOW, next_before }];
+}
+
+function organizeHistory(c, body, scenario) {
+  if (!c) return [404, BODIES[404]];
+  if (WRITE[scenario]) return [WRITE[scenario], BODIES[WRITE[scenario]]];
+  if (scenario === 'wdrop0') return ['drop'];
+  const { action, name } = body ?? {};
+  if ((action === 'rename') !== (name !== undefined)) return [422, BODIES[422]];
+  if (action === 'rename') {
+    if (c.can_rename === false) return [403, BODIES[403]];
+    if (typeof name !== 'string' || [...name].length > 88 || name.includes('\0')) return [422, BODIES[422]];
+    c.custom_title = name.trim().replace(/\s+/g, ' ') || null;
+  } else if (action === 'pin' && !c.archived) {
+    if (!c.pinOrder) c.pinOrder = ++state.pinOrder;
+  } else if (action === 'unpin') c.pinOrder = 0;
+  else if (action === 'archive') {
+    c.archived = true;
+    c.pinOrder = 0;
+  } else if (action === 'restore') c.archived = false;
+  else return [422, BODIES[422]];
+  state.log.push({ op: 'organize', conversation: c.conversation_id, action });
+  return scenario === 'wdrop' ? ['drop'] : [200, row(c)];
+}
 const byId = (id) => state.conversations.find((c) => c.conversation_id === id);
 const turnOwner = (turnId) => state.conversations.find((c) => c.messages.some((m) => m.id === turnId));
 export const assistantKnowsCase = (caseId) => state?.conversations.some((c) => c.case_id === caseId) ?? false;
@@ -112,6 +152,7 @@ function sendMessage(id, body, scenario) {
     state.log.push({ op: 'create', scope: c.scope, case: c.case_id });
   }
   if (!existing) {
+    if (c.messages.length === 0) c.topic = question.replace(/\s+/g, ' ').slice(0, 88);
     c.messages.push({ id: key, question, status: 'queued', answer: null, sources: [], at: NOW,
       started_at: null, finished_at: null, image_upload_ids: images, file_upload_ids: files,
       started_work_id: null, draft_url: null, transfer_url: null, live: true });
@@ -221,7 +262,7 @@ export function assistantLive({ method, url, scenario, csrfOk, persona, rawBytes
   if (turnId && part === 'transfer') return method === 'post' ? transferLive({ turnId, scenario, csrfOk, rawBytes }) : [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (turnId) return drafts(method, turnId, part, url, scenario, csrfOk, rawBytes);
   if (id === undefined) {
-    if (method === 'get') return [200, { items: [...state.conversations].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 25).map(row), as_of: NOW }];
+    if (method === 'get') return historyPage(url);
     if (!csrfOk) return [403, CSRF_FAILED];
     const body = bodyOf(rawBytes);
     // 4 Dec 2026 (API 1.48.0): case_id is optional; without it the conversation covers all the person's projects.
@@ -243,14 +284,23 @@ export function assistantLive({ method, url, scenario, csrfOk, persona, rawBytes
   if (messages) {
     if (method !== 'post') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
     if (!csrfOk) return [403, CSRF_FAILED];
+    if (messages === '/organize') return organizeHistory(byId(id), bodyOf(rawBytes), scenario);
     return sendMessage(id, bodyOf(rawBytes), scenario);
   }
   const c = byId(id);
   if (scenario === 'r404' || !c) return [404, BODIES[404]];
   if (scenario === 'r403' && method === 'get') return [403, BODIES[403]];
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
-  advance(c);
-  return [200, url.searchParams.get('compact') === '1' ? { ...detail(c), available_sources: [] } : detail(c)];
+  const before = url.searchParams.get('before');
+  const end = before ? c.messages.findIndex((m) => m.id === before) : c.messages.length;
+  if (end < 0) return [404, BODIES[404]];
+  if (!before) advance(c);
+  const start = Math.max(0, end - 30);
+  const page = detail(c);
+  page.messages = page.messages.slice(start, end);
+  page.earlier_before = start ? page.messages[0].id : null;
+  if (url.searchParams.get('compact') === '1') page.available_sources = [];
+  return [200, page];
 }
 
 /** POST /assistant/turns/{turn}/transfer: its target is a fresh conversation row. */

@@ -56,6 +56,52 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await clean(page);
     });
 
+    test('rename, pin, archive and restore a conversation without changing its messages', async ({ page }) => {
+      const writes = track(page);
+      await page.goto('/assistant');
+      await openList(page);
+      const history = phone ? page.getByRole('dialog', { name: 'Earlier conversations' })
+        : page.getByRole('complementary', { name: 'Conversations' });
+      if (phone) await expect(history.getByRole('radio', { name: 'Recent' })).toBeFocused();
+      const row = history.locator('.as-entry[data-conversation="' + id(1) + '"]');
+      const options = row.getByRole('button', { name: /^Options for/ });
+      const chooseHistory = async (name: string) => {
+        await options.click();
+        await history.getByRole('menuitem', { name, exact: true }).click();
+      };
+      await options.press('ArrowDown');
+      await expect(history.getByRole('menuitem', { name: 'Rename' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(options).toBeFocused();
+      await chooseHistory('Rename');
+      const dialog = page.getByRole('dialog', { name: 'Rename conversation' });
+      const field = dialog.getByRole('textbox', { name: 'Conversation name' });
+      await expect(field).toBeFocused();
+      await field.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(history).toBeVisible();
+      await chooseHistory('Rename');
+      await field.fill('Ojo Foods review');
+      await dialog.getByRole('button', { name: 'Save name' }).click();
+      await expect(row.getByRole('link')).toContainText('Ojo Foods review');
+      await chooseHistory('Pin');
+      await expect(row.getByText('Pinned', { exact: true })).toBeVisible();
+      await chooseHistory('Archive');
+      await expect(row).toHaveCount(0);
+      await history.getByRole('radio', { name: 'Archived' }).click();
+      await expect(row).toBeVisible();
+      await expect(row.getByText('Pinned', { exact: true })).toHaveCount(0);
+      await chooseHistory('Restore');
+      await expect(history.getByText('No archived conversations.')).toBeVisible();
+      await history.getByRole('radio', { name: 'Recent' }).click();
+      await row.getByRole('link').click();
+      await expect(page).toHaveURL(new RegExp(id(1)));
+      await expect(page.getByText('The report is drafted and waiting for the PMO review.')).toBeVisible();
+      expect(writes.map((write) => write.body.action)).toEqual(['rename', 'pin', 'archive', 'restore']);
+      expect(writes.every((write) => write.path === '/api/v1/assistant/conversations/' + id(1) + '/organize')).toBe(true);
+      expect(await noSideScroll(page)).toBe(true);
+    });
+
     test('held, working and queued cards say what the records give and nothing more', async ({ page }) => {
       await page.goto(`/assistant/${id(4)}`);
       await expect(page.getByText('I couldn’t complete this. Try again, or check that you still have access to this project.')).toBeVisible();

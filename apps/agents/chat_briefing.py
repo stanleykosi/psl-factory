@@ -81,6 +81,33 @@ def _item(group, text, *, url='', action='', mine=False, kind=''):
                 mine=bool(mine), kind=kind)
 
 
+@read_observation
+def _settled_pmo_line(actor, work):
+    """Avoid rendering a verified line when none of its remaining steps can be the reader's."""
+    if work.status != 'verified' or work.definition not in ('planning/v1', 'engagement/v1', 'commercial/v1'):
+        return False
+    from apps.agents.factory_coordinator import pending
+    from apps.workflows import factory, factory_engagement, factory_views
+
+    # Even on a closed line the coordinator may have an unresolved provider response.
+    if pending(work) is not None:
+        return False
+    if work.definition == 'planning/v1':
+        from apps.pmo import planning
+        planning.readable(actor, work.case)
+        # Source changes on a verified planning handoff are notes in the queue.
+        return True
+    if work.definition == 'commercial/v1':
+        from apps.pmo import sow_sent
+        factory.access(actor, work.case, envelope=work.definition)
+        # Verification of the SOW can precede the PM's client-response step.
+        return work.cancel_requested or not sow_sent.client_step(actor, work)
+    # Changed engagement handoffs can still call for a manager's review.
+    if not factory_views.permitted(actor, work, 'factory.manage'):
+        return True
+    return not factory_engagement.projection(actor, work)['changed']
+
+
 def _lines(conversation, cases, items):
     from apps.core.design_views import discoverable_work
     from apps.core.factory_api.work import queue_observations, titled
@@ -97,6 +124,9 @@ def _lines(conversation, cases, items):
     for row in work[:50]:
         try:
             with limit_queries(1400, deadline=deadline):
+                if conversation.persona == 'tola' and _settled_pmo_line(actor, row):
+                    checked += 1
+                    continue
                 view = factory.listed_presentation(actor, row)
                 mine = view['needs_me']
                 if mine and row.status != 'verified' and factory.decision_inbox_row(view):

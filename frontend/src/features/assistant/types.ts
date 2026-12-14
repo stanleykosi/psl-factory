@@ -6,6 +6,7 @@ type Path = paths['/api/v1/assistant/conversations/{conversation_id}'];
 
 export type ConversationList = Json<paths['/api/v1/assistant/conversations']['get']['responses'][200]>;
 export type ConversationRow = ConversationList['items'][number];
+export type HistoryChange = paths['/api/v1/assistant/conversations/{conversation_id}/organize']['post']['requestBody']['content']['application/json'];
 export type Conversation = Json<Path['get']['responses'][200]>;
 export type Message = Conversation['messages'][number];
 export type ChatResult = NonNullable<Message['result']>;
