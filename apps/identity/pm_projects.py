@@ -76,7 +76,14 @@ def managed_cases(actor):
 
 
 def _named(actor):
-    """Three reads: the member's PMO role, the role assignments naming them PM, and those projects' current versions.
+    memberships = StaffMembership.objects.filter(user=actor, user__is_active=True, active=True, role='pmo-lead',
+                                                 mode='member', case__kind='project')
+    return role_named(actor, memberships, PM_ROLE)
+
+
+def role_named(actor, memberships, role):
+    """Three reads: the person's staff role (`memberships`), the role assignments naming them in `role`, and those
+    projects' current versions. Shared with the Finance Lead's projects (finance_projects).
 
     The current version is the latest activated one (as policy resolution picks it); whether it is still valid for a
     decision is checked by the decision itself.
@@ -91,14 +98,12 @@ def _named(actor):
 
     from .factory_access import organisation_scope
 
-    memberships = StaffMembership.objects.filter(user=actor, user__is_active=True, active=True, role='pmo-lead',
-                                                 mode='member', case__kind='project')
     if not memberships.exists():
         return []
     projects = Case.objects.filter(organisation_scope(memberships), kind='project')
     naming = {}
     for case_id, ref in RegisteredReference.objects.filter(
-            case__in=projects, schema_ref__in=(V1, V2), content__role=PM_ROLE, content__user_id=actor.pk,
+            case__in=projects, schema_ref__in=(V1, V2), content__role=role, content__user_id=actor.pk,
     ).values_list('case_id', 'ref'):
         naming.setdefault(case_id, set()).add(ref)
     latest = PolicyState.objects.filter(configuration=OuterRef('pk')).order_by('-pk').values('state')[:1]
