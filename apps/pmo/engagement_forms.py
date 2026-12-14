@@ -5,7 +5,7 @@ from django.db.models import Q
 from django.utils import timezone
 from apps.core.models import Evidence,ClientContactRevision
 from apps.core.evidence_access import public_evidence
-from apps.core.templatetags.studio_ui import role_name
+from apps.core.presentation import role_name
 from apps.policy.document_validators import ROLES
 from .engagement_models import EngagementDetails
 

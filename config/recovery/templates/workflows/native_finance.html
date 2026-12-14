@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block title %}Finance receipts{% endblock %}
+{% block content %}
+  <h1>Finance receipts and companion publication</h1>
+  <p>Verify the original operation, payload, source case and milestone. Investigate unknown or conflicting outcomes. Publishing a companion leaves debt and invoice controls unchanged.</p>
+  <p>Independent criteria · <strong>{{ policy_status }}</strong></p>
+  <details><summary>Finance criteria schema</summary><pre>{{ schema }}</pre></details>
+  <h2>Signed source intake delivery</h2>
+  <p>Acknowledgement records delivery only. Reconcile the original receipt before retrying.</p>
+  <ul>
+    {% for j in transport_jobs %}
+      <li>#{{ j.pk }} · {{ j.status }} · Attempts {{ j.attempts }}</li>
+    {% empty %}<li>No source intake deliveries.</li>{% endfor %}
+  </ul>
+  {% include 'commands.html' %}
+  <h2>Original mapping versions</h2>
+  <ul>
+    {% for m in mappings %}
+      <li><a href="{% url 'native_finance_report' case.pk m.pk %}">{{ m }}</a>
+        · {{ m.effect_key }} · Payload SHA-256 {{ m.payload.payload_sha256 }}</li>
+    {% empty %}<li>No mappings.</li>{% endfor %}
+  </ul>
+  <h2>Connected observations</h2>
+  <ul>
+    {% for o in observations %}
+      <li>#{{ o.pk }} · {{ o.result.outcome }} · {{ o.result.classification }} · {{ o.result.fixture_scope }}</li>
+    {% empty %}<li>No observations.</li>{% endfor %}
+  </ul>
+  <h2>Companion packets</h2>
+  <ul>
+    {% for p in packets %}
+      <li>{{ p }} · {{ p.payload.scope }} · Destination {{ p.payload.destination.prerequisites }}</li>
+    {% empty %}<li>No packets.</li>{% endfor %}
+  </ul>
+  <h2>Independent reviews</h2>
+  <ul>
+    {% for r in reviews %}
+      <li>#{{ r.pk }} · {{ r.mapping }} · {{ r.verdict }} · Observation {{ r.observation_id|default:'—' }}
+        · Packet {{ r.packet_id|default:'—' }}</li>
+    {% empty %}<li>No reviews.</li>{% endfor %}
+  </ul>
+  <h2>Publication jobs</h2>
+  <ul>
+    {% for j in jobs %}
+      <li>#{{ j.pk }} · {{ j.status }} · Attempts {{ j.attempts }}</li>
+    {% empty %}<li>No jobs queued.</li>{% endfor %}
+  </ul>
+  <h2>Source follow-up history</h2>
+  <p>Readback grants no execution authority. Check current source authority separately.</p>
+  <ul>
+    {% for o in readbacks %}
+      <li>Observation #{{ o.pk }} · Packet #{{ o.packet_id }} · {{ o.result.outcome }}
+        · {{ o.result.disposition }} · {{ o.result.hold_code|default:'No recorded hold' }}</li>
+    {% empty %}<li>No follow-up readbacks captured.</li>{% endfor %}
+    {% for r in readback_reviews %}
+      <li>Review #{{ r.pk }} · Observation #{{ r.observation_id }} · {{ r.verdict }} · {{ r.created_at }}</li>
+    {% endfor %}
+  </ul>
+{% endblock %}

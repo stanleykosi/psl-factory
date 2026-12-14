@@ -1,3 +1,7 @@
+## 14 December 2026 · Operations chat and retired staff screens
+
+The staff site uses Next.js in both environments. Use docs/runbooks/agent-chat-demo.md for the Finance and PMO browser rehearsal. An empty invoice list in QuickBooks does not prove that nothing is owed. Verify ageing and ledger evidence independently. A private incomplete draft never becomes an approved report. The control database and config.cold_settings serve only independent disaster recovery. Keep production and design data separate when aligning code.
+
 ## 14 December 2026 · Combined Finance and project work
 
 The six Finance Lead choices remain the entry points. Keep the signed project billing stages and Money tab from main. The lead resolved three legacy source holds, approved and sent the November training invoice to the internal register. New usage work carries a versioned reading limited to the accepted partition at pricing. The public contract includes the private invoice review route. Validate the new route on a fresh accepted batch. Real customer records, actual bank access and outbound customer delivery are outside this test.

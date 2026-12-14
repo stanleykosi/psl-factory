@@ -1,5 +1,9 @@
 # Build decisions
 
+## 14 December 2026 · Staff and emergency access
+
+Keep the 108 current process bindings and all 14 deferred BaaS IDs. A staff page URL has no authority. Resolve evidence against the logged-in person, their project or company scope and the current shared release before displaying it. Preserve the public API field names for existing consumers. The disaster recovery runbook still uses a separate web process, so only config.cold_settings loads its forms and templates. The staff app cannot enable hosted Django pages through an environment switch.
+
 ## 14 December 2026 · Usage invoice evidence
 
 Use a single price check for each new usage preparation. Do not send the original multi-customer usage file. The coordinator and the three assigned specialists can read the accepted partition under the invoice_usage_check purpose only. In a real project the model, process F29, roles A03, A05 and A07, and purpose must be explicitly allowed. Preserve the signed project route, ordinary Finance review and separate delivery confirmation. No extra source review for a PMO milestone.

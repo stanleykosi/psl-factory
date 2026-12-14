@@ -1,5 +1,9 @@
 # Build progress log
 
+## 14 December 2026 · One staff interface, protected evidence and Finance chat
+
+Integrated the Finance invoice issue and delivery revisions, approval refresh, and cash flow and financial position checks. Removed the retired staff URL set, page switch, templates, scripts and unused handlers. The current screen map identifies the Next.js page for each group. Business-unit and shared-bid citations resolve through the authorised recipient’s API. Kept the independent recovery console on its own settings and database.
+
 ## 14 Dec 2026 — The invoice page as three stations: Prepare, Send, Paid (API 1.116.0)
 
 The invoice line's work page (`pmo-finance/v1`) follows the F01 · Invoicing boards 1 to 5 instead of the engine view (ten steps, raw "Invoice draft hold · Can Stop · No" cards and a "We couldn't load this part of the page" error).

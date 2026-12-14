@@ -7,8 +7,8 @@
   },
   "operations_chat_20261214": {
     "implemented": "Finance and PMO chat with role-aware work, process starts, invoice controls, plan and service-activity confirmation, report readiness, dated QuickBooks analyses, incomplete workbooks, corrections and on-device dictation.",
-    "tested": "First production Finance Lead and PMO Lead browser runs passed the main scenarios. The slow initial inventory was partial. Remote PostgreSQL, UI, attachment, voice and separate Intuit evidence are recorded in BUILD-TESTS.md.",
-    "next": "Validate every record count and report type after the batching change, retest role restrictions and verify revision parity on Railway and GitHub.",
+    "tested": "Live Finance and PMO rehearsal covered 26 QuickBooks record types, attachments, private drafts, editable voice, source controls, 45 Finance and 63 PMO process choices. PostgreSQL and browser results are recorded in BUILD-TESTS.md.",
+    "next": "Recheck the streamlined invoice card and assistant links on the unified deployment, then verify the GitHub and Railway revisions.",
     "limits": "No report is certified by an assistant response. Source-only events and role-dependent decisions remain governed by the native services."
   },
   "finance_generation_20261213": {

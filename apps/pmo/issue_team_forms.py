@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
-from apps.core.templatetags.studio_ui import role_name
+from apps.core.presentation import role_name
 from apps.identity.models import Grant
 from apps.policy.document_validators import ROLES
 from apps.policy.issue_team_validators import CHANNELS

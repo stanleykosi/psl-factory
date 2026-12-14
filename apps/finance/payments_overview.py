@@ -1,16 +1,11 @@
 """Current authorized payment records with explicit gaps in the bank evidence."""
 from decimal import Decimal, localcontext
-from urllib.parse import urlencode
 
-from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Exists, OuterRef, Q
 from django.http import Http404
-from django.shortcuts import render
 from django.utils import timezone
-from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_safe
 
 from apps.core.read_budget import ReadBudget, ReadLimit, limit_queries
 from apps.core.workbench import granted
@@ -203,18 +198,3 @@ def read_page(actor, search, state, token):
     key = (signing.dumps({'actor': actor.pk, 'filters': filters, 'before': ending}, salt=CURSOR_SALT)
            if ending is not None else None)
     return rows, totals, key, limited, as_of
-
-
-@login_required
-@require_safe
-@never_cache
-def show(request):
-    search = request.GET.get('q', '').strip()[:100]
-    submitted_state = request.GET.get('state', '')
-    state = submitted_state if submitted_state in dict(STATES) else ''
-    rows, totals, key, limited, as_of = read_page(request.user, search, state, request.GET.get('page'))
-    next_url = '?' + urlencode({'q': search, 'state': state, 'page': key}) if key else None
-    return render(request, 'design/payments_overview.html', {
-        'rows': rows, 'totals': totals, 'next_url': next_url, 'limited': limited,
-        'as_of': as_of, 'search': search, 'states': STATES, 'state': state,
-    })

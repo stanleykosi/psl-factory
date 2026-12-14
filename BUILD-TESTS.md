@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 14 December 2026 · Production assistant rehearsal and removal checks
+
+On Railway, authenticated desktop Chromium on e886f3d71 completed 29 Finance turns and a mobile viewport completed 11 Finance and 6 PMO turns. Inventory covered 26 supported record types in 3.49 s and a repeat in 0.78 s. The file inspection covered all three listed attachments. Excel validation found three statement schedules, six open inputs and 140 numbered rows among 141 ledger entries across a private 14-sheet workbook. Clipboard, history and two editable dictation attempts passed with a simulated microphone. The paid invoice turn took 10.85 s and prompted a read-path change.
+
+Railway PostgreSQL passed 26 API and boundary tests, 39 invoice and accounting integration tests and 48 ported workflow tests. The merged ledger and payroll suite passed 32 tests. Import audit after removing the old handlers found no unresolved application modules. The regenerated map covers 262 states and 108 active IDs. The separate recovery and layout run passed 14 tests. The first full merged frontend run passed 6,384 of 6,386 tests. Fixed a stale billing label assertion and a citation component coupling, then passed 102 tests covering both failures. These are overlapping runs, not a combined test count.
+
 ## 14 December 2026 · Invoice recovery on Railway
 
 The isolated November usage request produced eight live readings and three route and review pairs. Its original source was only a label. The member received zero private readings and the lead received two at the first stop. The Finance Lead resolved three source checks in the browser against the accepted usage and price records. The invoice for 2,400 requests at ₦2.50 plus ₦450 tax required a unique source reference before approval. The same lead then approved and explicitly requested sending. PostgreSQL confirmed one issue and one internal delivery, each with a receipt. The browser showed the verified work with ₦6,450 outstanding. No external customer was contacted. This run preceded the single scoped usage check.

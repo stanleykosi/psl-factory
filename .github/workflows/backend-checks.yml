@@ -116,6 +116,7 @@ jobs:
             suites: >-
               tests.test_factory_api tests.test_api_only_surface tests.test_factory_error_pages
               tests.test_frontend_connection tests.test_factory_progress
+              tests.test_factory_coverage tests.test_recovery_surface tests.test_ui_layout
               tests.test_assistant_links tests.test_assistant_bu_aggregate tests.test_payroll_identity
               tests.test_quickbooks_native_link tests.test_quickbooks_mcp_native
               tests.test_invoice_processing_seed tests.test_invoice_recipient_stale

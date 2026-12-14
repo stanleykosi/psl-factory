@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 14 December 2026 · Staff interface and assisted operations
+
+API 1.124.0 serves Next.js, the signed follow-up inbox, health checks and seven protected downloads. Staff accounts use the JSON session flow in every environment. Chidi checks work, company accounting records, monthly inputs and invoice progress. Tola checks assignments and starts authorised PMO intake. The Finance draft export carries the dates, gaps and available statement schedules. The eligibility and permission checks in the domain services still control what can be executed.
+
 ## 14 December 2026 · Finance and project integration
 
 The accepted usage invoice reached verified internal delivery after Finance Lead review in Railway design. Its payment remains separate. Combined the new project Money tab and billing milestones with the Finance outcomes. New usage checks are tied to the accepted batch and original pricing decisions. API version 1.116.0 includes the visible source review.

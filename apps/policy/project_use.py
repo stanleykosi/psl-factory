@@ -1,14 +1,9 @@
 """Prepare an evidenced project rule for the existing validation and activation steps."""
 from django import forms
-from django.core.exceptions import ValidationError
-from django.contrib.auth.decorators import login_required
-from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect, render
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
-from apps.identity.factory_access import project_cases, readable_cases
-from apps.identity.services import require
+from apps.identity.factory_access import project_cases
 from .registry import components
 from .services import save_draft
 
@@ -21,26 +16,6 @@ TITLES = {
     'D06.import_unit_conversion': 'Convert a Finance file supplied in thousands or millions',
 }
 
-
-@login_required
-def settings(request, case_id):
-    case = get_object_or_404(readable_cases(request.user), pk=case_id, kind='project')
-    require(request.user, case, 'policy.configure')
-    component = request.GET.get('rule', '')
-    if component and component not in TITLES:
-        raise Http404
-    form = ProjectUseForm(request.user, case, component, request.POST if request.method == 'POST' else None) if component else None
-    if request.method == 'POST' and form and form.is_valid():
-        try:
-            form.save(request.user)
-        except ValidationError as exc:
-            form.add_error(None, exc.messages[0])
-        else:
-            return redirect('policy', case.pk)
-    response = render(request, 'project_use_settings.html', {'case': case, 'choices': TITLES.items(),
-        'form': form, 'component': component, 'title': TITLES.get(component)})
-    response['Cache-Control'] = 'no-store'
-    return response
 
 LABELS = {
     'entity': 'Reporting entity', 'period': 'Reporting month (YYYY-MM)', 'feed': 'Source feed',

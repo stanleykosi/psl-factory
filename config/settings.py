@@ -37,7 +37,7 @@ if not DEBUG:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
 INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions',
-                  'django.contrib.messages', 'django.contrib.staticfiles'] + [
+                  'django.contrib.messages'] + [
     f'apps.{name}' for name in ['core', 'identity', 'policy', 'workflows', 'pmo', 'finance', 'baas', 'documents', 'agents']]
 MIDDLEWARE = ['django.middleware.security.SecurityMiddleware', 'django.contrib.sessions.middleware.SessionMiddleware',
               'django.middleware.common.CommonMiddleware', 'django.middleware.csrf.CsrfViewMiddleware',
@@ -54,7 +54,6 @@ DATABASES = {'default': {'ENGINE': 'django.db.backends.postgresql', 'NAME': os.g
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 USE_TZ = True
 TIME_ZONE = 'Africa/Lagos'
-STATIC_URL = 'static/'
 LOGIN_URL = '/sign-in'
 from .contact_runtime import load as load_contact_runtime
 CONTACT_DELIVERY = load_contact_runtime()

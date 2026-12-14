@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Recovery work{% endblock %} · PSL recovery</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; padding: 1rem; max-width: 64rem; font: 1rem/1.5 system-ui, sans-serif; color: #172d3d; overflow-wrap: anywhere; }
+    header, nav { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; }
+    header { justify-content: space-between; padding-bottom: .75rem; border-bottom: 2px solid #134c53; }
+    a, summary { color: #075e65; }
+    button, input, select, textarea { max-width: 100%; padding: .45rem; font: inherit; }
+    button, summary { cursor: pointer; }
+    button { color: white; background: #134c53; border: 0; border-radius: .25rem; padding: .5rem .9rem; }
+    input:not([type=hidden]), select, textarea { display: block; width: 100%; }
+    form { max-width: 44rem; }
+    textarea, pre { font: .95rem/1.4 monospace; }
+    pre { white-space: pre-wrap; }
+    details { border-top: 1px solid #bacacf; padding: .8rem 0; }
+    summary, label { font-weight: 600; }
+    :focus-visible { outline: 3px solid #a14700; outline-offset: 3px; }
+    .errorlist { color: #962a27; }
+    [role=status] { border-left: .3rem solid #134c53; padding: .5rem 1rem; background: #edf6f6; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>PSL recovery</strong>
+    {% if user.is_authenticated %}
+      <a href="{% url 'home' %}">Recovery work</a>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit">Sign out</button>
+      </form>
+    {% endif %}
+  </header>
+  {% if case.pk %}
+    <p><strong>{{ case.title }}</strong>{% if case.synthetic %} · Synthetic case{% endif %}</p>
+    <nav aria-label="Recovery steps">
+      <a href="{% url 'cold_recovery' case.pk %}">Recovery requests</a>
+      <a href="{% url 'reconstitution' case.pk %}">Inventory review</a>
+      <a href="{% url 'domain_contracts' case.pk %}">Contracts</a>
+      <a href="{% url 'native_finance' case.pk %}">Finance receipts</a>
+      <a href="{% url 'policy' case.pk %}">Policy history</a>
+    </nav>
+  {% endif %}
+  <main>
+    {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

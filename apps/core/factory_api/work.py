@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from apps.agents.assistant_models import AssistantTurn
 from apps.core.design_views import discoverable_work
-from apps.core.presentation import handoff_work_name, workspace_name
+from apps.core.presentation import handoff_work_name, readable, workspace_name
 from apps.core.workbench import granted
 from apps.identity.services import active_case_grants
 from apps.pmo import rfp_assignment_queue as bid_assignment_queue
@@ -386,7 +386,6 @@ def observed_work(actor, work_id):
         # visible() rechecks this exact source, actor and current native receipt.
         # The worker's execution permissions belong to the department service.
         from .handoffs import item
-        from apps.core.templatetags.studio_ui import readable
 
         return work, {'work': work, 'title': item(work)['title'], 'state': readable(work.status)}, {'handoff': True}
     try:
@@ -666,7 +665,6 @@ def history(request, work_id):
     items = []
     next_before = None
     if not (protected.get('recipient_only') or protected.get('handoff')):
-        from apps.core.templatetags.studio_ui import readable
         from apps.workflows.models import TaskEvent
 
         if kind == 'worker':

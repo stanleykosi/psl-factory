@@ -1,13 +1,10 @@
 from django import forms
-from django.contrib.auth.decorators import login_required
-from django.shortcuts import render,redirect
-from django.core.exceptions import ValidationError,PermissionDenied
+from django.core.exceptions import PermissionDenied
 from apps.core.models import Evidence
 from apps.core.evidence_access import public_evidence
 from apps.identity.services import require
-from . import pilot,pilot_bindings as d
 from .pilot_binding_validators import WORKERS
-from adapters import pilot_guards,pilot_preflight
+from adapters import pilot_guards
 
 
 class IdentityChoice(forms.ModelChoiceField):
@@ -135,38 +132,3 @@ class BindingForm(forms.Form):
                 'expected':{k:v[k] for k in ['source_identity','schema_identity','database_identity']}}}
         from .pilot_binding_validators import validate
         validate(self.contract,v['payload']);return v
-
-
-class ReviewForm(forms.Form):
-    verdict=forms.ChoiceField(choices=[('accept','Accept engineering contract'),('reject','Reject'),('defer','Defer')])
-    reason=forms.CharField(max_length=2000,widget=forms.Textarea)
-
-
-@login_required
-def workbench(request,case_id,contract_id):
-    case,contract=pilot.contract(request.user,case_id,contract_id)
-    technical=pilot_preflight.technical()
-    form=BindingForm(request.user,contract,request.POST if request.method=='POST' else None,initial={'expected_revision':case.revision,**{k:technical[k] for k in ['source_identity','schema_identity','database_identity']}})
-    error=None
-    if request.method=='POST' and form.is_valid():
-        try:
-            b=d.configure(request.user,case_id,contract_id,form.cleaned_data['payload'])
-            return redirect('pilot_binding',case_id=case_id,pk=b.pk)
-        except ValidationError as exc:error=str(exc)
-    response=render(request,'pilot_binding_form.html',{'case':case,'contract':contract,'form':form,'error':error})
-    response['Cache-Control']='no-store';return response
-
-
-@login_required
-def detail(request,case_id,pk):
-    case,b=d.get(request.user,case_id,pk);error=None;form=ReviewForm(request.POST if request.method=='POST' else None)
-    if request.method=='POST':
-        try:
-            if request.POST.get('command')=='observe_web':d.emit(request.user,case_id,pk,'web')
-            elif form.is_valid():d.review(request.user,case_id,pk,form.cleaned_data['verdict'],form.cleaned_data['reason'])
-            else:raise ValidationError('Complete the typed engineering verdict')
-            return redirect('pilot_binding',case_id=case_id,pk=pk)
-        except ValidationError as exc:error=str(exc)
-    report=d.report(request.user,case,b.contract)
-    response=render(request,'pilot_binding.html',{'case':case,'binding':b,'report':report,'form':form,'error':error})
-    response['Cache-Control']='no-store';return response

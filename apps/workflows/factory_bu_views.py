@@ -1,22 +1,14 @@
 """Typed work console. Private rules and aggregates retain native authority."""
 from uuid import uuid4
 from django import forms
-from django.contrib import messages
 from django.core.exceptions import ValidationError,PermissionDenied
-from django.shortcuts import render,redirect
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods
-from django.views.decorators.cache import never_cache
-from apps.core.models import Case,Evidence
-from apps.core.workbench import granted
+from apps.core.models import Evidence
 from apps.finance.bu_models import BUWork, BUReceipt
 from apps.finance.payroll_models import PayrollRun
 from apps.finance.analysis_models import FinanceRun
 from . import factory,factory_bu as bu
 from .factory_progress import current_plan_step
-from .factory_progress_views import StartWithBackground, start_work
-from .aggregate_presentation import publication_receipts
-from .screen_focus import require_action
 
 STAGES = {
     'source_review': 'Source and exception review',
@@ -70,33 +62,6 @@ class InputsForm(forms.Form):
         d=self.cleaned_data
         return {'mode':d['mode'],'payroll_id':d['payroll_id'].pk if d['payroll_id'] else None,'source_id':d['source_id'].pk if d['source_id'] else None,'rule_ids':sorted(x.pk for x in d['rule_ids']),'comparison':{'run_id':d['comparison_id'].pk,'metric':d['metric']} if d['comparison_id'] else None}
 
-class StartForm(StartWithBackground):
-    definition=forms.CharField(initial=bu.DEFINITION,widget=forms.HiddenInput)
-    key=forms.CharField(max_length=100,widget=forms.HiddenInput)
-    case=forms.ModelChoiceField(queryset=Case.objects.none(),label='Workspace')
-    reference=forms.CharField(max_length=160,label='Work description without private details')
-    revision=forms.IntegerField(min_value=1,widget=forms.HiddenInput)
-    def __init__(self,actor,*args,case_id=None,**kwargs):
-        super().__init__(*args,**kwargs);cases=granted(actor,['factory.start','bu.read','bu.private.read','evidence.add']);self.fields['case'].queryset=cases
-        self.selected=cases.filter(pk=case_id).first() if case_id else None
-        if self.selected:self.fields['case'].initial=self.selected;self.fields['revision'].initial=self.selected.revision
-        if not self.is_bound:self.fields['key'].initial='BU-'+uuid4().hex
-
-@never_cache
-@require_http_methods(['GET','HEAD','POST'])
-def create(request):
-    data=request.POST if request.method=='POST' else None
-    try:form=StartForm(request.user,data,case_id=(data or request.GET).get('case'))
-    except (ValueError,ValidationError):form=StartForm(request.user,data={});form.is_valid();form.add_error(None,'Choose an available workspace')
-    inputs=InputsForm(form.selected,request.user,data,starting=True) if form.selected else None
-    if request.method=='POST' and form.is_valid() and inputs and inputs.is_valid():
-        try:
-            d=form.cleaned_data
-            if d['definition']!=bu.DEFINITION or set(request.POST)-set(form.fields)-set(inputs.fields)-{'csrfmiddlewaretoken'}:raise ValidationError('Choose an exact typed BU command')
-            return start_work(request, lambda: bu.start(request.user, d['case'].pk, d['key'],
-                              inputs.inputs(), d['reference'], d['revision']), d['background'])
-        except ValidationError as exc:form.add_error(None,bu.finding(exc))
-    return render(request,'factory/bu_start.html',{'form':form,'inputs_form':inputs,'case':form.selected})
 
 def presentation(actor,work):
     from .factory_views import permitted
@@ -152,84 +117,6 @@ def investigation_progress(actor, work, *, state=None):
         pass
     return None
 
-
-@never_cache
-@require_http_methods(['GET','HEAD','POST'])
-def detail(request,work,focus=None):
-    row=presentation(request.user,work);panel=row['bu'];recipient=panel.get('recipient_only',False)
-    if panel.get('restricted'):raise PermissionDenied('Current source reader or aggregate recipient required')
-    if recipient and focus in ('decision','response'):raise PermissionDenied('Open your aggregate receipt to continue')
-    initial=panel.get('inputs',{}).copy();comparison=initial.pop('comparison',None)
-    if comparison:initial.update(comparison_id=comparison['run_id'],metric=comparison['metric'])
-    form=InputsForm(work.case,request.user,request.POST if request.method=='POST' and request.POST.get('action') in ['correct','restart'] else None,initial=initial) if not recipient and panel['can_correct'] and focus in (None,'recovery') else None
-    rule_form=None
-    from .factory_views import permitted
-    if not recipient and focus in (None,'decision') and panel['inputs']['mode']=='staff' and permitted(request.user,work,'bu.rule'):
-        try:rule_form=RuleForm(work,request.user,request.POST if request.method=='POST' and request.POST.get('action')=='prepare_rule' else None)
-        except (PermissionDenied,ValidationError):pass
-    if request.method=='POST':
-        try:
-            p=request.POST;a=p.get('action');revision=int(p.get('revision','0'));cv=int(p.get('case_revision','0'))
-            require_action(work,focus,a)
-            common={'csrfmiddlewaretoken','action','revision','case_revision'};fields=set(form.fields) if form else set()
-            allowed={'prepare_rule':set(rule_form.fields) if rule_form else set(),'advance':set(),'cancel':set(),'resume':set(),'correct':fields|{'reason'},'restart':fields|{'reason','instruction_key','configuration_id'},'review':{'work_id','purpose','verdict','operation_key','evidence_id'},'publish':set(),'receive':{'publication_id'}}
-            if a not in allowed or set(p)-allowed[a]-common:raise ValidationError('Choose an exact typed BU command')
-            if recipient and a!='receive':raise PermissionDenied('Aggregate recipients can only acknowledge their own report')
-            notice='Native BU action recorded'
-            if a=='advance':
-                from .factory_progress import set_progress
-                set_progress(request.user,work.pk,revision,True)
-                notice='Business-unit work queued'
-            elif a=='cancel':bu.cancel(request.user,work.pk,revision)
-            elif a=='resume':factory.manage(request.user,work.pk,revision,a)
-            elif a in ['correct','restart']:
-                if not form or not form.is_valid():raise ValidationError('Choose exact native BU sources')
-                if a=='correct':bu.correct(request.user,work.pk,revision,cv,form.inputs(),p.get('reason',''))
-                else:bu.restart(request.user,work.pk,revision,cv,form.inputs(),int(p.get('configuration_id','0')),p.get('instruction_key',''),p.get('reason',''))
-            else:
-                values={}
-                if a=='prepare_rule':
-                    if not rule_form or not rule_form.is_valid():raise ValidationError('Choose the exact payroll subject and explicit BU weights with a positive total')
-                    values=rule_form.values()
-                if a=='review':values={'work_id':int(p.get('work_id','0')),'purpose':p.get('purpose'),'verdict':p.get('verdict'),'operation_key':p.get('operation_key',''),'evidence_id':int(p.get('evidence_id','0'))}
-                if a=='receive':values={'publication_id':int(p.get('publication_id','0'))}
-                result=bu.human_action(request.user,work.pk,revision,cv,a,values)
-                if a=='prepare_rule':notice='Private rule prepared. Select it as an exclusion and obtain its exact human review before calculation.'
-                if a=='receive':notice=f'Your receipt #{result.pk} for aggregate report #{result.report_id} is recorded.'
-            messages.success(request,notice);return redirect(request.get_full_path())
-        except (ValidationError,ValueError) as exc:
-            messages.error(request,str(exc));work.refresh_from_db();work.case.refresh_from_db()
-            row=presentation(request.user,work);panel=row['bu']
-    reviews=[]
-    if not recipient and focus in (None,'decision') and panel['can_review']:
-        for subject in panel.get('subjects',[]):
-            w=bu.native.exact(work.case,subject['id'])
-            for purpose in [w.kind]+(['historical'] if w.metadata.get('historical') else []):
-                try:bu.native.authority(request.user,w,purpose)
-                except (ValidationError,PermissionDenied):continue
-                latest=w.reviews.filter(purpose=purpose).order_by('-pk').first()
-                reviews.append({'work_id':w.pk,'purpose':purpose,'version':w.version,'current':latest,
-                                'can_approve':w.metadata['status']=='complete'})
-    publication=None;receipt_rows=None;totals={};scope={};investigation=None;progress=None
-    if not recipient:
-        if focus in (None,'recovery') and (publication:=bu.publication(work)):
-            receipt_rows=publication_receipts(publication,bu.DISCLOSE,BUReceipt.objects.filter(report=publication))
-        if panel.get('result') and panel['result']['status']=='complete' and focus != 'recovery':
-            result=bu.result(work)
-            totals=result.payload['by_bu'];scope=result.metadata['scope']
-        if not focus:
-            if request.method in ('GET', 'HEAD'):
-                progress = investigation_progress(request.user, work, state=row.get('bu_observation'))
-            if progress is None:
-                investigation=work.activities.filter(kind='ACT04').order_by('-pk').first()
-    from apps.policy.models import Configuration
-    return render(request,'factory/bu_detail.html',{'row':row,'case':work.case,'focus':focus,
-        'queue':request.GET.get('queue','needs_me'),'q':request.GET.get('q','')[:120],
-        'inputs_form':form,'rule_form':rule_form,'reviews':reviews,'review_key':'review-'+uuid4().hex,
-        'restart_key':'restart-'+uuid4().hex,'profiles':Configuration.objects.filter(case=work.case,component='OPS.factory_bu_execution') if form and work.status=='cancelled' else [],
-        'review_evidence':Evidence.objects.filter(case=work.case,kind='bu_review') if reviews else [],
-        'publication':publication,'receipt_rows':receipt_rows,'totals':totals,'currency':scope.get('currency'),
-        'period':scope.get('period'),'investigation':investigation,'progress':progress})
 
 class RuleForm(forms.Form):
     """Exact private subject choices and explicit weights; no raw decision JSON."""

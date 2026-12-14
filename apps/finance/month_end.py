@@ -4,18 +4,12 @@ from datetime import date, datetime, time
 from decimal import Decimal, localcontext
 
 from django import forms
-from django.contrib import messages
-from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F, Q
-from django.shortcuts import get_object_or_404, redirect, render
 from apps.core.navigation import close_station
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST, require_safe
 
 from apps.core.read_budget import ReadBudget, ReadLimit, limit_queries
 from apps.core.presentation import workspace_name
@@ -109,18 +103,6 @@ def reviewed_periods(actor, case, month):
         periods.append({'entity': period.manifest['entity'], 'currency': period.manifest['currency'],
                         'at': period.created_at, 'status': status, 'values': values})
     return periods
-
-
-def show(request, case, tabs):
-    require(request.user, case, 'finance.read')
-    form, month = selection(request)
-    close = workspace_close(request.user, case, month) if month else None
-    overview = month_overview(request.user, [close], month) if close else None
-    return render(request, 'design/month_end.html', {
-        'case': case, 'tab': 'month-end', 'tabs': tabs, 'periods': close['periods'] if close else [],
-        'close': close,
-        'form': form, 'month': month, 'overview': overview,
-    })
 
 
 def cash_received_snapshot(actor, case, month):
@@ -333,25 +315,6 @@ def month_overview(actor, entries, month):
                        for state in ('done', 'waiting', 'in_progress', 'stopped')}, 'cash': cash_in_month(entries)}
 
 
-@login_required
-@require_POST
-def capture(request, case_id):
-    case = get_object_or_404(granted(request.user, ['finance.read']), pk=case_id)
-    form = MonthForm(request.POST)
-    today = timezone.localdate()
-    destination = '/finance/month-end'
-    if not form.is_valid() or form.cleaned_data['month'] != today.strftime('%Y-%m'):
-        messages.error(request, 'Choose the current month to capture today’s receivables.')
-        return redirect(destination)
-    try:
-        capture_today(request.user, case.pk, form.cleaned_data['month'], int(request.POST.get('revision', '')))
-    except (ValidationError, ValueError) as exc:
-        messages.error(request, exc.messages[0] if isinstance(exc, ValidationError) else 'Reload the close view before capturing.')
-    else:
-        messages.success(request, 'Today’s receivables were captured.')
-    return redirect(destination + '?month=' + today.strftime('%Y-%m'))
-
-
 @transaction.atomic
 def capture_today(actor, case_id, month, revision):
     today = timezone.localdate()
@@ -360,28 +323,3 @@ def capture_today(actor, case_id, month, revision):
     case = lock_case(actor, case_id, 'finance.receivables', revision)
     case_access(actor, case)
     return receivables.snapshot(actor, case.pk, today, case.revision)
-
-
-@login_required
-@require_safe
-@never_cache
-def company(request):
-    form, month = selection(request)
-    cases = granted(request.user, ['finance.read']).order_by('title', 'pk')
-    page = Paginator(cases, 12).get_page(request.GET.get('page'))
-    report = []
-    coverage = None
-    overview = None
-    if month:
-        report = [workspace_close(request.user, case, month) for case in page]
-        coverage = {
-            'workspaces': len(report),
-            'reviewed': sum(any(period['status'] == 'Reviewed figures' for period in entry['periods']) for entry in report),
-            'captured': sum(entry['receivables'].get('date') is not None and
-                            entry['receivables']['date'] == entry['receivables']['cutoff'] for entry in report),
-            'cash': sum(bool(entry['cash']) for entry in report),
-        }
-        if report:
-            overview = month_overview(request.user, report, month)
-    return render(request, 'design/company_month_end.html', {'form': form, 'month': month, 'page': page, 'report': report,
-                                                             'coverage': coverage, 'overview': overview})
