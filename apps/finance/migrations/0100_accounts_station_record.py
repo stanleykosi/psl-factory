@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('finance', '0099_ledger_stations'),
-        ('workflows', '0141_restore_change_and_workbook_guards'),
+        ('workflows', '0037_factory_coordination'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

@@ -38,6 +38,7 @@ import type { Back as AccountsRead } from '@/features/finance/accounts-stations/
 import { correctItem, invoiceHeading, type InvoiceHeading } from '@/features/finance/invoice-stations/InvoiceHeader';
 import { ledgerHeading } from '@/features/finance/ledger-stations/LedgerHeader';
 import type { Readback as LedgerReadback } from '@/features/ledger-source/labels';
+import { financeHeading, FINANCE_LINES, isFinanceLine } from '@/features/finance/line-stations/heading';
 import type { Readback as InvoiceReadback } from '@/features/finance/invoice-stations/model';
 import { InvoiceViewContext, useInvoiceView } from '@/features/finance/invoice-stations/view';
 import { StationBar } from '@/features/stations/StationBar';
@@ -97,6 +98,10 @@ const STATION_LINES: Record<string, string> = {
   'delivery-closure/v1': 'Project closure stations in order',
   'finance-ledger/v1': 'Ledger stations in order',
   'finance-accounts/v1': 'Management accounts stations in order',
+  // 14 Dec 2026: the Finance lines of the FL4, FL5 and FL8 boards
+  'finance-ppe/v1': 'Fixed asset stations in order',
+  'finance-schedules/v1': 'Schedule stations in order',
+  'finance-forecast/v1': 'Cash forecast stations in order',
   // 14 Dec 2026 (FL6 and FL7 boards): the payroll line's seven stations and the business-unit report's eight
   'finance-payroll/v1': 'Payroll stations in order',
   'finance-bu/v1': 'Business-unit report stations in order',
@@ -558,6 +563,7 @@ function Overview({
   const [engageViewing, setEngageViewing] = useViewing(engage);
   // 14 Dec 2026: the invoice line's station words come from its own read; while "Correct this invoice" is open there is no station row
   const invoice = item.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
+  const financeTexts = isFinanceLine(item.line) ? (reads[FINANCE_LINES[item.line].panel] as { st?: { texts?: Record<string, string | null> } } | undefined)?.st?.texts : undefined;
   const { correcting } = useInvoiceView();
   const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
@@ -569,7 +575,7 @@ function Overview({
     return (
       <div className="work-columns work-columns--lone">
         <div className="work-column">
-          {!(item.line === INVOICE_LINE && correcting) && <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} texts={invoice?.texts} />}
+          {!(item.line === INVOICE_LINE && correcting) && <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} texts={invoice?.texts ?? financeTexts} />}
           {/* on the person's own turn the station is the instruction, so no "stuck" banner (except the PM's own "No owner yet"); the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
           {/* 10 Dec 2026: while the factory hands Planning's plan to delivery by itself there is nothing stuck and nothing for the person to do */}
           {/* the invoice line says why it is held on its Prepare station, in words, with what to do */}
@@ -805,7 +811,8 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const invoiceRead = readItem?.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
   const accountsRead = readItem?.line === 'finance-accounts/v1' ? (reads['accounting'] as AccountsRead | undefined) : undefined;
   const ledgerRead = readItem?.line === 'finance-ledger/v1' ? (reads['incumbent-reference'] as LedgerReadback | undefined) : undefined;
-  const heading = invoiceRead ? invoiceHeading(invoiceRead, correcting, turn, pslPage !== null && pslPage.current === null) : readItem?.line === 'finance-ledger/v1' ? ledgerHeading(ledgerRead, turn, pslPage !== null && pslPage.current === null) : readItem?.line === 'finance-accounts/v1' ? accountsHeading(accountsRead, turn, pslPage !== null && pslPage.current === null) : null;
+  const financeRead = readItem && isFinanceLine(readItem.line) ? (reads[FINANCE_LINES[readItem.line].panel] as { st?: Parameters<typeof financeHeading>[1] } | undefined)?.st : undefined;
+  const heading = invoiceRead ? invoiceHeading(invoiceRead, correcting, turn, pslPage !== null && pslPage.current === null) : readItem?.line === 'finance-ledger/v1' ? ledgerHeading(ledgerRead, turn, pslPage !== null && pslPage.current === null) : readItem?.line === 'finance-accounts/v1' ? accountsHeading(accountsRead, turn, pslPage !== null && pslPage.current === null) : financeRead && readItem ? financeHeading(readItem.line, financeRead, turn, pslPage !== null && pslPage.current === null) : null;
   const correct = invoiceRead ? correctItem(invoiceRead, () => setCorrecting(true)) : null;
   usePhoneBack(tab === 'history' ? { label: 'Work item', href: base } : { label: 'Queue', href: '/my-work' });
 
