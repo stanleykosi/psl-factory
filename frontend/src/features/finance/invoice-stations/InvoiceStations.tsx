@@ -113,7 +113,17 @@ export function InvoiceStations({ readback: r, ctx, commands, reload, onAccessLo
           />
         ) : (
           <>
-            {station === 'prepare' && <PrepareStation {...common} approve={action(cmd(IDS.approve), r.prepare.replacement ? 'Approve replacement' : 'Approve invoice', null, () => void send.run(cmd(IDS.approve)!))} />}
+            {station === 'prepare' && (
+              <PrepareStation
+                {...common}
+                approve={
+                  // 14 Dec 2026: an approval request put together under rules or assignments that have since changed is rebuilt here
+                  r.prepare.can_refresh
+                    ? action(cmd(IDS.refresh), 'Put it together again', null, () => void send.run(cmd(IDS.refresh)!))
+                    : action(cmd(IDS.approve), r.prepare.replacement ? 'Approve replacement' : 'Approve invoice', null, () => void send.run(cmd(IDS.approve)!))
+                }
+              />
+            )}
             {station === 'send' && <SendStation {...common} send={send.run} cmdOf={cmd} action={action} />}
             {station === 'paid' && <PaidStation {...common} send={send.run} cmdOf={cmd} action={action} caseId={ctx.caseId} />}
           </>
@@ -267,7 +277,9 @@ function PrepareStation({ r, phone, reference, approve }: Common & { approve?: P
           note={
             p.state === 'issued'
               ? `Approved${p.approved ? ` by ${p.approved.by}, ${formatDayTime(p.approved.at)}` : ''}. Its number is ${inv?.number ?? 'given on issue'}.`
-              : mine
+              : p.can_refresh
+                ? 'Chidi puts the approval request together again under the current rules, then you approve it here. Nothing is approved or sent by this.'
+                : mine
                 ? 'Approval records your name and the time. The invoice gets its number when issued. Client delivery is a separate step.'
                 : p.state === 'approved'
                   ? p.doing || 'Approval recorded. Check the invoice status before issuing it.'

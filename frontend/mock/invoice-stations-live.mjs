@@ -76,7 +76,7 @@ function ready() {
         payment_instructions: 'PSL’s bank details for client payments are not set yet. They print as PSL to confirm.',
       },
     },
-    prepare: { state: 'ready', doing: null, held: null, can_approve: true, approve_reason: null, replacement: false, approved: null, alerted_at: '2027-04-14T10:20:00Z' },
+    prepare: { state: 'ready', doing: null, held: null, can_approve: true, approve_reason: null, can_refresh: false, replacement: false, approved: null, alerted_at: '2027-04-14T10:20:00Z' },
     send: { email: { set_up: true, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: null, note: null, attachment: null }, can_email: false, email_reason: NOT_ISSUED, can_record: false, record_reason: NOT_ISSUED, how: HOW, sends: [], delivery_revision: null, last_send_id: null },
     paid: {
       state: null,

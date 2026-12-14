@@ -58,7 +58,7 @@ INVOICE = obj({
 PREPARE = obj({
     'state': choice('drafting', 'held', 'ready', 'approved', 'issued'), 'doing': nullable(TEXT),
     'held': nullable(obj({'reason': TEXT, 'todo': TEXT, 'mine': BOOLEAN})),
-    'can_approve': BOOLEAN, 'approve_reason': nullable(TEXT), 'replacement': BOOLEAN,
+    'can_approve': BOOLEAN, 'approve_reason': nullable(TEXT), 'can_refresh': BOOLEAN, 'replacement': BOOLEAN,
     'approved': nullable(obj({'by': TEXT, 'at': DATETIME})), 'alerted_at': nullable(DATETIME),
 })
 SEND_ROW = obj({
@@ -483,6 +483,7 @@ def read(request, work_id):
                             printable=printable,billing=billing) if invoice is not None else None,
         'prepare': {'state': prepare_state, 'doing': stations.step_text(work, row) if invoice is None or invoice.pk == work.invoice_id else None,
                     'held': held, 'can_approve': can_approve and held is None, 'approve_reason': (held['reason'] if held else approve_reason),
+                    'can_refresh': _can_refresh(work, row),
                     'replacement': invoice is not None and invoice.pk != work.invoice_id, 'approved': approved,
                     'alerted_at': getattr(getattr(milestone, 'handoff', None), 'received_at', None)},
         'send': send,
@@ -494,6 +495,13 @@ def read(request, work_id):
         'contract': {'record': record(facts), 'stages': stage_rows(billing_stages)} if facts else None,
         'events': _events(work, invoice, issue, value, stage, approved, send['sends'], payments, state),
     }
+
+
+def _can_refresh(work, row):
+    """The approval request was put together under rules, assignments or an invoice that have since changed (review_needs_update),
+    and this reader may carry the work on: Put it together again reruns the step that opens the approval request (14 Dec 2026)."""
+    return bool(row.get('review_needs_update') and row.get('can_advance')) and work.invoice_id is not None and not (
+        work.lease_until and work.lease_until > timezone.now())
 
 
 # --- commands --------------------------------------------------------------------------------------------------------------------
@@ -561,6 +569,27 @@ def approve(request, work_id, *, body):
     except (ValidationError, PermissionDenied):
         pass
     return {'work_id': work.pk, 'invoice_id': invoice.pk, 'approved_by': _name(actor), 'issued': False}
+
+
+@endpoint(method='POST', request=obj({'expected_revision': REVISION}), response=obj({'work_id': ID, 'state': TEXT}),
+          summary='Put the approval request together again after a rule, an assignment or the invoice changed (Prepare, held)')
+def refresh(request, work_id, *, body):
+    """The old work page's Update Finance review, on Prepare: Chidi reruns the step that opens the Finance Lead's approval request.
+    The out-of-date request is returned, never decided; nothing is approved, issued or sent here."""
+    actor = request.user
+    work, row, _ = observed_work(actor, work_id)
+    if work.definition != FINANCE_INVOICE:
+        raise Http404
+    if not _can_refresh(work, row):
+        raise Problem(409, 'nothing_to_refresh', 'The approval request is current: there is nothing to put together again.')
+    if work.revision != body['expected_revision']:
+        raise Problem(409, 'stale_version', 'The invoice changed since you opened it. Open it again.')
+    try:
+        factory.advance(actor, work.pk, body['expected_revision'])
+    except PermissionDenied:
+        raise Problem(403, 'forbidden', 'Only Finance can put the invoice together again.') from None
+    work.refresh_from_db()
+    return {'work_id': work.pk, 'state': work.status}
 
 
 def _approve_replacement(actor, work, invoice, statement, expected):
