@@ -103,7 +103,7 @@ export function dueWords(inv: Invoice): string {
   if (inv.due_basis === 'planned_end') return `${inv.planned_milestone ?? 'The milestone'}’s planned end. Sent after it, it is due the day it’s sent.`;
   if (inv.due_basis === 'signing') return 'Billed on signing: due on the signing date, or the day it’s sent if that is later.';
   if (inv.due_basis === 'sent') return 'Due the day it’s sent.';
-  return 'Or the day it’s sent, if that’s later.';
+  return inv.why.due || 'Due on the date recorded for this invoice.';
 }
 
 /** "Sent by email to Adaora Nwosu" / "Recorded as sent by hand to …". */
@@ -143,4 +143,4 @@ export function sentHeld(f: { to: string; on: string }): string | null {
   return null;
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
+export { today } from '../calendar';

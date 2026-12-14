@@ -1,8 +1,7 @@
 'use client';
 
-// The invoice as a printed page in PSL's own layout (PSL sample, project tranche version). The page is A4; "Download PDF"
-// is the browser's print dialog with a print stylesheet that leaves only this page. Display only: every value comes from
-// documentModel, which reads the invoice record and shows "—" for what the record does not hold.
+// A usage invoice is billed for service periods. Only a project stage has
+// a contract total and tranche. Keep both print views tied to the saved invoice.
 import { Button } from '@/components';
 import type { LiveInvoice } from '@/api/types';
 
@@ -15,6 +14,7 @@ export function InvoiceDocument({ invoice }: { invoice: LiveInvoice }) {
   const m = documentModel(invoice);
   const { company } = INVOICE_SETTINGS;
   const draft = !invoice.issue_id;
+  const usage = invoice.document.stage === 'usage';
   const copy = invoice.printable?.delivery?.copy;
   return (
     <div className="invdoc-wrap">
@@ -56,8 +56,10 @@ export function InvoiceDocument({ invoice }: { invoice: LiveInvoice }) {
               <th>S/N</th>
               <th>DESCRIPTION</th>
               <th>SERVICE PERIOD</th>
-              <th>TOTAL PROJECT AMOUNT</th>
-              <th>TRANCHE</th>
+              {!usage && <>
+                <th>TOTAL PROJECT AMOUNT</th>
+                <th>TRANCHE</th>
+              </>}
               <th>TOTAL COST ({invoice.currency === 'NGN' ? '₦' : invoice.currency})</th>
             </tr>
           </thead>
@@ -66,8 +68,10 @@ export function InvoiceDocument({ invoice }: { invoice: LiveInvoice }) {
               <td className="invdoc__c">1</td>
               <td>{m.description}</td>
               <td>{m.servicePeriod}</td>
-              <td className="invdoc__r">{m.contractTotal}</td>
-              <td>{m.tranche}</td>
+              {!usage && <>
+                <td className="invdoc__r">{m.contractTotal}</td>
+                <td>{m.tranche}</td>
+              </>}
               <td className="invdoc__r">{m.lineTotal}</td>
             </tr>
           </tbody>
