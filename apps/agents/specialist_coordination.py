@@ -16,7 +16,7 @@ from adapters import case_uploads, openrouter
 from apps.documents.contracts import digest
 from apps.policy.services import resolve
 from apps.workflows.factory_progress import wake_waiting
-from . import reply_allowance, specialist_memory as memory, weekly_comparison
+from . import specialist_memory as memory, weekly_comparison
 from .specialist_models import SpecialistCoordination, SpecialistPacket
 from .specialists import routes
 
@@ -361,18 +361,13 @@ def retry(actor, work_id, job_id, revision, reason):
         raise ValidationError("There is no current coordinator check to retry.")
     if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 2000:
         raise ValidationError("Record the reason for making a fresh coordinator request.")
-    # Validate authority, current data and the exact packet before reserving a
+    # Validate authority, current data and the exact packet before allowing a
     # second paid call. The worker repeats these checks at dispatch.
-    _, members = context(job, read_reports=False)
-    _, profile = factory.profile(work)
-    reserve = job.packet.coordinator_token_limit or members[0].token_limit
-    required = max(reserve, reply_allowance.per_call(work.case, reserve))
-    if work.budget_used + required > min(work.budget_limit, profile["max_tokens"]):
-        raise ValidationError("This work has no remaining allowance for another coordinator call.")
-    work.budget_used += reserve
-    work.save(update_fields=["budget_used"])
+    context(job, read_reports=False)
+    factory.profile(work)
     event(actor, work.case, "factory.coordinator_retry", work=work.pk, job=job.pk, phase=job.phase,
-          prior_status=job.status, input_sha256=job.input_sha256, reason=reason.strip())
+          prior_status=job.status, prior_finding=job.finding,
+          input_sha256=job.input_sha256, reason=reason.strip())
     SpecialistCoordination.objects.filter(pk=job.pk, attempts=1).update(
         status="queued", attempts=2, finding="", claim=None, available_at=timezone.now(),
     )

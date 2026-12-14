@@ -15,7 +15,7 @@ from apps.policy.services import resolve
 from apps.workflows import factory
 from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryProgress, FactoryWork
-from . import reply_allowance, specialist_coordination, specialist_memory as memory
+from . import specialist_coordination, specialist_memory as memory
 from .specialist_models import SpecialistCoordination, SpecialistPacket, SpecialistReading
 from .specialists import routes
 
@@ -120,10 +120,6 @@ def schedule(work, child, process, sources, profile, *, weekly_content_only=Fals
     existing = SpecialistReading.objects.in_bulk(keys, field_name="identity")
     count = len(assignments) - len(existing)
     coordinator_calls = 2 if coordinator_model else 0
-    call_limit = reply_allowance.per_call(work.case, profile["tokens_per_call"])
-    reserve = (count + coordinator_calls) * call_limit
-    if work.budget_used + reserve > min(work.budget_limit, profile["max_tokens"]):
-        raise ValidationError("The work allowance cannot cover its complete source review.")
     if task_count(work) + count + coordinator_calls > profile["max_children"]:
         raise ValidationError("The work reached its specialist task limit.")
     for key, role, source, grant, projection in assignments:
@@ -141,16 +137,16 @@ def schedule(work, child, process, sources, profile, *, weekly_content_only=Fals
                 permission_id=grant,
                 identity=key,
                 model=model,
-                token_limit=call_limit,
+                # Legacy audit column. No reply allowance is reserved or sent.
+                token_limit=0,
                 status="awaiting_route" if coordinator_model else "queued",
             )
     packet = SpecialistPacket.objects.create(work=work, child=child, identity=packet_key, process=process,
-                                              coordinator_model=coordinator_model, coordinator_token_limit=call_limit)
+                                              coordinator_model=coordinator_model)
     packet.members.add(*existing.values())
     if coordinator_model:
         SpecialistCoordination.objects.create(packet=packet, phase="route",
             input_sha256=specialist_coordination.roster_pin(packet, existing.values()))
-    work.budget_used += reserve
     return packet
 
 

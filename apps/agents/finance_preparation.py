@@ -34,7 +34,7 @@ def route(job, checklist, *, local_only=False):
 
     def consult(role, task, facts):
         answer, receipt, actual = openrouter.completion(model,task,json.dumps(facts),temperature=0,
-            timeout=18,max_tokens=900,with_receipt=True)
+            timeout=18,with_receipt=True)
         receipts.append({'role':role,'generation':receipt,'model':actual})
         if not isinstance(answer,dict) or not receipt or not actual:
             raise ValueError()

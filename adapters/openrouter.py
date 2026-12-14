@@ -8,7 +8,6 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 URL = 'https://openrouter.ai/api/v1/chat/completions'
-REPLY_TOKENS = 5_000
 MAX_RESPONSE_BYTES = 1024 * 1024
 _RECEIPT = ContextVar('openrouter_receipt', default=None)
 
@@ -132,12 +131,13 @@ def open_completion(request, timeout):
     return urlopen(request, timeout=max(1, deadline - monotonic()))
 
 
-def completion(model, instructions, data, *, max_tokens=REPLY_TOKENS, timeout=150, plugins=None, with_receipt=False,
+def completion(model, instructions, data, *, timeout=150, plugins=None, with_receipt=False,
                response_schema=None, temperature=None, on_truncation=None):
+    # Leave generation length to the model. Structure and validate the answer
+    # per task, and account for actual usage from the provider's receipt.
     body = {
         'model': model,
         'provider': {'data_collection': 'deny'},
-        'max_tokens': max_tokens,
         'reasoning': {'enabled': False},
         'response_format': {'type': 'json_object'},
         'messages': [

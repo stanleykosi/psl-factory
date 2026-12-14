@@ -23,7 +23,7 @@ from apps.workflows import factory
 from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryAttempt
 from .specialist_models import SpecialistReading
-from . import reply_allowance, usage_invoice_review
+from . import usage_invoice_review
 from .specialists import routes
 
 
@@ -468,8 +468,8 @@ def run_once():
         usage_check = job.process in usage_invoice_review.PROCESSES and usage_invoice_review.applies(job.work)
         if usage_check:
             task = usage_invoice_review.task(job.role)
-            task += (' Summarise in at most ten words. Cite the relevant line numbers. '
-                     'List any discrepancies in a few words. Omit repeated amounts.')
+            task += (' Explain the evidence for your assessment. Cite the relevant line numbers. '
+                     'Identify each discrepancy and its effect on the proposed bill.')
 
         priorities = focus_lines(job, lines)
         if priorities:
@@ -496,9 +496,7 @@ def run_once():
             # A partial reply cannot stand in for a completed invoice check.
             options.pop('on_truncation', None)
         with openrouter.record_usage() as receipt:
-            answer = openrouter.completion(job.model, instruction, content,
-                                           max_tokens=reply_allowance.for_claim(job.work, job.token_limit),
-                                           **options)
+            answer = openrouter.completion(job.model, instruction, content, **options)
         if usage_check:
             if not receipt.get('generation') or not receipt.get('model'):
                 raise ValidationError('The usage check has no provider receipt.')
