@@ -169,7 +169,7 @@ def validated(phase, answer, payload):
     raise ValidationError("The coordinator used a role or citation outside the current packet.")
 
 
-def reply_options(phase, payload):
+def reply_options(phase, payload, *, order_only=False):
     """Constrain route choices and report citations to this packet before validating the reply."""
     def obj(fields):
         return {'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}
@@ -193,7 +193,7 @@ def reply_options(phase, payload):
     if phase == 'route':
         roles = payload['roles']
         fields = {'order':{'type':'array','items':choices(roles),'minItems':len(roles),'maxItems':len(roles)}}
-        if payload.get('process') != 'P41':
+        if payload.get('process') != 'P41' and not order_only:
             references = reference_list(payload.get('sources',{}),'source',3)
             fields['focus'] = obj({role:references for role in roles})
     elif payload.get('process') != 'P41':
@@ -254,6 +254,9 @@ def run_once():
             instruction = ROUTE_INSTRUCTION
             if job.packet.process == 'P41':
                 instruction = 'Order all assigned roles for this weekly report. Return only {"order":[...]} containing each supplied role ID once. Each specialist will read the cited report lines.'
+            elif usage:
+                instruction = ('Order the supplied billing checks by dependency and risk. Return only {"order":[...]} '
+                               'with each assigned role ID once. Each role reads the same accepted usage partition.')
         elif weekly:
             instruction = weekly_comparison.INSTRUCTION
             model_input, references = weekly_comparison.request(payload['reports'])
@@ -263,6 +266,9 @@ def run_once():
                                    agreed_plan=payload['record_check']['agreed_plan'])
         else:
             instruction = REVIEW_INSTRUCTION
+            if usage:
+                instruction += (' Check the priced usage only. Flag concrete inconsistencies in a few words. '
+                                'The source is a proposal. Invoice approval and payment come later.')
             model_input = comparison_input(payload)
         stage = 'response'
         booked = job.packet.coordinator_token_limit or members[0].token_limit
@@ -272,7 +278,7 @@ def run_once():
             + instruction, json.dumps(model_input, ensure_ascii=False),
             max_tokens=reply_allowance.for_claim(job.packet.work, booked),
             **({'with_receipt': True} if weekly or usage else {}),
-            **reply_options(job.phase, payload),
+            **reply_options(job.phase, payload, order_only=usage),
         )
         stage = 'validate'
         if weekly:

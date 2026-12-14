@@ -465,8 +465,11 @@ def run_once():
         from .upload_jobs import ROLES
 
         task += " Your responsibility: " + ROLES[job.role][1]
-        if job.process in usage_invoice_review.PROCESSES and usage_invoice_review.applies(job.work):
+        usage_check = job.process in usage_invoice_review.PROCESSES and usage_invoice_review.applies(job.work)
+        if usage_check:
             task = usage_invoice_review.task(job.role)
+            task += (' Summarise in at most ten words. Cite the relevant line numbers. '
+                     'List any discrepancies in a few words. Omit repeated amounts.')
 
         priorities = focus_lines(job, lines)
         if priorities:
@@ -488,11 +491,20 @@ def run_once():
             if job.work.definition == 'pmo-weekly-report/v1':
                 task += ' When you flag a problem, say what looks wrong and why it matters to the client in that sentence.'
         instruction, content = reading_request(task, lines, handles)
+        options = source_reply_options(job.process, lines, handles, role=job.role)
+        if usage_check:
+            # A partial reply cannot stand in for a completed invoice check.
+            options.pop('on_truncation', None)
         with openrouter.record_usage() as receipt:
             answer = openrouter.completion(job.model, instruction, content,
                                            max_tokens=reply_allowance.for_claim(job.work, job.token_limit),
-                                           **source_reply_options(job.process, lines, handles, role=job.role))
-        answer, (citations, anchors, report) = checked_reading(answer, lines, job.role, handles)
+                                           **options)
+        if usage_check:
+            if not receipt.get('generation') or not receipt.get('model'):
+                raise ValidationError('The usage check has no provider receipt.')
+            citations, anchors, report = validate_output(answer, lines)
+        else:
+            answer, (citations, anchors, report) = checked_reading(answer, lines, job.role, handles)
         job.work.refresh_from_db()
         current(job, job.actor)
         data = report.encode()
