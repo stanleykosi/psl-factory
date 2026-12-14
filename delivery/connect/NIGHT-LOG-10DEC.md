@@ -114,3 +114,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - No test values needed: these are the real rules for every project.
 - 14 Dec 23:26 #366 (Money tab to the F01 board with invoice states) merged on green and deployed (app SUCCESS, sign-in 200). Totals and invoice rules builders running.
 - 14 Dec 23:47 #367 (Money tab totals, contact, approvers, sent/paid days; API 1.115.0) merged on green and deployed (API, worker, app).
+- 14 Dec 01:34 Design engineer decided: the Finance Lead may approve an invoice she prepared herself (D05 finance[] purpose invoice: allow_preparer_review true). Corrections keep their existing independence until decided. PR #368 updated before merge.
