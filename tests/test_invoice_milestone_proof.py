@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
@@ -78,73 +79,71 @@ class InvoiceMilestoneProofTests(TestCase):
         progress.refresh_from_db()
         self.assertEqual(progress.status, 'waiting')
         self.assertGreater(progress.available_at, timezone.now())
-        decision = reverse('factory_invoice_decision', args=[work.pk])
-        files = reverse('case_uploads', args=[case.pk])
+        api = f'/api/v1/work/{work.pk}/invoice-milestone-proof'
+        files = f'/api/v1/cases/{case.pk}/files'
         stored = {}
         storage = Mock()
         storage.put_object.side_effect = lambda **kwargs: stored.update({kwargs['Key']: kwargs['Body']})
         storage.get_object.side_effect = lambda **kwargs: {'Body': BytesIO(stored[kwargs['Key']])}
 
         def upload(name, contents):
-            response = self.client.post(files, {'action': 'upload', 'file': SimpleUploadedFile(name, contents)})
-            self.assertRedirects(response, files, fetch_redirect_response=False)
-            return CaseUpload.objects.get(case=case, actor=supplier, name=name)
+            response = self.client.post(files, {'file': SimpleUploadedFile(name, contents)})
+            self.assertEqual(response.status_code, 200, response.content)
+            return CaseUpload.objects.get(pk=response.json()['upload_id'], case=case, actor=supplier, name=name)
 
         def payload(file, previous=None):
             task.refresh_from_db()
-            return {'action': 'invoice_milestone_proof', 'task': task.pk, 'task_revision': task.revision,
-                    'case_revision': rev(case), 'upload': file.pk, 'proof_operation': str(uuid4()),
-                    'previous': previous or '', 'proof_note': NOTE}
+            return {'task_id': task.pk, 'task_revision': task.revision, 'case_revision': rev(case),
+                    'upload_id': file.pk, 'operation': str(uuid4()), 'previous_id': previous, 'note': NOTE}
+
+        def submit(body):
+            return self.client.post(api, body, content_type='application/json')
 
         self.client.force_login(reviewer)
-        self.assertNotContains(self.client.get(decision), 'Supply evidence')
+        self.assertIsNone(self.client.get(api).json()['request'])
         self.client.force_login(supplier)
         with patch.object(case_uploads, 'storage_client', side_effect=lambda: nullcontext((storage, 'fake-private'))):
             first_bytes, corrected_bytes = pdf('original synthetic sign-off'), pdf('corrected synthetic sign-off')
             original_upload = upload('sample-signoff.pdf', first_bytes)
             corrected_upload = upload('sample-signoff-corrected.pdf', corrected_bytes)
-            unclaimed = self.client.post(decision, payload(original_upload))
-            self.assertContains(unclaimed, 'current claimed evidence request')
+            unclaimed = submit(payload(original_upload))
+            self.assertEqual(unclaimed.status_code, 422, unclaimed.content)
             storage.get_object.assert_not_called()
-            api = f'/api/v1/work/{work.pk}/invoice-milestone-proof'
             self.assertTrue(self.client.get(api).json()['request']['can_claim'])
             claim = self.client.post(f'{api}/{task.pk}/claim', {'expected_revision': task.revision},
                                      content_type='application/json')
             self.assertEqual(claim.status_code, 200, claim.content)
-            self.assertContains(self.client.get(decision), data['handoff'].milestone.name)
-            text = {'action': 'information', 'task': task.pk, 'task_revision': task.revision,
-                    'case_revision': rev(case), 'kind': KIND, 'body': 'Signed as text', 'source': 'synthetic:text'}
-            self.assertContains(self.client.post(decision, text), 'original private PDF')
+            self.assertEqual(self.client.get(api).json()['request']['milestone'], data['handoff'].milestone.name)
+            with self.assertRaisesMessage(ValidationError, 'original private PDF'):
+                factory.provide_information(supplier, task.pk, claim.json()['revision'], rev(case), KIND,
+                                            'Signed as text', 'synthetic:text')
             foreign = Case.objects.create(tenant=case.tenant, title='Separate sample', kind='project', synthetic=True)
             wrong_file = CaseUpload.objects.create(case=foreign, actor=supplier, name='outside.pdf',
                 key='outside', size=original_upload.size, sha256=original_upload.sha256)
-            self.assertContains(self.client.post(decision, payload(wrong_file)), 'original private PDF')
+            self.assertEqual(submit(payload(wrong_file)).status_code, 422)
             self.assertFalse(InvoiceMilestoneProof.objects.exists())
             storage.get_object.assert_not_called()
 
             first_submit = payload(original_upload)
             stored[original_upload.key] = b'different bytes'
-            self.assertContains(self.client.post(decision, first_submit), 'File integrity check failed')
+            self.assertEqual(submit(first_submit).status_code, 422)
             self.assertFalse(InvoiceMilestoneProof.objects.exists())
             stored[original_upload.key] = first_bytes
-            body = {'task_id': first_submit['task'], 'task_revision': first_submit['task_revision'],
-                    'case_revision': first_submit['case_revision'], 'upload_id': original_upload.pk,
-                    'operation': first_submit['proof_operation'], 'note': NOTE}
-            first_response = self.client.post(api, body, content_type='application/json')
+            first_response = submit(first_submit)
             self.assertEqual(first_response.status_code, 201, first_response.content)
-            replay = self.client.post(api, body, content_type='application/json')
+            replay = submit(first_submit)
             self.assertEqual(replay.json(), first_response.json())
             self.assertEqual(self.client.get(api).json()['proof'], first_response.json()['proof'])
             first = InvoiceMilestoneProof.objects.get(task=task)
             self.assertEqual(first.handoff_id, data['handoff'].pk)
             self.assertEqual(first.upload_id, original_upload.pk)
-            self.assertContains(self.client.get(decision), NOTE)
+            self.assertEqual(first.note, NOTE)
             progress.refresh_from_db()
             self.assertLessEqual(progress.available_at, timezone.now())
 
-            self.assertContains(self.client.post(decision, payload(corrected_upload)), 'exact previous proof')
-            self.assertRedirects(self.client.post(decision, payload(corrected_upload, first.pk)), decision,
-                                 fetch_redirect_response=False)
+            self.assertEqual(submit(payload(corrected_upload)).status_code, 422)
+            corrected = submit(payload(corrected_upload, first.pk))
+            self.assertEqual(corrected.status_code, 201, corrected.content)
             current = InvoiceMilestoneProof.objects.get(work=work, previous=first)
             self.assertEqual(current.upload_id, corrected_upload.pk)
             with self.assertRaises(DatabaseError), transaction.atomic():
@@ -175,23 +174,27 @@ class InvoiceMilestoneProofTests(TestCase):
 
             proof_link = reverse('factory_invoice_milestone_proof', args=[work.pk, current.pk])
             self.client.force_login(ordinary)
-            self.assertNotContains(self.client.get(decision), NOTE)
-            self.assertNotContains(self.client.get(decision), corrected_upload.name)
+            limited = self.client.get(api)
+            self.assertIsNone(limited.json()['proof'])
+            self.assertNotContains(limited, NOTE)
+            self.assertNotContains(limited, corrected_upload.name)
             self.assertEqual(self.client.get(proof_link).status_code, 404)
             self.client.force_login(reviewer)
-            self.assertContains(self.client.get(decision), proof_link)
+            self.assertEqual(self.client.get(api).json()['proof']['download_url'], proof_link)
             result = self.client.get(proof_link)
             self.assertEqual((result.status_code, b''.join(result.streaming_content)), (200, corrected_bytes))
             self.assertIn('attachment', result['Content-Disposition'])
             self.assertEqual(self.client.get(reverse('factory_invoice_milestone_proof',
                                                      args=[work.pk, first.pk])).status_code, 404)
-            response = self.client.post(decision, {'action': 'claim', 'task': native.pk, 'task_revision': native.revision})
-            self.assertRedirects(response, decision, fetch_redirect_response=False)
-            native.refresh_from_db()
-            response = self.client.post(decision, {'action': 'decide', 'task': native.pk,
-                'task_revision': native.revision, 'verdict': 'approve', 'evidence': data['proof'].pk,
-                'reason': 'Reviewed the exact corrected milestone attachment and the invoice amount.'})
-            self.assertRedirects(response, decision, fetch_redirect_response=False)
+            task_url = f'/api/v1/tasks/{native.pk}'
+            response = self.client.post(task_url + '/claim', {'expected_revision': native.revision},
+                                        content_type='application/json')
+            self.assertEqual(response.status_code, 200, response.content)
+            response = self.client.post(task_url + '/decision', {
+                'expected_revision': response.json()['revision'], 'verdict': 'approve', 'evidence_id': data['proof'].pk,
+                'note': 'Reviewed the exact corrected milestone attachment and the invoice amount.'},
+                content_type='application/json')
+            self.assertEqual(response.status_code, 200, response.content)
             self.assertEqual(InvoiceReview.objects.get(invoice=work.invoice).actor_id, reviewer.pk)
             self.assertFalse(InvoiceJob.objects.filter(invoice__case=case).exists())
             self.assertFalse(InvoiceIssue.objects.filter(invoice__case=case).exists())

@@ -2,7 +2,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.finance.models import LedgerLineage
 from apps.identity.models import Grant
@@ -26,7 +25,8 @@ class FinanceLiveStepSeedTests(TestCase):
                 self.assertEqual(seed.prepare(station), dict(sample, preserved=True))
                 self.assertNotEqual(work.actor_id, trial.pk)
                 self.assertFalse(Grant.objects.filter(case=work.case, user=trial, action='factory.execute').exists())
-                self.assertNotContains(self.client.get(sample['path']), label)
+                url = f'/api/v1/work/{work.pk}'
+                self.assertNotContains(self.client.get(url), label)
 
                 def inspect_claim(seconds):
                     self.assertEqual(seconds, seed.WINDOW_SECONDS)
@@ -34,14 +34,15 @@ class FinanceLiveStepSeedTests(TestCase):
                     claim = FactoryAttempt.objects.get(activity__work=work, activity__kind='ACT03',
                                                        phase='started', fence=work.fence)
                     self.assertFalse(claim.activity.attempts.filter(number=claim.number, phase='observed').exists())
-                    self.assertContains(self.client.get(sample['path']), label)
-                    self.assertNotContains(self.client.get(reverse('factory_invoice_decision', args=[work.pk])), label)
+                    active = self.client.get(url).json()
+                    self.assertEqual(active['current_activity'], {'label': label, 'watching': True})
+                    self.assertNotIn('background', active['actions'])
 
                 with patch.object(seed, 'sleep', side_effect=inspect_claim) as window:
                     result = seed.observe(station, work.pk)
                 window.assert_called_once_with(seed.WINDOW_SECONDS)
                 self.assertEqual(result['step'], sample['step'])
-                self.assertNotContains(self.client.get(sample['path']), label)
+                self.assertNotContains(self.client.get(url), label)
                 self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
                 with self.assertRaisesMessage(RuntimeError, 'fresh synthetic sample'):
                     seed.observe(station, work.pk)

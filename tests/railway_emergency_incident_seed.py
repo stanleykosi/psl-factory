@@ -1,12 +1,10 @@
 """Prepare an isolated existing incident and classification sources for Trial."""
 import json
 import os
-from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -62,10 +60,8 @@ def prepare(viewer):
         saved = Audit.objects.get(case=case, action=MARKER)
     if saved.data['operator'] != viewer.pk:
         raise RuntimeError('Preserve the original synthetic requester scope.')
-    base = reverse('factory_create')
-    return {**saved.data, 'case': str(case.pk), 'start': base + '?' + urlencode({
-        'definition': 'pmo-emergency/v1', 'mode': 'incident', 'case': case.pk,
-    }), 'module': MODULE, 'plan': PLAN, 'preserved': not created}
+    return {**saved.data, 'case': str(case.pk), 'start': f'/api/v1/projects/{case.pk}/emergency-intake',
+            'module': MODULE, 'plan': PLAN, 'preserved': not created}
 
 
 def run():

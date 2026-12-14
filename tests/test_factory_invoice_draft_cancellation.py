@@ -1,3 +1,6 @@
+from tests import current_factory_checks as factory_api
+from apps.finance import invoice_numbers
+from apps.workflows import factory_invoice_cancellation as cancellation
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from queue import Queue
@@ -8,7 +11,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, close_old_connections, connection, transaction
 from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
 
 from apps.core.models import Audit
 from apps.finance import invoices
@@ -36,13 +38,12 @@ class InvoiceDraftCancellationTests(TestCase):
         factory.run_until_wait(self.work.pk)
         self.work.refresh_from_db()
         self.draft = self.work.invoice
-        self.path = reverse('factory_invoice_recovery', args=[self.work.pk])
+        self.path = f'work/{self.work.pk}/invoice-draft-stop'
         self.client.force_login(self.actor)
 
-    def stop(self, **override):
-        values = {'action': 'stop_invoice_draft', 'revision': self.work.revision,
-                  'case_revision': rev(self.case), 'reason': self.reason}
-        return self.client.post(self.path, {**values, **override})
+    def stop(self, *, status=200, **override):
+        values = {'expected_revision': self.work.revision, 'case_revision': rev(self.case), 'reason': self.reason}
+        return factory_api.send(self, self.path, {**values, **override}, status=status)
 
     def issue(self, preparation, reference):
         invoice = invoices.draft(self.actor, self.case.pk, preparation.pk, reference,
@@ -54,11 +55,11 @@ class InvoiceDraftCancellationTests(TestCase):
         invoice, issue = self.issue(self.fixture['prep'], 'VALID-ISSUED-INVOICE')
         work_request = self.work.request
         issued = list(InvoiceIssue.objects.values())
-        self.assertContains(self.client.get(self.path), 'Stop this invoice draft')
-        self.assertContains(self.client.get(self.path), 'VALID-ISSUED-INVOICE')
+        controls = factory_api.read(self, self.path)
+        self.assertTrue(controls['can_stop'])
+        self.assertEqual(controls['existing_issue']['reference'], invoice_numbers.reference(invoice))
 
         api = f'/api/v1/work/{self.work.pk}/invoice-draft-stop'
-        controls = self.client.get(api).json()
         self.assertEqual(controls['existing_issue']['id'], invoice.pk)
         body = {'expected_revision': controls['revision'], 'case_revision': controls['case_revision'],
                 'reason': self.reason, 'existing_invoice_id': invoice.pk}
@@ -81,18 +82,16 @@ class InvoiceDraftCancellationTests(TestCase):
         self.assertEqual(list(InvoiceIssue.objects.values()), issued)
         self.assertEqual(Invoice.objects.filter(case=self.case).count(), 2)
 
-        page = self.client.get(self.path)
-        self.assertContains(page, self.reason)
-        self.assertContains(page, 'Sample Finance reviewer')
-        self.assertContains(page, 'Never sent')
-        self.assertContains(page, 'Open VALID-ISSUED-INVOICE')
-        self.assertNotContains(page, 'Review the current invoice draft')
-        exact = self.client.get(self.path, {'existing_invoice': invoice.pk})
-        self.assertContains(exact, 'Recorded issued invoice for this billing obligation.')
-        wrong = self.client.get(self.path, {'existing_invoice': self.draft.pk})
-        self.assertNotContains(wrong, 'Recorded issued invoice for this billing obligation.')
+        recorded = factory_api.read(self, self.path)
+        self.assertEqual(recorded['recorded_stop']['reason'], self.reason)
+        self.assertEqual(recorded['recorded_stop']['existing_issue'], controls['existing_issue'])
+        history = cancellation.readback(self.actor, self.work)
+        self.assertEqual(history['actor'].get_full_name(), 'Sample Finance reviewer')
+        self.assertEqual(history['existing_invoice'], invoice)
+        self.assertEqual(cancellation.existing_issue(self.actor, self.work, invoice.pk), issue)
+        self.assertIsNone(cancellation.existing_issue(self.actor, self.work, self.draft.pk))
+        self.assertFalse(factory_api.row(self.actor, self.work)['can_advance'])
         self.assertEqual(invoices.draft_stop_history(self.draft).count(), 1)
-        recorded = self.client.get(api).json()
         self.assertFalse(recorded['can_stop'])
         self.assertEqual(recorded['recorded_stop']['existing_issue']['id'], invoice.pk)
 
@@ -104,19 +103,20 @@ class InvoiceDraftCancellationTests(TestCase):
         preparation = prepare(self.actor, self.case, unrelated.coverage, u=unrelated)
         wrong, _ = self.issue(preparation, 'OTHER-ISSUED-OBLIGATION')
 
-        self.assertContains(self.stop(case_revision=rev(self.case) - 1), 'Stale revision')
-        self.assertContains(self.stop(revision=self.work.revision - 1), 'work changed')
-        self.assertContains(self.stop(reason='  '), 'Enter a reason')
-        self.assertContains(self.stop(existing_invoice=later_draft.pk), 'Choose the recorded issued invoice')
-        self.assertContains(self.stop(existing_invoice=wrong.pk), 'Choose the recorded issued invoice')
-        self.assertNotContains(self.client.get(self.path), 'OTHER-ISSUED-OBLIGATION')
+        self.stop(case_revision=rev(self.case) - 1, status=409)
+        self.stop(expected_revision=self.work.revision - 1, status=409)
+        self.assertIn('Enter a reason', self.stop(reason='  ', status=422)['message'])
+        for invalid in (later_draft, wrong):
+            rejected = self.stop(existing_invoice_id=invalid.pk, status=422)
+            self.assertIn('Choose the recorded issued invoice', rejected['message'])
+        self.assertIsNone(factory_api.read(self, self.path)['existing_issue'])
 
         reader = get_user_model().objects.create_user(username='invoice-cancel-read-only')
         for action in ('case.read', 'factory.read', 'finance.read'):
             Grant.objects.create(user=reader, case=self.case, action=action)
         self.client.force_login(reader)
-        self.assertNotContains(self.client.get(self.path), 'Stop this invoice draft')
-        self.assertEqual(self.stop().status_code, 403)
+        self.assertFalse(factory_api.read(self, self.path)['can_stop'])
+        self.stop(status=403)
 
         self.work.refresh_from_db()
         self.assertEqual(self.work.status, 'waiting')
@@ -127,9 +127,12 @@ class InvoiceDraftCancellationTests(TestCase):
         review = factory_approve_identified(self.fixture)
         self.work.refresh_from_db()
         self.assertEqual(self.work.status, 'ready')
-        self.assertRedirects(self.stop(), self.path)
-        self.assertContains(self.client.get(self.path), 'Never sent')
-        self.assertNotContains(self.client.get(self.path), 'Existing issued invoice')
+        self.stop()
+        recorded = factory_api.read(self, self.path)
+        self.assertFalse(recorded['can_stop'])
+        self.assertEqual(recorded['recorded_stop']['reason'], self.reason)
+        self.assertIsNone(recorded['recorded_stop']['existing_issue'])
+        self.assertFalse(InvoiceDelivery.objects.filter(invoice=self.draft).exists())
         with self.assertRaisesMessage(ValidationError, 'This exact invoice draft was cancelled before issuance'):
             invoices.reserve(self.actor, self.case.pk, self.draft.pk, 'issue', 'Finance', rev(self.case))
         self.assertTrue(InvoiceReview.objects.filter(pk=review.pk).exists())
@@ -140,9 +143,8 @@ class InvoiceDraftCancellationTests(TestCase):
         self.work.refresh_from_db()
         job = invoices.reserve(self.actor, self.case.pk, self.draft.pk, 'issue', 'Finance', rev(self.case),
                                factory_work_id=self.work.pk)
-        page = self.client.get(self.path)
-        self.assertNotContains(page, 'Stop this invoice draft')
-        self.assertContains(self.stop(), 'check its original operations')
+        self.assertFalse(factory_api.read(self, self.path)['can_stop'])
+        self.assertIn('check its original operations', self.stop(status=422)['message'])
         self.work.refresh_from_db()
         job.refresh_from_db()
         self.assertEqual(job.status, 'pending')
@@ -158,7 +160,7 @@ class InvoiceDraftCancellationTests(TestCase):
         with self.assertRaisesMessage(DatabaseError, 'Exact stopped invoice draft'), transaction.atomic():
             Audit.objects.create(case=self.case, actor=self.actor, action='factory.cancel', data=data)
 
-        self.assertRedirects(self.stop(existing_invoice=issue_invoice.pk), self.path)
+        self.stop(existing_invoice_id=issue_invoice.pk)
         with self.assertRaisesMessage(DatabaseError, 'Exact stopped invoice draft'), transaction.atomic():
             Audit.objects.create(case=self.case, actor=self.actor, action='factory.cancel', data=data)
         with self.assertRaisesMessage(DatabaseError, 'Exact invoice draft was cancelled'), transaction.atomic():

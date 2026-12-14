@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, uuid5
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -20,7 +19,6 @@ from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.role_assignments import draft as draft_roles
 from apps.policy.services import transition
 from apps.workflows import factory, factory_accounting as accounting
-from apps.workflows.factory_accounting_corrections import url as correction_url
 from apps.workflows.models import FactoryWork, HumanTask
 from tests import finance_analysis_helpers
 from tests.helpers import rev
@@ -99,8 +97,9 @@ def prepare(invitation_id, user_id, *, hosted=False):
     work = FactoryWork.objects.get(case=case, actor=maker, definition=accounting.DEFINITION, key=KEY, pk=marker.data['work'])
     return {**marker.data, 'case': str(case.pk), 'return_reason': RETURN_REASON, 'csv': CSV_PATH,
             'control_total': CORRECTED_TOTAL, 'preserved': not created,
-            'decision': reverse('factory_invoice_decision', args=[work.pk]),
-            'recovery': reverse('factory_invoice_recovery', args=[work.pk]), 'correction': correction_url(work)}
+            'decision': f"/api/v1/tasks/{marker.data['source_task']}/decision",
+            'recovery': f'/api/v1/work/{work.pk}/accounting',
+            'correction': f'/api/v1/work/{work.pk}/accounting/corrected-extract'}
 
 
 def run():

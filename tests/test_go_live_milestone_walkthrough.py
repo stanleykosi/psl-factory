@@ -7,7 +7,6 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.core.models import Audit, Case, Evidence
 from apps.documents.models import Publication, PublicationJob, PublicationReceipt
@@ -60,8 +59,10 @@ class GoLiveMilestoneWalkthroughSeedTests(TestCase):
 
         work = FactoryWork.objects.select_related('case').get(pk=sample['work'])
         case = work.case
-        url, policy_url = sample['work_path'], sample['policy_path']
-        evidence_url = reverse('case', args=[case.pk])
+        from apps.core.services import add_evidence
+        from apps.policy.services import transition
+        url = f'/api/v1/work/{work.pk}/go-live-replies'
+        api = f'/api/v1/work/{work.pk}/go-live-milestone'
         self.assertNotEqual(case.pk, origin.pk)
         self.assertEqual(work.status, 'verified')
         self.assertEqual(go_live.verify(work)['acceptance'], sample['acceptance'])
@@ -78,22 +79,15 @@ class GoLiveMilestoneWalkthroughSeedTests(TestCase):
         self.assertFalse(Outbox.objects.filter(case=case).exists())
         self.assertFalse(Handoff.objects.filter(case=case).exists())
 
-        def post(action, **fields):
-            return self.client.post(url, {
-                'action': action, 'revision': work.revision, 'case_revision': rev(case), **fields,
-            })
-
-        mapping_data = {'milestone_name': sample['milestone_name'], 'owner_decision': sample['owner_decision']}
+        mapping = {'action': 'draft_mapping', 'expected_revision': work.revision, 'case_revision': rev(case),
+                   'name': sample['milestone_name'], 'owner_decision_id': sample['owner_decision']}
         self.client.force_login(pm)
-        page = self.client.get(url)
-        self.assertContains(page, 'Actual PM and Client sign-off recorded')
-        self.assertNotContains(page, 'Milestone handoff settings')
-        self.assertNotContains(page, 'Confirm milestone completion')
-        self.assertEqual(post('draft_milestone_mapping', **mapping_data).status_code, 403)
-
+        panel = self.client.get(url).json()['milestone']
+        self.assertEqual(panel['owner_decision_ids'], [])
+        self.assertIsNone(panel['configuration_id'])
+        self.assertEqual(self.client.post(api, mapping, content_type='application/json').status_code, 403)
         self.client.force_login(operator)
-        self.assertContains(self.client.get(url), 'Milestone handoff settings')
-        api = f'/api/v1/work/{work.pk}/go-live-milestone'
+        self.assertIn(sample['owner_decision'], self.client.get(url).json()['milestone']['owner_decision_ids'])
         drafted = self.client.post(api, {'action': 'draft_mapping', 'expected_revision': work.revision,
             'case_revision': rev(case), 'name': sample['milestone_name'], 'owner_decision_id': sample['owner_decision']},
             content_type='application/json')
@@ -101,30 +95,24 @@ class GoLiveMilestoneWalkthroughSeedTests(TestCase):
         configuration = Configuration.objects.get(case=case, component=seed.COMPONENT)
         self.assertEqual(configuration.states.latest('pk').state, 'draft')
         for action in ('validated', 'active'):
-            self.assertRedirects(self.client.post(policy_url, {
-                'action': action, 'configuration': configuration.pk,
-            }), policy_url, fetch_redirect_response=False)
+            transition(operator, configuration.pk, action)
         self.assertEqual(configuration.states.latest('pk').state, 'active')
-        self.assertNotContains(self.client.get(url), 'Confirm milestone completion')
+        self.assertIsNone(self.client.get(url).json()['milestone']['configuration_id'])
         self.assertFalse(Milestone.objects.filter(case=case).exists())
         self.assertFalse(Grant.objects.filter(case=case, user=operator, action='milestone.complete', active=True).exists())
 
         self.client.force_login(pm)
-        self.assertContains(self.client.get(url), 'Add separate completion evidence to the project')
-        self.assertNotContains(self.client.get(url), 'Confirm milestone completion')
-        self.assertRedirects(self.client.post(evidence_url, {
-            'action': 'evidence', 'revision': rev(case), 'kind': 'completion', 'source': 'synthetic:milestone-walkthrough-proof',
-            'body': 'Fictional PM confirms the approved rollout milestone was reached. This is a separate record of completion.',
-        }), evidence_url, fetch_redirect_response=False)
+        self.assertEqual(self.client.get(url).json()['milestone']['proof_ids'], [])
+        add_evidence(pm, case.pk, 'completion',
+                     'Fictional PM confirms the approved rollout milestone was reached. This is a separate record of completion.',
+                     'synthetic:milestone-walkthrough-proof', rev(case))
         evidence = Evidence.objects.get(case=case, created_by=pm, kind='completion')
-        page = self.client.get(url)
-        self.assertContains(page, 'Confirm milestone completion')
-        self.assertEqual([item['pk'] for item in page.context['milestone_panel']['completion']['sources']], [evidence.pk])
+        self.assertEqual(self.client.get(url).json()['milestone']['proof_ids'], [evidence.pk])
         completion = self.client.post(api, {'action': 'record_completion', 'expected_revision': work.revision,
             'case_revision': rev(case), 'configuration_id': configuration.pk, 'acceptance_id': sample['acceptance'],
             'evidence_id': evidence.pk}, content_type='application/json')
         self.assertEqual(completion.status_code, 201, completion.content)
-        self.assertContains(self.client.get(url), 'Milestone completed')
+        self.assertEqual(self.client.get(url).json()['milestone']['recorded_id'], Milestone.objects.get(case=case).pk)
         recorded = Audit.objects.get(case=case, action=milestone.RECORDED)
         self.assertEqual(recorded.actor_id, pm.pk)
         self.assertEqual(recorded.data['receipt'], receipt.pk)

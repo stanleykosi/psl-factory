@@ -2,12 +2,11 @@
 
 import json
 from functools import partial
-from urllib.parse import urlencode
+from apps.core.factory_api.intake import derived_reference
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import event
@@ -64,13 +63,14 @@ def prepare(invitation_id, user_id):
         if any(marker.data.get(key) != value for key, value in identities.items()):
             raise RuntimeError('Preserve the fixture bound to a different exact admission or reviewer.')
 
-    current = FactoryWork.objects.filter(case=case, definition=flow.DEFINITION, request__reference=reference)
+    api_reference = derived_reference(case, flow.DEFINITION, {})
+    current = FactoryWork.objects.filter(case=case, definition=flow.DEFINITION, request__reference__in=(reference, api_reference))
     previous = current.filter(actor=maker).values_list('pk', flat=True).first()
     if current.exclude(actor=maker).exists():
         raise RuntimeError('The existing asset work has a different original preparer.')
     return {'case': str(case.pk), 'preparer': maker.username, 'reference': reference, 'register': marker.data['register'],
             'mapping': marker.data['mapping'], 'review_evidence': marker.data['review_evidence'], 'existing_work': previous,
-            'start_path': reverse('factory_create') + '?' + urlencode({'definition': flow.DEFINITION, 'case': case.pk})}
+            'start_path': '/api/v1/work'}
 
 
 def run(invitation_id, user_id):

@@ -6,7 +6,9 @@ from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
+from django.core.exceptions import ValidationError
+from django.http import Http404
+from django.test import RequestFactory
 
 from apps.core.models import Evidence
 from apps.core.services import add_evidence
@@ -25,12 +27,16 @@ class TemplateWorkbenchListTests(TestCase):
         self.policy = add_evidence(self.actor, self.case.pk, 'policy_decision', 'Synthetic decision', 'synthetic:policy')
         self.template = register_template(self.actor, self.case.pk, 'Early template', DEFINITION, self.policy.pk, rev(self.case))
         self.scope = scope(self.actor, self.case, self.policy, document_type='status_report')
-        self.url = reverse('template_current', args=(self.case.pk,))
-        self.client.force_login(self.actor)
+        self.reader = self.actor
+
+    def read(self, query='', **values):
+        request = RequestFactory().get('/' + query, values or None)
+        request.user = self.reader
+        return lists.read_workbench(request, self.case)
 
     def test_large_inventory_pages_and_exact_off_page_form_submission(self):
         with CaptureQueriesContext(connection) as small:
-            self.assertContains(self.client.get(self.url), 'Owner template claims')
+            self.read()
         TemplateScope.objects.bulk_create([
             TemplateScope(case=self.case, document_type='status_report', audience='client', purpose=f'Synthetic purpose {i}',
                           context='Exact project', source_owner='Synthetic owner', evidence=self.policy, actor=self.actor)
@@ -47,29 +53,25 @@ class TemplateWorkbenchListTests(TestCase):
             for i in range(120)
         ])
         with CaptureQueriesContext(connection) as large:
-            page = self.client.get(self.url)
-        self.assertEqual(page.status_code, 200)
-        self.assertEqual(len(page.context['rows']), lists.SCOPE_PAGE)
-        self.assertEqual(len(page.context['sources']), lists.LIST_PAGE)
-        self.assertEqual(len(page.context['templates']), lists.LIST_PAGE)
+            page = self.read()
+        self.assertEqual(len(page['rows']), lists.SCOPE_PAGE)
+        self.assertEqual(len(page['sources']), lists.LIST_PAGE)
+        self.assertEqual(len(page['templates']), lists.LIST_PAGE)
         self.assertEqual(len(large), len(small))
         print(f'Workbench list rehearsal: {len(small)} SQL queries for both small and large inventories')
         self.assertFalse(any('"core_evidence"."body"' in entry['sql'] for entry in large.captured_queries))
-        self.assertNotContains(page, 'PRIVATE LARGE BODY')
-        self.assertNotContains(page, 'Early template')
+        self.assertTrue(all('body' in row.get_deferred_fields() for row in page['sources']))
+        self.assertNotIn(self.template.pk, [row.pk for row in page['templates']])
         for key, items in [('scopes', 'scopes'), ('sources', 'sources'), ('templates', 'templates')]:
             with self.subTest(section=key):
-                subsequent = self.client.get(self.url + page.context[f'more_{key}'])
-                self.assertEqual(subsequent.status_code, 200)
-                self.assertTrue({row.pk for row in page.context[items]}.isdisjoint(
-                    row.pk for row in subsequent.context[items]
+                subsequent = self.read(page[f'more_{key}'])
+                self.assertTrue({row.pk for row in page[items]}.isdisjoint(
+                    row.pk for row in subsequent[items]
                 ))
-        self.assertEqual(self.client.get(self.url, {'scopes': 'tampered'}).status_code, 400)
-        response = self.client.post(self.url, {
-            'action': 'claim', 'revision': rev(self.case), 'scope': self.scope.pk,
-            'evidence': self.policy.pk, 'template': self.template.pk, 'note': 'Off-page exact records',
-        })
-        self.assertEqual(response.status_code, 302)
+        with self.assertRaises(ValidationError):
+            self.read(scopes='tampered')
+        current.claim_current(self.actor, self.case.pk, self.scope.pk, self.template.pk, self.policy.pk,
+                              'Off-page exact records', rev(self.case))
         self.assertTrue(TemplateClaim.objects.filter(scope=self.scope, template=self.template, evidence=self.policy).exists())
 
     def test_history_pages_keep_complete_resolution_review_separate(self):
@@ -85,22 +87,20 @@ class TemplateWorkbenchListTests(TestCase):
                                evidence=self.policy, actor=self.actor, owner_policy=policy, note=f'Historical decision {i}')
             for i in range(32)
         ])
-        main = self.client.get(self.url)
-        self.assertContains(main, 'Review complete current claims')
-        self.assertEqual(len(main.context['scopes'][0].shown_claims), lists.HISTORY_PREVIEW)
-        self.assertEqual(len(main.context['scopes'][0].shown_decisions), lists.HISTORY_PREVIEW)
-        self.assertNotContains(main, 'Synthetic claim 0')
-        self.assertNotContains(main, 'name="claim_ids"')
+        main = self.read()
+        self.assertEqual(len(main['scopes'][0].shown_claims), lists.HISTORY_PREVIEW)
+        self.assertEqual(len(main['scopes'][0].shown_decisions), lists.HISTORY_PREVIEW)
+        self.assertNotIn(history[0], main['scopes'][0].shown_claims)
         with CaptureQueriesContext(connection) as queries:
-            focus = self.client.get(self.url, {'scope': self.scope.pk})
-        self.assertEqual(len(focus.context['scopes'][0].shown_claims), lists.LIST_PAGE)
-        self.assertEqual(len(focus.context['scopes'][0].shown_decisions), lists.LIST_PAGE)
+            focus = self.read(scope=self.scope.pk)
+        self.assertEqual(len(focus['scopes'][0].shown_claims), lists.LIST_PAGE)
+        self.assertEqual(len(focus['scopes'][0].shown_decisions), lists.LIST_PAGE)
         self.assertFalse(any('"documents_templateresolution"."claim_ids"' in entry['sql'] for entry in queries.captured_queries))
-        self.assertContains(self.client.get(self.url + focus.context['more_claims']), 'Synthetic claim 0')
-        self.assertContains(self.client.get(self.url + focus.context['more_decisions']), 'Historical decision 0')
-        complete = self.client.get(self.url, {'scope': self.scope.pk, 'review': '1'})
-        self.assertEqual(complete.context['rows'][0][1]['status'], 'CURRENT')
-        self.assertEqual(json.loads(complete.context['rows'][0][1]['claim_ids_json']), ids)
+        self.assertIn(history[0], self.read(focus['more_claims'])['scopes'][0].shown_claims)
+        self.assertIn('Historical decision 0', [row.note for row in self.read(focus['more_decisions'])['scopes'][0].shown_decisions])
+        complete = self.read(scope=self.scope.pk, review='1')
+        self.assertEqual(complete['rows'][0][1]['status'], 'CURRENT')
+        self.assertEqual(json.loads(complete['rows'][0][1]['claim_ids_json']), ids)
 
     def test_paged_visibility_and_cursor_binding(self):
         private = TemplateScope.objects.create(case=self.case, document_type='finance_report', audience='internal',
@@ -109,12 +109,16 @@ class TemplateWorkbenchListTests(TestCase):
         for action in ('case.read', 'document.read'):
             Grant.objects.create(case=self.case, user=observer, action=action)
         with patch.object(lists, 'SCOPE_PAGE', 1):
-            page = self.client.get(self.url)
-        cursor = page.context['more_scopes']
-        self.client.force_login(observer)
-        self.assertEqual(self.client.get(self.url + cursor).status_code, 400)
-        self.assertEqual(self.client.get(self.url, {'scopes': 'x' * 513}).status_code, 400)
-        self.assertEqual(self.client.get(self.url, {'scope': private.pk}).status_code, 404)
-        self.assertNotContains(self.client.get(self.url), 'PRIVATE FINANCE SCOPE')
+            page = self.read()
+        cursor = page['more_scopes']
+        self.reader = observer
+        with self.assertRaises(ValidationError):
+            self.read(cursor)
+        with self.assertRaises(ValidationError):
+            self.read(scopes='x' * 513)
+        with self.assertRaises(Http404):
+            self.read(scope=private.pk)
+        self.assertNotIn(private, self.read()['scopes'])
         with patch.object(lists, 'LIST_QUERY_LIMIT', 1):
-            self.assertContains(self.client.get(self.url), 'This page could not be opened', status_code=503)
+            with self.assertRaises(lists.ReadLimit):
+                self.read()

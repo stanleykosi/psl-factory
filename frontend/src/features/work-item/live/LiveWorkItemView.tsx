@@ -93,9 +93,14 @@ const STATION_LINES: Record<string, string> = {
   'delivery-closure/v1': 'Project closure stations in order',
   'finance-ledger/v1': 'Ledger stations in order',
   'finance-accounts/v1': 'Management accounts stations in order',
+  // 14 Dec 2026 (FL6 and FL7 boards): the payroll line's seven stations and the business-unit report's eight
+  'finance-payroll/v1': 'Payroll stations in order',
+  'finance-bu/v1': 'Business-unit report stations in order',
 };
 // 14 Dec 2026 (FL2 and FL3 boards): the panels whose station pages draw their own records, so the plain sections are left out beside them
 const STATION_RECORDS = new Set(['weekly-report', 'incumbent-reference', 'accounting']);
+/** The engine panels the two Finance lines' station panels replace; they come back only for a run that was stopped (recovery). */
+const ENGINE_PANELS: Record<string, string[]> = { 'finance-payroll/v1': ['payroll-operations'], 'finance-bu/v1': ['business-units'] };
 const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
@@ -578,9 +583,11 @@ function Overview({
             Open issued invoice and delivery history
           </Link>}
           <StationViewContext.Provider value={engageViewing}>
-            {item.panels.map((panel) => (
-              <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
-            ))}
+            {item.panels
+              .filter((panel) => !(ENGINE_PANELS[item.line]?.includes(panel.key) && item.state !== 'cancelled' && item.state !== 'followup_needed'))
+              .map((panel) => (
+                <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
+              ))}
           </StationViewContext.Provider>
           <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         </div>

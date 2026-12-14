@@ -2,12 +2,11 @@
 
 import json
 from functools import partial
-from urllib.parse import urlencode
+from apps.core.factory_api.intake import derived_reference
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import event
@@ -82,14 +81,15 @@ def prepare(invitation_id, user_id):
         if any(marker.data.get(key) != value for key, value in identity.items()):
             raise RuntimeError('The existing fixture belongs to a different exact admission or reviewer.')
 
-    current = FactoryWork.objects.filter(case=case, definition=schedules.DEFINITION, request__reference=reference)
+    api_reference = derived_reference(case, schedules.DEFINITION, {'kind': 'income', 'evidence_id': marker.data['source']})
+    current = FactoryWork.objects.filter(case=case, definition=schedules.DEFINITION, request__reference__in=(reference, api_reference))
     previous = current.filter(actor=maker).values_list('pk', flat=True).first()
     if current.exclude(actor=maker).exists():
         raise RuntimeError('The exact reference already belongs to a different preparer. Preserve it for review.')
     return {'case': str(case.pk), 'maker': maker.username, 'reference': reference, 'row': 'row-12',
             'source': marker.data['source'], 'mapping': marker.data['mapping'],
             'review_evidence': marker.data['review_evidence'], 'existing_work': previous,
-            'start_path': reverse('factory_create') + '?' + urlencode({'definition': schedules.DEFINITION, 'case': case.pk})}
+            'start_path': '/api/v1/work'}
 
 
 def run(invitation_id, user_id):

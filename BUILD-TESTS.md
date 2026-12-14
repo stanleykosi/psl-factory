@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 16 December 2026 · Move retired page tests to current services
+
+Railway design acceptance uses disposable PostgreSQL 16 databases with synthetic records. The first scan found 641 methods with retired reverse calls, and the repeat scan on the factory test service found zero. One return-destination test was removed. All 640 retained methods passed across the two services, including 29 renamed methods. The accounting rehearsal observed a single receipt and reconciled the original attempt. The grouped preparation check reopened all 29 existing workflows. The migration exercise covered forward and reverse installation, eight combinations of existing guards and refusal of unexpected SQL. The combined branch passed 53 further checks in 610 seconds on a clone with Finance migration 0098, including payroll, closure history, schedule access, milestone access, bid estimates, issue drafts and independent recovery. The schema and migration drift checks were clean. Earlier failed attempts are superseded by targeted reruns. These counts cover a named inventory, not every historical suite or live provider.
+
 ## 15 December 2026 · Production chat rehearsal and Django retirement
 
 At `9ae4a875d`, API, worker and frontend files matched GitHub in production and design acceptance. Both hosts served identical assistant portraits and speech assets. Railway passed 6,445 frontend tests in 302 files, 138 focused PostgreSQL tests with external fixtures, and 11 staff API and recovery checks. A scan of 1,674 Django sources found no dangling imports or asset references from the retired archive. All nine recovery templates have callers. Staff settings resolved none of the 333 distinct former or recovery template names. The old login, work, invitation and static URLs returned JSON 404 responses.

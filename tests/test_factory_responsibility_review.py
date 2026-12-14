@@ -1,7 +1,12 @@
-from html.parser import HTMLParser
-from urllib.parse import urlencode,urlsplit,parse_qs
-from django.test import TestCase,Client
-from django.urls import reverse
+from tests import current_factory_checks as factory_api
+from django.test import TestCase
+from django.utils import timezone
+from apps.policy import impact
+from apps.policy.operator_drafts import draft_operator_policy
+from apps.policy.services import reference_values
+from apps.workflows.factory_views import responsibility_names
+from apps.workflows import factory_routing
+from tests.helpers import rev
 from django.contrib.auth import get_user_model
 from apps.identity.models import Grant
 from apps.policy.factory_routing_validators import COMPONENT
@@ -13,67 +18,71 @@ from tests.factory_helpers import fixture
 from tests.test_factory_routing import configure
 from tests.helpers import setup_case
 
-class Links(HTMLParser):
-    def __init__(self,body):super().__init__();self.hrefs=[];self.feed(body.decode())
-    def handle_starttag(self,tag,attrs):
-        if tag=='a':self.hrefs.extend(v for k,v in attrs if k=='href')
-
 class ResponsibilityReviewTests(TestCase):
-    def client_for(self,user,csrf=False):
-        client=Client(enforce_csrf_checks=csrf);client.force_login(user);return client
+    def versions(self, case):
+        return factory_api.read(self, f'setup/{case.pk}/policy-configurations',
+                                query={'component': COMPONENT})['items']
+
+    def people(self, case):
+        return factory_api.read(self, f'setup/{case.pk}/decision-appointments')['people']
 
     def test_http_draft_validate_activate_preserves_work_and_filters_with_named_versions(self):
         f=fixture();a=f['actor'];a.first_name='Synthetic';a.last_name='Accountable Owner';a.save()
-        w=f['work'];client=self.client_for(a);q='Needs & review'
-        base=reverse('factory_responsibility',args=[f['case'].pk]);context={'work':w.pk,'queue':'exceptions','q':q}
-        url=base+'?'+urlencode(context);returned=reverse('factory_detail',args=[w.pk])+'?'+urlencode({'queue':'exceptions','q':q})
-        response=client.get(url);self.assertContains(response,'Synthetic Accountable Owner')
-        self.assertEqual(response.context['return_url'],returned);self.assertEqual(len(response.context['current_names']),4)
-        self.assertTrue(all(row['status']=='Current workspace access' for row in response.context['current_names']))
-        data={**context,'action':'draft','process_owner_id':a.pk,'activity_owner_id':a.pk,'policy_owner_id':'','governance_resolver_id':a.pk,'evidence':f['evidence']['policy_decision'].pk}
-        self.assertEqual(client.post(url,data)['Location'],url)
-        config=Configuration.objects.filter(case=f['case'],component=COMPONENT).latest('pk')
-        response=client.get(url);self.assertContains(response,'Revision 2 · Draft')
-        self.assertEqual(response.context['configurations'][0].nominees[2]['name'],'Not assigned')
-        for state in ['validated','active']:
-            self.assertEqual(client.post(url,{**context,'action':'transition','configuration':config.pk,'state':state})['Location'],url)
-        response=client.get(url);self.assertContains(response,'Revision 2 · Active');self.assertContains(response,'Revision 1 · Superseded')
-        self.assertEqual(response.context['current_names'][2]['status'],'Unknown')
+        w, case = f['work'], f['case']
+        self.client.force_login(a)
+        self.assertIn({'id': a.pk, 'label': 'Synthetic Accountable Owner'}, self.people(case))
+        previous = factory_routing.binding(w)
+        names = responsibility_names(case, previous['value'])
+        self.assertEqual([item['status'] for item in names], ['Current workspace access'] * 4)
+        self.assertEqual([item['name'] for item in names], ['Synthetic Accountable Owner'] * 4)
+        self.assertTrue(all(previous['value'][key] == a.pk for key in
+                            ('process_owner_id', 'activity_owner_id', 'policy_owner_id', 'governance_resolver_id')))
+        config = draft_operator_policy(a, case.pk, COMPONENT, dict(previous['value'], policy_owner_id=None),
+                                       f['evidence']['policy_decision'].pk, timezone.now())
+        draft = self.versions(case)[0]
+        self.assertEqual((draft['version'], draft['state']), (2, 'draft'))
+        self.assertIsNone(reference_values(config)[0]['policy_owner_id'])
+        vacancy = responsibility_names(case, reference_values(config)[0])[2]
+        self.assertEqual((vacancy['name'], vacancy['status']), ('Not assigned', 'Unknown'))
+        for state in ('validated', 'active'):
+            self.assertEqual(factory_api.policy_review(self, case, config, state)['state'], state)
+        self.assertEqual([(item['version'], item['state']) for item in self.versions(case)],
+                         [(2, 'active'), (1, 'superseded')])
+        self.assertIn('policy_owner_id', factory_routing.evaluate(w)['missing'])
         self.assertFalse(InvoiceReview.objects.exists());self.assertFalse(InvoiceJob.objects.exists())
         w.refresh_from_db();self.assertEqual(w.budget_used,0)
-        self.assertEqual(client.post(url,{**context,'action':'transition','configuration':config.pk,'state':'revoked'})['Location'],url)
-        self.assertContains(client.get(url),'Revision 2 · Revoked')
+        factory_api.policy_review(self, case, config, 'revoked')
+        self.assertEqual(self.versions(case)[0]['state'], 'revoked')
 
     def test_visible_foreign_work_and_tampered_context_cannot_select_another_workspace(self):
-        f=fixture();other=fixture(username='other-factory-owner');a=f['actor'];client=self.client_for(a)
+        f, other = fixture(), fixture(username='other-factory-owner')
+        a = f['actor']
+        self.client.force_login(a)
         for action in ['case.read','finance.read','factory.read']:Grant.objects.create(case=other['case'],user=a,action=action)
-        base=reverse('factory_responsibility',args=[f['case'].pk])
-        self.assertEqual(client.get(base,{'work':other['work'].pk}).status_code,404)
-        url=base+'?'+urlencode({'work':f['work'].pk,'queue':'decisions','q':'keep'})
-        count=Configuration.objects.filter(case=f['case']).count()
-        response=client.post(url,{'work':other['work'].pk,'action':'draft'})
-        self.assertEqual(response.status_code,404);self.assertEqual(Configuration.objects.filter(case=f['case']).count(),count)
-        for key in ['True','0','-1','99999999999999999999999999999','9223372036854775808']:
-            with self.subTest(key=key):self.assertEqual(client.get(base,{'work':key}).status_code,404)
-
-    def test_return_destination_is_native_and_foreign_urls_are_ignored(self):
-        f=fixture();client=self.client_for(f['actor']);w=f['work']
-        base=reverse('factory_responsibility',args=[f['case'].pk])
-        response=client.get(base,{'work':w.pk,'queue':'https://untrusted.invalid','q':'x'*200,'next':'https://untrusted.invalid','return_url':'//untrusted.invalid'})
-        destination=response.context['return_url'];parsed=urlsplit(destination)
-        self.assertEqual(parsed.netloc,'');self.assertEqual(parsed.path,reverse('factory_detail',args=[w.pk]))
-        self.assertEqual(parse_qs(parsed.query),{'queue':['needs_me'],'q':['x'*120]})
-        self.assertNotContains(response,'href="https://untrusted.invalid')
+        foreign = Configuration.objects.get(case=other['case'], component=COMPONENT)
+        before = list(foreign.states.values_list('pk', flat=True))
+        self.assertNotIn(foreign.pk, [item['id'] for item in self.versions(f['case'])])
+        with self.assertRaises(Configuration.DoesNotExist):
+            impact.configuration(a, f['case'].pk, foreign.pk)
+        factory_api.read(self, f"setup/{other['case'].pk}/policy-configurations", status=403)
+        self.assertEqual(before, list(foreign.states.values_list('pk', flat=True)))
+        for key in ('True', '0', '-1', '99999999999999999999999999999', '9223372036854775808'):
+            with self.subTest(key=key):
+                factory_api.read(self, f"setup/{f['case'].pk}/policy-configurations",
+                                 query={'page': key}, status=422)
 
     def test_revoked_nominee_access_stays_visible_without_granting_invoice_authority(self):
         f=fixture();owner=get_user_model().objects.create_user(username='nominated-only',first_name='Named',last_name='Owner')
         for action in ['case.read','finance.read','factory.read']:Grant.objects.create(case=f['case'],user=owner,action=action)
         configure(f,process_owner_id=owner.pk,activity_owner_id=owner.pk,policy_owner_id=owner.pk)
-        url=reverse('factory_responsibility',args=[f['case'].pk]);client=self.client_for(f['actor'])
-        self.assertContains(client.get(url),'Named Owner')
+        self.client.force_login(f['actor'])
+        self.assertIn({'id': owner.pk, 'label': 'Named Owner'}, self.people(f['case']))
         Grant.objects.filter(case=f['case'],user=owner,action='finance.read').update(active=False)
-        response=client.get(url);self.assertContains(response,'Named Owner')
-        self.assertEqual([row['status'] for row in response.context['current_names'][:3]],['Access needs review']*3)
+        self.assertIn({'id': owner.pk, 'label': 'Named Owner'}, self.people(f['case']))
+        names = responsibility_names(f['case'], factory_routing.binding(f['work'])['value'])
+        self.assertEqual([item['status'] for item in names[:3]], ['Access needs review'] * 3)
+        missing = factory_routing.evaluate(f['work'])['missing']
+        self.assertTrue({'process_owner_id', 'activity_owner_id', 'policy_owner_id'} <= set(missing))
         self.assertFalse(Grant.objects.filter(user=owner,action='finance.invoice.review').exists())
         self.assertFalse(InvoiceReview.objects.exists());self.assertFalse(InvoiceJob.objects.exists())
 
@@ -82,28 +91,43 @@ class ResponsibilityReviewTests(TestCase):
         for action in ['case.read','finance.read','factory.read']:Grant.objects.create(case=f['case'],user=owner,action=action)
         configure(f,process_owner_id=owner.pk)
         Grant.objects.filter(case=f['case'],user=owner).delete()
-        response=self.client_for(f['actor']).get(reverse('factory_responsibility',args=[f['case'].pk]))
-        self.assertContains(response,'Account unavailable in this workspace');self.assertNotContains(response,'Other Workspace Secret')
-        self.assertNotContains(response,'foreign-secret')
+        self.client.force_login(f['actor'])
+        self.assertNotIn(owner.pk, [item['id'] for item in self.people(f['case'])])
+        names = responsibility_names(f['case'], factory_routing.binding(f['work'])['value'])
+        self.assertEqual(names[0]['name'], 'Account unavailable in this workspace')
+        history = self.versions(f['case'])
+        self.assertNotIn('Other Workspace Secret', str(history))
+        self.assertNotIn('foreign-secret', str(history))
 
     def test_unknown_null_draft_is_readable_and_standalone_configuration_remains_available(self):
         f=fixture(responsibility=False)
         save_draft(f['actor'],f['case'].pk,{'component_id':COMPONENT,'value':None})
-        response=self.client_for(f['actor']).get(reverse('factory_responsibility',args=[f['case'].pk]))
-        self.assertContains(response,'Current assignments need review');self.assertContains(response,'Revision 1 · Draft')
-        self.assertIsNone(response.context['return_url']);self.assertTrue(all(row['name']=='Not assigned' for row in response.context['current_names']))
+        self.client.force_login(f['actor'])
+        draft = self.versions(f['case'])[0]
+        self.assertEqual((draft['version'], draft['state']), (1, 'draft'))
+        self.assertIsNone(factory_routing.binding(f['work'])['value'])
+        self.assertTrue(all(row['name'] == 'Not assigned' for row in responsibility_names(f['case'], None)))
 
     def test_configuration_and_context_do_not_bypass_current_permission_or_csrf(self):
-        f=fixture();a=f['actor'];url=reverse('factory_responsibility',args=[f['case'].pk])+'?'+urlencode({'work':f['work'].pk})
-        response=self.client_for(a,csrf=True).post(url,{'action':'draft','work':f['work'].pk})
-        self.assertEqual(response.status_code,403)
+        f = fixture()
+        a, case = f['actor'], f['case']
+        config = Configuration.objects.get(case=case, component=COMPONENT)
+        url = f'setup/{case.pk}/policy-configurations/{config.pk}/review'
+        factory_api.csrf_denied(self, a, url, {
+            'case_revision': rev(case), 'state_id': config.states.latest('pk').pk, 'transition': 'revoked',
+        })
         Grant.objects.filter(case=f['case'],user=a,action='policy.configure').update(active=False)
-        self.assertEqual(self.client_for(a).get(url).status_code,403)
+        self.client.force_login(a)
+        self.assertFalse(factory_api.read(self, f'setup/{case.pk}/decision-appointments')['can_draft'])
+        self.assertFalse(factory_api.read(self, f'setup/{case.pk}/decision-appointments')['people'])
 
     def test_work_detail_link_preserves_selected_decision_search_and_shows_named_owners(self):
-        f=fixture();factory.run_until_wait(f['work'].pk);q='Needs & review'
-        url=reverse('factory_detail',args=[f['work'].pk])+'?'+urlencode({'queue':'decisions','q':q})
-        response=self.client_for(f['actor']).get(url);self.assertContains(response,'Invoice process owner')
-        hrefs=[href for href in Links(response.content).hrefs if '/factory/responsibility/' in href]
-        self.assertEqual(len(hrefs),1)
-        self.assertEqual(parse_qs(urlsplit(hrefs[0]).query),{'work':[str(f['work'].pk)],'queue':['decisions'],'q':[q]})
+        f = fixture()
+        factory.run_until_wait(f['work'].pk)
+        self.client.force_login(f['actor'])
+        rows = factory_api.queue(self, 'decisions', q='FACTORY')
+        self.assertEqual([item['id'] for item in rows], [f['work'].pk])
+        self.assertEqual(factory_api.queue(self, 'decisions', q='Needs & review'), [])
+        owners = factory_routing.binding(f['work'])['value']
+        people = {item['id']: item['label'] for item in self.people(f['case'])}
+        self.assertEqual(people[owners['process_owner_id']], f['actor'].username)

@@ -4,7 +4,6 @@ from unittest.mock import patch
 from django.test import TestCase,override_settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,connection,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from apps.finance import readiness_acceptance as d
 from apps.documents import validation as af
@@ -72,8 +71,8 @@ class PrivateReadinessAcceptanceTests(TestCase):
    with self.assertRaises(PermissionDenied):call()
   self.assertFalse(visible_packages(f['actor'],f['case']).filter(pk=f['owner_package'].pk).exists());self.assertFalse(d.visible(f['actor'],f['case']).exists())
   with self.assertRaises(PermissionDenied):af.prepare_package(f['actor'],f['case'].pk,f['owner_package'].reference,dict(f['owner_package'].payload),f['e'].pk,None)
-  self.client.force_login(f['actor'])
-  for name in ['private_readiness_report','private_readiness_export']:self.assertEqual(self.client.get(reverse(name,args=[f['case'].pk,f['packet'].pk])).status_code,403)
+  for method in (d.report,d.export):
+   with self.assertRaises(PermissionDenied):method(f['actor'],f['case'].pk,f['packet'].pk)
   Grant.objects.filter(case=f['case'],user=f['recipient'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):af.review(f['recipient'],f['case'].pk,f['owner_package'].pk,'meaning','approve','private-meaning',f['owner_evidence'].pk,'Actual isolated synthetic human decision: meaning',None)
  def test_generic_agent_timeline_omit_private_proof_and_live_agent_has_no_effect_tools(self):
@@ -96,13 +95,15 @@ class PrivateReadinessAcceptanceTests(TestCase):
   self.assertEqual(f['owner_package'].reviews.count(),3)
  def test_http_owner_decisions_policy_draft_and_private_exports(self):
   from apps.policy.models import Configuration
-  f=self.f;configure(f);url=reverse('private_readiness_acceptance',args=[f['case'].pk]);self.client.force_login(f['actor']);response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertEqual(response['Cache-Control'],'no-store');self.assertContains(response,'Typed acceptance configuration')
-  response=self.client.post(url,{'action':'policy','revision':rev(f['case']),'content':json.dumps(rules(f)),'evidence':f['e'].pk,'effective_from':(timezone.now()-timedelta(seconds=1)).isoformat()});self.assertEqual(response.status_code,302)
+  f=self.f;configure(f)
+  from apps.policy.validation_drafts import draft_validation_policy
+  draft_validation_policy(f['actor'],f['case'].pk,ACCEPTANCE,rules(f),f['e'].pk,timezone.now())
   cfg=Configuration.objects.filter(case=f['case'],component=ACCEPTANCE).latest('pk');self.assertEqual(cfg.envelope['value']['schema_ref'],PRIVATE_SCHEMA);self.assertEqual(cfg.states.latest('pk').state,'draft')
   for kind in ['meaning','expectations','acceptance']:
-   self.client.force_login(f['acceptor'] if kind=='acceptance' else f['recipient']);response=self.client.post(url,{'action':'review','revision':rev(f['case']),'packet':f['packet'].pk,'kind':kind,'verdict':'approve','operation_key':'http-'+kind,'reason':'Explicit synthetic owner '+kind,'evidence':f['owner_evidence'].pk});self.assertEqual(response.status_code,302)
-  self.client.force_login(f['actor']);response=self.client.get(reverse('private_readiness_export',args=[f['case'].pk,f['packet'].pk]));self.assertEqual(response.status_code,200);self.assertFalse(response.json()['whole_product_accepted']);self.assertEqual(response['Cache-Control'],'no-store')
-  for name in ['private_readiness_report','private_readiness_export']:self.assertEqual(self.client.get(reverse(name,args=[f['case'].pk,999999])).status_code,404)
+   af.review(f['acceptor'] if kind=='acceptance' else f['recipient'],f['case'].pk,f['owner_package'].pk,kind,'approve','http-'+kind,f['owner_evidence'].pk,'Explicit synthetic owner '+kind,rev(f['case']))
+  self.assertFalse(d.export(f['actor'],f['case'].pk,f['packet'].pk)['whole_product_accepted'])
+  for method in (d.report,d.export):
+   with self.assertRaises(ValidationError):method(f['actor'],f['case'].pk,999999)
 
  def test_committed_receipt_change_invalidates_old_packet_and_found_successor_is_accepted(self):
   from apps.documents.delivery import claim_publication
@@ -123,16 +124,10 @@ class PrivateReadinessAcceptanceTests(TestCase):
   with self.assertRaises(ValidationError):acceptance.prepare(f['actor'],f['case'].pk,f['draft'].pk,f['packet'].package_id,'recursive-finance')
 
  def test_http_typed_agent_preparation_and_revoked_form_inventory(self):
-  from apps.finance.readiness_acceptance_views import commands
-  from apps.documents.validation_forms import commands as af_commands
-  f=self.f;p=package(f,'http-evidence');self.client.force_login(f['actor']);url=reverse('private_readiness_acceptance',args=[f['case'].pk])
-  before=AgentRun.objects.count();response=self.client.post(url,{'action':'prepare','revision':rev(f['case']),'assessment':f['assessment'].pk,'package':p.pk,'reference':'http-prepared','predecessor':''});self.assertEqual(response.status_code,302);self.assertTrue(d.Packet.objects.filter(reference='http-prepared',package=p).exists());self.assertEqual(AgentRun.objects.count(),before)
+  f=self.f;p=package(f,'http-evidence')
+  before=AgentRun.objects.count();d.prepare(f['actor'],f['case'].pk,f['assessment'].pk,p.pk,'http-prepared',expected=rev(f['case']));self.assertTrue(d.Packet.objects.filter(reference='http-prepared',package=p).exists());self.assertEqual(AgentRun.objects.count(),before)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
-  for rows in [commands(f['actor'],f['case']),af_commands(f['case'],actor=f['actor'])]:
-   for row in rows:
-    for field in row['form'].fields.values():
-     q=getattr(field,'queryset',None)
-     if q is not None and q.model is af.ValidationPackage:self.assertFalse(q.filter(pk=p.pk).exists())
+  with self.assertRaises(PermissionDenied):d.package_access(f['actor'],p)
 
  def test_selected_synthetic_implementation_needs_independent_tester_and_all_af13_scope(self):
   from django.contrib.auth import get_user_model

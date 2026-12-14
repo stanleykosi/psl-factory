@@ -1,8 +1,8 @@
+from tests import current_factory_checks as factory_api
 from django.test import TransactionTestCase
 """Existing business receipt recovery must not depend on a planning provider/mode."""
 from django.test import TestCase,override_settings
 from django.utils import timezone
-from django.urls import reverse
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
 from apps.workflows import factory
@@ -27,8 +27,8 @@ class BusinessReceiptRecoveryTests(TransactionTestCase):
             factory.run_once(w.pk,adapter=lost);factory.run_once(w.pk,adapter=lost)
             job=InvoiceJob.objects.get(kind='issue');self.assertEqual(job.status,'unknown');w.refresh_from_db();spent=w.budget_used
             transition(f['actor'],p.pk,'revoked')
-            self.client.force_login(f['actor']);page=self.client.get(reverse('factory_detail',args=[w.pk]));self.assertEqual(page.status_code,200)
-            self.assertTrue(page.context['row']['can_reconcile'])
+            self.client.force_login(f['actor'])
+            self.assertIn('reconcile',factory_api.read(self,f'work/{w.pk}')['actions'])
             with override_settings(FACTORY_ADAPTERS={str(f['case'].pk):MockFactoryInvoiceAdapter(directory)}):factory.reconcile(f['actor'],w.pk,w.revision)
             job.refresh_from_db();w.refresh_from_db();self.assertEqual(job.status,'confirmed');self.assertEqual(w.budget_used,spent)
             self.assertEqual(InvoiceIssue.objects.count(),1);self.assertFalse(InvoiceDelivery.objects.exists());self.assertEqual(len(list(Path(directory).glob('*.json'))),1)

@@ -1,4 +1,5 @@
 """Governed factory planning: real domain services, explicit modes, no provider authority."""
+from tests import current_factory_checks as factory_api
 from django.test import TestCase
 from django.utils import timezone
 from apps.policy.operator_drafts import draft_operator_policy
@@ -8,7 +9,6 @@ from tests.helpers import rev
 from tests.finance_analysis_helpers import fixture,METRICS
 from tests.factory_accounting_helpers import configured
 from django.core.exceptions import ValidationError,PermissionDenied
-from django.urls import reverse
 from apps.policy.models import Configuration,RegisteredReference
 from apps.policy.services import reference_values
 from apps.core.services import add_evidence
@@ -42,15 +42,15 @@ class FactoryCoordinatorTests(TestCase):
         transition(a,p.pk,'validated');transition(a,p.pk,'active')
         work=configured(a,c,e,source,template,METRICS,provider='governed_factory_v1')['work']
         self.client.force_login(a)
-        page=self.client.get(reverse('factory_detail',args=[work.pk]))
-        self.assertContains(page,'Choose how this work will be coordinated')
-        self.assertContains(page,'Allowance has not been reserved. Configured limit: 30000.')
-        self.assertContains(page,'Review work coordination')
-        # Budget presentation is distinct from legitimate empty intake coverage.
-        setup=page.content.decode().split('<h2>Execution setup</h2>',1)[1].split('</section>',1)[0]
-        self.assertNotIn('0 of 0',setup);self.assertNotContains(page,'configuration_needed:')
-        queue=self.client.get(reverse('home'),{'queue':'exceptions'})
-        self.assertIn(work.pk,[row['work'].pk for row in queue.context['rows']])
+        row = factory_api.row(a, work)
+        self.assertTrue(row['coordination_needed'])
+        self.assertTrue(row['can_configure_coordination'])
+        self.assertIn('Choose how this work will be coordinated', row['next_action'])
+        self.assertGreater(row['accounting']['value']['max_tokens'], 0)
+        self.assertEqual(work.budget_limit, 0)
+        queue = factory_api.queue(self, 'exceptions')
+        self.assertEqual(next(item['exception_code'] for item in queue if item['id'] == work.pk),
+                         'coordination_needed')
         class Trap:
             def choose(self,context):raise AssertionError('Operational work must never invoke a test provider')
         with self.assertRaises(PermissionDenied):factory.run_once(work.pk,provider=Trap())
@@ -68,19 +68,21 @@ class CoordinatorConfigurationTests(TestCase):
         cls.proof=add_evidence(cls.actor,cls.case.pk,'policy_decision','Isolated test decision; no live PSL policy','synthetic:test')
 
     def test_openrouter_settings_keep_the_principal_undecided_and_have_no_provider_choice(self):
-        from django.test import Client
-        a,c,e=self.actor,self.case,self.proof;self.client.force_login(a)
-        url=reverse('factory_coordinator_configuration',args=[c.pk])
-        response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertContains(response,'Work coordination')
-        self.assertContains(response, 'OpenRouter')
-        self.assertNotContains(response, 'name="contract_id"')
-        self.assertEqual(response['Cache-Control'],'no-store')
-        secure=Client(enforce_csrf_checks=True);secure.force_login(a)
-        self.assertEqual(secure.post(url,{'action':'draft'}).status_code,403)
-        response=self.client.post(url,{'action':'draft','mode':'','planner_id':'','contract_id':'','max_output_chars':512,'evidence':e.pk})
-        self.assertEqual(response.status_code,302)
+        a, c, e = self.actor, self.case, self.proof
+        self.client.force_login(a)
+        config = draft_operator_policy(a, c.pk, 'OPS.factory_coordinator', {
+            'mode': 'openrouter_coordination_v1', 'planner_id': None, 'contract_id': None,
+            'data_scope': 'eligible_actions_and_opaque_citations_v1', 'max_output_chars': 512,
+        }, e.pk, timezone.now())
+        path = f'setup/{c.pk}/policy-configurations'
+        drafts = factory_api.read(self, path, query={'component': config.component})
+        self.assertEqual(drafts['items'][0]['id'], config.pk)
+        factory_api.csrf_denied(self, a, f'{path}/{config.pk}/review', {
+            'case_revision': rev(c), 'state_id': config.states.latest('pk').pk, 'transition': 'validated',
+        })
         config=Configuration.objects.get(component='OPS.factory_coordinator')
-        for state in ['validated','active']:self.assertEqual(self.client.post(url,{'action':'transition','configuration':config.pk,'state':state}).status_code,302)
+        for state in ['validated', 'active']:
+            self.assertEqual(factory_api.policy_review(self, c, config, state)['state'], state)
         value=reference_values(config)[0]
         self.assertEqual(value['mode'],'openrouter_coordination_v1')
         self.assertIsNone(value['planner_id']);self.assertIsNone(value['contract_id'])
@@ -99,15 +101,23 @@ class CoordinatorConfigurationTests(TestCase):
         import json
         from pathlib import Path
         a,c,e=self.actor,self.case,self.proof;self.client.force_login(a)
-        url=reverse('factory_configuration',args=[c.pk])
+        from apps.workflows.factory_views import ProfileForm
         value=json.loads(Path('fixtures/factory-accounting.json').read_text())
         value.update(action='draft',definition='pmo-finance/v1',provider='governed_factory_v1',required_evidence_kinds='plan,completion',evidence=e.pk,
             information_resolver_id=a.pk,executor_id=a.pk)
-        response=self.client.post(url,value);self.assertEqual(response.status_code,302)
+        form = ProfileForm(c, value)
+        self.assertTrue(form.is_valid(), form.errors)
+        content = {k: v for k, v in form.cleaned_data.items() if k != 'evidence'}
+        content.update(definition='pmo-finance/v1', review_role='Finance',
+                       required_evidence_kinds=content['required_evidence_kinds'].split(','),
+                       information_resolver_id=content['information_resolver_id'].pk,
+                       executor_id=content['executor_id'].pk)
+        draft_operator_policy(a, c.pk, 'OPS.factory_execution', content, e.pk, timezone.now())
         config=Configuration.objects.get(component='OPS.factory_execution')
         self.assertEqual(reference_values(config)[0]['provider'],'governed_factory_v1')
         self.assertTrue(RegisteredReference.objects.get(ref=config.envelope['value']['artifact_ref']).schema_ref.endswith('/v2'))
         value['provider']='synthetic_factory_v1';before=Configuration.objects.count()
-        response=self.client.post(url,value);self.assertEqual(response.status_code,200)
+        form = ProfileForm(c, value)
+        self.assertFalse(form.is_valid())
         self.assertEqual(Configuration.objects.count(),before)
-        self.assertContains(response,'Synthetic factory provider cannot activate for operational data')
+        self.assertIn('Synthetic factory provider cannot activate for operational data', form.errors['provider'])

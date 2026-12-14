@@ -14,6 +14,31 @@ from apps.identity.services import require
 
 
 REQUESTED = 'factory.rfp_estimate_model_requested'
+QUESTION = (
+    'Write a short message asking Security for an effort estimate for the selected received bid. '
+    'Ask for scope, assumptions and exclusions. Cite the selected bid and leave costs, recipients and dates for human review.'
+)
+
+
+def bid_sources(conversation):
+    """Only the current bid reference for this Security estimate, checked again at execution."""
+    from apps.agents import assistant_access
+    from apps.core.workbench import granted
+    from .rfp_models import RFPCase
+
+    actor, case = conversation.actor, conversation.case
+    if conversation.persona != 'tola' or conversation.scope == 'department':
+        return []
+    assistant.check(actor, conversation)
+    if not granted(actor, ['rfp.read', 'agent.rfp', 'rfp.prepare']).filter(pk=case.pk).exists():
+        return []
+    bid = RFPCase.objects.filter(case=case, current_intake__isnull=False).values(
+        'reference', 'current_intake_id').first()
+    if not bid:
+        return []
+    source = {'label': 'Received bid request', 'fact': f"Bid reference: {bid['reference']}.",
+              'url': f'/received-bids/{case.pk}', 'record': {'field': 'rfp_intake', 'pk': bid['current_intake_id']}}
+    return assistant_access.project_sources(conversation, [source])
 
 
 def available(actor, work):
@@ -44,14 +69,11 @@ def request(actor, work_id, expected):
     if estimate.current_draft(actor, work, scope) is None:
         estimate.prepare(actor, work_id, expected)
     conversation = AssistantConversation.objects.create(actor=actor, case=work.case, persona='tola')
-    sources, _ = assistant.tool_context(conversation)
+    sources = bid_sources(conversation)
     selected = [digest(item) for item in sources if item.get('record') == {'field': 'rfp_intake', 'pk': scope['intake']}]
     if len(selected) != 1:
         raise ValidationError('The exact received bid reference is unavailable for model drafting.')
-    turn = assistant.reserve(actor, conversation.pk, uuid4(),
-        'Write a short message asking Security for an effort estimate for the selected received bid. '
-        'Ask for scope, assumptions and exclusions. Cite the selected bid and leave costs, recipients and dates for human review.',
-        selected)
+    turn = assistant.reserve(actor, conversation.pk, uuid4(), QUESTION, selected)
     event(actor, work.case, REQUESTED, work=work.pk, turn=str(turn.pk), scope=scope)
     return turn
 

@@ -8,7 +8,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import close_old_connections
 from django.test import TransactionTestCase, override_settings
-from django.urls import reverse
 
 from adapters.factory_invoices import MockFactoryInvoiceAdapter
 from adapters.invoices import InternalInvoiceAdapter
@@ -24,13 +23,19 @@ from tests.obligation_helpers import factory_approve_identified
 
 
 class LateInvoiceReceiptTests(TransactionTestCase):
+    def reconcile(self, path, expected, status=202):
+        response = self.client.post(path + '/actions', {'action': 'reconcile', 'expected_revision': expected},
+                                    content_type='application/json')
+        self.assertEqual(response.status_code, status, response.content)
+        return response
+
     def waiting_sample(self, *, pause=False, confirm=True):
         f = fixture()
         work, actor = f['work'], f['actor']
         factory.run_until_wait(work.pk)
         factory_approve_identified(f)
         self.client.force_login(actor)
-        path = reverse('factory_invoice_recovery', args=[work.pk])
+        path = f'/api/v1/work/{work.pk}'
 
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -46,9 +51,8 @@ class LateInvoiceReceiptTests(TransactionTestCase):
         if pause:
             factory_progress.set_progress(actor, work.pk, work.revision, True)
             request = factory_progress.set_progress(actor, work.pk, work.revision, False)
-        self.assertContains(self.client.get(path), 'Reconcile original operation')
-        self.assertRedirects(self.client.post(path, {'action': 'reconcile', 'revision': work.revision}),
-                             path, fetch_redirect_response=False)
+        self.assertIn('reconcile', self.client.get(path).json()['actions'])
+        self.reconcile(path, work.revision)
         work.refresh_from_db()
         self.assertEqual(work.status, 'waiting_effect')
         if not confirm:
@@ -69,17 +73,15 @@ class LateInvoiceReceiptTests(TransactionTestCase):
         Grant.objects.bulk_create([Grant(user=reader, case=work.case, action=action)
                                    for action in ('case.read', 'finance.read', 'factory.read')])
         self.client.force_login(reader)
-        self.assertNotContains(self.client.get(path), 'Check recorded invoice receipt')
-        self.assertEqual(self.client.post(path, {'action': 'reconcile', 'revision': work.revision}).status_code, 403)
+        self.assertNotIn('reconcile', self.client.get(path).json()['actions'])
+        self.reconcile(path, work.revision, 403)
 
         self.client.force_login(f['actor'])
-        self.assertContains(self.client.get(path), 'Check recorded invoice receipt')
+        self.assertIn('reconcile', self.client.get(path).json()['actions'])
         saved_revision, saved_budget, saved_attempts = work.revision, work.budget_used, job.attempts
         with patch.object(invoice_delivery, 'run_once', side_effect=AssertionError('A recorded receipt needs no dispatch or adapter attempt')):
-            response = self.client.post(path, {'action': 'reconcile', 'revision': saved_revision})
-            self.assertRedirects(response, path, fetch_redirect_response=False)
-            replay = self.client.post(path, {'action': 'reconcile', 'revision': saved_revision})
-            self.assertContains(replay, 'work changed')
+            self.reconcile(path, saved_revision)
+            self.reconcile(path, saved_revision, 409)
 
         work.refresh_from_db()
         job.refresh_from_db()
@@ -99,8 +101,8 @@ class LateInvoiceReceiptTests(TransactionTestCase):
         contract = reference_values(active_component('D08.adapter_contract_ref', work.case))[0]
         policy(f['actor'], work.case, 'D08.adapter_contract_ref', dict(contract, recipient_id=other.pk))
         with patch.object(invoice_delivery, 'run_once', side_effect=AssertionError('Changed scope cannot dispatch from recovery')):
-            response = self.client.post(path, {'action': 'reconcile', 'revision': work.revision})
-        self.assertContains(response, 'fresh exact-packet review required')
+            response = self.reconcile(path, work.revision, 422)
+        self.assertContains(response, 'fresh exact-packet review required', status_code=422)
         work.refresh_from_db()
         self.assertEqual(work.status, 'waiting_effect')
         self.assertEqual(InvoiceIssue.objects.get(job=job).pk, receipt.pk)
@@ -116,8 +118,7 @@ class LateInvoiceReceiptTests(TransactionTestCase):
             return False
 
         with patch.object(invoice_delivery, 'run_once', side_effect=lease_first):
-            self.assertRedirects(self.client.post(path, {'action': 'reconcile', 'revision': work.revision}),
-                                 path, fetch_redirect_response=False)
+            self.reconcile(path, work.revision)
         work.refresh_from_db()
         job.refresh_from_db()
         self.assertEqual((work.status, job.status), ('waiting_effect', 'leased'))
@@ -132,8 +133,7 @@ class LateInvoiceReceiptTests(TransactionTestCase):
                 raise AssertionError('Invoice receipt reconciliation cannot dispatch')
 
         with override_settings(FACTORY_ADAPTERS={str(f['case'].pk): ConflictingReceipt()}):
-            self.assertRedirects(self.client.post(path, {'action': 'reconcile', 'revision': work.revision}),
-                                 path, fetch_redirect_response=False)
+            self.reconcile(path, work.revision)
         work.refresh_from_db()
         job.refresh_from_db()
         self.assertEqual((work.status, job.status), ('waiting_effect', 'held'))
@@ -159,8 +159,8 @@ class LateInvoiceReceiptTests(TransactionTestCase):
                 return executor.submit(accept_and_cancel).result(timeout=20)
 
         with patch.object(invoice_delivery, 'run_once', side_effect=overlap):
-            response = self.client.post(path, {'action': 'reconcile', 'revision': expected})
-        self.assertContains(response, 'work changed while checking the original receipt')
+            response = self.reconcile(path, expected, 409)
+        self.assertContains(response, 'work changed while checking the original receipt', status_code=409)
         work.refresh_from_db()
         job.refresh_from_db()
         self.assertTrue(work.cancel_requested)
@@ -181,8 +181,7 @@ class LateInvoiceReceiptTests(TransactionTestCase):
             return confirmed
 
         with patch.object(invoice_delivery, 'run_once', side_effect=settle_before_scope_check):
-            self.assertRedirects(self.client.post(path, {'action': 'reconcile', 'revision': work.revision}),
-                                 path, fetch_redirect_response=False)
+            self.reconcile(path, work.revision)
         work.refresh_from_db()
         job.refresh_from_db()
         self.assertEqual((work.status, job.status), ('waiting_effect', 'confirmed'))

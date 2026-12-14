@@ -6,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError,connection,close_old_connections
 from django.test import TestCase,TransactionTestCase,Client,override_settings
-from django.urls import reverse
 from apps.core.models import Evidence,Audit
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
@@ -123,22 +122,13 @@ class PilotTests(TestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():
             PilotObservation.objects.create(contract=c,snapshot=s,sha256='0'*64,operation_key='1'*64,actor=self.a)
 
-    def test_actual_csrf_ui_capture_export_agent_and_no_get_writes(self):
-        client=Client(enforce_csrf_checks=True);client.force_login(self.a)
-        url=reverse('pilot_preflight',args=[self.c.pk]);response=client.get(url)
-        self.assertContains(response,'Owner values remain deferred');self.assertEqual(response['Cache-Control'],'no-store')
-        data={'process_ids':['P01'],'operations':['payment_exception.prepare_track'],'participants':[str(self.a.pk)],'actions':['case.read']}
-        self.assertEqual(client.post(url,data).status_code,403)
-        data['csrfmiddlewaretoken']=client.cookies['csrftoken'].value
-        response=client.post(url,data);self.assertEqual(response.status_code,302)
-        c=PilotContract.objects.get();target=reverse('pilot_contract',args=[self.c.pk,c.pk])
-        self.assertEqual(client.post(target,{'csrfmiddlewaretoken':data['csrfmiddlewaretoken']}).status_code,302)
+    def test_pilot_capture_inspection_and_no_read_writes(self):
+        self.record()
         r=PilotObservation.objects.get();before=(Audit.objects.count(),Evidence.objects.count(),PilotObservation.objects.count())
-        url=reverse('pilot_observation',args=[self.c.pk,r.pk]);self.assertContains(client.get(url),'Bounded investigator')
-        exported=client.get(url+'?export=1');self.assertTrue(exported.json()['current']);self.assertEqual(exported['Cache-Control'],'no-store')
+        self.assertTrue(pilot.inspect(self.a,self.c.pk,r.pk)['current'])
         self.assertEqual(before,(Audit.objects.count(),Evidence.objects.count(),PilotObservation.objects.count()))
         Grant.objects.filter(case=self.c,user=self.a,action='pilot.read').update(active=False)
-        self.assertEqual(client.get(url+'?export=1').status_code,403)
+        with self.assertRaises(PermissionDenied):pilot.inspect(self.a,self.c.pk,r.pk)
 
     def test_technical_findings_are_observed_and_redacted(self):
         with override_settings(DEBUG=True,SECRET_KEY='synthetic-private-secret',SESSION_COOKIE_SECURE=False):

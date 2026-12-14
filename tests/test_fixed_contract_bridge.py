@@ -5,7 +5,6 @@ import json
 from datetime import date
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, transaction, connection
-from django.urls import reverse
 from apps.finance import fixed_charge as fixed, contract_coverage as cc, billing, invoices, invoice_delivery
 from apps.finance.models import (BillingPreparation, CoverageFixedCharge, CoverageNativePreparation,
     CoveragePreparationReceipt, Invoice, InvoiceIssue, InvoiceDelivery, InvoiceReview)
@@ -201,25 +200,21 @@ class FixedContractBridgeTests(FixedContractFixture,ContractCoverageTests):
         self.grant('contract',self.b,[])
         for call in [lambda:fixed.recovered(self.b,prep),lambda:agents.investigate_charge(self.b,self.c.pk,charge.pk,rev(self.c)),lambda:billing.ensure_current(prep)]:
             with self.assertRaises((PermissionDenied,ValidationError)):call()
-        self.client.force_login(self.b)
-        for name in ['finance_contract_coverage','finance_billing','finance_settlement']:
-            response=self.client.get(reverse(name,args=[self.c.pk]))
-            if response.status_code==200:self.assertNotContains(response,'synthetic-contract-section-4')
-            else:self.assertEqual(response.status_code,403)
+        with self.assertRaises(PermissionDenied):
+            fixed.case_access(self.b,self.c)
 
     def test_fixed_native_http_commands_and_get_are_read_only(self):
         request=self.request();charge=self.charge(request)
-        self.client.force_login(self.b);url=reverse('finance_contract_coverage',args=[self.c.pk])
         before=(rev(self.c),BillingPreparation.objects.count(),AgentRun.objects.count())
-        response=self.client.get(url);self.assertEqual(response.status_code,200)
+        fixed.charge_access(self.b,charge)
         self.assertEqual(before,(rev(self.c),BillingPreparation.objects.count(),AgentRun.objects.count()))
-        response=self.client.post(url,{'action':'fixed_investigate','charge':charge.pk,'revision':rev(self.c)})
-        self.assertEqual(response.status_code,302)
-        response=self.client.post(url,{'action':'fixed_prepare','charge':charge.pk,'revision':rev(self.c)})
-        self.assertEqual(response.status_code,302);prep=BillingPreparation.objects.get(kind='fixed_contract')
-        response=self.client.post(url,{'action':'fixed_recover','preparation':prep.pk,'revision':rev(self.c)})
-        self.assertEqual(response.status_code,302);self.assertEqual(Invoice.objects.count(),0)
-        response=self.client.get(url);self.assertContains(response,'Committed receipt')
+        agents.investigate_charge(self.b,self.c.pk,charge.pk,rev(self.c))
+        prep=fixed.prepare(self.b,self.c.pk,charge.pk,rev(self.c))
+        self.assertEqual(BillingPreparation.objects.get(kind='fixed_contract'),prep)
+        receipt=fixed.recovered(self.b,prep)
+        self.assertEqual(receipt.payload['preparation'],prep.pk)
+        self.assertFalse(receipt.payload['invoice_issued'])
+        self.assertEqual(Invoice.objects.count(),0)
 
     def test_fixed_direct_sql_scope_result_and_key_forgery_are_rejected(self):
         request,charge,prep=self.prepared()

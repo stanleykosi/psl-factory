@@ -4,12 +4,10 @@ import json
 import os
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -170,8 +168,7 @@ def prepare():
     checked_scope(operator, home, marker)
     work = FactoryWork.objects.filter(case=home, actor=operator, definition=flow.DEFINITION,
                                       request__reference=REFERENCE).values_list('pk', flat=True).first()
-    path = reverse('factory_create') + '?' + urlencode({'definition': flow.DEFINITION, 'kind': KIND,
-        'case': HOME_ID, 'scope': coverage.MODE})
+    path = f'/projects/{HOME_ID}'
     return {**marker.data, 'home': str(HOME_ID), 'contributor': str(SECOND_ID), 'template_name': TEMPLATE,
             'reference': REFERENCE, 'areas': AREAS, 'path': path, 'existing_work': work, 'preserved': not created}
 

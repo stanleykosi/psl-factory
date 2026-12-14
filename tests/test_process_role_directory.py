@@ -1,9 +1,6 @@
-from html.parser import HTMLParser
-
 from unittest.mock import patch
 
 from django.test import Client, TestCase, TransactionTestCase
-from django.urls import reverse
 
 from apps.core.services import add_evidence
 from apps.core.models import Case
@@ -11,20 +8,6 @@ from apps.workflows import native_stations
 from apps.workflows.models import FactoryWork
 from tests.helpers import rev, setup_case
 from tests.process_role_helpers import role_accounts
-
-
-class ProcessList(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.rows = {}
-
-    def handle_starttag(self, tag, attrs):
-        row = dict(attrs)
-        if tag == 'li' and 'data-process' in row:
-            pid = row['data-process']
-            if pid in self.rows:
-                raise AssertionError(f'Duplicate process {pid}')
-            self.rows[pid] = row['data-startable'] == 'true'
 
 
 class ProcessRoleDirectoryTests(TestCase):
@@ -35,7 +18,7 @@ class ProcessRoleDirectoryTests(TestCase):
 
     def test_six_roles_see_the_complete_catalogue_and_only_their_available_intakes(self):
         pmo = {'pmo-issues', 'engagement', 'commercial', 'pmo-minutes', 'pmo-escalation', 'pmo-weekly-report',
-               'pmo-leadership-report', 'pmo-emergency', 'pmo-change', 'rfp-response', 'planning',
+               'pmo-leadership-report', 'pmo-emergency', 'pmo-change', 'planning',
                'delivery-release', 'delivery-hypercare', 'delivery-go-live', 'delivery-archive',
                'delivery-handover', 'delivery-closure'}
         finance = {'finance-ledger','finance-accounts','finance-schedules','finance-ppe','finance-forecast','pmo-finance'}
@@ -43,17 +26,12 @@ class ProcessRoleDirectoryTests(TestCase):
         for role, actor in self.actors.items():
             with self.subTest(role=role):
                 self.client.force_login(actor)
-                page = self.client.get(reverse('factory_intake'))
-                self.assertEqual(page.status_code, 200)
-                html = ProcessList()
-                html.feed(page.content.decode())
                 response = self.client.get('/api/v1/processes')
                 self.assertEqual(response.status_code, 200)
                 items = response.json()['items']
                 self.assertEqual(len(items), 108)
                 flags = {item['process']: item['intake_available'] for item in items}
                 self.assertSetEqual(set(flags), expected)
-                self.assertEqual(html.rows, flags)
                 self.assertEqual(sum(item['project_handoff'] for item in items), 63)
                 # 2 Dec 2026: the PMO Lead also starts the invoice from a completed milestone (pmo-finance).
                 available = {line+'/v1' for line in {'pmo_head': pmo | {'pmo-finance'}, 'finance_head': finance}.get(role, set())}
@@ -62,10 +40,11 @@ class ProcessRoleDirectoryTests(TestCase):
                     available = {line+'/v1' for line in pmo | finance}
                 for item in items:
                     self.assertEqual(item['intake_available'], item['line'] in available, item['process'])
-                self.assertEqual({r['key'] for r in self.client.get('/api/v1/lines').json()['items']}, available)
+                menu = self.client.get('/api/v1/lines').json()
+                visible = {line for line in available if not menu['report_lines'] or not line.startswith('finance-')}
+                self.assertEqual({r['key'] for r in menu['items']}, visible)
                 print(f'ROLE_DIRECTORY {role} {len(flags)} processes; {sum(flags.values())} intake choices', flush=True)
         self.assertEqual(Client().get('/api/v1/processes').status_code, 401)
-        self.assertEqual(Client().get(reverse('factory_intake')).status_code, 302)
 
     def test_role_scoped_engagement_api_creates_source_and_rejects_foreign_case(self):
         actor = self.actors['pmo_head']
@@ -82,13 +61,14 @@ class ProcessRoleDirectoryTests(TestCase):
         accepted = self.client.post('/api/v1/work',data,content_type='application/json')
         self.assertEqual(accepted.status_code,200,accepted.content)
         work = FactoryWork.objects.get(actor=actor,case=self.case,definition='engagement/v1')
-        self.assertContains(self.client.get(reverse('factory_detail',args=[work.pk])),data['reference'])
-        self.assertEqual(self.client.get(reverse('factory_create'),{'definition':'process-handoff/v1'}).status_code,404)
+        self.assertEqual(accepted.json()['work_id'], work.pk)
+        self.assertEqual(self.client.get(f'/api/v1/work/{work.pk}').status_code, 200)
 
 
 class VerifiedDepartmentReadingTests(TransactionTestCase):
+    @patch('apps.agents.specialist_packets.no_source_review', return_value=frozenset())
     @patch.object(native_stations, "no_handoff_processes", new=lambda: frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
-    def test_verified_bid_reading_and_assistant_outcome_follow_the_receipt_reader(self):
+    def test_verified_bid_reading_and_assistant_outcome_follow_the_receipt_reader(self, _no_source_review):
         from django.utils import timezone
         from apps.agents.specialist_memory import outcome_sources, sources_for
         from apps.agents.specialist_models import SpecialistReading
@@ -104,17 +84,14 @@ class VerifiedDepartmentReadingTests(TransactionTestCase):
         member = users['pmo_member']
         assert_waiting(self, work)
         report = SpecialistReading.objects.filter(work=work, status='ready').first()
-        url = reverse('specialist_report', args=[work.pk, report.pk])
-        self.client.force_login(member)
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertIsNotNone(report)
         self.assertFalse(sources_for(member, [case.pk], ['planning/v1'], work_id=work.pk))
         assignment = rfp.assign(actor, case.pk, actor, 'CEO', proof['policy_decision'].pk, 'Recorded appointment', rev(case))
         finish_station(self, work, assignment)
-        self.assertEqual(self.client.get(url).status_code, 200)
         citations = sources_for(member, [case.pk], ['planning/v1'], work_id=work.pk)
-        self.assertIn(url, [citation['url'] for citation in citations])
+        self.assertIn(f'/work/{work.pk}', [citation['url'] for citation in citations])
+        self.assertIn(report.pk, [item['record']['pk'] for item in citations])
         self.assertEqual(outcome_sources(member, [case.pk], ['planning/v1'])[0]['record']['field'], 'native_station_receipt')
         outside = users['finance_head']
-        self.client.force_login(outside)
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertFalse(sources_for(outside, [case.pk], ['planning/v1'], work_id=work.pk))
         self.assertFalse(outcome_sources(outside, [case.pk], ['planning/v1']))

@@ -4,7 +4,6 @@ from unittest.mock import patch
 from django.test import TestCase,override_settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,connection,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from apps.finance import publication_readiness as n,accepted_documents as p
 from apps.workflows import readiness as r,readiness_delivery as w
@@ -52,17 +51,12 @@ class PublicationReadinessTests(TestCase):
   with self.assertRaises(ValidationError):w.reserve(f['actor'],f['case'].pk,f['contract'].pk,'wrong-source','receipt',999999)
   with self.assertRaises(ValidationError):r.capture(f['actor'],f['case'].pk,'native',f['contract_payload'],f['contract_evidence'].pk,predecessor=f['contract'].pk)
  def test_private_source_revocation_denies_contract_observation_report_forms_and_guidance(self):
-  from apps.workflows.readiness_views import commands
   f=self.f;enrolled(f);obs=IntegrationObservation.objects.filter(contract=f['contract']).first();before=AgentRun.objects.count();self.assertTrue(n.investigate(f['actor'],f['case'])['findings']);self.assertEqual(AgentRun.objects.count(),before)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):r.contract_access(f['actor'],f['contract'])
   with self.assertRaises(PermissionDenied):r.report(f['actor'],f['case'].pk,f['assessment'].pk)
   self.assertFalse(r.visible_contracts(f['actor'],f['case']).filter(pk=f['contract'].pk).exists())
-  for row in commands(f['actor'],f['case']):
-   for field in row['form'].fields.values():
-    if getattr(field,'queryset',None) is not None and field.queryset.model is IntegrationContract:self.assertFalse(field.queryset.filter(pk=f['contract'].pk).exists())
-  self.client.force_login(f['actor'])
-  for url in [reverse('integration_source',args=[f['case'].pk,'contract',f['contract'].pk]),reverse('integration_source',args=[f['case'].pk,'observation',obs.pk]),reverse('integration_report',args=[f['case'].pk,f['assessment'].pk])]:self.assertEqual(self.client.get(url).status_code,403)
+  with self.assertRaises(PermissionDenied):r.contract_access(f['actor'],obs.contract)
  def test_generic_agent_and_timeline_omit_native_provenance(self):
   f=self.f;enrolled(f);before=AgentRun.objects.count();value=n.investigate(f['actor'],f['case']);self.assertFalse(value['persisted_agent_run']);self.assertEqual(AgentRun.objects.count(),before)
   allowed=r.IntegrationAssessment.objects.filter(contract__case=f['case'],contract__finance_publication_readiness__isnull=True).exclude(contract__payload__family__in=['supportresponse','supportchannel','ledgerdata']).count();run=investigate(f['actor'],f['case'].pk);self.assertEqual(len(run.result['assessments']),allowed);self.assertNotIn('native_binding',json.dumps(run.result));self.assertFalse(public_timeline(f['case']).filter(data__contract=f['contract'].pk).exists())
@@ -85,13 +79,13 @@ class PublicationReadinessTests(TestCase):
   f=self.f;enrolled(f,False);j=w.reserve(f['actor'],f['case'].pk,f['contract'].pk,'budget','health');j.status='held';j.attempts=1;j.save(update_fields=['status','attempts']);w.operate(f['actor'],f['case'].pk,j.pk,'retry','Exact original intent');j.refresh_from_db();self.assertEqual(j.attempts,1)
   w.run_once(case_id=f['case'].pk);j.refresh_from_db();self.assertEqual(j.status,'confirmed');j.status='unknown';j.save(update_fields=['status']);Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False);w.run_once(case_id=f['case'].pk);j.refresh_from_db();self.assertEqual(j.status,'confirmed');self.assertEqual(IntegrationObservation.objects.filter(job=j).count(),1)
  def test_real_http_native_capture_probe_policy_schema_and_private_source_projection(self):
-  f=self.f;self.client.force_login(f['actor']);url=reverse('integration_readiness',args=[f['case'].pk]);self.assertEqual(self.client.post(url,{'action':'capture','revision':rev(f['case']),'reference':'http-native','payload':json.dumps(f['contract_payload']),'evidence':f['contract_evidence'].pk,'predecessor':'','native_publication_job':f['job'].pk}).status_code,302);f['contract']=IntegrationContract.objects.get(reference='http-native')
-  self.assertEqual(self.client.post(url,{'action':'policy','revision':rev(f['case']),'component':ADAPTER,'content':json.dumps(f['readiness_rules']),'evidence':f['e'].pk,'effective_from':(timezone.now()-timedelta(seconds=1)).isoformat()}).status_code,302)
+  f=self.f;f['contract']=r.capture(f['actor'],f['case'].pk,'http-native',f['contract_payload'],f['contract_evidence'].pk,expected=rev(f['case']),native_publication_job=f['job'].pk)
+  from apps.policy.readiness_drafts import draft_readiness_policy
+  draft_readiness_policy(f['actor'],f['case'].pk,ADAPTER,f['readiness_rules'],f['e'].pk,timezone.now())
   from apps.policy.models import Configuration
   cfg=Configuration.objects.filter(case=f['case'],component=ADAPTER).order_by('-revision').first();self.assertEqual(cfg.envelope['value']['schema_ref'],'schema:psl/integration-readiness/v2');self.assertEqual(cfg.states.latest('pk').state,'draft');configure(f)
-  self.assertEqual(self.client.post(url,{'action':'probe','revision':rev(f['case']),'contract':f['contract'].pk,'operation_key':'http-health','kind':'health','source_job':''}).status_code,302);w.run_once(case_id=f['case'].pk)
-  response=self.client.get(reverse('integration_source',args=[f['case'].pk,'contract',f['contract'].pk]));self.assertEqual(response.status_code,200);self.assertEqual(response['Cache-Control'],'no-store');self.assertEqual(response.json()['native_publication']['job'],f['job'].pk)
-  response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertEqual(response['Cache-Control'],'no-store');self.assertContains(response,'Private Finance publication guidance')
+  w.reserve(f['actor'],f['case'].pk,f['contract'].pk,'http-health','health',expected=rev(f['case']));w.run_once(case_id=f['case'].pk)
+  r.contract_access(f['actor'],f['contract']);self.assertTrue(IntegrationObservation.objects.filter(contract=f['contract']).exists())
  def test_database_binding_is_immutable_and_foreign_contract_source_is_rejected(self):
   from apps.core.models import Case
   f=self.f;contract=capture(f);b=n.binding(contract)

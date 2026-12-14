@@ -29,6 +29,29 @@ SPEC = contract()
 
 
 class ContractTests(SimpleTestCase):
+    def test_django_reverse_calls_in_tests_use_registered_routes(self):
+        import ast
+        from pathlib import Path
+        from django.urls import get_resolver
+
+        registered = set(get_resolver().reverse_dict) | set(get_resolver('config.cold_urls').reverse_dict)
+        missing = []
+        for path in sorted(Path(__file__).parent.glob('test*.py')):
+            source = path.read_text(encoding='utf-8')
+            if 'django.urls' not in source or 'reverse' not in source:
+                continue
+            tree = ast.parse(source, filename=str(path))
+            names = {alias.asname or alias.name for node in ast.walk(tree)
+                     if isinstance(node, ast.ImportFrom) and node.module == 'django.urls'
+                     for alias in node.names if alias.name == 'reverse'}
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id in names and node.args and isinstance(node.args[0], ast.Constant)):
+                    route = node.args[0].value
+                    if isinstance(route, str) and ':' not in route and route not in registered:
+                        missing.append(f'{path.name}:{node.lineno} {route}')
+        self.assertEqual(missing, [])
+
     def test_every_correction_contract_matches_the_native_command_signature(self):
         from apps.core.factory_api.corrections import CORRECTIONS, correction_fields
 

@@ -452,8 +452,9 @@ STATION_PANELS = {
     'finance-schedules/v1': ('finance-schedule',),
     'finance-ppe/v1': ('assets',),
     'finance-forecast/v1': ('forecast', 'forecast/disclosure', 'forecast/lifecycle'),
-    'finance-payroll/v1': ('payroll-operations', 'payroll-recovery'),
-    'finance-bu/v1': ('business-units',),
+    # 14 Dec 2026 (FL6 and FL7 boards): one panel draws each line's stations; the engine panels stay behind them for recovery
+    'finance-payroll/v1': ('payroll-stations', 'payroll-operations', 'payroll-recovery'),
+    'finance-bu/v1': ('bu-stations', 'business-units'),
     'finance-ledger/v1': ('incumbent-reference',),
     # 14 Dec 2026 (F01 · Invoicing boards): one panel draws the three stations; the old engine panels are behind it
     FINANCE_INVOICE: ('invoice-stations',),
@@ -729,6 +730,12 @@ def history(request, work_id):
                 items.append(entry)
             if kind == 'decision' and work.definition == 'delivery-closure/v1' and work.request.get('dossier'):
                 from apps.pmo.models import DeliveryRecord
+                actions = {action for _, action in active_case_grants(request.user, [work.case_id])}
+                disclose = {'delivery.read', 'document.read'} <= actions
+                if not disclose:
+                    for item in items:
+                        item.pop('actor', None)
+                        item.pop('reason', None)
                 decisions = DeliveryRecord.objects.filter(
                     dossier_id=work.request['dossier'], kind='closure_decision'
                 ).select_related('actor').order_by('-pk')[:20]
@@ -737,8 +744,8 @@ def history(request, work_id):
                     items.append({
                         'entry_id': row.pk, 'actor_kind': 'person', 'at': row.created_at,
                         'station': 'Closure decision', 'status': verdict,
-                        'actor': row.actor.get_full_name() or row.actor.get_username(),
-                        'reason': row.data.get('note', ''),
+                        **({'actor': row.actor.get_full_name() or row.actor.get_username(),
+                            'reason': row.data.get('note', '')} if disclose else {}),
                     })
                 items.sort(key=lambda item: item['at'], reverse=True)
                 items = items[:30]

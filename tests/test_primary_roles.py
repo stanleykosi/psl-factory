@@ -9,7 +9,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, close_old_connections, connection, transaction
 from django.test import Client, TestCase, TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.factory_api.urls import contract
@@ -82,10 +81,6 @@ class PrimaryRoleTests(TestCase):
         self.client.force_login(self.admin)
         self.assertEqual([role['name'] for role in self.validate(self.api('/setup/primary-roles'),
             '/setup/primary-roles')['roles']], NAMES)
-        page = self.client.get(reverse('design_setup'))
-        for name in NAMES:
-            self.assertContains(page, name)
-        self.assertContains(page, reverse('staff_primary_roles', args=[self.case.pk]))
         current = self.validate(self.api(f'/me/workspaces/{self.case.pk}/primary-role'),
                                 '/me/workspaces/{case_id}/primary-role')
         self.assertEqual(current['role']['key'], 'admin')
@@ -121,12 +116,11 @@ class PrimaryRoleTests(TestCase):
 
     def test_admin_creates_and_assigns_an_extra_workspace_role(self):
         url = f'/setup/{self.case.pk}/primary-roles'
-        page = reverse('staff_primary_roles', args=[self.case.pk])
         self.client.force_login(self.people['ceo'])
-        self.assertNotContains(self.client.get(page), 'Add a role')
-        self.assertEqual(self.client.post(page, {'name': 'Rejected', 'functions': ['workspace']}).status_code, 403)
+        self.assertFalse(self.api(url).json()['can_create'])
+        self.assertEqual(self.api(url, {'name': 'Rejected', 'functions': ['workspace'], 'reason': 'Not authorised'}).status_code, 403)
         self.client.force_login(self.admin)
-        self.assertContains(self.client.get(page), 'Add a role')
+        self.assertTrue(self.api(url).json()['can_create'])
         request = {'name': 'Project observer', 'functions': ['reporting'], 'reason': 'Synthetic reviewed role'}
         result = self.validate(self.api(url, request), '/setup/{case_id}/primary-roles', 'post', 201)
         self.assertEqual(result['key'], 'project-observer')
@@ -134,7 +128,7 @@ class PrimaryRoleTests(TestCase):
         self.assertEqual(self.api(url, {**request, 'name': 'Admin'}).status_code, 422)
         self.assertEqual(self.api(url, {**request, 'functions': ['finance.invoice.review']}).status_code, 422)
         self.assertEqual(len(self.api(f'/setup/{self.other.pk}/primary-roles').json()['roles']), len(NAMES))
-        self.assertContains(self.client.get(page), 'Project observer')
+        self.assertContains(self.api(url), 'Project observer')
         self.assign(self.people['ceo'], 'project-observer')
         require(self.people['ceo'], self.case, 'report.read')
         self.assertEqual(StaffRoleDefinition.objects.filter(case=self.case).count(), 1)
@@ -142,18 +136,17 @@ class PrimaryRoleTests(TestCase):
         with self.assertRaises(DatabaseError), transaction.atomic():
             StaffRoleDefinition.objects.filter(pk=result['definition_id']).update(name='Rewritten')
 
-    def test_assignment_page_exact_preview_json_replay_and_preserved_access(self):
+    def test_assignment_exact_preview_json_replay_and_preserved_access(self):
         person = self.people['pmo-lead']
         self.client.force_login(self.admin)
-        path = reverse('staff_primary_role', args=[self.case.pk, person.pk])
-        self.assertContains(self.client.get(reverse('staff_person', args=[person.pk])), path)
-        review = self.client.get(path, {'role': 'pmo-lead'})
-        self.assertContains(review, 'Assign PMO Lead')
-        self.assertContains(review, 'View project plans')
-        form = review.context['form']
-        response = self.client.post(path, {**form.initial, 'reason': 'Reviewed exact project roles', 'confirmed': 'on'})
-        self.assertRedirects(response, path, fetch_redirect_response=False)
-        self.assertContains(self.client.get(path), 'PMO Lead')
+        path = f'/setup/{self.case.pk}/people/{person.pk}/primary-role'
+        review = self.api(path + '?role=pmo-lead')
+        self.assertContains(review, 'PMO Lead')
+        preview = review.json()['preview']
+        self.assertIn('planning.read', preview['added'])
+        saved = self.api(path, {'role_key': 'pmo-lead', 'fingerprint': preview['fingerprint'],
+                               'operation': str(uuid4()), 'confirmed': True, 'reason': 'Reviewed exact project roles'})
+        self.assertEqual(saved.status_code, 200, saved.content)
         intake.change_access(self.admin, self.case.pk, person.pk, 'planning.read', True, 'Separate planning permission reviewed')
         url = f'/setup/{self.case.pk}/people/{person.pk}/primary-role'
         preview = self.validate(self.api(url + '?role='), '/setup/{case_id}/people/{person_id}/primary-role')['preview']
@@ -220,19 +213,11 @@ class PrimaryRoleTests(TestCase):
 
         self.client.force_login(person)
         url = f'/projects/{self.case.pk}/hr'
-        tab = reverse('design_project_tab', args=[self.case.pk, 'hr'])
-        summary = self.client.get(reverse('design_project', args=[self.case.pk]))
-        self.assertContains(summary, tab)
-        page = self.client.get(tab)
-        self.assertContains(page, 'Human resources')
+        page = self.api(url)
         self.assertIn('no-store', page['Cache-Control'])
         links = self.validate(self.api(url), '/projects/{case_id}/hr')['destinations']
         self.assertEqual([link['key'] for link in links], ['handoffs', 'questions'])
-        for link in links:
-            self.assertContains(page, link['django_url'])
-            self.assertEqual(self.client.get(link['django_url']).status_code, 200)
-        self.assertNotContains(page, 'Staff matching corrections')
-        self.assertEqual(self.client.get(reverse('design_hr_payroll_corrections', args=[self.case.pk])).status_code, 403)
+        self.assertEqual({link['django_url'] for link in links}, {f'/projects/{self.case.pk}/payroll'})
         self.assertEqual(self.api(f'/projects/{self.other.pk}/hr').status_code, 403)
         for action in ('hrfinance.authorize', 'hrfinance.capture', 'hrfinance.respond', 'payroll.read', 'staff.authority'):
             with self.assertRaises(PermissionDenied):
@@ -241,15 +226,10 @@ class PrimaryRoleTests(TestCase):
         intake.change_access(self.admin, self.case.pk, person.pk, 'agent.extract', True, 'Independent assistant access')
         links = self.api(url).json()['destinations']
         self.assertEqual(links[-1]['key'], 'assistant')
-        self.assertContains(self.client.get(links[-1]['django_url']), 'Zainab')
+        self.assertEqual(links[-1]['django_url'], f'/assistant?agent=zainab&project={self.case.pk}')
         self.assign(person, None)
         self.assertEqual(self.api(url).status_code, 403)
-        # The project still opens under its separate case grant. A withdrawn
-        # department tab disappears from navigation and from direct HTML URLs.
-        self.assertNotContains(self.client.get(reverse('design_project', args=[self.case.pk])), tab)
-        hidden = self.client.get(tab)
-        self.assertEqual(hidden.status_code, 404)
-        self.assertNotIn(b'HR handoffs', hidden.content)
+        self.assertEqual(self.api(f'/projects/{self.case.pk}').status_code, 200)
         require(person, self.case, 'agent.extract')
 
     def test_preexisting_custom_hr_role_keeps_its_exact_definition(self):

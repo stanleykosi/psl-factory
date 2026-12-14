@@ -1,10 +1,8 @@
 from datetime import timedelta
-import re
 
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
 from django.test import Client, TestCase, override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -33,63 +31,67 @@ class WorkAccessRequestTests(TestCase):
             request_hash='1' * 64, business_key='1' * 64)
         self.client.force_login(self.reader)
 
-    def test_opaque_request_is_recorded_once_and_visible_to_scoped_admin_only(self):
+    def test_opaque_request_is_recorded_once_and_scoped_to_the_requester(self):
         refs = [self.work.pk, self.work.pk + 1000000]
         bodies = []
         for reference in refs:
-            work_url = reverse('factory_detail', args=[reference])
-            request_url = reverse('work_access_request', args=[reference])
+            work_url = f'/api/v1/work/{reference}'
+            request_url = f'{work_url}/access-request'
             blocked = self.client.get(work_url)
-            self.assertContains(blocked, 'Ask for access', status_code=404)
+            self.assertEqual(blocked.status_code, 404)
             self.assertNotContains(blocked, self.case.title, status_code=404)
             self.assertNotContains(blocked, 'PRIVATE-REFERENCE', status_code=404)
-            self.assertEqual(blocked['Cache-Control'], 'no-store')
+            self.assertIn('no-store', blocked['Cache-Control'])
             before = self.client.get(request_url)
-            self.assertContains(before, 'Record access request')
+            self.assertEqual(before.json(), {'requested': False})
             self.assertFalse(WorkAccessRequest.objects.filter(work_reference=reference).exists())
             for _ in range(2):
-                submitted = self.client.post(request_url, follow=True)
-                self.assertContains(submitted, 'Your request was recorded.')
+                submitted = self.client.post(request_url, {}, content_type='application/json')
+                self.assertEqual(submitted.json(), {'requested': True})
             self.assertEqual(self.client.get(work_url).status_code, 404)
-            # Django masks the logout form's CSRF token on each response.
-            bodies.append(re.sub(rb'(name="csrfmiddlewaretoken" value=")[^"]+', rb'\g<1>csrf', submitted.content))
+            bodies.append(submitted.content)
         self.assertEqual(bodies[0], bodies[1])
         self.assertEqual(WorkAccessRequest.objects.count(), 2)
         self.assertFalse(Grant.objects.filter(user=self.reader).exists())
         csrf = Client(enforce_csrf_checks=True)
         csrf.force_login(self.reader)
-        self.assertEqual(csrf.post(reverse('work_access_request', args=[self.work.pk])).status_code, 403)
+        request_url = f'/api/v1/work/{self.work.pk}/access-request'
+        self.assertEqual(csrf.post(request_url, {}, content_type='application/json').status_code, 403)
 
         self.client.force_login(self.admin)
-        page = self.client.get(reverse('case_access', args=[self.case.pk]), {'request_page': 1})
-        self.assertEqual([row['work_reference'] for row in page.context['work_requests']], [self.work.pk])
-        self.assertContains(page, self.reader.username)
+        self.assertEqual(intake.current(self.admin, self.case.tenant, 'manage_access').tenant, self.case.tenant)
+        # Acknowledgements belong to the requester, even when a workspace administrator opens the same link.
+        page = self.client.get(request_url)
+        self.assertEqual(page.json(), {'requested': False})
+        self.assertNotContains(page, self.reader.username)
         self.assertNotContains(page, 'PRIVATE-REFERENCE')
-        other = self.client.get(reverse('case_access', args=[self.other.pk]))
-        self.assertEqual(list(other.context['work_requests']), [])
+        request = WorkAccessRequest.objects.get(work_reference=self.work.pk)
+        self.assertEqual(request.requester, self.reader)
+        self.assertGreaterEqual(request.created_at, self.work.created_at)
         self.client.force_login(self.reader)
-        self.assertEqual(self.client.get(reverse('case_access', args=[self.case.pk])).status_code, 404)
+        self.assertEqual(self.client.get(request_url).json(), {'requested': True})
 
         with self.assertRaises(DatabaseError), transaction.atomic():
             WorkAccessRequest.objects.update(work_reference=self.work.pk)
 
     def test_request_limit_and_earlier_unmatched_reference_remain_safe(self):
         next_id = self.work.pk + 1
-        pending_url = reverse('work_access_request', args=[next_id])
-        self.assertEqual(self.client.post(pending_url).status_code, 302)
+        pending_url = f'/api/v1/work/{next_id}/access-request'
+        self.assertEqual(self.client.post(pending_url, {}, content_type='application/json').status_code, 200)
         new_work = FactoryWork.objects.create(pk=next_id, case=self.case, actor=self.admin, key='later', request={},
                                               request_hash='2' * 64, business_key='2' * 64)
         for ref in range(next_id + 1, next_id + 10):
-            self.assertEqual(self.client.post(reverse('work_access_request', args=[ref])).status_code, 302)
-        bound = self.client.post(reverse('work_access_request', args=[next_id + 10]))
-        self.assertContains(bound, 'Try again later', status_code=429)
+            url = f'/api/v1/work/{ref}/access-request'
+            self.assertEqual(self.client.post(url, {}, content_type='application/json').status_code, 200)
         limited = self.client.post(f'/api/v1/work/{next_id + 10}/access-request', {}, content_type='application/json')
         self.assertEqual(limited.status_code, 429)
-        self.assertEqual(self.client.post(pending_url).status_code, 302)
+        self.assertEqual(limited.json()['code'], 'rate_limited')
+        self.assertEqual(self.client.post(pending_url, {}, content_type='application/json').status_code, 200)
         self.assertEqual(WorkAccessRequest.objects.count(), 10)
-        self.client.force_login(self.admin)
-        page = self.client.get(reverse('case_access', args=[new_work.case_id]))
-        self.assertEqual(list(page.context['work_requests']), [])
+        request = WorkAccessRequest.objects.get(work_reference=next_id)
+        self.assertLess(request.created_at, new_work.created_at)
+        self.assertEqual(self.client.get(f'/api/v1/work/{next_id}').status_code, 404)
+        self.assertFalse(Grant.objects.filter(user=self.reader).exists())
 
     def test_api_uses_the_same_opaque_acknowledgement_for_hidden_and_missing_work(self):
         for reference in (self.work.pk, self.work.pk + 1000000):

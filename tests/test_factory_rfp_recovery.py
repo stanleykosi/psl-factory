@@ -4,7 +4,6 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TestCase,TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 from adapters.publications import InternalPublicationAdapter
 from apps.documents.delivery import claim_publication,deliver_internal,run_publication_once
@@ -20,15 +19,23 @@ from tests.helpers import rev
 def reserved_response(test,data):
     work=helpers.start(data)
     response,document=helpers.reviewed_document(data,work)
-    publication=None
+    # Stop at the durable reservation. The next worker step can deliver it.
+    # Re-read the record even if the claim expired after committing the step.
+    publication=Publication.objects.filter(version=document).first()
     for _ in range(10):
-        publication=Publication.objects.filter(version=document).first()
-        if publication:break
-        test.assertTrue(factory.run_once(work.pk))
+        if publication is not None:break
+        progressed=factory.run_once(work.pk)
         work.refresh_from_db()
-    test.assertIsNotNone(publication,work.finding)
+        publication=Publication.objects.filter(version=document).first()
+        if not progressed:
+            test.assertIsNotNone(work.lease_until, work.finding)
+            test.assertLessEqual(work.lease_until, timezone.now(), work.finding)
+    test.assertIsNotNone(publication, f'{work.status}: {work.finding} (lease {work.lease_until})')
     test.assertEqual(publication.factory_work_id,work.pk)
+    test.assertEqual(publication.factory_source_id,work.source_head_id)
     test.assertEqual(publication.job.status,'pending')
+    test.assertEqual(publication.job.attempts,0)
+    test.assertFalse(PublicationReceipt.objects.filter(publication=publication).exists())
     work.refresh_from_db()
     return work,response,publication
 
@@ -77,10 +84,12 @@ class FactoryRFPAuthorityBoundaryTests(TestCase):
     def test_withdrawn_source_author_holds_new_publication_without_creating_receipts(self):
         data=self.data;work,response,publication=reserved_response(self,data)
         head=work.source_head_id;spent=work.budget_used
-        Grant.objects.filter(case=data['case'],user=data['actor'],action='factory.start').update(active=False)
+        self.assertEqual(Grant.objects.filter(case=data['case'],user=data['actor'],
+            action='factory.start',active=True).update(active=False),1)
         self.assertTrue(run_publication_once(case_id=data['case'].pk,job_id=publication.job.pk))
         publication.job.refresh_from_db();work.refresh_from_db()
         self.assertEqual(publication.job.status,'held')
+        self.assertIn('source owner',publication.job.error)
         self.assertFalse(PublicationReceipt.objects.filter(publication=publication).exists())
         self.assertFalse(RFPSubmission.objects.filter(response=response).exists())
         self.assertEqual((work.source_head_id,work.budget_used),(head,spent))
@@ -93,18 +102,22 @@ class FactoryRFPAuthorityBoundaryTests(TestCase):
         spent=work.budget_used
         transition(data['actor'],data['profile'].pk,'revoked')
         self.client.force_login(data['actor'])
-        url=reverse('factory_detail',args=[work.pk])+'?queue=decisions&q=Synthetic'
-        page=self.client.get(url)
-        self.assertContains(page,'PMO Lead response review')
-        self.assertNotContains(page,'Continue response work')
-        payload={'action':'response','revision':work.revision,'case_revision':rev(data['case']),'target':response.pk,
-            'role':'PMO Lead','verdict':'approve','evidence':data['evidence']['policy_decision'].pk,
+        url=f'/api/v1/work/{work.pk}'
+        choices=self.client.get(url+'/bid-review').json()['decisions']
+        self.assertTrue(any(d['kind']=='response' and d['role']=='PMO Lead' and d['target']==response.pk
+                            and 'approve' in d['verdicts'] for d in choices))
+        with self.assertRaises(ValidationError):
+            factory.profile(work)
+        payload={'kind':'bid','subject':'response','expected_revision':work.revision,
+            'case_revision':rev(data['case']),'target_id':response.pk,
+            'role':'PMO Lead','verdict':'approve','evidence_id':data['evidence']['policy_decision'].pk,
             'note':'Current native human review remains available while agent execution is unconfigured'}
-        self.assertRedirects(self.client.post(url,payload),url)
+        result=self.client.post(url+'/reviews', payload, content_type='application/json')
+        self.assertEqual(result.status_code,200,result.content)
         review=RFPReview.objects.get(response=response,role='PMO Lead')
         self.assertEqual(review.actor_id,data['actor'].pk)
         work.refresh_from_db();self.assertEqual(work.budget_used,spent)
         Grant.objects.filter(case=data['case'],user=data['actor'],action='rfp.review').update(active=False)
-        payload.update(revision=work.revision,case_revision=rev(data['case']),role='Engineering Lead')
-        self.assertEqual(self.client.post(url,payload).status_code,403)
+        payload.update(expected_revision=work.revision,case_revision=rev(data['case']),role='Engineering Lead')
+        self.assertEqual(self.client.post(url+'/reviews',payload,content_type='application/json').status_code,403)
         self.assertEqual(RFPReview.objects.filter(response=response).count(),1)

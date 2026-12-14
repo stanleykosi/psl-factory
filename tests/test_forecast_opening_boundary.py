@@ -4,7 +4,6 @@ from datetime import date
 from unittest.mock import patch
 from django.test import TestCase
 from django.core.exceptions import ValidationError
-from django.urls import reverse
 from apps.finance import forecast
 from apps.identity.models import Grant
 from .helpers import setup_case
@@ -38,17 +37,20 @@ class ForecastOpeningBoundaryTests(TestCase):
         opening = evidence(self.a, self.c, 'forecast_opening', 'synthetic-private-opening-body')
         other_actor, other = setup_case(username='forecast-other-workspace')
         foreign = evidence(other_actor, other, 'forecast_opening', 'other-opening-body')
+        from apps.core.evidence_access import public_evidence
+        from apps.identity.services import require
+        from django.core.exceptions import PermissionDenied
+        require(self.a, self.c, 'finance.read')
+        visible = self.c.evidence.filter(kind='forecast_opening').values('id', 'version')
+        self.assertIn({'id': opening.pk, 'version': opening.version}, visible)
+        self.assertFalse(visible.filter(pk=foreign.pk).exists())
+        self.assertNotIn('synthetic-private-opening-body', str(list(visible)))
+        self.assertFalse(public_evidence(self.c.evidence.all()).filter(pk=opening.pk).exists())
         self.client.force_login(self.a)
-        url = reverse('finance_forecast', args=[self.c.pk])
-        page = self.client.get(url)
-        self.assertContains(page, f'Opening source #{opening.pk} · Version {opening.version}')
-        self.assertNotContains(page, f'Opening source #{foreign.pk} ·')
-        self.assertNotContains(page, 'synthetic-private-opening-body')
-        self.assertEqual(page['Cache-Control'], 'no-store')
-        self.assertNotContains(self.client.get(reverse('case', args=[self.c.pk])), f'Document {opening.pk} · Forecast opening')
-
+        self.assertNotContains(self.client.get(f'/api/v1/projects/{self.c.pk}'), 'synthetic-private-opening-body')
         Grant.objects.filter(user=self.a, case=self.c, action='finance.read').update(active=False)
-        self.assertEqual(self.client.get(url).status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            require(self.a, self.c, 'finance.read')
 
     def test_unreconciled_boundary_remains_unknown_not_zero(self):
         r=run(self.a,self.c,self.boundary(status='unreconciled'))
@@ -126,9 +128,8 @@ class ForecastOpeningBoundaryTests(TestCase):
         self.assertEqual(forecast.approved(r).pk,decision.pk)
         agent=investigate(self.a,self.c.pk,r.pk,rev(self.c))
         self.assertIn(v['openings'][0]['boundary']['evidence_id'],[e['id'] for e in agent.result['citations']])
-        self.client.force_login(self.a)
-        response=self.client.get(f'/cases/{self.c.pk}/finance/forecast/')
-        self.assertContains(response,'statement-2026-09-v1');self.assertContains(response,'Supplied opening snapshot boundaries')
+        self.assertEqual(forecast.opening_provenance(r.scenario), r.result['opening_provenance'])
+        self.assertEqual(r.result['opening_provenance'][0]['source_version'],'statement-2026-09-v1')
         scenario(self.a,self.c,self.embedded(source_version='statement-2026-09-v2'))
         with self.assertRaisesMessage(ValidationError,'newer'):forecast.ensure_current(r)
         r.refresh_from_db();decision.refresh_from_db()
@@ -191,4 +192,4 @@ class ForecastOpeningGroupTests(TestCase):
         for private in ['PRIVATE_BANK','PRIVATE_VERSION','boundary_at','opening_provenance','account-1','snapshot_sha256']:
             self.assertNotIn(private,text)
         self.client.force_login(reader)
-        self.assertEqual(self.client.get(f'/cases/{c.pk}/finance/forecast/').status_code,404)
+        self.assertEqual(self.client.get(f'/api/v1/projects/{c.pk}/month-end').status_code,404)

@@ -2,11 +2,10 @@ from datetime import timedelta
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
-from django.test import TransactionTestCase,Client
+from django.test import TransactionTestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,close_old_connections
 from django.utils import timezone
-from django.urls import reverse
 from apps.finance import followup_successors as d,receipt_followup as source,invoice_delivery,invoices
 from apps.finance.models import InvoiceIssue,InvoiceJob,CashVerification,ObligationEffect
 from apps.identity.models import Grant
@@ -18,7 +17,7 @@ from tests.helpers import rev,setup_case
 
 class FollowupSuccessorTests(TransactionTestCase):
     def fixture(self):
-        a,c,cov,iss,e=fixture();original=iss.job
+        a,c,cov,iss,e=fixture(identity=True);original=iss.job
         target=apply(a,c,note(a,c,iss,e),e)
         r,proof=request(a,c,original)
         p=d.propose(a,c.pk,r.pk,original.pk,target.pk,'legal_correction',proof.pk,'Synthetic exact legal correction lineage','proposal')
@@ -36,15 +35,13 @@ class FollowupSuccessorTests(TransactionTestCase):
         for bad in [{'relations':[]},{'evidence_kinds':[]},{'reviewer_id':None},{'allow_synthetic':False},{'valid_seconds':0},{'relations':['replay_archived_job']}]:
             with self.assertRaises(ValidationError):validate_reference(COMPONENT,SimpleNamespace(schema_ref=SCHEMA,content={**value,**bad}),c)
         with self.assertRaises(PermissionDenied):d.review(a,c.pk,p.pk,'approve',e.pk,'Self review forbidden','self')
-        reviewer_client=Client();reviewer_client.force_login(b)
-        response=reviewer_client.post(reverse('finance_receipt_followup',args=[c.pk]),{'action':'review_successor','proposal_id':p.pk,'verdict':'approve','evidence_id':e.pk,'note':'Independent lineage only, no effect approval','operation_key':'accept'})
-        self.assertEqual(response.status_code,302);review=d.Review.objects.get(proposal=p,operation_key='accept')
+        review=d.review(b,c.pk,p.pk,'approve',e.pk,'Independent lineage only, no effect approval','accept')
+        self.assertEqual(d.Review.objects.get(proposal=p,operation_key='accept'),review)
         self.assertEqual(d.review(b,c.pk,p.pk,'approve',e.pk,'Independent lineage only, no effect approval','accept').pk,review.pk)
         result=d.report(a,c.pk,r.pk)['lineage'][0];self.assertEqual(result['status'],'current');self.assertEqual(result['successor_receipt'],'present')
         self.assertFalse(result['execution_authorized']);self.assertFalse(result['debt_waived'])
-        client=Client();client.force_login(a);url=reverse('finance_receipt_followup',args=[c.pk])
-        self.assertContains(client.get(url),'Successor proposal history')
-        answer=client.post(url,{'action':'investigate','request_id':r.pk}).json();self.assertEqual(answer['successors'][0]['status'],'current');self.assertEqual(answer['effect_tools'],[])
+        answer=investigate(a,c.pk,r.pk)
+        self.assertEqual(answer['successors'][0]['status'],'current');self.assertEqual(answer['effect_tools'],[])
         with patch('apps.finance.followup_successors.timezone.now',return_value=timezone.now()+timedelta(hours=2)):
             self.assertEqual(d.report(a,c.pk,r.pk)['lineage'][0]['status'],'stale')
         for model,pk in [(d.Proposal,p.pk),(d.Review,review.pk)]:
@@ -78,16 +75,17 @@ class FollowupSuccessorTests(TransactionTestCase):
         transition(a,cfg.pk,'revoked')
         self.assertTrue(all(x['status']!='current' for x in d.report(a,c.pk,r.pk)['lineage']))
         from tests.billing_helpers import coverage,prices,usage,prepare,evidence
-        from tests.settlement_helpers import draft,approve
+        from tests.settlement_helpers import draft
+        from tests.obligation_helpers import approve_identified
         second=coverage(a,c,contract='different-obligation');prices(a,c,second)
         body='transaction_id,customer,service,contract,period,unit,quantity\ntx-distinct-obligation,client-example,api-usage,different-obligation,2026-10,request,12\n'
         prep=prepare(a,c,second,u=usage(a,c,second,body));invoice=draft(a,c,prep,reference='INV-DIFFERENT')
-        approve(a,c,invoice,{'invoice_review':evidence(a,c,'invoice_review','Synthetic distinct obligation invoice review')})
+        approve_identified(a,c,invoice,{'invoice_review':evidence(a,c,'invoice_review','Synthetic distinct obligation invoice review')})
         target=invoices.reserve(a,c.pk,invoice.pk,'issue','Finance',rev(c))
         with self.assertRaises(ValidationError):d.propose(a,c.pk,r.pk,p.original_id,target.pk,'intent_generation',e.pk,'Different obligation is not a successor','other-obligation')
 
     def test_normal_generation_replacement_unknown_receipt_and_successor(self):
-        from tests.settlement_helpers import fixture as settlement,draft,approve
+        from tests.settlement_helpers import fixture as settlement,draft
         from tests.obligation_helpers import approve_identified as approve
         from adapters.invoices import InternalInvoiceAdapter
         a,c,_,preparation,e=settlement();invoice=draft(a,c,preparation);approve(a,c,invoice,e)

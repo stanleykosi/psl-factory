@@ -8,7 +8,6 @@ from django.core.exceptions import ValidationError,PermissionDenied
 from django.core.management import call_command,load_command_class,CommandError
 from django.db import transaction,DatabaseError,connection
 from django.test import TestCase,TransactionTestCase,Client,override_settings
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Audit,Evidence
 from apps.identity.models import Grant
@@ -113,7 +112,7 @@ class NativeGuardTests(TestCase):
         value=pilot.observation(f['a'],f['c'],new.payload,new)
         self.assertEqual(value['bindings']['state'],'UNCONFIGURED')
         with self.assertRaises(ValidationError):d.review(f['b'],f['c'].pk,f['binding'].pk,'accept','Old selection')
-        self.assertIn('16 declared native',d.report(f['a'],f['c'],f['contract'])['coverage'])
+        self.assertIn(f'{len(pilot_guards.REGISTRY)} declared native',d.report(f['a'],f['c'],f['contract'])['coverage'])
 
     def test_report_and_native_guard_enforce_case_access_before_record_lookup(self):
         f=self.f
@@ -135,19 +134,11 @@ class NativeGuardTests(TestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():PilotBindingReview.objects.create(binding=b,actor=f['a'],sha256=b.sha256,verdict='accept',reason='self')
         with self.assertRaises(DatabaseError),transaction.atomic():PilotRuntimeReceipt.objects.create(binding=b,payload={'role':'worker'},sha256='0'*64,signature='1'*64)
 
-    def test_csrf_ui_binding_selection_review_web_observation_and_agent(self):
+    def test_binding_review_observation_and_agent(self):
         from apps.agents.pilot import investigate
-        f=self.f;client=Client(enforce_csrf_checks=True);client.force_login(f['b'])
-        url=reverse('pilot_binding',args=[f['c'].pk,f['binding'].pk]);response=client.get(url)
-        self.assertContains(response,'<h2>Action checks</h2>',html=True);self.assertEqual(response['Cache-Control'],'no-store')
-        self.assertEqual(client.post(url,{'verdict':'accept','reason':'test'}).status_code,403)
-        response=client.post(url,{'verdict':'accept','reason':'Engineering only','csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-        self.assertEqual(response.status_code,302)
-        client.force_login(f['a'])
+        f=self.f;d.review(f['b'],f['c'].pk,f['binding'].pk,'accept','Engineering only')
         with override_settings(PILOT_RUNTIME_IDENTITIES=f['profiles']),patch.dict(os.environ,environments()):
-            response=client.post(url,{'command':'observe_web','csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-            self.assertEqual(response.status_code,302)
-        form=client.get(reverse('pilot_bindings',args=[f['c'].pk,f['contract'].pk]));self.assertContains(form,'Expected fingerprints')
+            d.emit(f['a'],f['c'].pk,f['binding'].pk,'web')
         pack=pilot.capture(f['a'],f['c'].pk,f['contract'].pk);self.assertEqual(investigate(f['a'],f['c'].pk,pack.pk)['effect_tools'],[])
 
 
@@ -254,7 +245,8 @@ class NativeProcessTests(TransactionTestCase):
             env=os.environ.copy();env.update(PGDATABASE=connection.settings_dict['NAME'],PSL_PILOT_RUNTIME_IDENTITIES=json.dumps(f['profiles']),PSL_ENV='development',PSL_SECRET_KEY=settings.SECRET_KEY)
             result=subprocess.run([sys.executable,'manage.py','work_outbox','--pilot-binding',str(f['binding'].pk),'--pilot-observe-only'],env=env,capture_output=True,text=True,timeout=45)
             self.assertEqual(result.returncode,0,result.stderr);self.assertIn('business worker not invoked',result.stdout)
-            self.assertTrue(d.report(a,c,f['contract'])['worker_deployment_ready'])
+            report = d.report(a, c, f['contract'])
+            self.assertTrue(report['worker_deployment_ready'], report['receipts'])
             job=Outbox.objects.get();self.assertEqual(job.status,'pending');self.assertEqual(job.attempts,0)
             Grant.objects.filter(case=c,user=a,action='pilot.runtime.observe').update(active=False)
             result=subprocess.run([sys.executable,'manage.py','work_outbox','--pilot-binding',str(f['binding'].pk),'--pilot-observe-only'],env=env,capture_output=True,text=True,timeout=45)

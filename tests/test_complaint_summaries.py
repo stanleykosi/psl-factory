@@ -4,10 +4,9 @@ from datetime import timedelta
 from threading import Barrier
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
-from django.test import TransactionTestCase,Client
+from django.test import TransactionTestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,close_old_connections
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
@@ -47,9 +46,10 @@ class ComplaintSummaryTests(TransactionTestCase):
         value=d.read(b,c.pk,version.pk,reviewed=True);self.assertEqual(value['review'],accepted.pk)
         self.assertNotIn('source_references',value['result']['rows'][0]);self.assertNotIn('metrics',value['result']['rows'][0])
         with self.assertRaises(PermissionDenied):d.read(a,c.pk,version.pk,reviewed=True)
-        client=Client();client.force_login(b);self.assertContains(client.get(reverse('complaint_summaries',args=[c.pk])),'Period and scope complaint summaries')
-        response=client.get(reverse('complaint_summary_export',args=[c.pk,version.pk]));self.assertEqual(response.status_code,200);self.assertIn('attachment;',response['Content-Disposition'])
-        client.force_login(a);case=client.get(reverse('case',args=[c.pk]));self.assertNotContains(case,'Synthetic defined-period selected-case summary request')
+        from apps.core.evidence_access import public_evidence
+        self.assertEqual(value['review'],accepted.pk)
+        self.assertNotIn('Synthetic defined-period selected-case summary request',json.dumps(value['result']))
+        self.assertFalse(public_evidence(c.evidence.filter(pk=e.pk)).exists())
         for model in [d.Request,d.Version,d.Review]:
             with self.assertRaises(DatabaseError),transaction.atomic():model.objects.all().update(created_at=timezone.now())
         Grant.objects.filter(case=g['case'],user=b,action='support.read').update(active=False)

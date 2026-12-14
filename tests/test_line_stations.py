@@ -411,23 +411,49 @@ class FinanceLines(TestCase):
         self.assertEqual(walk(work('finance-ledger/v1'), row('held'))[0], 'observe')
         self.assertIsNone(walk(work('finance-ledger/v1', status='verified'), row('complete'))[0])
 
-    def test_business_unit_totals(self):
-        row = lambda stage: {'bu_observation': {'stage': stage}}
-        self.assertEqual(walk(work('finance-bu/v1', investigated=True), row('source_review'))[0], 'rule')
-        self.assertEqual(walk(work('finance-bu/v1'), row('result_review'))[0], 'review')
-        self.assertEqual(walk(work('finance-bu/v1'), row('disclosure_held'))[0], 'publish')
-        mine, other = steps(work('finance-bu/v1'), row('receipt'), panels=('business-units',))
-        self.assertEqual((mine['button'], other['text']), ('Go to the receipt', 'Waiting for the recipients to confirm receipt.'))
-        self.assertEqual(walk(work('finance-bu/v1'), row('complete'))[0], 'verify')
+    def test_business_unit_report(self):
+        """14 Dec 2026 (FL7 boards): eight stations. The native stages carry stations 1 to 3 and 7; year to date, the chart, the report's
+        review and the scope change are the Finance Lead's and the reviewer's own saves."""
+        row = lambda stage, **saved: {'bu_stage': stage, 'finance_saved': saved}
+        self.assertEqual([s.key for s in ls.LINES['finance-bu/v1'][0]], ['revenue', 'costs', 'totals', 'ytd', 'chart', 'review', 'publish', 'scope'])
+        self.assertEqual(walk(work('finance-bu/v1'), row('source_review'))[0], 'revenue')
+        self.assertEqual(walk(work('finance-bu/v1'), row('calculate'))[0], 'costs')
+        self.assertEqual(walk(work('finance-bu/v1'), row('result_review'))[0], 'totals')
+        # the totals are approved: the saved stations come before publishing, in the boards' order
+        self.assertEqual(walk(work('finance-bu/v1'), row('publish'))[0], 'ytd')
+        self.assertEqual(walk(work('finance-bu/v1'), row('publish', ytd=True))[0], 'chart')
+        self.assertEqual(walk(work('finance-bu/v1'), row('publish', ytd=True, chart=True))[0], 'review')
+        self.assertEqual(walk(work('finance-bu/v1'), row('publish', ytd=True, chart=True, report_review=True))[0], 'publish')
+        self.assertEqual(walk(work('finance-bu/v1'), row('receipt', ytd=True, chart=True, report_review=True))[0], 'publish')
+        done = row('complete', ytd=True, chart=True, report_review=True)
+        self.assertIsNone(walk(work('finance-bu/v1'), done)[0])
+        # Scope change is "any time": skipped until a request is saved, then open until it is decided
+        self.assertEqual(walk(work('finance-bu/v1'), done)[1]['scope'], 'skipped')
+        self.assertEqual(walk(work('finance-bu/v1'), row('complete', ytd=True, chart=True, report_review=True, scope='asked'))[0], 'scope')
+        # the reader's turn is theirs on that station only
+        mine, other = steps(work('finance-bu/v1'), {**row('result_review'), 'finance_acts': {'totals'}}, panels=('bu-stations',))
+        self.assertEqual((mine['for_you'], mine['button'], other['for_you']), (True, 'Go to the review', True))
+        _, other = steps(work('finance-bu/v1'), {**row('result_review'), 'finance_acts': set()}, panels=('bu-stations',))
+        self.assertEqual((other['for_you'], other['text']), (False, 'Waiting for the BU reviewer to review the totals.'))
 
-    def test_payroll_receipts_finish_the_line(self):
-        row = lambda stage: {'payroll': {'stage': stage}}
-        self.assertEqual(walk(work('finance-payroll/v1'), row('input_review'))[0], 'investigate')
-        self.assertEqual(walk(work('finance-payroll/v1'), row('match_review'))[0], 'match_review')
+    def test_payroll_costs(self):
+        """14 Dec 2026 (FL6 boards): seven stations. A reader who cannot open rows still sees the right stations, from the row's own stage."""
+        row = lambda stage, **saved: {'payroll_stage': stage, 'finance_saved': saved}
+        self.assertEqual(walk(work('finance-payroll/v1'), row('input_review'))[0], 'combine')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('combine_review'))[0], 'combine')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('match'))[0], 'match')
+        # the match is the preparer's until they send it, then the reviewer's
+        self.assertEqual(walk(work('finance-payroll/v1'), row('match_review'))[0], 'match')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('match_review', match=True))[0], 'match_review')
         self.assertEqual(walk(work('finance-payroll/v1'), row('aggregate_review'))[0], 'totals_review')
-        self.assertEqual(walk(work('finance-payroll/v1'), row('complete'))[0], 'receipts')              # not yet verified
-        self.assertIsNone(walk(work('finance-payroll/v1', status='verified'), row('complete'))[0])
-        self.assertEqual(walk(work('finance-payroll/v1'), {'payroll': {'recipient_only': True}})[0], 'investigate')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('publish'))[0], 'publish')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('receipt'))[0], 'bu_costs')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('complete', bu_costs=True))[0], 'other_costs')
+        self.assertEqual(walk(work('finance-payroll/v1'), row('complete', bu_costs=True, other_costs=True))[0], 'other_costs')   # not yet verified
+        self.assertIsNone(walk(work('finance-payroll/v1', status='verified'), row('complete', bu_costs=True, other_costs=True))[0])
+        # the engine's own stage still reads when the row has no station stage
+        self.assertEqual(walk(work('finance-payroll/v1'), {'payroll': {'stage': 'aggregate_review'}})[0], 'totals_review')
+        self.assertEqual(walk(work('finance-payroll/v1'), {'payroll': {'recipient_only': True}})[0], 'combine')
 
     def test_invoice(self):
         """14 Dec 2026 (F01 boards): three stations; the factory's ten steps run behind Prepare (tests/test_invoice_stations walks

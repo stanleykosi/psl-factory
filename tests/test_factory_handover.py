@@ -1,3 +1,4 @@
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from datetime import timedelta
@@ -5,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError
 from django.test import TestCase,TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.services import add_evidence
 from apps.core.models import Evidence
@@ -86,12 +86,16 @@ class FactoryHandoverTests(TestCase):
         self.assertEqual(f.work.status,'verified',f.work.finding);self.assertEqual(f.work.budget_limit,20000)
 
     def test_unassigned_allowance_and_missing_sources_are_plain_and_human_wait_has_no_continue_button(self):
-        f=setup(profile=False,known=False);self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk])
-        page=self.client.get(url);self.assertContains(page,'assigned when processing begins');self.assertNotContains(page,'0 of 0')
-        self.assertNotContains(page,"[&#x27;Provide");self.assertIn('Provide the controlled template',page.context['row']['next_action'])
-        configure(f);factory.run_until_wait(f.work.pk);f.work.refresh_from_db();page=self.client.get(url)
-        self.assertEqual(f.work.status,'waiting');self.assertNotContains(page,'Continue eligible work')
-        self.assertIn('Provide the controlled template',page.context['row']['next_action'])
+        f = setup(profile=False, known=False)
+        self.assertEqual(f.work.budget_limit, 0)
+        self.assertIn('Provide the controlled template', factory_api.row(f.actor, f.work)['next_action'])
+        configure(f)
+        factory.run_until_wait(f.work.pk)
+        f.work.refresh_from_db()
+        row = factory_api.row(f.actor, f.work)
+        self.assertEqual(f.work.status, 'waiting')
+        self.assertFalse(row['can_advance'])
+        self.assertIn('Provide the controlled template', row['next_action'])
     def test_held_original_retry_uses_same_publication_and_lifetime_allowance(self):
         from adapters.publications import InternalPublicationAdapter
         class RefuseBeforeSend(InternalPublicationAdapter):
@@ -101,9 +105,10 @@ class FactoryHandoverTests(TestCase):
             factory.run_once(f.work.pk,adapter=RefuseBeforeSend());f.work.refresh_from_db()
             if PublicationJob.objects.filter(publication__factory_work=f.work,status='held').exists():break
         job=PublicationJob.objects.get(publication__factory_work=f.work);self.assertEqual(job.status,'held');spent=f.work.budget_used
-        self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk]);self.assertContains(self.client.get(url),'Retry original delivery')
-        self.assertRedirects(self.client.post(url,{'action':'operate_delivery','revision':f.work.revision,'case_revision':rev(f.case),'job':job.pk,
-            'operation':'retry','reason':'Current authority and package checked after synthetic pre-send refusal'}),url)
+        original = next(row for row in handover.projection(f.actor, f.work)['jobs'] if row.pk == job.pk)
+        self.assertTrue(original.can_retry)
+        handover.operate(f.actor, f.work.pk, f.work.revision, rev(f.case), job.pk, 'retry',
+                         'Current authority and package checked after synthetic pre-send refusal')
         f.work.refresh_from_db();self.assertEqual(f.work.budget_used,spent)
         factory.run_until_wait(f.work.pk);ack(f);factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'verified',f.work.finding);self.assertEqual(f.work.budget_limit,20000)
@@ -163,9 +168,11 @@ class FactoryHandoverTests(TestCase):
         activate(f.actor,f.case,'D11.recipient_grant_refs',refs,f.e['policy_decision']);ready(f);factory.run_until_wait(f.work.pk);f.work.refresh_from_db();r=receipt(f)
         with self.assertRaisesMessage(ValidationError,'own exact'):
             handover.acknowledge(f.actor,f.work.pk,f.work.revision,rev(f.case),r.pk,'received',f.e['requirements'].pk,'The sender cannot impersonate actual receipt')
-        self.client.force_login(receiver);url=reverse('factory_detail',args=[f.work.pk]);page=self.client.get(url)
-        self.assertContains(page,'Record your actual receipt or gaps');self.assertNotContains(page,'Continue eligible work')
-        generic=self.client.get(reverse('case',args=[f.case.pk]));self.assertEqual(list(generic.context['runs']),[])
+        self.client.force_login(receiver)
+        row = factory_api.row(receiver, f.work)
+        self.assertTrue(row['needs_me'])
+        self.assertFalse(row['can_advance'])
+        self.assertFalse(factory_api.public_runs(receiver, f.case).exists())
         api = f'/api/v1/work/{f.work.pk}/support-receipt'
         options = self.client.get(api)
         self.assertEqual(options.status_code, 200, options.content)
@@ -196,10 +203,11 @@ class FactoryHandoverTests(TestCase):
         successor=f.evidence('support_document')
         with self.assertRaisesMessage(ValidationError,'Resolve original delivery'):
             handover.correct(f.actor,f.work.pk,f.work.revision,rev(f.case),dict(f.inputs,support_document=successor.pk),'Cannot replace the unresolved original job')
-        self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk]);page=self.client.get(url)
-        self.assertContains(page,'Cancel unreceived delivery');self.assertNotContains(page,'Retry original delivery')
-        self.assertRedirects(self.client.post(url,{'action':'operate_delivery','revision':f.work.revision,'case_revision':rev(f.case),'job':job.pk,
-            'operation':'cancel','reason':'No receipts exist; stop the held original reservation before reviewed source correction'}),url)
+        original = next(row for row in handover.projection(f.actor, f.work)['jobs'] if row.pk == job.pk)
+        self.assertTrue(original.can_cancel)
+        self.assertFalse(original.can_retry)
+        handover.operate(f.actor, f.work.pk, f.work.revision, rev(f.case), job.pk, 'cancel',
+                         'No receipts exist; stop the held original reservation before reviewed source correction')
         job.refresh_from_db();self.assertEqual(job.status,'cancelled')
         self.assertEqual(Publication.objects.filter(factory_work=f.work).count(),1)
 
@@ -208,7 +216,7 @@ class FactoryHandoverTests(TestCase):
         from apps.policy.factory_validators import HANDOVER_COMPONENT,HANDOVER_SCHEMA,validate_reference
         f=setup(profile=False);other=get_user_model().objects.create_user(username='ungranted-handover-admin',is_superuser=True)
         value=json.loads(Path('fixtures/factory-handover.json').read_text());value.pop('classification')
-        for changes in [{'review_role':'Head of PMO'},{'information_resolver_id':f.actor.pk},{'executor_id':other.pk},{'required_evidence_kinds':['p14_inputs']},{'tokens_per_call':20001},{'actual_receipt_automatic':True}]:
+        for changes in [{'review_role':'Head of PMO'},{'information_resolver_id':f.actor.pk},{'executor_id':other.pk},{'required_evidence_kinds':['p14_inputs']},{'max_tokens': 20000, 'tokens_per_call': 20001},{'actual_receipt_automatic':True}]:
             with self.assertRaises(ValidationError):validate_reference(HANDOVER_COMPONENT,SimpleNamespace(schema_ref=HANDOVER_SCHEMA,content=dict(value,**changes)),f.case)
         self.assertEqual(validate_reference(HANDOVER_COMPONENT,SimpleNamespace(schema_ref=HANDOVER_SCHEMA,content=value),f.case),value)
 
@@ -216,7 +224,8 @@ class FactoryHandoverTests(TestCase):
         f=setup();ready(f);factory.run_until_wait(f.work.pk);ack(f);factory.run_until_wait(f.work.pk);f.work.refresh_from_db();old=receipt(f);v=handover.document(f.work)
         replacement=create_version(f.actor,f.case.pk,v.template_id,v.document.title,v.audience,v.fields,rev(f.case),document_id=v.document_id)
         self.assertTrue(handover.projection(f.actor,f.work)['readiness_changed'])
-        self.client.force_login(f.actor);self.assertEqual(self.client.get(reverse('home')+'?queue=verified').context['rows'],[])
+        self.client.force_login(f.actor)
+        factory_api.changed_after_verification(self, f.work)
         with self.assertRaises(DatabaseError),transaction.atomic():
             Publication.objects.create(version=replacement,review=None,actor=f.publisher,policies=old.publication.policies,recipient_ids=[f.actor.pk],
                 retention_days=30,operation_key='synthetic:unbound-handover-version',factory_work=f.work,factory_policy=f.work.policy,factory_source=f.work.source_head)
@@ -234,8 +243,10 @@ class FactoryHandoverTests(TestCase):
         job=PublicationJob.objects.get(publication__factory_work=f.work);self.assertIsNotNone(claim_publication(case_id=f.case.pk,job_id=job.pk))
         factory.manage(f.actor,f.work.pk,f.work.revision,'cancel');f.work.refresh_from_db();spent=f.work.budget_used
         PublicationJob.objects.filter(pk=job.pk).update(lease_until=timezone.now()-timedelta(seconds=1))
-        self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk]);self.assertContains(self.client.get(url),'Reconcile original delivery')
-        self.assertRedirects(self.client.post(url,{'action':'reconcile','revision':f.work.revision}),url)
+        self.client.force_login(f.actor)
+        url = f'work/{f.work.pk}'
+        self.assertIn('reconcile', factory_api.read(self, url)['actions'])
+        factory_api.send(self, url + '/actions', {'action': 'reconcile', 'expected_revision': f.work.revision}, status=202)
         f.work.refresh_from_db();job.refresh_from_db();self.assertEqual(job.status,'unknown');self.assertFalse(PublicationReceipt.objects.filter(publication=job.publication).exists())
         with self.assertRaisesMessage(ValidationError, 'receipt-only reconciliation'):
             handover.operate(f.actor,f.work.pk,f.work.revision,rev(f.case),job.pk,'cancel','A missing receipt cannot settle the original')
@@ -252,25 +263,36 @@ class FactoryHandoverTests(TestCase):
         self.assertEqual(f.work.status,'verified',f.work.finding);self.assertTrue(DeliveryRecord.objects.filter(pk=old.pk,data__status='gaps').exists())
         proof=handover.verify(f.work);self.assertTrue(proof['verified'])
         for flag in ['separate_handover_approval','closure_approved','financial_release_granted','deployment_authorized','external_authenticity_verified']:self.assertIs(proof[flag],False)
-        self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]));self.assertContains(page,'SYNTHETIC Support operations instructions')
-        self.assertContains(page,'actual recipient acknowledgement');self.assertEqual(page['Cache-Control'],'no-store')
+        self.client.force_login(f.actor)
+        panel = factory_api.read(self, f'work/{f.work.pk}/support-receipt')
+        self.assertEqual(panel['document']['id'], v.pk)
+        self.assertIn('SYNTHETIC Support operations instructions', str(panel['document']['sections']))
+        self.assertEqual([(row['id'], row['status']) for row in panel['receipts']], [(r.pk, 'received')])
 
     def test_configured_native_document_review_is_exact_and_separate_from_receiving(self):
         f=setup(review=True);ready(f);factory.run_until_wait(f.work.pk);f.work.refresh_from_db();v=handover.document(f.work)
         self.assertIsNotNone(v);self.assertFalse(Publication.objects.filter(factory_work=f.work).exists())
         self.assertEqual(HumanTask.objects.filter(version=v,status='open').count(),1);self.client.force_login(f.actor)
-        url=reverse('factory_detail',args=[f.work.pk]);page=self.client.get(url);self.assertContains(page,'Review the exact handover document')
-        self.assertContains(page,'Exact recipient document');self.assertContains(page,'SYNTHETIC Support operations instructions')
-        self.assertNotContains(page,v.fields['executive_summary']['text']);self.assertNotContains(page,v.fields['status']['text'])
-        self.assertNotContains(page,'Continue eligible work')
+        row = factory_api.row(f.actor, f.work)
+        self.assertTrue(row['handover']['can_review'])
+        self.assertFalse(row['can_advance'])
+        reviewed = row['handover']['document']
+        self.assertEqual(reviewed, v)
+        sections = str(reviewed.payload['sections'])
+        self.assertIn('SYNTHETIC Support operations instructions', sections)
+        self.assertNotIn(v.fields['executive_summary']['text'], sections)
+        self.assertNotIn(v.fields['status']['text'], sections)
         from apps.workflows.factory_progress import set_progress
         from apps.workflows.models import FactoryProgress
         progress = set_progress(f.actor, f.work.pk, f.work.revision, True)
         FactoryProgress.objects.filter(pk=progress.pk).update(status='waiting', observation='review-pending')
-        response=self.client.post(url,{'action':'review','revision':f.work.revision,'case_revision':rev(f.case),'version':v.pk,'verdict':'approve','note':'Exact synthetic controlled package reviewed'})
+        factory_api.review(self, f.work, 'document', version_id=v.pk, verdict='approve',
+                           note='Exact synthetic controlled package reviewed')
         progress.refresh_from_db()
         self.assertEqual(progress.observation, '')
-        self.assertRedirects(response,url);factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'waiting')
+        factory.run_until_wait(f.work.pk)
+        f.work.refresh_from_db()
+        self.assertEqual(f.work.status, 'waiting')
         ack(f);factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'verified',f.work.finding)
 
     def test_unknown_intake_and_missing_profile_or_publisher_do_not_prevent_capture_and_correction(self):

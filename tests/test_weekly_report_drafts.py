@@ -1,5 +1,4 @@
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Evidence
@@ -31,65 +30,64 @@ class WeeklyReportDraftTests(TestCase):
             HumanTask, ControlledReview, Publication, PublicationJob,
         ))
 
-    def completed_parts(self):
-        return dict(self.narrative, **{
-            name + '_citations': [self.notes.pk] for name in self.narrative
-        })
+    def partial(self, text):
+        return {key: {'text': text if key == 'status' else '', 'evidence_ids': [self.notes.pk] if key == 'status' else []}
+                for key in self.narrative}
+
+    def submit(self, url, body, expected=201):
+        response = self.client.post(url, body, content_type='application/json')
+        self.assertEqual(response.status_code, expected, response.content)
+        return response.json()
 
     def test_private_intake_keeps_partial_fields_without_starting_and_fences_submission(self):
-        url = reverse('factory_create')
-        query = {'definition': reporting.DEFINITION, 'case': self.case.pk}
+        url = f'/api/v1/projects/{self.case.pk}/weekly-report-intake'
         revision = rev(self.case)
-        base = dict(query, revision=revision, key='DRAFT-WEEKLY-PRIVATE')
+        selection = dict(self.inputs, content_id=None)
+        base = dict(case_revision=revision, key='DRAFT-WEEKLY-PRIVATE', selection=selection,
+                    reference='Private sample weekly report', background=True)
         original = self.counts()
-        first = dict(base, action='save_draft', status='Early private report wording',
-                     status_citations=[self.notes.pk], background='on')
-        self.assertEqual(self.client.post(url, first).status_code, 302)
+        first = dict(base, action='save_draft', draft_id=None, parts=self.partial('Early private report wording'),
+                     selection=dict(selection, start_at='', end_at='', template_id=None))
+        self.submit(url, first)
         saved = WeeklyReportDraftVersion.objects.get(author=self.actor, case=self.case)
         self.assertEqual(self.counts(), original)
         self.assertEqual(rev(self.case), revision)
-        reopened = self.client.get(url, query)
-        self.assertContains(reopened, 'Private draft saved')
-        self.assertContains(reopened, first['status'])
-        self.assertEqual(reopened.context['form'].initial['draft_version'], saved.pk)
-        self.assertEqual(reopened.context['inputs_form'].initial['status_citations'], [self.notes.pk])
-        self.assertEqual(reopened.context['inputs_form'].initial['start_at'], '')
+        reopened = self.client.get(url).json()['draft']
+        self.assertEqual(reopened['id'], saved.pk)
+        self.assertEqual(reopened['values']['parts'], first['parts'])
+        self.assertEqual(reopened['values']['selection'], first['selection'])
 
         Grant.objects.create(user=self.preparer, case=self.case, action='factory.start')
         self.client.force_login(self.preparer)
-        self.assertNotContains(self.client.get(url, query), first['status'])
-        forged = self.client.post(url, dict(first, draft_version=saved.pk))
-        self.assertContains(forged, 'The saved draft changed.')
+        self.assertIsNone(self.client.get(url).json()['draft'])
+        self.submit(url, dict(first, draft_id=saved.pk), 422)
         self.assertEqual(WeeklyReportDraftVersion.objects.count(), 1)
         self.client.force_login(self.actor)
 
         start_grant = Grant.objects.filter(user=self.actor, case=self.case, action='factory.start')
         start_grant.update(active=False)
-        unavailable = self.client.get(url, query)
-        self.assertNotIn(first['status'], unavailable.content.decode())
-        self.client.post(url, dict(first, draft_version=saved.pk))
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.submit(url, dict(first, draft_id=saved.pk), 404)
         self.assertEqual(WeeklyReportDraftVersion.objects.count(), 1)
         start_grant.update(active=True)
 
-        second = dict(first, status='Second private report wording', draft_version=saved.pk)
-        self.assertEqual(self.client.post(url, second).status_code, 302)
+        second = dict(first, parts=self.partial('Second private report wording'), draft_id=saved.pk)
+        self.submit(url, second)
         current = WeeklyReportDraftVersion.objects.latest('pk')
         self.assertNotEqual(current.pk, saved.pk)
-        self.assertContains(self.client.post(url, dict(second, status='Stale correction')), 'The saved draft changed.')
+        self.submit(url, dict(second, parts=self.partial('Stale correction')), 422)
         self.assertEqual(WeeklyReportDraftVersion.objects.count(), 2)
-        incomplete = dict(base, action='start', draft_version=current.pk,
-                          start_at=self.inputs['start_at'], end_at=self.inputs['end_at'],
-                          reference='Private sample weekly report')
-        self.assertContains(self.client.post(url, incomplete), 'Choose a client report template before continuing.')
+        incomplete = dict(base, action='start', draft_id=current.pk, parts=self.content_body['sections'])
+        self.submit(url, dict(incomplete, selection=dict(selection, template_id=None)), 422)
         self.assertEqual(self.counts(), original)
 
-        valid = dict(incomplete, template_id=self.template.pk, background='on', **self.completed_parts())
-        self.assertEqual(self.client.post(url, valid).status_code, 302)
+        valid = incomplete
+        self.submit(url, valid)
         work = FactoryWork.objects.get(case=self.case, key=base['key'])
         self.assertTrue(FactoryProgress.objects.filter(work=work).exists())
         self.assertEqual(WeeklyReportDraftVersion.objects.latest('pk').submitted_work_id, work.pk)
         submitted = self.counts()
-        self.assertContains(self.client.post(url, dict(valid, revision=rev(self.case))), 'The saved draft changed.')
+        self.submit(url, dict(valid, case_revision=rev(self.case)), 422)
         self.assertEqual(self.counts(), submitted)
         self.assertEqual(WeeklyReportDraftVersion.objects.count(), 3)
 
@@ -110,17 +108,17 @@ class WeeklyReportDraftTests(TestCase):
         source = self.work.source_head_id
         revision = self.work.revision
         case_revision = rev(self.case)
-        url = reverse('factory_detail', args=[self.work.pk]) + '?edit=1'
+        url = f'/api/v1/work/{self.work.pk}/weekly-report'
         baseline = self.counts()
-        before = self.client.get(url)
-        self.assertContains(before, 'Returned for changes')
-        self.assertContains(before, 'Save draft')
-        self.assertEqual(before.context['inputs_form'].initial['status_citations'], [self.notes.pk])
-        partial = {'action': 'save_draft', 'revision': revision, 'case_revision': case_revision,
-                   'start_at': self.inputs['start_at'], 'end_at': self.inputs['end_at'],
-                   'template_id': self.template.pk, 'status': 'Private returned correction wording',
-                   'status_citations': [self.notes.pk], 'reason': 'Reviewing additional sample source'}
-        self.assertEqual(self.client.post(url, partial).status_code, 302)
+        before = self.client.get(url).json()
+        self.assertTrue(before['can_correct'])
+        self.assertEqual(before['return_review_id'], decision.pk)
+        self.assertEqual(before['editable_parts']['status']['evidence_ids'], [self.notes.pk])
+        text = 'Private returned correction wording'
+        partial = {'action': 'save_draft', 'expected_revision': revision, 'case_revision': case_revision,
+                   'draft_id': None, 'parts': self.partial(text), 'selection': dict(self.inputs, content_id=None),
+                   'reason': 'Reviewing additional sample source'}
+        self.submit(url, partial)
         draft = WeeklyReportDraftVersion.objects.get(work=self.work, author=self.actor)
         self.assertEqual((draft.source_head_id, draft.return_review_id), (source, decision.pk))
         self.work.refresh_from_db()
@@ -129,28 +127,25 @@ class WeeklyReportDraftTests(TestCase):
         self.assertEqual(rev(self.case), case_revision)
         progress.refresh_from_db()
         self.assertEqual(progress.available_at, available)
-        reopened = self.client.get(url)
-        self.assertContains(reopened, partial['status'])
-        self.assertContains(reopened, decision.note)
-        self.assertEqual(reopened.context['correction_reason'], partial['reason'])
-        self.assertEqual(reopened.context['inputs_form'].initial['status_citations'], [self.notes.pk])
-        self.assertEqual(reopened.context['inputs_form'].initial['next_steps'], '')
+        reopened = self.client.get(url).json()
+        self.assertEqual(reopened['draft']['values']['parts'], partial['parts'])
+        self.assertEqual(reopened['draft']['values']['reason'], partial['reason'])
+        self.assertEqual(reopened['return_review_id'], decision.pk)
 
         other = self.preparer
         for action in ('factory.read', 'factory.manage'):
             Grant.objects.create(user=other, case=self.case, action=action)
         self.client.force_login(other)
-        self.assertNotContains(self.client.get(url), partial['status'])
-        self.assertContains(self.client.post(url, dict(partial, draft_version=draft.pk)), 'The saved draft changed.')
+        self.assertNotContains(self.client.get(url), text)
+        self.submit(url, dict(partial, draft_id=draft.pk), 422)
         self.assertEqual(WeeklyReportDraftVersion.objects.count(), 1)
         self.client.force_login(self.actor)
-        invalid = dict(partial, action='correct', draft_version=draft.pk)
-        self.assertContains(self.client.post(url, invalid), 'Choose at least one record for this part.')
+        invalid = dict(partial, action='correct', draft_id=draft.pk)
+        self.submit(url, invalid, 422)
         self.assertEqual(self.counts(), baseline)
 
-        valid = dict(invalid, **self.completed_parts())
-        valid['status'] = partial['status']
-        self.assertEqual(self.client.post(url, valid).status_code, 302)
+        valid = dict(invalid, parts={**self.content_body['sections'], 'status': partial['parts']['status']})
+        self.submit(url, valid)
         self.work.refresh_from_db()
         self.assertNotEqual(self.work.source_head_id, source)
         self.assertEqual(WeeklyReportDraftVersion.objects.latest('pk').submitted_work_id, self.work.pk)
@@ -159,13 +154,13 @@ class WeeklyReportDraftTests(TestCase):
         self.assertLessEqual(progress.available_at, timezone.now())
         self.assertEqual(FactoryProgress.objects.filter(work=self.work).count(), 1)
         submitted = self.counts()
-        old_action = dict(valid, revision=self.work.revision, case_revision=rev(self.case))
-        self.assertContains(self.client.post(url, old_action), 'The saved draft changed.')
+        old_action = dict(valid, expected_revision=self.work.revision, case_revision=rev(self.case))
+        self.submit(url, old_action, 422)
         self.assertEqual(self.counts(), submitted)
         self.advance()
         successor = reporting.document(self.work)
         self.assertNotEqual(successor.pk, earlier.pk)
-        self.assertEqual(successor.fields['status']['text'], partial['status'])
+        self.assertEqual(successor.fields['status']['text'], text)
         self.assertTrue(HumanTask.objects.filter(version=successor, status='open').exists())
         self.assertTrue(ControlledReview.objects.filter(pk=decision.pk, version=earlier, verdict='return').exists())
         self.assertFalse(Publication.objects.filter(factory_work=self.work).exists())

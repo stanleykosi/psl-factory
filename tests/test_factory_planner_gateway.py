@@ -1,4 +1,5 @@
 """Opaque planning protocol over real authenticated HTTP and native PostgreSQL services."""
+from tests import current_factory_checks as factory_api
 import json
 from django.test import TestCase
 from apps.workflows import factory
@@ -122,18 +123,17 @@ class FactoryPlannerGuardTests(TestCase):
             self.assertNotIn('approve',json.dumps(receipt.result));self.assertFalse(FinanceRun.objects.exists())
 
     def test_operator_ui_recovers_receipt_after_policy_withdrawal_without_new_authority(self):
-        from django.urls import reverse
-        from django.test import Client
+        from apps.agents import factory_coordinator
         from apps.policy.services import transition
         with endpoint() as state:
             f=gateway(state,prefix='operator-plan');work=f['work'];historical_request(f,state);spent=work.budget_used
             transition(f['actor'],f['coordination'].pk,'revoked')
-            self.client.force_login(f['actor']);url=reverse('factory_detail',args=[work.pk])
-            page=self.client.get(url);self.assertEqual(page.status_code,200);self.assertContains(page,'Check original planning response')
-            secure=Client(enforce_csrf_checks=True);secure.force_login(f['actor'])
-            lookup=reverse('factory_coordinator_reconcile',args=[work.pk])
-            self.assertEqual(secure.post(lookup,{'revision':work.revision}).status_code,403)
-            response=self.client.post(lookup,{'revision':work.revision});self.assertEqual(response.status_code,302)
+            self.client.force_login(f['actor'])
+            detail=factory_api.read(self,f'work/{work.pk}')
+            self.assertEqual(detail['state'],'effect_uncertain')
+            self.assertTrue(factory_coordinator.presentation(f['actor'],work)['can_lookup'])
+            factory_api.csrf_denied(self,f['actor'],f'work/{work.pk}/actions',{'action':'reconcile','expected_revision':work.revision})
+            factory_coordinator.reconcile(f['actor'],work.pk,work.revision)
             work.refresh_from_db();self.assertEqual(work.budget_used,spent);self.assertEqual(state['planning_calls'],1)
             self.assertEqual(FactoryPlanningReceipt.objects.count(),1)
             self.assertFalse(factory.run_once(work.pk));self.assertFalse(FinanceRun.objects.exists())

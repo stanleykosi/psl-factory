@@ -7,7 +7,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.rfp import investigate_rfp
@@ -26,30 +25,27 @@ class RFPTeamInputFactTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.actor)
-        self.url = reverse('rfp', args=[self.case.pk])
+        self.url = f'/api/v1/received-bids/{self.case.pk}/team-inputs'
         self.received = timezone.now().replace(microsecond=0) - timedelta(minutes=7)
 
     def command(self, team, evidence, **extras):
-        return {'action': 'contribute', 'revision': rev(self.case), 'team': team, 'evidence': evidence,
-            'received_at': timezone.localtime(self.received).strftime('%Y-%m-%dT%H:%M:%S'),
+        return {'revision': rev(self.case), 'team': team, 'evidence_id': evidence,
+            'received_at': timezone.localtime(self.received).isoformat(),
             'source_party': 'Sample department spokesperson', 'summary': 'Sample estimate supported by the selected evidence.',
-            'attested': 'on', **extras}
+            'attested': True, 'person_days': None, **extras}
 
     def test_zero_and_unknown_are_captured_separately_and_used_as_current_evidence(self):
         root = rfp.root(self.case)
         previous = root.current_intake.contributions.get(team='Engineering')
         self.assertIsNone(previous.received_at)
         with timezone.override('Africa/Lagos'):
-            self.assertContains(self.client.get(self.url), 'Received at (Africa/Lagos)')
             earlier = self.command('Engineering', self.evidence['engineering_estimate'].pk, person_days='0')
-            self.assertEqual(self.client.post(self.url, earlier).status_code, 302)
-            refreshed = self.command('Security', self.evidence['security_estimate'].pk, person_days='')
-            self.assertEqual(self.client.post(self.url, refreshed).status_code, 302)
+            self.assertEqual(self.client.post(self.url, earlier, content_type='application/json').status_code, 201)
+            refreshed = self.command('Security', self.evidence['security_estimate'].pk, person_days=None)
+            self.assertEqual(self.client.post(self.url, refreshed, content_type='application/json').status_code, 201)
             page = self.client.get(self.url)
-            self.assertContains(page, timezone.localtime(self.received).strftime('%d %b %Y %H:%M:%S %Z'))
+            self.assertEqual(page.status_code, 200)
             self.assertContains(page, 'Sample department spokesperson')
-            self.assertContains(page, 'Time unavailable')
-            self.assertContains(page, 'person-days')
         zero = root.current_intake.contributions.filter(team='Engineering').latest('pk')
         unknown = root.current_intake.contributions.filter(team='Security').latest('pk')
         self.assertEqual((zero.received_at, zero.person_days), (self.received, Decimal('0.000')))
@@ -83,10 +79,10 @@ class RFPTeamInputFactTests(TestCase):
         self.assertNotIn('source_party', inputs['Engineering'])
         self.assertNotIn('summary', inputs['Engineering'])
 
-        stale = self.client.post(self.url, earlier)
-        self.assertContains(stale, 'Stale revision')
-        corrected = self.client.post(self.url, self.command('Engineering', self.evidence['engineering_estimate'].pk, person_days='2.125'))
-        self.assertEqual(corrected.status_code, 302)
+        stale = self.client.post(self.url, earlier, content_type='application/json')
+        self.assertEqual(stale.status_code, 409)
+        corrected = self.client.post(self.url, self.command('Engineering', self.evidence['engineering_estimate'].pk, person_days='2.125'), content_type='application/json')
+        self.assertEqual(corrected.status_code, 201)
         self.assertEqual(root.current_intake.contributions.filter(team='Engineering').latest('pk').person_days, Decimal('2.125'))
         with self.assertRaises(ValidationError):
             rfp.current_response(self.case, current.pk)
@@ -98,13 +94,13 @@ class RFPTeamInputFactTests(TestCase):
         for extras in [{'received_at': ''}, {'received_at': (timezone.now()+timedelta(days=1)).isoformat()},
                        {'person_days': '-1'}, {'person_days': '1.2345'}, {'attested': ''}]:
             with self.subTest(extras=extras):
-                self.assertEqual(self.client.post(self.url, self.command('Engineering', proof, **extras)).status_code, 200)
+                self.assertEqual(self.client.post(self.url, self.command('Engineering', proof, **extras), content_type='application/json').status_code, 422)
         outsider = get_user_model().objects.create_user(username='sample-bid-qa-only')
         Grant.objects.bulk_create([Grant(case=self.case, user=outsider, action=action)
                                    for action in ['case.read', 'rfp.read', 'rfp.contribute:QA']])
         self.client.force_login(outsider)
-        form = next(panel['form'] for panel in self.client.get(self.url).context['commands'] if panel['action']=='contribute')
-        self.assertEqual(list(form.fields['team'].choices), [('QA', 'QA')])
+        choices = self.client.get(self.url).json()['choices']
+        self.assertEqual([item['team'] for item in choices], ['QA'])
         with self.assertRaises(PermissionDenied):
             rfp.record_team_input(outsider, self.case.pk, 'Engineering', proof, rev(self.case), received_at=self.received,
                                   source_party='Sample source', summary='Sample input', person_days='1', attested=True)
@@ -126,6 +122,9 @@ class RFPTeamInputFactTests(TestCase):
 
         recorder = get_user_model().objects.create_user(username='sample-browser-team-recorder')
         sample = prepare(recorder)
+        self.client.force_login(recorder)
+        self.assertEqual(self.client.get(sample['team_input']).status_code, 200)
+        self.assertEqual(self.client.get(sample['work_path']).status_code, 200)
         case = Case.objects.get(pk=sample['case'])
         bid = rfp.root(case)
         self.assertNotEqual(sample['assigned_pm'], recorder.pk)
