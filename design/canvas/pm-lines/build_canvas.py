@@ -1,6 +1,6 @@
 """Builds project/canvas.json for the PM line stations canvas from the board files present.
 
-The P01 boards (My work, the work page, Notifications) get page P1 after Overview. Each line gets its own page; its station boards sit in one row in station order. The F01 boards (Finance: Invoicing, i.e. the invoice line, Finance's Invoices page and a project's Money tab) get page F1 after the line pages. Run after adding boards.
+The P01 boards (My work, the work page, Notifications) get page P1 after Overview. Each line gets its own page; its station boards sit in one row in station order. The F01 boards (Finance: Invoicing, i.e. the invoice line, Finance's Invoices page and a project's Money tab) get page F1 after the line pages. The A01 concept boards (Tola doing PM jobs from the chat) get page A1, desktop in a row with each phone under its concept. Run after adding boards.
 """
 import json, re, pathlib, datetime
 
@@ -91,6 +91,19 @@ def main():
                 w, h = preview(f)
                 boards[f.name] = {'x': xs.get(f.name.replace('-phone.dc.html', ''), x), 'y': tallest + 160, 'w': w, 'h': h, 'page': 'f1', 'title': title(f)}
                 order.append(f.name)
+    a01 = sorted(ROOT.glob('A01-concept-*.dc.html'))
+    if a01:
+        pages.append({'id': 'a1', 'name': 'A1 \u00b7 Assistant: four concepts'})
+        x, xs, tallest = 0, {}, 0
+        for f in [f for f in a01 if f.name.endswith('-desktop.dc.html')]:
+            w, h = preview(f)
+            boards[f.name] = {'x': x, 'y': 0, 'w': w, 'h': h, 'page': 'a1', 'title': title(f), 'expand': 'fill'}
+            order.append(f.name); xs[f.name.split('-')[2]] = x
+            x += w + 80; tallest = max(tallest, h)
+        for f in [f for f in a01 if f.name.endswith('-phone.dc.html')]:
+            w, h = preview(f)
+            boards[f.name] = {'x': xs.get(f.name.split('-')[2], x), 'y': tallest + 160, 'w': w, 'h': h, 'page': 'a1', 'title': title(f)}
+            order.append(f.name)
     canvas = {
         'v': 3,
         'createdOnFiles': old.get('createdOnFiles', {'v': 1, 'at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}),

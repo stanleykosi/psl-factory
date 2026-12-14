@@ -85,6 +85,10 @@
   {
    "id": "f1",
    "name": "F1 · Invoicing"
+  },
+  {
+   "id": "a1",
+   "name": "A1 · Assistant: four concepts"
   }
  ],
  "boards": {
@@ -1456,6 +1460,74 @@
    "h": 1936,
    "page": "f1",
    "title": "F01 Invoicing · Money tab (PM) · phone"
+  },
+  "A01-concept-a-chat-cards-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2505,
+   "page": "a1",
+   "title": "A01 Concept A &#183; Chat with action cards &#183; desktop",
+   "expand": "fill"
+  },
+  "A01-concept-b-live-station-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 2184,
+   "page": "a1",
+   "title": "A01 Concept B &#183; Chat + live station &#183; desktop",
+   "expand": "fill"
+  },
+  "A01-concept-c-checklist-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 2438,
+   "page": "a1",
+   "title": "A01 Concept C &#183; Checklist conversation &#183; desktop",
+   "expand": "fill"
+  },
+  "A01-concept-d-task-sheet-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 2840,
+   "page": "a1",
+   "title": "A01 Concept D &#183; Task sheet &#183; desktop",
+   "expand": "fill"
+  },
+  "A01-concept-a-phone.dc.html": {
+   "x": 0,
+   "y": 3000,
+   "w": 390,
+   "h": 1126,
+   "page": "a1",
+   "title": "A01 Concept A &#183; phone &#183; confirm"
+  },
+  "A01-concept-b-phone.dc.html": {
+   "x": 1520,
+   "y": 3000,
+   "w": 390,
+   "h": 1036,
+   "page": "a1",
+   "title": "A01 Concept B &#183; phone &#183; confirm"
+  },
+  "A01-concept-c-phone.dc.html": {
+   "x": 3040,
+   "y": 3000,
+   "w": 390,
+   "h": 1059,
+   "page": "a1",
+   "title": "A01 Concept C &#183; phone &#183; confirm"
+  },
+  "A01-concept-d-phone.dc.html": {
+   "x": 4560,
+   "y": 3000,
+   "w": 390,
+   "h": 999,
+   "page": "a1",
+   "title": "A01 Concept D &#183; phone &#183; confirm"
   }
  },
  "order": [
@@ -1619,7 +1691,15 @@
   "F01-invoice-4-overdue-phone.dc.html",
   "F01-invoice-5-correct-phone.dc.html",
   "F01-invoices-list-phone.dc.html",
-  "F01-money-tab-phone.dc.html"
+  "F01-money-tab-phone.dc.html",
+  "A01-concept-a-chat-cards-desktop.dc.html",
+  "A01-concept-b-live-station-desktop.dc.html",
+  "A01-concept-c-checklist-desktop.dc.html",
+  "A01-concept-d-task-sheet-desktop.dc.html",
+  "A01-concept-a-phone.dc.html",
+  "A01-concept-b-phone.dc.html",
+  "A01-concept-c-phone.dc.html",
+  "A01-concept-d-phone.dc.html"
  ],
  "notes": {},
  "designSystems": [
