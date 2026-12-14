@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { badgeState, CANT_TEXT, CHANGED_TEXT, HELD_TEXT, internalHref, isWorking, messageState, turnIdOf } from '@/features/assistant/model';
+import { badgeState, CANT_TEXT, CHANGED_TEXT, fileHref, HELD_TEXT, internalHref, isWorking, messageState, turnIdOf, workspaceHref } from '@/features/assistant/model';
 import { watWords } from '@/features/assistant/labels';
 
 describe('badgeState (list status badge)', () => {
@@ -79,6 +79,36 @@ describe('internalHref (a source is a link only for a known same-origin path)', 
     null,
     undefined,
   ])('%j is never a link', (url) => expect(internalHref(url as string)).toBeUndefined());
+});
+
+describe('structured result links', () => {
+  const key = 'a0000000-0000-4000-8000-000000009605';
+  const api = '/api/v1/assistant/turns/' + key + '/download';
+  it('permits only an approved route and the workbook for this turn', () => {
+    expect(workspaceHref('/work/31/')).toBe('/work/31');
+    expect(workspaceHref('/finance/reports?case=' + key)).toBe('/finance/reports?case=' + key);
+    expect(workspaceHref('/projects/' + key + '/money')).toBe('/projects/' + key + '/money');
+    expect(workspaceHref('/received-bids/' + key)).toBe('/received-bids/' + key);
+    expect(workspaceHref('/finance/reports?case=' + key + '&period=2026-11&prepare=1')).toContain('prepare=1');
+    expect(fileHref(api, key)).toBe(api);
+    const invoice = api.replace('/download', '/invoice.pdf');
+    expect(fileHref(invoice, key)).toBe(invoice);
+    expect(fileHref(invoice, key.replace('605', '606'))).toBeUndefined();
+    const proof = '/api/v1/projects/' + key + '/invoices/4/payments/7/proof/';
+    expect(fileHref(proof + 'verification', key)).toBe(proof + 'verification');
+    expect(fileHref(proof + 'other', key)).toBeUndefined();
+    expect(fileHref(api, key.replace('605', '606'))).toBeUndefined();
+    expect(fileHref(api + '?share=true', key)).toBeUndefined();
+  });
+  it.each([
+    '/finance', '/finance/foo', '/received-bids', '/work/new', '/projects/not-a-project', '/work/28/unsupported',
+    '//bad.example', 'javascript:alert(1)', '/api/v1/me', 'https://bad.example/finance',
+    '/finance/../admin', '/finance/%2e%2e/admin', '/finance/%2f%2fbad.example',
+    '/finance?next=/admin', '/work?jump=%2F%2Fbad.example', '/work?jump=%252F%252Fbad.example', '/admin',
+  ])('rejects %s as both an action and a download', (url) => {
+    expect(workspaceHref(url)).toBeUndefined();
+    expect(fileHref(url, key)).toBeUndefined();
+  });
 });
 
 describe('turnIdOf', () => {

@@ -4,11 +4,15 @@
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, errorFromResponse } from '@/api/errors';
 
-import type { AgentName, ConversationRow, DraftRead, DraftSubmission, NewConversationBody } from './types';
+import type { AgentName, Conversation, ConversationRow, DraftRead, DraftSubmission, Message, MessageBody, MessageResult, NewConversationBody } from './types';
 
 export const fetchConversations = () => call(liveApi.GET('/api/v1/assistant/conversations'));
 
-export const fetchConversation = (id: string) => call(liveApi.GET('/api/v1/assistant/conversations/{conversation_id}', { params: { path: { conversation_id: id } } }));
+export const fetchConversation = (id: string, compact = true, signal?: AbortSignal): Promise<Conversation> =>
+  call(liveApi.GET('/api/v1/assistant/conversations/{conversation_id}', { signal, params: { path: { conversation_id: id }, query: compact ? { compact: '1' } : undefined } }));
+
+export const fetchTurn = (turnId: string, signal?: AbortSignal): Promise<Message> =>
+  call(liveApi.GET('/api/v1/assistant/turns/{turn_id}', { signal, params: { path: { turn_id: turnId } } }));
 
 export const fetchDraft = (turnId: string) => call(liveApi.GET('/api/v1/assistant/turns/{turn_id}/draft', { params: { path: { turn_id: turnId } } }));
 
@@ -41,8 +45,8 @@ async function write<T>(send: () => Promise<{ response: Response; data?: unknown
 export const createConversation = (body: NewConversationBody) =>
   write<ConversationRow>(() => liveApi.POST('/api/v1/assistant/conversations', { params: { header: csrfHeader.header }, body }));
 
-export const postMessage = (id: string, body: { text: string; idempotency_key: string; source_keys: string[]; image_upload_ids: number[] }) =>
-  write<{ message_id: string; status: string }>(() =>
+export const postMessage = (id: string, body: MessageBody) =>
+  write<MessageResult>(() =>
     liveApi.POST('/api/v1/assistant/conversations/{conversation_id}/messages', { params: { path: { conversation_id: id }, header: csrfHeader.header }, body }),
   );
 
@@ -55,8 +59,8 @@ export const saveDraft = (turnId: string, body: DraftSubmission) =>
 export const startDraft = (turnId: string, body: DraftSubmission) =>
   write<{ work_id: number }>(() => liveApi.POST('/api/v1/assistant/turns/{turn_id}/start', { params: { path: { turn_id: turnId }, header: csrfHeader.header }, body }));
 
-/** One private image to the conversation's case, multipart. Like every write it is never resent. */
-export const uploadImage = (caseId: string, file: File) =>
+/** One private attachment to a designated case, multipart. Like every write it is never resent. */
+export const uploadAttachment = (caseId: string, file: File) =>
   write<{ upload_id: number }>(() => {
     const form = new FormData();
     form.append('file', file);

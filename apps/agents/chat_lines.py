@@ -1,0 +1,382 @@
+"""Finance and PMO conversations. Only native services may change factory records."""
+import re
+
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.http import Http404
+
+from apps.core.factory_api import issues, received_bids
+from apps.core.factory_api.http import Problem
+from apps.core.read_budget import ReadLimit
+from apps.core.workbench import granted
+from apps.identity.factory_access import LineNotInRole, startable_lines
+from apps.workflows import factory, factory_views
+
+from . import assistant, chat_line_actions as actions, chat_line_billing as billing
+from . import chat_line_payments as payments, chat_line_projects as projects
+from .chat_line_inputs import (
+    BID, INVOICE, ISSUE, LEADERSHIP, MENU, WEEKLY, bid_scope, catalogue, project_candidates, start,
+)
+from .chat_line_tools import (
+    BACK, NEXT, Flow, Stop, Unavailable, attachment, cache_read, cases, command_text, current_reads, invoke, normal,
+)
+from .chat_types import Reply
+
+
+def has(pattern, text):
+    return re.search(r'\b(?:' + pattern + r')\b', text) is not None
+
+
+CANCEL = {'cancel', 'cancel it', 'cancel this', 'cancel the request', 'never mind', 'nevermind',
+          'stop', 'forget it', 'no thanks', 'start over', 'discard this', 'cancel draft'}
+BROWSE = (r'what (?:else )?can (?:i|we|you) (?:start|launch|kick off)|'
+          r'(?:show|list|browse|see|available|which|what|all|my) (?:me )?(?:the |my |our |available |all |pmo |finance |production )*'
+          r'(?:lines|workflows|processes|work types)|(?:start|launch|kick off) (?:some |new |a |a new )?(?:work|process|line|workflow)')
+BEGIN = (r'start|open|create|log|record|capture|kick ?off|begin|prepare|raise|run|build|draft|launch|generate|make|'
+         r'initiate|request|submit|put together|draw up|set up|file|track a new|write|make me|take|new')
+CHECK = (r'check progress|follow progress|what s blocking|where (?:are we|is it)|how far|track|status|progress|'
+         r'what s next|what next|what now|next step|how is it going|is it (?:done|ready)|check (?:the )?work|'
+         r'show (?:my |our |active )?(?:work|work items)|ongoing work|current work|work in progress')
+OTHER = (r'quick ?books?|qbo|dashboard|what do i (?:need|have) to do|what s left for me|my priorities|'
+         r'management accounts?|receivables report|cash flow report|business unit report')
+
+
+# Numbered process requests use this department's published intake or an
+# explicit native decision phrase. A number alone never supplies a verdict.
+NUMBERED = re.compile(
+    r'^(?:(?:please|can you|could you|help me)\s+)*(start|launch|begin|run|open|approve|return|reject|assess|'
+    r'authorise|authorize|resolve|pause|resume|continue|stop|review)\s+(?:the\s+)?(?:(pmo|finance)\s+)?'
+    r'(?:(process|workflow|line)\s+(?:number\s+)?)?(?:#\s*)?([pf])?[- ]?([0-9]{1,2})\b(.*)$', re.I | re.S)
+DECISION_TARGETS = {
+    'P07': 'proposal', 'P33': 'go-live report', 'P39': 'project closure', 'P40': 'leadership report',
+    'P41': 'weekly client report', 'P42': 'leadership report', 'P43': 'meeting minutes', 'P44': 'escalation',
+    'P58': 'change', 'P61': 'emergency request', 'P62': 'retrospective', 'P63': 'planning exit',
+    'F01': 'ledger reference', 'F07': 'fixed asset schedule', 'F12': 'income schedule',
+    'F13': 'inventory schedule', 'F29': 'invoice', 'F30': 'invoice', 'F39': 'forecast scenario',
+}
+
+
+def numbered(conversation, question):
+    match = NUMBERED.match(question.strip())
+    if not match:
+        return question
+    verb, department, noun, prefix, number, tail = match.groups()
+    if not (prefix or noun):
+        return question
+    expected = {'tola': 'P', 'chidi': 'F'}.get(conversation.persona)
+    if (not expected or prefix and prefix.upper() != expected or
+            department and department[0].upper() != expected):
+        return question
+    pid = expected + number.zfill(2)
+    verb = verb.lower()
+    if verb in ('start', 'launch', 'begin', 'run', 'open'):
+        from .chat_processes import line_request
+        return line_request(conversation, 'Start ' + pid + tail) or question
+    if verb in ('approve', 'return', 'reject', 'review'):
+        target = DECISION_TARGETS.get(pid)
+    elif verb in ('authorise', 'authorize'):
+        target = {'P58': 'change', 'P61': 'emergency'}.get(pid)
+    elif verb in ('assess', 'resolve'):
+        target = {('P57', 'assess'): 'change', ('P50', 'resolve'): 'issue'}.get((pid, verb))
+    else:
+        from .chat_processes import catalogue as processes
+        line = processes(conversation.persona).get(pid, ('', '', ''))[1]
+        target = catalogue(conversation.persona).get(line)
+    return f'{verb} {target}{tail}' if target else question
+
+
+def identify(conversation, q):
+    labels = catalogue(conversation.persona)
+    for line, name in labels.items():
+        if q == normal(name):
+            return line
+    # An escalation can refer to an issue, an invoice to its milestone, a change to an emergency.
+    priority = ('pmo-emergency/v1', 'pmo-escalation/v1', WEEKLY, LEADERSHIP, INVOICE)
+    for line in (*priority, *(key for key in labels if key not in priority)):
+        if line in labels and has(MENU[line][1], q):
+            return line
+    return ''
+
+
+def intent(conversation, question, previous):
+    if previous.get('asking') in (None, 'work', 'project', 'line', 'recheck'):
+        question = numbered(conversation, question)
+    q = normal(command_text(question))
+    stage = previous.get('asking')
+    if not q and not previous.get('attachments'):
+        return ''
+    if stage and (q in CANCEL | NEXT | BACK or stage == 'confirm' and q.startswith('confirm ') or q in ('yes', 'no', 'go ahead')):
+        return 'answer'
+    # The menu is a picker, never a constraint on the next request. Keep its
+    # ordered choices for short answers, while handling explicit requests afresh.
+    if (stage == 'line' and previous.get('flow') == 'browse' or
+            stage in ('work', 'project', 'recheck') and re.match(r'^(?:please )?(?:show|review|check|start|log|prepare|list|record|what|where)\b', q)):
+        explicit = intent(conversation, question, {})
+        if explicit:
+            return explicit
+    if has(OTHER, q) and not stage == 'notes':
+        return ''
+    if has(BROWSE, q) or q in ('start', 'lines', 'pmo lines', 'finance lines', 'start something'):
+        return 'browse'
+    line = identify(conversation, q)
+    project_action = projects.command(q) if not stage else ''
+    if project_action and (conversation.persona == 'tola' or project_action in projects.FINANCE_TITLE):
+        return 'project'
+    if not stage and conversation.persona == 'chidi' and billing.command(q):
+        return 'billing'
+    if not stage and actions.transition(q, conversation.persona)[1]:
+        return 'action'
+    if not stage and conversation.persona == 'chidi' and payments.command(q):
+        return 'payment'
+    if not stage and line and has('open (?:my |the )?(?:invoices|issues|reports)|review (?:my |the )?invoices', q):
+        return 'status'
+    if not stage and actions.command(q, line, previous, explicit=bool(actions.work_ref(question))):
+        return 'action'
+    if line and (has(BEGIN, q) or q == normal(MENU[line][0]) or has(
+            'archive|hand ?over|add a module|close (?:this |the )?project|check release readiness|'
+            'escalate|follow up|plan (?:this|the|a) project', q)):
+        if not stage or stage == 'line' or re.match(r'^(?:please )?(?:'+BEGIN+r')\b', q):
+            return 'start'
+    if not stage and (has(CHECK, q) or actions.work_ref(question)):
+        return 'status'
+    if not stage and line and has('show|find|list|review|check|open my|see|pull up|locate', q):
+        return 'status'
+    if not stage and previous.get('flow') == 'payment_receipt' and q in ('check again', 'refresh', 'show receipt'):
+        return 'payment'
+    if stage and not has(r'(?:generate|create|prepare|start|run|draft|make) (?:a |the |my |new )?(?:financial )?report', q):
+        return 'answer'
+    return ''
+
+
+def matches(conversation, question, previous=None):
+    return conversation.persona in ('tola', 'chidi') and bool(intent(conversation, question, previous or {}))
+
+
+def needs_worker(conversation, question, previous, *, hint=None):
+    # Uploads, bank records and reconciliation can involve external I/O or a durable transaction.
+    if normal(question) in CANCEL:
+        return False
+    if previous.get('action') == 'invoice_findings' or has('invoice (?:source )?(?:findings|questions)|billing findings', normal(question)):
+        return True
+    return bool(previous.get('durable') and previous.get('asking') == 'confirm')
+
+
+def choices(conversation):
+    actor = conversation.actor
+    allowed = startable_lines(actor)
+    scope = cases(conversation).values('pk')
+    grants = {key: permissions for key, _, _, permissions in factory_views.INTAKES}
+    available = {}
+    result = []
+    for line, label in catalogue(conversation.persona).items():
+        if allowed is not None and line not in allowed:
+            continue
+        if line == BID:
+            enabled = bid_scope(conversation).exists()
+        else:
+            required = tuple(grants[line])
+            if required not in available:
+                available[required] = granted(actor, required).filter(pk__in=scope).exists()
+            enabled = available[required]
+        if enabled:
+            result.append((line, label))
+    return result
+
+
+def browse(flow):
+    flow.title = 'Start work'
+    options = choices(flow.conversation)
+    if not options:
+        raise PermissionDenied
+    line = flow.choose('line', 'Work', options, auto=False, prompt=(
+        'Which would you like to start? Give me a name or number and I’ll check the source records.'))
+    flow.facts.clear()
+    flow.state.update(flow='start', line=line)
+    return start(flow)
+
+
+def seed(flow, line, hint):
+    """Capture optional natural phrasing. The same project picker and form still validate every input."""
+    text, raw = command_text(flow.text), flow.raw
+    q = normal(text)
+    project = hint.get('project') if isinstance(hint, dict) else None
+    if isinstance(project, str) and project.strip() and project.casefold() in text.casefold():
+        raw.setdefault('project', project.strip())
+    named = re.search(r'\b(?:for|on|in)\s+(?:project\s+)?([^,;\n.]+)', text, re.I)
+    if named and line != BID:
+        candidate = re.split(r'\s+(?:from|using|based on|with|due|for the week|covering|as of)\s+',
+                             named[1], maxsplit=1, flags=re.I)[0].strip()
+        if candidate and not has(r'signing|milestone|usage|preparation|week|today|yesterday|'
+                                 r'this project|the project|me|us|client|internal|management|'
+                                 r'approval|review|billing|a customer', normal(candidate)):
+            raw.setdefault('project', candidate)
+    if line == INVOICE:
+        for match, value in [('usage', 'usage'), ('milestone|completion', 'milestone'),
+                             ('signing|signed agreement|signed sow', 'signing'), ('existing preparation', 'preparation')]:
+            if has(match, q):
+                raw.setdefault('mode', value)
+                break
+    if line == LEADERSHIP:
+        if has('monthly|tuesday', q):
+            raw.setdefault('kind', 'monthly' if 'monthly' in q else 'tuesday')
+    if line in ('pmo-minutes/v1', LEADERSHIP, 'finance-forecast/v1'):
+        for audience in ('internal', 'management', 'client', 'group'):
+            if has(audience, q):
+                raw.setdefault('audience', audience)
+                break
+    if line == 'finance-schedules/v1' and has('inventory|income', q):
+        raw.setdefault('kind', 'inventory' if 'inventory' in q else 'income')
+    if line == 'pmo-change/v1' and has('add|modify|update', q):
+        raw.setdefault('mode', 'add' if has('add', q) else 'change')
+    if line == ISSUE and has('follow up|existing issue', q) or line == 'pmo-emergency/v1' and has('existing', q):
+        flow.state['existing_source'] = True
+
+
+def route(conversation, question, previous, key, hint):
+    if previous.get('asking') in (None, 'work', 'project', 'line', 'recheck'):
+        question = numbered(conversation, question)
+    mode = intent(conversation, question, previous)
+    if not mode:
+        mode = {'status': 'status', 'start': 'start', 'browse': 'browse'}.get(hint.get('action'))
+    if not mode:
+        return None
+    if mode == 'answer' and (normal(question) in CANCEL or
+                             previous.get('asking') == 'confirm' and normal(question) == 'no'):
+        return Reply('I’ve set that request aside. Any work already recorded stays in place.',
+                     status='Request cancelled', suggestions=['What can I start?', 'Show my work'])
+    if mode == 'answer':
+        flow = Flow(conversation, question, previous, key, None if previous.get('flow') == 'billing' else hint)
+    else:
+        line = identify(conversation, normal(command_text(question)))
+        proposed = hint.get('line')
+        if not line and isinstance(proposed, str) and proposed in catalogue(conversation.persona):
+            line = proposed
+        if mode == 'start' and not line:
+            mode = 'browse'
+        state = {'flow': mode, 'line': line}
+        if previous.get('attachments') and not previous.get('asking'):
+            state['attachments'] = previous['attachments']
+        flow = Flow(conversation, question, state, key, None if mode == 'billing' else hint)
+        if mode in ('start', 'status', 'action', 'payment', 'project'):
+            seed(flow, line, hint)
+        if mode in ('status', 'action'):
+            actions.plan(flow, previous, hint)
+        if mode == 'billing':
+            billing.plan(flow, previous)
+        if mode == 'payment':
+            payments.plan(flow, previous)
+        if mode == 'project':
+            projects.plan(flow, previous)
+    handler = {'start': start, 'browse': browse, 'action': actions.apply,
+               'status': actions.apply, 'billing': billing.apply, 'payment': payments.apply, 'project': projects.apply}.get(flow.state['flow'])
+    if handler:
+        try:
+            return handler(flow)
+        except Unavailable as exc:
+            flow.state.pop('confirmation', None)
+            flow.state.pop('durable', None)
+            flow.state['asking'] = 'recheck'
+            return Reply(exc.message, state=flow.state, title=flow.title, status='On hold', links=flow.links,
+                         suggestions=['Check again', 'Cancel'])
+
+
+def handle(conversation, question, previous, key, *, hint=None):
+    if conversation.persona not in ('chidi', 'tola'):
+        return None
+    try:
+        assistant.check(conversation.actor, conversation)
+        return route(conversation, question, previous or {}, str(key), hint if isinstance(hint, dict) else {})
+    except Stop as stop:
+        return stop.args[0]
+    except LineNotInRole:
+        return Reply('Your current role doesn’t include that line. I can show what you can start here.',
+                     status='Role required', suggestions=['What can I start?'])
+    except (PermissionDenied, Http404):
+        return Reply('I couldn’t open that item with your current project and role. '
+                     'Try a different project, or ask your lead to check your assignment.',
+                     status='Access required', suggestions=['What can I start?', 'Show my work'])
+    except (ValidationError, Unavailable, ReadLimit, Problem):
+        return Reply('I couldn’t verify this step against the current records. '
+                     'Check progress before trying it again.', status='Check the source',
+                     suggestions=['Show my work', 'What can I start?'])
+
+
+def current(conversation, state):
+    """Re-authorise historical cards as well as proposals on each read."""
+    try:
+        actor = conversation.actor
+        flow = state.get('flow')
+        if not state:
+            return True
+        if not actor.is_active or conversation.persona not in ('chidi', 'tola'):
+            return False
+
+        def attest():
+            assistant.check(actor, conversation)
+            return True
+
+        cache_read(conversation, 'conversation', attest)
+        line = state.get('line')
+        case_id = state.get('case_id')
+        if flow == 'bid_receipt':
+            receipt = cache_read(conversation, ('bid', case_id, state['receipt_id']),
+                                 lambda: invoke(actor, received_bids.receipt, case_id, state['receipt_id']))
+            return bool(receipt and conversation.persona == 'tola' and cases(conversation).filter(pk=case_id).exists())
+        if flow == 'issue_receipt':
+            return bool(conversation.persona == 'tola' and cases(conversation).filter(pk=case_id).exists()
+                        and issues.issue_records(issues.project(actor, case_id)).filter(pk=state['issue_id']).exists())
+        if flow == 'start':
+            if line not in catalogue(conversation.persona):
+                return False
+            if line == BID:
+                if not bid_scope(conversation).filter(pk=state.get('authority')).exists():
+                    return False
+                case = conversation.case
+            else:
+                keys = [case_id] if case_id else state.get('option_cases', [])
+
+                def allowed_start():
+                    rows = list(project_candidates(conversation, line).filter(pk__in=keys))
+                    if len(rows) != len(keys) or not rows:
+                        return None
+                    if case_id:
+                        factory.access(actor, rows[0], 'factory.start', line)
+                    return rows[0]
+
+                case = cache_read(conversation, ('start', line, tuple(keys)), allowed_start)
+                if not case:
+                    return False
+        elif flow in ('action', 'status', 'track'):
+            if not actions.current(conversation, state):
+                return False
+            case = cases(conversation).get(pk=case_id) if state.get('attachments') else None
+        elif flow == 'project':
+            case = projects.current(conversation, state)
+            if not case:
+                return False
+        elif flow in ('billing', 'billing_receipt'):
+            case = billing.current(conversation, state)
+            if not case or (state.get('attachments') and not hasattr(case, 'pk')):
+                return False
+        elif flow in ('payment', 'payment_receipt'):
+            case = payments.current(conversation, state)
+            if not case:
+                return False
+        elif flow == 'browse':
+            return True
+        else:
+            return False
+        for pk in state.get('attachments', []):
+            item = attachment(actor, case, pk)
+            if any(item.sha256 != sha for doc, sha in state.get('files', {}).values() if doc == pk):
+                return False
+        return current_reads(conversation, state)
+    except (ObjectDoesNotExist, PermissionDenied, ValidationError, Http404, Unavailable, Problem, ReadLimit, KeyError, TypeError, ValueError):
+        return False
+
+
+def refresh(conversation, state):
+    if state.get('flow') == 'track' and current(conversation, state):
+        try:
+            return actions.track(conversation, state)
+        except (PermissionDenied, ValidationError, Http404, Unavailable, ReadLimit, Problem):
+            return None

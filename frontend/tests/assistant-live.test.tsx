@@ -7,10 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import type { Me } from '@/api/types';
 import { AssistantContext } from '@/features/assistant/AssistantContext';
+import { AssistantHome } from '@/features/assistant/AssistantHome';
 import { ConversationList } from '@/features/assistant/ConversationList';
 import { DraftPanel } from '@/features/assistant/DraftPanel';
+import { hello } from '@/features/assistant/labels';
 import { NewConversation } from '@/features/assistant/NewConversation';
 import { ThreadPage } from '@/features/assistant/ThreadPage';
+import type { Conversation } from '@/features/assistant/types';
 import { useConversationList } from '@/features/assistant/useConversationList';
 // @ts-expect-error plain ESM module without type declarations
 import { assistantLive, assistantLiveLog, resetAssistantLive } from '../mock/assistant-live.mjs';
@@ -27,7 +30,7 @@ const caseOf = (n: number) => `00000000-0000-4000-8000-0000000096${String(n).pad
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 let scenario: string | undefined;
-let override: ((request: Request, url: URL) => Response | Promise<Response> | undefined) | undefined;
+let override: ((request: Request, url: URL) => Response | Promise<Response | undefined> | undefined) | undefined;
 let gate: Promise<void> | null = null;
 let fetchStub: ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>>;
 const writes = () => fetchStub.mock.calls.filter(([r]) => r.method === 'POST');
@@ -110,6 +113,34 @@ describe('the list (AC1, AC2, AC3)', () => {
     const odd = screen.getByRole('link', { name: /Title 3/ });
     expect(odd.querySelector('.psl-tag')).toBeNull();
     expect(odd.textContent).not.toMatch(/No questions yet/);
+  });
+
+  it('filters even a short history by agent, title, topic and team without fetching or opening a chat', () => {
+    const state = { ...listState([]), items: [
+      { ...row(1, 'answered'), title: 'Ọjọ Foods', topic: 'September accounts', agent: 'chidi' as const },
+      row(2, null),
+    ] };
+    render(<ConversationList state={state} onRetry={vi.fn()} pathname="/assistant" />);
+    const field = screen.getByRole('searchbox', { name: 'Find a conversation' });
+    const find = (value: string) => fireEvent.change(field, { target: { value } });
+    find('CHIDI   accounts ojo');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByRole('link').textContent).toContain('September accounts');
+    expect(screen.getByText('1 match')).toBeTruthy();
+    find('PMO');
+    expect(screen.getByRole('link').textContent).toContain('Title 2');
+    find('unrelated');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('No matching conversations.')).toBeTruthy();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it('the empty history rail does not repeat the action already provided by its parent', () => {
+    render(<ConversationList state={listState([])} onRetry={vi.fn()} pathname="/assistant" />);
+    expect(screen.getByText('No conversations yet.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New conversation' })).toBeNull();
   });
 
   it('an empty list shows the empty state with New conversation; a body without items is a load error with Retry', async () => {
@@ -197,13 +228,16 @@ describe('reading a thread', () => {
     thread(id(9));
     expect(await screen.findByText('Working on it')).toBeTruthy();
     expect(screen.getByText('Waiting to start. Asked at 26 Nov 10:00 WAT')).toBeTruthy();
+    expect(document.querySelector('.as-agent--working .cmp-chat__avatar')).toBeTruthy();
     cleanup();
     thread(id(2));
     expect(await screen.findByText('Started 26 Nov 10:00 WAT')).toBeTruthy();
+    expect(document.querySelector('.as__pose[data-activity="working"] img')?.getAttribute('src')).toBe('/agents/chidi-working.png');
     cleanup();
     thread(id(1));
     expect(await screen.findByText('The report is drafted and waiting for the PMO review.')).toBeTruthy();
     expect(screen.getByText('Answered 26 Nov 10:00 WAT')).toBeTruthy();
+    expect(document.querySelector('.as-agent--working, .as-agent--waiting')).toBeNull();
     expect(screen.getByText('2 images attached')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/9651|9652/);
   });
@@ -212,6 +246,8 @@ describe('reading a thread', () => {
     thread(id(4));
     expect(await screen.findByText('I couldn’t complete this. Try again, or check that you still have access to this project.')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/internal text/);
+    expect(document.querySelector('.as-agent--cant .cmp-chat__cannot')).toBeTruthy();
+    expect(document.querySelector('.as-agent--working, .as-agent--waiting')).toBeNull();
     expect(screen.getByRole('button', { name: 'Ask a different question' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ask a different question' }));
     expect(document.activeElement).toBe(box());
@@ -276,32 +312,31 @@ describe('reading a thread', () => {
 describe('polling (AC8)', () => {
   const stubConversation = (replies: (call: number) => Response) => {
     let call = 0;
-    override = (_r, url) => (url.pathname === `/api/v1/assistant/conversations/${id(2)}` ? replies(++call) : undefined);
+    override = async (_r, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(2))) return replies(++call);
+      if (url.pathname.endsWith('/turns/' + turn(2))) {
+        const response = replies(++call);
+        return response.ok ? json(200, (await response.json()).messages[0]) : response;
+      }
+    };
   };
   const detail = (status: string) => json(200, { ...assistantLive({ method: 'get', url: new URL(`http://x/api/v1/assistant/conversations/${id(11)}`), persona: 'pm' })[1], conversation_id: id(2), agent: 'chidi', messages: [{ id: turn(2), question: 'Q?', status, answer: status === 'answered' ? 'Done.' : null, sources: [], at: '2026-11-26T09:00:00Z', started_at: null, finished_at: null, image_upload_ids: [], started_work_id: null, draft_url: null, transfer_url: null }] });
-  const conversationReads = () => reads(/conversations\/[^/]+$/).length;
+  const conversationReads = () => reads(/(conversations|turns)\/[^/]+$/).length;
   const fakes = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
 
-  it('reads at 3 s five times, then every 10 s, and stops when the answer arrives', async () => {
+  it('polls only the active message within a second, then stops when the answer arrives', async () => {
     fakes();
-    stubConversation((call) => detail(call < 8 ? 'running' : 'answered'));
+    stubConversation((call) => detail(call < 4 ? 'running' : 'answered'));
     thread(id(2));
     await screen.findByText('Working on it');
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(conversationReads()).toBe(1);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(reads(/turns\/[^/]+$/).length).toBeGreaterThanOrEqual(1);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(conversationReads()).toBe(2);
-    await vi.advanceTimersByTimeAsync(12_000);
-    expect(conversationReads()).toBe(6);
-    await vi.advanceTimersByTimeAsync(5_500);
-    expect(conversationReads()).toBe(6);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(conversationReads()).toBe(7);
-    await vi.advanceTimersByTimeAsync(13_000);
-    expect(conversationReads()).toBe(8);
     await screen.findByText('Done.');
+    expect(reads(/conversations\/[^/]+$/)).toHaveLength(1);
+    expect(reads(/turns\/[^/]+$/)).toHaveLength(3);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(conversationReads()).toBe(8);
+    expect(conversationReads()).toBe(4);
   });
 
   it('waits while the tab is hidden and reads when it is visible again', async () => {
@@ -398,6 +433,7 @@ describe('asking (AC6, AC11, AC12)', () => {
     expect(box().value).toBe('What is the status of this project?');
     expect(await sent(/messages$/)).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Choose sources' }));
+    await screen.findByRole('checkbox', { name: 'Workspace' });
     const labels = ['Workspace', 'Weekly report', 'Milestone handoff', 'Current planning packet', 'Commercial requirements'];
     for (const label of labels) fireEvent.click(screen.getByRole('checkbox', { name: label }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Meeting notes' }));
@@ -716,5 +752,321 @@ describe('the feature talks only to the live operations (AC21)', () => {
       }
     })();
     expect(found).toBe('');
+  });
+});
+
+describe('actionable chat', () => {
+  function home(agent: 'chidi' | 'tola', handoff?: (data?: Conversation) => void) {
+    const list = { state: { status: 'ready' as const, items: [], asOf: '2026-11-26T09:00:00Z' }, refresh, retry: vi.fn() };
+    render(
+      <AssistantContext.Provider value={{ me: { name: 'Ayo Adele', destinations: [] } as unknown as Me, agents: [agent], list, handoff, openNew: vi.fn(), showList: vi.fn() }}>
+        <AssistantHome />
+      </AssistantContext.Provider>,
+    );
+  }
+  const detail = () => assistantLive({ method: 'get', url: new URL('http://x/api/v1/assistant/conversations/' + id(1)), persona: 'pm' })[1];
+  const first = () => detail().messages[0];
+  const report = (key: string) => ({
+    kind: 'reports', title: 'November workbook', status: 'Draft', refresh: false, as_of: '2026-11-26T09:00:00Z',
+    metrics: [{ label: 'Cash received', value: '₦1,200', detail: 'Matched' }, { label: 'October costs', value: 'Unknown', detail: 'Needs evidence' }],
+    links: [
+      { label: 'Download Excel', url: '/api/v1/assistant/turns/' + key + '/download', download: true },
+      { label: 'Open Finance', url: '/finance/reports', download: false },
+      { label: 'External', url: '//invalid.example', download: false },
+      { label: 'Another download', url: '/api/v1/assistant/turns/' + turn(3) + '/download', download: true },
+    ],
+    suggestions: ['Generate with gaps'],
+  });
+
+  it('greets people by name, without using email addresses or technical usernames', () => {
+    expect(hello('chidi', 'Ọlá')).toMatch(/^Hi Ọlá/);
+    expect(hello('chidi', 'user@example.com')).toBe('What do you need from Finance?');
+    expect(hello('tola', 'tola_demo')).toBe('What should we move forward?');
+  });
+
+  it('navigates earlier questions without sending them again or disturbing the draft', async () => {
+    override = (_r, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: Array.from({ length: 7 }, (_, index) => ({
+          ...first(), id: turn(index + 1), question: 'Question ' + (index + 1),
+        })),
+      });
+    };
+    thread(id(1));
+    const jumps = await screen.findByRole('navigation', { name: 'In this chat' });
+    expect(within(jumps).getAllByRole('button')).toHaveLength(5);
+    type('Keep this draft');
+    fireEvent.click(within(jumps).getByRole('button', { name: /Question 3/ }));
+    expect(document.activeElement?.id).toBe('as-turn-' + turn(3));
+    expect(box().value).toBe('Keep this draft');
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('greets the person and makes an action editable before the first Send creates a thread', async () => {
+    home('chidi');
+    expect(await screen.findByRole('heading', { name: /Hi Ayo.*Finance/ })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Talk to' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Prepare a report/ }));
+    expect(box().value).toBe('Generate a report for me');
+    expect(writes()).toHaveLength(0);
+    type('Generate a report for last month');
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    expect(nav.push).toHaveBeenCalledWith(expect.stringMatching(/^\/assistant\/96000000/));
+    const calls = await sent();
+    expect(calls).toHaveLength(2);
+    expect(calls[0].body).toMatchObject({ agent: 'chidi', scope: 'department', idempotency_key: expect.stringMatching(KEY) });
+    expect(calls[1].body).toMatchObject({ text: 'Generate a report for last month', idempotency_key: expect.stringMatching(KEY) });
+    expect(calls[1].body.idempotency_key).not.toBe(calls[0].body.idempotency_key);
+  });
+
+  it('hands the server response to the new page without a second conversation read', async () => {
+    const handoff = vi.fn<(data?: Conversation) => void>();
+    home('chidi', handoff);
+    type('What can you see in QuickBooks?');
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const initial = handoff.mock.calls[0][0]!;
+    expect(initial.messages[0].question).toBe('What can you see in QuickBooks?');
+    cleanup();
+    const list = { state: { status: 'ready' as const, items: [], asOf: '2026-11-26T09:00:00Z' }, refresh, retry: vi.fn() };
+    render(
+      <AssistantContext.Provider value={{ me: {} as Me, agents: ['chidi'], list, openNew: vi.fn(), showList: vi.fn(), first: initial, handoff }}>
+        <ThreadPage id={initial.conversation_id} />
+      </AssistantContext.Provider>,
+    );
+    expect(screen.getByText('Working on it')).toBeTruthy();
+    expect(handoff).toHaveBeenLastCalledWith();
+    expect(reads(/conversations\/[^/]+$/)).toHaveLength(0);
+    await screen.findByText('Here is what the records show for this project.', undefined, { timeout: 5000 });
+    expect(reads(/turns\//)).toHaveLength(2);
+  }, 10000);
+
+  it('offers a fresh topic with the same agent without creating a record on view', async () => {
+    thread(id(1));
+    const link = await screen.findByRole('link', { name: 'New topic' });
+    expect(link.getAttribute('href')).toBe('/assistant?agent=tola');
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('keeps a restricted payroll review on its approved questions, including an empty menu', async () => {
+    const question = 'What are the approved totals in my received staff-cost report?';
+    let options: string[] = [];
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), agent: 'zainab', questions_only: true, question_options: options, messages: [],
+      });
+    };
+    const initial = thread(id(1));
+    await screen.findByText('There are no approved questions for this payroll report.');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Dictate|Attach|Send/ })).toBeNull();
+    initial.unmount();
+    options = [question];
+    thread(id(1));
+    const choice = await screen.findByRole('button', { name: question });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Dictate|Attach/ })).toBeNull();
+    fireEvent.click(choice);
+    expect(choice.getAttribute('aria-pressed')).toBe('true');
+    expect(writes()).toHaveLength(0);
+    send();
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect((await sent())[0].body).toMatchObject({ text: question, source_keys: [], image_upload_ids: [] });
+  });
+
+  it('reports server-named tool activity while keeping results private until answered', async () => {
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: [{ ...first(), status: 'running', result: { ...report(turn(1)), title: 'Reading QuickBooks', status: 'In progress' } }],
+      });
+    };
+    thread(id(1));
+    expect(await screen.findByText(/Reading QuickBooks.*In progress/)).toBeTruthy();
+    expect(screen.queryByText('Download Excel')).toBeNull();
+    expect(screen.queryByText('Cash received')).toBeNull();
+    expect(screen.queryByText('Generate with gaps')).toBeNull();
+    expect(screen.queryByText('The report is drafted and waiting for the PMO review.')).toBeNull();
+  });
+
+  it('sends a clearly labelled one-click read request from the PMO home', async () => {
+    home('tola');
+    const starter = await screen.findByRole('button', { name: /Available work.*Ask/ });
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(starter);
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    expect((await sent(/\/messages$/))[0].body.text).toBe('What can I start?');
+  });
+
+  it('renders an immediate answer without rereading the thread and keeps untrusted text inert', async () => {
+    override = async (request, url) => {
+      if (!url.pathname.endsWith('/messages')) return;
+      const body = await request.clone().json();
+      const message = {
+        ...first(), id: body.idempotency_key, question: body.text, result: report(body.idempotency_key),
+        answer: '**Needs review**\n- Confirm cash\n- Check costs\n\n| Month | Total |\n| --- | ---: |\n| Dec | ₦400 |\n\n<script>donothing()</script>',
+      };
+      return json(202, { message_id: message.id, status: 'answered', message });
+    };
+    thread(id(1));
+    await screen.findByRole('textbox');
+    type('Check the latest report');
+    send();
+    expect((await screen.findByText('Needs review')).tagName).toBe('STRONG');
+    expect(screen.getByText('Check costs').tagName).toBe('LI');
+    const grid = screen.getByRole('region', { name: 'November workbook · Table 1' });
+    expect(grid.tabIndex).toBe(0);
+    expect(within(grid).getByRole('columnheader', { name: 'Total' }).getAttribute('scope')).toBe('col');
+    expect(within(grid).getByRole('cell', { name: '₦400' }).classList.contains('num')).toBe(true);
+    expect(screen.getByText('<script>donothing()</script>')).toBeTruthy();
+    expect(document.querySelector('.as-answer script')).toBeNull();
+    expect(screen.getByText('Unknown')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Finance' }).getAttribute('href')).toBe('/finance/reports');
+    expect(screen.queryByText('External')).toBeNull();
+    expect(screen.queryByText('Another download')).toBeNull();
+    expect(reads(/conversations\/[^/]+$/)).toHaveLength(1);
+    expect(new URL(reads(/conversations\/[^/]+$/)[0][0].url).searchParams.get('compact')).toBe('1');
+    expect(reads(/turns\//)).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with gaps' }));
+    expect(box().value).toBe('Generate with gaps');
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('copies the report with its evidence and downloads only a protected workbook on request', async () => {
+    await useNodeUploads();
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    const oldClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    let expired = false;
+    try {
+      override = (_request, url) => {
+        if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result: report(turn(1)) }] });
+        if (url.pathname.endsWith('/download')) return expired ? json(403, {}) : new Response(new Uint8Array([80, 75, 3, 4]), {
+          headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="approved.xlsx"' },
+        });
+      };
+      thread(id(1));
+      const reportCard = await screen.findByRole('region', { name: 'November workbook' });
+      expect(within(reportCard).getByRole('button', { name: 'Download Excel' })).toBeTruthy();
+      fireEvent.click(within(reportCard).getByRole('button', { name: 'Copy report' }));
+      await screen.findByText('Copied');
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('October costs — Unknown — Needs evidence'));
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Weekly report'));
+      expect(reads(/\/download$/)).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Download Excel' }));
+      await waitFor(() => expect(saved).toEqual(['approved.xlsx']));
+      await screen.findByText('Download started');
+      const request = reads(/\/download$/)[0][0];
+      expect(new URL(request.url).pathname).toBe('/api/v1/assistant/turns/' + turn(1) + '/download');
+      expect(request.cache).toBe('no-store');
+      expect(request.credentials).toBe('same-origin');
+      expired = true;
+      fireEvent.click(await screen.findByRole('button', { name: 'Download Excel' }));
+      await screen.findByText(/couldn’t download this version/);
+      expect(screen.queryByText('Download started')).toBeNull();
+      expect(saved).toHaveLength(1);
+    } finally {
+      click.mockRestore();
+      if (oldClipboard) Object.defineProperty(navigator, 'clipboard', oldClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('uses a waiting pose for a server-requested decision without suggesting approval', async () => {
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: [{ ...first(), answer: 'Review the selected details.',
+          result: { ...report(turn(1)), status: 'Check before I proceed', links: [] } }],
+      });
+    };
+    thread(id(1));
+    await screen.findByText('Check before I proceed');
+    expect(document.querySelector('.as-agent--waiting .psl-tag--person')).toBeTruthy();
+    expect(document.querySelector('.as__pose img')?.getAttribute('src')).toBe('/agents/tola-waiting.png');
+    expect(document.querySelector('.psl-tag--done, .as-agent--working')).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('checks only an older report on request and cannot reopen a prior confirmation or displace a newer reply', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    const waiting = { ...report(turn(1)), status: 'Preparing', refresh: true, links: [], suggestions: ['Confirm old action'] };
+    const newer = { ...first(), id: turn(2), question: 'Advice please', answer: 'Use shorter payment terms.',
+      result: { ...waiting, kind: 'guidance', status: 'No company records used', title: 'General guidance',
+        metrics: [], refresh: false, suggestions: ['Make it shorter'] } };
+    const prior = { ...first(), id: turn(1), result: waiting };
+    let ready = false;
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [prior, newer] });
+      if (url.pathname.endsWith('/turns/' + turn(1))) return json(200, ready ? { ...prior, result: report(turn(1)) } : prior);
+    };
+    thread(id(1));
+    const check = await screen.findByRole('button', { name: 'Check progress' });
+    expect(screen.getByText('No company records used')).toBeTruthy();
+    expect(screen.queryByText('Confirm old action')).toBeNull();
+    type('Keep this draft');
+    fireEvent.click(check);
+    fireEvent.click(check);
+    await screen.findByText(/Checked at/);
+    await vi.advanceTimersByTimeAsync(13000);
+    expect(reads(/turns\//)).toHaveLength(1);
+    ready = true;
+    fireEvent.click(check);
+    await screen.findByRole('button', { name: 'Download Excel' });
+    expect(screen.queryByRole('button', { name: 'Check progress' })).toBeNull();
+    expect(screen.queryByText('Generate with gaps')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Make it shorter' })).toBeTruthy();
+    expect(screen.getByText('Use shorter payment terms.')).toBeTruthy();
+    expect(box().value).toBe('Keep this draft');
+    expect(reads(/turns\//)).toHaveLength(2);
+    expect(reads(/conversations\/[^/]+$/)).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('monitors a running report, then stops as soon as the latest edition is available', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result: { ...report(turn(1)), refresh: true, status: 'In preparation', links: [] } }] });
+      if (url.pathname.endsWith('/turns/' + turn(1))) return json(200, { ...first(), result: report(turn(1)) });
+    };
+    thread(id(1));
+    await screen.findByText('In preparation');
+    expect(screen.queryByText('Download Excel')).toBeNull();
+    await vi.advanceTimersByTimeAsync(3200);
+    await screen.findByRole('button', { name: 'Download Excel' });
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(reads(/turns\//)).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('sends only document IDs from the exact server-selected case, bounded by number and size', async () => {
+    const make = await useNodeUploads();
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: [{ ...first(), result: { ...report(turn(1)), upload_case_id: caseOf(5) } }],
+      });
+    };
+    thread(id(1));
+    await screen.findByRole('button', { name: 'Attach documents' });
+    const choose = (files: File[]) => fireEvent.change(document.querySelector('input[data-cmp-attach]')!, { target: { files } });
+    expect(screen.queryByRole('button', { name: 'Choose sources' })).toBeNull();
+    choose([make('photo.png', 'image/png')]);
+    expect(screen.getByText(/Choose a document in the requested format/)).toBeTruthy();
+    expect(writes()).toHaveLength(0);
+    choose([make('huge.pdf', 'application/pdf', 5 * 1024 * 1024 + 1)]);
+    expect(screen.getByText(/Documents can be up to 5 MB/)).toBeTruthy();
+    expect(writes()).toHaveLength(0);
+    choose([1, 2, 3, 4].map((n) => make('minutes' + n + '.pdf', 'application/pdf')));
+    expect(screen.getByText('Up to 3 documents')).toBeTruthy();
+    type('Use these files');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('aria-disabled')).toBe(false));
+    send();
+    await waitFor(() => expect(writes()).toHaveLength(4));
+    expect((await sent(/\/files$/)).map((entry) => entry.path)).toEqual(Array(3).fill('/api/v1/cases/' + caseOf(5) + '/files'));
+    const body = (await sent(/\/messages$/))[0].body;
+    expect(body.image_upload_ids).toEqual([]);
+    expect((body.file_upload_ids as number[]).sort()).toEqual([9651, 9652, 9653]);
+    expect(JSON.stringify(body)).not.toContain('.pdf');
   });
 });

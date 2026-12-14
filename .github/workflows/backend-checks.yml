@@ -101,3 +101,46 @@ jobs:
           tests.test_bank_receipt_capture
           tests.test_specialist_loop.SpecialistLoopTests.test_invoice_has_one_exact_scoped_retry_without_approving_or_losing_source_focus
           tests.test_specialist_loop.SpecialistLoopTests.test_conflict_review_is_fenced_and_does_not_approve
+
+  operational-chat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: psl
+          POSTGRES_PASSWORD: psl
+          POSTGRES_DB: psl
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U psl" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGDATABASE: psl
+      PGUSER: psl
+      PGPASSWORD: psl
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PSL_ENV: development
+      PSL_DJANGO_UI: '0'
+      PSL_OPENROUTER_COORDINATION: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            requirements.deploy.txt
+
+      - name: backend · install
+        run: pip install -r requirements.lock -r requirements.deploy.txt
+
+      - name: Assistant · operations and access (PostgreSQL 16)
+        run: >-
+          python manage.py test --noinput -v 1
+          tests.test_chat_operations tests.test_chat_reports tests.test_chat_processes
+          tests.test_chat_lines tests.test_chat_line_stations tests.test_chat_billing
+          tests.test_assistant_open_conversation tests.test_quickbooks_online

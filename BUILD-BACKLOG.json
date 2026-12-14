@@ -5,6 +5,12 @@
     "next": "Check payment evidence and the new usage-only projection. Compare the reports with Finance-approved records when supplied.",
     "inputs": "Real service records, Finance classifications and coverage, bank and HR data and QuickBooks discovery remain separate from the test extracts."
   },
+  "operations_chat_20261214": {
+    "implemented": "Chidi and Tola use scoped tools, real work queues, native starts, report checks and private output downloads. QuickBooks reads are limited to current Finance Lead authority. Dictation stays on device.",
+    "tested": "Private Railway PostgreSQL, desktop and phone Chromium, synthetic microphone and separate live Intuit read verification. See BUILD-TESTS.md.",
+    "next": "Reconcile branch and service revisions, check the sign-in experience and record verified production timings.",
+    "limits": "No report is certified by an assistant response. Source-only events and role-dependent decisions remain governed by the native services."
+  },
   "finance_generation_20261213": {
     "implemented": "Four generated reports from classified records with independent approval, active source checks, Chidi and workspace earnings.",
     "verified": "Railway PostgreSQL 16, 56 domain and API tests, 17 invoice tests, 51 frontend tests, a three-role browser walkthrough and independent checks of 314 figures in the synthetic exports. See BUILD-TESTS.md.",

@@ -4,6 +4,15 @@
 
 The isolated November usage request produced eight live readings and three route and review pairs. Its original source was only a label. The member received zero private readings and the lead received two at the first stop. The Finance Lead resolved three source checks in the browser against the accepted usage and price records. The invoice for 2,400 requests at ₦2.50 plus ₦450 tax required a unique source reference before approval. The same lead then approved and explicitly requested sending. PostgreSQL confirmed one issue and one internal delivery, each with a receipt. The browser showed the verified work with ₦6,450 outstanding. No external customer was contacted. This run preceded the single scoped usage check.
 
+## 14 December 2026 · Initial Railway assistant evidence
+
+The following are separate runs with overlapping coverage. The PostgreSQL suites use real roles, policies, turn persistence and domain services, with external Intuit, mail and model fixtures. The isolated service had no production connector credentials.
+
+- 19 checks passed for signed billing, payment proofs, delivery reconciliation and operational chat. A separate 32-check run covered existing invoice journeys and chat starts.
+- 39 checks passed for legacy assistants, department scope, payroll aggregate access, business units and Finance reports. A further 23 checks passed for ledger export, issue reopening and bounded Intuit file inspection.
+- 154 focused Vitest checks passed. Next.js built on Railway. Desktop and phone Chromium signed in, requested a briefing, changed topics, opened an intake or generated a checklist, reloaded the conversation and signed out. The Finance path verified the clipboard and downloaded an actual Excel ZIP. The offline speech worker transcribed a synthetic microphone, retained typed text and left the draft editable. No unexpected requests were observed during capture.
+- Direct production Intuit GETs confirmed real data independently of the external fixtures. No financial amounts, private names, tokens or signed URLs are recorded here. No customer communications, decisions or bookkeeping writes were performed in this check.
+
 ## 13 December 2026 · Finance outcomes on Railway
 
 * Isolated Railway PostgreSQL. 148 of 150 tests passed together. The remaining two were conflicting PMO expectations. The current weekly send cannot also be a later step, and recording client circulation requires an approved minutes version. Both expectations were corrected. All 32 station tests passed on rerun. The additional exact zero and fractional amount serialization test passed separately. GitHub regression checks are tracked on PR #360.

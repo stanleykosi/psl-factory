@@ -1,0 +1,372 @@
+"""Private, passive workpapers. QuickBooks observations never become classified PSL postings."""
+import calendar
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+from django.core.exceptions import ValidationError
+
+from apps.core.presentation import workspace_name
+from apps.finance.report_books import Book
+from apps.finance.report_calculations import TITLES, period_start
+
+from .chat_report_layout import Workpaper
+
+NEXT = {
+    'sales': 'Match customer sales to the period earned, product and unit. Include quantity and price or a checked fee.',
+    'costs': 'Classify account entries, including depreciation, other income and tax.',
+    'pay': 'Ask HR for team totals, deductions and allowances. Exclude individual pay details.',
+    'split': 'Supply agreed weights for each shared pool, month and unit.',
+    'position': 'Reconcile opening and closing balances, including bank accounts and placements.',
+    'cash': 'Check cash movements and adjustments for non-cash items against the closing bank position.',
+    'budget': 'Supply the monthly targets for the full year using the same classifications as actuals.',
+    'bills': 'Include each open invoice once, with its due date and tax. Identify linked Factory invoices.',
+    'settlements': 'Link each receipt, credit, withholding and correction to its original invoice.',
+    'control': 'Provide an independent closing receivables balance from the ledger.',
+    'banks': 'Confirm how much is available to spend at the start of the forecast in each bank account.',
+    'plan': 'Give expected dates, amounts and amounts already settled. Linked collections need approved prior receivables.',
+}
+HEADLINES = {
+    'accounts': [('revenue', 'Core revenue'), ('profit', 'Profit before tax'), ('after_tax', 'Profit after tax'),
+                 ('overhead', 'Overheads'), ('cash45', 'Closing cash')],
+    'units': [('E12', 'BaaS profit'), ('J12', 'IT Services profit'), ('O12', 'SaaS profit'),
+              ('T12', 'Bank profit'), ('X14', 'Total profit before tax')],
+    'receivables': [('outstanding', 'Customer debt'), ('ledger', 'Ledger control')],
+    'forecast': [('B34', 'Opening cash'), ('B15', 'Inflows'), ('B33', 'Outflows'),
+                 ('B35', 'First closing balance'), ('F35', 'Final closing balance')],
+}
+
+
+def interim(kind, cutoff):
+    if kind == 'forecast' or not cutoff:
+        return False
+    when = date.fromisoformat(cutoff)
+    return when.day != calendar.monthrange(when.year, when.month)[1]
+
+
+def headlines(kind, figures):
+    by_key = {f['key']: f for f in figures}
+    return [(label, by_key[key]) for key, label in HEADLINES[kind] if key in by_key]
+
+
+def amount(figure):
+    # Keep missing and non-finite values out of both chat and the numeric Excel column.
+    try:
+        value = Decimal(str(figure['amount']))
+        if value.is_finite() and abs(value) < 10**22 and value.as_tuple().exponent >= -100:
+            return value
+    except (KeyError, InvalidOperation, TypeError, ValueError):
+        pass
+    return None
+
+
+def observed(evidence):
+    return [item for item in evidence.get('figures', []) if amount(item) is not None]
+
+
+def ledger_accounts(report):
+    """Keep only dated trial balance details. Account numbers require a provider identity match."""
+    if not report or report.get('empty') or report.get('name') != 'TrialBalance':
+        return {}
+    columns = report.get('columns') or []
+    names = [i for i, (title, kind) in enumerate(columns) if kind == 'Account']
+    if not names and columns and columns[0][1] != 'Money' and columns[0][0].casefold() in ('', 'account'):
+        names = [0]
+    def money_columns(label):
+        return [i for i, (title, kind) in enumerate(columns)
+                if kind == 'Money' and title.casefold() in (label, label + 's')]
+    debit, credit = money_columns('debit'), money_columns('credit')
+    if any(len(indices) != 1 for indices in (names, debit, credit)):
+        return {}
+    slots = names[0], debit[0], credit[0]
+    lines = []
+    for row in report.get('rows', []):
+        if row.get('total') or row.get('group') == 'GrandTotal':
+            continue
+        cells = row.get('cells', [])
+        if len(cells) != len(columns):
+            return {}
+        label, left, right = (cells[i] for i in slots)
+        # Preserve leading zeros and the supplied account name. Never derive a code
+        # from a name, an internal ID, or the number of rows in the chart.
+        code = row.get('account_code')
+        values = [str(val) if amount({'amount': val}) is not None else None for val in (left, right)]
+        lines.append([code if isinstance(code, str) and code.strip() else None, label or None, *values])
+    if not lines:
+        return {}
+    return dict(rows=lines, currency=report['currency'], basis=report.get('basis', ''),
+                start=report['start'], end=report['end'])
+
+
+def ledger_coverage(evidence):
+    rows = evidence.get('accounts', {}).get('rows', [])
+    if not rows:
+        return ''
+    linked = sum(bool(row[0]) for row in rows)
+    unit = 'line' if len(rows) == 1 else 'lines'
+    return f'Account numbers are linked for {linked:,} of {len(rows):,} trial balance {unit}.'
+
+
+def has_observations(evidence):
+    return bool(observed(evidence) or any(
+        row[2] is not None or row[3] is not None for row in evidence.get('accounts', {}).get('rows', [])))
+
+
+def _ledger(layout, evidence):
+    tab = 'Ledger accounts'
+    source = evidence['accounts']
+    layout.section(tab, 1, 'Trial balance', 'QuickBooks · Unapproved', 'Basis', source.get('basis') or 'Unknown',
+                   'Read on', evidence['as_of'])
+    layout.row(tab, 2, ['From', source['start'], 'Through', source['end'], 'Lines', str(len(source['rows']))])
+    layout.note(tab, 3, 'Coverage', 'Account numbers need a matching QuickBooks ID. Blank amounts are unknown. Zeroes are explicit.')
+    layout.section(tab, 4, 'Account number', 'QuickBooks account', 'Debit', 'Credit', 'Currency', 'Amounts supplied')
+    for n, (code, label, left, right) in enumerate(source['rows'], 5):
+        debit, credit = amount({'amount': left}), amount({'amount': right})
+        supplied = 'Both' if debit is not None and credit is not None else (
+            'Debit' if debit is not None else 'Credit' if credit is not None else 'Neither')
+        layout.row(tab, n, [code, label, debit, credit, source['currency'], supplied])
+
+
+def _verify_ledger(book, evidence):
+    for n, (code, label, left, right) in enumerate(evidence['accounts']['rows'], 5):
+        expected = code, label, amount({'amount': left}), amount({'amount': right})
+        if any(book.value('Ledger accounts', f'{c}{n}') != value for c, value in zip('ABCD', expected)):
+            raise ValidationError('The trial balance detail could not be verified. Refresh the report inputs.')
+
+
+HIGHLIGHTS = {
+    'accounts': ('Income', 'Gross profit', 'Operating expenses', 'Net income', 'Closing cash',
+                 'Total assets', 'Liabilities and equity'),
+    'units': ('Income', 'Cost of sales', 'Gross profit', 'Operating expenses', 'Net income'),
+    'receivables': ('Receivables',),
+    'forecast': ('Opening cash', 'Net change in cash', 'Closing cash', 'Receivables', 'Payables'),
+}
+BOUNDARIES = {
+    'accounts': 'Reconcile earned sales, costs and HR totals before relying on the management accounts.',
+    'units': 'Company totals cannot identify the unit that earned a sale or the agreed split of shared costs.',
+    'receivables': 'Compare the ageing total with the independent ledger balance and customer schedule.',
+    'forecast': 'Historical cash and ageing are context. Confirm available cash and future dates separately.',
+}
+
+
+def input_window(run, item):
+    start = run.start
+    end = start.replace(day=calendar.monthrange(start.year, start.month)[1])
+    span = start.strftime('%b %Y') if start.month == 1 else f"Jan–{start.strftime('%b %Y')}"
+    closing = end.strftime('%d %b %Y')
+    return {
+        'sales': span, 'pay': span, 'costs': span, 'split': 'Shared pools by month and unit',
+        'position': f'1 Jan and {closing}', 'cash': span, 'budget': f'Jan–Dec {start.year}',
+        'bills': 'One row per invoice', 'settlements': 'Applied to original invoices', 'control': closing,
+        'banks': start.strftime('%d %b %Y'), 'plan': f"{start.strftime('%b %Y')}–{period_start(run.horizon[-1]).strftime('%b %Y')}",
+    }[item['source']]
+
+
+def highlights(kind, evidence):
+    figures = evidence.get('figures', [])
+    order = {label: n for n, label in enumerate(HIGHLIGHTS[kind])}
+    return sorted(figures, key=lambda f: order.get(f['label'], len(order)))[:7]
+
+
+def _checks(evidence):
+    """Arithmetic within a single source, currency and basis. Missing terms stay unknown."""
+    groups = {}
+    for item in evidence['figures']:
+        group = (item['source'], item['currency'], item.get('basis', ''))
+        bucket = groups.setdefault(group, {})
+        label = item['label']
+        # Ambiguous duplicates cannot establish a control.
+        bucket[label] = None if label in bucket else amount(item)
+    for (source, currency, basis), values in groups.items():
+        def pair(left, right):
+            if left is None or right is None:
+                return None
+            return amount({'amount': left - right})
+        if source == 'Profit and loss':
+            name = 'Gross profit'
+            lhs, rhs = pair(values.get('Income'), values.get('Cost of sales')), values.get('Gross profit')
+            why = 'Reported income less cost of sales compared with reported gross profit.'
+        elif source == 'Balance sheet':
+            name = 'Financial position'
+            lhs, rhs = values.get('Total assets'), values.get('Liabilities and equity')
+            why = 'Total assets compared with total liabilities and equity.'
+        elif source == 'Trial balance':
+            name = 'Trial balance'
+            lhs, rhs = values.get('Debit'), values.get('Credit')
+            why = 'Total debits compared with total credits.'
+        elif source == 'Cash flow':
+            name = 'Cash movement'
+            lhs, rhs = pair(values.get('Closing cash'), values.get('Opening cash')), values.get('Net change in cash')
+            why = 'Closing cash less opening cash compared with the reported change in cash.'
+        elif source in ('Receivables ageing', 'Payables ageing'):
+            key = source.split()[0]
+            name = key + ' bands'
+            bands = [v for k, v in values.items() if k.startswith(key + ' · ')]
+            lhs = amount({'amount': sum(bands)}) if bands and None not in bands else None
+            rhs = values.get(key)
+            why = 'Sum of the returned ageing bands compared with the reported total.'
+        else:
+            continue
+        delta = pair(lhs, rhs)
+        result = 'Incomplete' if delta is None else 'Difference' if delta else 'Agrees'
+        yield [name, lhs, rhs, delta, currency, result], f"{source} · {basis or 'Basis unspecified'} · {why}"
+
+
+def _observations(layout, evidence, period, cutoff):
+    tab = 'QuickBooks observations'
+    layout.section(tab, 1, 'QuickBooks', 'Read-only observations', 'As of', evidence.get('as_of', ''), 'Unapproved')
+    layout.row(tab, 2, ['From', evidence.get('start', period), 'Through', evidence.get('end', cutoff or 'Month end')])
+    layout.note(tab, 3, 'Coverage', 'Book totals may overlap Finance records. Never add the two sources together.')
+    layout.section(tab, 4, 'Measure', 'Amount', 'Currency', 'Source', 'Accounting basis', 'Evidence')
+    for n, f in enumerate(evidence['figures'], 5):
+        value = amount(f)
+        layout.row(tab, n, [f['label'], value, f['currency'], f['source'], f.get('basis') or 'Not supplied',
+                            'Unknown' if value is None else 'Reported'])
+    tab = 'QuickBooks checks'
+    layout.section(tab, 1, 'Accounting checks', 'Left side', 'Right side', 'Difference', 'Currency', 'Finding')
+    n = layout.note(tab, 2, 'Scope', evidence.get('note') or 'QuickBooks observations')
+    n = layout.note(tab, n, 'Reading the checks', 'Difference is left less right. A blank means the calculation lacks a supported value.')
+    n = layout.note(tab, n, 'Review', 'Agreement here checks arithmetic only. Finance still needs evidence and classification.')
+    controls = {}
+    for row, explanation in _checks(evidence):
+        n += 1
+        layout.row(tab, n, row)
+        controls[n] = row
+        n = layout.note(tab, n + 1, 'Method', explanation)
+    n = layout.section(tab, n + 1, 'Coverage and next steps')
+    for line in evidence.get('insights', []):
+        n = layout.note(tab, n, 'Observation', line)
+    for line in evidence.get('gaps', []):
+        n = layout.note(tab, n, 'Follow up', line)
+    return controls
+
+
+def _guide(layout, run):
+    tab = 'Inputs and checks'
+    layout.section(tab, 1, 'Finance preparation', 'Coverage', 'Status', 'Version', 'Records')
+    n = layout.note(tab, 2, 'From chat', 'Choose an input below. Request its blank Excel template, then attach one complete extract per input.')
+    n = layout.note(tab, n, 'Before saving', 'Confirm coverage for the listed dates and check any version the new file replaces.')
+    source_gaps = set()
+    for item in run.result['requirements']:
+        source = item['source']
+        n = layout.section(tab, n + 1, item['title'], input_window(run, item), item['status'].capitalize(),
+                           f"v{item['version']}" if item['version'] else '—',
+                           str(item['count']) if item['version'] else 'Unknown')
+        n = layout.note(tab, n, 'Prepare', NEXT[source])
+        n = layout.note(tab, n, 'Ask Chidi', 'Upload ' + item['title'].lower())
+        n = layout.note(tab, n, 'Headings in order', ', '.join(item['columns']))
+        for gap in item['gaps']:
+            source_gaps.add(gap)
+            if gap and gap != item['help'].split(' Codes — ')[0] and not gap.startswith('Use the reporting unit'):
+                n = layout.note(tab, n, 'Check the source', gap)
+    findings = [c for c in run.result['checks'] if not c['passed'] and c['action'] not in source_gaps]
+    if findings:
+        n = layout.section(tab, n + 1, 'Check to resolve', 'Difference in NGN', 'Finding')
+        for check in findings:
+            delta = Decimal(check['difference']) if check['difference'] is not None else None
+            layout.row(tab, n, [check['label'], delta, 'Inputs needed' if delta is None else 'Difference'])
+            n = layout.note(tab, n + 1, 'Next step', check['action'])
+
+
+def preview(run, case, state):
+    """Render pinned Finance calculations and accounting observations without a network or ledger write."""
+    evidence = state.get('books', {})
+    cutoff = state.get('cutoff', '')
+    sheet = 'Draft and coverage'
+    layout = Workpaper()
+    only_checklist = not any(run.batches.values()) and not has_observations(evidence)
+    title = 'Input checklist' if only_checklist else 'Incomplete working draft'
+    layout.section(sheet, 1, 'PSL Finance', TITLES[run.kind], title, run.period, 'Private · Unapproved')
+    n = layout.note(sheet, 2, 'Workspace', workspace_name(case) + (' · Sample' if case.synthetic else ''))
+    layout.row(sheet, n, ['Prepared', state['as_of'], 'Requested date', cutoff or 'Calendar month'])
+    requirements = run.result['requirements']
+    received = sum(row['status'] == 'received' for row in requirements)
+    n = layout.note(sheet, n + 1, f'{received} of {len(requirements)} inputs complete', BOUNDARIES[run.kind])
+    if interim(run.kind, cutoff):
+        n = layout.note(sheet, n, 'Interim read', 'The requested cutoff applies to QuickBooks. Finance schedules cover a calendar month.')
+    controls = {}
+    ledger = ledger_coverage(evidence) if run.kind == 'accounts' else ''
+    if evidence.get('available') or ledger:
+        n = layout.section(sheet, n + 1, 'QuickBooks highlights', 'Amount', 'Currency', 'Source', 'Evidence')
+        n = layout.note(sheet, n, 'Observed', evidence.get('note', ''))
+        for f in highlights(run.kind, evidence):
+            value = amount(f)
+            layout.row(sheet, n, [f['label'], value, f['currency'], f['source'],
+                                  'Reported' if value is not None else 'Unknown'])
+            n += 1
+        n = layout.note(sheet, n, 'Use separately', 'These figures may overlap the Finance schedules. Do not add them together.')
+        controls = _observations(layout, evidence, run.period, cutoff)
+        if ledger:
+            _ledger(layout, evidence)
+            n = layout.note(sheet, n, 'Ledger accounts', ledger + ' Filter the sheet by account or amount.')
+        if controls:
+            known = [r for r in controls.values() if r[3] is not None]
+            diff = sum(bool(r[3]) for r in known)
+            status = f'{len(known) - diff} agree · {diff} differences · {len(controls) - len(known)} incomplete'
+            n = layout.note(sheet, n, 'QuickBooks checks', status + '. See the checks sheet for the arithmetic.')
+        for insight in evidence.get('insights', [])[:2]:
+            n = layout.note(sheet, n, 'Finding', insight)
+    elif evidence.get('note'):
+        n = layout.note(sheet, n + 1, 'QuickBooks', evidence['note'])
+        for gap in evidence.get('gaps', [])[:2]:
+            n = layout.note(sheet, n, 'Follow up', gap)
+    n = layout.section(sheet, n + 1, 'Finance inputs', 'Coverage', 'State', 'Records', 'Version')
+    for item in requirements:
+        layout.row(sheet, n, [item['title'], input_window(run, item), item['status'].capitalize(),
+                              str(item['count']) if item['version'] else 'Unknown',
+                              f"v{item['version']}" if item['version'] else '—'])
+        n += 1
+    first = next((i for i in requirements if i['status'] != 'received'), None)
+    if first:
+        n = layout.note(sheet, n, 'Start here', NEXT[first['source']])
+    n = layout.note(sheet, n, 'In chat', 'See Inputs and checks for precise headings, coverage dates and the next request to make.')
+    n = layout.section(sheet, n + 1, 'Finance template', 'Amount in NGN', 'Source cell', 'Basis')
+    for label, figure in headlines(run.kind, run.result['figures']):
+        layout.row(sheet, n, [label, amount(figure), figure['source'],
+                              'Awaiting evidence' if figure['amount'] is None else figure['basis'].capitalize()])
+        n += 1
+    n = layout.note(sheet, n, 'Amounts', 'A blank means unknown. The Finance template may display figures in thousands of naira.')
+    layout.note(sheet, n, 'Approval', 'Resolve outstanding checks and run Finance preparation before submitting a version for review.')
+    _guide(layout, run)
+
+    # Reuse the four native templates. Do not produce speculative payment or open-bill
+    # columns from incomplete linked data, even on an unapproved schedule.
+    if run.kind == 'receivables' and any(x['source'] in ('bills', 'settlements')
+                                         and x['status'] != 'received' for x in requirements):
+        for name in ('GL', 'Open invoices'):
+            run.layout.sheets.pop(name, None)
+    if run.kind == 'accounts' and not run.batches['position']:
+        run.layout.set('BalanceSheet', 'D29', None)
+    layout.sheets.update(run.layout.sheets)
+    layout.heading.update(run.layout.heading)
+    data = layout.render()
+    check = Book(data)
+    if check.label(sheet, 'C1') != title:
+        raise ValidationError('The draft could not be verified. Check the source versions and try again.')
+    for n, row in controls.items():
+        if any(check.value('QuickBooks checks', f'{column}{n}') != value for column, value in zip('BCD', row[1:4])):
+            raise ValidationError('I couldn’t verify the source checks. Ask me to refresh the figures.')
+    if ledger:
+        _verify_ledger(check, evidence)
+    if evidence.get('available') or ledger:
+        for n, f in enumerate(evidence.get('figures', []), 5):
+            if check.value('QuickBooks observations', f'B{n}') != amount(f):
+                raise ValidationError('The QuickBooks schedule needs a fresh read.')
+    return data
+
+
+def comparison(case, kind, left, right, items, basis):
+    """A separate, non-authoritative comparison. Blanks and negative movements preserve their meaning."""
+    tab = 'Comparison'
+    layout = Workpaper()
+    layout.row(tab, 1, ['PSL Finance', TITLES[kind], 'Private comparison', 'For analysis only'], True)
+    layout.row(tab, 2, ['Workspace', workspace_name(case), 'Basis', basis])
+    layout.note(tab, 3, 'Interpretation', 'Change equals the later amount less the earlier amount. Blank means unknown.')
+    layout.row(tab, 4, ['Measure', left, right, 'Change', 'Currency', 'Source'], True)
+    for n, item in enumerate(items, 5):
+        layout.row(tab, n, item)
+    raw = layout.render()
+    check = Book(raw)
+    for n, item in enumerate(items, 5):
+        if any(check.value(tab, f'{col}{n}') != value for col, value in zip('BCD', item[1:4])):
+            raise ValidationError('I couldn’t verify the comparison. Check both reporting periods.')
+    return raw

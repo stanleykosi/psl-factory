@@ -2,8 +2,7 @@
 
 // ChatMessage (design/system/project/components/ChatMessage): the pieces of the assistant page. Your message is an
 // ink box on the right. An agent's message has the avatar and "Name · Team agent", the hand-off note, the steps it
-// took, its answer, source tags and a draft. Text is plain: `children` is rendered as text with its line breaks kept,
-// never as HTML or markdown. The agent never carries a decision control here.
+// took, its answer, source tags and a draft. The caller supplies text or safe React nodes. The agent never carries a decision control here.
 import type { ReactNode } from 'react';
 
 import { AGENTS, AgentAvatar, type AgentKey } from './Avatar';
@@ -25,7 +24,7 @@ export type ChatMessageProps =
   | {
       from: 'agent';
       agent: AgentKey;
-      /** The answer, plain text. */
+      /** Text or structured content from the answer renderer. */
       children?: ReactNode;
       /** "Invoices are prepared by Chidi, so Tola passed this to him." */
       handoff?: string;
@@ -94,7 +93,7 @@ export function ChatMessage(props: ChatMessageProps) {
       <div className="cmp-chat__body">
         {handoff && <p className="cmp-chat__handoff">{handoff}</p>}
         {steps}
-        {children && <p className="cmp-chat__answer cmp-chat__text">{children}</p>}
+        {children && <div className="cmp-chat__answer cmp-chat__text">{children}</div>}
         {cannot && <p className="cmp-chat__cannot cmp-chat__text">{cannot}</p>}
         {sources && <div className="cmp-chat__sources">{sources}</div>}
         {draft}

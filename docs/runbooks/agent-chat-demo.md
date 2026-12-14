@@ -1,0 +1,35 @@
+# Presenting Finance and PMO in the assistant
+
+Use an authorised test identity in the correct organisation. Start with [Chidi, the Finance assistant](https://psl-factory.up.railway.app/assistant?agent=chidi). On a shared display, check the audience is cleared to see real records before opening the books. Turn off notifications outside the application. Leave the speaker's microphone untouched until they choose dictation.
+
+## Two minutes with Chidi
+
+1. Ask **What do I have left to do?** Chidi checks the signed-in person’s work. Show the number of workspaces, any coverage warning and one suggested action. If the queue is empty, ask for a check of the books.
+2. Ask **What can you see in QuickBooks?** Use the organisation-wide chat as Finance Lead. Look at the active account count and dated record counts. Switch to **Who owes us in QuickBooks?** Ageing may show outstanding balances even when the invoice list is empty. Ask **Show QuickBooks files** and **Inspect QuickBooks files** to see the difference between file metadata and a bounded content check. Do not infer a reporting period from a file date.
+3. Ask **Summarise QuickBooks for last month**, then **Compare with the previous month**. Check the dates, currency, basis, totals, missing lines and the reading timestamp. Say **Refresh** for a new reading. Download the statement workbook if you want the supporting lines.
+4. Say **Can you generate a report for me?**, then **Management accounts** and **Last month**. Chidi checks the Finance inputs and the comparable company figures. Use **As of today** to demonstrate the current partial month on a separate request. Select the organisation workspace if prompted. A project-only conversation cannot use unrelated company accounts.
+5. Read the gaps. If inputs are incomplete, say **Go ahead anyway**. Expect an explicitly labelled private draft, or a checklist if there are no supported amounts. Open **Download incomplete draft** to see the source controls separately from unsupported template fields. **Copy** puts the response on the clipboard. Missing figures remain blank. No approval or distribution happens at this step.
+6. If the full inputs are available, follow the offered preparation step, then check progress. The Finance service and assigned specialists handle the run. Check the exact version and review route before a human decision. Leave all live issues, financial decisions, communications and postings to the accountable person.
+
+## A short PMO handoff
+
+[Open Tola](https://psl-factory.up.railway.app/assistant?agent=tola) as an authorised PMO user. Ask **What can I start?**, **Show all PMO processes**, then **Log an issue**. Tola asks for a project or the outstanding fields. Say **Cancel** to discard an unfinished intake. Ask **Start a weekly client report** to see the project and reporting week selection. In an approved rehearsal workspace, provide the requested facts, review the proposed action, confirm that precise step and follow the resulting work number. A PMO milestone can hand billing to Finance. Payment and receipt evidence remain separate.
+
+**How can we improve collections?** is an example of general advice. The response says when it used no company records. To ask for accounting evidence, name QuickBooks or request the dated report. A process code opens its supported intake or describes the source event and owner. It cannot manufacture a signed acceptance, a payment or a reviewer.
+
+## Voice and recovery
+
+- Use HTTPS and an up-to-date browser. Choose the microphone, follow the on-device setup prompt and allow time for the English speech pack on the first use. Start speaking once the listening indicator appears. Stop, review names and numbers, edit, then send. Discard or press Escape to abandon the recording. No voice recording is sent to a transcription API.
+- A slow connection, blocked microphone or unsupported device still permits typing. Keep the tab open after setup. Test on the actual presentation laptop in advance.
+- Reopen a conversation to see current action status. A source-change notice means the record or access changed. Ask for a new reading. For an uncertain external effect, check the native receipt and reconcile before retrying.
+- Check the QuickBooks connection in Setup if accounting access is unavailable. The assistant requires an active Finance Lead membership, the correct home and a current grant. It never asks the user to paste tokens, database credentials or an Intuit download URL.
+
+## Release checks
+
+Run the isolated PostgreSQL suites for chat operations, reports, process navigation, station actions, billing and role revocation. Build the app on Railway. Verify that each API and worker runs the same revision, that migrations are applied and the frontends forward to their own environment. Keep production data in production.
+
+The real-browser rehearsal is in `scripts/test_chat_browser.mjs`. It reads sign-in fields through a private standard-input pipe, checks the fixed destination, exercises the application as a staff member, verifies workbook structure and signs out. Live mode records timings and coverage only. It deliberately does not publish, send, approve, alter QuickBooks or save production screenshots. The optional microphone test requires the private Railway browser service and a fixed synthetic WAV file.
+
+## Design and integration references
+
+The interaction follows [Microsoft’s human-centered agent guidance](https://learn.microsoft.com/en-us/agents/design-guidelines/human-centered-design) for communicating scope, control and recovery. The speech flow uses [on-device Web Speech](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API/Using_the_Web_Speech_API) where available and an optional pinned [Vosk English model](https://alphacephei.com/vosk/models) otherwise. Accounting reads follow Intuit’s [report structure](https://static.developer.intuit.com/output_html/qbo/docs/workflows/run-reports.html) and [attachment workflow](https://static.developer.intuit.com/output_html/qbo/docs/workflows/attach-images-and-notes.html). [OpenRouter provider selection](https://learn.openrouter.ai/courses/control-routing/provider-selection) is used for model requests. The configured model and data-collection restrictions still apply.

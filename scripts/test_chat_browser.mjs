@@ -1,0 +1,265 @@
+// Run with the frontend Playwright installation. Input credentials are read from a private pipe.
+// Browser exercise only. No staff setup, invoice, project edit, decision, mail or publication.
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { strict as assert } from 'node:assert';
+
+const { chromium } = createRequire(join(process.cwd(), 'frontend', 'package.json'))('playwright');
+const args = JSON.parse(readFileSync(0, 'utf8'));
+const agent = args.agent;
+const live = args.live === true;
+const origin = live ? 'https://psl-factory.up.railway.app' : 'http://127.0.0.1:8981';
+const small = args.phone === true;
+const base = origin + '/assistant?agent=' + agent;
+if (!['tola', 'chidi'].includes(agent) || !args.username || !args.password) throw Error('Missing test identity.');
+// A fixed, synthetic WAV (generated on the private Railway test service) is the only
+// microphone this test can use. There is no path to a real user's input device.
+const audio = args.voice === true;
+const flags = ['--disable-dev-shm-usage','--disable-gpu','--disable-software-rasterizer'];
+if(audio) flags.push('--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+  '--use-file-for-fake-audio-capture=/tmp/psl-chat-voice.wav');
+const browser = await chromium.launch({headless:true, args:flags});
+const context = await browser.newContext({
+  timezoneId: 'Africa/Lagos', locale: 'en-GB', acceptDownloads: true,
+  viewport: small ? {width: 390, height: 844} : {width: 1440, height: 980},
+});
+await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin});
+const page = await context.newPage();
+page.setDefaultTimeout(35000);
+let current = 'login', signedIn = false, polls = 0, appErrors = 0, latest, duringVoice = false;
+const voiceRequests = [];
+page.on('request', r => {
+  const url = new URL(r.url());
+  if(duringVoice && (r.method() !== 'GET' || ![origin, 'null'].includes(url.origin))) {
+    voiceRequests.push(r.method());
+  }
+});
+const output = (label, info) => console.log(JSON.stringify({agent, step: label, ...info}));
+page.on('pageerror', () => ++appErrors);
+page.on('response', async response => {
+  const path = new URL(response.url()).pathname;
+  if (response.status() >= 400 && path.startsWith('/api/')) {
+    output('http', {family: path.split('/').slice(1,4).join('/'), status:response.status()});
+  }
+  if (/^\/api\/v1\/assistant\/turns\/[\da-f-]+$/.test(path)) {
+    polls++;
+    try {latest = await response.json();} catch {}
+  }
+});
+const date = new Intl.DateTimeFormat('en-GB', {timeZone:'Africa/Lagos',month:'long',year:'numeric'});
+const stamp = new Date();
+const lastMonth = date.format(new Date(Date.UTC(stamp.getUTCFullYear(), stamp.getUTCMonth() - 1, 15)));
+async function screen(label) {
+  if (live) return;
+  await page.screenshot({path:'/tmp/qa-' + agent + '-' + (small?'phone-':'') + label + '.png', animations:'disabled'});
+}
+const input = page.locator('.as__composer textarea.cmp-composer__input, .as__composer textarea').last();
+const message = page.locator('.as-turn .cmp-chat--agent').last();
+async function ask(id, text, pattern, kind) {
+  current = id;
+  latest = undefined;
+  polls = 0;
+  const matching = page.locator('.as-turn').filter({has:page.locator('.cmp-chat--person').filter({hasText:text})});
+  const before = await matching.count();
+  await input.fill(text);
+  const start = performance.now();
+  const request = page.waitForResponse(r=>r.url().endsWith('/messages') && r.request().method()==='POST');
+  await input.press('Enter');
+  const response = await request;
+  const sent = performance.now();
+  assert(response.status()===202, 'turn refused');
+  const posted = (await response.json()).message;
+  const turn = matching.nth(before);
+  await turn.locator('.as-answer, .cmp-chat__cannot').first().waitFor({state:'visible', timeout:110000});
+  const answer = await turn.locator('.cmp-chat--agent').innerText();
+  const reply = posted?.status === 'answered' ? posted : latest;
+  const result = reply?.result;
+  const timing = reply?.finished_at ? {
+    serverMs: Date.parse(reply.finished_at) - Date.parse(reply.at),
+    queueMs: reply.started_at ? Date.parse(reply.started_at) - Date.parse(reply.at) : 0,
+  } : {};
+  const matched = (!kind || result?.kind===kind) && (!pattern || pattern.test(answer));
+  const layout = await page.evaluate(() => ({
+    overflow:document.documentElement.scrollWidth>window.innerWidth+1,
+    reachable:!!document.querySelector('.cmp-composer__send') &&
+      document.querySelector('.cmp-composer__send').getBoundingClientRect().bottom <= window.innerHeight+2,
+  }));
+  output(id, {acceptedMs: Math.round(sent-start), visibleMs: Math.round(performance.now()-start), ...timing,
+    status: reply?.status, kind:result?.kind, metrics:result?.metrics.length, cached:!!result?.status.includes('Cached'),
+    choices:result?.suggestions.length, links:result?.links.length, size:answer.length, polls, matched, ...layout});
+  if(!matched && !live) console.log(answer.slice(0,510));
+  assert(matched, 'unexpected answer');
+  assert(!layout.overflow, 'viewport overflow');
+  assert(layout.reachable, 'composer out of reach');
+  return {answer, reply};
+}
+async function dictate(reopen=false) {
+  current='voice setup';
+  const button = name => page.getByRole('button',{name,exact:true});
+  await input.fill('Please check. ');
+  const start=performance.now();
+  if (!reopen) {
+    await button('Set up dictation').click();
+    await button('Download English speech pack (about 46 MB)').click();
+  }
+  await button('Dictate message').waitFor({timeout:105000});
+  await button('Dictate message').click();
+  await page.getByText(/Listening on this device/).first().waitFor({timeout:15000});
+  const listening=performance.now();
+  duringVoice=true;
+  current=reopen?'voice re-use':'voice capture';
+  await screen('voice');
+  assert(await input.getAttribute('readonly')!==null, 'microphone must not submit a draft');
+  await page.waitForTimeout(5550);
+  await button('Stop dictation').click();
+  await page.waitForFunction(()=>!document.querySelector('.as__composer textarea')?.readOnly);
+  duringVoice=false;
+  const heard=await input.inputValue();
+  const extra=heard.slice('Please check.'.length).trim();
+  if(!live) console.log('Synthetic recognition',extra.slice(0,85));
+  const recognized=/(what|have|today|left|review|report|please|finance)/i.test(extra);
+  output(current,{setupMs:Math.round(listening-start),editable:await input.isEditable(),added:extra.length,
+    retained:heard.startsWith('Please check.'),recognized,unwantedRequests:voiceRequests.length});
+  assert.equal(voiceRequests.length,0);
+  assert(heard.startsWith('Please check.') && extra.length>4 && recognized, 'voice transcript');
+  assert(await input.isEditable());
+  assert.equal(await page.locator('.as-turn').count(),reopen?1:0);
+  await input.fill('');
+}
+async function copy() {
+  current = 'copy';
+  await message.locator('.as-copy').first().click();
+  await message.getByText('Copied', {exact:true}).first().waitFor();
+  const length = await page.evaluate(async() => (await navigator.clipboard.readText()).length);
+  assert(length>20);
+  output(current, {copied:true, size:length});
+}
+async function download(expectBooks, report) {
+  current = report ? 'report workbook' : 'accounting workbook';
+  const ready = page.waitForEvent('download');
+  await message.getByRole('button',{name:/download/i}).first().click();
+  const file = await ready;
+  assert(/\.xlsx$/i.test(file.suggestedFilename()));
+  const verified = spawnSync('python', ['-c', [
+    'from zipfile import ZipFile',
+    'from xml.etree.ElementTree import fromstring',
+    'import sys,json',
+    'z=ZipFile(sys.argv[1]);assert z.testzip() is None',
+    'tabs=[s.attrib["name"] for s in fromstring(z.read("xl/workbook.xml")).findall(".//{*}sheet")]',
+    'assert not any("externalLinks/" in n or "vbaProject" in n for n in z.namelist())',
+    'assert not any(fromstring(z.read(n)).findall(".//{*}f") for n in z.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))',
+    'info=dict(sheets=len(tabs),quickbooks=any(x.startswith("QuickBooks") for x in tabs),income="Income statement" in tabs)',
+    'if "Ledger accounts" in tabs:',
+    '    page=tabs.index("Ledger accounts")+1',
+    '    ledger=fromstring(z.read(f"xl/worksheets/sheet{page}.xml"))',
+    '    rows=[row for row in ledger.findall(".//{*}row") if int(row.attrib.get("r"))>4]',
+    '    info.update(entries=len(rows), linked=sum(any(c.attrib.get("r","").startswith("A") and any(c.itertext()) for c in row) for row in rows))',
+    'print(json.dumps(info))',
+  ].join('\n'), await file.path()], {encoding:'utf8'});
+  await file.delete();
+  assert(verified.status===0, 'download validation');
+  const info=JSON.parse(verified.stdout);
+  output(current, info);
+  assert(!expectBooks || info.quickbooks);
+  assert(!report || info.income);
+  if(live && report && expectBooks) assert(info.entries>0 && info.linked>0 && info.linked<=info.entries, 'expected verified ledger details');
+}
+try {
+  await page.goto(origin+'/sign-in?next='+encodeURIComponent('/assistant?agent='+agent));
+  if (new URL(page.url()).origin!==origin) throw Error('Unexpected login origin.');
+  await page.locator('input[name="username"]').fill(args.username);
+  await page.locator('input[name="password"]').fill(args.password);
+  if (new URL(page.url()).origin!==origin) throw Error('Unexpected login origin.');
+  const login=page.waitForResponse(r=>r.url().endsWith('/api/v1/session') && r.request().method()==='POST');
+  await page.locator('form button[type="submit"]').click();
+  const accepted=await login;
+  if(!accepted.ok()) throw Error('Sign-in was refused.');
+  signedIn=true;
+  await page.waitForURL(url=>url.pathname!=='/sign-in', {timeout:20000});
+  if (!page.url().startsWith(base)) await page.goto(base);
+  current = 'assistant home';
+  await input.waitFor();
+  assert((await input.getAttribute('placeholder')).toLowerCase().includes(agent));
+  await page.locator('.cmp-composer__mic').waitFor();
+  const voice=await page.locator('.cmp-composer__mic').getAttribute('aria-label');
+  output(current, {signedIn:true, viewport:small?'phone':'desktop', prompts:await page.locator('.as-starter').count(),voice});
+  await screen('home');
+  if (audio) await dictate();
+  const priority=await ask('priorities','What do I have left to do?',/checked|briefing/i,'briefing');
+  assert(priority.reply.result.metrics.length>=2);
+  await screen('briefing');
+  if(audio) await dictate(true);
+  if(agent==='chidi'){
+    if(live){
+      await ask('inventory','What can you see in QuickBooks?',/record types|chart has/i,'books');
+      await ask('files','Show QuickBooks files',/attachment|file details/i,'books');
+      const files=await ask('inspect files','Inspect QuickBooks files',/readable content/i,'books');
+      assert(files.reply.result.metrics.some(m=>m.label==='Readable files' && !m.value.startsWith('0 of')));
+      output('attachment coverage',{selected:files.reply.result.metrics[0].value});
+      const summary=await ask('previous month','Summarise QuickBooks for last month',/income|expenses/i,'books');
+      assert(summary.answer.includes(lastMonth));
+      assert(summary.reply.result.metrics.length>=2);
+      await download(true,false);
+      await ask('comparison','Compare with the previous month',/compared with/i,'books');
+      const now=await ask('current','How are we doing in QuickBooks this month?',/income|expenses/i,'books');
+      assert(now.reply.result.metrics.length>=2);
+      await ask('aging','Who owes us in QuickBooks?',/ageing|receivables|balance|ageing detail/i,'books');
+      await ask('expenses','Show my biggest expenses in QuickBooks for last month',/expenses/i,'books');
+      await ask('cache','Summarise QuickBooks for last month',/income|expenses/i,'books');
+    }
+    await ask('report choices','Can you generate a report for me?',/which report/i,'reports');
+    await ask('period','Management accounts',/which period/i,'reports');
+    const inputs=await ask('check inputs','Last month',/missing|checklist|not supplied|inputs|gaps/i,'reports');
+    assert(inputs.answer.includes(lastMonth));
+    if(live) assert(/QuickBooks/i.test(inputs.answer));
+    await screen('preflight');
+    await ask('draft','Go ahead anyway',/checklist|incomplete/i,'reports');
+    await screen('draft');
+    await copy();
+    await download(live,true);
+    await ask('available work','What can I start?',/work|start|role/i,'lines');
+    await ask('invoices','Review my invoices',/invoice|project|work|payment/i,'lines');
+    if(live) await ask('guidance','How can we improve collections?',/guidance|collections?/i,'guidance');
+  }else{
+    await ask('available work','What can I start?',/work|start|role/i,'lines');
+    await ask('process catalogue','Show all PMO processes',/P01/i,'processes');
+    await ask('issue preview','Log an issue',/project|issue|role/i,'lines');
+    await screen('intake');
+    await ask('cancel','Cancel',/cancel|aside|unchanged/i);
+    await ask('weekly','Start a weekly client report',/project|report|role/i,'lines');
+    await screen('weekly');
+  }
+  current='reopen';
+  await page.reload({waitUntil:'domcontentloaded'});
+  await input.waitFor();
+  await page.locator('.as-answer').first().waitFor();
+  output('reopened',{turns:await page.locator('.as-turn').count(),errors:appErrors});
+  assert.equal(appErrors,0);
+  output('complete',{ok:true});
+} catch(error) {
+  const state = new URL(page.url()).pathname.split('/')[1];
+  output(current, {failure:error.name, at:['sign-in','assistant','my-work','overview'].includes(state)?state:'other',
+    turns:await page.locator('.as-turn').count().catch(()=>-1), errors:appErrors});
+  if(!live){
+    if (signedIn) await screen('failure').catch(()=>{});
+    console.log(String(error.message).slice(0,420));
+    if(current.startsWith('voice')) console.log((await page.locator('.cmp-speech').allInnerTexts()).map(t=>t.slice(0,210)));
+  }
+  process.exitCode=1;
+} finally {
+  if(signedIn) {
+    const closed=await page.evaluate(async()=>{
+      const token=await fetch('/api/v1/session').then(r=>r.json());
+      const csrf=token.csrf_token||token.csrf;
+      if(!csrf) return false;
+      const response=await fetch('/api/v1/session/logout',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:'{}'});
+      return response.ok;
+    }).catch(()=>false);
+    output('logout',{ok:closed});
+    if(!closed) process.exitCode=1;
+  }
+  await context.close();
+  await browser.close();
+}

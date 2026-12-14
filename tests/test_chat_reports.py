@@ -1,0 +1,604 @@
+"""Conversation → governed report services → private Excel. Only external storage is simulated."""
+import json
+from datetime import date
+from decimal import Decimal
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.core.exceptions import PermissionDenied
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase, TestCase
+
+from apps.agents import chat_reports as chat, chat_report_intents as language, chat_report_book
+from apps.agents.assistant_models import AssistantConversation
+from apps.agents.upload_views import upload_file
+from apps.core.models import Audit, Case
+from apps.finance import preparation, report_inputs, generation
+from apps.finance.report_books import Book
+from apps.finance.report_models import ReportAction, ReportEdition, ReportInput, ReportPreparation
+from . import test_finance_generation as fixtures
+
+
+class IntentTests(SimpleTestCase):
+    def test_calendar_boundaries(self):
+        today = date(2026, 1, 2)
+        for phrase, expected in [
+                ('last month', ('2025-12', '')), ('this month', ('2026-01', '2026-01-02')),
+                ('as of today', ('2026-01', '2026-01-02')), ('yesterday', ('2026-01', '2026-01-01')),
+                ('November 2025', ('2025-11', '')), ('30th of November 2025', ('2025-11', '2025-11-30')),
+                ('September 14, 2025', ('2025-09', '2025-09-14')), ('2024-02-29', ('2024-02', '2024-02-29')),
+                ('November', ('2025-11', '')), ('2025-12', ('2025-12', '')), ('04/2025', ('2025-04', '')),
+                ('15/11/2025', ('2025-11', '2025-11-15')), ('Last month, December 2025', ('2025-12', ''))]:
+            with self.subTest(phrase):
+                self.assertEqual(language.dates(phrase.lower(), today, 'accounts'), [expected])
+        self.assertTrue(language.intent('Generate management accounts for 2026-02-29', {})['invalid_date'])
+        self.assertTrue(language.intent('Generate receivables for 2026-13', {})['invalid_date'])
+        self.assertTrue(language.intent('Generate receivables as of 05/11/2026', {})['invalid_date'])
+        self.assertTrue(language.matches('Generate a month-end statement', {}))
+
+    def test_quickbooks_invoice_and_pmo_questions_are_not_hijacked(self):
+        for phrase in ['Show QuickBooks P&L', 'Prepare an invoice', 'Submit the weekly client report',
+                       'What do I have to do?', 'Can you verify April verification revenue?']:
+            self.assertFalse(language.matches(phrase, {}), phrase)
+        self.assertFalse(language.matches('Log an issue', {'stage': 'edition'}))
+        self.assertTrue(language.matches('Generate management accounts from QuickBooks for last month', {}))
+        self.assertTrue(language.matches('Go ahead without them', {'stage': 'gaps'}))
+        self.assertFalse(language.confirmed('yes', 'approved'))
+
+    def test_trial_balance_requires_unambiguous_money_columns_and_preserves_source_order(self):
+        report = dict(name='TrialBalance', start='2026-11-01', end='2026-11-30', currency='NGN', basis='Accrual',
+                      columns=[('Accounts', 'Account'), ('Credit', 'Money'), ('Debit', 'Money')],
+                      rows=[dict(cells=['001 Not a code', '100', None], account_id='001'),
+                            dict(cells=['Second line', '0', '-10'], account_code='0340'),
+                            dict(group='GrandTotal', cells=['Total', '100', '-10'])])
+        ledger = chat_report_book.ledger_accounts(report)
+        self.assertEqual(ledger['rows'], [[None, '001 Not a code', None, '100'], ['0340', 'Second line', '-10', '0']])
+        self.assertEqual(chat_report_book.ledger_accounts(dict(report, name='ProfitAndLoss')), {})
+        ambiguous = dict(report, columns=[('', 'Account'), ('Debit', 'Money'), ('Debit', 'Money')])
+        self.assertEqual(chat_report_book.ledger_accounts(ambiguous), {})
+        self.assertEqual(chat_report_book.ledger_accounts(dict(report, empty=True)), {})
+        self.assertEqual(language.ledger_query('Show account #0042'), {'mode': 'number', 'code': '0042'})
+        self.assertEqual(language.ledger_query('Show GL code AB-0007'), {'mode': 'number', 'code': 'AB-0007'})
+        self.assertIsNone(language.ledger_query('Change account number 0042'))
+        self.assertIsNone(language.ledger_query('Approve this trial balance'))
+
+    def test_the_model_can_only_hint_at_reads(self):
+        self.assertNotIn(language.intent('What about that report?', {},
+                         {'kind': 'accounts', 'period': '2026-01', 'intent': 'approved'})['action'],
+                         ('approved', 'confirm'))
+        self.assertEqual(language.intent('Generate it for January 2026', {},
+                         {'kind': 'accounts', 'intent': 'summary'})['action'], 'readiness')
+        self.assertNotEqual(language.intent('Do not generate receivables for January 2026', {})['action'], 'generate')
+        self.assertNotEqual(language.intent('Do not approve this report', {'stage': 'confirm', 'review': 'approved'})['action'], 'confirm')
+
+
+@patch.dict('os.environ', {'PSL_OPENROUTER_COORDINATION': '0'})
+class ReportChatTests(TestCase):
+    examples = fixtures.GenerationTests
+    setUpTestData = classmethod(examples.setUpTestData.__func__)
+    supply = examples.supply
+    post = examples.post
+    operating = examples.operating
+    finances = examples.finances
+    bills = examples.bills
+    cash_plan = examples.cash_plan
+    generate = examples.generate
+    url = examples.url
+    review = examples.review
+
+    def setUp(self):
+        self.examples.setUp(self)
+        self.chat = AssistantConversation.objects.create(case=self.case, actor=self.member, persona='chidi')
+        self.supervisor = AssistantConversation.objects.create(case=self.case, actor=self.lead, persona='chidi')
+
+    def ask(self, question, prior=None, *, conversation=None, attachments=None):
+        conversation = conversation or self.chat
+        state = dict(prior.state) if prior else {}
+        if attachments is not None:
+            state['attachments'] = attachments
+        self.assertTrue(chat.matches(conversation, question, state), question)
+        reply = chat.handle(conversation, question, state, str(uuid4()))
+        self.assertIsNotNone(reply, question)
+        json.dumps(reply.state)
+        json.dumps(reply.display('reports', '2026-12-14T10:00:00Z'))
+        self.assertTrue(chat.current(conversation, reply.state), reply)
+        return reply
+
+    def test_type_period_missing_records_and_an_honest_checklist(self):
+        first = self.ask('Chidi, please put together a report for me.')
+        self.assertEqual(first.state['stage'], 'kind')
+        self.assertEqual(len(first.suggestions), 4)
+        when = self.ask('Management accounts', first)
+        self.assertEqual(when.state['stage'], 'period')
+        with patch.object(language, 'today_local', return_value=date(2026, 2, 1)):
+            gaps = self.ask('Last month', when)
+        self.assertEqual(gaps.state['period'], '2026-01')
+        self.assertEqual(gaps.state['stage'], 'gaps')
+        self.assertIn('Staff costs from HR', gaps.answer)
+        self.assertIn('Monthly targets — Jan–Dec 2026', gaps.answer)
+        self.assertFalse(any(item['download'] for item in gaps.links))
+        copy = self.ask('Go ahead anyway', gaps)
+        name, raw = chat.download(self.chat, copy.state)
+        self.assertEqual(name, 'accounts-2026-01-checklist.xlsx')
+        self.assertEqual(Book(raw).label('Draft and coverage', 'C1'), 'Input checklist')
+        self.assertIsNone(Book(raw).value('Income statement', 'H27'))
+        self.assertFalse(ReportEdition.objects.exists())
+        self.assertFalse(ReportAction.objects.exists())
+        self.assertFalse(ReportPreparation.objects.exists())
+
+    def test_private_working_copy_unknown_and_explicit_zero_recheck(self):
+        self.supply('sales', '2026-01-03,ZERO,Example,baas,verification,BaaS,0,100,')
+        gaps = self.ask('Please generate my January 2026 management accounts')
+        copy = self.ask(chat.PREVIEW, gaps)
+        name, raw = chat.download(self.chat, copy.state)
+        self.assertEqual(name, 'accounts-2026-01-incomplete.xlsx')
+        book = Book(raw)
+        self.assertEqual(book.value('Income statement', 'H9'), Decimal('0.00'))
+        self.assertIsNone(book.value('Income statement', 'H27'))
+        self.assertIn('Inputs and checks', book.paths)
+        self.assertFalse(ReportEdition.objects.exists())
+        self.assertNotIn('approved', copy.state)
+        self.supply('pay', '2026-01-04,PAY,salary,BaaS,200')
+        self.assertFalse(chat.current(self.chat, copy.state))
+        with self.assertRaises(PermissionDenied):
+            chat.download(self.chat, copy.state)
+        changed = self.ask('Go ahead', gaps)
+        self.assertEqual(changed.state['stage'], 'gaps')
+        self.assertIn('changed', changed.answer)
+
+    def test_quickbooks_observations_are_separate_from_unclassified_psl_totals(self):
+        run = generation.Run(self.case, '2026-01', 'accounts', self.member).calculate()
+        synthetic = dict(available=True, as_of='2026-01-15', note='Synthetic observations',
+                         figures=[dict(label='Income', amount=None, currency='NGN', source='P&L'),
+                                  dict(label='Expenses', amount='550.01', currency='NGN', source='P&L'),
+                                  dict(label='Cash', amount='0', currency='NGN', source='Cash flow')])
+        raw = chat_report_book.preview(run, self.case, dict(as_of='2026-01-15', cutoff='2026-01-15', books=synthetic))
+        book = Book(raw)
+        self.assertIsNone(book.value('QuickBooks observations', 'B5'))
+        self.assertEqual(book.value('QuickBooks observations', 'B6'), Decimal('550.01'))
+        self.assertEqual(book.value('QuickBooks observations', 'B7'), Decimal(0))
+        self.assertIsNone(book.value('Income statement', 'H9'))
+        self.assertIsNone(book.value('Income statement', 'H27'))
+        self.assertFalse(ReportEdition.objects.exists())
+
+    def test_native_preparation_then_separate_review_and_verified_download(self):
+        self.bills()
+        first = self.ask('Generate receivables for January 2026')
+        self.assertTrue(first.refresh)
+        self.assertEqual(first.upload_case_id, str(self.case.pk))
+        self.assertEqual(self.ask('Generate receivables for January 2026').state['revision'], first.state['revision'])
+        self.assertEqual(ReportPreparation.objects.count(), 1)
+        self.assertFalse(ReportEdition.objects.exists())
+        self.assertTrue(preparation.process())
+        result = chat.refresh(self.chat, first.state)
+        self.assertFalse(result.refresh)
+        self.assertEqual(result.state['status'], 'draft')
+        self.assertIn('₦650.00', result.answer)
+        self.assertTrue(result.links[0]['download'])
+        self.assertTrue(result.links[0]['url'].endswith('/file'))
+        ready = self.ask('Check report status', first)
+        self.assertEqual(ready.state['edition'], result.state['edition'])
+        permission = self.ask('Can I submit this report for review?', ready)
+        self.assertEqual(permission.state['stage'], 'edition')
+        self.assertIn('You can submit', permission.answer)
+        self.assertFalse(ReportAction.objects.exists())
+        note = self.ask('Submit for review', ready)
+        summary = self.ask('Customer receipts checked against the ledger', note)
+        self.assertEqual(summary.state['stage'], 'confirm')
+        self.assertFalse(ReportAction.objects.exists())
+        self.ask('Yes', summary)
+        self.assertFalse(ReportAction.objects.exists())
+        sent = self.ask('Confirm submission', summary)
+        self.assertEqual(sent.state['status'], 'submitted')
+        self.assertFalse(chat.current(self.chat, ready.state))
+        self.assertNotIn('Confirm approval', self.ask('Approve this report', sent).suggestions)
+        self.assertEqual(ReportAction.objects.count(), 1)
+        lead = self.supervisor
+        view = self.ask('Show receivables for January 2026', conversation=lead)
+        advice = self.ask('Can I approve this report?', view, conversation=lead)
+        self.assertIn('You can approve', advice.answer)
+        self.assertEqual(advice.state['stage'], 'edition')
+        self.assertFalse(ReportAction.objects.filter(action='approved').exists())
+        decision = self.ask('Approve this report because I matched the customer schedule', view, conversation=lead)
+        self.assertEqual(decision.state['stage'], 'confirm')
+        self.assertTrue(chat.needs_worker(lead, 'Confirm approval', decision.state))
+        self.assertEqual(self.ask('Go ahead', decision, conversation=lead).state['stage'], 'confirm')
+        self.assertEqual(ReportAction.objects.count(), 1)
+        approved = self.ask('Confirm approval', decision, conversation=lead)
+        self.assertEqual(approved.state['status'], 'approved')
+        filename, raw = chat.download(lead, approved.state)
+        self.assertEqual(filename, 'receivables-2026-01-v1-approved.xlsx')
+        self.assertEqual(Book(raw).value('SUMMARY', 'B168'), Decimal('650'))
+        self.assertEqual(raw, chat.download(lead, approved.state)[1])
+        self.assertTrue(Audit.objects.filter(action='finance.report_published').exists())
+        self.assertFalse(chat.current(lead, decision.state))
+        self.ask('Confirm approval', decision, conversation=lead)
+        self.assertEqual(ReportAction.objects.filter(action='approved').count(), 1)
+
+    def test_wait_resume_all_templates_and_private_copies(self):
+        waiting = self.ask('Prepare management accounts for 2026-01')
+        request = self.ask(chat.WATCH, waiting)
+        self.assertTrue(preparation.process())
+        self.assertEqual(chat.refresh(self.chat, request.state).status, 'Waiting for records')
+        self.finances()
+        self.bills()
+        self.cash_plan()
+        self.assertTrue(preparation.process())
+        self.assertEqual(chat.refresh(self.chat, request.state).state['status'], 'draft')
+        for kind, title, tab in [('accounts', 'Management accounts', 'Income statement'),
+                                 ('units', 'Business-unit financials', 'Income stat'),
+                                 ('receivables', 'Receivables', 'SUMMARY'), ('forecast', 'Cash forecast', 'Sheet1')]:
+            period = '2026-02' if kind == 'forecast' else '2026-01'
+            answer = self.ask(f'Generate {title} for {period}')
+            if answer.refresh:
+                self.assertTrue(preparation.process())
+                answer = self.ask('Check report status', answer)
+            self.assertEqual(answer.state['status'], 'draft', answer)
+            name, raw = chat.download(self.chat, answer.state)
+            self.assertIn(kind, name)
+            self.assertIn(tab, Book(raw).paths)
+            if kind == 'receivables':
+                row = self.client.get(self.base + '/edition/' + str(answer.state['edition'])).json()
+                self.review(row)
+        self.assertEqual(ReportEdition.objects.count(), 4)
+
+    def test_refusal_after_source_change_and_explicit_return(self):
+        prior = self.bills()
+        self.generate('receivables')
+        draft = self.ask('Show January 2026 receivables')
+        proposal = self.ask('Submit for review because I checked the records', draft)
+        submitted = self.ask('Confirm submission', proposal)
+        decision = self.ask('Approve January 2026 receivables because I checked the ledger', conversation=self.supervisor)
+        self.supply('control', '2026-01-31,L,120,656', prior=prior)
+        self.assertFalse(chat.current(self.supervisor, decision.state))
+        rejected = self.ask('Confirm approval', decision, conversation=self.supervisor)
+        self.assertEqual(rejected.status, 'Sources changed')
+        self.assertFalse(ReportAction.objects.filter(action='approved').exists())
+        stale = self.ask('Show January 2026 receivables')
+        self.assertTrue(stale.state['stale'])
+        correction = self.ask('Return for changes because the control changed', stale)
+        returned = self.ask('Confirm return', correction)
+        self.assertEqual(returned.state['status'], 'returned')
+        self.assertFalse(chat.current(self.chat, submitted.state))
+
+    def test_scoped_discovery_and_comparison(self):
+        self.bills()
+        self.generate('receivables')
+        self.supply('bills', '2026-02-03,B,Example,I1,2026-02-13,invoice,700,50', '2026-02')
+        self.supply('settlements', '2026-02-15,none,,,,', '2026-02')
+        self.supply('control', '2026-02-28,L,120,750', '2026-02')
+        self.generate('receivables', period='2026-02')
+        listing = self.ask('Show my latest reports')
+        self.assertEqual(len(listing.state['options']), 2)
+        latest = self.ask('Report 1', listing)
+        self.assertEqual(latest.state['period'], '2026-02')
+        change = self.ask('Compare with the previous month', latest)
+        self.assertIn('up ₦100.00', change.answer)
+        self.assertEqual(len(change.sources), 2)
+        excluded = AssistantConversation.objects.create(case=self.case, actor=self.cto, persona='chidi')
+        self.assertFalse(chat.current(excluded, change.state))
+        with self.assertRaises(PermissionDenied):
+            chat.download(excluded, latest.state)
+        tola = AssistantConversation.objects.create(case=self.case, actor=self.member, persona='tola')
+        self.assertFalse(chat.matches(tola, 'Generate a report'))
+        self.assertIsNone(chat.handle(tola, 'Generate a report', {}, str(uuid4())))
+
+    def test_choice_between_projects_and_stale_coverage_confirmation(self):
+        other = Case.objects.create(title='Other project', tenant=self.case.tenant, synthetic=True, kind='project')
+        department = AssistantConversation.objects.create(case=self.case, actor=self.lead, persona='chidi', scope='department')
+        prompt = self.ask('Generate management accounts for January 2026', conversation=department)
+        self.assertEqual(prompt.state['stage'], 'workspace')
+        self.assertEqual(len(prompt.state['choices']), 2)
+        selected = self.ask('Workspace 2', prompt, conversation=department)
+        self.assertEqual(selected.state['case_id'], str(self.case.pk))
+        self.assertFalse(chat.current(self.chat, prompt.state))
+        sole = self.ask('Generate management accounts for January 2026')
+        self.assertEqual(sole.state['case_id'], str(self.case.pk))
+        self.assertNotEqual(str(other.pk), sole.state['case_id'])
+
+    def test_uploaded_extract_needs_coverage_and_exact_prior_before_replacement(self):
+        lead = self.supervisor
+        ask = self.ask('Generate management accounts for January 2026', conversation=lead)
+        upload = self.ask('Upload sales', ask, conversation=lead)
+        self.assertEqual(upload.upload_case_id, str(self.case.pk))
+        self.assertTrue(upload.links[0]['download'])
+        template_name, raw = chat.download(lead, upload.state)
+        self.assertEqual(template_name, 'sales-2026-01-input.xlsx')
+        sheet = Book(raw)
+        self.assertEqual(list(sheet.paths), ['Input'])
+        self.assertEqual(sheet.label('Input', 'J1'), 'classification_ref')
+        guide = self.ask('Show input codes', upload, conversation=lead)
+        self.assertIn('2026-01-03,SALE1', guide.answer)
+        self.assertIn('verification', guide.answer)
+        def file(amount):
+            contents = ','.join(report_inputs.columns('sales')) + f'\n2026-01-03,S,Example,baas,verification,BaaS,1,{amount},,'
+            return upload_file(self.lead, self.case, SimpleUploadedFile('sales.csv', contents.encode()))
+        one = file(600)
+        offer = self.ask('Here is the sales file', upload, conversation=lead, attachments=[one.pk])
+        self.assertEqual(offer.state['stage'], 'coverage')
+        self.assertTrue(chat.needs_worker(lead, 'Confirm complete coverage', offer.state))
+        self.assertEqual(self.ask('Yes', offer, conversation=lead).state['stage'], 'coverage')
+        self.assertFalse(ReportInput.objects.exists())
+        applied = self.ask('Confirm complete coverage', offer, conversation=lead)
+        self.assertEqual(applied.state['stage'], 'uploaded')
+        self.assertEqual(ReportInput.objects.get().records[0]['rate'], '600')
+        self.assertTrue(Audit.objects.filter(action='finance.report_input_coverage_confirmed').exists())
+        second = self.ask('New sales extract', applied, conversation=lead, attachments=[file(750).pk])
+        self.assertIn('replaces v1', second.answer)
+        self.client.force_login(self.lead)
+        self.supply('sales', '2026-01-03,S,Example,baas,verification,BaaS,1,800,,', prior=ReportInput.objects.get().pk)
+        self.assertFalse(chat.current(lead, second.state))
+        result = self.ask('Confirm complete coverage', second, conversation=lead)
+        self.assertIn('No report input was replaced', result.answer)
+        self.assertEqual(ReportInput.objects.count(), 2)
+
+    def test_project_grant_wrapped_quickbooks_draft_explanation_comparison_and_revocation(self):
+        from datetime import timedelta
+        from django.test import override_settings
+        from apps.finance import intuit_connection as oauth
+        from apps.finance.intuit_models import IntuitConnection
+        from apps.policy.organisation_rules import register
+        from .test_intuit_connection import CFG, ORIGIN
+
+        self.enterContext(patch.dict('os.environ', dict(CFG, PSL_QBO_TENANT=self.case.tenant)))
+        self.enterContext(override_settings(CSRF_TRUSTED_ORIGINS=[ORIGIN]))
+        register(self.admin, self.case, self.admin)
+        grant = IntuitConnection(home=self.case, status='connected', configuration=oauth.fingerprint(oauth.options()))
+        oauth.store_tokens(grant, ('sample-access', 'sample-refresh', timedelta(hours=1), timedelta(days=5)))
+        grant.save()
+
+        def external(company, access, endpoint, params):
+            self.assertEqual(company, ('sandbox', '123'))
+            self.assertEqual(access, 'sample-access')
+            if endpoint == 'query':
+                if 'from Account' in params['query']:
+                    return {'QueryResponse': {'Account': [
+                        {'Id': '20', 'AcctNum': '0042', 'Name': 'Cash desk'},
+                        {'Id': '21', 'AcctNum': '0999'}, {'Id': '21', 'AcctNum': '0998'},
+                        {'Id': '22', 'AcctNum': '0007'}]}}
+                return {'QueryResponse': {'totalCount': 0}}
+            name = endpoint.split('/')[-1]
+            start, end = params['start_date'], params['end_date']
+            if name == 'TrialBalance':
+                return {'Header': {'ReportName': name, 'StartPeriod': start, 'EndPeriod': end,
+                                   'Currency': 'NGN', 'ReportBasis': 'Accrual'},
+                        'Columns': {'Column': [{'ColType': 'Account', 'ColTitle': 'Accounts'},
+                                               {'ColType': 'Money', 'ColTitle': 'Debit'},
+                                               {'ColType': 'Money', 'ColTitle': 'Credit'}]},
+                        'Rows': {'Row': [
+                            {'ColData': [{'value': 'Cash desk', 'id': '20'}, {'value': '175.55'}, {}]},
+                            {'ColData': [{'value': 'Cash desk', 'id': '33'}, {}, {'value': '175.55'}]},
+                            {'ColData': [{'value': '=SUM(A1:A5)', 'id': '21'}, {'value': '0'}, {}]},
+                            {'ColData': [{'value': 'Reserve', 'id': '22'}, {}, {}]},
+                            {'group': 'GrandTotal', 'Summary': {'ColData': [
+                                {'value': 'Total'}, {'value': '175.55'}, {'value': '175.55'}]}}]}}
+            income = '250' if start == '2026-02-01' else '175'
+            rows = [{'group': 'Income', 'Summary': {'ColData': [{'value': 'Income'}, {'value': ''}]}},
+                    {'group': 'NetIncome', 'Summary': {'ColData': [{'value': 'Net income'}, {'value': income}]}}]
+            return {'Header': {'ReportName': name, 'StartPeriod': start, 'EndPeriod': end,
+                               'Currency': 'NGN', 'ReportBasis': 'Accrual'},
+                    'Columns': {'Column': [{'ColType': 'Account', 'ColTitle': 'Accounts'},
+                                           {'ColType': 'Money', 'ColTitle': 'Total'}]},
+                    'Rows': {'Row': rows if name == 'ProfitAndLoss' else []}}
+
+        requests = self.enterContext(patch('adapters.quickbooks_reports._get', side_effect=external))
+        lead = self.supervisor
+        ask = 'Generate management accounts for February 2026'
+        self.assertTrue(chat.needs_worker(lead, ask, {}))
+        self.assertFalse(chat.needs_worker(self.chat, ask, {}))
+        gaps = self.ask(ask, conversation=lead)
+        self.assertIn('income blank', gaps.answer)
+        self.assertIn('₦250.00', gaps.answer)
+        self.assertFalse(chat.current(self.chat, gaps.state))
+        unpinned = dict(gaps.state, books=dict(gaps.state['books'], pin=''))
+        self.assertFalse(chat.current(lead, unpinned))
+        n = requests.call_count
+        self.assertGreater(n, 0)
+        self.assertFalse(chat.needs_worker(lead, 'Go ahead anyway', gaps.state))
+        preview = self.ask('Go ahead anyway', gaps, conversation=lead)
+        unknown = self.ask('Why is QuickBooks income blank?', preview, conversation=lead)
+        self.assertIn('Income · Unknown', unknown.answer)
+        self.assertIn('did not explain why', unknown.answer)
+        self.assertEqual(self.ask('Can I approve this?', preview, conversation=lead).status, 'No decision taken')
+        detail = self.ask('Explain the profit', preview, conversation=lead)
+        self.assertIn('₦250.00', detail.answer)
+        self.assertIn('Accrual', detail.answer)
+        self.assertEqual(detail.state['stage'], 'preview')
+        book = Book(chat.download(lead, preview.state)[1])
+        self.assertIsNone(book.value('QuickBooks observations', 'B5'))
+        self.assertEqual(book.value('QuickBooks observations', 'B6'), Decimal(250))
+        self.assertIn('2 of 4 trial balance lines', preview.answer)
+        tab = 'Ledger accounts'
+        self.assertIn('WAT', book.label(tab, 'F1'))
+        self.assertEqual(book.value(tab, 'A5'), '0042')
+        self.assertEqual(book.value(tab, 'C5'), Decimal('175.55'))
+        self.assertIsNone(book.value(tab, 'D5'))
+        self.assertIsNone(book.value(tab, 'A6'))
+        self.assertEqual(book.value(tab, 'D6'), Decimal('175.55'))
+        self.assertIsNone(book.value(tab, 'A7'))
+        self.assertEqual(book.read(tab)['B7'], ('=SUM(A1:A5)', ''))
+        self.assertEqual(book.value(tab, 'C7'), Decimal('0'))
+        self.assertEqual(book.value(tab, 'A8'), '0007')
+        self.assertIsNone(book.value(tab, 'C8'))
+        self.assertIsNone(book.value(tab, 'A9'))
+        self.assertIsNone(book.value('Income statement', 'H27'))
+        from apps.agents import chat_operations
+        missing = 'Which QuickBooks account is missing a number?'
+        self.assertEqual(chat_operations._route(lead, missing, 'reports', preview.state, []), 'reports')
+        self.assertFalse(chat.needs_worker(lead, missing, preview.state))
+        unlinked = self.ask(missing, preview, conversation=lead)
+        self.assertIn('No linked number · Cash desk', unlinked.answer)
+        self.assertNotIn('0042', unlinked.answer)
+        self.assertFalse(language.ledger_followup('Show the trial balance last month', unlinked.state))
+        self.assertFalse(language.ledger_followup('Show account 0042 for January 2026', unlinked.state))
+        account = self.ask('Show account 0042', unlinked, conversation=lead)
+        self.assertIn('0042 · Cash desk · Debit ₦175.55 · Credit Unknown', account.answer)
+        self.assertEqual(account.state['stage'], 'preview')
+        self.assertTrue(account.links[0]['download'])
+        absent = self.ask('Show account 42', account, conversation=lead)
+        self.assertIn('no line linked to account 42', absent.answer)
+        trial = self.ask('Explain the trial balance', absent, conversation=lead)
+        self.assertIn('reported debits and credits agree', trial.answer)
+        self.assertEqual(trial.metrics[2]['value'], '₦0.00')
+        self.assertEqual(Book(chat.download(lead, trial.state)[1]).value(tab, 'A5'), '0042')
+        self.assertEqual(requests.call_count, n)
+        self.ask('Check report inputs again', detail, conversation=lead)
+        self.assertGreater(requests.call_count, n)
+        change = self.ask('Compare with the previous month', detail, conversation=lead)
+        self.assertIn('Up ₦75.00', change.answer)
+        self.assertNotIn('accounts', change.state['books'])
+        self.assertNotIn('accounts', change.state['other_books'])
+        copy = self.ask('Download comparison', change, conversation=lead)
+        comparison = Book(chat.download(lead, copy.state)[1])
+        self.assertIsNone(comparison.value('Comparison', 'D5'))
+        self.assertEqual(comparison.value('Comparison', 'D6'), Decimal(75))
+        self.assertFalse(ReportEdition.objects.exists())
+        grant.status = 'revocation_pending'
+        grant.save(update_fields=['status'])
+        for reply in (gaps, preview, detail, change, unlinked, account, trial):
+            self.assertFalse(chat.current(lead, reply.state))
+            with self.assertRaises(PermissionDenied):
+                chat.download(lead, reply.state)
+
+    def test_upload_completed_workbook_rechecks_prior_and_never_approves(self):
+        from .test_report_editions import workbook
+        lead = self.supervisor
+        prompt = self.ask('Import a completed workbook', conversation=lead)
+        month = self.ask('Management accounts', prompt, conversation=lead)
+        step = self.ask('April 2026', month, conversation=lead)
+        self.assertEqual(step.state['stage'], 'workbook')
+        def source(changes=None):
+            raw = workbook('accounts', changes)
+            return upload_file(self.lead, self.case, SimpleUploadedFile('complete.xlsx', raw))
+        file = source()
+        offer = self.ask('Attached', step, conversation=lead, attachments=[file.pk])
+        self.assertEqual(offer.state['stage'], 'workbook_offer')
+        self.assertIn('₦40,000.00', [item['value'] for item in offer.metrics])
+        self.ask('Go ahead', offer, conversation=lead)
+        self.assertFalse(ReportEdition.objects.exists())
+        saved = self.ask('Confirm workbook import', offer, conversation=lead)
+        self.assertEqual(saved.state['status'], 'draft')
+        self.assertEqual(ReportEdition.objects.count(), 1)
+        self.assertFalse(chat.current(lead, offer.state))
+        self.assertFalse(ReportAction.objects.exists())
+        self.assertTrue(Audit.objects.filter(action='finance.report_workbook_confirmed').exists())
+        new = self.ask('Upload a finished workbook', saved, conversation=lead)
+        replacement = source({('Income statement', 'H27'): 39})
+        second = self.ask('Attached', new, conversation=lead, attachments=[replacement.pk])
+        self.assertIn('supersede v1', second.answer)
+        confirm = self.ask('Submit for review because I checked the controls', saved, conversation=lead)
+        self.ask('Confirm submission', confirm, conversation=lead)
+        self.assertFalse(chat.current(lead, second.state))
+        refused = self.ask('Confirm workbook import', second, conversation=lead)
+        self.assertIn('changed', refused.answer)
+        self.assertEqual(ReportEdition.objects.count(), 1)
+
+    def test_unsuitable_inputs_and_reimport_of_an_incomplete_draft_are_rejected(self):
+        lead = self.supervisor
+        report = self.ask('Prepare January 2026 management accounts', conversation=lead)
+        preview = self.ask('Proceed', report, conversation=lead)
+        name, raw = chat.download(lead, preview.state)
+        file = upload_file(self.lead, self.case, SimpleUploadedFile(name, raw))
+        request = self.ask('Import a completed workbook', preview, conversation=lead)
+        refused = self.ask('Attached', request, conversation=lead, attachments=[file.pk])
+        self.assertIn('incomplete chat draft', refused.answer)
+        self.assertFalse(ReportEdition.objects.exists())
+        other = upload_file(self.lead, self.case, SimpleUploadedFile('source.csv', b'date,amount\nnot-a-date,wrong\n'))
+        rejected = self.ask('Check my file', report, conversation=lead, attachments=[other.pk])
+        self.assertIn('No report input was replaced', rejected.answer)
+        self.assertFalse(ReportInput.objects.exists())
+        with self.assertRaises(PermissionDenied):
+            chat.handle(self.chat, 'Check my file', dict(report.state, attachments=[other.pk]), str(uuid4()))
+
+    def test_assistant_routes_the_spoken_flow_and_preserves_the_exact_reader(self):
+        from apps.agents import assistant, chat_operations
+        for phrase in ('Can you verify April verification revenue?',
+                       'What inputs are missing for 2026-01 management accounts?',
+                       'What inputs are missing for the September 2026 cash forecast?'):
+            self.assertEqual(chat_operations._route(self.chat, phrase, '', {}, []), '', phrase)
+        self.assertEqual(chat_operations._route(self.chat, 'Generate a report from QuickBooks', 'books', {}, []), 'reports')
+
+        def send(question):
+            turn = assistant.reserve(self.member, self.chat.pk, uuid4(), question)
+            self.assertEqual(turn.status, 'answered', question)
+            self.assertEqual(turn.operation['tool'], 'reports')
+            self.assertTrue(chat_operations.verified(turn))
+            return turn
+
+        self.assertEqual(send('Chidi, I want to generate a report.').operation['state']['stage'], 'kind')
+        self.assertEqual(send('Management accounts, please.').operation['state']['stage'], 'period')
+        with patch.object(language, 'today_local', return_value=date(2026, 12, 14)):
+            missing = send('For the last full month, please.')
+            self.assertEqual(missing.operation['state']['period'], '2026-11')
+            preview = send('All right, go ahead and generate it regardless of the missing information.')
+            self.assertEqual(preview.operation['state']['stage'], 'preview')
+            name, data = chat_operations.download(preview)
+            self.assertEqual(name, 'accounts-2026-11-checklist.xlsx')
+            self.assertIn('Inputs and checks', Book(data).paths)
+            reset = send('Now generate a report as of today')
+            self.assertEqual(reset.operation['state']['stage'], 'kind')
+            self.assertEqual(reset.operation['state']['cutoff'], '2026-12-14')
+            interim = send('Receivables')
+            self.assertIn('14 December 2026', interim.answer)
+        self.assertFalse(ReportEdition.objects.exists())
+
+    def test_project_mismatch_and_date_confusion_do_not_start_work(self):
+        self.bills()
+        rejected = self.ask('Generate January 2026 receivables in workspace Other')
+        self.assertEqual(rejected.status, 'No action taken')
+        self.assertFalse(ReportPreparation.objects.exists())
+        mismatch = self.ask('Compare management accounts for 2026-01-10 versus 2026-02-12')
+        self.assertEqual(mismatch.title, 'Comparison unavailable')
+        self.assertFalse(any(item['download'] for item in mismatch.links))
+        self.assertFalse(ReportPreparation.objects.exists())
+
+    def test_waiting_followup_reads_the_refreshed_state_before_preview(self):
+        plan = self.ask('Generate receivables for 2026-01')
+        request = self.ask(chat.WATCH, plan)
+        self.assertTrue(preparation.process())
+        self.assertEqual(chat.refresh(self.chat, request.state).status, 'Waiting for records')
+        preview = self.ask('Go ahead without the missing records', request)
+        self.assertEqual(preview.state['stage'], 'preview')
+        self.assertEqual(ReportPreparation.objects.get().state, 'waiting')
+        self.assertFalse(ReportEdition.objects.exists())
+
+    def test_unattested_accounting_picture_has_checkable_values_and_no_inferred_posting(self):
+        from apps.finance.report_books import MAIN, xml
+        run = generation.Run(self.case, '2026-11', 'accounts', self.member).calculate()
+        def observed(source, label, value, currency='NGN'):
+            return dict(source=source, label=label, amount=value, currency=currency, basis='Accrual')
+        evidence = dict(available=True, as_of='30 Nov 2026', start='2026-11-01', end='2026-11-30',
+                        note='Synthetic checks · November 2026', insights=['Total assets match liabilities and equity.'],
+                        gaps=['Income was blank.', 'Budget classification outstanding.'],
+                        figures=[
+                            observed('Profit and loss', 'Income', None),
+                            observed('Profit and loss', 'Net income', '-10.25'),
+                            observed('Profit and loss', 'Gross profit', '215'),
+                            observed('Balance sheet', 'Total assets', '500'),
+                            observed('Balance sheet', 'Liabilities and equity', '500'),
+                            observed('Trial balance', 'Debit', '321'),
+                            observed('Trial balance', 'Credit', '300'),
+                            observed('Cash flow', 'Opening cash', '0'),
+                            observed('Cash flow', 'Closing cash', '170'),
+                            observed('Cash flow', 'Net change in cash', '170', 'USD')])
+        book = Book(chat_report_book.preview(run, self.case, dict(books=evidence, as_of='30 Nov 2026')))
+        self.assertEqual(list(book.paths)[:4], ['Draft and coverage', 'QuickBooks observations',
+                                               'QuickBooks checks', 'Inputs and checks'])
+        self.assertIsNone(book.value('Income statement', 'H27'))
+        self.assertEqual(book.value('QuickBooks observations', 'B6'), Decimal('-10.25'))
+        self.assertEqual(book.label('QuickBooks observations', 'F5'), 'Unknown')
+        self.assertEqual(book.value('QuickBooks observations', 'B12'), Decimal('0'))
+        values = book.read('QuickBooks checks')
+        checks = [(v, book.value('QuickBooks checks', 'D' + addr[1:]), book.label('QuickBooks checks', 'F' + addr[1:]))
+                  for addr, (v, _) in values.items() if addr.startswith('A')]
+        self.assertIn(('Financial position', Decimal('0'), 'Agrees'), checks)
+        self.assertIn(('Gross profit', None, 'Incomplete'), checks)
+        self.assertIn(('Trial balance', Decimal('21'), 'Difference'), checks)
+        self.assertNotIn(('Cash movement', Decimal(0), 'Agrees'), checks)
+        headers = book.read('Inputs and checks').values()
+        self.assertTrue(any(v == 'Jan–Nov 2026' for v, _ in headers))
+        self.assertTrue(any(v == 'Upload staff costs from hr' for v, _ in headers))
+        tab = xml(book.archive.read(book.paths['QuickBooks observations']))
+        self.assertEqual(tab.find(MAIN + 'autoFilter').get('ref'), 'A4:F14')
+        self.assertFalse(any(formula for _, formula in values.values()))
+        self.assertFalse(ReportEdition.objects.exists())

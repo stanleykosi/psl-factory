@@ -4,6 +4,12 @@
 
 Combined the signed billing records, payment states and project Money tab with the six Finance outcomes. Kept the automatic path from a PMO milestone to the Finance queue. A new usage preparation can supply one checked set of quantities, prices and totals to its specialists under a separate model permission. The Finance Lead resolves exceptions within the same invoice. Existing requests retain their original intake identity.
 
+## 14 December 2026 · Operational assistant
+
+Joined the invoice settings and report preparation histories using the shared Finance 0096 migration. Added the nullable Agents 0026 turn state and short-lived encrypted accounting cache. Connected the assistant to native department queues, verified accounting reads, the report coordinator, invoice services and PMO stations. Kept calculations, approvals and effects in their existing services.
+
+Rehearsed with synthetic staff in a private Railway service. Fixed two failures discovered in Chromium, a missing speech-service binding and a new work request that stayed attached to a prior report. Added explicit English speech setup, editable dictation, a per-turn status endpoint, source checks on downloads and a step-by-step browser rehearsal with a synthetic microphone.
+
 ## 13 December 2026 · Connected Finance review
 
 Restored live provider access in both environments, repeated four-report generation and tightened validation of the specialist source list on resume. Added a private invoice source review for missing or inconsistent evidence. Recording a decision wakes the original work and leaves billing and delivery decisions outstanding.

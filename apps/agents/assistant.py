@@ -392,6 +392,30 @@ def cached_tool_context(conversation, *, question=''):
 
     from django.core.cache import cache
 
+    # A single thread read shares its permission and record watermark across turns.
+    # Every new request rebuilds this part, even when the source context is cached.
+    memo = getattr(conversation, '_chat_read_cache', None)
+    tag = ('context-access', conversation.actor_id, str(conversation.pk), conversation.persona)
+    if memo is not None and tag in memo:
+        signature = memo[tag]
+    else:
+        signature = _context_access(conversation)
+        if memo is not None:
+            memo[tag] = signature
+    if signature is None:
+        return tool_context(conversation, question=question)
+    access, latest = signature
+    key = 'assistant-ctx:' + hashlib.sha256('|'.join([str(conversation.pk), str(conversation.actor_id),
+        conversation.updated_at.isoformat() if conversation.updated_at else '', question, repr(access),
+        repr(latest)]).encode()).hexdigest()
+    hit = cache.get(key)
+    if hit is None:
+        hit = tool_context(conversation, question=question)
+        cache.set(key, hit, READ_CACHE_SECONDS)
+    return hit
+
+
+def _context_access(conversation):
     from apps.identity.models import Grant, StaffMembership
 
     # Access and domain freshness are part of the key: any grant, staff membership, policy state, bid sharing decision,
@@ -437,7 +461,7 @@ def cached_tool_context(conversation, *, question=''):
         access.append('jira-project-links/v1')
         if feeds.exists():
             # Project and issue visibility can change at the source between two polls of this chat.
-            return tool_context(conversation, question=question)
+            return None
     elif conversation.persona == 'chidi':
         from apps.finance.document_models import FinanceDocument, ReviewedFinanceFigure
         from apps.finance.models import Invoice
@@ -462,14 +486,7 @@ def cached_tool_context(conversation, *, question=''):
     # The latest turn is part of the key: a context remembered while an answer was running is never used to judge the
     # finished answer, so a just-answered question is checked against what the records say now (4 Dec 2026).
     latest = conversation.turns.order_by('-created_at', '-pk').values_list('pk', 'status', 'finished_at').first()
-    key = 'assistant-ctx:' + hashlib.sha256('|'.join([str(conversation.pk), str(conversation.actor_id),
-        conversation.updated_at.isoformat() if conversation.updated_at else '', question, repr(access),
-        repr(latest)]).encode()).hexdigest()
-    hit = cache.get(key)
-    if hit is None:
-        hit = tool_context(conversation, question=question)
-        cache.set(key, hit, READ_CACHE_SECONDS)
-    return hit
+    return access, latest
 
 
 def message_context(conversation, focus, *, question='', cached=False):
@@ -478,6 +495,10 @@ def message_context(conversation, focus, *, question='', cached=False):
 
 
 def turn_context(turn, *, pending=True, cached=False):
+    if turn.operation:
+        from . import chat_operations
+        check(turn.conversation.actor, turn.conversation)
+        return (turn.sources if chat_operations.verified(turn) else []), []
     if turn.sources and turn.sources[0].get('record',{}).get('field') in ('report_edition','report_choice','report_inputs'):
         from .report_answers import for_chat
         check(turn.conversation.actor, turn.conversation)
@@ -501,13 +522,14 @@ def turn_context(turn, *, pending=True, cached=False):
                 item.get('record', {}).get('field') == 'payroll_report' for item in sources):
             raise PermissionDenied('Attachments are unavailable for received payroll report questions.')
         images = assistant_images.selected(turn.conversation, turn.image_upload_ids)
-        sources += [assistant_images.source(upload) for upload in images]
+        sources = [*sources, *(assistant_images.source(upload) for upload in images)]
         return sources, []
     return sources, next_work
 
 
 @transaction.atomic
-def reserve(actor, conversation_id, operation_key, question, focus='', *, publication_id=None, image_upload_ids=None):
+def reserve(actor, conversation_id, operation_key, question, focus='', *, publication_id=None, image_upload_ids=None,
+            file_upload_ids=None):
     keys = [focus] if isinstance(focus, str) and focus else [] if focus == '' else focus
     if not isinstance(keys, list) or len(keys) > 5 or any(
             not isinstance(key, str) or not re.fullmatch('[0-9a-f]{64}', key) for key in keys):
@@ -515,6 +537,8 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
     keys = sorted(set(keys))
     conversation = AssistantConversation.objects.select_for_update(of=('self',)).select_related('case').get(pk=conversation_id)
     check(actor, conversation)
+    conversation.actor = actor
+    file_upload_ids = [] if file_upload_ids is None else file_upload_ids
     image_upload_ids = image_upload_ids if image_upload_ids is not None else []
     if image_upload_ids and (payroll_report_only(conversation) or question == TOTALS_QUESTION):
         raise PermissionDenied('Attachments are unavailable for received payroll report questions.')
@@ -526,13 +550,21 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
         if (previous.conversation_id != conversation.pk or previous.question != question
                 or (publication_id is not None and cited_record(previous, 'payroll_report') != publication_id)
                 or (previous.selected_sources or ([previous.focus] if previous.focus else [])) != keys
-                or previous.image_upload_ids != image_upload_ids):
+                or previous.image_upload_ids != image_upload_ids
+                or (previous.operation or {}).get('files', []) != file_upload_ids):
             raise ValidationError('This request key has already been used. Reload and try again.')
         if question == TOTALS_QUESTION and previous.context_hash != digest(turn_context(previous)[0]):
             raise ValidationError('This report has changed. Open the current report.')
         return previous
     if conversation.turns.filter(status__in=['queued', 'running']).exists():
         raise ValidationError('Wait for the current answer before sending another question.')
+    if not keys and not images and conversation.persona in ('chidi', 'tola') and role_managed(actor):
+        from . import chat_operations
+        turn = chat_operations.reserve(conversation, operation_key, question, file_upload_ids)
+        if turn is not None:
+            return turn
+    if file_upload_ids:
+        raise ValidationError('Attach a document to the step that requested it, separately from photos and selected sources.')
     if conversation.persona == 'chidi' and not keys and not images:
         from .report_answers import for_chat
         result = for_chat(conversation,question)
@@ -582,8 +614,10 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
 
 
 @transaction.atomic
-def claim_turn(turn_id=None):
+def claim_turn(turn_id=None, *, operational_only=False):
     turns = AssistantTurn.objects.all()
+    if operational_only:
+        turns = turns.filter(operation__isnull=False)
     if turn_id is not None:
         turns = turns.filter(pk=turn_id)
     now = timezone.now()
@@ -625,6 +659,9 @@ def answer_claim(turn, model):
         return False
     conversation = turn.conversation
     try:
+        if turn.operation:
+            from . import chat_operations
+            return chat_operations.execute(turn, claim)
         if role_managed(conversation.actor):
             check(conversation.actor, conversation)
             if model != os.getenv('OPENROUTER_MODEL'):
@@ -659,11 +696,21 @@ def answer_claim(turn, model):
             from .department_context import open_project_names
 
             options['projects'] = open_project_names(conversation)
+        if (conversation.persona in ('chidi', 'tola') and role_managed(conversation.actor)
+                and not report_only and not turn.image_upload_ids and not turn.selected_sources
+                and not turn.focus and not getattr(turn, 'rfp_answer', None)):
+            from . import chat_operations
+            options['tools'] = chat_operations.catalogue(conversation)
+            context = chat_operations.relevant(context, turn.question)
         raw = openrouter.answer(model, PERSONAS[conversation.persona][1], turn.question, context, next_work, history, **options)
+        if 'tools' in options and isinstance(raw, dict):
+            if chat_operations.model_reply(turn, claim, raw):
+                return True
         if (not isinstance(raw, dict) or set(raw) != {'answer', 'citations', 'next_work'}
                 or not isinstance(raw['answer'], str) or not raw['answer'].strip()
                 or not isinstance(raw['citations'], list) or len(raw['citations']) > len(handles)
-                or not all(isinstance(handle, str) and handle in handles for handle in raw['citations'])
+                or not all(isinstance(handle, str) and handle in {row['handle'] for row in context}
+                           for handle in raw['citations'])
                 or raw['next_work'] not in ['', *next_work]):
             raise ValidationError('The assistant reply could not be verified.')
         cited = [handles[handle] for handle in dict.fromkeys(raw['citations'])]
@@ -693,7 +740,5 @@ def answer_claim(turn, model):
 
 def worker_once():
     model = os.getenv('OPENROUTER_MODEL')
-    if not model or not os.getenv('OPENROUTER_API_KEY'):
-        return False
-    turn = claim_turn()
+    turn = claim_turn(operational_only=not model or not os.getenv('OPENROUTER_API_KEY'))
     return answer_claim(turn, model) if turn is not None else False

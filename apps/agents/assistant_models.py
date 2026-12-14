@@ -25,6 +25,8 @@ class AssistantTurn(models.Model):
     focus = models.CharField(max_length=64, blank=True)
     selected_sources = models.JSONField(default=list, blank=True)
     image_upload_ids = models.JSONField(default=list, blank=True)
+    # Structured, server-only tool state. Old workers may still insert plain turns during a rolling release.
+    operation = models.JSONField(null=True, blank=True)
     status = models.CharField(max_length=12, default='queued', db_index=True)
     answer = models.TextField(blank=True)
     sources = models.JSONField(default=list)
@@ -36,6 +38,13 @@ class AssistantTurn(models.Model):
     started_at = models.DateTimeField(null=True)
     finished_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AssistantBookCache(models.Model):
+    """Short-lived, encrypted read projections. The cache never grants access to the company."""
+    key = models.CharField(max_length=64, primary_key=True)
+    sealed = models.TextField()
+    expires_at = models.DateTimeField(db_index=True)
 
 
 class AssistantDraftVersion(AppendOnly):

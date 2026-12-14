@@ -1,6 +1,11 @@
 // What the page draws from the records read, pure. Everything comes from the record; nothing is worked out from roles
 // or from the agent's words. A status the backend does not name gets no guessed meaning.
-import type { Message } from './types';
+import type { Conversation, Message } from './types';
+
+/** Earlier servers provided menu options but had no explicit restricted flag. */
+export const questionsOnly = (conversation: Conversation) =>
+  ('questions_only' in conversation && conversation.questions_only === true) ||
+  (conversation.agent === 'zainab' && !!conversation.question_options.length);
 
 export type BadgeState = 'working' | 'answered' | 'cant';
 
@@ -51,6 +56,24 @@ export function messageState(message: Pick<Message, 'status' | 'answer' | 'draft
   }
 }
 
+const INPUT_STATES = new Set([
+  'Inputs needed', 'Needs attention', 'Your confirmation', 'Note needed', 'Waiting for you',
+  'Check before I proceed', 'Your input',
+]);
+export const needsInput = (status: string) => INPUT_STATES.has(status);
+
+export type Activity = 'idle' | 'working' | 'waiting' | 'cant';
+
+/** Only the current server turn can animate. No success pose or approval is inferred from answer text. */
+export function activity(message?: Message): Activity {
+  if (!message) return 'idle';
+  const state = messageState(message);
+  if (state.kind === 'working') return 'working';
+  if (state.kind === 'cant') return 'cant';
+  if (state.kind === 'drafted' || needsInput(message.result?.status ?? '')) return 'waiting';
+  return message.result?.refresh ? 'working' : 'idle';
+}
+
 /** True while any message is queued or running: the thread reads again until none is. */
 export const isWorking = (messages: Pick<Message, 'status'>[]) => messages.some((m) => ['queued', 'running'].includes(m.status?.trim().toLowerCase()));
 
@@ -72,4 +95,49 @@ export const workHref = (id: number | string) => `/work/${encodeURIComponent(Str
 export function turnIdOf(message: Pick<Message, 'id' | 'draft_url' | 'transfer_url'>): string {
   const fromUrl = message.draft_url ? new URL(message.draft_url, 'http://x').searchParams.get('assistant_turn') : null;
   return fromUrl && /^[0-9a-f-]{36}$/i.test(fromUrl) ? fromUrl : message.id;
+}
+
+const STAFF_ROOTS = new Set([
+  '/overview', '/my-work', '/exceptions', '/notifications', '/verified', '/clients', '/projects', '/assistant',
+  '/finance/month-end', '/finance/payments', '/finance/reports', '/finance/revenue',
+]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function staffPage(path: string) {
+  if (STAFF_ROOTS.has(path)) return true;
+  if (/^\/work\/\d+(?:\/(?:history|decide|outcome|respond))?$/.test(path)) return true;
+  const project = /^\/projects\/([^/]+)(?:\/(?:delivery|milestones|documents|money|registers|actions|accounts|engineering|payroll|retrospective))?$/.exec(path);
+  if (project) return UUID.test(project[1]) || /^P-\d{4}$/.test(project[1]);
+  const invoice = /^\/finance\/invoices\/([^/]+)\/\d+$/.exec(path);
+  if (invoice) return UUID.test(invoice[1]);
+  const record = /^\/(received-bids|clients|assistant)\/([^/]+)$/.exec(path);
+  return record && (UUID.test(record[2]) || (record[1] === 'clients' && /^\d+$/.test(record[2])));
+}
+
+/** Only server-provided destinations in the staff application. No URL is read
+ * from free text, and downloads are separately constrained to the file routes. */
+export function workspaceHref(url: string): string | undefined {
+  const direct = internalHref(url);
+  if (direct) return direct;
+  if (!url?.startsWith('/')) return;
+  if (/[\\\s]|\/\/|\.\.|%(?:0[ad]|2e|5c)|[<>]/i.test(url)) return;
+  try {
+    const target = new URL(url, 'https://local');
+    if (target.origin !== 'https://local' || !staffPage(target.pathname.replace(/\/$/, ''))) return;
+    if (target.hash && !/^#[\w.-]*$/.test(target.hash)) return;
+    for (const [key, value] of target.searchParams) {
+      if (/next|url|redirect|return|continue/i.test(key) || /[\\:]|^\/\/|%[0-9a-f]{2}/i.test(value)) return;
+    }
+    return url;
+  } catch { return; }
+}
+
+export const isPaymentStatement = (url: string) =>
+  /^\/api\/v1\/projects\/[\da-f-]{36}\/invoices\/\d+\/payments\/\d+\/proof\/(?:report|reported-amount|verification)$/i.test(url);
+
+export function fileHref(url: string, turnId: string): string | undefined {
+  if (isPaymentStatement(url)) return url;
+  if (/^[\da-f-]{36}$/i.test(turnId) && ['download', 'invoice.pdf'].some((file) => url === '/api/v1/assistant/turns/' + turnId + '/' + file)) return url;
+  if (/^\/api\/v1\/finance\/reports\/[\da-f-]{36}\/edition\/\d+\/file$/i.test(url)) return url;
+  if (/^\/api\/v1\/work\/\d+\/weekly-report\/deck\/\d+$/.test(url)) return url;
 }

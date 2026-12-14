@@ -39,7 +39,7 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await page.goto('/assistant');
       await openList(page);
       const list = phone ? page.getByRole('dialog') : page.getByRole('complementary', { name: 'Conversations' });
-      await expect(list.getByRole('link', { name: /Ojo Foods weekly report/ })).toContainText('Project · Updated 26 Nov 10:59 WAT');
+      await expect(list.getByRole('link', { name: /Ojo Foods weekly report/ })).toContainText('One project · Updated 26 Nov 10:59 WAT');
       await expect(list.getByRole('link', { name: /Invoice for milestone 2/ })).toContainText('Working');
       await expect(list.getByRole('link', { name: /Bid cost question/ })).toContainText('Can’t answer');
       await expect(list.getByRole('link', { name: /Lagos rollout plan/ })).toContainText('No questions yet');
@@ -49,6 +49,9 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await expect(page).toHaveURL(new RegExp(id(1)));
       await expect(page.getByText('The report is drafted and waiting for the PMO review.')).toBeVisible();
       await expect(page.getByText('2 images attached')).toBeVisible();
+      const composer = await page.locator('.as__composer .cmp-composer__box').boundingBox();
+      expect(composer).not.toBeNull();
+      expect(composer!.y + composer!.height).toBeLessThanOrEqual(viewport.height - 10);
       expect(await noSideScroll(page)).toBe(true);
       await clean(page);
     });
@@ -62,6 +65,11 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await clean(page);
       await page.goto(`/assistant/${id(2)}`);
       await expect(page.getByText('Started 26 Nov 10:00 WAT')).toBeVisible();
+      const ring = page.locator('.as-agent--working');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await expect.poll(() => ring.evaluate((node) => getComputedStyle(node, '::before').animationName)).toBe('psl-spin');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect.poll(() => ring.evaluate((node) => getComputedStyle(node, '::before').animationName)).toBe('none');
       await page.goto(`/assistant/${id(9)}`);
       await expect(page.getByText('Waiting to start. Asked at 26 Nov 10:00 WAT')).toBeVisible();
       await expect(page.getByText('Waiting for the current answer before the next question.')).toBeVisible();
@@ -81,6 +89,56 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       expect(writes).toHaveLength(1);
       expect(writes[0].body).toMatchObject({ text: 'Which milestones are late?', source_keys: ['k'.repeat(63) + 'a'], image_upload_ids: [] });
       expect(writes[0].body.idempotency_key).toMatch(/^[0-9a-f-]{36}$/);
+      expect(await noSideScroll(page)).toBe(true);
+      await clean(page);
+    });
+
+    test('a first dictated question can be corrected before sending it once', async ({ page }) => {
+      // Stand in only for the browser's local recognizer. Never open a real microphone in CI.
+      await page.addInitScript(() => {
+        // Only this fake recognizer opts into the interactive browser path.
+        Object.defineProperty(navigator, 'webdriver', { configurable: true, value: false });
+        Object.defineProperty(navigator, 'userAgent', {
+          configurable: true, value: navigator.userAgent.replace('HeadlessChrome/', 'Chrome/'),
+        });
+        class LocalSpeech {
+          local = false;
+          static async available({ processLocally }: { processLocally?: boolean }) {
+            return processLocally ? 'available' : 'unavailable';
+          }
+          get processLocally() { return this.local; }
+          set processLocally(value: boolean) { this.local = value; }
+          onresult!: (event: { results: { 0: { transcript: string }; isFinal: boolean }[] }) => void;
+          onend!: () => void;
+          start() {
+            if (!this.local) throw new Error('Speech must run on-device');
+            this.onresult({ results: [{ 0: { transcript: 'Tell me about my project' }, isFinal: false }] });
+          }
+          stop() { this.onend(); }
+          abort() { /* No actual audio in this test. */ }
+        }
+        Object.defineProperty(window, 'SpeechRecognition', { configurable: true, value: LocalSpeech });
+      });
+      const writes = track(page);
+      await page.goto('/assistant?agent=tola');
+      const box = page.getByRole('textbox', { name: 'Message Tola' });
+      await page.getByRole('button', { name: 'Dictate message' }).click();
+      await expect(box).toHaveValue('Tell me about my project');
+      await expect(box).not.toBeEditable();
+      await expect(page.getByText(/Enter to send/)).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveAttribute('aria-disabled', 'true');
+      expect(writes).toHaveLength(0);
+      expect(await noSideScroll(page)).toBe(true);
+      await page.getByRole('button', { name: 'Stop dictation' }).click();
+      await expect(box).toBeEditable();
+      await box.fill('Tell me about the Ojo Foods project');
+      expect(writes).toHaveLength(0);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page).toHaveURL(/\/assistant\/96000000-/);
+      await expect(page.getByText('Here is what the records show for this project.')).toBeVisible();
+      expect(writes).toHaveLength(2);
+      expect(writes[0].body).toMatchObject({ scope: 'department', agent: 'tola' });
+      expect(writes[1].body).toMatchObject({ text: 'Tell me about the Ojo Foods project' });
       expect(await noSideScroll(page)).toBe(true);
       await clean(page);
     });
@@ -114,15 +172,15 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       expect(writes[1].body).toMatchObject({ draft_version: 1, draft: { reference: 'PLAN-7', packet: 9650 } });
     });
 
-    test('New conversation: a project is needed; department sends the anchor project; the thread opens', async ({ page }) => {
+    test('New conversation opens in the current department without a project picker', async ({ page }) => {
       const writes = track(page);
       await page.goto('/assistant');
-      await page.getByRole('button', { name: 'New conversation' }).first().click();
+      const create = page.getByRole('button', { name: 'New conversation', exact: true });
+      await expect(create).toHaveCount(1);
+      await create.click();
       const sheet = page.getByRole('dialog', { name: 'New conversation' });
-      await expect(sheet.getByRole('button', { name: 'Start conversation' })).toBeDisabled();
-      await expect(sheet.getByText('Choose a project first.')).toBeVisible();
-      await choose(sheet, 'Project', 'Ojo Foods · ordering app');
-      await sheet.getByRole('checkbox', { name: /Whole department/ }).check();
+      await expect(sheet.getByRole('button', { name: 'Start conversation' })).toBeEnabled();
+      await expect(sheet.getByRole('combobox', { name: 'Project' })).toHaveCount(0);
       expect(await noSideScroll(page)).toBe(true);
       await clean(page);
       await sheet.getByRole('button', { name: 'Start conversation' }).click();

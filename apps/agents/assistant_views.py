@@ -180,10 +180,20 @@ def thread(request, conversation_id):
     })
 
 
-def current_turns(actor, conversation, sources, next_work, payroll_only):
+def current_turns(actor, conversation, sources, next_work, payroll_only, *, turn_id=None):
     """Apply the same current-source fence for HTML and API readback."""
+    conversation._chat_read_cache = {}
+    try:
+        return _read_turns(actor, conversation, sources, next_work, payroll_only, turn_id)
+    finally:
+        del conversation._chat_read_cache
+
+
+def _read_turns(actor, conversation, sources, next_work, payroll_only, turn_id):
     saved = AssistantDraftVersion.objects.filter(turn_id=OuterRef('pk')).order_by('-number')
     history = conversation.turns.all()
+    if turn_id is not None:
+        history = history.filter(pk=turn_id)
     if payroll_only:
         history = history.filter(question__in=assistant.payroll_questions_for(conversation)).filter(
             Q(sources__contains=[{'record': {'field': 'payroll_report'}}]) | Q(sources=[], next_work=''))
@@ -201,7 +211,11 @@ def current_turns(actor, conversation, sources, next_work, payroll_only):
         visible_work = set(visible(actor, candidates=started_ids).values_list('pk', flat=True))
     for turn in turns:
         turn.stale = False
-        if turn.context_hash:
+        turn.conversation = conversation
+        if turn.operation:
+            from . import chat_operations
+            chat_operations.project(turn, latest=turn is turns[-1])
+        elif turn.context_hash:
             try:
                 if (role_sources or conversation.persona == 'tola' or turn.question == assistant.TOTALS_QUESTION
                         or turn.image_upload_ids or getattr(turn, 'rfp_answer', None) is not None):

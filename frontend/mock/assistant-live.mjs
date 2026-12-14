@@ -13,7 +13,7 @@ const CASE = (n) => `00000000-0000-4000-8000-0000000096${String(n).padStart(2, '
 const NOW = '2026-11-26T09:00:00Z';
 const SHA = 'a'.repeat(64);
 
-export const ASSISTANT_LIVE_PATH = /^\/api\/v1\/assistant\/(conversations(?:\/([^/]+)(\/messages)?)?|turns\/([^/]+)\/(transfer|draft|draft-options|start))$/;
+export const ASSISTANT_LIVE_PATH = /^\/api\/v1\/assistant\/(conversations(?:\/([^/]+)(\/messages)?)?|turns\/([^/]+)(?:\/(transfer|draft|draft-options|start))?)$/;
 export const ASSISTANT_FILES_PATH = /^\/api\/v1\/cases\/([0-9a-f-]{36})\/files$/;
 export const ASSISTANT_INTAKE_PATH = /^\/api\/v1\/projects\/([0-9a-f-]{36})\/intake-sources$/;
 
@@ -160,6 +160,14 @@ export function assistantLive({ method, url, scenario, csrfOk, persona, rawBytes
   const found = ASSISTANT_LIVE_PATH.exec(url.pathname);
   if (persona === 'none') return [404, BODIES[404]];
   const [, , id, messages, turnId, part] = found;
+  if (turnId && !part) {
+    const owner = turnOwner(turnId);
+    if (!owner || scenario === 'r404') return [404, BODIES[404]];
+    if (scenario === 'r403') return [403, BODIES[403]];
+    if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
+    advance(owner);
+    return [200, publicMessage(owner.messages.find((message) => message.id === turnId))];
+  }
   if (turnId && part === 'transfer') return method === 'post' ? transferLive({ turnId, scenario, csrfOk, rawBytes }) : [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (turnId) return drafts(method, turnId, part, url, scenario, csrfOk, rawBytes);
   if (id === undefined) {
@@ -196,15 +204,16 @@ export function assistantLive({ method, url, scenario, csrfOk, persona, rawBytes
     if (c.messages.some((m) => m.status === 'queued' || m.status === 'running')) return [422, { code: 'invalid_input', message: 'Wait for the current answer before sending another question.' }];
     if (scenario === 'wdrop0') return ['drop'];
     if (!c.messages.some((m) => m.id === body.idempotency_key)) {
-      c.messages.push({ id: body.idempotency_key, question: body.text, status: 'queued', answer: null, sources: [], at: NOW, started_at: null, finished_at: null, image_upload_ids: body.image_upload_ids ?? [], started_work_id: null, draft_url: null, transfer_url: null, live: true });
+      c.messages.push({ id: body.idempotency_key, question: body.text, status: 'queued', answer: null, sources: [], at: NOW, started_at: null, finished_at: null, image_upload_ids: body.image_upload_ids ?? [], file_upload_ids: body.file_upload_ids ?? [], started_work_id: null, draft_url: null, transfer_url: null, live: true });
       state.log.push({ op: 'ask', conversation: id, key: body.idempotency_key, sources: body.source_keys ?? [], images: body.image_upload_ids ?? [] });
     }
     if (scenario === 'wdrop') return ['drop'];
-    return [202, { message_id: body.idempotency_key, status: 'queued' }];
+    const message = publicMessage(c.messages.find((item) => item.id === body.idempotency_key));
+    return [202, { message_id: message.id, status: message.status, message }];
   }
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   advance(c);
-  return [200, detail(c)];
+  return [200, url.searchParams.get('compact') === '1' ? { ...detail(c), available_sources: [] } : detail(c)];
 }
 
 /** POST /assistant/turns/{turn}/transfer: its target is a fresh conversation row. */

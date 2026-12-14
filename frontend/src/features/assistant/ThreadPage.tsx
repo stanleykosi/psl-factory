@@ -4,9 +4,9 @@
 // running, and holds the composer for the agent of the conversation. A conversation that is not the person's, or unknown,
 // shows nothing of it. Opening or reloading only reads.
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
-import { AGENTS, Button, EmptyState, ErrorState, GateSlot, Loading, Skeleton, useIsPhone } from '@/components';
+import { AGENTS, Button, EmptyState, ErrorState, GateSlot, Link, Loading, Skeleton, useIsPhone } from '@/components';
 import { usePhoneBack } from '@/shell/AppShell';
 import { SignedOutState } from '@/shell/FrameStates';
 
@@ -14,7 +14,8 @@ import { useAssistant } from './AssistantContext';
 import { TalkTo } from './Chrome';
 import { ComposerBar } from './ComposerBar';
 import { NOT_FOUND, REFRESH_FAILED, RESTRICTED, STILL_WORKING } from './labels';
-import { poseFor, SidePanel, sideSentence } from './SidePanel';
+import { activity, isWorking } from './model';
+import { SidePanel } from './SidePanel';
 import { Thread } from './Thread';
 import type { Conversation } from './types';
 import { useConversation } from './useConversation';
@@ -25,32 +26,72 @@ function PhoneHeader({ title }: { title: string }) {
   return null;
 }
 
-function Open({ conversation, refreshFailed, gaveUp, reload }: { conversation: Conversation; refreshFailed: boolean; gaveUp: boolean; reload: ReturnType<typeof useConversation>['reload'] }) {
+function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append }: {
+  conversation: Conversation;
+  refreshFailed: boolean;
+} & Pick<ReturnType<typeof useConversation>, 'reload' | 'loadSources' | 'append' | 'gaveUp'>) {
   const { agents, list } = useAssistant();
   const router = useRouter();
   const phone = useIsPhone();
   const pathname = usePathname() ?? '/assistant';
   const agent = conversation.agent;
-  const working = conversation.messages.some((m) => ['queued', 'running'].includes(m.status?.trim().toLowerCase()));
-  const send = useSend({ conversationId: conversation.conversation_id, caseId: conversation.case_id, working, reload, listChanged: list.refresh });
-  // Only the thread scrolls on desktop: a conversation that opens, or a reply that arrives, shows the latest message.
+  const topic = list.state.status === 'ready' ? list.state.items.find((row) => row.conversation_id === conversation.conversation_id)?.topic : undefined;
+  const title = topic || conversation.title;
+  const last = conversation.messages.at(-1);
+  const uploadCaseId = last?.status === 'answered' ? last.result?.upload_case_id || undefined : undefined;
+  const send = useSend({
+    conversationId: conversation.conversation_id, caseId: conversation.case_id,
+    working: isWorking(conversation.messages), reload, append, listChanged: list.refresh, uploadCaseId,
+  });
   const scroller = useRef<HTMLDivElement>(null);
-  const count = conversation.messages.length + (send.pending ? 1 : 0);
-  useEffect(() => {
+  const follow = useRef(true);
+  const lastId = send.pending?.id ?? last?.id;
+  const previous = useRef<string | undefined>(undefined);
+  const phase = send.pending ? 'sending' : last?.status;
+  function trackScroll() {
+    const node = scroller.current;
+    if (node) follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+  }
+  useLayoutEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-    el?.querySelector('.as__thread')?.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
-  }, [count]);
+    const latest = el?.querySelector<HTMLElement>('.as-turn:last-child');
+    if (!el || !latest || (!follow.current && previous.current === lastId)) return;
+    previous.current = lastId;
+    // Keep the start of a long answer readable, and don't jump away from an earlier answer.
+    if (phone) latest.scrollIntoView?.({ block: 'nearest' });
+    else {
+      const top = latest.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+      el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, top - 12);
+    }
+  }, [lastId, phase, phone, last?.result?.status]);
   const name = AGENTS[agent].name;
-  const askDifferent = () => document.querySelector<HTMLTextAreaElement>('.as__composer textarea')?.focus();
+  const input = useRef<HTMLTextAreaElement>(null);
+  // Hold stable event handlers so editing a draft does not redraw every previous
+  // answer, spreadsheet preview and decision form on every keystroke.
+  const controls = useRef(send);
+  useLayoutEffect(() => { controls.current = send; }, [send]);
+  const askDifferent = useCallback(() => input.current?.focus(), []);
+  const askAgain = useCallback((question: string) => {
+    if (input.current && !input.current.readOnly) void controls.current.askAgain(question);
+  }, []);
+  const suggest = useCallback((question: string) => {
+    if (!input.current || input.current.readOnly || controls.current.busy) return;
+    controls.current.setText(question);
+    input.current.focus();
+  }, []);
   return (
     <>
       <div className="as__center">
-        <PhoneHeader title={conversation.title} />
-        {!phone && <TalkTo agents={agents} onPick={(next) => router.push(`/assistant?agent=${next}`)} />}
-        <h1 className="as__title">{conversation.title}</h1>
-        <div className="as__scroll" ref={scroller}>
-          <Thread conversation={conversation} agents={agents} pending={send.pending} onAskDifferent={askDifferent} onAskAgain={(question) => void send.askAgain(question)} onReload={reload} />
+        <PhoneHeader title={title} />
+        {!phone && <TalkTo agents={agents} selected={agent} onPick={(next) => router.push(`/assistant?agent=${next}`)} />}
+        <div className="as__titlebar">
+          <h1 className="as__title" title={title}>{phone && <span>{name} · </span>}{title}</h1>
+          <Link className="as-fresh" href={'/assistant?agent=' + agent} prefetch={false} title={'Start a new topic with ' + name}>
+            <span aria-hidden="true">+</span> New topic
+          </Link>
+        </div>
+        <div className="as__scroll" ref={scroller} onScroll={trackScroll}>
+          <Thread conversation={conversation} agents={agents} pending={send.pending} onAskDifferent={askDifferent} onAskAgain={askAgain} onReload={reload} onSuggest={suggest} />
           {gaveUp && (
             <div className="as-working" role="status">
               <strong>{STILL_WORKING}</strong>
@@ -65,20 +106,34 @@ function Open({ conversation, refreshFailed, gaveUp, reload }: { conversation: C
             </p>
           )}
         </div>
-        <ComposerBar agent={agent} conversation={conversation} send={send} pathname={pathname} />
+        <ComposerBar agent={agent} inputRef={input} conversation={conversation} send={send} pathname={pathname} loadSources={loadSources} documents={!!uploadCaseId} />
       </div>
-      {!phone && <SidePanel agent={agent} pose={poseFor(conversation)} status={sideSentence(name, conversation)} scope={conversation.scope} />}
+      {!phone && (
+        <SidePanel
+          agent={agent}
+          pose={send.pending ? 'idle' : activity(last)}
+          conversation={conversation}
+        />
+      )}
     </>
   );
 }
 
 export function ThreadPage({ id }: { id: string }) {
-  const { agents, list } = useAssistant();
+  // A different thread must not inherit a pending message, transcript or attachment.
+  return <ConversationPage key={id} id={id} />;
+}
+
+function ConversationPage({ id }: { id: string }) {
+  const { agents, list, first, handoff } = useAssistant();
   const router = useRouter();
   const pathname = usePathname() ?? '/assistant';
-  const { state, reload, retry, gaveUp } = useConversation(id, list.refresh);
+  const { state, reload, retry, gaveUp, append, loadSources } = useConversation(id, list.refresh, first);
+  useEffect(() => {
+    if (first) handoff?.();
+  }, [first, handoff]);
 
-  if (state.status === 'ready') return <Open conversation={state.data} refreshFailed={state.refreshFailed} gaveUp={gaveUp} reload={reload} />;
+  if (state.status === 'ready') return <Open conversation={state.data} refreshFailed={state.refreshFailed} gaveUp={gaveUp} reload={reload} loadSources={loadSources} append={append} />;
   let body;
   if (state.status === 'loading') {
     body = (

@@ -4,6 +4,14 @@
 
 Use a single price check for each new usage preparation. Do not send the original multi-customer usage file. The coordinator and the three assigned specialists can read the accepted partition under the invoice_usage_check purpose only. In a real project the model, process F29, roles A03, A05 and A07, and purpose must be explicitly allowed. Preserve the signed project route, ordinary Finance review and separate delivery confirmation. No extra source review for a PMO milestone.
 
+## 14 December 2026 · Chat authority, readings and voice
+
+Use native actions and typed reads for chat. A model may select a bounded question or propose intake text. It cannot supply consent, invent an assignee, bypass a stage, infer a missing amount or set an approval policy. A command uses the signed-in actor and current record checks. Earlier proposals cannot be replayed as fresh consent.
+
+QuickBooks company reads require a Finance Lead on the correct home and tenant with a current grant. Separate encrypted projections expire after two minutes. Saved dated answers and workbooks require current role and grant checks on access. Temporary attachment addresses stay in the Intuit adapter. Bounded document readers return topic markers, year references and coverage. They never supply a transaction or an instruction to the model.
+
+Use the configured provider for supported writing and scoped questions. Handle common requests directly and keep chat workers warm. Dictation is local to the browser, with explicit consent before downloading a pinned English fallback. The user reviews text and sends it separately. Keep production and design on the same code with separate data, grants and endpoints.
+
 ## 13 December 2026 · Finance Lead authority
 
 Keep the named information reviewer when a workflow specifies one. For invoices without a named reviewer, the active Finance Lead in the same workspace may resolve an exact set of source findings. Require a reason, verify the evidence digest at decision time and reject stale or repeat decisions. This grants no other department's approval power.

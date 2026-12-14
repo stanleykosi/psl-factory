@@ -1,20 +1,17 @@
 'use client';
 
-// GET /assistant/conversations/{id}, read again while any message is queued or running: 3 s for the first 5 reads, then
-// 10 s, for at most 5 minutes (then "Still working" with a Reload). The timer waits while the tab is hidden and a read
-// follows when it is visible again; it stops when nothing is working, on unmount and on a 401, 403 or 404. A failed poll
-// keeps the last good data. Opening or reloading only reads: nothing here writes.
+// The compact read opens the conversation. Each subsequent read normally checks just
+// one message. No polling request can create, repeat or approve business work.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError, networkError } from '@/api/errors';
 
-import { fetchConversation } from './api';
+import { fetchConversation, fetchTurn } from './api';
 import { isWorking } from './model';
-import type { Conversation } from './types';
+import type { Conversation, Message } from './types';
 
-export const FAST_MS = 3000;
-export const SLOW_MS = 10000;
-export const FAST_READS = 5;
+export const FAST_MS = 400;
+export const SLOW_MS = 3000;
 export const GIVE_UP_MS = 5 * 60 * 1000;
 
 export type ConversationState =
@@ -25,95 +22,149 @@ export type ConversationState =
   | { status: 'signed_out' }
   | { status: 'error'; error: ApiError };
 
-export function useConversation(id: string, onSettled?: () => void) {
-  const [state, setState] = useState<ConversationState>({ status: 'loading' });
-  const [gaveUp, setGaveUp] = useState(false);
-  const data = useRef<Conversation | null>(null);
-  const reading = useRef(false);
+function withMessage(current: Conversation, message: Message): Conversation {
+  const exists = current.messages.some((m) => m.id === message.id);
+  const messages = exists ? current.messages.map((m) => m.id === message.id ? message : m) : [...current.messages, message].slice(-30);
+  return { ...current, messages, last_status: messages.at(-1)?.status ?? null };
+}
+
+function activeMessage(messages: Message[]) {
+  const pending = messages.find((m) => isWorking([m]));
+  if (pending) return pending;
+  const latest = messages.at(-1);
+  return latest?.status === 'answered' && latest.result?.refresh ? latest : undefined;
+}
+
+export function useConversation(id: string, onSettled?: () => void, first?: Conversation) {
+  // Only the navigation that created this conversation may use the server's POST
+  // response. Later opens and reloads always recheck the conversation on the server.
+  const initial = first?.conversation_id === id ? first : null;
+  const firstOpen = useRef(initial?.conversation_id);
+  const [state, setState] = useState<ConversationState>(() => initial ? { status: 'ready', data: initial, refreshFailed: false } : { status: 'loading' });
+  const [paused, setPaused] = useState<string>();
+  const data = useRef<Conversation | null>(initial);
+  const reading = useRef<{ controller: AbortController; full: boolean } | null>(null);
+  const lastReadFailed = useRef(false);
+  const cancelRead = useCallback(() => {
+    reading.current?.controller.abort();
+    reading.current = null;
+  }, []);
   const settled = useRef(onSettled);
-  // When this run of polling began and how many polls it has made.
-  const run = useRef<{ since: number; reads: number } | null>(null);
   useEffect(() => {
     settled.current = onSettled;
   });
 
-  /** Reads once; answers the conversation read, or nothing when a read is already running or this one failed. */
-  const read = useCallback(async (): Promise<Conversation | undefined> => {
-    if (reading.current) return undefined;
-    reading.current = true;
+  const publish = useCallback((next: Conversation) => {
+    const wasWorking = data.current && isWorking(data.current.messages);
+    data.current = next;
+    lastReadFailed.current = false;
+    setState({ status: 'ready', data: next, refreshFailed: false });
+    if (wasWorking && !isWorking(next.messages)) settled.current?.();
+  }, []);
+
+  const read = useCallback(async (turnId?: string, includeSources = false): Promise<Conversation | undefined> => {
+    // A lightweight poll must never invalidate a full read of the source picker.
+    if (turnId && reading.current?.full) return;
+    cancelRead();
+    const controller = new AbortController();
+    reading.current = { controller, full: !turnId };
     try {
-      const next = await fetchConversation(id);
-      const was = data.current ? isWorking(data.current.messages) : false;
-      data.current = next;
-      setState({ status: 'ready', data: next, refreshFailed: false });
-      if (was && !isWorking(next.messages)) settled.current?.();
+      const current = data.current;
+      let next: Conversation;
+      if (turnId && current) {
+        const message = await fetchTurn(turnId, controller.signal);
+        if (message.id !== turnId) throw networkError();
+        next = withMessage(current, message);
+      } else {
+        next = await fetchConversation(id, !includeSources, controller.signal);
+        if (next.conversation_id !== id || !Array.isArray(next.messages)) throw networkError();
+      }
+      if (controller.signal.aborted) return;
+      publish(next);
       return next;
     } catch (thrown) {
+      if (controller.signal.aborted) return;
+      lastReadFailed.current = true;
       const error = thrown instanceof ApiError ? thrown : networkError();
-      if (error.kind === 'unauthenticated') setState({ status: 'signed_out' });
-      else if (error.kind === 'not_found') setState({ status: 'missing' });
-      else if (error.kind === 'forbidden') setState({ status: 'restricted' });
-      else if (data.current) setState({ status: 'ready', data: data.current, refreshFailed: true });
+      if (error.kind === 'unauthenticated' || error.kind === 'not_found' || error.kind === 'forbidden') {
+        data.current = null;
+        setState({ status: error.kind === 'unauthenticated' ? 'signed_out' : error.kind === 'not_found' ? 'missing' : 'restricted' });
+      } else if (data.current) setState({ status: 'ready', data: data.current, refreshFailed: true });
       else setState({ status: 'error', error });
       return undefined;
     } finally {
-      reading.current = false;
+      if (reading.current?.controller === controller) reading.current = null;
     }
-  }, [id]);
+  }, [id, publish, cancelRead]);
+
+  // Invalidate older reads before inserting the server's actual response, so a
+  // poll already in flight cannot replace a new answer with yesterday's thread.
+  const append = useCallback((message: Message) => {
+    if (!data.current || data.current.conversation_id !== id) return;
+    cancelRead();
+    setPaused(undefined);
+    publish(withMessage({ ...data.current, available_sources: [] }, message));
+  }, [id, publish, cancelRead]);
 
   useEffect(() => {
-    // One read per opening; the effect only starts the request.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void read();
-  }, [read]);
+    if (firstOpen.current !== id) void read();
+    firstOpen.current = undefined;
+    return cancelRead;
+  }, [id, read, cancelRead]);
 
-  const working = state.status === 'ready' && isWorking(state.data.messages) && !gaveUp;
+  const current = state.status === 'ready' ? activeMessage(state.data.messages) : undefined;
+  const idToPoll = current?.id;
+  const monitoring = current?.status === 'answered';
+  const gaveUp = !!idToPoll && paused === idToPoll;
+
   useEffect(() => {
-    if (!working) {
-      run.current = null;
-      return undefined;
-    }
-    run.current ??= { since: Date.now(), reads: 0 };
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (!idToPoll || gaveUp) return;
     let stopped = false;
-    const schedule = () => {
-      if (stopped) return;
-      const current = run.current!;
-      if (Date.now() - current.since >= GIVE_UP_MS) {
-        setGaveUp(true);
+    let checking = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const since = Date.now();
+    function schedule() {
+      if (stopped || document.visibilityState === 'hidden') return;
+      const elapsed = Date.now() - since;
+      if (elapsed >= GIVE_UP_MS) {
+        setPaused(idToPoll);
         return;
       }
-      timer = setTimeout(async () => {
-        if (document.visibilityState !== 'hidden') {
-          current.reads += 1;
-          await read();
-        }
-        schedule();
-      }, current.reads < FAST_READS ? FAST_MS : SLOW_MS);
-    };
+      const delay = lastReadFailed.current || monitoring || elapsed >= 15000 ? SLOW_MS : elapsed < 3000 ? FAST_MS : 1000;
+      timer = setTimeout(check, delay);
+    }
+    async function check() {
+      if (stopped || checking || document.visibilityState === 'hidden') return;
+      checking = true;
+      const latest = await read(idToPoll);
+      checking = false;
+      // Access errors clear the ref synchronously. Stop before the next render,
+      // even when React has not yet cleaned up this effect.
+      if (!data.current || (latest && activeMessage(latest.messages)?.id !== idToPoll)) return;
+      schedule();
+    }
+    function visible() {
+      clearTimeout(timer);
+      if (document.visibilityState === 'visible') void check();
+    }
     schedule();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void read();
-    };
-    document.addEventListener('visibilitychange', onVisible);
+    document.addEventListener('visibilitychange', visible);
     return () => {
       stopped = true;
       clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', visible);
     };
-  }, [working, read]);
+  }, [idToPoll, monitoring, gaveUp, read]);
 
-  /** The person's Reload: one read, and polling starts afresh if the answer is still being made. */
-  const reload = useCallback(async () => {
-    setGaveUp(false);
-    run.current = null;
+  const reload = useCallback(() => {
+    setPaused(undefined);
     return read();
   }, [read]);
-
+  const loadSources = useCallback(() => read(undefined, true), [read]);
   const retry = useCallback(() => {
     setState({ status: 'loading' });
     void reload();
   }, [reload]);
 
-  return { state, reload, retry, gaveUp: gaveUp && state.status === 'ready' && isWorking(state.data.messages) };
+  return { state, reload, loadSources, append, retry, gaveUp };
 }

@@ -5973,6 +5973,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assistant/turns/{turn_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one private chat answer and the current state of its requested work */
+        get: operations["agents_chat_turn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/turns/{turn_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the exact Finance workbook after rechecking the conversation, source and version */
+        get: operations["agents_chat_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/turns/{turn_id}/invoice.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the issued invoice PDF for this exact private Finance conversation */
+        get: operations["agents_chat_invoice_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assistant/turns/{turn_id}/transfer": {
         parameters: {
             query?: never;
@@ -43721,6 +43772,7 @@ export interface operations {
                             django_url: string;
                             title: string;
                             last_status: string | null;
+                            topic?: string;
                         }[];
                         /** Format: date-time */
                         as_of: string;
@@ -43791,6 +43843,7 @@ export interface operations {
                         django_url: string;
                         title: string;
                         last_status: string | null;
+                        topic?: string;
                     };
                 };
             };
@@ -43819,7 +43872,9 @@ export interface operations {
     };
     agents_conversation: {
         parameters: {
-            query?: never;
+            query?: {
+                compact?: "1";
+            };
             header?: never;
             path: {
                 conversation_id: string;
@@ -43848,6 +43903,7 @@ export interface operations {
                         django_url: string;
                         title: string;
                         last_status: string | null;
+                        topic?: string;
                         messages: {
                             /** Format: uuid */
                             id: string;
@@ -43866,6 +43922,27 @@ export interface operations {
                             started_work_id: number | null;
                             draft_url: string | null;
                             transfer_url: string | null;
+                            result?: {
+                                kind: string;
+                                title: string;
+                                status: string;
+                                /** Format: date-time */
+                                as_of: string;
+                                refresh: boolean;
+                                metrics: {
+                                    label: string;
+                                    value: string;
+                                    detail: string;
+                                }[];
+                                links: {
+                                    label: string;
+                                    url: string;
+                                    download: boolean;
+                                }[];
+                                suggestions: string[];
+                                upload_case_id?: string;
+                            } | null;
+                            file_upload_ids?: number[];
                         }[];
                         available_sources: {
                             key: string;
@@ -43873,6 +43950,8 @@ export interface operations {
                             django_url: string;
                         }[];
                         question_options: string[];
+                        greeting?: string;
+                        questions_only?: boolean;
                     };
                 };
             };
@@ -43915,6 +43994,7 @@ export interface operations {
                     idempotency_key: string;
                     source_keys?: string[];
                     image_upload_ids?: number[];
+                    file_upload_ids?: number[];
                 };
             };
         };
@@ -43929,6 +44009,46 @@ export interface operations {
                         /** Format: uuid */
                         message_id: string;
                         status: string;
+                        message?: {
+                            /** Format: uuid */
+                            id: string;
+                            question: string;
+                            status: string;
+                            answer: string | null;
+                            sources: {
+                                label: string;
+                                django_url: string;
+                            }[];
+                            /** Format: date-time */
+                            at: string;
+                            started_at: string | null;
+                            finished_at: string | null;
+                            image_upload_ids: number[];
+                            started_work_id: number | null;
+                            draft_url: string | null;
+                            transfer_url: string | null;
+                            result?: {
+                                kind: string;
+                                title: string;
+                                status: string;
+                                /** Format: date-time */
+                                as_of: string;
+                                refresh: boolean;
+                                metrics: {
+                                    label: string;
+                                    value: string;
+                                    detail: string;
+                                }[];
+                                links: {
+                                    label: string;
+                                    url: string;
+                                    download: boolean;
+                                }[];
+                                suggestions: string[];
+                                upload_case_id?: string;
+                            } | null;
+                            file_upload_ids?: number[];
+                        } | null;
                     };
                 };
             };
@@ -43942,6 +44062,165 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_chat_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        question: string;
+                        status: string;
+                        answer: string | null;
+                        sources: {
+                            label: string;
+                            django_url: string;
+                        }[];
+                        /** Format: date-time */
+                        at: string;
+                        started_at: string | null;
+                        finished_at: string | null;
+                        image_upload_ids: number[];
+                        started_work_id: number | null;
+                        draft_url: string | null;
+                        transfer_url: string | null;
+                        result?: {
+                            kind: string;
+                            title: string;
+                            status: string;
+                            /** Format: date-time */
+                            as_of: string;
+                            refresh: boolean;
+                            metrics: {
+                                label: string;
+                                value: string;
+                                detail: string;
+                            }[];
+                            links: {
+                                label: string;
+                                url: string;
+                                download: boolean;
+                            }[];
+                            suggestions: string[];
+                            upload_case_id?: string;
+                        } | null;
+                        file_upload_ids?: number[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_chat_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_chat_invoice_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */
@@ -43995,6 +44274,7 @@ export interface operations {
                         django_url: string;
                         title: string;
                         last_status: string | null;
+                        topic?: string;
                     };
                 };
             };

@@ -1,0 +1,383 @@
+"""Bridge a saved staff turn to a bounded operation, without granting a model command authority."""
+from copy import deepcopy
+from datetime import timedelta
+import json
+from pathlib import PurePath
+import re
+
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.core.serializers.json import DjangoJSONEncoder
+from django.http import Http404
+from django.utils import timezone
+
+from apps.core.read_budget import ReadLimit
+from apps.core.services import event
+from apps.documents.contracts import digest
+from apps.identity.factory_access import role_managed
+from apps.identity.services import require
+from .assistant_models import AssistantTurn
+from .chat_types import Reply
+
+PROGRESS = {
+    'processes': 'Checking handoffs',
+    'books': 'Reading QuickBooks', 'lines': 'Checking the current step',
+    'reports': 'Checking report inputs', 'briefing': 'Checking your work', 'guidance': 'Thinking it through',
+}
+CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, ReadLimit)
+
+
+def _tool(name):
+    if name == 'processes':
+        from . import chat_processes
+        return chat_processes
+    if name == 'guidance':
+        from . import chat_guidance
+        return chat_guidance
+    if name == 'books':
+        from . import chat_books
+        return chat_books
+    if name == 'reports':
+        from . import chat_reports
+        return chat_reports
+    if name == 'lines':
+        from . import chat_lines
+        return chat_lines
+    if name == 'briefing':
+        from . import chat_briefing
+        return chat_briefing
+    raise ValidationError('Choose an available assistant tool.')
+
+
+def _scope(conversation):
+    return conversation.persona in ('chidi', 'tola') and role_managed(conversation.actor)
+
+
+def greeting(conversation):
+    from .chat_briefing import first_name
+    name = first_name(conversation.actor)
+    return 'Hello' + (', ' + name if name else '') + '. ' + {
+        'chidi': 'What would you like to check in Finance?',
+        'tola': 'Which project or decision should we work on?',
+        'zainab': 'How can I help with your HR work?',
+    }[conversation.persona]
+
+
+def starters(conversation):
+    if not _scope(conversation):
+        return []
+    extra = ['Generate a report', 'What can you see in QuickBooks?'] if conversation.persona == 'chidi' else [
+        'Log an issue', 'Start a weekly client report']
+    return ['What do I have left to do?', *extra, 'What can I start?']
+
+
+def _route(conversation, question, active, state, files):
+    from . import chat_briefing, chat_books, chat_guidance, chat_lines, chat_processes, chat_reports
+    q = question.casefold().strip()
+    if files:
+        return active if active in ('reports', 'lines') else ''
+    if chat_processes.line_request(conversation, question):
+        return 'lines'
+    if chat_processes.matches(conversation, question, state if active == 'processes' else {}):
+        return 'processes'
+    if chat_briefing.matches(conversation, question, state if active == 'briefing' else {}):
+        return 'briefing'
+    if chat_lines.intent(conversation, question, {}) == 'browse':
+        return 'lines'
+    # New explicit requests can change topics. A bare confirmation can only use the last turn.
+    books = conversation.persona == 'chidi' and re.search(r'\b(?:quick[\s-]*books?(?: online)?|qbo|intuit)\b', q)
+    template = re.search(r'\b(?:management accounts?|business.units?|cash (?:flow )?forecast|'
+                         r'(?:generate|prepare|draft|create|build|make|produce|run) (?:a |the |my |our )?'
+                         r'(?:finance |financial |receivables? |monthly )?report)\b', q)
+    if books and not template and not (active == 'reports' and (
+            chat_reports.references_books(question, state) or re.search(r'go ahead|anyway|proceed', q))):
+        return 'books'
+    if conversation.persona == 'chidi' and not books and active != 'lines':
+        from . import chat_line_billing
+        from .chat_line_tools import normal
+        if chat_line_billing.command(normal(re.split(r'[;\n]', question, maxsplit=1)[0])):
+            return 'lines'
+    if chat_guidance.matches(question, follow_up=active == 'guidance') and not template:
+        return 'guidance'
+    if active == 'reports' and chat_reports.matches(conversation, question, state) and not (
+            re.search(r'\b(?:start|prepare|record|review|log)\b.*\b(?:invoice|payment|scenario|line)\b', q)):
+        return 'reports'
+    if active == 'lines' and chat_lines.matches(conversation, question, state):
+        return 'lines'
+    if template and chat_reports.matches(conversation, question):
+        return 'reports'
+    if active == 'books' and chat_books.matches(conversation, question, state) and not re.search(
+            r'\b(?:generate|prepare|draft|create|approve|send|record|log|start|report inputs|latest reports)\b', q):
+        return 'books'
+    if chat_lines.matches(conversation, question):
+        return 'lines'
+    if chat_reports.matches(conversation, question):
+        return 'reports'
+    if chat_books.matches(conversation, question):
+        return 'books'
+    return ''
+
+
+def _file_scope(conversation, operation, ids):
+    from .models import CaseUpload
+    from .upload_views import file_workspaces
+
+    if not ids:
+        return
+    target = (operation.get('result') or {}).get('upload_case_id')
+    if (not target or type(ids) is not list or not 0 < len(ids) <= 3 or
+            any(type(pk) is not int or pk < 1 for pk in ids) or len(set(ids)) != len(ids)):
+        raise ValidationError('Choose the files requested by the current step.')
+    case = file_workspaces(conversation.actor).filter(pk=target, tenant=conversation.case.tenant,
+                                                      synthetic=conversation.case.synthetic).first()
+    if case is None or (conversation.scope == 'project' and case.pk != conversation.case_id):
+        raise PermissionDenied
+    require(conversation.actor, case, 'evidence.add')
+    uploads = CaseUpload.objects.filter(pk__in=ids, actor_id=conversation.actor_id, case=case)
+    if len(uploads) != len(ids) or any(PurePath(u.name).suffix.lower() not in {
+            '.pdf', '.docx', '.xlsx', '.csv', '.txt'} or not 0 < u.size <= 5 * 1024 * 1024 for u in uploads):
+        raise ValidationError('Use a private PDF, Word, Excel, text or CSV file from this workspace, up to 5 MiB each.')
+
+
+def _last(conversation, before=None):
+    recent = conversation.turns.all()
+    if before is not None:
+        recent = recent.filter(created_at__lt=before)
+    return recent.only('pk', 'created_at', 'status', 'operation').order_by('-created_at', '-pk').first()
+
+
+def _state(conversation, last, name, files):
+    prior = (last.operation or {}) if last and last.status == 'answered' else {}
+    if name != prior.get('tool'):
+        prior = {}
+    state = deepcopy(prior.get('state') or {})
+    # File IDs come from private, actor-owned uploads and are never provider arguments.
+    if files:
+        _file_scope(conversation, prior, files)
+        state['attachments'] = files
+    if state and name != 'briefing' and not _tool(name).current(conversation, prior.get('state') or {}):
+        # A changed source cannot validate an old command, even if the actor says "confirm".
+        raise ValidationError('The source or your access changed. Ask for a fresh reading before continuing.')
+    return state
+
+
+def _reply_data(turn, reply, name):
+    now = timezone.now()
+    if not isinstance(reply, Reply) or not reply.answer.strip():
+        raise ValidationError('I couldn’t verify that result. Please check the current record.')
+    operation = {'tool': name, 'state': reply.state, 'files': (turn.operation or {}).get('files', []),
+                 'result': reply.display(name, now.isoformat())}
+    if reply.work_id:
+        operation['work'] = reply.work_id
+    data = json.loads(json.dumps(dict(operation=operation, sources=reply.sources), cls=DjangoJSONEncoder, allow_nan=False))
+    return dict(**data, status='answered', answer=reply.answer, context_hash=digest(data),
+                started_work_id=reply.work_id, finished_at=now)
+
+
+def _record(turn, reply, name, claim):
+    values = _reply_data(turn, reply, name)
+    if claim.update(**values):
+        event(turn.conversation.actor, turn.conversation.case, 'assistant.operation',
+              turn=str(turn.pk), tool=name, work=reply.work_id)
+        return True
+    return False
+
+
+def _changed():
+    return Reply('The record or your access changed since my last check. I haven’t repeated the request. '
+                 'Ask me to check the current version before continuing.', status='Check again',
+                 suggestions=['What do I have left to do?', 'What can I start?'])
+
+
+def reserve(conversation, key, question, files):
+    """Called with the conversation already locked. A short direct request commits once with its turn."""
+    last = _last(conversation)
+    previous = (last.operation or {}) if last and last.status == 'answered' else {}
+    active = previous.get('tool', '')
+    name = _route(conversation, question, active, previous.get('state', {}), files)
+    if not name:
+        return None
+    engine = _tool(name)
+    line_request = _tool('processes').line_request(conversation, question) if name == 'lines' and not files else ''
+    if line_request:
+        active, last = '', None
+    try:
+        state = _state(conversation, last, name, files)
+    except CHECK_ERRORS:
+        if files:
+            raise
+        state = None
+    defer = state is not None and (name in ('books', 'guidance') or files or (
+        name in ('lines', 'reports') and engine.needs_worker(conversation, question, state)))
+    operation = dict(tool=name, files=files, prior=str(last.pk) if last and active == name else '')
+    turn, created = AssistantTurn.objects.get_or_create(pk=key, defaults=dict(
+        conversation=conversation, question=question, operation=operation))
+    if not created:
+        raise ValidationError('This request key has already been used.')
+    if not defer:
+        reply = _changed() if state is None else engine.handle(conversation, line_request or question, state, str(key))
+        if reply is None:
+            reply = Reply('What would you like to check first?', suggestions=starters(conversation))
+        _record(turn, reply, name, AssistantTurn.objects.filter(pk=turn.pk, status='queued'))
+        turn.refresh_from_db()
+        turn._fresh_result = True
+    conversation.save(update_fields=['updated_at'])
+    return turn
+
+
+def execute(turn, claim):
+    """Only the stored route and the original caller's current permission can dispatch a worker tool."""
+    from .assistant import check
+    conversation, op = turn.conversation, turn.operation
+    check(conversation.actor, conversation)
+    if not _scope(conversation):
+        raise PermissionDenied
+    name = op['tool']
+    engine = _tool(name)
+    last = _last(conversation, turn.created_at) if op.get('prior') else None
+    if op.get('prior') and (not last or str(last.pk) != op['prior']):
+        return _record(turn, _changed(), name, claim)
+    try:
+        state = _state(conversation, last, name, op.get('files', []))
+    except CHECK_ERRORS:
+        return _record(turn, _changed(), name, claim)
+    if not claim.exists():
+        return False
+    start = _tool('processes').line_request(conversation, turn.question) if name == 'lines' and not last else ''
+    reply = engine.handle(conversation, start or turn.question, state, str(turn.pk),
+                          hint={'attached': True} if op.get('files') else None)
+    check(conversation.actor, conversation)
+    if not reply:
+        reply = _changed()
+    return _record(turn, reply, name, claim)
+
+
+def verified(turn):
+    op = turn.operation
+    return bool(op and op.get('tool') in PROGRESS and turn.status == 'answered'
+                and turn.context_hash == digest({'operation': op, 'sources': turn.sources})
+                and _tool(op['tool']).current(turn.conversation, op['state']))
+
+
+def project(turn, *, latest):
+    """Project a current display only. Refreshing does not execute any command or replace history."""
+    try:
+        if turn.status != 'answered':
+            return
+        if not verified(turn):
+            turn.stale = True
+            return
+        op = turn.operation
+        if latest and op['result']['refresh']:
+            result = _tool(op['tool']).refresh(turn.conversation, op['state'])
+            if result:
+                values = _reply_data(turn, result, op['tool'])
+                turn.answer, turn.sources, turn.operation = result.answer, values['sources'], values['operation']
+            else:
+                turn.operation['result']['refresh'] = False
+    except CHECK_ERRORS:
+        turn.stale = True
+
+
+def public_result(turn):
+    if turn.stale:
+        return None
+    op = turn.operation or {}
+    if turn.status == 'answered':
+        return op.get('result')
+    if turn.status in ('queued', 'running') and op.get('tool') in PROGRESS:
+        name = op['tool']
+        return Reply('', title=PROGRESS[name], status=PROGRESS[name]).display(name, turn.created_at.isoformat())
+    return None
+
+
+def download(turn, *, invoice=False):
+    if not verified(turn):
+        raise Http404
+    name, state = turn.operation['tool'], turn.operation['state']
+    suffix = 'invoice.pdf' if invoice else 'download'
+    if not any(s.get('download') and s.get('url') == f'/api/v1/assistant/turns/{turn.pk}/{suffix}'
+               for s in turn.operation['result']['links']):
+        raise Http404
+    if invoice:
+        if name != 'lines' or state.get('flow') != 'billing_receipt' or state.get('action') != 'pdf':
+            raise Http404
+        from . import chat_line_billing
+        return chat_line_billing.download(turn.conversation, state)
+    if name not in ('books', 'reports'):
+        raise Http404
+    return _tool(name).download(turn.conversation, state)
+
+
+def catalogue(conversation):
+    from .chat_lines import catalogue as choices
+    from apps.identity.factory_access import startable_lines
+    can_start = startable_lines(conversation.actor)
+    lines = {key: name for key, name in choices(conversation.persona).items()
+             if can_start is None or key in can_start}
+    tools = {'briefing': ['work', 'waiting', 'decisions', 'exceptions'], 'lines': lines}
+    if conversation.persona == 'chidi':
+        from .chat_books import can_read
+        from adapters.quickbooks_reports import ENTITIES, REPORTS
+        tools['reports'] = ['accounts', 'units', 'forecast', 'receivables']
+        if can_read(conversation):
+            tools['books'] = ['summary', 'inventory', *REPORTS, *ENTITIES]
+    return tools
+
+
+def relevant(context, question):
+    """Rank the permitted facts, always retaining the scope and role. Bound input, never the reply."""
+    words = set(re.findall(r'\b\w{3,}\b', question.casefold())) - {
+        'what', 'the', 'and', 'are', 'for', 'how', 'can', 'would', 'please', 'you', 'with', 'show'}
+    def weight(row):
+        if row['label'] in ('Projects in this view', 'Your role', 'Department record counts', 'Work by status'):
+            return 100
+        return len(words.intersection(re.findall(r'\w+', (row['label'] + ' ' + row['fact']).casefold())))
+    if len(context) <= 22 and sum(len(r['fact']) for r in context) <= 14000:
+        return context
+    selected, size = [], 0
+    for item in sorted(context, key=weight, reverse=True):
+        if len(selected) >= 22 or size >= 14000:
+            break
+        excerpt = item['fact'][:min(1900, 14000 - size)]
+        selected.append(dict(item, fact=excerpt))
+        size += len(excerpt)
+    return selected
+
+
+def model_reply(turn, claim, raw):
+    """A proposed tool can begin a form or read. It cannot supply prior state, confirm or approve."""
+    from .assistant import check
+    hint = raw.pop('tool', None)
+    if not isinstance(hint, dict):
+        return False
+    conversation = turn.conversation
+    check(conversation.actor, conversation)
+    name = hint.get('name')
+    if not isinstance(name, str) or name not in catalogue(conversation) or not claim.exists():
+        return False
+    # Never give a generated proposal an earlier confirmation, file, principal, recipient or command.
+    if name == 'lines':
+        if hint.get('action') not in ('start', 'browse', 'status'):
+            return False
+        if hint.get('action') == 'start' and not re.search(
+                r'\b(?:start|kick off|raise|launch|draft|set up|open|record|log|prepare|initiate|capture|begin|create|register|file)\b',
+                turn.question, re.I):
+            return False
+        fields = hint.get('fields')
+        hint = {k: v for k, v in hint.items() if k in ('action', 'line', 'project') and type(v) is str}
+        if isinstance(fields, dict):
+            hint['fields'] = {k: v for k, v in fields.items() if type(k) is str and type(v) is str
+                              and 0 < len(k) <= 60 and v.strip() and v in turn.question}
+    elif name == 'reports':
+        hint = {k: v for k, v in hint.items() if k in ('intent', 'period', 'kind', 'workspace') and type(v) is str}
+        if hint.get('intent') not in ('readiness', 'summary', 'explain', 'compare', 'download', 'status'):
+            hint['intent'] = 'readiness'
+    elif name == 'books':
+        hint = {'report': hint.get('report')} if isinstance(hint.get('report'), str) else {}
+    else:
+        hint = {}
+    reply = _tool(name).handle(conversation, turn.question, {}, str(turn.pk), hint=hint)
+    if not reply:
+        return False
+    check(conversation.actor, conversation)
+    return _record(turn, reply, name, claim)

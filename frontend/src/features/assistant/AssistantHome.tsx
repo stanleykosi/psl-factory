@@ -6,18 +6,37 @@
 // starts the conversation.
 /* eslint-disable @next/next/no-img-element -- fixed mascot assets from public/agents */
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useTransition } from 'react';
 
 import type { Me } from '@/api/types';
-import { AGENTS, Button, EmptyState, useIsPhone } from '@/components';
+import { AGENTS, Button, BusySquares, EmptyState, Icon, useIsPhone, type IconName } from '@/components';
 import { usePhoneBack } from '@/shell/AppShell';
 import { visibleDestinations } from '@/shell/destinations';
 
 import { useAssistant } from './AssistantContext';
 import { TalkTo } from './Chrome';
+import { ComposerBar } from './ComposerBar';
 import { HOME_ABILITY, hello, NO_AGENTS } from './labels';
 import { SidePanel } from './SidePanel';
 import type { AgentName } from './types';
+import { useSend } from './useSend';
+
+type Starter = { title: string; prompt: string; icon: IconName; read?: boolean };
+const suggestions: Record<AgentName, Starter[]> = {
+  chidi: [
+    { title: 'My priorities', prompt: 'What do I have left to do?', icon: 'check', read: true },
+    { title: 'QuickBooks', prompt: 'What can you see in QuickBooks?', icon: 'search', read: true },
+    { title: 'Prepare a report', prompt: 'Generate a report for me', icon: 'doc' },
+    { title: 'Invoices', prompt: 'Review my invoices', icon: 'cal' },
+  ],
+  tola: [
+    { title: 'My priorities', prompt: 'What do I have left to do?', icon: 'check', read: true },
+    { title: 'Available work', prompt: 'What can I start?', icon: 'search', read: true },
+    { title: 'Weekly update', prompt: 'Start a weekly client report', icon: 'cal' },
+    { title: 'Meeting notes', prompt: 'Draft meeting minutes', icon: 'doc' },
+  ],
+  zainab: [],
+};
 
 /** Phone bar: "← Home" and "N earlier", which opens the conversation list (the boards draw both in the bar). */
 function PhoneHome({ home, count, onOpen }: { home: string; count: number; onOpen: () => void }) {
@@ -45,10 +64,36 @@ function Home() {
 }
 
 function HomeFor({ agent, me, project }: { agent: AgentName; me: Me; project?: string }) {
-  const { agents, list, openNew, showList } = useAssistant();
+  const { agents, list, openNew, showList, handoff } = useAssistant();
   const router = useRouter();
   const phone = useIsPhone();
   const who = AGENTS[agent];
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [navigating, startTransition] = useTransition();
+  const send = useSend({
+    home: {
+      agent,
+      prepare: (id) => router.prefetch('/assistant/' + encodeURIComponent(id)),
+      open: (row, message) => {
+        if (message && row.agent === agent) {
+          handoff?.({ ...row, messages: [message], last_status: message.status, available_sources: [], question_options: [] });
+        }
+        startTransition(() => router.push('/assistant/' + encodeURIComponent(row.conversation_id)));
+      },
+    },
+    listChanged: list.refresh,
+    working: navigating,
+  });
+  function choose(starter: Starter) {
+    const field = input.current;
+    if (field?.readOnly || send.busy) return;
+    if (starter.read && !send.text.trim()) {
+      void send.askAgain(starter.prompt);
+      return;
+    }
+    send.setText(starter.prompt);
+    field?.focus();
+  }
   // A project’s own entry point opens the sheet once; the conversation covers all the person’s projects.
   const opened = useRef(false);
   useEffect(() => {
@@ -63,16 +108,45 @@ function HomeFor({ agent, me, project }: { agent: AgentName; me: Me; project?: s
         <PhoneHome home={visibleDestinations(me.destinations)[0]?.href ?? '/my-work'} count={list.state.status === 'ready' ? list.state.items.length : 0} onOpen={showList} />
         <TalkTo agents={agents} selected={agent} onPick={(next) => router.replace(`/assistant?agent=${next}`, { scroll: false })} />
         <section className="as__home" aria-label="Start a conversation">
-          <img className="as__idle" src={`/agents/${agent}-idle.png`} alt={`${who.name}, the ${who.role}, standing and ready`} />
-          <h1 className="as__hello">{hello(agent, me.name.split(' ')[0])}</h1>
-          <p className="as__can">{HOME_ABILITY[agent]}</p>
-          <Button size="lg" onClick={() => openNew({ agent })}>
-            New conversation
-          </Button>
-          {phone && <p className="as__note">Agents use only records you can see. They draft, read and explain; they cannot approve, send, pay or change a record.</p>}
+          <div className="as-homebody">
+            <div className="as-welcome">
+              <div>
+                <p className="as-kicker">{who.name} · {who.role}</p>
+                <h1 className="as__hello">{hello(agent, me.name?.trim().split(/\s+/)[0] ?? '')}</h1>
+                <p className="as__can">{HOME_ABILITY[agent]}</p>
+              </div>
+              <img className="as__idle" src={'/agents/' + agent + '-idle.png'} alt="" />
+            </div>
+            {agent !== 'zainab' && (
+              <>
+                <ComposerBar agent={agent} inputRef={input} send={send} pathname="/assistant" />
+                {send.pending && <div role="status" className="as-opening"><BusySquares />Sending your question to {who.name}…</div>}
+                <div className="as-starters" role="group" aria-label="Try a question">
+                  {suggestions[agent].map((item) => {
+                    const immediate = item.read && !send.text.trim();
+                    return (
+                      <Button key={item.title} kind="bare" className="as-starter" disabled={send.busy} onClick={() => choose(item)}>
+                        <Icon name={item.icon} />
+                        <span>
+                          <strong>{item.title}</strong>
+                          <span>{item.prompt}</span>
+                        </span>
+                        <span className="as-starter__mode">{immediate ? 'Ask' : 'Edit'} <Icon name="chev-r" /></span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            {(phone || agent === 'zainab') && (
+              <Button kind={agent === 'zainab' ? 'primary' : 'text'} size="sm" onClick={() => openNew({ agent })} disabled={send.busy}>
+                New conversation
+              </Button>
+            )}
+          </div>
         </section>
       </div>
-      {!phone && <SidePanel agent={agent} pose="idle" status={`${who.name} is ready.`} scope={undefined} />}
+      {!phone && <SidePanel agent={agent} pose="idle" />}
     </>
   );
 }

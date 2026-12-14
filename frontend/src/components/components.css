@@ -239,7 +239,16 @@
 .cmp-composer__uploading { position: absolute; inset: 0; align-items: center; justify-content: center; color: var(--ink); }
 .cmp-composer__thumb .cmp-composer__remove { position: absolute; top: 0; right: 0; width: var(--space-5); height: var(--space-5); display: inline-flex; align-items: center; justify-content: center; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 var(--rule-thin) var(--ink); }
 .cmp-composer__imgerr { overflow-wrap: anywhere; }
-.cmp-composer__mic.psl-iconbtn { box-shadow: none; border: 1.5px solid var(--disabled); cursor: not-allowed; color: var(--ink-muted); }
+.cmp-composer__mic.psl-iconbtn { gap: var(--space-1); min-width: var(--control-md); width: auto; padding: 0 var(--space-2); border: var(--rule-thin) solid var(--rule-soft); box-shadow: none; background: var(--surface); color: var(--ink); font-size: var(--text-hint-size); font-weight: 600; }
+.cmp-composer__mic.psl-iconbtn:hover { background: var(--action-tint); color: var(--action-ink); }
+.cmp-composer__mic.psl-iconbtn.is-listening { background: var(--signal); color: var(--on-strong); border-color: var(--signal-strong); }
+.cmp-composer__mic.psl-iconbtn:disabled { opacity: .6; cursor: wait; }
+.cmp-composer__doc.cmp-composer__thumb { width: auto; min-height: var(--control-lg); height: auto; display: flex; gap: var(--space-1); align-items: center; font-size: var(--text-small-size); padding: var(--space-2) var(--space-7) var(--space-2) var(--space-2); overflow-wrap: anywhere; }
+.cmp-composer__doc svg { flex-shrink: 0; }
+.cmp-speech { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3); font-size: var(--text-hint-size); color: var(--action-ink); background: var(--action-tint); }
+.cmp-speech.is-listening { color: var(--signal-ink); background: var(--signal-tint); }
+.cmp-speech.is-listening::before { content: ""; width: var(--space-2); height: var(--space-2); background: currentColor; border-radius: var(--radius-round); flex: none; }
+.cmp-speech .cmp-speech__action { margin-left: auto; min-height: var(--control-sm); flex: none; color: inherit; background: transparent; box-shadow: none; border: 0; font-weight: 600; cursor: pointer; }
 .cmp-composer__send { width: var(--control-md); height: var(--control-md); border: none; background: var(--ink); color: var(--on-strong); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
 .cmp-composer__send:hover { background: var(--ink-strong); }
 .cmp-composer__send[aria-disabled="true"] { background: var(--disabled); color: var(--ink-subtle); cursor: not-allowed; }

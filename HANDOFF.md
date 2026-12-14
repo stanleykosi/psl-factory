@@ -2,6 +2,12 @@
 
 The six Finance Lead choices remain the entry points. Keep the signed project billing stages and Money tab from main. The lead resolved three legacy source holds, approved and sent the November training invoice to the internal register. New usage work carries a versioned reading limited to the accepted partition at pricing. The public contract includes the private invoice review route. Validate the new route on a fresh accepted batch. Real customer records, actual bank access and outbound customer delivery are outside this test.
 
+## 14 December 2026 · Assistant rehearsal
+
+Use [the Finance and PMO demo guide](docs/runbooks/agent-chat-demo.md). Preserve Finance’s shared 0096 migration and Agents 0026. The API and worker need matching organisation origins and the same real connector configuration within each environment. A connected badge is insufficient proof of a successful dated read. Recheck coverage and the state of any existing report before requesting a new draft.
+
+Production’s QuickBooks connection was live on 14 December. No invoice objects were returned, although the ageing detail returned posted balances. Never describe those as cleared on the strength of an empty invoice query. If the report lacks approved inputs, show the dated company controls and leave unsupported template fields blank. Keep the production sign-in workbook outside the repository and all release packages.
+
 ## 13 December 2026 · Six Finance outcomes and live acceptance
 
 Start with [Finance generation](docs/lines/FINANCE-GENERATION.md). The current lead can approve their own checked Finance work. The older independent-lead restriction below is historical. Finance decisions remain explicit and tied to a current version. Keep PMO completion, bank proof, separation where configured and uncertain-send recovery intact.

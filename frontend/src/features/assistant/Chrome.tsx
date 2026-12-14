@@ -7,6 +7,7 @@ import { AGENTS, AgentAvatar, Button } from '@/components';
 import type { AgentName } from './types';
 
 export function TalkTo({ agents, selected, onPick }: { agents: AgentName[]; selected?: AgentName; onPick: (agent: AgentName) => void }) {
+  if (agents.length === 1 && selected === agents[0]) return null;
   return (
     <div role="group" aria-label="Talk to" className="as__talk">
       <span className="as__eyebrow">TALK TO</span>

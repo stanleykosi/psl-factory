@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react';
 
 import type { Me } from '@/api/types';
 
-import type { AgentName } from './types';
+import type { AgentName, Conversation } from './types';
 import type { useConversationList } from './useConversationList';
 
 export type AssistantContextValue = {
@@ -12,6 +12,9 @@ export type AssistantContextValue = {
   /** E-ME `assistant_agents`, in the order returned; nothing else decides who may be talked to. */
   agents: AgentName[];
   list: ReturnType<typeof useConversationList>;
+  /** Hand the first server response to its thread across a single client-side navigation. */
+  first?: Conversation;
+  handoff?: (value?: Conversation) => void;
   /** Opens the New conversation sheet, with an agent already chosen when the entry point knows it. */
   openNew: (preset?: { agent?: AgentName }) => void;
   /** Opens the list as a sheet (phones). */

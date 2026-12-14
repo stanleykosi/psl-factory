@@ -4,6 +4,14 @@
 
 The accepted usage invoice reached verified internal delivery after Finance Lead review in Railway design. Its payment remains separate. Combined the new project Money tab and billing milestones with the Finance outcomes. New usage checks are tied to the accepted batch and original pricing decisions. API version 1.116.0 includes the visible source review.
 
+## 14 December 2026 · Finance and PMO in chat
+
+The Assistant can open governed Finance and PMO work, explain source-driven steps, find personal decisions, check company figures, prepare the four report families and return private Excel workbooks. Its catalogue preserves the 108 release process IDs. Start choices come from the actor’s current role and records. BaaS stays outside this release.
+
+A live production read verified the Intuit grant, accounting reports and all three attached files. The November trial balance exposed 141 detailed lines with 140 account numbers linked by provider ID. A blank, an unmatched number and zero have different meanings. The company books alone cannot certify the report templates. Readiness calls out missing classifications, approved inputs and checks. A deliberate incomplete draft remains private.
+
+The private Railway browser rehearsal covered a Finance Lead and PMO Lead on desktop and phone. Production browser verification and release reconciliation are tracked separately. See [the presenter walkthrough](docs/runbooks/agent-chat-demo.md).
+
 ## 13 December 2026 · Finance Lead outcomes
 
 Finance Lead Start work now offers four reports, invoice preparation and invoice review with payments. Members see the reports and scoped invoice queue. Evidence checks, source linking, allocation calculations, recovery and delivery tracking run within those journeys. Finance Lead can prepare, approve and explicitly send an invoice, and can approve a checked report they prepared. PMO still owns completion evidence. Daily earnings remain restricted to CEO and Admin.

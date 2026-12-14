@@ -51,7 +51,7 @@ uploads() {
 }
 
 assistant() {
-    run_child python manage.py work_assistant
+    run_child python manage.py work_assistant --watch
 }
 
 python manage.py work_specialist_readings --watch &
