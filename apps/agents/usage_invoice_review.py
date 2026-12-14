@@ -1,7 +1,7 @@
 """A single accepted billing partition. Never pass the collective import to a model."""
 from decimal import Decimal, localcontext
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 
 from apps.identity.services import require
 
@@ -94,21 +94,62 @@ def reading(work, actor):
             f"tax {r['tax']} · line amount {r['total']}" for r in rows
         )
     else:
-        groups = {}
-        with localcontext() as ctx:
-            ctx.prec = 512
-            for row in rows:
-                key = row['period'], row['unit'], row['rate']
-                count, quantity, amount = groups.get(key, (0, Decimal(0), Decimal(0)))
-                groups[key] = count + 1, quantity + Decimal(row['quantity']), amount + Decimal(row['total'])
+        from apps.finance.billing_math import usage_groups
+        groups = usage_groups(rows)
         lines.append('Grouped totals. The billing service checked all rows. Do not claim individual row review.')
         if len(groups) <= 32:
             lines.extend(
-                f"{period} · {count} rows · {quantity} {unit} at {rate} · rounded total {amount}"
-                for (period, unit, rate), (count, quantity, amount) in sorted(groups.items())
+                "{period} · {count} rows · {quantity} {unit} at {rate} · rounded total {total}".format(**group)
+                for group in groups
             )
         else:
             lines.append(f'{len(groups)} price groups. Only full partition totals are shown.')
     if any(len(line) > 1000 or len(line.splitlines()) != 1 for line in lines) or sum(map(len, lines)) > 12000:
         raise ValidationError('The current billing evidence cannot fit in a bounded review.')
     return usage.evidence, KIND, {str(i): value for i, value in enumerate(lines, 1)}
+
+
+def coordinator_check(work, actor):
+    """Reopen the exact consumed review, under today's source permissions, without a model call."""
+    from apps.documents.contracts import digest
+    from apps.workflows.models import FactoryAttempt
+    from . import specialist_packets
+    from .specialist_models import SpecialistPacket
+
+    if not applies(work) or work.cancel_requested:
+        return None
+    packet = SpecialistPacket.objects.filter(work=work, process='F29', superseded_by=None,
+        consumed_at__isnull=False).exclude(coordinator_model='').order_by('-consumed_at','-pk').first()
+    if packet is None:
+        return None
+    try:
+        if not specialist_packets.source_reviewer(work, actor):
+            return None
+        result = specialist_packets.inspect(packet, actor, include_citations=True)
+        if result['state'] != 'ready' or not FactoryAttempt.objects.filter(activity__work=work,
+                phase='observed', result__specialist__source_handoffs__contains=[
+                    {'packet':packet.pk,'digest':result['digest']}]).exists():
+            return None
+        pair = {job.phase:job.result for job in packet.coordination.all()
+                if job.status == 'ready' and digest(job.result) == job.output_sha256}
+        if set(pair) != {'route','review'}:
+            return None
+        source, _, lines = reading(work,actor)
+        readers = {row['role']:row for row in result['contributions']}
+        if (len(readers) != len(result['contributions']) or set(readers) != set(CHECKS)
+                or any(r['source'] != source.pk for r in readers.values())):
+            return None
+        route = pair['route']
+        steps = []
+        for role in route['order']:
+            priorities = route.get('focus',{}).get(role,[])
+            if any(ref['source'] != str(source.pk) for ref in priorities):
+                return None
+            steps.append(dict(role=role, assessment=readers[role]['assessment'],
+                              focus=[lines[ref['line']] for ref in priorities]))
+        findings = [dict(issue=row['issue'], evidence=result['citations'][int(row['report'])][row['line']])
+                    for row in result['coordinator_findings']]
+        return dict(steps=steps, findings=findings, reviewed=bool(result['reviewer']))
+    except (PermissionDenied, ValidationError, KeyError, ValueError, TypeError):
+        # A superseded or inaccessible reading must not be projected as a fresh check.
+        return None

@@ -15,3 +15,17 @@ def price(quantity,rate,method):
         gross=net+tax
         if abs(gross)>=Decimal('1e24'):raise ValidationError('Pricing numeric budget exceeded')
         return {'net':number(net),'tax':number(tax),'total':number(gross),'raw_net':number(raw)}
+
+
+def usage_groups(lines):
+    """Keep service months and pricing units separate. Add already rounded line amounts."""
+    groups = {}
+    with localcontext() as ctx:
+        ctx.prec = 512
+        for row in lines:
+            key = row['period'], row['unit'], row['rate']
+            count, quantity, amount = groups.get(key, (0, Decimal(0), Decimal(0)))
+            groups[key] = count + 1, quantity + Decimal(row['quantity']), amount + Decimal(row['total'])
+    return [dict(period=period, unit=unit, rate=rate, count=count,
+                 quantity=format(quantity, 'f'), total=format(amount, 'f'))
+            for (period, unit, rate), (count, quantity, amount) in sorted(groups.items())]

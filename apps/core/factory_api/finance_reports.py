@@ -19,8 +19,10 @@ FIGURE = obj(dict(key=TEXT,label=STR,section=STR,amount=AMOUNT,basis=TEXT,source
                   trace=array(STR),gap=STR,support=STR))
 CHECK = obj(dict(label=TEXT,difference=AMOUNT,passed=BOOLEAN,action=TEXT))
 ACTION = obj(dict(action=TEXT,note=TEXT,at=DATETIME,key=STR,actor=ID))
+STEP = obj(dict(step=choice('evidence','calculation'),records=array(TEXT)))
 DETAIL = obj(dict(**TITLE,case_id=UUID,current=BOOLEAN,stale=BOOLEAN,figures=array(FIGURE),checks=array(CHECK),
-                  sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION)))
+                  sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION),
+                  preparation_steps=array(STEP)),optional=('preparation_steps',))
 NOTE = {**TEXT,'maxLength':800}
 ENTRY = obj(dict(id=ID,day=DATE,unit=TEXT,service=TEXT,reference=TEXT,customer=TEXT,quantity=TEXT,rate=AMOUNT,
                  amount=AMOUNT,evidence=TEXT,state=TEXT,reason=STR,can_review=BOOLEAN))
@@ -115,7 +117,12 @@ def prepare(request,case_id,period):
 
 @endpoint(response=DETAIL,summary='Trace reported amounts to source cells, calculations and unresolved evidence')
 def report(request,case_id,edition_id):
-    return reports.read(request.user,reports.source(request.user,case_id,edition_id))
+    row = reports.source(request.user,case_id,edition_id)
+    result = reports.read(request.user,row)
+    steps = preparation.checked_steps(row)
+    if steps:
+        result['preparation_steps'] = steps
+    return result
 
 
 @endpoint(method='POST',request=obj(dict(action=choice('support','submitted','approved','returned'),

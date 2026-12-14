@@ -74,15 +74,16 @@ export function documentModel(invoice: LiveInvoice): InvoiceDocumentModel {
   const tax = toMinor(parts?.tax);
   const itemised = parts?.basis === 'itemised' && net !== null && tax !== null && net + tax === gross;
   const stage = doc.milestone ? `${doc.stage_label} (${doc.milestone})` : doc.stage_label;
+  const usageMonths = invoice.printable?.periods?.map(month => billingPeriod(month, month)).join(', ') || DASH;
   return {
     reference: invoice.printable?.number ?? invoice.reference,
     dateIssued: dateIssued(invoice.issued_at),
-    billingPeriod: billingPeriod(doc.period_from, doc.period_to),
+    billingPeriod: doc.stage === 'usage' ? usageMonths : billingPeriod(doc.period_from, doc.period_to),
     customer: doc.customer_legal_name ?? doc.customer ?? DASH,
     address: doc.customer_address ? doc.customer_address.split('\n').filter(Boolean) : [DASH],
     description: doc.service ? `${doc.service} · ${stage}` : stage,
     // A milestone-stage invoice covers a stage, not a service month: the record holds no service period.
-    servicePeriod: doc.stage === 'usage' ? billingPeriod(doc.period_from, doc.period_to) : DASH,
+    servicePeriod: doc.stage === 'usage' ? usageMonths : DASH,
     contractTotal: money(toMinor(doc.contract_total), currency),
     tranche: tranche(gross, toMinor(doc.contract_total)),
     lineTotal: money(itemised ? net : gross, currency),

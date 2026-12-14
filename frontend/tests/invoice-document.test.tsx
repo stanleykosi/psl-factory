@@ -53,7 +53,7 @@ describe('invoice document model', () => {
 
   it('uses the exact reviewed usage charges and does not show an inferred split', () => {
     const input: LiveInvoice = lagoon({ stage: 'usage' }, {amount:'3225', owed:'225', printable:{
-      number:'PSL-INV-2026-0002',replaces:null,delivery:null,hold:null,pdf:true,
+      number:'PSL-INV-2026-0002',replaces:null,periods:['2026-11'],delivery:null,hold:null,pdf:true,
       amounts:{basis:'itemised',net:'3000',tax:'225'},
     }});
     const m = documentModel(input);
@@ -61,6 +61,7 @@ describe('invoice document model', () => {
       'PSL-INV-2026-0002','₦3,000.00','₦225.00','₦3,225.00','₦225.00',
     ]);
     expect(documentModel({...input,amount:'3226'}).tax).toBeNull();
+    expect([m.billingPeriod, m.servicePeriod]).toEqual(['NOV2026', 'NOV2026']);
   });
 
   it('reads — for everything the record does not hold, never 0', () => {
@@ -138,6 +139,8 @@ describe('invoice document view', () => {
     expect(page.getAllByText('—').length).toBeGreaterThanOrEqual(5);
     expect(page.queryByText('₦0.00')).toBeNull();
     expect(page.getByText('DRAFT INVOICE')).toBeTruthy();
+    expect(page.getByText(/Draft reference/)).toBeTruthy();
+    expect(page.queryByText(/Invoice No/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Print draft' }));
     expect(print).toHaveBeenCalledOnce();
   });

@@ -55,6 +55,15 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
       <div className="fr-metric"><span>Evidence needed</span><strong>{row.pending}</strong></div>
       {row.activity!==null && <div className="fr-metric"><span>Accepted service fees</span><strong>{naira(row.activity)}</strong></div>}
     </div>
+    {row.preparation_steps && <details>
+      <summary>How Chidi prepared this version</summary>
+      <p>The coordinator chose the order below. PSL Factory calculated the figures from the saved records.</p>
+      <ol>{row.preparation_steps.map(step => <li key={step.step}>
+        <strong>{step.step === 'evidence' ? 'Check for missing records' : 'Check the calculations'}</strong>
+        <p>{step.records.length ? step.records.join(' · ') : step.step === 'evidence'
+          ? 'No records were missing at preparation.' : 'No amounts were available to calculate.'}</p>
+      </li>)}</ol>
+    </details>}
     <details open={fails.length>0}><summary>{fails.length ? 'Checks needing attention' : 'Show checks'}</summary>
       {row.checks.map((c,i) => <p key={i}><b>{c.label}</b> · {c.passed ? 'Matches' : naira(c.difference)+' — '+c.action}</p>)}
     </details>

@@ -13,7 +13,7 @@ from apps.finance.fixed_charge import preparation_access
 from apps.finance.models import InvoiceIssue, InvoiceSend
 from apps.identity.services import can, require
 
-from .http import BOOLEAN, ID, TEXT, choice, endpoint, nullable, obj
+from .http import BOOLEAN, ID, TEXT, array, choice, endpoint, nullable, obj
 
 
 HOW = choice(*(k for k,_ in InvoiceSend.HOW))
@@ -23,10 +23,16 @@ PIN = {**TEXT,'pattern':'^[a-f0-9]{64}$'}
 DETAIL = obj(dict(revision=PIN,copy=BOOLEAN,configured=BOOLEAN,recipient=nullable({'type':'string'}),
                   address=nullable(TEXT),latest=nullable(obj(dict(id=ID,status=STATE,how=HOW,
                   recipient={'type':'string'},address={'type':'string'},date=DAY,copy=BOOLEAN)))))
-PRINT = obj(dict(number=nullable(TEXT),replaces=nullable(TEXT),
-                 amounts=obj(dict(basis=choice('not_applied','itemised','unitemised'),
-                                  net=nullable(TEXT),tax=nullable(TEXT))),
-                 pdf=BOOLEAN,delivery=nullable(DETAIL),hold=nullable(TEXT)))
+AMOUNTS = obj(dict(basis=choice('not_applied','itemised','unitemised'),
+                   net=nullable(TEXT),tax=nullable(TEXT)))
+CHECK = obj(dict(steps=array(obj(dict(role=choice('A03','A05','A07'),assessment=TEXT,focus=array(TEXT)))),
+                 findings=array(obj(dict(issue=TEXT,evidence=TEXT))),reviewed=BOOLEAN))
+REVIEW = obj(dict(customer=TEXT,service=TEXT,contract=TEXT,stage=nullable(TEXT),
+                  due_date=nullable(DAY),amounts=AMOUNTS,check=CHECK,
+                  charges=array(obj(dict(period=TEXT,unit=TEXT,rate=TEXT,count=ID,quantity=TEXT,total=TEXT)))),
+             optional=('check',))
+PRINT = obj(dict(number=nullable(TEXT),replaces=nullable(TEXT),periods=array(TEXT),amounts=AMOUNTS,
+                 pdf=BOOLEAN,delivery=nullable(DETAIL),hold=nullable(TEXT)),optional=('periods',))
 COMMAND = {'oneOf':[
     obj(dict(action=choice('email'),revision=PIN)),
     obj(dict(action=choice('record'),revision=PIN,how=HOW,recipient={**TEXT,'maxLength':160},
@@ -39,7 +45,8 @@ def printable(actor,invoice,issue):
     number = getattr(issue,'number',None)
     info = dict(number=number.number if number else None,
                 replaces=number.replaces.number if number and number.replaces_id else None,
-                amounts=invoice_sends.amounts(invoice),pdf=False,delivery=None,hold=None)
+                periods=invoice_sends.billed_periods(invoice),amounts=invoice_sends.amounts(invoice),
+                pdf=False,delivery=None,hold=None)
     if not issue:
         return info
     if not number:

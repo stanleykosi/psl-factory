@@ -133,6 +133,15 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.assertEqual(work.status, 'verified', work.finding)
         issue = InvoiceIssue.objects.get(invoice=work.invoice)
         self.assertEqual(InvoiceDelivery.objects.filter(invoice=work.invoice).count(), 1)
+        from apps.finance import invoice_sends
+        from tests.test_psl_invoice_rules import text_of
+        filename, pdf = invoice_sends.pdf(owner,case.pk,issue.pk)
+        self.assertEqual(filename,issue.number.number+'.pdf')
+        summary = text_of(pdf)
+        self.assertIn('2026-09',summary)
+        self.assertIn('NGN 2 per request',summary)
+        self.assertIn('NGN 20.00',summary)
+        self.assertNotIn('U1-C2',summary)
 
         coverage = self.coverages[0]
         payment = json.dumps(dict(source='synthetic-bank', transaction_ref='usage-deposit',
@@ -242,6 +251,14 @@ class ServiceInvoiceJourney(TransactionTestCase):
         url = f'/tasks/{task.pk}'
         initial = self.client.get('/api/v1' + url).json()['invoice_packet']
         self.assertTrue(initial['can_review_by_note'])
+        if work.preparation.kind == 'usage':
+            detail = initial['billing']
+            self.assertEqual((detail['customer'],detail['service'],detail['due_date']),('C1','API','2027-01-31'))
+            self.assertEqual(detail['amounts'],dict(basis='itemised',net='20.00',tax='0.00'))
+            self.assertEqual(detail['charges'],[dict(period='2026-09',unit='request',rate='2',count=1,
+                                                     quantity='10',total='20.00')])
+            self.assertNotIn('C2',json.dumps(detail))
+            self.assertNotIn('transaction_id',json.dumps(detail))
         self.assertEqual(initial['identity_state'], 'setup_required')
         configure(owner, work.case)
         claimed = self.post(url + '/claim', {'expected_revision': task.revision})

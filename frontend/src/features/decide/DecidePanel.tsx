@@ -84,7 +84,7 @@ export function DecidePanel({ read, claim, submit, locked, onDecide, onSaveRefer
   return (
     <Panel kind="decide" head="Your decision" className="decide-panel">
       <p className="decide-plain decide-who">
-        {noteOffered ? 'Check the amount, recipient and basis. Your decision is saved with this invoice version.' : `Only a ${roleWords(task.role)} can decide.`}
+        {noteOffered ? 'Check the customer, charges and register recipient. Your decision is saved with this invoice version.' : `Only a ${roleWords(task.role)} can decide.`}
       </p>
       {referenceUnknown ? (
         <Callout kind="warning">
