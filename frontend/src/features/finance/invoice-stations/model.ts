@@ -110,6 +110,9 @@ export function sendWords(s: SendRow): string {
   return `${s.copy ? 'A copy sent' : 'Sent'} ${s.how_label.toLowerCase()} to ${s.sent_to}`;
 }
 
+/** How it went, without "Sent": "By email to Adaora Nwosu", "By hand to the finance office". */
+export const sendHow = (s: SendRow): string => (s.kind === 'email' ? `By email to ${s.sent_to}` : `${s.how_label} to ${s.sent_to}`);
+
 /** The last send that went out (the newest first in the read). */
 export const lastSent = (r: Readback) => r.send.sends.find((s) => s.status === 'sent') ?? null;
 

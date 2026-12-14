@@ -10,7 +10,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
-import { AgentAvatar, Button, buttonClass, Callout, FileUpload, formatDayTime, Icon, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
+import { AgentAvatar, Button, buttonClass, Callout, FileUpload, formatDayTime, Icon, Tag, useIsPhone, useToastWhen } from '@/components';
 import { ChoiceGroup, ColHead, FieldRow, MoneyBox, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
@@ -32,6 +32,7 @@ import {
   paidState,
   paymentHeld,
   PSL_TO_CONFIRM,
+  sendHow,
   sendWords,
   sentHeld,
   shortDay,
@@ -212,7 +213,7 @@ function PrepareStation({ r, phone, reference, approve }: Common & { approve?: P
   const drafted = inv !== null && p.state !== 'drafting';
   const mine = p.can_approve;
   const badge =
-    p.state === 'issued' || p.state === 'approved' ? <Tag tone="done">{p.approved ? `APPROVED BY ${p.approved.by.toUpperCase()}` : 'APPROVED'}</Tag> : p.state === 'held' ? <Tag tone="waiting">ON HOLD</Tag> : p.state === 'drafting' ? <Tag tone="agent">CHIDI IS WORKING</Tag> : <Tag tone="neutral">Draft</Tag>;
+    p.state === 'issued' || p.state === 'approved' ? <Tag tone="done">{p.approved ? `APPROVED BY ${p.approved.by.toUpperCase()}` : 'APPROVED'}</Tag> : p.state === 'held' ? <Tag tone="waiting">ON HOLD</Tag> : p.state === 'drafting' ? <Tag tone="agent">CHIDI IS WORKING</Tag> : <span className="inv-chip">Draft</span>;
   const title =
     p.state === 'drafting' ? chidi('Chidi is preparing the invoice', true) : p.state === 'held' ? chidi('The invoice is on hold') : p.replacement && p.state === 'ready' ? chidi('Chidi’s replacement invoice · check it') : p.state === 'ready' ? chidi(phone ? 'Chidi’s invoice' : 'Chidi’s invoice · check it, then approve') : chidi('Chidi’s invoice · approved');
   const lines: ReceiptLine[] = inv
@@ -324,8 +325,16 @@ function InvoiceRows({ r, inv }: { r: Readback; inv: Invoice }) {
       <FieldRow label="Client" why={w.client}>
         <RowText label="Client">{inv.client ?? 'Not recorded'}</RowText>
       </FieldRow>
-      <FieldRow label="Contact" why={w.contact} note={inv.contact ? 'Named in the signed SOW for invoices and notices' : undefined}>
-        <RowText label="Contact">{inv.contact ? [inv.contact.name, inv.contact.role].filter(Boolean).join(' · ') : 'No client contact on the signed SOW yet'}</RowText>
+      <FieldRow label="Contact" why={w.contact}>
+        <RowText label="Contact">
+          {inv.contact ? (
+            <>
+              <strong>{[inv.contact.name, inv.contact.role].filter(Boolean).join(' · ')}</strong> <small className="inv-aside">Named in the signed SOW for invoices and notices</small>
+            </>
+          ) : (
+            'No client contact on the signed SOW yet'
+          )}
+        </RowText>
       </FieldRow>
       <ColHead title="What it’s for" note="From the billing record and the plan" />
       <FieldRow label="Stage" why={w.stage}>
@@ -429,7 +438,7 @@ function SendStation({ r, phone, reference, send, cmdOf, action }: Common & { se
         { key: 'amount', label: 'Amount', value: naira(inv.amount, inv.currency) },
         { key: 'to', label: <ReceiptLabel text="Goes to" sub="Contact on the signed SOW" />, value: s.email.to?.name ?? inv.contact?.name ?? 'Not recorded' },
         ...(r.prepare.approved ? [{ key: 'approved', label: <ReceiptLabel text="Approved" sub={`by ${r.prepare.approved.by}, Finance Lead`} />, value: formatDayTime(r.prepare.approved.at) }] : []),
-        { key: 'due', label: <ReceiptLabel text="Due" sub={dueWords(inv)} />, value: <strong className="inv-big">{due ?? 'Not recorded'}</strong>, strong: true },
+        { key: 'due', label: <ReceiptLabel text="Due" sub={dueWords(inv)} />, value: <strong className="inv-big">{due ?? 'Not recorded'}</strong> },
       ]
     : [];
   return (
@@ -504,11 +513,13 @@ function SendStation({ r, phone, reference, send, cmdOf, action }: Common & { se
               <FieldRow label="How it went">
                 <ChoiceGroup label="How it went" choices={s.how} value={how} onChange={setHow} />
               </FieldRow>
-              <FieldRow label="Sent to" note={phone ? undefined : 'The contact named in the signed SOW. Change it if it went to someone else.'}>
+              <FieldRow label="Sent to">
                 <RowInput label="Sent to" value={to} onChange={setTo} maxLength={160} />
+                {!phone && <small className="inv-aside">The contact named in the signed SOW. Change it if it went to someone else.</small>}
               </FieldRow>
-              <FieldRow label="Sent on" note={phone ? undefined : 'Today, unless you pick another day'}>
+              <FieldRow label="Sent on">
                 <RowInput label="Sent on" type="date" value={on} onChange={setOn} />
+                {!phone && <small className="inv-aside">Today, unless you pick another day</small>}
               </FieldRow>
               <FieldRow label="Where it went (optional)">
                 <RowInput label="Where it went (optional)" value={where} onChange={setWhere} maxLength={300} />
@@ -661,7 +672,7 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
       ? [
           { key: 'overdue', label: <ReceiptLabel text="Overdue" sub={`Due ${shortDay(inv.due_date)}.${r.paid.alerted_on ? ` Finance was alerted on ${shortDay(r.paid.alerted_on)}.` : ''}`} />, value: <strong className="inv-big inv-red">{days(daysLate)}</strong> },
           { key: 'owed', label: <ReceiptLabel text="Still owed" sub="Nothing recorded as received" />, value: naira(owed, inv.currency) },
-          ...(sent ? [{ key: 'sent', label: <ReceiptLabel text="Sent" sub={sendWords(sent)} />, value: shortDay(sent.sent_on) }] : []),
+          ...(sent ? [{ key: 'sent', label: <ReceiptLabel text="Sent" sub={sendHow(sent)} />, value: shortDay(sent.sent_on) }] : []),
           ...contract,
         ]
       : [
@@ -708,8 +719,9 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
           {recording ? (
             <>
               <ColHead title="Record a payment" note="Finance records every payment" />
-              <FieldRow label="Amount received" note={phone ? undefined : `Still owed ${naira(owed, inv.currency)}. Less is recorded as Part-paid.`}>
+              <FieldRow label="Amount received">
                 <MoneyBox label="Amount received" value={amount} onChange={setAmount} />
+                {!phone && <small className="inv-aside">Still owed {naira(owed, inv.currency)}. Less is recorded as Part-paid.</small>}
               </FieldRow>
               <FieldRow label="Date received">
                 <RowInput label="Date received" type="date" value={receivedOn} onChange={setReceivedOn} />
@@ -717,8 +729,9 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
               <FieldRow label="How it was paid">
                 <ChoiceGroup label="How it was paid" choices={PAY_HOW} value={how} onChange={setHow} />
               </FieldRow>
-              <FieldRow label="Bank reference" note={phone ? undefined : 'As it appears on PSL’s bank statement'}>
+              <FieldRow label="Bank reference">
                 <RowInput label="Bank reference" value={bankRef} onChange={setBankRef} maxLength={100} />
+                {!phone && <small className="inv-aside">As it appears on PSL’s bank statement</small>}
               </FieldRow>
               <FieldRow label="Client’s payment advice">
                 <FileUpload
@@ -806,7 +819,9 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
               ? 'Nothing more to record on this invoice. It stays in History with this receipt.'
               : recording
                 ? 'Records you, the amount, the date and how it was paid. Part payments leave the balance owed.'
-                : 'Mark as paid records what came in, when and how. Part payments are allowed and leave the balance owed.'
+                : payments.length > 0
+                  ? 'Record another payment adds the amount, date and how. The invoice stays open until the payments add up to it.'
+                  : 'Mark as paid records what came in, when and how. Part payments are allowed and leave the balance owed.'
           }
           back={
             recording ? (
@@ -852,7 +867,7 @@ function SentRows({ r, inv }: { r: Readback; inv: Invoice }) {
             <span className="inv-stack">
               <strong>{longDay(sent.sent_on)}</strong>
               <span>
-                {sendWords(sent)} · recorded by {sent.by}
+                {sendHow(sent)} · recorded by {sent.by}
               </span>
             </span>
           </RowText>
@@ -1016,7 +1031,7 @@ function CorrectPage({ r, phone, reference, action, onBack }: Common & { action:
         { key: 'replaces', label: <ReceiptLabel text="Replaces it" sub="Names the one it replaces" />, value: 'Next number' },
         { key: 'owed', label: <ReceiptLabel text="Still owed" sub="Carries over to the replacement" />, value: naira(state?.owed ?? inv.amount, inv.currency) },
         { key: 'sees', label: <ReceiptLabel text={`${client} sees`} sub="Until the replacement is sent" />, value: 'Nothing yet' },
-        { key: 'next', label: <ReceiptLabel text="Next" sub="You approve the void now. The replacement comes back to Prepare to approve and send." />, value: <strong className="inv-big">Approve</strong>, strong: true },
+        { key: 'next', label: <ReceiptLabel text="Next" sub="You approve the void now. The replacement comes back to Prepare to approve and send." />, value: <strong className="inv-big">Approve</strong> },
       ]
     : [];
   return (
@@ -1051,7 +1066,7 @@ function CorrectPage({ r, phone, reference, action, onBack }: Common & { action:
                 <RowText label="Sent">
                   <span className="inv-stack">
                     <strong>{longDay(sent.sent_on)}</strong>
-                    <span>{sendWords(sent)}</span>
+                    <span>{sendHow(sent)}</span>
                   </span>
                 </RowText>
               </FieldRow>
@@ -1069,9 +1084,9 @@ function CorrectPage({ r, phone, reference, action, onBack }: Common & { action:
                 </RowText>
               </FieldRow>
             ) : (
-              <div className="inv-reason">
-                <TextArea label="Reason" limit={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
-              </div>
+              <FieldRow label="Reason">
+                <textarea className="psl-input inv-area" aria-label="Reason" maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
+              </FieldRow>
             )}
             <ColHead title="What happens" note="In this order" />
             <ol className="inv-steps">

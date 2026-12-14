@@ -28,9 +28,9 @@ export function invoiceHeading(r: Readback, correcting: boolean, turn: boolean |
   return { title: head.title, subtitle: head.subtitle, crumbs: [{ label: 'Invoices', href: '/finance/invoices' }], current: head.crumb, badge, tabs: !correcting };
 }
 
-/** "Correct this invoice" in the More menu, once the invoice has its number. */
+/** "Correct this invoice" in the More menu on every invoice (the boards draw "…" on each); off, with why, until it is sent. */
 export function correctItem(r: Readback, open: () => void): MenuItem | null {
-  if (!r.invoice?.number) return null;
+  if (!r.invoice) return null;
   const c = r.paid.correction;
   const ready = c.can_request || (c.pending !== null && c.pending.can_approve);
   return { key: 'invoice.correct', label: 'Correct this invoice', onSelect: open, disabledReason: ready ? undefined : (c.request_reason ?? c.pending?.approve_reason ?? undefined) };
