@@ -22,6 +22,7 @@ from apps.policy.services import resolve
 from apps.workflows import factory
 from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryAttempt
+from .model_lease import LEASE, during_call
 from .specialist_models import SpecialistReading
 from . import usage_invoice_review
 from .specialists import routes
@@ -29,7 +30,6 @@ from .specialists import routes
 
 COMPONENT = "OPS.specialist_source_reading"
 PROTOCOL = "specialist-claim-review/v15"
-LEASE = timedelta(minutes=3)
 
 
 def permission(work, role, process, kind, model):
@@ -495,7 +495,7 @@ def run_once():
         if usage_check:
             # A partial reply cannot stand in for a completed invoice check.
             options.pop('on_truncation', None)
-        with openrouter.record_usage() as receipt:
+        with during_call(job), openrouter.record_usage() as receipt:
             answer = openrouter.completion(job.model, instruction, content, **options)
         if usage_check:
             if not receipt.get('generation') or not receipt.get('model'):

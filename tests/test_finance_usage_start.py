@@ -5,6 +5,7 @@ import json
 import tempfile
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import DatabaseError, transaction
 from django.test import TransactionTestCase
 from django.utils import timezone
@@ -115,6 +116,14 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.assertEqual(work.status, 'waiting', work.finding)
         self.assertEqual(work.invoice.amount, Decimal('20'))
         self.assertEqual(work.invoice.actor, self.preparer)
+        _, _, draft_fields = usage_invoice_review.reading(work, self.preparer)
+        self.assertIn(f'Saved draft {work.invoice.pk} v{work.invoice.version}', draft_fields['8'])
+        self.assertIn('gross including tax', draft_fields['8'])
+        self.assertEqual(fields['8'], draft_fields['9'])
+        work.invoice.amount += Decimal('0.01')
+        with self.assertRaisesMessage(ValidationError, 'saved invoice differs'):
+            usage_invoice_review.reading(work, self.preparer)
+        work.invoice.refresh_from_db()
         self.assertFalse(InvoiceIssue.objects.exists())
         factory_approve_identified(dict(actor=owner, case=case, proof=proof, work=work))
         self.assertEqual(InvoiceReview.objects.get(invoice=work.invoice).actor, owner)

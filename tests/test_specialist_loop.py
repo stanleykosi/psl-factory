@@ -326,6 +326,7 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
         self.assertNotEqual(self.client.post(url, {**body, 'revision': body['revision'] + 1},
                                              content_type='application/json').status_code, 202)
         self.assertEqual(self.client.post(url, body, content_type='application/json').status_code, 202)
+        self.assertEqual(self.client.get(api).json()['invoice_check'], 'checking')
         self.assertNotEqual(self.client.post(url, body, content_type='application/json').status_code, 202)
         self.assertNotIn('coordinator_retry', self.client.get(source).json())
         self.assertFalse(InvoiceIssue.objects.exists())
@@ -357,6 +358,7 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
         self.assertIsNone(packet.reviewed_at)
         self.resolve(packet)
         self.assertIsNone(self.client.get(api).json()["review"])
+        self.assertEqual(self.client.get(f'/api/v1/work/{self.work.pk}').json()['invoice_check'], 'checking')
         body["digest"] = review["digest"]
         self.assertEqual(self.client.post(api, body, content_type="application/json").status_code, 404)
         self.assertFalse(InvoiceIssue.objects.exists())

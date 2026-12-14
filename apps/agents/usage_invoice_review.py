@@ -22,8 +22,38 @@ def applies(work):
 
 def task(role):
     return ('Check only this usage preparation. A project milestone is not the basis of this bill. '
+            'Compare the saved draft with the proposed bill. They represent the same charge. '
             'Approval, posting, delivery and payment are separate checks outside this source. '
             'Do not infer them or require a future receipt to validate the preparation. ' + CHECKS[role])
+
+
+def checked_draft(work, prep, chosen, gross):
+    """Tie the review to the exact saved document, including every priced line."""
+    from apps.finance import invoices
+
+    invoice = work.invoice
+    if (invoice.case_id != work.case_id or invoice.preparation_id != prep.pk
+            or invoice.obligation_key != work.business_key):
+        raise ValidationError('The saved invoice is outside this billing preparation.')
+    invoices.current(invoice)
+    result = prep.result
+    due = invoice.due_date.isoformat() if invoice.due_date else None
+    expected = {
+        'document_type': 'invoice', 'reference': chosen['reference'], 'version': invoice.version,
+        'due_date': chosen['due_date'], 'preparation': prep.pk, 'preparation_key': prep.operation_key,
+        'customer': prep.coverage.customer, 'contract': prep.coverage.contract,
+        'currency': result['currency'], 'amount': format(Decimal(result['total']), 'f'),
+        'source_basis': prep.coverage.amount_basis, 'amount_basis': 'gross_including_tax',
+        'lines': result['lines'], 'coverage_completeness': prep.coverage.completeness,
+        'usage_completeness': result['usage_completeness'],
+    }
+    if (invoice.reference != chosen['reference'] or due != chosen['due_date']
+            or invoice.currency != result['currency'] or invoice.amount_basis != expected['amount_basis']
+            or invoice.amount != gross or invoice.amount != Decimal(result['total'])
+            or any(invoice.payload.get(key) != value for key, value in expected.items())):
+        raise ValidationError('The saved invoice differs from the accepted usage and priced lines.')
+    return (f'Saved draft {invoice.pk} v{invoice.version} · {invoice.reference} · due {due or "unknown"} · '
+            f'{len(result["lines"])} matching lines · gross including tax {invoice.currency} {gross}')
 
 
 def reading(work, actor):
@@ -56,6 +86,8 @@ def reading(work, actor):
         f"Full partition · net {net} · tax {tax} · sum of rounded line totals {gross}",
         f"Proposed invoice total {result['currency']} {result['total']}",
     ]
+    if work.invoice_id:
+        lines.append(checked_draft(work, prep, chosen, gross))
     if len(rows) <= 32:
         lines.extend(
             f"{r['period']} · {r['quantity']} {r['unit']} at {r['rate']} · net {r['net']} · "

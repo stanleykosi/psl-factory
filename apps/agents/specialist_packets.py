@@ -350,4 +350,5 @@ def _acknowledge(actor, work, packet_id, expected, reason):
     packet.reviewer = actor
     packet.reviewed_at = timezone.now()
     packet.save(update_fields=["reviewed_hash", "review_reason", "reviewer", "reviewed_at"])
+    specialist_coordination.resume_invoice_check(work)
     wake_waiting(work.pk)
