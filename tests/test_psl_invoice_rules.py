@@ -250,6 +250,27 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         with self.assertRaisesMessage(ValidationError, 'not set up yet'):
             invoice_sends.send_email(lead, c.pk, issue.pk)
 
+        # Losing the sender after a reservation must not invite a duplicate. A
+        # mailbox finding can settle a stale attempt, never an active one.
+        attempt, _ = invoice_sends._reserve(lead,c.pk,issue.pk,dict(
+            kind='email',how='email',sent_to=emailed.sent_to,address=emailed.address,
+            sent_on=today,status='pending'))
+        reconcile = dict(action='reconcile',send_id=attempt.pk,sent=False,
+                         note='Checked the mailbox and transport records for this copy.')
+        self.assertEqual(self.client.post(url+'/send',reconcile,content_type='application/json').status_code,422)
+        invoice_sends.InvoiceSend.objects.filter(pk=attempt.pk).update(created_at=timezone.now()-timedelta(hours=1))
+        delivery = self.client.get(url).json()['printable']['delivery']
+        self.assertEqual(delivery['latest']['status'],'unknown')
+        self.assertEqual(self.client.post(url+'/send',{**manual,'revision':delivery['revision']},
+                         content_type='application/json').status_code,422)
+        settled = self.client.post(url+'/send',reconcile,content_type='application/json')
+        self.assertEqual(settled.json()['status'],'failed')
+        self.assertEqual(self.client.post(url+'/send',reconcile,content_type='application/json').status_code,422)
+        self.assertEqual(invoice_sends._finish(attempt,'sent',receipt='Late confirmation').status,'unknown')
+        self.assertEqual(self.client.post(url+'/send',{**reconcile,'sent':True,'note':'Found the confirmed copy.'},
+                         content_type='application/json').json()['status'],'sent')
+        self.assertEqual(len(mail.outbox),1)
+
         # Payments: someone without Finance permission cannot record one; an overpayment stays for PSL to confirm.
         with self.assertRaises(PermissionDenied):
             payment_records.record(outsider, c.pk, issue.pk, '1000.00', today, 'Bank transfer', 'GTB-1')
