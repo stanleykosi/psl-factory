@@ -220,6 +220,8 @@ def next_step(work, row, current, panels, actor=None):
             target = 'escalation' if mine and 'escalation' in panels else None
             return _step('Check Tola’s draft, then send it for review.' if mine else 'Waiting for the project’s PM to check the draft and send it for review.',
                          mine, target, 'Go to the draft' if target else None)
+    if work.definition == 'finance-ledger/v1' and current == 'observe' and ((row.get('ledger') or {}).get('native') or {}).get('stage') == 'capture':
+        return _step('Chidi is reading the supplied reference. Nothing is needed from you now.')   # 14 Dec 2026: the working state of the first station
     mine = bool(row.get('needs_me'))
     if (work.definition == 'pmo-finance/v1' and station.kind in (AGENT, AUTO)
             and getattr(getattr(work, 'background_progress', None), 'status', None) in ('queued', 'running')):
@@ -712,21 +714,21 @@ def _invoice(work, row):
     return invoice_stations.done(work, row)
 
 
-# Management accounts (finance-accounts/v1). Board: LINE-finance-accounts (6 steps). Native: factory_accounting.snapshot.
+# Management accounts (finance-accounts/v1). Boards: FL3 Management accounts (14 Dec 2026). Native: factory_accounting.snapshot. The stations
+# the line's own records carry: Chidi lines up the accounts (the FL3 "Line up" and "Chidi is working" boards; the factory opens the review
+# tasks by itself), the Finance reviewer's review, and the factory's publication and receipt check. The boards' Adjustments, Notes,
+# Balance sheet, Budget and Income breakdown stations have no record on this line yet, so they are not drawn.
 @line('finance-accounts/v1',
-      agent('investigate', 'Investigate', 'Chidi', 'investigating the accounting evidence'),
-      auto('tasks', 'Open review tasks', 'opening the Finance review tasks'),
-      Station('review', 'Finance review', PERSON, 'the Finance reviewer', 'Review the source, settings, adjustments or output in your task.',
+      agent('lineup', 'Line up', 'Chidi', 'lining up the accounts'),
+      Station('review', 'Review', PERSON, 'the Finance reviewer', 'Review the source, settings, adjustments or output in your task.',
               'review the accounts', 'accounting', 'Go to the review'),
-      auto('calculate', 'Map, allocate & calculate', 'mapping, allocating and calculating'),
-      agent('draft', 'Draft the report', 'Chidi', 'drafting the report'),
-      auto('verify', 'Publish & verify', 'sending the report and checking its receipts'))
+      auto('verify', 'Publish', 'sending the accounts and checking its receipts'))
 def _accounts(work, row):
     state = row['accounting']['state']
     reviews = state['reviews']
     reviewed = bool(reviews) and all(r['review']['valid'] for r in reviews)
-    return {'investigate': investigated(work) or bool(state['mapping']), 'tasks': bool(state['tasks']) or reviewed, 'review': reviewed,
-            'calculate': bool(state['formula']), 'draft': bool(state['document'])}
+    return {'lineup': (investigated(work) or bool(state['mapping'])) and (bool(state['tasks']) or reviewed), 'review': reviewed,
+            'verify': bool(state['document'])}
 
 
 # Income detail and schedule inventory (finance-schedules/v1). Board: LINE-finance-schedules (5 steps; the export is optional
@@ -791,20 +793,17 @@ def _forecast(work, row):
             'actuals': False if verified(work, row) else SKIP}
 
 
-# Ledger source reference (finance-ledger/v1). Board: LINE-finance-ledger (5 steps). Native: factory_ledger (capture, observation,
-# review, complete, held).
+# Ledger source reference (finance-ledger/v1). Boards: FL2 Ledger (14 Dec 2026): Check a transaction, Review the check. Native: factory_ledger
+# (capture, observation, review, complete, held). Chidi reading the supplied reference is the working state of the first station. The boards'
+# Trial balance, Business units and Review unit totals stations have no record on this line yet, so they are not drawn.
 @line('finance-ledger/v1',
-      agent('investigate', 'Investigate', 'Chidi', 'investigating the supplied reference'),
-      auto('capture', 'Capture where it came from', 'capturing where the reference came from'),
-      Station('observe', 'Observe & confirm', PERSON, 'the ledger verifier', 'Observe the reference in the ledger and confirm it.',
-              'observe and confirm the reference', 'incumbent-reference', 'Go to the reference'),
-      Station('review', 'Independent review', PERSON, 'the ledger reviewer', 'Review the confirmed reference, then approve or reject it.',
-              'review the reference', 'incumbent-reference', 'Go to the review'),
-      verify())
+      Station('observe', 'Check a transaction', PERSON, 'the ledger verifier', 'Look the reference up in QuickBooks, then confirm what you saw.',
+              'look up and confirm the reference', 'incumbent-reference', 'Go to the check'),
+      Station('review', 'Review the check', PERSON, 'the ledger reviewer', 'Review the confirmed check, then approve it or send it back.',
+              'review the check', 'incumbent-reference', 'Go to the review'))
 def _ledger(work, row):
     stage = (row['ledger'].get('native') or {}).get('stage')
-    return {'investigate': investigated(work) or stage in ('observation', 'review', 'complete'),
-            'capture': stage in ('observation', 'review', 'complete'), 'observe': stage in ('review', 'complete'), 'review': stage == 'complete'}
+    return {'observe': stage in ('review', 'complete'), 'review': stage == 'complete'}
 
 
 # Business-unit totals (finance-bu/v1). Board: LINE-finance-bu (7 steps). Native: factory_bu.report (source_review, calculate,

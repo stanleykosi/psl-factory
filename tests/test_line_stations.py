@@ -353,14 +353,17 @@ class FinanceLines(TestCase):
         def row(tasks=(), reviews=(), mapping=None, formula=None, document=None):
             return {'accounting': {'state': {'tasks': list(tasks), 'reviews': [{'review': {'valid': v}} for v in reviews], 'mapping': mapping,
                                              'formula': formula, 'document': document}}}
-        self.assertEqual(walk(work('finance-accounts/v1'), row())[0], 'investigate')
-        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row())[0], 'tasks')
+        _, rows = walk(work('finance-accounts/v1'), row())
+        self.assertEqual(list(rows), ['lineup', 'review', 'verify'])   # FL3: only the stations this line's records carry
+        self.assertEqual(walk(work('finance-accounts/v1'), row())[0], 'lineup')
+        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row())[0], 'lineup')   # the factory is still opening the reviews
         self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(tasks=[1], reviews=[False]))[0], 'review')
         _, other = steps(work('finance-accounts/v1', investigated=True), row(tasks=[1], reviews=[False]))
         self.assertEqual(other['text'], 'Waiting for the Finance reviewer to review the accounts.')
-        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(reviews=[True], mapping=1))[0], 'calculate')
+        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(reviews=[True], mapping=1))[0], 'verify')
         self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(reviews=[True], mapping=1, formula=2, document=3))[0], 'verify')
-        self.assertEqual(walk(work('finance-accounts/v1'), {'accounting': {'state': None}})[0], 'investigate')   # unreadable
+        self.assertIsNone(walk(work('finance-accounts/v1', investigated=True, status='verified'), row(reviews=[True], mapping=1, formula=2, document=3))[0])
+        self.assertEqual(walk(work('finance-accounts/v1'), {'accounting': {'state': None}})[0], 'lineup')   # unreadable
 
     def test_schedules_export_is_not_on_the_verified_path(self):
         def row(stage, schedule=None):
@@ -398,11 +401,13 @@ class FinanceLines(TestCase):
     def test_ledger_reference(self):
         def row(stage):
             return {'ledger': {'native': {'stage': stage}}}
-        self.assertEqual(walk(work('finance-ledger/v1'), row('capture'))[0], 'investigate')
-        self.assertEqual(walk(work('finance-ledger/v1', investigated=True), row('capture'))[0], 'capture')
+        self.assertEqual(list(walk(work('finance-ledger/v1'), row('capture'))[1]), ['observe', 'review'])   # FL2: Check a transaction, Review the check
+        self.assertEqual(walk(work('finance-ledger/v1'), row('capture'))[0], 'observe')
+        _, mine = steps(work('finance-ledger/v1'), row('capture'))
+        self.assertEqual(mine[0]['text'], 'Chidi is reading the supplied reference. Nothing is needed from you now.')   # the working state
         self.assertEqual(walk(work('finance-ledger/v1'), row('observation'))[0], 'observe')
         self.assertEqual(walk(work('finance-ledger/v1'), row('review'))[0], 'review')
-        self.assertEqual(walk(work('finance-ledger/v1'), row('held'))[0], 'investigate')
+        self.assertEqual(walk(work('finance-ledger/v1'), row('held'))[0], 'observe')
         self.assertIsNone(walk(work('finance-ledger/v1', status='verified'), row('complete'))[0])
 
     def test_business_unit_totals(self):

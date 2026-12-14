@@ -91,7 +91,11 @@ const STATION_LINES: Record<string, string> = {
   'delivery-handover/v1': 'Support handover stations in order',
   'delivery-archive/v1': 'Project archive stations in order',
   'delivery-closure/v1': 'Project closure stations in order',
+  'finance-ledger/v1': 'Ledger stations in order',
+  'finance-accounts/v1': 'Management accounts stations in order',
 };
+// 14 Dec 2026 (FL2 and FL3 boards): the panels whose station pages draw their own records, so the plain sections are left out beside them
+const STATION_RECORDS = new Set(['weekly-report', 'incumbent-reference', 'accounting']);
 const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
@@ -346,7 +350,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
   // 7 Dec 2026: on the Costing line's page a panel this reader may not see says so in the reference drawer, not as a line on the page
   if (notYours) return drawn ? drawer && createPortal(<p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>, drawer) : <p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>;
   // the weekly report's station pages draw its records themselves
-  const sections = viewing !== null && panel.key === 'weekly-report' ? [] : ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
+  const sections = viewing !== null && STATION_RECORDS.has(panel.key) ? [] : ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
   const actions = ready && Actions && (
     <PanelBoundary>
       <Actions

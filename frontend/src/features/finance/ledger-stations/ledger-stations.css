@@ -1,0 +1,10 @@
+/* 14 Dec 2026: the ledger line's station pages (FL2 boards). Rows, receipt and bar come from stations.css and station-layout.css. */
+.lg-block { padding: 10px 14px; border-bottom: 1px solid var(--rule-soft); }
+.lg-block .psl-field { margin: 0; }
+.lg-steps { list-style: none; margin: 0; padding: 0; }
+.lg-next { margin: 0; padding: 8px 0 0; display: grid; gap: 4px; font-size: 13px; }
+.lg-next dt { font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; color: var(--ink-muted); text-transform: uppercase; }
+.lg-next dd { margin: 0; font-size: 14px; }
+.lg-confirm { display: grid; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--rule-soft); }
+.lg-confirm p { margin: 0; font-size: 13px; }
+.lg-confirm__tag { font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; color: var(--waiting-ink); text-transform: uppercase; }
