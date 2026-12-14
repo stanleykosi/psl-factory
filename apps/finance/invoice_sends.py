@@ -158,6 +158,8 @@ def pdf(actor, case_id, issue_id):
     for action in ('case.read', 'finance.read'):
         require(actor, case, action)
     issue = _issue(case, issue_id)
+    if values['kind'] == 'recorded' and values['sent_on'] < timezone.localdate(issue.created_at):
+        raise ValidationError('The send date cannot be before this invoice was issued.')
     copy = sent_before(issue)
     number = of_issue(issue).number
     return f'{number}{"-copy" if copy else ""}.pdf', invoice_pdf.render(document(issue), copy=copy)

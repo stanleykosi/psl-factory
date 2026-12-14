@@ -189,6 +189,9 @@ class InvoiceStationTests(SignedSow, TransactionTestCase):
         future = {**body, 'last_send_id': copy['id'], 'sent_on': (timezone.localdate() + timedelta(days=2)).isoformat()}
         future['delivery_revision'] = self.read(lead,work)['send']['delivery_revision']
         self.assertEqual(self.post(lead, work, 'sent', future, 422)['message'], 'The send date cannot be in the future.')
+        before_issue = {**future, 'sent_on': (timezone.localdate() - timedelta(days=2)).isoformat()}
+        self.assertEqual(self.post(lead, work, 'sent', before_issue, 422)['message'],
+                         'The send date cannot be before this invoice was issued.')
         read = self.read(lead, work)
         self.assertEqual((read['station'], read['paid']['state']['code']), ('paid', 'sent'))
         self.assertEqual(read['texts']['send'], f'Sent {timezone.localdate().day} {timezone.localdate():%b}')

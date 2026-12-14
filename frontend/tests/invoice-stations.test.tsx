@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
-import { headerOf, naira, paidState, type Readback } from '@/features/finance/invoice-stations/model';
+import { headerOf, naira, paidState, today, type Readback } from '@/features/finance/invoice-stations/model';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
@@ -346,9 +346,17 @@ describe('Prepare', () => {
 });
 
 describe('Send', () => {
+  it('defaults delivery and payment to the Lagos business day, including at the year boundary', () => {
+    expect(today(new Date('2026-12-14T22:59:59Z'))).toBe('2026-12-14');
+    expect(today(new Date('2026-12-14T23:00:00Z'))).toBe('2026-12-15');
+    expect(today(new Date('2026-12-31T23:00:00Z'))).toBe('2027-01-01');
+  });
+
   it('shows the reviewed usage tax on the PDF card when sending a service bill', async () => {
     const r = issued();
-    await open({ ...r, invoice: { ...r.invoice!, stage: null, tax: 'Tax included · ₦150' } }, 'The email');
+    const why = { ...r.invoice!.why, due: 'The due date on the billing record.' };
+    await open({ ...r, invoice: { ...r.invoice!, stage: null, due_basis: null, why, tax: 'Tax included · ₦150' } }, 'The email');
+    expect(within(receipt()).getByText(why.due)).toBeTruthy();
     expect(screen.getByText('Invoice PDF · Tax included · ₦150')).toBeTruthy();
     expect(screen.queryByText('Invoice PDF · Tax: not applied')).toBeNull();
   });

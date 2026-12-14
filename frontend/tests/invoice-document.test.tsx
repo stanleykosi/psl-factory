@@ -62,6 +62,12 @@ describe('invoice document model', () => {
     ]);
     expect(documentModel({...input,amount:'3226'}).tax).toBeNull();
     expect([m.billingPeriod, m.servicePeriod]).toEqual(['NOV2026', 'NOV2026']);
+    render(<InvoiceDocument invoice={input} />);
+    const table = within(screen.getByRole('table'));
+    expect(table.getByText('NOV2026')).toBeTruthy();
+    expect(table.getByText('₦3,000.00')).toBeTruthy();
+    expect(table.queryByText('TRANCHE')).toBeNull();
+    expect(table.queryByText('TOTAL PROJECT AMOUNT')).toBeNull();
   });
 
   it('reads — for everything the record does not hold, never 0', () => {

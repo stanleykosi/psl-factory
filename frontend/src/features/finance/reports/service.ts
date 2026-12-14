@@ -123,4 +123,4 @@ export function naira(value: string | null) {
   return (whole.startsWith('-') ? '−₦' : '₦') + BigInt(whole.replace(/^-/, '')).toLocaleString('en-NG') + '.' + decimals;
 }
 
-export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Lagos' }).format(new Date());
+export { today } from '../calendar';

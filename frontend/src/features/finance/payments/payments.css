@@ -44,6 +44,14 @@
 .payments__toolbar { margin: 0; }
 .payments__table .psl-table { min-width: 900px; }
 .payments__table td { vertical-align: middle; }
+/* A wrapped reference needs one hit area, including the space between lines. */
+.payments__main a[data-invoice-row] {
+  display: inline-block;
+  max-width: 100%;
+  min-block-size: 24px;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
 .payments__refcell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 
