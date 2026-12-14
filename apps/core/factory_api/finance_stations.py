@@ -4,7 +4,7 @@ One read per line (GET /work/{id}/ppe-stations, /schedules-stations, /forecast-s
 own recordings and the sums the boards show (added in the month, depreciation by class, known money in and out), worked out here
 with the line's exact decimals so the page never adds anything. Unknown stays null, never 0. The reviews, dates, actuals and
 disclosure commands are the lines' existing ones (assets, finance-schedule, forecast routes); the one new command is
-POST /work/{id}/station-record, which records that the person checked a station (apps/workflows/finance_station_records).
+POST /work/{id}/station-record, which records that the person checked a station (apps/workflows/finance_line_records).
 """
 from decimal import Decimal
 
@@ -18,7 +18,7 @@ from apps.finance.rules import number, total
 from apps.identity.services import can
 from apps.policy.services import resolve
 from apps.workflows import factory_forecast, factory_ppe, factory_schedules
-from apps.workflows import finance_station_records as records
+from apps.workflows import finance_line_records as records
 
 from .commands import require_line
 from .http import BOOLEAN, DATETIME, ID, TEXT, array, choice, endpoint, nullable, obj

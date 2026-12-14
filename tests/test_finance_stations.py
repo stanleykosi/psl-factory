@@ -9,7 +9,7 @@ from django.utils import timezone
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
-from apps.workflows import factory, factory_forecast as forecast_flow, factory_ppe as ppe_flow, factory_schedules as schedules_flow, finance_station_records as records, line_stations
+from apps.workflows import factory, factory_forecast as forecast_flow, factory_ppe as ppe_flow, factory_schedules as schedules_flow, finance_line_records as records, line_stations
 from apps.workflows.models import FactoryWork
 
 import copy

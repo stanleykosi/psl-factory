@@ -39,6 +39,8 @@ import '@/features/finance/invoice-stations/invoiceStationsAdapter'; // 14 Dec 2
 import '@/features/finance/ppe-stations/ppeStationsAdapter'; // 14 Dec 2026: the fixed asset line's five stations (FL4), self-registers on import
 import '@/features/finance/schedules-stations/schedulesStationsAdapter'; // 14 Dec 2026: the schedules line's stations (FL5), self-registers on import
 import '@/features/finance/forecast-stations/forecastStationsAdapter'; // 14 Dec 2026: the cash forecast line's stations (FL8), self-registers on import
+import '@/features/finance/stations/payroll/payrollStationsAdapter'; // 14 Dec 2026: the payroll line's seven stations, self-registers on import
+import '@/features/finance/stations/bu/buStationsAdapter'; // 14 Dec 2026: the business-unit report's eight stations, self-registers on import
 import './stationReadbacks'; // Readback panels for minutes, bid outcomes, security estimate & client testing pack
 
 registerLineAdapter(weeklyReportAdapter as LineAdapter);
