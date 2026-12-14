@@ -345,7 +345,7 @@ def forecast_read(request, work_id):
              'versions': None, 'actuals': None, 'roll': None}
     docs = row.get('jobs') or []
     recipients = [u['username'] for u in (panel['group_disclosure'] or {}).get('recipients', [])]
-    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': status['audience'],
+    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': status.get('audience') or (panel.get('selection') or {}).get('audience') or 'internal',
             'investigated': investigated, 'texts': texts,
             'header': header(work, scenario.payload['entity'], scenario.payload['as_of'][:7] and month_name(scenario.payload['as_of'])),
             'inputs': inputs, 'inputs_saved': records.said(records.latest(work, 'inputs')) and {k: v for k, v in records.said(records.latest(work, 'inputs')).items() if k != 'payload'},

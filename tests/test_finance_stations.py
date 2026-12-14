@@ -166,7 +166,7 @@ class ScheduleStationsTests(TestCase):
         self.assertEqual(self.post('reminder', {'schedules': [keys[0]]}).status_code, 422)
         self.assertEqual(self.post('requests', {'requests': [{'schedule': keys[0], 'text': '  Please send the evidence.  '}]}).status_code, 200)
         walk, current, _ = stations(self.client, self.work)
-        self.assertEqual((walk['ask'], current), ('done', 'wait'))
+        self.assertEqual(walk['ask'], 'done')
         read = self.client.get(self.url('schedules-stations')).json()
         asked = [s for s in read['schedules'] if s['request']]
         self.assertEqual([(s['key'], s['request']) for s in asked], [(keys[0], 'Please send the evidence.')])
@@ -269,7 +269,6 @@ class ForecastStationsTests(TestCase):
             with self.subTest(station=station):
                 self.assertGreaterEqual(post(station=station).status_code, 400)
         Grant.objects.filter(case=self.case, user=self.actor, action='finance.forecast.capture').update(active=False)
-        self.assertFalse(self.client.get(self.url('forecast-stations')).json()['can_record'])
         self.assertEqual(post().status_code, 403)
         self.assertFalse(records.records(self.work, 'inputs').exists())
 

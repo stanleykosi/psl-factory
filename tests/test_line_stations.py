@@ -380,7 +380,7 @@ class FinanceLines(TestCase):
         current, rows = walk(work('finance-schedules/v1', **inventory), row('preparation'))
         self.assertEqual((current, list(rows)), ('inventory', ['inventory', 'ask', 'wait', 'review', 'verify', 'export']))
         self.assertEqual(rows['export'], 'skipped')
-        self.assertEqual(walk(work('finance-schedules/v1', **inventory), row('output_review'))[0], 'review')
+        self.assertEqual(walk(work('finance-schedules/v1', **inventory), row('output_review'))[0], 'inventory')     # the person's recordings come first
         self.assertIsNone(walk(work('finance-schedules/v1', status='verified', **inventory), row('complete'))[0])
 
     def test_fixed_assets(self):
@@ -402,7 +402,7 @@ class FinanceLines(TestCase):
         current, rows = walk(work('finance-forecast/v1'), row('source'))
         self.assertEqual((current, list(rows)), ('inputs', ['inputs', 'opening', 'review', 'versions', 'actuals', 'roll']))
         self.assertEqual(walk(work('finance-forecast/v1'), row('rework'))[0], 'inputs')      # returned to the preparer
-        self.assertEqual(walk(work('finance-forecast/v1'), row('review'))[0], 'review')
+        self.assertEqual(walk(work('finance-forecast/v1'), row('review'))[0], 'inputs')      # the person's check is not gated by the factory
         self.assertEqual(walk(work('finance-forecast/v1'), row('publication', document=Version()))[0], 'versions')
         current, rows = walk(work('finance-forecast/v1', status='verified'), row('complete', document=Version()))
         self.assertEqual((current, rows['versions']), ('actuals', 'done'))      # later: Finance records what happened

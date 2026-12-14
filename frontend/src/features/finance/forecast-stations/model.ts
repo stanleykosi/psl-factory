@@ -20,6 +20,7 @@ export const SAVE_OPENING = 'forecast-stations.opening';
 /** The station the line is at, from the read's own stage and recordings. */
 export function stationOf(st: ForecastRead): FcStation {
   if (st.stage === 'source' || st.stage === 'rework') return st.inputs_saved === null || st.stage === 'rework' ? 'inputs' : st.opening_saved === null ? 'opening' : 'review';
+  if (st.stage === 'review' && st.can_review) return 'review';
   if (st.stage === 'calculate' || st.stage === 'review') return st.inputs_saved === null ? 'inputs' : st.opening_saved === null ? 'opening' : 'review';
   if (st.stage === 'complete') return 'versions';
   return 'versions';

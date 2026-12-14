@@ -824,7 +824,8 @@ def _schedules(work, row):
     from . import finance_station_records as records
     prepared = stage in ('output_review', 'complete')
     saved, asked = records.latest(work, 'inventory') is not None, records.latest(work, 'requests') is not None
-    return {'inventory': saved or prepared and asked, 'ask': asked, 'wait': prepared, 'review': stage == 'complete', 'export': SKIP}
+    finished = stage == 'complete'
+    return {'inventory': saved or finished, 'ask': asked or finished, 'wait': prepared, 'review': stage == 'complete', 'export': SKIP}
 
 
 # Fixed asset schedule (finance-ppe/v1). Boards: FL4 Fixed assets (14 Dec 2026): Register, Review the register, Schedule, Review the schedule,
@@ -877,7 +878,7 @@ def _forecast(work, row):
     saved, opened = records.latest(work, 'inputs') is not None, records.latest(work, 'opening') is not None
     after = verified(work, row)
     run = panel.get('run')
-    return {'inputs': saved or at > 1 and status['stage'] != 'rework', 'opening': opened or at > 2, 'review': at > 3, 'versions': after,
+    return {'inputs': saved or at > 3, 'opening': opened or at > 3, 'review': at > 3, 'versions': after,
             'actuals': after and bool(run is not None and run.result.get('actuals')), 'roll': False} | (
                 {'actuals': SKIP, 'roll': SKIP} if status.get('audience') == 'group' else {})
 

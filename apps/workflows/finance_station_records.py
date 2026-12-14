@@ -24,7 +24,7 @@ STATIONS = {
 # a station is recorded only after the ones before it
 BEFORE = {(FORECAST, 'opening'): 'inputs', (SCHEDULES, 'requests'): 'inventory', (SCHEDULES, 'reminder'): 'requests'}
 REQUEST_LIMIT = 1000
-MONTHLY = ('separate', 'with_accounts')
+MONTHLY = ('separate', 'existing_output')
 
 
 def records(work, station):
