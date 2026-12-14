@@ -121,6 +121,22 @@ def main():
             boards[f.name] = {'x': xs.get(f.name.split('-')[2], x), 'y': tallest + 160, 'w': w, 'h': h, 'page': 'a2', 'title': title(f)}
             order.append(f.name)
 
+    for code, pid, pname in (('O01', 'o1', 'O1 \u00b7 Overview: revenue, four concepts'), ('S01', 's1', 'S1 \u00b7 Setup: QuickBooks')):
+        files = sorted(ROOT.glob(f'{code}-*.dc.html'))
+        if not files:
+            continue
+        pages.append({'id': pid, 'name': pname})
+        x, xs, tallest = 0, {}, 0
+        for f in [f for f in files if f.name.endswith('-desktop.dc.html')]:
+            w, h = preview(f)
+            boards[f.name] = {'x': x, 'y': 0, 'w': w, 'h': h, 'page': pid, 'title': title(f), 'expand': 'fill'}
+            order.append(f.name); xs[f.name[:-len('-desktop.dc.html')]] = x
+            x += w + 80; tallest = max(tallest, h)
+        for f in [f for f in files if f.name.endswith('-phone.dc.html')]:
+            w, h = preview(f)
+            boards[f.name] = {'x': xs.get(f.name[:-len('-phone.dc.html')], x), 'y': tallest + 160, 'w': w, 'h': h, 'page': pid, 'title': title(f)}
+            order.append(f.name)
+
     for jf in sorted(HERE_JOBS.glob('jobs_[tc]*.py'), key=lambda f: (f.stem[5] == 'c', int(f.stem[6:]))):
         n = int(jf.stem[6:]); L = jf.stem[5].upper()
         gm = re.search(r"^GROUP = '(.*?)'", jf.read_text(), re.M)
