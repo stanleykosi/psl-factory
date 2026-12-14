@@ -394,7 +394,7 @@ describe('Finance Lead invoice decisions', () => {
     expect(screen.queryByLabelText('Source billing reference')).toBeNull();
   });
 
-  it('uses a deliberate review note and offers sending only after fresh authorisation', async () => {
+  it('uses a deliberate review note and offers invoice issue only after fresh authorisation', async () => {
     invoice('ready');
     answers.work = (n) => json(200, workOf([task()], { actions: n > 0 ? ['release_invoice'] : [] }));
     await openReady();
@@ -402,7 +402,8 @@ describe('Finance Lead invoice decisions', () => {
     expect(button('Approve v2').disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/^Note/), { target: { value: 'Confirmed amount and customer.' } });
     fireEvent.click(button('Approve v2'));
-    expect((await screen.findByRole('link', { name: 'Continue to sending' })).getAttribute('href')).toBe('/work/17');
+    expect((await screen.findByRole('link', { name: 'Open approved invoice' })).getAttribute('href')).toBe('/work/17');
+    expect(screen.getByText('Your invoice is approved. Choose Issue invoice to add it to the PSL register. Client delivery is a separate step.')).toBeTruthy();
     expect(counts().decides.map(c => c.body)).toEqual([{ expected_revision: 3, verdict: 'approve', evidence_id: null, note: 'Confirmed amount and customer.' }]);
     expect(only('/actions')).toHaveLength(0);
     expect(screen.queryByText('ALL CAUGHT UP')).toBeNull();
