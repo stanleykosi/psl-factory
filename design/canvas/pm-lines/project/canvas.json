@@ -3682,6 +3682,22 @@
       "h": 1482,
       "page": "s1",
       "title": "S01 QuickBooks · 6 No permission · phone"
+    },
+    "O01-concept-e-chosen-desktop.dc.html": {
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 1486,
+      "page": "o1",
+      "title": "E · Chosen: chart with inline changes, A's sources"
+    },
+    "O01-concept-e-chosen-phone.dc.html": {
+      "x": 7600,
+      "y": 1611,
+      "w": 390,
+      "h": 2574,
+      "page": "o1",
+      "title": "E · Chosen: chart with inline changes, A's sources"
     }
   },
   "createdOnFiles": {
@@ -4135,7 +4151,9 @@
     "S01-quickbooks-3-connected-phone.dc.html",
     "S01-quickbooks-4-needs-attention-phone.dc.html",
     "S01-quickbooks-5-disconnect-phone.dc.html",
-    "S01-quickbooks-6-no-permission-phone.dc.html"
+    "S01-quickbooks-6-no-permission-phone.dc.html",
+    "O01-concept-e-chosen-desktop.dc.html",
+    "O01-concept-e-chosen-phone.dc.html"
   ],
   "pages": [
     {
