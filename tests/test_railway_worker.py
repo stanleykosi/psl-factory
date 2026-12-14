@@ -42,6 +42,18 @@ exit 1
 
 @skipUnless(SHELL, 'A POSIX shell is required to exercise the Railway worker entrypoint.')
 class RailwayWorkerTests(TestCase):
+    def test_worker_release_only_starts_the_queue_supervisor(self):
+        import json
+        dockerfile = (ROOT / 'deploy' / 'worker' / 'Dockerfile').read_text()
+        [entry] = [line for line in dockerfile.splitlines() if line.startswith('CMD ')]
+        command = json.loads(entry[4:])
+        self.assertEqual(command[:2], ['sh', '-ec'])
+        self.assertNotIn('gunicorn', dockerfile)
+        self.assertNotIn('manage.py migrate', dockerfile)
+        self.assertIn('exec sh /app/railway-worker.sh', command[-1])
+        wrong_role = subprocess.run([SHELL, *command[1:]], env={**os.environ, 'PSL_SERVICE_ROLE':'api'})
+        self.assertNotEqual(wrong_role.returncode, 0)
+
     def test_native_work_advances_while_both_model_queues_are_blocked(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
