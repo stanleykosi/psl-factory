@@ -227,7 +227,7 @@ USERS = {
 
 def nav_desktop(user):
     name, role = USERS[user]
-    tabs = ['My work', 'Projects', 'Overview', 'Finance', 'Assistant', 'Setup']
+    tabs = ['My work'] + (['Invoices'] if 'Finance' in role or 'Payroll' in role else []) + ['Projects', 'Overview', 'Finance', 'Assistant', 'Setup']
     links = ''.join(
         f'<a href="#" style="padding:18px 14px 16px;color:{"#fff" if t == "Assistant" else "#C8CDD0"};'
         f'text-decoration:none;border-bottom:3px solid {"#C8401C" if t == "Assistant" else "transparent"};font-weight:500">{t}</a>'
@@ -242,7 +242,7 @@ def nav_desktop(user):
 
 def nav_phone(user):
     name, role = USERS[user]
-    tabs = ['My work', 'Projects', 'Overview', 'Finance', 'Assistant']
+    tabs = ['My work'] + (['Invoices'] if 'Finance' in USERS[user][1] or 'Payroll' in USERS[user][1] else []) + ['Projects', 'Overview', 'Assistant']
     links = ''.join(
         f'<a href="#" style="padding:11px 7px 9px;color:{"#fff" if t == "Assistant" else "#C8CDD0"};text-decoration:none;'
         f'border-bottom:3px solid {"#C8401C" if t == "Assistant" else "transparent"};font-weight:500;font-size:12px;white-space:nowrap">{t}</a>'

@@ -137,6 +137,42 @@
   {
    "id": "t11",
    "name": "T11 · Tola: Questions"
+  },
+  {
+   "id": "c1",
+   "name": "C1 · Chidi: Invoicing"
+  },
+  {
+   "id": "c2",
+   "name": "C2 · Chidi: Receivables and collections"
+  },
+  {
+   "id": "c3",
+   "name": "C3 · Chidi: Ledger and transactions"
+  },
+  {
+   "id": "c4",
+   "name": "C4 · Chidi: Management accounts"
+  },
+  {
+   "id": "c5",
+   "name": "C5 · Chidi: Fixed assets and schedules"
+  },
+  {
+   "id": "c6",
+   "name": "C6 · Chidi: Payroll costs"
+  },
+  {
+   "id": "c7",
+   "name": "C7 · Chidi: Business-unit reporting"
+  },
+  {
+   "id": "c8",
+   "name": "C8 · Chidi: Cash forecast"
+  },
+  {
+   "id": "c9",
+   "name": "C9 · Chidi: Questions"
   }
  ],
  "boards": {
@@ -2364,7 +2400,7 @@
    "x": 3040,
    "y": 0,
    "w": 1440,
-   "h": 1376,
+   "h": 1342,
    "page": "t8",
    "title": "T08 Tola · Review the escalation message · desktop",
    "expand": "fill"
@@ -2382,7 +2418,7 @@
    "x": 6080,
    "y": 0,
    "w": 1440,
-   "h": 997,
+   "h": 963,
    "page": "t8",
    "title": "T08 Tola · Can’t: a PM asks to approve the message · desktop",
    "expand": "fill"
@@ -2407,7 +2443,7 @@
    "x": 3040,
    "y": 1666,
    "w": 390,
-   "h": 1827,
+   "h": 1776,
    "page": "t8",
    "title": "T08 Tola · Review the escalation message · phone"
   },
@@ -2423,7 +2459,7 @@
    "x": 6080,
    "y": 1666,
    "w": 390,
-   "h": 1215,
+   "h": 1164,
    "page": "t8",
    "title": "T08 Tola · Can’t: a PM asks to approve the message · phone"
   },
@@ -2647,6 +2683,975 @@
    "h": 1585,
    "page": "t11",
    "title": "T11 Tola · When it goes wrong: record changed, reader down · phone"
+  },
+  "C01-1-prepare-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2068,
+   "page": "c1",
+   "title": "C01 Chidi · Prepare the invoice for a completed milestone · desktop",
+   "expand": "fill"
+  },
+  "C01-2-approve-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1372,
+   "page": "c1",
+   "title": "C01 Chidi · Approve an invoice · desktop",
+   "expand": "fill"
+  },
+  "C01-3-send-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1565,
+   "page": "c1",
+   "title": "C01 Chidi · Send the invoice from PSL Factory · desktop",
+   "expand": "fill"
+  },
+  "C01-4-sent-myself-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1486,
+   "page": "c1",
+   "title": "C01 Chidi · Record that you sent it yourself · desktop",
+   "expand": "fill"
+  },
+  "C01-5-correct-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1746,
+   "page": "c1",
+   "title": "C01 Chidi · Correct a sent invoice · desktop",
+   "expand": "fill"
+  },
+  "C01-6-progress-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1561,
+   "page": "c1",
+   "title": "C01 Chidi · Gather project progress for a Finance review · desktop",
+   "expand": "fill"
+  },
+  "C01-7-coverage-desktop.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 1379,
+   "page": "c1",
+   "title": "C01 Chidi · Check client and service billing coverage · desktop",
+   "expand": "fill"
+  },
+  "C01-91-cant-desktop.dc.html": {
+   "x": 10640,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "c1",
+   "title": "C01 Chidi · Can’t: Finance member asks to approve an invoice · desktop",
+   "expand": "fill"
+  },
+  "C01-1-prepare-phone.dc.html": {
+   "x": 0,
+   "y": 2228,
+   "w": 390,
+   "h": 2791,
+   "page": "c1",
+   "title": "C01 Chidi · Prepare the invoice for a completed milestone · phone"
+  },
+  "C01-2-approve-phone.dc.html": {
+   "x": 1520,
+   "y": 2228,
+   "w": 390,
+   "h": 1829,
+   "page": "c1",
+   "title": "C01 Chidi · Approve an invoice · phone"
+  },
+  "C01-3-send-phone.dc.html": {
+   "x": 3040,
+   "y": 2228,
+   "w": 390,
+   "h": 2100,
+   "page": "c1",
+   "title": "C01 Chidi · Send the invoice from PSL Factory · phone"
+  },
+  "C01-4-sent-myself-phone.dc.html": {
+   "x": 4560,
+   "y": 2228,
+   "w": 390,
+   "h": 1953,
+   "page": "c1",
+   "title": "C01 Chidi · Record that you sent it yourself · phone"
+  },
+  "C01-5-correct-phone.dc.html": {
+   "x": 6080,
+   "y": 2228,
+   "w": 390,
+   "h": 2324,
+   "page": "c1",
+   "title": "C01 Chidi · Correct a sent invoice · phone"
+  },
+  "C01-6-progress-phone.dc.html": {
+   "x": 7600,
+   "y": 2228,
+   "w": 390,
+   "h": 2154,
+   "page": "c1",
+   "title": "C01 Chidi · Gather project progress for a Finance review · phone"
+  },
+  "C01-7-coverage-phone.dc.html": {
+   "x": 9120,
+   "y": 2228,
+   "w": 390,
+   "h": 1829,
+   "page": "c1",
+   "title": "C01 Chidi · Check client and service billing coverage · phone"
+  },
+  "C01-91-cant-phone.dc.html": {
+   "x": 10640,
+   "y": 2228,
+   "w": 390,
+   "h": 1052,
+   "page": "c1",
+   "title": "C01 Chidi · Can’t: Finance member asks to approve an invoice · phone"
+  },
+  "C02-1-paid-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1618,
+   "page": "c2",
+   "title": "C02 Chidi · Record a payment in full · desktop",
+   "expand": "fill"
+  },
+  "C02-2-part-paid-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1453,
+   "page": "c2",
+   "title": "C02 Chidi · Record a part payment · desktop",
+   "expand": "fill"
+  },
+  "C02-3-priorities-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1510,
+   "page": "c2",
+   "title": "C02 Chidi · Prepare the follow-up list for management · desktop",
+   "expand": "fill"
+  },
+  "C02-4-reminder-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1390,
+   "page": "c2",
+   "title": "C02 Chidi · Draft a payment reminder · desktop",
+   "expand": "fill"
+  },
+  "C02-5-dispute-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1431,
+   "page": "c2",
+   "title": "C02 Chidi · Record a client dispute or collection note · desktop",
+   "expand": "fill"
+  },
+  "C02-91-cant-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "c2",
+   "title": "C02 Chidi · Can’t: the PM asks to mark an invoice paid · desktop",
+   "expand": "fill"
+  },
+  "C02-1-paid-phone.dc.html": {
+   "x": 0,
+   "y": 1778,
+   "w": 390,
+   "h": 2188,
+   "page": "c2",
+   "title": "C02 Chidi · Record a payment in full · phone"
+  },
+  "C02-2-part-paid-phone.dc.html": {
+   "x": 1520,
+   "y": 1778,
+   "w": 390,
+   "h": 1954,
+   "page": "c2",
+   "title": "C02 Chidi · Record a part payment · phone"
+  },
+  "C02-3-priorities-phone.dc.html": {
+   "x": 3040,
+   "y": 1778,
+   "w": 390,
+   "h": 1906,
+   "page": "c2",
+   "title": "C02 Chidi · Prepare the follow-up list for management · phone"
+  },
+  "C02-4-reminder-phone.dc.html": {
+   "x": 4560,
+   "y": 1778,
+   "w": 390,
+   "h": 1914,
+   "page": "c2",
+   "title": "C02 Chidi · Draft a payment reminder · phone"
+  },
+  "C02-5-dispute-phone.dc.html": {
+   "x": 6080,
+   "y": 1778,
+   "w": 390,
+   "h": 1906,
+   "page": "c2",
+   "title": "C02 Chidi · Record a client dispute or collection note · phone"
+  },
+  "C02-91-cant-phone.dc.html": {
+   "x": 7600,
+   "y": 1778,
+   "w": 390,
+   "h": 1082,
+   "page": "c2",
+   "title": "C02 Chidi · Can’t: the PM asks to mark an invoice paid · phone"
+  },
+  "C03-1-post-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1690,
+   "page": "c3",
+   "title": "C03 Chidi · Check a transaction against QuickBooks · desktop",
+   "expand": "fill"
+  },
+  "C03-2-review-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1226,
+   "page": "c3",
+   "title": "C03 Chidi · Review a confirmed reference · desktop",
+   "expand": "fill"
+  },
+  "C03-3-trial-balance-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1869,
+   "page": "c3",
+   "title": "C03 Chidi · Read the QuickBooks trial balance · desktop",
+   "expand": "fill"
+  },
+  "C03-4-attribution-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1982,
+   "page": "c3",
+   "title": "C03 Chidi · Attribute costs to business units · desktop",
+   "expand": "fill"
+  },
+  "C03-91-cant-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1226,
+   "page": "c3",
+   "title": "C03 Chidi · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "C03-1-post-phone.dc.html": {
+   "x": 0,
+   "y": 2142,
+   "w": 390,
+   "h": 2268,
+   "page": "c3",
+   "title": "C03 Chidi · Check a transaction against QuickBooks · phone"
+  },
+  "C03-2-review-phone.dc.html": {
+   "x": 1520,
+   "y": 2142,
+   "w": 390,
+   "h": 1680,
+   "page": "c3",
+   "title": "C03 Chidi · Review a confirmed reference · phone"
+  },
+  "C03-3-trial-balance-phone.dc.html": {
+   "x": 3040,
+   "y": 2142,
+   "w": 390,
+   "h": 2369,
+   "page": "c3",
+   "title": "C03 Chidi · Read the QuickBooks trial balance · phone"
+  },
+  "C03-4-attribution-phone.dc.html": {
+   "x": 4560,
+   "y": 2142,
+   "w": 390,
+   "h": 2484,
+   "page": "c3",
+   "title": "C03 Chidi · Attribute costs to business units · phone"
+  },
+  "C03-91-cant-phone.dc.html": {
+   "x": 6080,
+   "y": 2142,
+   "w": 390,
+   "h": 1488,
+   "page": "c3",
+   "title": "C03 Chidi · Can’t: someone without the role asks · phone"
+  },
+  "C04-1-align-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1884,
+   "page": "c4",
+   "title": "C04 Chidi · Line up the trial balance with the workbook · desktop",
+   "expand": "fill"
+  },
+  "C04-2-adjust-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 2067,
+   "page": "c4",
+   "title": "C04 Chidi · Add adjustments and check the totals · desktop",
+   "expand": "fill"
+  },
+  "C04-3-review-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1502,
+   "page": "c4",
+   "title": "C04 Chidi · Review the source, mapping and adjustments · desktop",
+   "expand": "fill"
+  },
+  "C04-4-notes-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1956,
+   "page": "c4",
+   "title": "C04 Chidi · Prepare the notes · desktop",
+   "expand": "fill"
+  },
+  "C04-5-balance-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1796,
+   "page": "c4",
+   "title": "C04 Chidi · Build the balance sheet · desktop",
+   "expand": "fill"
+  },
+  "C04-6-budget-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1892,
+   "page": "c4",
+   "title": "C04 Chidi · Import the budget and compare with actuals · desktop",
+   "expand": "fill"
+  },
+  "C04-7-breakdown-desktop.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 1997,
+   "page": "c4",
+   "title": "C04 Chidi · Break down income and handle a manual item · desktop",
+   "expand": "fill"
+  },
+  "C04-91-cant-desktop.dc.html": {
+   "x": 10640,
+   "y": 0,
+   "w": 1440,
+   "h": 1041,
+   "page": "c4",
+   "title": "C04 Chidi · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "C04-1-align-phone.dc.html": {
+   "x": 0,
+   "y": 2227,
+   "w": 390,
+   "h": 2593,
+   "page": "c4",
+   "title": "C04 Chidi · Line up the trial balance with the workbook · phone"
+  },
+  "C04-2-adjust-phone.dc.html": {
+   "x": 1520,
+   "y": 2227,
+   "w": 390,
+   "h": 2708,
+   "page": "c4",
+   "title": "C04 Chidi · Add adjustments and check the totals · phone"
+  },
+  "C04-3-review-phone.dc.html": {
+   "x": 3040,
+   "y": 2227,
+   "w": 390,
+   "h": 2036,
+   "page": "c4",
+   "title": "C04 Chidi · Review the source, mapping and adjustments · phone"
+  },
+  "C04-4-notes-phone.dc.html": {
+   "x": 4560,
+   "y": 2227,
+   "w": 390,
+   "h": 2756,
+   "page": "c4",
+   "title": "C04 Chidi · Prepare the notes · phone"
+  },
+  "C04-5-balance-phone.dc.html": {
+   "x": 6080,
+   "y": 2227,
+   "w": 390,
+   "h": 2487,
+   "page": "c4",
+   "title": "C04 Chidi · Build the balance sheet · phone"
+  },
+  "C04-6-budget-phone.dc.html": {
+   "x": 7600,
+   "y": 2227,
+   "w": 390,
+   "h": 2442,
+   "page": "c4",
+   "title": "C04 Chidi · Import the budget and compare with actuals · phone"
+  },
+  "C04-7-breakdown-phone.dc.html": {
+   "x": 9120,
+   "y": 2227,
+   "w": 390,
+   "h": 2514,
+   "page": "c4",
+   "title": "C04 Chidi · Break down income and handle a manual item · phone"
+  },
+  "C04-91-cant-phone.dc.html": {
+   "x": 10640,
+   "y": 2227,
+   "w": 390,
+   "h": 1189,
+   "page": "c4",
+   "title": "C04 Chidi · Can’t: someone without the role asks · phone"
+  },
+  "C05-1-register-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1896,
+   "page": "c5",
+   "title": "C05 Chidi · Start the asset schedule from the register · desktop",
+   "expand": "fill"
+  },
+  "C05-2-schedule-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1564,
+   "page": "c5",
+   "title": "C05 Chidi · Review the asset schedule · desktop",
+   "expand": "fill"
+  },
+  "C05-3-inventory-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 2057,
+   "page": "c5",
+   "title": "C05 Chidi · List the other schedules in the workbook · desktop",
+   "expand": "fill"
+  },
+  "C05-91-cant-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1226,
+   "page": "c5",
+   "title": "C05 Chidi · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "C05-1-register-phone.dc.html": {
+   "x": 0,
+   "y": 2217,
+   "w": 390,
+   "h": 2435,
+   "page": "c5",
+   "title": "C05 Chidi · Start the asset schedule from the register · phone"
+  },
+  "C05-2-schedule-phone.dc.html": {
+   "x": 1520,
+   "y": 2217,
+   "w": 390,
+   "h": 2198,
+   "page": "c5",
+   "title": "C05 Chidi · Review the asset schedule · phone"
+  },
+  "C05-3-inventory-phone.dc.html": {
+   "x": 3040,
+   "y": 2217,
+   "w": 390,
+   "h": 2766,
+   "page": "c5",
+   "title": "C05 Chidi · List the other schedules in the workbook · phone"
+  },
+  "C05-91-cant-phone.dc.html": {
+   "x": 4560,
+   "y": 2217,
+   "w": 390,
+   "h": 1396,
+   "page": "c5",
+   "title": "C05 Chidi · Can’t: someone without the role asks · phone"
+  },
+  "C06-1-inputs-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1866,
+   "page": "c6",
+   "title": "C06 Chidi · Combine the two payroll files · desktop",
+   "expand": "fill"
+  },
+  "C06-2-match-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1715,
+   "page": "c6",
+   "title": "C06 Chidi · Match payroll to HR staff · desktop",
+   "expand": "fill"
+  },
+  "C06-3-review-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1904,
+   "page": "c6",
+   "title": "C06 Chidi · Review the match and the totals · desktop",
+   "expand": "fill"
+  },
+  "C06-4-bu-report-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1707,
+   "page": "c6",
+   "title": "C06 Chidi · Bring staff costs into the BU report · desktop",
+   "expand": "fill"
+  },
+  "C06-5-allocate-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 2105,
+   "page": "c6",
+   "title": "C06 Chidi · Share the other staff costs · desktop",
+   "expand": "fill"
+  },
+  "C06-91-cant-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "c6",
+   "title": "C06 Chidi · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "C06-1-inputs-phone.dc.html": {
+   "x": 0,
+   "y": 2265,
+   "w": 390,
+   "h": 2465,
+   "page": "c6",
+   "title": "C06 Chidi · Combine the two payroll files · phone"
+  },
+  "C06-2-match-phone.dc.html": {
+   "x": 1520,
+   "y": 2265,
+   "w": 390,
+   "h": 2360,
+   "page": "c6",
+   "title": "C06 Chidi · Match payroll to HR staff · phone"
+  },
+  "C06-3-review-phone.dc.html": {
+   "x": 3040,
+   "y": 2265,
+   "w": 390,
+   "h": 2629,
+   "page": "c6",
+   "title": "C06 Chidi · Review the match and the totals · phone"
+  },
+  "C06-4-bu-report-phone.dc.html": {
+   "x": 4560,
+   "y": 2265,
+   "w": 390,
+   "h": 2414,
+   "page": "c6",
+   "title": "C06 Chidi · Bring staff costs into the BU report · phone"
+  },
+  "C06-5-allocate-phone.dc.html": {
+   "x": 6080,
+   "y": 2265,
+   "w": 390,
+   "h": 2759,
+   "page": "c6",
+   "title": "C06 Chidi · Share the other staff costs · phone"
+  },
+  "C06-91-cant-phone.dc.html": {
+   "x": 7600,
+   "y": 2265,
+   "w": 390,
+   "h": 1095,
+   "page": "c6",
+   "title": "C06 Chidi · Can’t: someone without the role asks · phone"
+  },
+  "C07-1-revenue-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1600,
+   "page": "c7",
+   "title": "C07 Chidi · Split revenue across the business units · desktop",
+   "expand": "fill"
+  },
+  "C07-2-costs-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1718,
+   "page": "c7",
+   "title": "C07 Chidi · Work out costs and share the shared costs · desktop",
+   "expand": "fill"
+  },
+  "C07-3-review-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1770,
+   "page": "c7",
+   "title": "C07 Chidi · Review the monthly totals against the accounts · desktop",
+   "expand": "fill"
+  },
+  "C07-4-ytd-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1633,
+   "page": "c7",
+   "title": "C07 Chidi · Year to date against budget · desktop",
+   "expand": "fill"
+  },
+  "C07-5-chart-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1633,
+   "page": "c7",
+   "title": "C07 Chidi · Draft the BU chart and commentary · desktop",
+   "expand": "fill"
+  },
+  "C07-6-scope-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1650,
+   "page": "c7",
+   "title": "C07 Chidi · Add a reporting category · desktop",
+   "expand": "fill"
+  },
+  "C07-91-cant-desktop.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 987,
+   "page": "c7",
+   "title": "C07 Chidi · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "C07-1-revenue-phone.dc.html": {
+   "x": 0,
+   "y": 1930,
+   "w": 390,
+   "h": 2314,
+   "page": "c7",
+   "title": "C07 Chidi · Split revenue across the business units · phone"
+  },
+  "C07-2-costs-phone.dc.html": {
+   "x": 1520,
+   "y": 1930,
+   "w": 390,
+   "h": 2257,
+   "page": "c7",
+   "title": "C07 Chidi · Work out costs and share the shared costs · phone"
+  },
+  "C07-3-review-phone.dc.html": {
+   "x": 3040,
+   "y": 1930,
+   "w": 390,
+   "h": 2266,
+   "page": "c7",
+   "title": "C07 Chidi · Review the monthly totals against the accounts · phone"
+  },
+  "C07-4-ytd-phone.dc.html": {
+   "x": 4560,
+   "y": 1930,
+   "w": 390,
+   "h": 2191,
+   "page": "c7",
+   "title": "C07 Chidi · Year to date against budget · phone"
+  },
+  "C07-5-chart-phone.dc.html": {
+   "x": 6080,
+   "y": 1930,
+   "w": 390,
+   "h": 2020,
+   "page": "c7",
+   "title": "C07 Chidi · Draft the BU chart and commentary · phone"
+  },
+  "C07-6-scope-phone.dc.html": {
+   "x": 7600,
+   "y": 1930,
+   "w": 390,
+   "h": 2277,
+   "page": "c7",
+   "title": "C07 Chidi · Add a reporting category · phone"
+  },
+  "C07-91-cant-phone.dc.html": {
+   "x": 9120,
+   "y": 1930,
+   "w": 390,
+   "h": 1163,
+   "page": "c7",
+   "title": "C07 Chidi · Can’t: someone without the role asks · phone"
+  },
+  "C08-1-flows-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1755,
+   "page": "c8",
+   "title": "C08 Chidi · Pick the cash coming in and going out · desktop",
+   "expand": "fill"
+  },
+  "C08-2-opening-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1772,
+   "page": "c8",
+   "title": "C08 Chidi · Set the opening cash · desktop",
+   "expand": "fill"
+  },
+  "C08-3-review-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1546,
+   "page": "c8",
+   "title": "C08 Chidi · Review the projected balances · desktop",
+   "expand": "fill"
+  },
+  "C08-4-actuals-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1694,
+   "page": "c8",
+   "title": "C08 Chidi · Record the actuals and match them · desktop",
+   "expand": "fill"
+  },
+  "C08-5-roll-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1656,
+   "page": "c8",
+   "title": "C08 Chidi · Roll unresolved items and move the horizon · desktop",
+   "expand": "fill"
+  },
+  "C08-6-audience-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1431,
+   "page": "c8",
+   "title": "C08 Chidi · Internal and group versions · desktop",
+   "expand": "fill"
+  },
+  "C08-91-cant-desktop.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 963,
+   "page": "c8",
+   "title": "C08 Chidi · Can’t: someone without the role asks · desktop",
+   "expand": "fill"
+  },
+  "C08-1-flows-phone.dc.html": {
+   "x": 0,
+   "y": 1932,
+   "w": 390,
+   "h": 2394,
+   "page": "c8",
+   "title": "C08 Chidi · Pick the cash coming in and going out · phone"
+  },
+  "C08-2-opening-phone.dc.html": {
+   "x": 1520,
+   "y": 1932,
+   "w": 390,
+   "h": 2245,
+   "page": "c8",
+   "title": "C08 Chidi · Set the opening cash · phone"
+  },
+  "C08-3-review-phone.dc.html": {
+   "x": 3040,
+   "y": 1932,
+   "w": 390,
+   "h": 2074,
+   "page": "c8",
+   "title": "C08 Chidi · Review the projected balances · phone"
+  },
+  "C08-4-actuals-phone.dc.html": {
+   "x": 4560,
+   "y": 1932,
+   "w": 390,
+   "h": 2198,
+   "page": "c8",
+   "title": "C08 Chidi · Record the actuals and match them · phone"
+  },
+  "C08-5-roll-phone.dc.html": {
+   "x": 6080,
+   "y": 1932,
+   "w": 390,
+   "h": 2191,
+   "page": "c8",
+   "title": "C08 Chidi · Roll unresolved items and move the horizon · phone"
+  },
+  "C08-6-audience-phone.dc.html": {
+   "x": 7600,
+   "y": 1932,
+   "w": 390,
+   "h": 1917,
+   "page": "c8",
+   "title": "C08 Chidi · Internal and group versions · phone"
+  },
+  "C08-91-cant-phone.dc.html": {
+   "x": 9120,
+   "y": 1932,
+   "w": 390,
+   "h": 1084,
+   "page": "c8",
+   "title": "C08 Chidi · Can’t: someone without the role asks · phone"
+  },
+  "C09-1-waiting-desktop.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "c9",
+   "title": "C09 Chidi · What’s waiting on me · desktop",
+   "expand": "fill"
+  },
+  "C09-2-overdue-desktop.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "c9",
+   "title": "C09 Chidi · What’s overdue and since when · desktop",
+   "expand": "fill"
+  },
+  "C09-3-paid-month-desktop.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "c9",
+   "title": "C09 Chidi · What a client paid this month · desktop",
+   "expand": "fill"
+  },
+  "C09-4-ready-desktop.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "page": "c9",
+   "title": "C09 Chidi · Which milestones are ready to invoice · desktop",
+   "expand": "fill"
+  },
+  "C09-5-show-invoice-desktop.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 901,
+   "page": "c9",
+   "title": "C09 Chidi · Show an invoice · desktop",
+   "expand": "fill"
+  },
+  "C09-91-wrong-desktop.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 995,
+   "page": "c9",
+   "title": "C09 Chidi · Something went wrong: two cases · desktop",
+   "expand": "fill"
+  },
+  "C09-1-waiting-phone.dc.html": {
+   "x": 0,
+   "y": 1155,
+   "w": 390,
+   "h": 1150,
+   "page": "c9",
+   "title": "C09 Chidi · What’s waiting on me · phone"
+  },
+  "C09-2-overdue-phone.dc.html": {
+   "x": 1520,
+   "y": 1155,
+   "w": 390,
+   "h": 1008,
+   "page": "c9",
+   "title": "C09 Chidi · What’s overdue and since when · phone"
+  },
+  "C09-3-paid-month-phone.dc.html": {
+   "x": 3040,
+   "y": 1155,
+   "w": 390,
+   "h": 854,
+   "page": "c9",
+   "title": "C09 Chidi · What a client paid this month · phone"
+  },
+  "C09-4-ready-phone.dc.html": {
+   "x": 4560,
+   "y": 1155,
+   "w": 390,
+   "h": 1000,
+   "page": "c9",
+   "title": "C09 Chidi · Which milestones are ready to invoice · phone"
+  },
+  "C09-5-show-invoice-phone.dc.html": {
+   "x": 6080,
+   "y": 1155,
+   "w": 390,
+   "h": 1143,
+   "page": "c9",
+   "title": "C09 Chidi · Show an invoice · phone"
+  },
+  "C09-91-wrong-phone.dc.html": {
+   "x": 7600,
+   "y": 1155,
+   "w": 390,
+   "h": 1262,
+   "page": "c9",
+   "title": "C09 Chidi · Something went wrong: two cases · phone"
   }
  },
  "order": [
@@ -2944,7 +3949,121 @@
   "T11-2-where-phone.dc.html",
   "T11-3-agreed-phone.dc.html",
   "T11-4-bids-phone.dc.html",
-  "T11-5-fails-phone.dc.html"
+  "T11-5-fails-phone.dc.html",
+  "C01-1-prepare-desktop.dc.html",
+  "C01-2-approve-desktop.dc.html",
+  "C01-3-send-desktop.dc.html",
+  "C01-4-sent-myself-desktop.dc.html",
+  "C01-5-correct-desktop.dc.html",
+  "C01-6-progress-desktop.dc.html",
+  "C01-7-coverage-desktop.dc.html",
+  "C01-91-cant-desktop.dc.html",
+  "C01-1-prepare-phone.dc.html",
+  "C01-2-approve-phone.dc.html",
+  "C01-3-send-phone.dc.html",
+  "C01-4-sent-myself-phone.dc.html",
+  "C01-5-correct-phone.dc.html",
+  "C01-6-progress-phone.dc.html",
+  "C01-7-coverage-phone.dc.html",
+  "C01-91-cant-phone.dc.html",
+  "C02-1-paid-desktop.dc.html",
+  "C02-2-part-paid-desktop.dc.html",
+  "C02-3-priorities-desktop.dc.html",
+  "C02-4-reminder-desktop.dc.html",
+  "C02-5-dispute-desktop.dc.html",
+  "C02-91-cant-desktop.dc.html",
+  "C02-1-paid-phone.dc.html",
+  "C02-2-part-paid-phone.dc.html",
+  "C02-3-priorities-phone.dc.html",
+  "C02-4-reminder-phone.dc.html",
+  "C02-5-dispute-phone.dc.html",
+  "C02-91-cant-phone.dc.html",
+  "C03-1-post-desktop.dc.html",
+  "C03-2-review-desktop.dc.html",
+  "C03-3-trial-balance-desktop.dc.html",
+  "C03-4-attribution-desktop.dc.html",
+  "C03-91-cant-desktop.dc.html",
+  "C03-1-post-phone.dc.html",
+  "C03-2-review-phone.dc.html",
+  "C03-3-trial-balance-phone.dc.html",
+  "C03-4-attribution-phone.dc.html",
+  "C03-91-cant-phone.dc.html",
+  "C04-1-align-desktop.dc.html",
+  "C04-2-adjust-desktop.dc.html",
+  "C04-3-review-desktop.dc.html",
+  "C04-4-notes-desktop.dc.html",
+  "C04-5-balance-desktop.dc.html",
+  "C04-6-budget-desktop.dc.html",
+  "C04-7-breakdown-desktop.dc.html",
+  "C04-91-cant-desktop.dc.html",
+  "C04-1-align-phone.dc.html",
+  "C04-2-adjust-phone.dc.html",
+  "C04-3-review-phone.dc.html",
+  "C04-4-notes-phone.dc.html",
+  "C04-5-balance-phone.dc.html",
+  "C04-6-budget-phone.dc.html",
+  "C04-7-breakdown-phone.dc.html",
+  "C04-91-cant-phone.dc.html",
+  "C05-1-register-desktop.dc.html",
+  "C05-2-schedule-desktop.dc.html",
+  "C05-3-inventory-desktop.dc.html",
+  "C05-91-cant-desktop.dc.html",
+  "C05-1-register-phone.dc.html",
+  "C05-2-schedule-phone.dc.html",
+  "C05-3-inventory-phone.dc.html",
+  "C05-91-cant-phone.dc.html",
+  "C06-1-inputs-desktop.dc.html",
+  "C06-2-match-desktop.dc.html",
+  "C06-3-review-desktop.dc.html",
+  "C06-4-bu-report-desktop.dc.html",
+  "C06-5-allocate-desktop.dc.html",
+  "C06-91-cant-desktop.dc.html",
+  "C06-1-inputs-phone.dc.html",
+  "C06-2-match-phone.dc.html",
+  "C06-3-review-phone.dc.html",
+  "C06-4-bu-report-phone.dc.html",
+  "C06-5-allocate-phone.dc.html",
+  "C06-91-cant-phone.dc.html",
+  "C07-1-revenue-desktop.dc.html",
+  "C07-2-costs-desktop.dc.html",
+  "C07-3-review-desktop.dc.html",
+  "C07-4-ytd-desktop.dc.html",
+  "C07-5-chart-desktop.dc.html",
+  "C07-6-scope-desktop.dc.html",
+  "C07-91-cant-desktop.dc.html",
+  "C07-1-revenue-phone.dc.html",
+  "C07-2-costs-phone.dc.html",
+  "C07-3-review-phone.dc.html",
+  "C07-4-ytd-phone.dc.html",
+  "C07-5-chart-phone.dc.html",
+  "C07-6-scope-phone.dc.html",
+  "C07-91-cant-phone.dc.html",
+  "C08-1-flows-desktop.dc.html",
+  "C08-2-opening-desktop.dc.html",
+  "C08-3-review-desktop.dc.html",
+  "C08-4-actuals-desktop.dc.html",
+  "C08-5-roll-desktop.dc.html",
+  "C08-6-audience-desktop.dc.html",
+  "C08-91-cant-desktop.dc.html",
+  "C08-1-flows-phone.dc.html",
+  "C08-2-opening-phone.dc.html",
+  "C08-3-review-phone.dc.html",
+  "C08-4-actuals-phone.dc.html",
+  "C08-5-roll-phone.dc.html",
+  "C08-6-audience-phone.dc.html",
+  "C08-91-cant-phone.dc.html",
+  "C09-1-waiting-desktop.dc.html",
+  "C09-2-overdue-desktop.dc.html",
+  "C09-3-paid-month-desktop.dc.html",
+  "C09-4-ready-desktop.dc.html",
+  "C09-5-show-invoice-desktop.dc.html",
+  "C09-91-wrong-desktop.dc.html",
+  "C09-1-waiting-phone.dc.html",
+  "C09-2-overdue-phone.dc.html",
+  "C09-3-paid-month-phone.dc.html",
+  "C09-4-ready-phone.dc.html",
+  "C09-5-show-invoice-phone.dc.html",
+  "C09-91-wrong-phone.dc.html"
  ],
  "notes": {},
  "designSystems": [
