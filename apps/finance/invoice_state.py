@@ -76,10 +76,21 @@ def of_invoice(invoice, as_of=None, *, budget=None, balance=None, amounts=True):
 
 
 def current(attached):
-    """The stage's invoice that counts: the one sent, else its newest draft."""
-    issued = [row for row in attached if getattr(row, 'invoiceissue', None) is not None]
-    rows = issued or list(attached)
+    """The stage's invoice that counts: the one sent, else its newest draft. A correction's replacement counts instead of
+    the voided invoice it replaces, from its draft on (PSL's invoice rules, 14 Dec 2026)."""
+    rows = list(attached)
+    replaced = {(row.preparation.snapshot or {}).get('replaces') for row in rows} - {None}
+    live = [row for row in rows if getattr(getattr(row, 'invoiceissue', None), 'pk', None) not in replaced]
+    issued = [row for row in live if getattr(row, 'invoiceissue', None) is not None]
+    rows = issued or live
     return max(rows, key=lambda row: row.pk) if rows else None
+
+
+def reference(invoice):
+    """The invoice's client-facing number once issued (PSL-INV-<year>-<number>); a draft shows its preparation reference."""
+    from .invoice_numbers import of_invoice
+
+    return of_invoice(invoice) or invoice.reference
 
 
 def ready_text(row, currency, *, amounts=True):
@@ -117,7 +128,7 @@ def _stage_rows(case, amounts, as_of):
             'position': row['position'] + 1, 'name': row['name'], 'percent': row['percent'], 'on_signing': row['on_signing'],
             'milestone': row['planned'].name if row['planned'] else None,
             'amount': row['amount'] if amounts else None, 'currency': value['currency'],
-            'invoice_reference': invoice.reference if invoice else None,
+            'invoice_reference': reference(invoice) if invoice else None,
             'state': of_stage(row, invoice, value['currency'], as_of, amounts=amounts)}))
     return coverage, value, out
 
@@ -243,7 +254,7 @@ def alerts(actor):
         client = terms['client'] if terms else names(invoice.case)[0]
         rows.append({'key': digest(['invoice-overdue', invoice.invoiceissue.pk]), 'label': 'Invoice overdue',
                      'subject': workspace_name(invoice.case),
-                     'detail': f'{invoice.reference} for {client} is {_days(current_state["days_overdue"])} overdue',
+                     'detail': f'{reference(invoice)} for {client} is {_days(current_state["days_overdue"])} overdue',
                      'url': reverse('design_project', args=[invoice.case_id]), 'group': 'action', 'at': invoice.invoiceissue.created_at,
                      'target_kind': 'invoice_overdue', 'api_url': f'/api/v1/projects/{invoice.case_id}'})
         if len(rows) >= ALERT_LIMIT * 2:

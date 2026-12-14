@@ -318,10 +318,10 @@ class InvoicingFlowTests(SignedSow, TransactionTestCase):
             state = invoice_state.of_invoice(invoice)
             self.assertEqual((state['code'], state['days_overdue']), ('overdue', 1))
             overdue = self.alert_rows(f, 'invoice_overdue')
-            self.assertEqual([row['detail'] for row in overdue], [f'INV-UAT for {client} is 1 day overdue'])
+            self.assertEqual([row['detail'] for row in overdue], [f'PSL-INV-{today.year}-0002 for {client} is 1 day overdue'])
         with on(planned + timedelta(days=3)):
             later = self.alert_rows(f, 'invoice_overdue')
-            self.assertEqual([(row['key'], row['detail']) for row in later], [(overdue[0]['key'], f'INV-UAT for {client} is 3 days overdue')])
+            self.assertEqual([(row['key'], row['detail']) for row in later], [(overdue[0]['key'], f'PSL-INV-{today.year}-0002 for {client} is 3 days overdue')])
             money = {row['label']: row['state'] for row in project_money.projection(a, c)['rows']}
             self.assertEqual((money['UAT passed']['code'], money['UAT passed']['days_overdue']), ('overdue', 3))
             self.assertEqual(money['Contract signed']['code'], 'paid')
