@@ -1,0 +1,936 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-14T11:52:45Z"
+  },
+  "title": "PSL Factory · Finance line stations",
+  "launch": {
+    "view": "canvas",
+    "page": "fl2"
+  },
+  "pages": [
+    {
+      "id": "fl2",
+      "name": "FL2 · Ledger"
+    },
+    {
+      "id": "fl3",
+      "name": "FL3 · Management accounts"
+    },
+    {
+      "id": "fl4",
+      "name": "FL4 · Fixed assets"
+    },
+    {
+      "id": "fl5",
+      "name": "FL5 · Schedules"
+    },
+    {
+      "id": "fl6",
+      "name": "FL6 · Payroll costs"
+    },
+    {
+      "id": "fl7",
+      "name": "FL7 · Business-unit report"
+    },
+    {
+      "id": "fl8",
+      "name": "FL8 · Cash forecast"
+    }
+  ],
+  "boards": {
+    "FL2-ledger-1-check-desktop.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1054,
+      "page": "fl2"
+    },
+    "FL2-ledger-1-check-phone.dc.html": {
+      "x": 0,
+      "y": 1547,
+      "w": 390,
+      "h": 2520,
+      "page": "fl2"
+    },
+    "FL2-ledger-1b-different-desktop.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1054,
+      "page": "fl2"
+    },
+    "FL2-ledger-1b-different-phone.dc.html": {
+      "x": 1520,
+      "y": 1547,
+      "w": 390,
+      "h": 2549,
+      "page": "fl2"
+    },
+    "FL2-ledger-2-review-desktop.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "fl2"
+    },
+    "FL2-ledger-2-review-phone.dc.html": {
+      "x": 3040,
+      "y": 1547,
+      "w": 390,
+      "h": 1970,
+      "page": "fl2"
+    },
+    "FL2-ledger-2b-not-yours-desktop.dc.html": {
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 968,
+      "page": "fl2"
+    },
+    "FL2-ledger-2b-not-yours-phone.dc.html": {
+      "x": 4560,
+      "y": 1547,
+      "w": 390,
+      "h": 1922,
+      "page": "fl2"
+    },
+    "FL2-ledger-3-trial-balance-desktop.dc.html": {
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 1205,
+      "page": "fl2"
+    },
+    "FL2-ledger-3-trial-balance-phone.dc.html": {
+      "x": 6080,
+      "y": 1547,
+      "w": 390,
+      "h": 2543,
+      "page": "fl2"
+    },
+    "FL2-ledger-3b-difference-desktop.dc.html": {
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 1387,
+      "page": "fl2"
+    },
+    "FL2-ledger-3b-difference-phone.dc.html": {
+      "x": 7600,
+      "y": 1547,
+      "w": 390,
+      "h": 3044,
+      "page": "fl2"
+    },
+    "FL2-ledger-4-units-desktop.dc.html": {
+      "x": 9120,
+      "y": 0,
+      "w": 1440,
+      "h": 1109,
+      "page": "fl2"
+    },
+    "FL2-ledger-4-units-phone.dc.html": {
+      "x": 9120,
+      "y": 1547,
+      "w": 390,
+      "h": 2903,
+      "page": "fl2"
+    },
+    "FL2-ledger-5-unit-review-desktop.dc.html": {
+      "x": 10640,
+      "y": 0,
+      "w": 1440,
+      "h": 1036,
+      "page": "fl2"
+    },
+    "FL2-ledger-5-unit-review-phone.dc.html": {
+      "x": 10640,
+      "y": 1547,
+      "w": 390,
+      "h": 2101,
+      "page": "fl2"
+    },
+    "FL3-accounts-1-lineup-desktop.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 982,
+      "page": "fl3"
+    },
+    "FL3-accounts-1-lineup-phone.dc.html": {
+      "x": 0,
+      "y": 1522,
+      "w": 390,
+      "h": 2353,
+      "page": "fl3"
+    },
+    "FL3-accounts-1a-working-desktop.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 797,
+      "page": "fl3"
+    },
+    "FL3-accounts-1a-working-phone.dc.html": {
+      "x": 1520,
+      "y": 1522,
+      "w": 390,
+      "h": 1493,
+      "page": "fl3"
+    },
+    "FL3-accounts-2-adjust-desktop.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 985,
+      "page": "fl3"
+    },
+    "FL3-accounts-2-adjust-phone.dc.html": {
+      "x": 3040,
+      "y": 1522,
+      "w": 390,
+      "h": 2317,
+      "page": "fl3"
+    },
+    "FL3-accounts-3-review-desktop.dc.html": {
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 992,
+      "page": "fl3"
+    },
+    "FL3-accounts-3-review-phone.dc.html": {
+      "x": 4560,
+      "y": 1522,
+      "w": 390,
+      "h": 2307,
+      "page": "fl3"
+    },
+    "FL3-accounts-3b-returned-desktop.dc.html": {
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 876,
+      "page": "fl3"
+    },
+    "FL3-accounts-3b-returned-phone.dc.html": {
+      "x": 6080,
+      "y": 1522,
+      "w": 390,
+      "h": 1972,
+      "page": "fl3"
+    },
+    "FL3-accounts-4-notes-desktop.dc.html": {
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 1362,
+      "page": "fl3"
+    },
+    "FL3-accounts-4-notes-phone.dc.html": {
+      "x": 7600,
+      "y": 1522,
+      "w": 390,
+      "h": 2900,
+      "page": "fl3"
+    },
+    "FL3-accounts-5-balance-desktop.dc.html": {
+      "x": 9120,
+      "y": 0,
+      "w": 1440,
+      "h": 1299,
+      "page": "fl3"
+    },
+    "FL3-accounts-5-balance-phone.dc.html": {
+      "x": 9120,
+      "y": 1522,
+      "w": 390,
+      "h": 2875,
+      "page": "fl3"
+    },
+    "FL3-accounts-6-budget-desktop.dc.html": {
+      "x": 10640,
+      "y": 0,
+      "w": 1440,
+      "h": 1171,
+      "page": "fl3"
+    },
+    "FL3-accounts-6-budget-phone.dc.html": {
+      "x": 10640,
+      "y": 1522,
+      "w": 390,
+      "h": 2680,
+      "page": "fl3"
+    },
+    "FL3-accounts-7-breakdown-desktop.dc.html": {
+      "x": 12160,
+      "y": 0,
+      "w": 1440,
+      "h": 1326,
+      "page": "fl3"
+    },
+    "FL3-accounts-7-breakdown-phone.dc.html": {
+      "x": 12160,
+      "y": 1522,
+      "w": 390,
+      "h": 2896,
+      "page": "fl3"
+    },
+    "FL3-accounts-8-publish-desktop.dc.html": {
+      "x": 13680,
+      "y": 0,
+      "w": 1440,
+      "h": 1063,
+      "page": "fl3"
+    },
+    "FL3-accounts-8-publish-phone.dc.html": {
+      "x": 13680,
+      "y": 1522,
+      "w": 390,
+      "h": 2484,
+      "page": "fl3"
+    },
+    "FL3-accounts-8b-sent-desktop.dc.html": {
+      "x": 15200,
+      "y": 0,
+      "w": 1440,
+      "h": 922,
+      "page": "fl3"
+    },
+    "FL3-accounts-8b-sent-phone.dc.html": {
+      "x": 15200,
+      "y": 1522,
+      "w": 390,
+      "h": 1730,
+      "page": "fl3"
+    },
+    "FL4-ppe-1-register-desktop.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1397,
+      "page": "fl4"
+    },
+    "FL4-ppe-1-register-phone.dc.html": {
+      "x": 0,
+      "y": 1557,
+      "w": 390,
+      "h": 2912,
+      "page": "fl4"
+    },
+    "FL4-ppe-2-review-register-desktop.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 943,
+      "page": "fl4"
+    },
+    "FL4-ppe-2-review-register-phone.dc.html": {
+      "x": 1520,
+      "y": 1557,
+      "w": 390,
+      "h": 1993,
+      "page": "fl4"
+    },
+    "FL4-ppe-3-schedule-desktop.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 762,
+      "page": "fl4"
+    },
+    "FL4-ppe-3-schedule-phone.dc.html": {
+      "x": 3040,
+      "y": 1557,
+      "w": 390,
+      "h": 1370,
+      "page": "fl4"
+    },
+    "FL4-ppe-4-review-schedule-desktop.dc.html": {
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 1116,
+      "page": "fl4"
+    },
+    "FL4-ppe-4-review-schedule-phone.dc.html": {
+      "x": 4560,
+      "y": 1557,
+      "w": 390,
+      "h": 2435,
+      "page": "fl4"
+    },
+    "FL4-ppe-5-reviewed-desktop.dc.html": {
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 816,
+      "page": "fl4"
+    },
+    "FL4-ppe-5-reviewed-phone.dc.html": {
+      "x": 6080,
+      "y": 1557,
+      "w": 390,
+      "h": 1516,
+      "page": "fl4"
+    },
+    "FL5-schedules-1-inventory-desktop.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1316,
+      "page": "fl5"
+    },
+    "FL5-schedules-1-inventory-phone.dc.html": {
+      "x": 0,
+      "y": 1476,
+      "w": 390,
+      "h": 3250,
+      "page": "fl5"
+    },
+    "FL5-schedules-2-ask-desktop.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1130,
+      "page": "fl5"
+    },
+    "FL5-schedules-2-ask-phone.dc.html": {
+      "x": 1520,
+      "y": 1476,
+      "w": 390,
+      "h": 2236,
+      "page": "fl5"
+    },
+    "FL5-schedules-3-waiting-desktop.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 841,
+      "page": "fl5"
+    },
+    "FL5-schedules-3-waiting-phone.dc.html": {
+      "x": 3040,
+      "y": 1476,
+      "w": 390,
+      "h": 1877,
+      "page": "fl5"
+    },
+    "FL6-payroll-1-files-desktop.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 973,
+      "page": "fl6"
+    },
+    "FL6-payroll-1-files-phone.dc.html": {
+      "x": 0,
+      "y": 1375,
+      "w": 390,
+      "h": 2195,
+      "page": "fl6"
+    },
+    "FL6-payroll-1a-reading-desktop.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 899,
+      "page": "fl6"
+    },
+    "FL6-payroll-1a-reading-phone.dc.html": {
+      "x": 1520,
+      "y": 1375,
+      "w": 390,
+      "h": 1589,
+      "page": "fl6"
+    },
+    "FL6-payroll-2-match-desktop.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 1044,
+      "page": "fl6"
+    },
+    "FL6-payroll-2-match-phone.dc.html": {
+      "x": 3040,
+      "y": 1375,
+      "w": 390,
+      "h": 2256,
+      "page": "fl6"
+    },
+    "FL6-payroll-3-review-desktop.dc.html": {
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 811,
+      "page": "fl6"
+    },
+    "FL6-payroll-3-review-phone.dc.html": {
+      "x": 4560,
+      "y": 1375,
+      "w": 390,
+      "h": 1807,
+      "page": "fl6"
+    },
+    "FL6-payroll-3b-returned-desktop.dc.html": {
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 811,
+      "page": "fl6"
+    },
+    "FL6-payroll-3b-returned-phone.dc.html": {
+      "x": 6080,
+      "y": 1375,
+      "w": 390,
+      "h": 1738,
+      "page": "fl6"
+    },
+    "FL6-payroll-3c-restricted-desktop.dc.html": {
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 696,
+      "page": "fl6"
+    },
+    "FL6-payroll-3c-restricted-phone.dc.html": {
+      "x": 7600,
+      "y": 1375,
+      "w": 390,
+      "h": 1349,
+      "page": "fl6"
+    },
+    "FL6-payroll-4-totals-desktop.dc.html": {
+      "x": 9120,
+      "y": 0,
+      "w": 1440,
+      "h": 877,
+      "page": "fl6"
+    },
+    "FL6-payroll-4-totals-phone.dc.html": {
+      "x": 9120,
+      "y": 1375,
+      "w": 390,
+      "h": 1832,
+      "page": "fl6"
+    },
+    "FL6-payroll-5-publish-desktop.dc.html": {
+      "x": 10640,
+      "y": 0,
+      "w": 1440,
+      "h": 881,
+      "page": "fl6"
+    },
+    "FL6-payroll-5-publish-phone.dc.html": {
+      "x": 10640,
+      "y": 1375,
+      "w": 390,
+      "h": 1713,
+      "page": "fl6"
+    },
+    "FL6-payroll-6-bu-desktop.dc.html": {
+      "x": 12160,
+      "y": 0,
+      "w": 1440,
+      "h": 967,
+      "page": "fl6"
+    },
+    "FL6-payroll-6-bu-phone.dc.html": {
+      "x": 12160,
+      "y": 1375,
+      "w": 390,
+      "h": 2205,
+      "page": "fl6"
+    },
+    "FL6-payroll-7-other-desktop.dc.html": {
+      "x": 13680,
+      "y": 0,
+      "w": 1440,
+      "h": 1215,
+      "page": "fl6"
+    },
+    "FL6-payroll-7-other-phone.dc.html": {
+      "x": 13680,
+      "y": 1375,
+      "w": 390,
+      "h": 2363,
+      "page": "fl6"
+    },
+    "FL7-bu-1-revenue-desktop.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1047,
+      "page": "fl7"
+    },
+    "FL7-bu-1-revenue-phone.dc.html": {
+      "x": 0,
+      "y": 1271,
+      "w": 390,
+      "h": 2207,
+      "page": "fl7"
+    },
+    "FL7-bu-1a-reading-desktop.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 733,
+      "page": "fl7"
+    },
+    "FL7-bu-1a-reading-phone.dc.html": {
+      "x": 1520,
+      "y": 1271,
+      "w": 390,
+      "h": 1213,
+      "page": "fl7"
+    },
+    "FL7-bu-2-costs-desktop.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 1108,
+      "page": "fl7"
+    },
+    "FL7-bu-2-costs-phone.dc.html": {
+      "x": 3040,
+      "y": 1271,
+      "w": 390,
+      "h": 2332,
+      "page": "fl7"
+    },
+    "FL7-bu-3-totals-desktop.dc.html": {
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 947,
+      "page": "fl7"
+    },
+    "FL7-bu-3-totals-phone.dc.html": {
+      "x": 4560,
+      "y": 1271,
+      "w": 390,
+      "h": 1946,
+      "page": "fl7"
+    },
+    "FL7-bu-3b-returned-desktop.dc.html": {
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 811,
+      "page": "fl7"
+    },
+    "FL7-bu-3b-returned-phone.dc.html": {
+      "x": 6080,
+      "y": 1271,
+      "w": 390,
+      "h": 1592,
+      "page": "fl7"
+    },
+    "FL7-bu-4-ytd-desktop.dc.html": {
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 1009,
+      "page": "fl7"
+    },
+    "FL7-bu-4-ytd-phone.dc.html": {
+      "x": 7600,
+      "y": 1271,
+      "w": 390,
+      "h": 2005,
+      "page": "fl7"
+    },
+    "FL7-bu-5-chart-desktop.dc.html": {
+      "x": 9120,
+      "y": 0,
+      "w": 1440,
+      "h": 1111,
+      "page": "fl7"
+    },
+    "FL7-bu-5-chart-phone.dc.html": {
+      "x": 9120,
+      "y": 1271,
+      "w": 390,
+      "h": 2025,
+      "page": "fl7"
+    },
+    "FL7-bu-6-review-desktop.dc.html": {
+      "x": 10640,
+      "y": 0,
+      "w": 1440,
+      "h": 950,
+      "page": "fl7"
+    },
+    "FL7-bu-6-review-phone.dc.html": {
+      "x": 10640,
+      "y": 1271,
+      "w": 390,
+      "h": 1741,
+      "page": "fl7"
+    },
+    "FL7-bu-7-publish-desktop.dc.html": {
+      "x": 12160,
+      "y": 0,
+      "w": 1440,
+      "h": 838,
+      "page": "fl7"
+    },
+    "FL7-bu-7-publish-phone.dc.html": {
+      "x": 12160,
+      "y": 1271,
+      "w": 390,
+      "h": 1508,
+      "page": "fl7"
+    },
+    "FL7-bu-8-scope-desktop.dc.html": {
+      "x": 13680,
+      "y": 0,
+      "w": 1440,
+      "h": 1005,
+      "page": "fl7"
+    },
+    "FL7-bu-8-scope-phone.dc.html": {
+      "x": 13680,
+      "y": 1271,
+      "w": 390,
+      "h": 2139,
+      "page": "fl7"
+    },
+    "FL8-forecast-1-flows-desktop.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1156,
+      "page": "fl8"
+    },
+    "FL8-forecast-1-flows-phone.dc.html": {
+      "x": 0,
+      "y": 1385,
+      "w": 390,
+      "h": 2369,
+      "page": "fl8"
+    },
+    "FL8-forecast-1a-reading-desktop.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 719,
+      "page": "fl8"
+    },
+    "FL8-forecast-1a-reading-phone.dc.html": {
+      "x": 1520,
+      "y": 1385,
+      "w": 390,
+      "h": 1155,
+      "page": "fl8"
+    },
+    "FL8-forecast-2-opening-desktop.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 937,
+      "page": "fl8"
+    },
+    "FL8-forecast-2-opening-phone.dc.html": {
+      "x": 3040,
+      "y": 1385,
+      "w": 390,
+      "h": 2063,
+      "page": "fl8"
+    },
+    "FL8-forecast-3-review-desktop.dc.html": {
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 1225,
+      "page": "fl8"
+    },
+    "FL8-forecast-3-review-phone.dc.html": {
+      "x": 4560,
+      "y": 1385,
+      "w": 390,
+      "h": 2311,
+      "page": "fl8"
+    },
+    "FL8-forecast-3b-returned-desktop.dc.html": {
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 767,
+      "page": "fl8"
+    },
+    "FL8-forecast-3b-returned-phone.dc.html": {
+      "x": 6080,
+      "y": 1385,
+      "w": 390,
+      "h": 1566,
+      "page": "fl8"
+    },
+    "FL8-forecast-4-versions-desktop.dc.html": {
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 974,
+      "page": "fl8"
+    },
+    "FL8-forecast-4-versions-phone.dc.html": {
+      "x": 7600,
+      "y": 1385,
+      "w": 390,
+      "h": 1920,
+      "page": "fl8"
+    },
+    "FL8-forecast-5-actuals-desktop.dc.html": {
+      "x": 9120,
+      "y": 0,
+      "w": 1440,
+      "h": 954,
+      "page": "fl8"
+    },
+    "FL8-forecast-5-actuals-phone.dc.html": {
+      "x": 9120,
+      "y": 1385,
+      "w": 390,
+      "h": 2055,
+      "page": "fl8"
+    },
+    "FL8-forecast-6-roll-desktop.dc.html": {
+      "x": 10640,
+      "y": 0,
+      "w": 1440,
+      "h": 871,
+      "page": "fl8"
+    },
+    "FL8-forecast-6-roll-phone.dc.html": {
+      "x": 10640,
+      "y": 1385,
+      "w": 390,
+      "h": 1862,
+      "page": "fl8"
+    }
+  },
+  "order": [
+    "FL2-ledger-1-check-desktop.dc.html",
+    "FL2-ledger-1b-different-desktop.dc.html",
+    "FL2-ledger-2-review-desktop.dc.html",
+    "FL2-ledger-2b-not-yours-desktop.dc.html",
+    "FL2-ledger-3-trial-balance-desktop.dc.html",
+    "FL2-ledger-3b-difference-desktop.dc.html",
+    "FL2-ledger-4-units-desktop.dc.html",
+    "FL2-ledger-5-unit-review-desktop.dc.html",
+    "FL2-ledger-1-check-phone.dc.html",
+    "FL2-ledger-1b-different-phone.dc.html",
+    "FL2-ledger-2-review-phone.dc.html",
+    "FL2-ledger-2b-not-yours-phone.dc.html",
+    "FL2-ledger-3-trial-balance-phone.dc.html",
+    "FL2-ledger-3b-difference-phone.dc.html",
+    "FL2-ledger-4-units-phone.dc.html",
+    "FL2-ledger-5-unit-review-phone.dc.html",
+    "FL3-accounts-1-lineup-desktop.dc.html",
+    "FL3-accounts-1a-working-desktop.dc.html",
+    "FL3-accounts-2-adjust-desktop.dc.html",
+    "FL3-accounts-3-review-desktop.dc.html",
+    "FL3-accounts-3b-returned-desktop.dc.html",
+    "FL3-accounts-4-notes-desktop.dc.html",
+    "FL3-accounts-5-balance-desktop.dc.html",
+    "FL3-accounts-6-budget-desktop.dc.html",
+    "FL3-accounts-7-breakdown-desktop.dc.html",
+    "FL3-accounts-8-publish-desktop.dc.html",
+    "FL3-accounts-8b-sent-desktop.dc.html",
+    "FL3-accounts-1-lineup-phone.dc.html",
+    "FL3-accounts-1a-working-phone.dc.html",
+    "FL3-accounts-2-adjust-phone.dc.html",
+    "FL3-accounts-3-review-phone.dc.html",
+    "FL3-accounts-3b-returned-phone.dc.html",
+    "FL3-accounts-4-notes-phone.dc.html",
+    "FL3-accounts-5-balance-phone.dc.html",
+    "FL3-accounts-6-budget-phone.dc.html",
+    "FL3-accounts-7-breakdown-phone.dc.html",
+    "FL3-accounts-8-publish-phone.dc.html",
+    "FL3-accounts-8b-sent-phone.dc.html",
+    "FL4-ppe-1-register-desktop.dc.html",
+    "FL4-ppe-2-review-register-desktop.dc.html",
+    "FL4-ppe-3-schedule-desktop.dc.html",
+    "FL4-ppe-4-review-schedule-desktop.dc.html",
+    "FL4-ppe-5-reviewed-desktop.dc.html",
+    "FL4-ppe-1-register-phone.dc.html",
+    "FL4-ppe-2-review-register-phone.dc.html",
+    "FL4-ppe-3-schedule-phone.dc.html",
+    "FL4-ppe-4-review-schedule-phone.dc.html",
+    "FL4-ppe-5-reviewed-phone.dc.html",
+    "FL5-schedules-1-inventory-desktop.dc.html",
+    "FL5-schedules-2-ask-desktop.dc.html",
+    "FL5-schedules-3-waiting-desktop.dc.html",
+    "FL5-schedules-1-inventory-phone.dc.html",
+    "FL5-schedules-2-ask-phone.dc.html",
+    "FL5-schedules-3-waiting-phone.dc.html",
+    "FL6-payroll-1-files-desktop.dc.html",
+    "FL6-payroll-1a-reading-desktop.dc.html",
+    "FL6-payroll-2-match-desktop.dc.html",
+    "FL6-payroll-3-review-desktop.dc.html",
+    "FL6-payroll-3b-returned-desktop.dc.html",
+    "FL6-payroll-3c-restricted-desktop.dc.html",
+    "FL6-payroll-4-totals-desktop.dc.html",
+    "FL6-payroll-5-publish-desktop.dc.html",
+    "FL6-payroll-6-bu-desktop.dc.html",
+    "FL6-payroll-7-other-desktop.dc.html",
+    "FL6-payroll-1-files-phone.dc.html",
+    "FL6-payroll-1a-reading-phone.dc.html",
+    "FL6-payroll-2-match-phone.dc.html",
+    "FL6-payroll-3-review-phone.dc.html",
+    "FL6-payroll-3b-returned-phone.dc.html",
+    "FL6-payroll-3c-restricted-phone.dc.html",
+    "FL6-payroll-4-totals-phone.dc.html",
+    "FL6-payroll-5-publish-phone.dc.html",
+    "FL6-payroll-6-bu-phone.dc.html",
+    "FL6-payroll-7-other-phone.dc.html",
+    "FL7-bu-1-revenue-desktop.dc.html",
+    "FL7-bu-1a-reading-desktop.dc.html",
+    "FL7-bu-2-costs-desktop.dc.html",
+    "FL7-bu-3-totals-desktop.dc.html",
+    "FL7-bu-3b-returned-desktop.dc.html",
+    "FL7-bu-4-ytd-desktop.dc.html",
+    "FL7-bu-5-chart-desktop.dc.html",
+    "FL7-bu-6-review-desktop.dc.html",
+    "FL7-bu-7-publish-desktop.dc.html",
+    "FL7-bu-8-scope-desktop.dc.html",
+    "FL7-bu-1-revenue-phone.dc.html",
+    "FL7-bu-1a-reading-phone.dc.html",
+    "FL7-bu-2-costs-phone.dc.html",
+    "FL7-bu-3-totals-phone.dc.html",
+    "FL7-bu-3b-returned-phone.dc.html",
+    "FL7-bu-4-ytd-phone.dc.html",
+    "FL7-bu-5-chart-phone.dc.html",
+    "FL7-bu-6-review-phone.dc.html",
+    "FL7-bu-7-publish-phone.dc.html",
+    "FL7-bu-8-scope-phone.dc.html",
+    "FL8-forecast-1-flows-desktop.dc.html",
+    "FL8-forecast-1a-reading-desktop.dc.html",
+    "FL8-forecast-2-opening-desktop.dc.html",
+    "FL8-forecast-3-review-desktop.dc.html",
+    "FL8-forecast-3b-returned-desktop.dc.html",
+    "FL8-forecast-4-versions-desktop.dc.html",
+    "FL8-forecast-5-actuals-desktop.dc.html",
+    "FL8-forecast-6-roll-desktop.dc.html",
+    "FL8-forecast-1-flows-phone.dc.html",
+    "FL8-forecast-1a-reading-phone.dc.html",
+    "FL8-forecast-2-opening-phone.dc.html",
+    "FL8-forecast-3-review-phone.dc.html",
+    "FL8-forecast-3b-returned-phone.dc.html",
+    "FL8-forecast-4-versions-phone.dc.html",
+    "FL8-forecast-5-actuals-phone.dc.html",
+    "FL8-forecast-6-roll-phone.dc.html"
+  ],
+  "notes": {},
+  "designSystems": [
+    {
+      "title": "PSL Factory",
+      "namespace": "pslfactory",
+      "artifact": "https://claude.ai/artifact/ALgwhfGiFdPVHCgfUQWNP6",
+      "version": "1794451525-fa9e",
+      "copiedAt": "2026-12-14T11:52:45Z"
+    }
+  ]
+}
