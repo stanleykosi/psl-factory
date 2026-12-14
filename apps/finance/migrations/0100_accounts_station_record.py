@@ -8,8 +8,8 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('finance', '0098_intuit_company_name'),
-        ('workflows', '0140_usage_review_protocol'),
+        ('finance', '0099_ledger_stations'),
+        ('workflows', '0141_restore_change_and_workbook_guards'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
