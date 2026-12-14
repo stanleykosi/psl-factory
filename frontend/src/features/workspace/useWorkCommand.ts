@@ -105,7 +105,7 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
         const fresh = await reload();
         if (!fresh) {
           setUnreadAt(latest.current);
-          setNotice({ kind: 'error', text: WORK_COMMAND_TEXT.unreadable });
+          setNotice({ kind: 'error', text: command.id === 'invoice.release' ? 'Issue requested. We couldn’t reload the invoice. Refresh the page to check its status.' : WORK_COMMAND_TEXT.unreadable });
           return 'sent';
         }
         const now = STATE_TAGS[fresh.state]?.text ?? fresh.status_label;

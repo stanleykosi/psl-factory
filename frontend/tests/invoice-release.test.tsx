@@ -72,15 +72,15 @@ afterEach(() => {
 });
 
 const open = (id: number) => render(<ToastProvider><LiveWorkItemView id={String(id)} tab="overview" /></ToastProvider>);
-const releaseButton = () => screen.queryByRole('button', { name: /^Send invoice$|Working/ }) as HTMLButtonElement | null;
-const findRelease = async () => (await screen.findByRole('button', { name: 'Send invoice' })) as HTMLButtonElement;
-/** Press "Send invoice", then the dialog's confirm. */
+const releaseButton = () => screen.queryByRole('button', { name: /^Issue invoice$|Working/ }) as HTMLButtonElement | null;
+const findRelease = async () => (await screen.findByRole('button', { name: 'Issue invoice' })) as HTMLButtonElement;
+/** Press "Issue invoice", then the dialog's confirm. */
 async function confirm(id: number) {
   void id;
   fireEvent.click(await findRelease());
-  const dialog = await screen.findByRole('alertdialog', { name: 'Send this invoice?' });
+  const dialog = await screen.findByRole('alertdialog', { name: 'Issue this invoice?' });
   await act(async () => {
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send invoice' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Issue invoice' }));
   });
 }
 const noRetry = async (seconds = 60) => {
@@ -141,7 +141,7 @@ describe('invoice checks', () => {
 describe('the release descriptor (workItemCommands)', () => {
   it('is listed only by actions[]: id, label, url, exact body, no key, success 202', () => {
     const release = workItemCommands(item(4140)).find((c) => c.id === 'invoice.release')!;
-    expect(release).toMatchObject({ label: 'Send invoice', url: '/api/v1/work/4140/actions', successStatuses: [202], idempotency: { field: null, value: null } });
+    expect(release).toMatchObject({ label: 'Issue invoice', url: '/api/v1/work/4140/actions', successStatuses: [202], idempotency: { field: null, value: null } });
     expect(release.body({})).toEqual({ action: 'release_invoice', expected_revision: 9 });
     // an input can neither add an amount nor a recipient nor change the action
     expect(release.body({ amount: '1', recipient: 'x', case_revision: 4, action: 'cancel' })).toMatchObject({ action: 'release_invoice', expected_revision: 9 });
@@ -206,14 +206,25 @@ describe('the confirmation and the one request', () => {
   it('pressing opens a plain yes/no dialog and sends nothing; Keep it closes it with no request', async () => {
     open(4140);
     fireEvent.click(await findRelease());
-    const dialog = await screen.findByRole('alertdialog', { name: 'Send this invoice?' });
-    expect(within(dialog).getByText('This requests delivery to the approved recipient. You can’t undo it here.')).toBeTruthy();
-    expect(dialog.textContent).not.toMatch(/\d/);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Issue this invoice?' });
+    expect(within(dialog).getByText('This adds the invoice to the PSL register. No email goes to the client. You can’t undo this here.')).toBeTruthy();
+    expect(dialog.textContent).toContain('INV-0412 · Lagoon Health');
+    expect(dialog.textContent).toContain('1,250,000.00');
+    expect(within(dialog).queryByRole('button', { name: 'Send invoice' })).toBeNull();
     expect(posts()).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep it' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(posts()).toHaveLength(0);
     expect(readMark(4140)).toBeNull();
+  });
+
+  it('keeps register and email separate when the server omits the optional summary', async () => {
+    open(4141);
+    fireEvent.click(await findRelease());
+    const dialog = await screen.findByRole('alertdialog', { name: 'Issue this invoice?' });
+    expect(within(dialog).getByText('This adds the invoice to the PSL register. No email goes to the client. You can’t undo this here.')).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/\d/);
+    expect(posts()).toHaveLength(0);
   });
 
   it('confirming sends exactly one POST with the two keys; the 202 is "requested", never "released", until the re-read says verified', async () => {
@@ -223,7 +234,7 @@ describe('the confirmation and the one request', () => {
     expect(posts()).toHaveLength(1);
     expect(new URL(posts()[0][0].url).pathname).toBe('/api/v1/work/4140/actions');
     expect(releasePosts()).toEqual([{ route: 'actions', work_id: 4140, body: { action: 'release_invoice', expected_revision: 9 } }]);
-    expect((await screen.findByText('Sending requested. Check the invoice for delivery confirmation.')).closest('[role="status"]')).not.toBeNull(); // the toast (D-151)
+    expect((await screen.findByText('Issue requested. Check the PSL register for confirmation.')).closest('[role="status"]')).not.toBeNull(); // the toast (D-151)
     await waitFor(() => expect(document.querySelector('.work-state')?.textContent).toBe('Processing'));
     expect(document.body.textContent).not.toMatch(/Released|\bSent\b/);
     expect(screen.getByRole('status').textContent).not.toMatch(/Released|Sent|Delivered/);
@@ -234,9 +245,11 @@ describe('the confirmation and the one request', () => {
     });
     await waitFor(() => expect(document.querySelector('.work-state')?.textContent).toBe('Verified'));
     expect(posts()).toHaveLength(1);
-    // the invoice block is read again after the revision moved: issued and delivered are now filled, paid is the server's 0.00
+    // the invoice block is read again after the revision moved: the issue and register timestamps are now filled, paid is the server's 0.00
     await waitFor(() => expect(screen.queryByText('Not issued yet')).toBeNull());
-    expect(screen.queryByText('No delivery recorded')).toBeNull();
+    expect(screen.queryByText('Not in the register yet')).toBeNull();
+    expect(screen.getByText('PSL register')).toBeTruthy();
+    expect(screen.queryByText('Delivered')).toBeNull();
     expect(screen.getByText('NGN 0.00')).toBeTruthy();
   });
 
@@ -246,7 +259,7 @@ describe('the confirmation and the one request', () => {
     fetchStub.mockImplementation(async (request: Request) => (request.method === 'POST' ? new Promise<Response>((resolve) => (release = resolve)) : base(request)));
     open(4140);
     fireEvent.click(await findRelease());
-    const confirmButton = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Send invoice' });
+    const confirmButton = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Issue invoice' });
     fireEvent.click(confirmButton);
     fireEvent.click(confirmButton);
     fireEvent.click(confirmButton);
@@ -286,7 +299,7 @@ describe('after a 202 the server has not caught up (4141)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     open(4141);
     await confirm(4141);
-    await screen.findByText('Sending requested. Waiting for confirmation.');
+    await screen.findByText('Issue requested. Waiting for the invoice number.');
     expect((await findRelease()).disabled).toBe(true);
     await noRetry(60);
     expect(releasePosts()).toHaveLength(1);
@@ -298,7 +311,7 @@ describe('after a 202 the server has not caught up (4141)', () => {
   it('a reload keeps it locked: the new page is disabled and there is nothing to confirm', async () => {
     open(4141);
     await confirm(4141);
-    await screen.findByText('Sending requested. Waiting for confirmation.');
+    await screen.findByText('Issue requested. Waiting for the invoice number.');
     cleanup();
     resetScopedWriteLocks(); // a full page load forgets the in-memory locks; the browser's mark stays
     open(4141);
@@ -479,7 +492,7 @@ describe('a re-read that fails after the send', () => {
     const base = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (request: Request) => (request.method === 'GET' && new URL(request.url).pathname === '/api/v1/work/4140' ? json(500, { code: 'server_error', message: 'x' }) : base(request)));
     await confirm(4140);
-    expect(await screen.findByText('Sent. We couldn’t reload the item; reload the page to see its state.')).toBeTruthy();
+    expect(await screen.findByText('Issue requested. We couldn’t reload the invoice. Refresh the page to check its status.')).toBeTruthy();
     expect(readMark(4140)).toMatchObject({ kind: 'requested' });
     await noRetry(60);
     expect(releasePosts()).toHaveLength(1);
@@ -503,7 +516,7 @@ describe('the invoice block', () => {
     expect(text).toContain('v2');
     expect(text).toContain('NGN 1250000.00');
     expect(within(panel).getByText('Not issued yet')).toBeTruthy();
-    expect(within(panel).getByText('No delivery recorded')).toBeTruthy();
+    expect(within(panel).getByText('Not in the register yet')).toBeTruthy();
     expect(within(panel).getAllByText('Unknown')).toHaveLength(2);
     expect(text).not.toMatch(/\b0\.00\b/);
     expect(within(panel).queryAllByRole('link')).toHaveLength(0);

@@ -22,7 +22,7 @@ const ID = 9301;
 const CASE = '5b0c2f8e-3c1d-4e55-9a51-1c2d3e4f5a60';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const me = { name: 'Ada Okafor', destinations: [], startable_lines: [], csrf_token: 't', assistant_agents: [] };
-const NOT_ISSUED = 'The invoice is sent once it is approved and has its number.';
+const NOT_ISSUED = 'The invoice can be sent once it is approved and has its number.';
 const HOW = [
   { value: 'email', label: 'Email' },
   { value: 'portal', label: 'Client portal' },
@@ -301,7 +301,7 @@ describe('Prepare', () => {
     expect(screen.getByRole('group', { name: 'Contact' }).textContent).toBe('Adaora Nwosu · Operations Director Named in the signed SOW for invoices and notices');
     expect(screen.getByRole('group', { name: 'Tax' }).textContent).toContain('Tax: not applied');
     expect(screen.queryByText(/₦0\b|Tax: ₦/)).toBeNull();
-    expect(screen.getByRole('group', { name: 'Invoice number' }).textContent).toContain('Draft · number given when you approve');
+    expect(screen.getByRole('group', { name: 'Invoice number' }).textContent).toContain('Draft · number assigned on issue');
     expect(screen.getByRole('group', { name: 'Payment instructions' }).textContent).toContain('PSL to confirm');
     fireEvent.click(screen.getByRole('button', { name: 'Why? Amount' }));
     expect(screen.getByText(/exactly as signed\. No tax is added\./)).toBeTruthy();

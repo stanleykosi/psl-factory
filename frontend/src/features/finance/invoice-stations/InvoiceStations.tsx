@@ -393,7 +393,7 @@ function InvoiceRows({ r, inv }: { r: Readback; inv: Invoice }) {
       <FieldRow label="Invoice number" why={w.number}>
         <RowText label="Invoice number">
           <span className="inv-stack">
-            <strong>{inv.number ?? 'Draft · number given when you approve'}</strong>
+            <strong>{inv.number ?? 'Draft · number assigned on issue'}</strong>
             <span>{inv.replaces ? `Replaces ${inv.replaces}.` : 'The number is the next one in PSL’s running order.'}</span>
           </span>
         </RowText>

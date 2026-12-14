@@ -43,7 +43,7 @@ export function InvoiceSourceReview({ id, paused, reload }: { id: number; paused
           params: { path: { work_id: id, check_id: retry.check_id }, ...csrfHeader },
           body: { revision: retry.revision, reason: reason.trim() },
         }));
-        setMessage('A fresh check has been requested. The invoice still needs your approval before sending.');
+        setMessage('A fresh check has been requested. The invoice still needs approval before it can be issued.');
       }
     } catch {
       setMessage('The check could not be confirmed. Reopen the latest notes before trying again.');
@@ -60,7 +60,7 @@ export function InvoiceSourceReview({ id, paused, reload }: { id: number; paused
       <h2>Invoice check paused</h2>
       <p>{retry.reason}</p>
       {retry.uncertain && <Callout kind="warning">The first request may have gone through. Check its history before requesting another paid check.</Callout>}
-      <p>You can request one more check of the same billing records. This does not approve or send the invoice.</p>
+      <p>You can request one more check of the same billing records. This does not approve, issue or send the invoice.</p>
       <TextArea label="What did you check and why is a fresh check needed?" value={reason}
         disabled={pending} maxLength={2000} limit={2000} onChange={e => setReason(e.target.value)} />
       <Button kind="start" disabled={pending || !reason.trim()} onClick={() => void resolve()}>
@@ -104,7 +104,7 @@ export function InvoiceSourceReview({ id, paused, reload }: { id: number; paused
       </div>
       <TextArea label="What did you check and how did you resolve it?" value={reason}
         disabled={pending} maxLength={2000} limit={2000} onChange={e => setReason(e.target.value)} />
-      <p>You will still need to approve and send the invoice separately.</p>
+      <p>The invoice needs approval before it can be issued. Client delivery is a separate step.</p>
       <Button kind="start" disabled={pending || !reason.trim()} onClick={() => void resolve()}>
         {pending ? 'Recording…' : 'Confirm the evidence and continue'}
       </Button>
