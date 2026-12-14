@@ -27,6 +27,27 @@ def title(path):
     return m.group(1).strip() if m else path.stem
 
 
+
+# A canvas shows at most 40 pages. Merge related pages: the second page's boards go below the first's.
+MERGES = [('a1', 'a2', 'A1 \u00b7 Assistant: concepts and AI-first chat'),
+          ('c1', 'c2', 'C1 \u00b7 Chidi: Invoicing and collections'),
+          ('c4', 'c5', 'C4 \u00b7 Chidi: Accounts, assets and schedules')]
+
+
+def merge_pages(canvas):
+    for keep, drop, name in MERGES:
+        ids = [p['id'] for p in canvas['pages']]
+        if drop not in ids or keep not in ids:
+            continue
+        kb = [b for b in canvas['boards'].values() if b.get('page') == keep]
+        bottom = max((b['y'] + b['h'] for b in kb), default=0) + 400
+        for b in canvas['boards'].values():
+            if b.get('page') == drop:
+                b['page'] = keep
+                b['y'] += bottom
+        canvas['pages'] = [dict(p, name=name) if p['id'] == keep else p for p in canvas['pages'] if p['id'] != drop]
+    return canvas
+
 def main():
     old = json.loads((ROOT / 'canvas.json').read_text()) if (ROOT / 'canvas.json').exists() else {}
     pages = [{'id': 'overview', 'name': 'Overview'}]
@@ -164,6 +185,7 @@ def main():
         'pages': pages, 'boards': boards, 'order': order, 'notes': old.get('notes', {}),
         'designSystems': [{'title': 'PSL Factory', 'namespace': 'pslfactory', 'artifact': 'https://claude.ai/artifact/ALgwhfGiFdPVHCgfUQWNP6', 'version': '1794451525-fa9e', 'copiedAt': '2026-12-09T22:30:00Z'}],
     }
+    merge_pages(canvas)
     (ROOT / 'canvas.json').write_text(json.dumps(canvas, indent=1, ensure_ascii=False))
     print(len(boards), 'boards on', len(pages), 'pages')
 

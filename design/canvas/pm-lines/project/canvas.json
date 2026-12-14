@@ -73,121 +73,121 @@
     "A02-assistant-1-home-desktop.dc.html": {
       "expand": "fill",
       "h": 940,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Home: Tola greets you, one box, four starters · desktop",
       "w": 1440,
       "x": 0,
-      "y": 0
+      "y": 4526
     },
     "A02-assistant-1-home-phone.dc.html": {
       "h": 960,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Home: Tola greets you, one box, four starters · phone",
       "w": 390,
       "x": 0,
-      "y": 1450
+      "y": 5976
     },
     "A02-assistant-2-thinking-desktop.dc.html": {
       "expand": "fill",
       "h": 900,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Thinking: steps tick off as Tola reads the RFP · desktop",
       "w": 1440,
       "x": 1520,
-      "y": 0
+      "y": 4526
     },
     "A02-assistant-2-thinking-phone.dc.html": {
       "h": 1100,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Thinking: steps tick off as Tola reads the RFP · phone",
       "w": 390,
       "x": 1520,
-      "y": 1450
+      "y": 5976
     },
     "A02-assistant-3-asks-desktop.dc.html": {
       "expand": "fill",
       "h": 900,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Asks: the one thing the RFP leaves out · desktop",
       "w": 1440,
       "x": 3040,
-      "y": 0
+      "y": 4526
     },
     "A02-assistant-3-asks-phone.dc.html": {
       "h": 844,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Asks: the one thing the RFP leaves out · phone",
       "w": 390,
       "x": 3040,
-      "y": 1450
+      "y": 5976
     },
     "A02-assistant-4-confirm-desktop.dc.html": {
       "expand": "fill",
       "h": 1290,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Confirm: every value with its source and a Why? · desktop",
       "w": 1440,
       "x": 4560,
-      "y": 0
+      "y": 4526
     },
     "A02-assistant-4-confirm-phone.dc.html": {
       "h": 1700,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Confirm: every value with its source and a Why? · phone",
       "w": 390,
       "x": 4560,
-      "y": 1450
+      "y": 5976
     },
     "A02-assistant-5-done-desktop.dc.html": {
       "expand": "fill",
       "h": 1220,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Done: logged, and the next step offered · desktop",
       "w": 1440,
       "x": 6080,
-      "y": 0
+      "y": 4526
     },
     "A02-assistant-5-done-phone.dc.html": {
       "h": 1490,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Done: logged, and the next step offered · phone",
       "w": 390,
       "x": 6080,
-      "y": 1450
+      "y": 5976
     },
     "A02-assistant-6-cant-desktop.dc.html": {
       "expand": "fill",
       "h": 930,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Can’t: names who can, and what is not yours to see · desktop",
       "w": 1440,
       "x": 7600,
-      "y": 0
+      "y": 4526
     },
     "A02-assistant-6-cant-phone.dc.html": {
       "h": 1120,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Can’t: names who can, and what is not yours to see · phone",
       "w": 390,
       "x": 7600,
-      "y": 1450
+      "y": 5976
     },
     "A02-assistant-7-transcript-desktop.dc.html": {
       "expand": "fill",
       "h": 1200,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Transcript: which project, upload, draft minutes · desktop",
       "w": 1440,
       "x": 9120,
-      "y": 0
+      "y": 4526
     },
     "A02-assistant-7-transcript-phone.dc.html": {
       "h": 1600,
-      "page": "a2",
+      "page": "a1",
       "title": "A02 Assistant · Transcript: which project, upload, draft minutes · phone",
       "w": 390,
       "x": 9120,
-      "y": 1450
+      "y": 5976
     },
     "C01-1-prepare-desktop.dc.html": {
       "expand": "fill",
@@ -328,104 +328,104 @@
     "C02-1-paid-desktop.dc.html": {
       "expand": "fill",
       "h": 1618,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Record a payment in full · desktop",
       "w": 1440,
       "x": 0,
-      "y": 0
+      "y": 5419
     },
     "C02-1-paid-phone.dc.html": {
       "h": 2188,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Record a payment in full · phone",
       "w": 390,
       "x": 0,
-      "y": 1778
+      "y": 7197
     },
     "C02-2-part-paid-desktop.dc.html": {
       "expand": "fill",
       "h": 1453,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Record a part payment · desktop",
       "w": 1440,
       "x": 1520,
-      "y": 0
+      "y": 5419
     },
     "C02-2-part-paid-phone.dc.html": {
       "h": 1954,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Record a part payment · phone",
       "w": 390,
       "x": 1520,
-      "y": 1778
+      "y": 7197
     },
     "C02-3-priorities-desktop.dc.html": {
       "expand": "fill",
       "h": 1510,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Prepare the follow-up list for management · desktop",
       "w": 1440,
       "x": 3040,
-      "y": 0
+      "y": 5419
     },
     "C02-3-priorities-phone.dc.html": {
       "h": 1906,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Prepare the follow-up list for management · phone",
       "w": 390,
       "x": 3040,
-      "y": 1778
+      "y": 7197
     },
     "C02-4-reminder-desktop.dc.html": {
       "expand": "fill",
       "h": 1390,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Draft a payment reminder · desktop",
       "w": 1440,
       "x": 4560,
-      "y": 0
+      "y": 5419
     },
     "C02-4-reminder-phone.dc.html": {
       "h": 1914,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Draft a payment reminder · phone",
       "w": 390,
       "x": 4560,
-      "y": 1778
+      "y": 7197
     },
     "C02-5-dispute-desktop.dc.html": {
       "expand": "fill",
       "h": 1431,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Record a client dispute or collection note · desktop",
       "w": 1440,
       "x": 6080,
-      "y": 0
+      "y": 5419
     },
     "C02-5-dispute-phone.dc.html": {
       "h": 1906,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Record a client dispute or collection note · phone",
       "w": 390,
       "x": 6080,
-      "y": 1778
+      "y": 7197
     },
     "C02-91-cant-desktop.dc.html": {
       "expand": "fill",
       "h": 963,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Can’t: the PM asks to mark an invoice paid · desktop",
       "w": 1440,
       "x": 7600,
-      "y": 0
+      "y": 5419
     },
     "C02-91-cant-phone.dc.html": {
       "h": 1082,
-      "page": "c2",
+      "page": "c1",
       "title": "C02 Chidi · Can’t: the PM asks to mark an invoice paid · phone",
       "w": 390,
       "x": 7600,
-      "y": 1778
+      "y": 7197
     },
     "C03-1-post-desktop.dc.html": {
       "expand": "fill",
@@ -651,70 +651,70 @@
     "C05-1-register-desktop.dc.html": {
       "expand": "fill",
       "h": 1896,
-      "page": "c5",
+      "page": "c4",
       "title": "C05 Chidi · Start the asset schedule from the register · desktop",
       "w": 1440,
       "x": 0,
-      "y": 0
+      "y": 5383
     },
     "C05-1-register-phone.dc.html": {
       "h": 2435,
-      "page": "c5",
+      "page": "c4",
       "title": "C05 Chidi · Start the asset schedule from the register · phone",
       "w": 390,
       "x": 0,
-      "y": 2217
+      "y": 7600
     },
     "C05-2-schedule-desktop.dc.html": {
       "expand": "fill",
       "h": 1564,
-      "page": "c5",
+      "page": "c4",
       "title": "C05 Chidi · Review the asset schedule · desktop",
       "w": 1440,
       "x": 1520,
-      "y": 0
+      "y": 5383
     },
     "C05-2-schedule-phone.dc.html": {
       "h": 2198,
-      "page": "c5",
+      "page": "c4",
       "title": "C05 Chidi · Review the asset schedule · phone",
       "w": 390,
       "x": 1520,
-      "y": 2217
+      "y": 7600
     },
     "C05-3-inventory-desktop.dc.html": {
       "expand": "fill",
       "h": 2057,
-      "page": "c5",
+      "page": "c4",
       "title": "C05 Chidi · List the other schedules in the workbook · desktop",
       "w": 1440,
       "x": 3040,
-      "y": 0
+      "y": 5383
     },
     "C05-3-inventory-phone.dc.html": {
       "h": 2766,
-      "page": "c5",
+      "page": "c4",
       "title": "C05 Chidi · List the other schedules in the workbook · phone",
       "w": 390,
       "x": 3040,
-      "y": 2217
+      "y": 7600
     },
     "C05-91-cant-desktop.dc.html": {
       "expand": "fill",
       "h": 1226,
-      "page": "c5",
+      "page": "c4",
       "title": "C05 Chidi · Can’t: someone without the role asks · desktop",
       "w": 1440,
       "x": 4560,
-      "y": 0
+      "y": 5383
     },
     "C05-91-cant-phone.dc.html": {
       "h": 1396,
-      "page": "c5",
+      "page": "c4",
       "title": "C05 Chidi · Can’t: someone without the role asks · phone",
       "w": 390,
       "x": 4560,
-      "y": 2217
+      "y": 7600
     },
     "C06-1-inputs-desktop.dc.html": {
       "expand": "fill",
@@ -4216,11 +4216,7 @@
     },
     {
       "id": "a1",
-      "name": "A1 · Assistant: four concepts"
-    },
-    {
-      "id": "a2",
-      "name": "A2 · Assistant: AI-first chat"
+      "name": "A1 · Assistant: concepts and AI-first chat"
     },
     {
       "id": "t1",
@@ -4268,11 +4264,7 @@
     },
     {
       "id": "c1",
-      "name": "C1 · Chidi: Invoicing"
-    },
-    {
-      "id": "c2",
-      "name": "C2 · Chidi: Receivables and collections"
+      "name": "C1 · Chidi: Invoicing and collections"
     },
     {
       "id": "c3",
@@ -4280,11 +4272,7 @@
     },
     {
       "id": "c4",
-      "name": "C4 · Chidi: Management accounts"
-    },
-    {
-      "id": "c5",
-      "name": "C5 · Chidi: Fixed assets and schedules"
+      "name": "C4 · Chidi: Accounts, assets and schedules"
     },
     {
       "id": "c6",
