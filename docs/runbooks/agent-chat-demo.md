@@ -4,11 +4,11 @@ Use an authorised test identity in the correct organisation. Start with [Chidi, 
 
 ## Two minutes with Chidi
 
-1. Ask **What do I have left to do?** Chidi checks the signed-in person’s work. Show the number of workspaces, any coverage warning and one suggested action. If the queue is empty, ask for a check of the books.
+1. Ask **What do I have left to do?** Chidi checks the signed-in person’s work. Show the number of workspaces, any coverage warning and one suggested action. If the queue is empty and Chidi mentions last month’s records, ask **What’s missing?** Chidi checks those inputs without assigning work.
 2. Ask **What can you see in QuickBooks?** Use the organisation-wide chat as Finance Lead. Look at the active account count and dated record counts. Switch to **Who owes us in QuickBooks?** Ageing may show outstanding balances even when the invoice list is empty. Ask **Show QuickBooks files** and **Inspect QuickBooks files** to see the difference between file metadata and a bounded content check. Do not infer a reporting period from a file date.
-3. Ask **Summarise QuickBooks for last month**, then **Compare with the previous month**. Check the dates, currency, basis, totals, missing lines and the reading timestamp. Say **Refresh** for a new reading. Download the statement workbook if you want the supporting lines.
+3. Ask **Summarise QuickBooks for last month**, then **Compare with the previous month**. Ask **What stands out in these numbers?** for suggested checks. Use **Show as table** on the comparison card to see both amounts. Check the dates, currency, basis, totals, missing lines and the reading timestamp. Say **Refresh** for a new reading. Download the statement workbook if you want the supporting lines.
 4. Say **Can you generate a report for me?**, then **Management accounts** and **Last month**. Chidi checks the Finance inputs and the comparable company figures. Use **As of today** to demonstrate the current partial month on a separate request. Select the organisation workspace if prompted. A project-only conversation cannot use unrelated company accounts.
-5. Read the gaps. If inputs are incomplete, say **Go ahead anyway**. Expect an explicitly labelled private draft, or a checklist if there are no supported amounts. Open **Download incomplete draft** to see the source controls separately from unsupported template fields. **Copy** puts the response on the clipboard. Missing figures remain blank. No approval or distribution happens at this step.
+5. Read the gaps. If inputs are incomplete, say **Go ahead anyway**. Expect an explicitly labelled private draft, or a checklist if there are no supported amounts. Open **Download incomplete draft** and check **Inputs and checks**, **QuickBooks observations**, the available statement schedules and **Ledger accounts**. Try **Which account is missing a number?** to see how the amount is linked to the source. **Copy** puts the response on the clipboard. Missing figures remain blank. No approval or distribution happens at this step.
 6. If the full inputs are available, follow the offered preparation step, then check progress. The Finance service and assigned specialists handle the run. Check the exact version and review route before a human decision. Leave all live issues, financial decisions, communications and postings to the accountable person.
 
 ## A short PMO handoff
@@ -16,6 +16,13 @@ Use an authorised test identity in the correct organisation. Start with [Chidi, 
 [Open Tola](https://psl-factory.up.railway.app/assistant?agent=tola) as an authorised PMO user. Ask **What can I start?**, **Show all PMO processes**, then **Log an issue**. Tola asks for a project or the outstanding fields. Say **Cancel** to discard an unfinished intake. Ask **Start a weekly client report** to see the project and reporting week selection. In an approved rehearsal workspace, provide the requested facts, review the proposed action, confirm that precise step and follow the resulting work number. A PMO milestone can hand billing to Finance. Payment and receipt evidence remain separate.
 
 **How can we improve collections?** is an example of general advice. The response says when it used no company records. To ask for accounting evidence, name QuickBooks or request the dated report. A process code opens its supported intake or describes the source event and owner. It cannot manufacture a signed acceptance, a payment or a reviewer.
+
+## Other guided steps
+
+- Ask **Upload a trial balance** for an accounting-source import. Name the project and check the source, extraction context, units and file before confirming. This is a different process from **Show the QuickBooks trial balance**, which only reads the company books.
+- Ask **Show my accounting submissions** to revisit held imports. Chidi can check the requirements for a corrected extract, outstanding reviews and reassessment. A current project assignment and the relevant Finance permissions still apply.
+- Ask **Check invoice** followed by its complete PSL-INV number. Check the current amount, tax treatment, client delivery and balance. Do not demonstrate client email by sending to a real person. A recorded internal delivery is separate from a confirmed send to a customer. An uncertain email needs a mailbox check before another attempt.
+- Tola can record evidence from an actual signed agreement or support handover, ask for a go-live response or clarify a pending bid. Do not manufacture a business event to advance a live record.
 
 ## Voice and recovery
 

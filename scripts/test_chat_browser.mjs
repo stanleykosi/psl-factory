@@ -230,38 +230,38 @@ try {
       assert(repeat.reply.result.status.includes('Cached'), 'cache did not hit');
     }
     if(running('reports','spot')){
-    await ask('report choices','Can you generate a report for me?',/which report/i,'reports');
-    await ask('period','Management accounts',/which period/i,'reports');
-    const inputs=await ask('check inputs','Last month',/missing|checklist|not supplied|inputs|gaps/i,'reports');
-    assert(inputs.answer.includes(lastMonth));
-    if(live) assert(/QuickBooks/i.test(inputs.answer));
-    await screen('preflight');
-    assert(['Inputs needed','Waiting for records'].includes(inputs.reply.result.status));
-    assert(inputs.reply.result.suggestions.some(s=>/incomplete draft|checklist anyway/i.test(s)));
-    const draft=await ask('draft','Go ahead anyway',/checklist|incomplete/i,'reports');
-    assert(['Incomplete draft','Checklist only'].includes(draft.reply.result.status));
-    assert(!draft.reply.started_work_id);
-    await screen('draft');
-    await copy();
-    await download(live,true);
-    if(live) {
-      await ask('ledger follow-up','Which account is missing a number?',/no linked number|every returned trial balance/i,'reports');
-      await ask('explain report','Explain the profit',/income|profit|loss/i,'reports');
-      await ask('interim report','Check management accounts as of today',/through|interim|month|inputs/i,'reports');
-    }
-    if(live && mode==='reports') {
-      for(const [label,query] of [['units','Check the business unit report for last month'],
-          ['receivables','Check the receivables report for last month'],
-          ['forecast','Check the cash flow forecast for this month']]) {
-        const result=await ask(label,query,/inputs|missing|checklist|incomplete|records|gaps/i,'reports');
-        assert(!result.reply.started_work_id);
-        assert(/QuickBooks/i.test(result.answer));
+      await ask('report choices','Can you generate a report for me?',/which report/i,'reports');
+      await ask('period','Management accounts',/which period/i,'reports');
+      const inputs=await ask('check inputs','Last month',/missing|checklist|not supplied|inputs|gaps/i,'reports');
+      assert(inputs.answer.includes(lastMonth));
+      if(live) assert(/QuickBooks/i.test(inputs.answer));
+      await screen('preflight');
+      assert(['Inputs needed','Waiting for records'].includes(inputs.reply.result.status));
+      assert(inputs.reply.result.suggestions.some(s=>/incomplete draft|checklist anyway/i.test(s)));
+      const draft=await ask('draft','Go ahead anyway',/checklist|incomplete/i,'reports');
+      assert(['Incomplete draft','Checklist only'].includes(draft.reply.result.status));
+      assert(!draft.reply.started_work_id);
+      await screen('draft');
+      await copy();
+      await download(live,true);
+      if(live) {
+        await ask('ledger follow-up','Which account is missing a number?',/no linked number|every returned trial balance/i,'reports');
+        await ask('explain report','Explain the profit',/income|profit|loss/i,'reports');
+        await ask('interim report','Check management accounts as of today',/through|interim|month|inputs/i,'reports');
+      }
+      if(live && mode==='reports') {
+        for(const [label,query] of [['units','Check the business unit report for last month'],
+            ['receivables','Check the receivables report for last month'],
+            ['forecast','Check the cash flow forecast for this month']]) {
+          const result=await ask(label,query,/inputs|missing|checklist|incomplete|records|gaps/i,'reports');
+          assert(!result.reply.started_work_id);
+          assert(/QuickBooks/i.test(result.answer));
+        }
       }
     }
-    }
     if(running('spot','selfcheck')) {
-    await ask('available work','What can I start?',/work|start|role/i,'lines');
-    await ask('invoices','Review my invoices',/invoice|project|work|payment/i,'lines');
+      await ask('available work','What can I start?',/work|start|role/i,'lines');
+      await ask('invoices','Review my invoices',/invoice|project|work|payment/i,'lines');
     }
     if(live && running('guidance')) {
       const writing=await ask('guidance','How can we improve collections?',/guidance|collections?/i,'guidance');

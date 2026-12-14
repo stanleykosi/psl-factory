@@ -108,6 +108,24 @@ jobs:
   operational-chat:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: Finance
+            suites: >-
+              tests.test_chat_operations tests.test_chat_reports tests.test_chat_billing
+              tests.test_chat_accounting tests.test_report_balance_dates tests.test_quickbooks_online
+              tests.test_assistant_open_conversation
+          - group: Workflows
+            suites: >-
+              tests.test_chat_processes tests.test_chat_lines tests.test_chat_line_stations
+              tests.test_chat_line_responses tests.test_chat_line_sow
+          - group: Recovery and handoffs
+            suites: >-
+              tests.test_chat_line_recovery tests.test_chat_line_support
+              tests.test_chat_line_bid_intake tests.test_chat_line_bid_answers tests.test_chat_line_bid_prices
+              tests.test_chat_line_bid_delivery
     services:
       postgres:
         image: postgres:16
@@ -141,9 +159,5 @@ jobs:
       - name: backend · install
         run: pip install -r requirements.lock -r requirements.deploy.txt
 
-      - name: Assistant · operations and access (PostgreSQL 16)
-        run: >-
-          python manage.py test --noinput -v 1
-          tests.test_chat_operations tests.test_chat_reports tests.test_chat_processes
-          tests.test_chat_lines tests.test_chat_line_stations tests.test_chat_billing
-          tests.test_assistant_open_conversation tests.test_quickbooks_online
+      - name: Assistant · ${{ matrix.group }} (PostgreSQL 16)
+        run: python manage.py test --noinput -v 1 ${{ matrix.suites }}

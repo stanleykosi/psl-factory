@@ -37,8 +37,8 @@ def decision(f, action, body, subject):
 def finance_action(f, action, row):
     if action == 'proof' and row.definition == INVOICE:
         return milestone_proof(f)
-    if action == 'invoice_findings' and row.definition == INVOICE:
-        return specialist(f)
+    if action in ('invoice_findings', 'invoice_recheck') and row.definition == INVOICE:
+        return specialist(f, row)
     detail = invoke(f.actor, work.detail, row.pk)
     if action in INFORMATION and row.definition == INVOICE:
         return invoice_information(f, action, detail)
@@ -159,7 +159,7 @@ def milestone_proof(f):
     return recorded(f, 'I attached the milestone proof for the next invoice check.')
 
 
-def specialist(f):
+def specialist(f, row):
     """Private findings are never repackaged as model context or a decision."""
     pk = f.state['work_id']
     data = invoke(f.actor, invoice_recovery.source_findings, pk)
@@ -167,8 +167,11 @@ def specialist(f):
     if not review:
         retry = data.get('coordinator_retry')
         if retry:
-            raise Unavailable('The previous invoice source check needs attention. ' + retry['reason'])
+            from .chat_line_recovery import retry as request_retry
+            return request_retry(f, row, retry)
         raise Unavailable('There are no current source questions for you on this invoice.')
+    if f.state.get('action') == 'invoice_recheck' or f.state.get('invoice_retry'):
+        raise Unavailable('A fresh check isn’t available. The current source findings need a human review.')
     f.state['specialist'] = [review['packet_id'], review['digest']]
     for r in review['reports']:
         f.facts.append((r['assessment'], display(r['text'])[:1500]))

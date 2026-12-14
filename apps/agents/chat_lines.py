@@ -118,9 +118,11 @@ def intent(conversation, question, previous):
     if has(BROWSE, q) or q in ('start', 'lines', 'pmo lines', 'finance lines', 'start something'):
         return 'browse'
     line = identify(conversation, q)
-    project_action = projects.command(q) if not stage else ''
-    if project_action and (conversation.persona == 'tola' or project_action in projects.FINANCE_TITLE):
+    project_action = projects.command(q, conversation.persona) if not stage else ''
+    if project_action and (conversation.persona == 'tola' or project_action in projects.FINANCE_ACTIONS):
         return 'project'
+    if not stage and actions.recovery(q):
+        return 'action'
     if not stage and conversation.persona == 'chidi' and billing.command(q):
         return 'billing'
     if not stage and actions.transition(q, conversation.persona)[1]:
@@ -155,7 +157,9 @@ def needs_worker(conversation, question, previous, *, hint=None):
     # Uploads, bank records and reconciliation can involve external I/O or a durable transaction.
     if normal(question) in CANCEL:
         return False
-    if previous.get('action') == 'invoice_findings' or has('invoice (?:source )?(?:findings|questions)|billing findings', normal(question)):
+    if actions.recovery(normal(command_text(question))) == 'invoice_recheck':
+        return True
+    if previous.get('action') in ('invoice_findings', 'invoice_recheck') or has('invoice (?:source )?(?:findings|questions)|billing findings', normal(question)):
         return True
     return bool(previous.get('durable') and previous.get('asking') == 'confirm')
 

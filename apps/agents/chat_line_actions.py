@@ -19,6 +19,7 @@ from .chat_types import Reply, link, metric
 
 
 COMMERCIAL = 'commercial/v1'
+RFP = 'rfp-response/v1'  # Existing work only. New received bids move into Costing.
 PROPOSAL_GRANTS = ('commercial.read', 'costing.read', 'costing.source.read')
 ACCOUNTING = 'finance-accounts/v1'
 PRIVATE = 'finance-bu/v1'
@@ -78,6 +79,10 @@ TRANSITIONS = {
         'prepare_readiness': r'prepare release readiness',
     },
     'delivery-handover/v1': {
+        'support_sources': r'(?:correct|replace|update|edit) (?:the |this )?(?:support )?handover (?:inputs|sources|documents)',
+        'support_replies': r'(?:show|review|check|read) (?:the )?support (?:handover )?(?:repl(?:y|ies)|responses?)',
+        'support_record': r'(?:record|capture|correct|log) (?:the |a )?support (?:handover )?(?:reply|response)',
+        **{v: rf'{v} (?:the |this )?(?:support )?handover' for v in VERDICTS},
         'preview': r'(?:show|read|review) (?:the )?(?:support )?handover',
         'publish_support': r'publish (?:the )?(?:support )?handover',
         'acknowledge_support': r'acknowledge (?:the )?(?:support )?handover',
@@ -90,6 +95,12 @@ INFORMATION = {
     'info_release': 'release (?:my |the |this )?invoice (?:information )?claim',
     'info_provide': '(?:supply|provide|add) (?:the |this )?(?:requested )?invoice (?:information|evidence)',
     'info_recheck': 'recheck (?:the |this )?invoice (?:routing|responsibility|assignment)',
+}
+RECOVERY = {
+    'observations': r'(?:show|check|review|list) (?:me )?(?:the |my |this )?(?:invoice )?delivery (?:observations?|proofs?)',
+    'record_observation': r'(?:record|log|add|capture) (?:a |the |my |this )?(?:invoice )?(?:delivery (?:observation|finding|outcome)|what happened to (?:the )?delivery)',
+    'invoice_recheck': r'(?:request|retry|repeat|restart|run|rerun) (?:a |one |the |this )?(?:fresh |paused )?invoice (?:source |coordinator )?check|'
+                       r'recheck (?:this |the )?invoice sources?',
 }
 OPERATIONS = {
     **INFORMATION,
@@ -147,9 +158,11 @@ def transition(q, persona='tola'):
             if re.search(r'\b(?:' + costing[step] + r')\b', q):
                 return COMMERCIAL, step if step in VERDICTS else 'preview'
         return '', ''
+    from . import chat_line_bid_answers as answers, chat_line_bid_delivery as dispatch, chat_line_bid_prices as prices, chat_line_bid_review as bid
     from . import chat_line_emergency as emergency, chat_line_changes as changes
     from . import chat_line_delivery as delivery, chat_line_closure as closure, chat_line_archive as archive
-    for name, operations in {'commercial/v1': costing, emergency.LINE: emergency.ACTIONS,
+    bid_steps = {**answers.ACTIONS, **prices.ACTIONS, **bid.ACTIONS, **dispatch.ACTIONS}
+    for name, operations in {RFP: bid_steps, COMMERCIAL: costing, emergency.LINE: emergency.ACTIONS,
                              changes.LINE: changes.ACTIONS, closure.LINE: closure.ACTIONS,
                              archive.LINE: archive.ACTIONS, **delivery.ACTIONS, **TRANSITIONS}.items():
         for action, pattern in operations.items():
@@ -158,7 +171,14 @@ def transition(q, persona='tola'):
     return '', ''
 
 
+def recovery(q):
+    return next((name for name, pattern in RECOVERY.items() if re.search(r'\b(?:' + pattern + r')\b', q)), '')
+
+
 def command(q, line, previous, *, explicit=False):
+    requested = recovery(q)
+    if requested:
+        return requested
     if not (line or explicit or previous.get('work_id') or re.search(r'\b(?:work|review|billing reference|milestone proof|invoice)\b', q)):
         return ''
     expected = line or previous.get('line')
@@ -174,8 +194,11 @@ def plan(f, previous, hint):
     line = f.state.get('line')
     pk = work_ref(f.text)
     action = command(q, line, previous, explicit=bool(pk)) if f.state['flow'] == 'action' else ''
-    if f.state['flow'] == 'action':
+    if f.state['flow'] == 'action' and action not in RECOVERY:
         forced_line, step = transition(q, f.conversation.persona)
+        if step == 'bid_outcome' and previous.get('line') == RFP and (
+                not pk or pk == previous.get('work_id')) and not f.raw.get('project'):
+            forced_line, step = RFP, 'outcome'
         if step:
             f.state['line'] = line = forced_line
             action = step
@@ -186,7 +209,7 @@ def plan(f, previous, hint):
         if not f.raw.get('project') and not re.search(r'\b(?:my|all|another|different|other|list|invoices|issues)\b', q):
             pk = previous['work_id']
     f.state.update(action=action, work_id=pk, request_key=f.key)
-    if not line and (action in INFORMATION or action in ('proof', 'reference', 'invoice_findings', 'release_invoice')):
+    if not line and (action in INFORMATION or action in ('proof', 'reference', 'invoice_findings', 'invoice_recheck', 'release_invoice')):
         f.state['line'] = INVOICE
     if action == 'prepare_weekly':
         f.state['line'] = WEEKLY
@@ -200,7 +223,10 @@ def scope(conversation, line=''):
     # or authoring. Only explicit proposal enquiries include commercial rows.
     if line == COMMERCIAL and conversation.persona == 'chidi':
         return rows.filter(definition=COMMERCIAL, case__in=granted(conversation.actor, PROPOSAL_GRANTS))
-    return rows.filter(definition__in=set(catalogue(conversation.persona)) - {BID})
+    lines = set(catalogue(conversation.persona)) - {BID}
+    if conversation.persona == 'tola':
+        lines.add(RFP)
+    return rows.filter(definition__in=lines)
 
 
 def bound(conversation, pk):
@@ -209,6 +235,8 @@ def bound(conversation, pk):
         if record.definition == COMMERCIAL and conversation.persona == 'chidi':
             for grant in PROPOSAL_GRANTS:
                 require(conversation.actor, record.case, grant)
+        elif record.definition == RFP and conversation.persona == 'tola':
+            require(conversation.actor, record.case, 'rfp.read')
         elif record.definition not in catalogue(conversation.persona):
             raise PermissionDenied
         if not cases(conversation).filter(pk=record.case_id).exists():
@@ -226,6 +254,12 @@ def current(conversation, state):
         row = bound(conversation, state['work_id'])
         if state.get('line') != row.definition or state.get('case_id') != str(row.case_id):
             return False
+        if state.get('handover_preview'):
+            from apps.documents.contracts import digest
+            from .chat_line_support import review_packet
+            if row.definition != 'delivery-handover/v1' or cache_read(conversation, ('handover', row.pk),
+                    lambda: digest(review_packet(conversation.actor, row))) != state['handover_preview']:
+                return False
         if state.get('change_document'):
             from .chat_line_changes import controlled_document
             purpose, pk, signature = state['change_document']
@@ -250,6 +284,11 @@ def current(conversation, state):
                 return False
         if state.get('closure_head') and row.source_head_id != state['closure_head']:
             return False
+        if state.get('invoice_retry'):
+            from .chat_line_recovery import retry_pin
+            if row.definition != INVOICE or cache_read(conversation, ('retry', row.pk),
+                    lambda: retry_pin(conversation.actor, row)) != state['invoice_retry']:
+                return False
         if state.get('specialist'):
             from .specialist_packets import review_for
             review = review_for(row, conversation.actor)
@@ -346,6 +385,11 @@ def track(conversation, state):
     if pending:
         message = 'Delivery still needs verification. Check the original operation before trying again.'
         suggestions.append('Reconcile this work')
+        if data['can_record_delivery_observation'] and (row.definition != COMMERCIAL or conversation.persona == 'tola'):
+            from apps.identity.services import can
+            if can(actor, row.case, 'evidence.add'):
+                suggestions.append('Record delivery observation')
+            suggestions.append('Show delivery observations')
     elif row.status == 'cancelled':
         message = 'Work has stopped. Earlier decisions and delivery receipts remain on record.'
     elif facts['verified']:
@@ -365,8 +409,17 @@ def track(conversation, state):
             message += '\nRecorded · ' + ' · '.join(confirmed)
         if row.definition == INVOICE and not facts['sent']:
             message += '\nI don’t see a confirmed delivery receipt for this invoice.'
-        if row.definition == INVOICE and not facts['drafted'] and blocked and not polling:
-            suggestions.append('Check missing invoice information')
+        if row.definition == INVOICE and not facts['drafted'] and not polling:
+            from apps.workflows.line_stations import invoice_check
+            from .chat_line_recovery import RETRY, retry_pin
+            if retry_pin(actor, row):
+                suggestions.append(RETRY)
+            elif invoice_check(row) == 'review':
+                from .specialist_packets import review_for
+                if review_for(row, actor):
+                    suggestions.append('Show invoice source findings')
+            elif blocked:
+                suggestions.append('Check missing invoice information')
         if facts['drafted']:
             suggestions.append('Show the review packet' if row.definition == INVOICE else 'Show the draft')
         if row.definition == WEEKLY and not facts['drafted'] and not polling:
@@ -377,7 +430,7 @@ def track(conversation, state):
         suggestions.append('Show issue details')
     if row.definition == MINUTES and not facts['drafted'] and not facts['verified']:
         suggestions.append('Check meeting details')
-    station_links = {'pmo-emergency/v1': 'Show emergency', 'pmo-change/v1': 'Show change impact',
+    station_links = {RFP: 'Show bid review', 'pmo-emergency/v1': 'Show emergency', 'pmo-change/v1': 'Show change impact',
                      'delivery-go-live/v1': 'Show go-live report', 'delivery-hypercare/v1': 'Show stability',
                      'delivery-closure/v1': 'Show closure checklist', 'delivery-archive/v1': 'Show archive files',
                      'commercial/v1': 'Show costing', 'engagement/v1': 'Show engagement details', 'planning/v1': 'Show project plan',
@@ -427,8 +480,22 @@ def apply(f):
     if row.definition == COMMERCIAL and f.conversation.persona == 'chidi':
         from .chat_line_costing import finance_proposal
         return finance_proposal(f, action)
+    if action in ('observations', 'record_observation'):
+        from . import chat_line_recovery
+        return chat_line_recovery.observation(f, row, action)
     if action in CONTROLS:
         return control(f, action, invoke(f.actor, work.detail, row.pk))
+    if row.definition == RFP:
+        from . import chat_line_bid_answers as answers, chat_line_bid_delivery as dispatch, chat_line_bid_prices as prices, chat_line_bid_review as bid
+        if action in dispatch.ACTIONS:
+            return dispatch.apply(f, action)
+        if action in prices.ACTIONS:
+            return prices.pmo(f, action)
+        if action in bid.ACTIONS or action == 'preview':
+            return bid.apply(f, action, row)
+        if action in answers.ACTIONS:
+            return answers.apply(f, action)
+        raise Unavailable('Ask “Show bid answers” for the steps available on this response.')
     if row.definition in ('delivery-go-live/v1', 'delivery-hypercare/v1'):
         from . import chat_line_delivery
         if row.definition == chat_line_delivery.STABILITY:
@@ -460,6 +527,11 @@ def apply(f):
         if row.definition == steps.RELEASE:
             return steps.delivery_step(f, action)
         if row.definition == steps.SUPPORT:
+            from . import chat_line_support as support
+            if action in ('support_record', 'support_replies'):
+                return support.replies(f, action == 'support_record')
+            if action in ('preview', 'support_sources', *VERDICTS):
+                return support.review(f, action, row)
             return steps.handover(f, action)
     if row.definition == ISSUE:
         from .chat_line_reviews import issue_action

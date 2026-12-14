@@ -11,6 +11,7 @@ from apps.documents import design_review
 from apps.identity.services import can, require
 from apps.workflows import factory_go_live, factory_hypercare
 
+from . import chat_line_responses
 from .chat_line_actions import VERDICTS, recorded
 from .chat_line_attestations import collect
 from .chat_line_inputs import date_input
@@ -27,6 +28,7 @@ ACTIONS = {
         'reassess': r'reassess (?:the )?(?:hypercare|stability)',
     },
     GO_LIVE: {
+        **chat_line_responses.ACTIONS,
         'preview': r'(?:show|review|check|read) (?:me )?(?:the |this )?go live',
         'sent': r'record (?:the )?go live (?:delivery|send|sent)',
         'proof': r'(?:attach|upload|add) (?:a |the )?(?:signed )?go live (?:signature|proof|pdf)',
@@ -177,6 +179,8 @@ def delivery_source(f, panel):
 
 
 def go_live(f, action, row):
+    if action in chat_line_responses.ACTIONS:
+        return chat_line_responses.apply(f, action, row)
     panel = f.read(delivery.go_live, row.pk)
     version_id = panel['version_id']
     options = {}
@@ -203,6 +207,8 @@ def go_live(f, action, row):
                 if len(panel['proofs']) >= 2:
                     options['acceptance'] = 'Record go-live acceptance'
     if action == 'preview':
+        if panel['receipts']:
+            options['replies'] = chat_line_responses.CHECK
         lines = [f'{k} · {v}' for k, v in f.facts]
         lines.append('Delivery recorded · ' + flag(panel['sent']))
         if panel['finding']:

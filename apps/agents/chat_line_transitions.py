@@ -262,9 +262,6 @@ def handover(f, action):
     document = panel['document']
     if not document:
         raise Unavailable('No handover document has been delivered to you here.')
-    if action == 'preview':
-        return show(f, '\n\n'.join(row['heading'] + '\n' + row['text'] for row in document['sections']),
-                    suggestions=['Acknowledge handover'] if any(r['can_acknowledge'] for r in panel['receipts']) else [])
     if action != 'acknowledge_support':
         raise Unavailable('Use the current handover receipt to record your response.')
     receipt_id = f.choose('receipt', 'Receipt', [(r['id'], f"{document['title']} · v{document['version']}")

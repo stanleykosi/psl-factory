@@ -10,6 +10,7 @@ from apps.identity.services import visible_cases
 from apps.pmo import rfp_assignment_queue
 from apps.pmo.models import ActionItem
 
+from . import chat_line_bid_intake, chat_line_bid_prices, chat_line_support
 from .chat_line_closure import FINANCE, FINANCE_CHECK, FINANCE_TITLE
 from .chat_line_inputs import project
 from .chat_line_tools import Unavailable, cache_read, cases, invoke, normal, parse_when
@@ -20,10 +21,22 @@ OPTIONS = {'start': 'Start action', 'assign': 'Assign action', 'complete': 'Comp
            'reassign': 'Reassign action', 'cancel': 'Cancel action', 'reopen': 'Reopen action'}
 MILESTONE = 'milestone'
 ASSIGN_BID = 'assign_bid'
-HEADINGS = {ASSIGN_BID: 'Assign a bid manager', MILESTONE: 'Complete a milestone', 'details': 'Project actions', **OPTIONS, **FINANCE_TITLE}
+HEADINGS = {ASSIGN_BID: 'Assign a bid manager', MILESTONE: 'Complete a milestone', 'details': 'Project actions', **OPTIONS, **FINANCE_TITLE,
+            **chat_line_support.PROJECT, **chat_line_bid_intake.HEADINGS, **chat_line_bid_prices.TITLE}
+FINANCE_ACTIONS = set(FINANCE_TITLE) | set(chat_line_bid_prices.TITLE)
 
 
-def command(q):
+def command(q, persona='tola'):
+    if persona == 'chidi':
+        price = chat_line_bid_prices.finance_command(q)
+        if price:
+            return price
+    bid = chat_line_bid_intake.command(q)
+    if bid:
+        return bid
+    support = chat_line_support.command(q)
+    if support:
+        return support
     finance = re.search(r'\b(confirm|check|review|show) (?:the |this )?(?:complete |finance |project )*'
                         r'(?:milestone (?:notifications|inventory)|finance closure|closure inventory)\b', q)
     if finance:
@@ -41,6 +54,10 @@ def command(q):
 
 
 def candidates(conversation, action, *, exact=None):
+    if action in chat_line_bid_prices.TITLE:
+        if conversation.persona != 'chidi':
+            raise PermissionDenied
+        return chat_line_bid_prices.finance_cases(conversation)
     if action == ASSIGN_BID:
         actor = conversation.actor
         possible = cases(conversation).filter(pk__in=project_cases(actor).values('pk'))
@@ -57,16 +74,30 @@ def candidates(conversation, action, *, exact=None):
                 authorised.append(bid.case_id)
         return possible.filter(pk__in=authorised).order_by('title', 'pk')
     permission = 'milestone.complete' if action == MILESTONE else 'meeting.read'
+    if action in chat_line_support.PROJECT:
+        permission = 'delivery.read'
     permissions = ['delivery.finance_confirm', 'delivery.read'] if action in FINANCE_TITLE else [permission]
+    if action in chat_line_bid_intake.HEADINGS:
+        possible = cases(conversation).filter(pk__in=granted(conversation.actor, ['rfp.read']).values('pk'))
+        return possible.filter(rfpcase__current_intake__isnull=False).order_by('title', 'pk')
     permitted = granted(conversation.actor, permissions)
     return cases(conversation).filter(pk__in=visible_cases(conversation.actor).values('pk')).filter(
         pk__in=permitted.values('pk')).order_by('title', 'pk')
 
 
 def plan(f, previous):
-    action = command(normal(f.text))
+    action = command(normal(f.text), f.conversation.persona)
     f.state.update(action=action)
-    if action in FINANCE_TITLE and previous.get('action') in FINANCE_TITLE and not f.raw.get('project'):
+    if action in chat_line_bid_prices.TITLE:
+        return chat_line_bid_prices.plan(f, previous)
+    same_dossier = ((action in FINANCE_TITLE and previous.get('action') in FINANCE_TITLE) or
+                    (action in chat_line_support.PROJECT and (previous.get('action') in chat_line_support.PROJECT
+                                                            or previous.get('line') == 'delivery-handover/v1')))
+    if (action in chat_line_bid_intake.HEADINGS and previous.get('case_id') and not f.raw.get('project')
+            and (previous.get('flow') == 'bid_receipt' or previous.get('action') in chat_line_bid_intake.HEADINGS
+                 or previous.get('line') in ('commercial/v1', 'rfp-response/v1'))):
+        f.state['case_id'] = previous['case_id']
+    elif same_dossier and not f.raw.get('project'):
         if previous.get('case_id'):
             f.state['case_id'] = previous['case_id']
         if previous.get('values', {}).get('dossier_id'):
@@ -90,7 +121,7 @@ def item_rows(case):
 
 
 def current(conversation, state):
-    if state.get('action') not in HEADINGS or (conversation.persona != 'tola' and state['action'] not in FINANCE_TITLE):
+    if state.get('action') not in HEADINGS or (conversation.persona != 'tola' and state['action'] not in FINANCE_ACTIONS):
         return False
     cid = state.get('case_id')
     keys = [cid] if cid else state.get('option_cases', [])
@@ -100,6 +131,11 @@ def current(conversation, state):
                       lambda: list(candidates(conversation, state['action'], exact=keys).filter(pk__in=keys)))
     if len(rows) != len(keys):
         return False
+    if state.get('bid_id'):
+        from apps.core.factory_api import bid_pricing
+        bid = bid_pricing.finance_work(conversation.actor, state['bid_id'])
+        if not bid or str(bid.case_id) != cid or state['action'] not in chat_line_bid_prices.TITLE:
+            return False
     if state.get('assignment_id'):
         record = invoke(conversation.actor, bid_assignments.detail, cid)
         if (record['assignment'] or {}).get('id') != state['assignment_id']:
@@ -236,7 +272,7 @@ def assign_bid(f):
 
 def apply(f):
     action = f.state['action']
-    if action not in HEADINGS or (f.conversation.persona != 'tola' and action not in FINANCE_TITLE):
+    if action not in HEADINGS or (f.conversation.persona != 'tola' and action not in FINANCE_ACTIONS):
         raise PermissionDenied
     f.title = HEADINGS[action]
     cid = f.state.get('case_id')
@@ -245,6 +281,12 @@ def apply(f):
         return Reply('I couldn’t find a bid waiting for an assignment in your current PMO scope.',
                      title=f.title, status='No bid to assign', suggestions=['Log a received bid', 'Show my work'])
     project(f, None, rows=options)
+    if action in chat_line_bid_prices.TITLE:
+        return chat_line_bid_prices.finance(f)
+    if action in chat_line_bid_intake.HEADINGS:
+        return chat_line_bid_intake.apply(f)
+    if action in chat_line_support.PROJECT:
+        return chat_line_support.contract(f)
     if action in FINANCE_TITLE:
         from .chat_line_closure import finance
         return finance(f)

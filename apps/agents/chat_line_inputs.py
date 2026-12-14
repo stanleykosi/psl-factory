@@ -390,7 +390,7 @@ def capture_bid(f):
     return Reply(f'I recorded {reference} in {name}. The next step is to assign the project manager for costing.',
                  state={'flow': 'bid_receipt', 'case_id': case_id, 'receipt_id': receipt['receipt_id']},
                  title='Bid received', status='Recorded', links=[link('Open bid', f'/received-bids/{case_id}')],
-                 suggestions=['Assign a bid manager'])
+                 suggestions=['Assign a bid manager', 'Show received bid document'])
 
 
 def meeting(f, common):

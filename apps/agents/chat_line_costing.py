@@ -10,6 +10,7 @@ from apps.identity.services import require
 from apps.pmo import commercial_stations as stations
 from apps.pmo.rate_card import RUNNING_COSTS
 
+from . import chat_line_sow
 from .chat_line_actions import VERDICTS, recorded
 from .chat_line_inputs import date_input
 from .chat_line_reviews import decision, show, versions
@@ -18,6 +19,7 @@ from .chat_types import link
 
 
 ACTIONS = {
+    **chat_line_sow.ACTIONS,
     'draft_scope': r'(?:propose|draft|suggest|write) (?:a |the |this )?(?:project |bid )?scope',
     'draft_estimates': r'(?:propose|draft|suggest|prepare) (?:the |an |this )?(?:team |project )?estimates?',
     'draft_milestones': r'(?:propose|draft|suggest) (?:the |some )?(?:project )?milestones',
@@ -399,8 +401,10 @@ def apply(f, action):
         f.facts.append(('Total', panel['total']))
     if panel['closure']:
         f.facts.append(('Closed', panel['closure']['reason']))
-        if action not in ('preview', 'approvals'):
+        if action not in ('preview', 'approvals', 'sow_status'):
             raise Unavailable('This line is closed. ' + panel['closure']['reason'])
+    if action in chat_line_sow.ACTIONS:
+        return chat_line_sow.apply(f, panel, action)
     if action in ('bid_price', 'bid_outcome'):
         return bid(f, panel, action)
     if action.removeprefix('draft_') in LABELS:
@@ -428,6 +432,8 @@ def apply(f, action):
         suggestions.extend(next_actions.get(step.get('target'), []))
         if panel['can_prepare_bid_price']:
             suggestions.append('Prepare bid price')
+    if panel['document_version_id'] and step.get('for_you') and not panel['closure']:
+        suggestions.append(chat_line_sow.STATUS)
     if (panel['bid_outcome'] or {}).get('can_record'):
         suggestions.append('Record bid outcome')
     bits = [step.get('text') or panel['waiting'] or panel['path_label']]

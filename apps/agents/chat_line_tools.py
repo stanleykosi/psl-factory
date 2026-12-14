@@ -195,8 +195,15 @@ ALIASES = {
     'locator': ('statement reference', 'locator'), 'transaction_ref': ('transaction reference', 'bank reference'),
     'party': ('responder',), 'channel': ('channel',), 'responded_at': ('reply time',),
     'source_ref': ('source reference',), 'sent_to': ('sent to',), 'sent_on': ('sent on',),
-    'where': ('address',), 'how': ('how',), 'answer': ('client reply',), 'answered_on': ('answered on',),
+    'where': ('address',), 'how': ('how',), 'answer': ('client reply', 'new answer'), 'answered_on': ('answered on',),
     'planned_start': ('planned start', 'start date'), 'brief': ('brief', 'project brief'), 'client_name': ('client name',),
+    'client_title': ('client title',), 'duration': ('duration',), 'starts_on': ('starts on',),
+    'customer_date': ('customer date', 'customer decision date'), 'reminder': ('reminder',), 'remind_at': ('remind at',),
+    'currency': ('currency',), 'message': ('message', 'wording'), 'route': ('route',), 'loss_reason': ('loss reason',),
+    'price_target': ('price line', 'price target'), 'terms': ('terms', 'new terms'),
+    'cover_note': ('cover note',), 'file_extension': ('file extension', 'file type'), 'file_count': ('file count',),
+    'file_size_rule': ('size rule',), 'file_size_bytes': ('byte limit',), 'requirement_key': ('requirement',), 'disposition': ('disposition', 'coverage'), 'page_number': ('page',),
+    'timing': ('timing',), 'required': ('support required',), 'gaps': ('gaps',),
     'contact_name': ('contact name',), 'email': ('email',), 'summary': ('summary',), 'purpose': ('purpose',),
     'held_at': ('held at',), 'decisions': ('decisions',), 'participants': ('participants',), 'followups': ('actions',),
     'method': ('method',), 'signer_name': ('signer',), 'sow_locator': ('sow reference',), 'prd_locator': ('prd reference',),
@@ -463,7 +470,7 @@ class Flow:
         code = digest([str(self.conversation.pk), self.state.get('flow'), self.state.get('line'),
                        self.state.get('work_id'), self.state.get('case_id'), phrase, facts,
                        self.state.get('files', {}), self.state.get('reads', []), self.facts])
-        allowed = {normal(phrase)}
+        allowed = {phrase.casefold(), normal(phrase)}
         if ordinary:
             allowed.update(('confirm', 'yes', 'yes please', 'go ahead', 'yes go ahead', 'start it', 'do it'))
         if (self.waiting == 'confirm' and code == self.confirmation and not self.edited
@@ -480,13 +487,18 @@ class Flow:
         """Pin the exact authorised read used to present a select list or review."""
         data = invoke(self.actor, fn, *args, query=query)
         name = fn.__module__.rsplit('.', 1)[-1] + '.' + fn.__name__
-        self.state.setdefault('reads', []).append([name, list(args), query, read_pin(data)])
+        self.state.setdefault('reads', []).append([name, list(args), query, read_pin(data, name)])
         return data
 
 
-def read_pin(data):
+def read_pin(data, name=''):
     # Request timestamps move on each read, while all authorising records remain pinned.
-    return digest({key: value for key, value in data.items() if key != 'as_of'})
+    # Adding a private attachment can change the native upload picker between
+    # turns. Chat selects only explicit attachments, pinned separately by SHA.
+    volatile = {'as_of'}
+    if name == 'commercial.desk':
+        volatile.add('owned_files')
+    return digest({key: value for key, value in data.items() if key not in volatile})
 
 
 def cache_read(conversation, key, load):
@@ -506,8 +518,8 @@ def current_reads(conversation, state):
     from apps.core.factory_api import (
         accounting_work, archive_files, assets, bank_payments, bid_assignments, business_units, changes, closure, commercial, delivery, documents, emergency, engagements, escalations, hypercare,
         commercial_decisions, forecasting, intake_sources, invoice_recovery, issues, leadership_reports, ledger,
-        meeting_records, minutes, planning, project_operations, project_rates, proposal_discount, schedule_work, sow,
-        weekly_reports, work, work_information,
+        bid_delivery, bid_submission, bid_pricing, bid_requirements, bid_responses, bid_review, commands, received_bids, go_live_replies, meeting_records, minutes, planning, project_operations, project_rates, proposal_discount, schedule_work, sow,
+        support_contract, support_replies, weekly_reports, work, work_information, work_proofs, work_tracking,
     )
     from .chat_line_billing import READERS as billing_readers
     # Only listed GET operations, even when decoding an old or damaged turn.
@@ -515,6 +527,11 @@ def current_reads(conversation, state):
                bid_assignments.detail, business_units.detail, business_units.intake_options, forecasting.detail, ledger.detail,
                changes.detail, changes.version, closure.checklist, closure.finance_options, commercial.desk, documents.preview,
                delivery.overview, delivery.go_live, hypercare.detail, hypercare.events,
+               bid_submission.detail, bid_delivery.portal, bid_delivery.followup, bid_responses.outcomes,
+               bid_pricing.detail, bid_review.detail, commands.bid_pack,
+               bid_responses.answers, bid_requirements.clarifications,
+               bid_responses.team_inputs, received_bids.receipt, received_bids.document,
+               go_live_replies.detail, go_live_replies.decline_options,
                commercial_decisions.detail, invoice_recovery.milestone_proof, project_rates.detail,
                proposal_discount.detail, schedule_work.detail, sow.detail,
                delivery.planning_exit, delivery.release_register, delivery.support_publication, delivery.support_receipt,
@@ -522,14 +539,16 @@ def current_reads(conversation, state):
                intake_sources.forecast_selection, intake_sources.options, issues.register, issues.work_detail, issues.milestone_options,
                leadership_reports.options, leadership_reports.detail, minutes.detail, meeting_records.options,
                planning.detail, project_operations.action, project_operations.milestone_options,
-               weekly_reports.detail, work.task, work_information.detail, *billing_readers)
+               support_contract.read, support_replies.options,
+               weekly_reports.detail, work.task, work_information.detail, work_proofs.proofs, work_tracking.tracking,
+               work_tracking.delivery_observations, *billing_readers)
     allowed = {fn.__module__.rsplit('.', 1)[-1] + '.' + fn.__name__: fn for fn in readers}
     for name, args, query, pin in state.get('reads', []):
         fn = allowed.get(name)
         if fn is None or fn.operation['method'] != 'GET':
             return False
         now = cache_read(conversation, (name, digest([args, query])),
-                         lambda: read_pin(invoke(conversation.actor, fn, *args, query=query)))
+                         lambda: read_pin(invoke(conversation.actor, fn, *args, query=query), name))
         if now != pin:
             return False
     return True
