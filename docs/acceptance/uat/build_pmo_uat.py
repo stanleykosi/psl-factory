@@ -634,7 +634,7 @@ rows = [
     ("Pass / Fail values", "Pass · Fail · Blocked (could not run the step) · N/A (does not apply)."),
     ("Test data", "Use sample projects only, not live client data. Suggested story: Harbourline Fleet Tracker for Harbourline Fresh Foods Ltd (sample), bid HFF-RFP-2026-014."),
     ("Values PSL has not set", "Where PSL has not yet confirmed a business value (a rate, a rule or a threshold), the system shows 'PSL to confirm' instead of a number. This is expected and is not a defect."),
-    ("Test environment", "[Link and test accounts to be shared separately by the Product Studio team]"),
+    ("Test environment", "Use the test link and the login details Product Studio has already sent to the PMO team. Sign in with the account for the role named in each step."),
 ]
 for k, v in rows:
     rm.set(r, 1, k, BOLD)
