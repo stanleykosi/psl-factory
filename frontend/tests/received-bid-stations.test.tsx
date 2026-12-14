@@ -69,7 +69,8 @@ describe('Read the bid', () => {
     expect(screen.getByText('YOUR TURN')).toBeTruthy();
     for (const label of ['Client', 'Bid title', 'Reference', 'Received', 'Deadline', 'How to submit']) expect(screen.getByRole('group', { name: label })).toBeTruthy();
     // a value the bid does not give is marked, never filled in
-    expect(screen.getAllByText('Not in the bid').length).toBeGreaterThan(0);
+    // The receipt is a separate read and can arrive after the station headings.
+    expect((await screen.findAllByText('Not in the bid')).length).toBeGreaterThan(0);
     expect(document.querySelector('.sl-source__chip')).toBeNull();
     expect(screen.queryByRole('button', { name: /^(Keep|Edit|Remove)$/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Why? Reference' }));
