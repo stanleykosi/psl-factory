@@ -28,6 +28,8 @@ class SpecialistEvidenceTests(SimpleTestCase):
                 openrouter.completion('different-model','Check a record','Sample')
         self.assertEqual(requests[0]['provider'], {'data_collection':'deny','ignore':['wafer']})
         self.assertEqual(requests[1]['provider'], {'data_collection':'deny'})
+        for body in requests:
+            self.assertFalse({'max_tokens', 'max_completion_tokens', 'max_output_tokens'} & body.keys())
         self.assertEqual((receipt['generation'],receipt['provider'],receipt['completion_tokens']),('2','sample-route',17))
         self.assertNotIn('finding_source',receipt)
 
