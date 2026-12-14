@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from apps.core.models import Audit, Evidence
 from apps.core.services import add_evidence
+from apps.identity.finance_projects import FINANCE_PROJECT_ACTIONS
 from apps.identity import intake, staff, teams
 from apps.identity.factory_access import project_cases
 from apps.identity.models import Grant
@@ -215,9 +216,11 @@ class BidPmAssignmentTests(TestCase):
         with self.assertRaises(PermissionDenied):
             queue.assign(self.pat, self.project.pk, self.bid.pk, self.fresh(self.camala), 'PMO Lead',
                          'Inactive account.', rev(self.project))
-        # Nothing was written: no PM in Who does what, no grants, no assignment.
+        # Nothing was written: no PM in Who does what, no grants, no assignment. The Finance Lead named in Who does
+        # what holds only the invoice line's actions on the project, by her role (#370, 14 Dec 2026); nothing else.
         self.assertNotIn('PM', {v['role'] for v in in_force(self.project)[1]})
-        self.assertFalse(Grant.objects.filter(case=self.project, user__in=[self.fin, self.camala]).exists())
+        self.assertFalse(Grant.objects.filter(case=self.project, user__in=[self.fin, self.camala])
+                         .exclude(user=self.fin, action__in=FINANCE_PROJECT_ACTIONS).exists())
         self.assertFalse(RFPAssignment.objects.filter(intake=self.bid).exists())
 
     def test_the_pmo_lead_takes_the_bid_as_pm_under_one_window_and_independence_is_unchanged(self):
