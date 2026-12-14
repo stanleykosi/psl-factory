@@ -1,6 +1,7 @@
 """The Overview's revenue block: figures from real invoices and cash, per period, per authorised reader."""
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -71,15 +72,19 @@ class OverviewRevenueTests(TestCase):
         self.assertIsNone(revenue['sources'][1]['figures'])
         self.assertEqual(Decimal(revenue['sources'][0]['weekly'][-1]['received']), Decimal('50'))
 
-    def test_previous_period_holds_earlier_cash_and_invoices(self):
+    def test_previous_period_holds_earlier_invoices(self):
+        # Records are append-only, so the page is read ten days later instead of the invoice being back-dated.
         issue = self.issued()
-        InvoiceIssue.objects.filter(pk=issue.pk).update(created_at=timezone.now() - timedelta(days=10))
-        revenue = self.read(period='7d').json()['revenue']
+        later = timezone.localdate() + timedelta(days=10)
+        with patch('apps.finance.overview_revenue.timezone.localdate', return_value=later):
+            revenue = self.read(period='7d').json()['revenue']
+            longer = self.read(period='30d').json()['revenue']
         self.assertEqual(revenue['totals']['invoiced'], {'value': '0.00', 'previous': amount(issue.invoice.amount)})
         self.assertEqual(revenue['totals']['invoices_sent'], 0)
         # Still owed carries over: invoiced before this period and not yet paid.
         self.assertEqual(Decimal(revenue['totals']['still_owed']['value']), issue.invoice.amount)
         self.assertEqual(Decimal(revenue['totals']['still_owed']['previous']), issue.invoice.amount)
+        self.assertEqual(Decimal(longer['totals']['invoiced']['value']), issue.invoice.amount)
 
     def test_a_person_without_finance_access_gets_no_revenue(self):
         self.issued()
@@ -96,16 +101,15 @@ class OverviewRevenueTests(TestCase):
         Grant.objects.filter(case=self.case, user=self.actor, action='finance.read').update(active=False)
         self.assertIsNone(self.read().json()['revenue'])
 
-    def test_unknown_amounts_are_blank_not_zero(self):
-        # With nothing issued or received the sums are real zeros; unknown overdue (an open invoice with no due date) is null.
+    def test_an_unknown_due_date_makes_overdue_unknown_not_zero(self):
         issue = self.issued()
-        from apps.finance.models import Invoice
-
+        self.assertEqual(Decimal(self.read().json()['revenue']['totals']['overdue']['value']), issue.invoice.amount)
+        with patch('apps.finance.signed_billing.due', return_value=None):
+            totals = self.read().json()['revenue']['totals']
+        self.assertIsNone(totals['overdue']['value'])
+        self.assertIsNone(totals['overdue_clients'])
+        self.assertEqual(Decimal(totals['still_owed']['value']), issue.invoice.amount)
         self.assertEqual(self.read().json()['revenue']['totals']['received']['value'], '0.00')
-        Invoice.objects.filter(pk=issue.invoice_id).update(due_date=None)
-        totals = self.read().json()['revenue']['totals']
-        self.assertIsNotNone(totals['still_owed']['value'])
-        self.assertEqual(Decimal(totals['overdue']['value']), issue.invoice.amount)
 
     def test_refused_periods(self):
         for query in ({'period': 'forever'}, {'period': 'custom'}, {'period': 'custom', 'from': 'x', 'to': '2020-01-01'},
