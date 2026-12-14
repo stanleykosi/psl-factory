@@ -95,6 +95,38 @@ def reply(view,question,key=''):
     return '\n'.join(text)[:3900]
 
 
+def pending_inputs(actor, case, period, kind):
+    """Answer from the same scoped plan as the report drawer, without sending books to a model."""
+    from apps.finance.generation import plan
+    from apps.documents.contracts import digest
+    result = plan(actor,case.pk,period,kind)
+    lines = [f"{TITLES[kind]} · {period}. No draft yet."]
+    books = result.get('books')
+    pin = result['pin']
+    hints = {}
+    if books:
+        pin = digest(['finance-input-answer/1',pin,books.get('pin'),books['message']])
+        lines.append(books['message'])
+        if books['state']=='ready':
+            lines += books['summaries']
+            hints = {x['source']:x['message'] for x in books['guidance']}
+            current = next((m for m in books['amounts'] if m['month']==period),None)
+            if current:
+                lines.append(f"Posted sales {display(current['sales'])}. "
+                             f"Net result {display(current['profit'])}. These are before Finance adjustments.")
+    for item in result['inputs']:
+        gaps = item['gaps']
+        details = ' '.join(gaps) if gaps else 'received'
+        advice = hints.get(item['source'])
+        if advice and item['status']=='missing':
+            # Keep dated gaps and checked-fee links in the conversation.
+            details = ' '.join([advice, *(g for g in gaps if g.startswith(('Supply records','Found ')))])
+        lines.append(item['title']+' — '+details)
+    return '\n'.join(lines)[:3900],[dict(label='Finance inputs',
+        url=f"/finance/reports?case={case.pk}&period={period}&generate={kind}",
+        record={'field':'report_inputs','pk':str(case.pk),'pin':pin})]
+
+
 def for_chat(conversation,question):
     if conversation.persona!='chidi':
         return None
@@ -125,17 +157,15 @@ def for_chat(conversation,question):
     rows = list(options.select_related('case').prefetch_related('actions').order_by('case','period','-version')
                 .distinct('case','period')[:2])
     if not rows:
-        if period and input_question and cases.count()==1:
-            from apps.finance.generation import plan
-            case = cases.get()
-            month = period
-            result = plan(conversation.actor,case.pk,month,kind)
-            lines = [f"{TITLES[kind]} · {month}. No draft yet."]
-            for item in result['inputs']:
-                lines.append(item['title']+' — '+(' '.join(item['gaps']) if item['gaps'] else 'received'))
-            return '\n'.join(lines)[:3900],[dict(label='Finance inputs',
-                url=f"/finance/reports?case={case.pk}&period={month}&generate={kind}",
-                record={'field':'report_inputs','pk':str(case.pk),'pin':result['pin']})]
+        if period and input_question and 1 <= int(period[5:]) <= 12:
+            # Project questions stay in their selected case. Only a Finance Lead
+            # with the company's live grant can default to the organisation books.
+            from apps.finance.report_ledger import company_home
+            case = company_home(conversation.actor) if conversation.scope!='project' else None
+            if case and cases.filter(pk=case.pk).exists():
+                return pending_inputs(conversation.actor,case,period,kind)
+            if cases.count()==1:
+                return pending_inputs(conversation.actor,cases.get(),period,kind)
         return None
     if len(rows)>1:
         return ('I found several matching reports. Choose a workspace and month in Finance reports.',

@@ -5,6 +5,7 @@ The Railway read-only diagnostic covers the real Intuit response separately.
 """
 from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
@@ -59,6 +60,36 @@ class Controls(SimpleTestCase):
         self.assertEqual(ledger.monthly_summary(data)[0],dict(month='2026-01',sales='1000.00',profit='650.00'))
         data['accounts'][1]['monthly']=[None]
         self.assertIsNone(ledger.monthly_summary(data)[0]['sales'])
+        self.assertIsNone(ledger.monthly_summary(data)[0]['profit'])
+        self.assertIn("No posted sales were found for 2026-01", ledger.advice(
+            SimpleNamespace(payload=data), "accounts")["sales"])
+        data['accounts'][1]['monthly']=['0.00']
+        self.assertEqual(ledger.monthly_summary(data)[0]['sales'],'0.00')
+        self.assertEqual(ledger.monthly_summary(data)[0]['profit'],'-350.00')
+
+    def test_cash_and_balance_controls_respect_missing_amounts_and_exclude_placements(self):
+        def statement(**totals):
+            rows = [dict(group=k, Summary={'ColData':[{}, {'value':v}]}) for k,v in totals.items()]
+            return {'Columns':{'Column':[{'ColType':'Account'},{'ColType':'Money'}]},'Rows':{'Row':rows}}
+        reports = {
+            'cash':statement(BeginningCash='80.00',OperatingActivities='40',InvestingActivities='-10',
+                             FinancingActivities='0',CashIncrease='30',EndingCash='110',NetIncome='50'),
+            'balance':statement(TotalAssets='210',TotalLiabilitiesAndEquity='210',BankAccounts='110',NetIncome='50')}
+        chart = {str(i):{'type':t} for i,t in enumerate(('Bank','Other Current Asset','Equity','Income'))}
+        close = {'0':Decimal('110'),'1':Decimal('100'),'2':Decimal('-160'),'3':Decimal('-50')}
+        start = {'0':Decimal('80')}
+        control = reader.controls(reports,chart,close,start)
+        self.assertEqual(len(control['checks']),9)
+        self.assertTrue(all(control['checks'].values()))
+        self.assertIn('closing ₦110.00',' '.join(ledger.control_summary({'controls':control})))
+        reports['cash']['Rows']['Row'][1]['Summary']['ColData'][1]['value']=''
+        control = reader.controls(reports,chart,close,{'0':Decimal('79')})
+        self.assertIsNone(control['checks']['movement'])
+        self.assertIs(control['checks']['opening'],False)
+        self.assertIn('opening bank balances',' '.join(ledger.control_summary({'controls':control})))
+        reports['cash']['Rows']['Row'].append(reports['cash']['Rows']['Row'][0])
+        with self.assertRaises(qb.Unavailable):
+            reader.controls(reports,chart,close,start)
 
     def test_closed_period_and_single_selection(self):
         from types import SimpleNamespace
@@ -123,6 +154,45 @@ class LedgerReports(TestCase):
         self.assertEqual(self.post(path,**body).status_code,409)
         return ReportInput.objects.get(pk=response.json()['id'])
 
+    def test_waiting_run_sees_new_grant_once_and_respects_actor(self):
+        from apps.finance import preparation
+        from apps.finance.report_models import ReportPreparation
+
+        job = ReportPreparation.objects.create(actor=self.lead,case=self.case,period='2026-01',
+            kind='accounts',state='waiting',revision=1,available=timezone.now())
+        def start():
+            return preparation.request_run(self.lead,self.case.pk,job.period,job.kind)
+        self.assertFalse(ledger.needs_check(self.member,self.case,job.period,job.kind))
+        self.assertEqual(start()['state'],'queued')
+        self.assertEqual(start()['revision'],2)
+        ReportPreparation.objects.filter(pk=job.pk).update(state='waiting')
+        self.reading('company')
+        self.assertEqual(start()['state'],'waiting')
+        self.assertEqual(start()['revision'],2)
+        self.assertEqual(preparation.request_run(self.lead,self.case.pk,job.period,job.kind,
+                                                refresh_books=True)['revision'],3)
+
+    def test_chidi_cites_the_current_authorised_reading_before_a_draft(self):
+        from apps.agents.report_answers import for_chat
+        self.reading('company')
+        question='What inputs are missing for January 2026 management accounts?'
+        def answer(actor):
+            conversation = SimpleNamespace(persona='chidi',scope='project',actor=actor,case=self.case,case_id=self.case.pk)
+            return for_chat(conversation,question)
+        reply,refs=answer(self.lead)
+        self.assertIn('Posted sales ₦1,000.00',reply)
+        self.assertIn('Net result ₦650.00',reply)
+        self.assertIn('No budget was returned',reply)
+        self.assertNotIn('Private account',reply)
+        self.assertNotIn('Posted sales',answer(self.member)[0])
+        self.reading('company',changed=True)
+        self.assertNotEqual(answer(self.lead)[1],refs)
+        self.consent.status='disconnected'
+        self.consent.save()
+        reply,new_refs=answer(self.lead)
+        self.assertNotEqual(new_refs,refs)
+        self.assertNotIn('Posted sales',reply)
+
     def test_lead_only_and_no_grant_crossover(self):
         self.reading('company')
         self.assertEqual(self.client.get('/api/v1/finance/reports').json()['company']['id'],str(self.case.pk))
@@ -139,6 +209,17 @@ class LedgerReports(TestCase):
         self.assertNotIn('books',self.client.get(self.url('accounts')).json())
         self.assertIn(self.post(path,**body).status_code,(403,409,422))
         self.assertFalse(ReportLedgerSource.objects.exists())
+
+    def test_statement_mismatch_holds_the_affected_mapping_only(self):
+        data = sample('company')
+        data['controls'] = {'checks':{'banks':False, 'earnings':True},'values':{}}
+        ReportLedgerReading.objects.create(case=self.case,actor=self.lead,period=data['period'],
+            lane='company',grant=self.tag,payload=data,
+            fingerprint=ledger.fingerprint(self.case,data['period'],'company',self.tag,data))
+        path,body = self.choices('accounts','position')
+        self.assertEqual(self.post(path,**body).status_code,422)
+        self.assertFalse(ReportLedgerSource.objects.exists())
+        self.confirm('accounts','costs')
 
     def test_finance_can_replace_synthetic_file_with_a_confirmed_schedule(self):
         self.finances()

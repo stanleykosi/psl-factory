@@ -66,7 +66,8 @@ def statement(company, token, name, start, end, *, monthly=False):
     require(header['ReportName'] == name and header.get('StartPeriod') == params['start_date']
             and header.get('EndPeriod') == params['end_date'], 'period_mismatch')
     require(header.get('Currency') == 'NGN', 'wrong_currency')
-    require(header.get('ReportBasis') == 'Accrual', 'wrong_basis')
+    if name != 'CashFlow' or header.get('ReportBasis'):
+        require(header.get('ReportBasis') == 'Accrual', 'wrong_basis')
     require(not any(o.get('Name') == 'NoReportData' and str(o.get('Value')).lower() == 'true'
                     for o in header.get('Option', [])), 'no_data')
     return data
@@ -189,6 +190,66 @@ def age(company, token, through):
     return len([x for x in ledger['rows'] if not x['total']])
 
 
+def control_totals(report, names):
+    """Read typed report groups only. Ignore localised captions and account labels."""
+    columns = report['Columns']['Column']
+    require([c['ColType'] for c in columns] == ['Account', 'Money'])
+    values = {}
+
+    def collect_rows(items, depth=0):
+        require(depth <= 16 and isinstance(items, list))
+        for row in items:
+            key = row.get('group')
+            if key in names:
+                require(key not in values, 'duplicate_section')
+                cells = row['ColData'] if 'ColData' in row else row['Summary']['ColData']
+                require(len(cells) == 2)
+                values[key] = value(cells[1])
+            if 'Rows' in row:
+                collect_rows(row['Rows'].get('Row', []), depth+1)
+
+    collect_rows(report['Rows']['Row'])
+    return {alias: values.get(group) for group,alias in names.items()}
+
+
+def controls(reports, chart, closing, previous):
+    """Reconcile independent reports. A provider subtotal isn't a schedule or a forecast."""
+    data, checks = {}, {}
+    def balance(types, accounts=closing):
+        values = [amount for key,amount in accounts.items() if chart[key]['type'] in types]
+        return sum(values) if values else None
+
+    def check(name, value, *parts):
+        if value is None or any(item is None for item in parts):
+            checks[name] = None
+        else:
+            checks[name] = value == sum(parts)
+
+    income = balance(PROFIT)
+    profit = -income if income is not None else None
+    if 'balance' in reports:
+        bs = control_totals(reports['balance'], {
+            'TotalAssets':'assets','TotalLiabilitiesAndEquity':'other_side',
+            'BankAccounts':'banks','NetIncome':'result'})
+        check('balanced', bs['assets'], bs['other_side'])
+        check('assets', bs['assets'], balance(ASSETS))
+        check('banks', bs['banks'], balance({'Bank'}))
+        check('result', bs['result'], profit)
+        data.update(bs)
+    if 'cash' in reports:
+        cf = control_totals(reports['cash'], {
+            'NetIncome':'earnings','OperatingActivities':'operating',
+            'InvestingActivities':'investing','FinancingActivities':'financing',
+            'CashIncrease':'movement','BeginningCash':'opening','EndingCash':'closing'})
+        check('earnings', cf['earnings'], profit)
+        check('movement', cf['movement'], cf['operating'], cf['investing'], cf['financing'])
+        check('bridge', cf['closing'], cf['opening'], cf['movement'])
+        check('opening', cf['opening'], balance({'Bank'}, previous))
+        check('closing', cf['closing'], balance({'Bank'}))
+        data.update(cf)
+    return dict(values={k:string(v) for k,v in data.items()}, checks=checks)
+
+
 def collect(company, token, period, lane, today):
     """One reporting cut. A partial month must never be described as a month end."""
     require(lane in ('company', 'receivables', 'forecast'))
@@ -208,7 +269,9 @@ def collect(company, token, period, lane, today):
         jobs['opening'] = lambda: statement(company, token, 'TrialBalance', opening.replace(month=1, day=1), opening)
     if lane == 'company':
         jobs['income'] = lambda: statement(company, token, 'ProfitAndLoss', start, through, monthly=True)
-    optional = {'JournalEntry': True}
+        jobs['balance'] = lambda: statement(company, token, 'BalanceSheet', start, through)
+        jobs['cash'] = lambda: statement(company, token, 'CashFlow', start, through)
+    optional = {'JournalEntry': True, 'Deposit': True, 'Transfer': True, 'Purchase': True}
     if lane == 'company':
         optional.update(Class=False, Department=False, Budget=False)
     if lane == 'receivables':
@@ -224,9 +287,9 @@ def collect(company, token, period, lane, today):
     with ThreadPoolExecutor(max_workers=3) as pool:
         reads = {key: pool.submit(task) for key, task in jobs.items()}
         for key, read in reads.items():
-            if key in optional or key == 'ageRows':
+            if key in optional or key in ('ageRows', 'balance', 'cash'):
                 try:
-                    counts[key] = read.result()
+                    (result if key in ('balance', 'cash') else counts)[key] = read.result()
                 except qb.Unavailable as exc:
                     if str(exc) in ('reconnect', 'not_permitted', 'rate_limit'):
                         raise
@@ -263,8 +326,14 @@ def collect(company, token, period, lane, today):
             continue
         items.append(dict(**account, opening=string(previous.get(key)), closing=string(closing.get(key)),
                           monthly=months.get(key, []), journal=movements.get(key)))
-    return dict(period=period, lane=lane, through=through.isoformat(), start=month.isoformat(),
-                complete=through == end and end < today, accounts=items, counts=counts, issues=issues)
+    result_set = dict(period=period, lane=lane, through=through.isoformat(), start=month.isoformat(),
+                      complete=through == end and end < today, accounts=items, counts=counts, issues=issues)
+    if lane == 'company':
+        try:
+            result_set['controls'] = controls(result, chart, closing, previous)
+        except (qb.Unavailable, KeyError, TypeError, ValueError, IndexError, AttributeError, ArithmeticError):
+            issues['controls'] = 'unavailable'
+    return result_set
 
 
 def capture(company, token, period, lane, today):
