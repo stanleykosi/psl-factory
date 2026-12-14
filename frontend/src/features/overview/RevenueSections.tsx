@@ -156,7 +156,7 @@ function Chart({ revenue, phone }: { revenue: Revenue; phone: boolean }) {
         </text>
       ))}
       {invoiced && endI !== null && endI > endR && <rect x={g.x1 - gapWidth} y={Y(endI)} width={gapWidth} height={Y(endR) - Y(endI)} fill="var(--waiting-tint)" opacity="0.6" />}
-      <polyline points={line(previous)} fill="none" stroke="#9AA1A5" strokeWidth="2" strokeDasharray="5 4" />
+      <polyline points={line(previous)} fill="none" stroke="var(--ink-subtle)" strokeWidth="2" strokeDasharray="5 4" />
       {invoiced && <polyline points={line(invoiced)} fill="none" stroke="var(--ink)" strokeWidth="2.5" />}
       <polyline points={line(received)} fill="none" stroke="var(--verified)" strokeWidth="4" />
       {invoiced && endI !== null && <circle cx={g.x1} cy={Y(endI)} r="4" fill="var(--ink)" />}
@@ -268,7 +268,7 @@ function Weekly({ source, phone }: { source: Source; phone: boolean }) {
       <line x1="4" y1="32" x2={w - 4} y2="32" stroke="var(--rule-soft)" strokeWidth="1" />
       <polyline points={str(solid)} fill="none" stroke="var(--verified)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
       {partial && <polyline points={str(pts.slice(-2))} fill="none" stroke="var(--verified)" strokeWidth="2.5" strokeDasharray="3 3" />}
-      {partial && <circle cx={tail[0]} cy={tail[1]} r="3.5" fill="#fff" stroke="var(--verified)" strokeWidth="2" />}
+      {partial && <circle cx={tail[0]} cy={tail[1]} r="3.5" fill="var(--surface)" stroke="var(--verified)" strokeWidth="2" />}
     </svg>
   );
 }
