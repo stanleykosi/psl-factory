@@ -1,9 +1,9 @@
 {
   "finance_outcomes_20261213": {
-    "completed": "Six Finance Lead outcomes, source subscriptions, review inbox, invoice decisions and explicit send, payment evidence, checked allocations and payment summary formatting.",
-    "current": "All four reports verified with 12 distinct live model receipts on final drafts. November training invoice issued and delivered once. Project billing changes integrated on the branch.",
-    "next": "Check payment evidence and the new usage-only projection. Compare the reports with Finance-approved records when supplied.",
-    "inputs": "Real service records, Finance classifications and coverage, bank and HR data and QuickBooks discovery remain separate from the test extracts."
+    "completed": "Six Finance Lead choices. All four synthetic reports reached approval with live model receipts. Verified usage to internal invoice issue, allocation, receivables and cash planning. Connected read-only accounting review, account matching and human confirmation of dated source schedules.",
+    "current": "The production grant and private April template index were checked. Review the accounting differences with Finance. The tested company books do not establish an invoice-to-payment match or a business-unit split by themselves.",
+    "next": "Use the company workspace for the first signed close. Compare all four outputs with the matching source periods. Confirm recipient and transport evidence before any external send.",
+    "inputs": "Customer sales, delivery and rates, payroll totals, shared costs, budgets, period adjustments, customer allocations, spendable accounts and future commitments need business confirmation."
   },
   "operations_chat_20261214": {
     "implemented": "Finance and PMO chat with role-aware work, process starts, invoice controls, plan and service-activity confirmation, report readiness and missing input guidance, dated QuickBooks analyses, incomplete workbooks, corrections and on-device dictation.",

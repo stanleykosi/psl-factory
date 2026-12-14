@@ -12,6 +12,16 @@ Railway PostgreSQL passed 26 API and boundary tests, 39 invoice and accounting i
 
 ## 14 December 2026 · Invoice recovery on Railway
 
+### Connected accounting evidence
+
+On the design service, re-opened the approved training editions and compared the workbooks with their saved publication hashes. Sixteen approved editions had 48 distinct OpenRouter generation receipts. Excluded four older fallback editions from real-model evidence. The 2024 April accounts and business-unit editions contained 14 and 8 sheets. The linked December 2026 receivables and January 2027 forecast contained 8 and 4. The four approved samples have 12 distinct receipts. The paid and unpaid usage invoices carried separate allocations and outstanding balances.
+
+Read-only production checks found the active grant, validated the private April reference, checked the April and November trial balances and monthly results and passed all nine cross-statement checks for each month. Separately inspected the June ageing and ledger overlap and the opening bank schedule. Some workbook and ledger balances differ. No production report was approved. No company data was needed for the external model tests.
+
+Railway PostgreSQL 16 on ae3e1266c passed 76 tests and the migration check. Its first frontend run passed 206 of 211. Aligned the issue summary, contact, internal register and failed refresh. On 166fada3b GitHub passed 6,244 frontend tests across 299 files. The Railway rerun on a39183b1e passed the type check and 212 targeted tests across eight files. All twelve blank file headers matched the Railway reader. Regression fixtures and isolated mail tests do not establish provider delivery.
+
+### Earlier work on the same day
+
 The isolated November usage request produced eight live readings and three route and review pairs. Its original source was only a label. The member received zero private readings and the lead received two at the first stop. The Finance Lead resolved three source checks in the browser against the accepted usage and price records. The invoice for 2,400 requests at ₦2.50 plus ₦450 tax required a unique source reference before approval. The same lead then approved and explicitly requested sending. PostgreSQL confirmed one issue and one internal delivery, each with a receipt. The browser showed the verified work with ₦6,450 outstanding. No external customer was contacted. This run preceded the single scoped usage check.
 
 ## 14 December 2026 · First production assistant rehearsal

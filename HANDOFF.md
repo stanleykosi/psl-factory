@@ -8,7 +8,11 @@ The staff site uses Next.js in both environments. Use docs/runbooks/agent-chat-d
 
 ## 14 December 2026 · Combined Finance and project work
 
-The six Finance Lead choices remain the entry points. Keep the signed project billing stages and Money tab from main. The lead resolved three legacy source holds, approved and sent the November training invoice to the internal register. New usage work carries a versioned reading limited to the accepted partition at pricing. The public contract includes the private invoice review route. Validate the new route on a fresh accepted batch. Real customer records, actual bank access and outbound customer delivery are outside this test.
+Start with [Finance generation](docs/lines/FINANCE-GENERATION.md) and [connection operations](docs/runbooks/quickbooks-connection.md). The Finance Lead chooses four reports, invoice preparation or invoice review and payments. An organisation report asks the worker to check the current accounting connection. Confirm only the schedules that agree. A signed source decision, a generated draft and a final approval are separate records. Nothing here posts to the accounting provider.
+
+The production grant and a private account-code index from the supplied April workbook were checked. No workbook balances or customer records belong in this repository. The monthly income and trial balance reconciled for the inspected closed periods. Some April balances differ from the supplied file. The books alone cannot resolve the customer, service or reporting unit behind an unassigned journal. Use a reviewed customer sales split, team pay, cost weights where shared, budgets, actual cash adjustments, invoice allocations and dated cash plans. Finance must resolve any differing balances and explicitly confirm conflicting classifications. See BUILD-TESTS for the evidence boundary.
+
+For an invoice, review specialist findings against the signed stage or accepted usage. Confirm approval, issue to the register, then send a copy separately. Review the mailbox before retrying an uncertain send. The invoice queue and cash plan consume actual allocations. No customer email or QuickBooks write was used for acceptance.
 
 ## 14 December 2026 · First production assistant rehearsal
 
