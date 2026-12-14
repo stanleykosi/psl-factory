@@ -9,6 +9,7 @@ from django.utils import timezone
 from apps.finance.models import InvoiceIssue
 from apps.finance.overview_revenue import BadPeriod, window
 from tests import settlement_helpers as s
+from tests.obligation_helpers import issue_identified
 
 
 class WindowTests(TestCase):
@@ -42,8 +43,7 @@ class OverviewRevenueTests(TestCase):
         return self.client.get('/api/v1/overview', query)
 
     def issued(self):
-        issue = s.issue(self.actor, self.case, s.draft(self.actor, self.case, self.prep), self.proofs)
-        return issue
+        return issue_identified(self.actor, self.case, s.draft(self.actor, self.case, self.prep), self.proofs)
 
     def test_figures_come_from_issued_invoices_and_verified_cash(self):
         issue = self.issued()

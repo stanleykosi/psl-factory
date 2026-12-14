@@ -60,7 +60,7 @@ export function PeriodPicker({ period, from, to }: { period: PeriodKey; from?: s
         <form className="ov-custom" onSubmit={submit}>
           <DateField label="From" value={first} onChange={setFirst} unavailable={(iso) => (last && iso > last ? 'The first day cannot be after the last day.' : undefined)} />
           <DateField label="To" value={last} onChange={setLast} unavailable={(iso) => (first && iso < first ? 'The last day cannot be before the first day.' : undefined)} />
-          <Button type="submit" kind="secondary" disabled={!first || !last}>
+          <Button type="submit" kind="secondary" disabled={!first || !last} reason="Choose the first and last day.">
             Show
           </Button>
         </form>

@@ -175,4 +175,5 @@
   .ov-card-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--rule-soft); color: var(--ink); text-decoration: none; min-height: 44px; }
   .ov-row__between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .ov-work { grid-template-columns: 1fr 1fr; }
+  .ov-open { min-height: 44px; }
 }
