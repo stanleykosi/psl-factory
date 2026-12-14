@@ -21,7 +21,8 @@ from .factory_definitions import definition
 
 # preparer_needed: the work waits for its department to name who prepares it (factory_preparers); nothing runs as the starter.
 TERMINAL={'verified','cancelled','blocked','owner_needed','configuration_needed','followup_needed','preparer_needed'}
-AWAITING_INVOICE_SEND = 'Approved. A Finance Lead can now confirm sending this invoice.'
+AWAITING_INVOICE_SEND = 'Approved. A Finance Lead can now issue the invoice. Sending the client copy is a separate step.'
+INVOICE_ISSUE_WAIT_STATES = (AWAITING_INVOICE_SEND, 'Approved. A Finance Lead can now confirm sending this invoice.')
 
 def access(actor,case,action='factory.read',envelope='pmo-finance/v1'):
     if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current active actor required')

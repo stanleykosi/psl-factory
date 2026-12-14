@@ -13,7 +13,7 @@ export function InvoiceInbox() {
   return (
     <section className="payments__card" aria-labelledby="invoice-inbox-title">
       <h2 className="payments__plain" id="invoice-inbox-title">Invoices that need you</h2>
-      <p className="payments__plain">Open an invoice to review its figures. After approval, choose Send invoice and confirm delivery.</p>
+      <p className="payments__plain">Open an invoice to review its figures. After approval, choose Issue invoice if prompted. Use Send invoice separately to email the client.</p>
       {state.status === 'loading' && <p role="status">Looking for invoices…</p>}
       {state.status === 'error' && (
         <p role="alert">

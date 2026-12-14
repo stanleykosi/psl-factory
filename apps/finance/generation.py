@@ -32,11 +32,12 @@ def records(batch):
     return [r for r in batch.records if r['reference']!='none'] if batch else []
 
 
-def prior_debt(case, period):
+def prior_debt(case, period, *, historical=False):
     from .reports import status
     month = period_after(period_start(period),-1)
     row = ReportEdition.objects.filter(case=case,period=month,kind='receivables').order_by('-version').first()
-    if row and status(row)=='approved' and 'debts' in row.result and not outdated(row):
+    if (row and status(row)=='approved' and 'debts' in row.result
+            and not outdated(row,for_new_report=not historical)):
         return row
     return None
 
@@ -51,9 +52,15 @@ def active_inputs(case,period,kind):
     return {k:batches.get(k) for k in required}
 
 
-def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
+def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False):
+    start = period_start(period)
     active = active_inputs(case,period,kind)
     links = {k:v.sha256 if v else None for k,v in active.items()}
+    # Change the pin only for affected legacy work. A valid monthly extract
+    # retains its original identity, as does a frozen historical approval.
+    invalid = inputs.off_date_balances(active,start)
+    if invalid and not historical:
+        links['off_date_balances'] = invalid
     ledger, marker = report_ledger.linkage(case,period,kind,active)
     if ledger:
         links['company_books'] = marker
@@ -75,8 +82,8 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
         links['activity'] = [[r.pk,getattr(getattr(r,'decision',None),'pk',None)] for r in checked.values()]
         if activity_rules and any(r['activity'] for r in records(active['sales'])):
             links['activity_rules'] = activity_rules
-    if kind=='forecast' and any(r['invoice'] for r in records(batches.get('plan'))):
-        debt = prior_debt(case,period)
+    if kind=='forecast' and any(r['invoice'] for r in records(active.get('plan'))):
+        debt = prior_debt(case,period,historical=historical)
         links['approved_debt'] = debt.pk if debt else None
     native = report_invoices.native_selection(active.get('bills'))
     invoice_data = None
@@ -90,17 +97,18 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
     return active,checked,debt,pin,invoice_data
 
 
-def outdated(row):
+def outdated(row,*,for_new_report=False):
     if not row.result.get('source_pin'):
         return False
+    from .reports import status
+    approved = status(row)=='approved'
     rules = ACTIVITY_RULES
-    if row.kind in ('accounts','units') and row.result.get('activity_rules')!=ACTIVITY_RULES:
-        # Existing sign-offs keep their original evidence. Old working drafts
-        # with linked activity must be prepared again under the stricter checks.
-        from .reports import status
-        if status(row)=='approved':
-            rules = row.result.get('activity_rules')
-    return row.result['source_pin']!=sources(row.case,row.period,row.kind,activity_rules=rules)[3]
+    if row.kind in ('accounts','units') and approved:
+        rules = row.result.get('activity_rules')
+    # Reading an old sign-off keeps its original evidence. A new forecast
+    # must instead pass the current closing-date checks on the prior debt.
+    current = sources(row.case,row.period,row.kind,activity_rules=rules,historical=approved and not for_new_report)
+    return row.result['source_pin']!=current[3]
 
 
 class Run:
@@ -114,6 +122,10 @@ class Run:
         self.horizon = [period_after(self.start,i) for i in range(5)]
         self.missing = defaultdict(list)
         self.rows = {s:records(b) for s,b in self.batches.items()}
+        for source in inputs.off_date_balances(self.batches,self.start):
+            self.need(source,f'Replace this extract with all closing balances dated {inputs.closing_date(self.start)}.')
+            # Retain the batch identity for replacement and the valid January opening.
+            self.rows[source] = [row for row in self.rows[source] if row.get('basis')=='opening']
         self.coverage = {}
         self.result = dict(figures=[],checks=[],generated={},source_pin=self.pin,native=protected,
                            input_ids={s:b.pk for s,b in self.batches.items() if b})
@@ -132,12 +144,19 @@ class Run:
                               'Supply the sales record showing which fees were earned and in which reporting unit.')
         self.layout = Layout()
         self.ledger = {}
+        self.withheld_ledger = set()
         for source,batch in self.batches.items():
             link = getattr(batch,'confirmed_source',None)
-            if link:
-                self.ledger[source] = link
-                if batch.current_reading != link.reading.fingerprint:
-                    self.need(source,'The connected books changed or could not be checked. Review the updated schedule.')
+            if not link:
+                continue
+            if batch.current_reading != link.reading.fingerprint:
+                # Retain the input ID for replacement, but its amounts, coverage and
+                # evidence must not be presented as verified against another reading.
+                self.withheld_ledger.add(source)
+                self.rows[source] = []
+                self.need(source,'The connected books changed or could not be checked. Review the updated schedule.')
+                continue
+            self.ledger[source] = link
         if self.ledger:
             self.result['ledger_sources'] = {source:dict(reading=link.reading_id,review=link.pk,
                 through=link.reading.payload['through'],fingerprint=link.reading.fingerprint)
@@ -150,6 +169,9 @@ class Run:
             for issue in problems:
                 self.need('bills',issue)
         for s,b in self.batches.items():
+            if s in self.withheld_ledger:
+                self.coverage[s] = set()
+                continue
             months = {r['date'][:7] for r in b.records} if b else set()
             self.coverage[s] = months
             if s in ('sales','costs','pay','plan','budget'):
@@ -207,7 +229,7 @@ class Run:
         if not any(self.batches.values()):
             raise ValidationError('Supply at least one input to prepare a draft.')
         for s,b in self.batches.items():
-            if not b:
+            if not b or s in self.withheld_ledger:
                 continue
             names = inputs.columns(s)
             for index,r in enumerate(b.records):

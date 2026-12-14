@@ -16,8 +16,8 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { heldMark, readMark, useReleaseMark, writeMark } from './releaseMark';
 
 const RELEASE = 'invoice.release';
-const RELEASE_REQUESTED = 'Sending requested. Check the invoice for delivery confirmation.';
-const RELEASE_WAITING = 'Sending requested. Waiting for confirmation.';
+const RELEASE_REQUESTED = 'Issue requested. Check the PSL register for confirmation.';
+const RELEASE_WAITING = 'Issue requested. Waiting for the invoice number.';
 const RELEASE_CHECK = 'Check the page before trying again.';
 const ENGINE = new Set(['work.resume', 'work.cancel', 'work.background.pause', 'work.background.continue']);
 // the background job's own states (the API's `progress.status`): running while it is queued, running or waiting, paused when it is paused
@@ -133,25 +133,25 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false, ext
         </Callout>
       )}
       {confirmingRelease !== null && release && confirmingRelease !== item.revision && (
-        <Callout kind="warning">The invoice changed. Review the current details before sending.</Callout>
+        <Callout kind="warning">The invoice changed. Review the current details before issuing it.</Callout>
       )}
       {confirmingRelease !== null && release && confirmingRelease === item.revision && (
         <Dialog
-          title="Send this invoice?"
-          actionLabel="Send invoice"
+          title="Issue this invoice?"
+          actionLabel="Issue invoice"
           cancelLabel="Keep it"
           busy={send.pending === release.id}
           busyLabel="Working…"
           onCancel={() => setConfirmingRelease(null)}
           onAction={() => void confirmRelease()}
         >
-          {item.invoice_release ? (
+          {item.invoice_release && (
             <>
               <p><strong>{item.invoice_release.reference}</strong> · {item.invoice_release.customer}</p>
-              <p>{money(toMinor(item.invoice_release.amount), item.invoice_release.currency)} will be issued to the PSL invoice register.</p>
-              <p>Open the issued invoice to send a client copy or record how you sent it. Issuing cannot be undone here.</p>
+              <p>Invoice total · {money(toMinor(item.invoice_release.amount), item.invoice_release.currency)}</p>
             </>
-          ) : <p>This requests delivery to the approved recipient. You can’t undo it here.</p>}
+          )}
+          <p>This adds the invoice to the PSL register. No email goes to the client. You can’t undo this here.</p>
         </Dialog>
       )}
       {confirming && cancel && (

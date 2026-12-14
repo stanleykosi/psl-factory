@@ -259,6 +259,14 @@ class ServiceInvoiceJourney(TransactionTestCase):
                                                      quantity='10',total='20.00')])
             self.assertNotIn('C2',json.dumps(detail))
             self.assertNotIn('transaction_id',json.dumps(detail))
+            screen = self.client.get(f'/api/v1/work/{work.pk}/invoice-stations')
+            self.assertEqual(screen.status_code,200,screen.content[:250])
+            prepared = screen.json()['invoice']
+            self.assertEqual(prepared['billing'],detail)
+            self.assertIn('2026-09',prepared['line'])
+            self.assertNotEqual(prepared['tax'],'Tax: not applied')
+            self.assertIsNone(prepared['stage'])
+            self.assertIsNone(screen.json()['send']['delivery_revision'])
         self.assertEqual(initial['identity_state'], 'setup_required')
         configure(owner, work.case)
         claimed = self.post(url + '/claim', {'expected_revision': task.revision})
@@ -301,7 +309,7 @@ class ServiceInvoiceJourney(TransactionTestCase):
         processing = self.client.get('/api/v1' + detail).json()
         self.assertNotIn('invoice_release',processing)
         self.assertNotIn('release_invoice',processing['actions'])
-        self.assertEqual(processing['current_activity'],dict(label='Confirming invoice delivery',watching=True))
+        self.assertEqual(processing['current_activity'],dict(label='Confirming the invoice number',watching=True))
         with tempfile.TemporaryDirectory() as directory, self.settings(
                 FACTORY_ADAPTERS={str(work.case_id): MockFactoryInvoiceAdapter(directory)}):
             for _ in range(12):
@@ -315,6 +323,10 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.assertEqual(InvoiceJob.objects.filter(invoice=work.invoice).count(), 2)
         self.assertEqual(Audit.objects.filter(case=work.case, action='factory.invoice_send_authorised').count(), 1)
         self.assertNotIn('release_invoice', self.client.get('/api/v1' + detail).json()['actions'])
+        current = self.client.get('/api/v1' + detail + '/invoice-stations')
+        self.assertEqual(current.status_code,200,current.content[:250])
+        self.assertEqual(current.json()['station'],'send')
+        self.assertEqual(current.json()['send']['sends'],[])
 
     def test_invited_lead_approves_and_sends_an_assigned_team_members_milestone_invoice(self):
         from apps.identity.team_models import StaffMembership

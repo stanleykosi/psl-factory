@@ -187,21 +187,34 @@ def contact(issue):
 
 
 @transaction.atomic
-def _reserve(actor, case_id, issue_id, values, *, expected=None):
-    case = lock_case(actor, case_id, ACTION)
+def _reserve(actor, case_id, issue_id, values, *, expected=None, operation_key=None, expected_case=None):
+    case = lock_case(actor, case_id, ACTION, expected_case)
+    require(actor, case, 'case.read')
     require(actor, case, 'finance.read')
     issue = _issue(case, issue_id)
-    if expected is not None:
-        state = delivery_state(issue)
-        if (state['revision'] != expected or
-                (values['kind']=='email' and values['address']!=state['address'])):
-            raise ValidationError('STALE_VERSION: The invoice, contact or last delivery changed. Review the latest record.')
-    if InvoiceSend.objects.filter(issue=issue, kind='email', status__in=['pending', 'unknown']).exists():
+    if operation_key is not None:
+        if not isinstance(operation_key, uuid.UUID) or InvoiceSend.objects.filter(operation_key=operation_key).exists():
+            raise ValidationError('This send request was already recorded. Check the original delivery record.')
+        if not expected or expected_case is None:
+            raise ValidationError('Review the current invoice, copy status and client contact before sending.')
+    # Lock in-progress attempts too. Mail completion changes their status without changing the case.
+    list(issue.sends.select_for_update().filter(status__in=['pending', 'unknown']).values_list('pk', flat=True))
+    state = delivery_state(issue)
+    if expected is not None and state['revision'] != expected:
+        raise ValidationError('STALE_VERSION: The invoice, contact or last delivery changed. Review the latest record.')
+    if state['latest'] and state['latest']['status'] in ('pending', 'unknown'):
         raise ValidationError('An earlier email of this invoice is not settled yet. Check the mailbox and settle it before sending again.')
-    copy = sent_before(issue)
+    copy = state['copy']
+    if values['kind'] == 'email':
+        if not state['address']:
+            raise ValidationError('The signed SOW has no client email to send to. Add the client’s billing contact email, or '
+                                  'download the PDF and record how you sent it.')
+        if not state['configured']:
+            raise ValidationError(invoice_email.NOT_SET_UP)
+        values = dict(values, sent_to=state['recipient'][:160], address=state['address'])
     data = invoice_pdf.render(document(issue), copy=copy)
     row = InvoiceSend.objects.create(case=case, issue=issue, copy=copy, pdf_sha256=hashlib.sha256(data).hexdigest(),
-                                     operation_key=uuid.uuid4(), actor=actor, **values)
+                                     operation_key=operation_key or uuid.uuid4(), actor=actor, **values)
     event(actor, case, 'invoice.send_' + ('reserved' if values['kind'] == 'email' else 'recorded'), send=row.pk, issue=issue.pk,
           kind=row.kind, how=row.how, copy=copy, pdf_sha256=row.pdf_sha256)
     return row, data
@@ -234,23 +247,14 @@ def message(issue, name, copy):
     return f'Invoice {number}' + (' (copy)' if copy else ''), body, f'{number}{"-copy" if copy else ""}.pdf'
 
 
-def send_email(actor, case_id, issue_id, *, expected=None):
-    """(a) Email the invoice with its PDF to the client contact on the signed SOW. Runs outside any open transaction."""
+def send_email(actor, case_id, issue_id, *, expected=None, operation_key=None, expected_case=None):
+    """Email one reviewed PDF outside any enclosing transaction, reserving the recipient under lock."""
     if connection.in_atomic_block:
         raise ValidationError('Sending an email needs its own transaction boundary.')
-    case = Case.objects.get(pk=case_id)
-    require(actor,case,ACTION)
-    require(actor,case,'finance.read')
-    issue = _issue(case, issue_id)
-    found = contact(issue)
-    if found is None:
-        raise ValidationError('The signed SOW has no client email to send to. Add the client’s billing contact email, or '
-                              'download the PDF and record how you sent it.')
-    if not invoice_email.configured():
-        raise ValidationError(invoice_email.NOT_SET_UP)
-    name, address = found
-    row, data = _reserve(actor, case_id, issue_id, {'kind': 'email', 'how': 'email', 'sent_to': name[:160], 'address': address,
-                                                    'sent_on': timezone.localdate(), 'status': 'pending'}, expected=expected)
+    row, data = _reserve(actor, case_id, issue_id,
+                         {'kind': 'email', 'how': 'email', 'sent_on': timezone.localdate(), 'status': 'pending'},
+                         expected=expected, operation_key=operation_key, expected_case=expected_case)
+    issue, name, address = row.issue, row.sent_to, row.address
     message_id = f'<{row.operation_key}@invoices.psl-factory>'
     subject, body, filename = message(issue, name, row.copy)
     try:

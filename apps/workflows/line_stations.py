@@ -83,7 +83,7 @@ def verified(work, row):
 
 # --- the walk and the next step ----------------------------------------------------------------------------------------------
 
-def _invoice_steps(work, row):
+def invoice_preparation_steps(work, row):
     """Use the precise intake and release gate behind the three public stations."""
     preparation = (row.get('preparation_selection') or getattr(work, 'request', None) or {}).get('preparation')
     replacements = {}
@@ -164,6 +164,12 @@ def next_step(work, row, current, panels, actor=None):
         return _step('An invoice check could not finish. Review the reason before continuing.')
     if check == 'checking':
         return _step('Chidi is checking the billing evidence. This page will update when the checks finish.')
+    if work.definition == 'pmo-finance/v1' and current == 'prepare' and not row.get('jobs'):
+        from .factory import INVOICE_ISSUE_WAIT_STATES
+        if row.get('can_release_invoice'):
+            return _step('Review the approved amount, then choose Issue invoice to assign its number. Send the client copy separately.', True)
+        if getattr(work, 'finding', '') in INVOICE_ISSUE_WAIT_STATES:
+            return _step('Waiting for a Finance Lead to confirm issue to the PSL register.')
     if row.get('invoice_sending') and not row.get('review_needs_update'):
         return _step('Chidi is checking the invoice register. Wait for its number before sending a client copy.')
     if row.get('readiness_changed'):
@@ -690,7 +696,8 @@ def invoice_step(work, row):
     except UNREADABLE:
         done = {}
     done['verify'] = verified(work, row)
-    return next((s for s in _invoice_steps(work, row) if done.get(s.key, False) not in (True, SKIP)), None)
+    steps = invoice_preparation_steps(work, row)
+    return next((s for s in steps if done.get(s.key, False) not in (True, SKIP)), None)
 
 
 @line('pmo-finance/v1',

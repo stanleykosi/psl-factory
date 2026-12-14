@@ -59,7 +59,7 @@ class InvoiceRecipientStaleTests(TestCase):
         self.assertNotContains(page, seed.EARLIER_EMAIL)
         self.assertNotContains(page, seed.CURRENT_EMAIL)
         self.assertNotContains(page, 'Claim task')
-        self.assertNotContains(page, 'Issue and send invoice')
+        self.assertNotContains(page, 'Issue invoice')
         stale = self.client.get(task_api).json()
         self.assertEqual(stale['recipient_change'], {'earlier': seed.EARLIER_LABEL, 'current': seed.CURRENT_LABEL})
         self.assertFalse(stale['task']['can_claim'])

@@ -90,7 +90,7 @@ function ready(): Readback {
       },
     },
     prepare: { state: 'ready', doing: null, held: null, can_approve: true, approve_reason: null, replacement: false, approved: null, alerted_at: '2027-04-14T10:20:00Z' },
-    send: { email: { set_up: true, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: null, note: null, attachment: null }, can_email: false, email_reason: NOT_ISSUED, can_record: false, record_reason: NOT_ISSUED, how: HOW, sends: [], last_send_id: null },
+    send: { email: { set_up: true, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: null, note: null, attachment: null }, can_email: false, email_reason: NOT_ISSUED, can_record: false, record_reason: NOT_ISSUED, how: HOW, sends: [], delivery_revision: null, last_send_id: null },
     paid: {
       state: null,
       payments: [],
@@ -118,6 +118,7 @@ function issued(setUp = true): Readback {
     prepare: { ...r.prepare, state: 'issued', can_approve: false, approve_reason: 'This invoice is already approved.', approved: { by: 'Ada Okafor', at: '2027-04-14T14:10:00Z' } },
     send: {
       ...r.send,
+      delivery_revision: 'c'.repeat(64),
       email: { set_up: setUp, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: 'Invoice PSL-INV-2027-0001', note: 'Dear Adaora Nwosu,\n\nPlease find attached invoice PSL-INV-2027-0001 from PSL.\n\nThank you.\n', attachment: 'PSL-INV-2027-0001.pdf' },
       can_email: setUp,
       email_reason: setUp ? null : 'Email sending isn’t set up yet. Download the PDF, send it yourself and record how it went.',
@@ -301,7 +302,7 @@ describe('Prepare', () => {
     expect(screen.getByRole('group', { name: 'Contact' }).textContent).toBe('Adaora Nwosu · Operations Director Named in the signed SOW for invoices and notices');
     expect(screen.getByRole('group', { name: 'Tax' }).textContent).toContain('Tax: not applied');
     expect(screen.queryByText(/₦0\b|Tax: ₦/)).toBeNull();
-    expect(screen.getByRole('group', { name: 'Invoice number' }).textContent).toContain('Draft · number given when you approve');
+    expect(screen.getByRole('group', { name: 'Invoice number' }).textContent).toContain('Draft · number assigned on issue');
     expect(screen.getByRole('group', { name: 'Payment instructions' }).textContent).toContain('PSL to confirm');
     fireEvent.click(screen.getByRole('button', { name: 'Why? Amount' }));
     expect(screen.getByText(/exactly as signed\. No tax is added\./)).toBeTruthy();
@@ -341,7 +342,7 @@ describe('Send', () => {
     fireEvent.click(within(receipt()).getByRole('button', { name: 'Send invoice' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(new URL(writes()[0][0].url).pathname).toBe(`/api/v1/work/${ID}/invoice-stations/email`);
-    expect(await body()).toEqual({ last_send_id: null });
+    expect(await body()).toEqual({ delivery_revision:'c'.repeat(64), last_send_id: null });
   });
 
   it('email not set up: it says so, I sent it myself is chosen, and Record as sent sends how, to whom and when', async () => {
@@ -357,7 +358,7 @@ describe('Send', () => {
     fireEvent.click(within(receipt()).getByRole('button', { name: 'Record as sent' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(new URL(writes()[0][0].url).pathname).toBe(`/api/v1/work/${ID}/invoice-stations/sent`);
-    expect(await body()).toEqual({ how: 'by_hand', sent_to: 'Client finance office', sent_on: '2027-04-15', last_send_id: null });
+    expect(await body()).toEqual({ how: 'by_hand', sent_to: 'Client finance office', sent_on: '2027-04-15', delivery_revision:'c'.repeat(64), last_send_id: null });
   });
 
   it('a refused send shows the server’s sentence', async () => {

@@ -116,9 +116,15 @@ def hold(work, row):
         return {'reason': 'A rule, an assignment or the invoice changed after it was put together for approval.',
                 'todo': ('Choose Continue background work in the More menu so Chidi puts it together again.' if mine
                          else 'Waiting for Finance to put it together again.'), 'mine': mine}
+    if row.get('can_release_invoice'):
+        return None
     asked = [t for t in tasks if t.kind == 'factory_information' and t.status == 'open']
     if asked:
         milestone = _milestone(work)
+        if not milestone and 'handoff' not in work.request:
+            return {'reason':'Chidi needs a check on the billing source.',
+                    'todo':'Review the findings before approving the invoice.',
+                    'mine':any(getattr(t,'can_claim',False) or getattr(t,'can_supply',False) for t in asked)}
         resolver = _resolver(work)
         what = f'that {milestone.name} is complete' if milestone else 'of the completed milestone'
         mine = any(getattr(t, 'can_claim', False) or getattr(t, 'can_supply', False) for t in asked)
@@ -149,10 +155,15 @@ def hold(work, row):
 
 def step_text(work, row):
     """What is happening behind Prepare now, in plain words ("Chidi is checking the milestone evidence"), or None."""
-    from apps.workflows.line_stations import AGENT, invoice_step
+    from apps.workflows.factory import INVOICE_ISSUE_WAIT_STATES
+    from apps.workflows.line_stations import AGENT, PERSON, invoice_step
 
     step = invoice_step(work, row)
-    if step is None or step.key in ('supply', 'review'):
+    if row.get('can_release_invoice'):
+        return 'Choose Issue invoice to assign a number in the PSL register. Send the client copy separately.'
+    if step and step.key == 'issue' and getattr(work, 'finding', '') in INVOICE_ISSUE_WAIT_STATES:
+        return 'Waiting for a Finance Lead to confirm issue to the PSL register.'
+    if step is None or step.kind == PERSON:
         return None
     who = 'Chidi' if step.kind == AGENT else 'PSL Factory'
     return f'{who} is {step.wait}.'
@@ -189,6 +200,8 @@ def next_step(work, row, current, actor):
             mine = holds(actor, case, REPLACEMENT_ACTIONS)
             return ('Check the replacement invoice, then approve it.' if mine
                     else 'Waiting for the Finance Lead to approve the replacement invoice.'), mine
+        if row.get('can_release_invoice') and not row.get('review_needs_update'):
+            return 'Choose Issue invoice to assign its number. Send the client copy separately.', True
         held = hold(work, row)
         if held:
             return held['todo'], held['mine']

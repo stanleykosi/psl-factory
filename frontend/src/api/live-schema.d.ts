@@ -14229,6 +14229,40 @@ export interface operations {
                                 number: string | null;
                                 payment_instructions: string | null;
                             };
+                            billing?: {
+                                customer: string;
+                                service: string;
+                                contract: string;
+                                stage: string | null;
+                                due_date: string | null;
+                                amounts: {
+                                    /** @enum {string} */
+                                    basis: "not_applied" | "itemised" | "unitemised";
+                                    net: string | null;
+                                    tax: string | null;
+                                };
+                                check?: {
+                                    steps: {
+                                        /** @enum {string} */
+                                        role: "A03" | "A05" | "A07";
+                                        assessment: string;
+                                        focus: string[];
+                                    }[];
+                                    findings: {
+                                        issue: string;
+                                        evidence: string;
+                                    }[];
+                                    reviewed: boolean;
+                                };
+                                charges: {
+                                    period: string;
+                                    unit: string;
+                                    rate: string;
+                                    count: number;
+                                    quantity: string;
+                                    total: string;
+                                }[];
+                            };
                         } | null;
                         prepare: {
                             /** @enum {string} */
@@ -14288,6 +14322,7 @@ export interface operations {
                                 note: string | null;
                             }[];
                             last_send_id: number | null;
+                            delivery_revision: string | null;
                         };
                         paid: {
                             state: {
@@ -14489,6 +14524,7 @@ export interface operations {
             content: {
                 "application/json": {
                     last_send_id: number | null;
+                    delivery_revision: string;
                 };
             };
         };
@@ -14562,6 +14598,7 @@ export interface operations {
                     /** @enum {string} */
                     how: "email" | "portal" | "by_hand" | "whatsapp" | "courier" | "other";
                     sent_to: string;
+                    delivery_revision: string;
                     /** Format: date */
                     sent_on: string;
                     address?: string;
