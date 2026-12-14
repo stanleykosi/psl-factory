@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 14 December 2026 · One request for the first question
+
+API 1.125.0 supports an optional agent on the first message. Existing conversations and project-scoped openings retain their original contract. The source guide uses the active report and checked ledger evidence, with a new check if the source changes.
+
 ## 14 December 2026 · Staff interface and assisted operations
 
 API 1.124.0 serves Next.js, the signed follow-up inbox, health checks and seven protected downloads. Staff accounts use the JSON session flow in every environment. Chidi checks work, company accounting records, monthly inputs and invoice progress. Tola checks assignments and starts authorised PMO intake. The Finance draft export carries the dates, gaps and available statement schedules. The eligibility and permission checks in the domain services still control what can be executed.

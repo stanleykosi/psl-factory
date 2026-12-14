@@ -530,7 +530,7 @@ def turn_context(turn, *, pending=True, cached=False):
 
 @transaction.atomic
 def reserve(actor, conversation_id, operation_key, question, focus='', *, publication_id=None, image_upload_ids=None,
-            file_upload_ids=None):
+            file_upload_ids=None, opening=False):
     keys = [focus] if isinstance(focus, str) and focus else [] if focus == '' else focus
     if not isinstance(keys, list) or len(keys) > 5 or any(
             not isinstance(key, str) or not re.fullmatch('[0-9a-f]{64}', key) for key in keys):
@@ -539,6 +539,12 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
     conversation = AssistantConversation.objects.select_for_update(of=('self',)).select_related('case').get(pk=conversation_id)
     check(actor, conversation)
     conversation.actor = actor
+    if opening:
+        # Serialize concurrent openings under the same row lock as ordinary turns. A new first
+        # question must never inherit a proposal or confirmation pending on an older thread.
+        first = conversation.turns.order_by('created_at', 'pk').values_list('pk', flat=True).first()
+        if conversation.scope != 'department' or first is not None and str(first) != str(operation_key):
+            raise ValidationError('IDEMPOTENCY_CONFLICT: This conversation already started. Open it to continue.')
     file_upload_ids = [] if file_upload_ids is None else file_upload_ids
     image_upload_ids = image_upload_ids if image_upload_ids is not None else []
     if image_upload_ids and (payroll_report_only(conversation) or question == TOTALS_QUESTION):

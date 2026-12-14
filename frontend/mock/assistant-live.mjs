@@ -1,7 +1,7 @@
-// F-66: the assistant in the live shapes of contract 1.24.0: GET/POST /assistant/conversations, GET /assistant/conversations/{id},
+// F-66: the assistant in the live contract: GET/POST /assistant/conversations, GET /assistant/conversations/{id},
 // POST …/messages (202), POST /assistant/turns/{turn}/transfer, GET/POST …/draft, GET …/draft-options, POST …/start, the intake-sources
 // read for the invoice draft, and POST /cases/{case}/files for a case the mock knows (an image for a question). Ids 9600 to 9699 only
-// (upload ids 9650 up, started work ids 9601 up); conversation and message ids are UUIDs ending 96nn. Sample data, no business rules; a
+// (upload ids 9650 up, started work ids 9601 up); seeded IDs end in 96nn. First sends keep both client UUIDs. Sample data, no business rules; a
 // question is never answered by a model here: a queued message becomes running on the next read and answered on the one after.
 // Conversations: 9601 answered (sources, an image), 9602 running, 9603 none yet, 9604 held, 9605 drafted (planning), 9606 transferable,
 // 9607 source changed, 9608 already started (work 9601), 9609 queued, 9610 drafted (invoice, intake sources), 9611 empty with question options.
@@ -54,7 +54,7 @@ const seed = () => [
 
 let state;
 export function resetAssistantLive() {
-  state = { conversations: seed(), keys: new Map(), reads: new Map(), drafts: new Map(), uploads: 0, log: [] };
+  state = { conversations: seed(), keys: new Map(), requests: new Map(), reads: new Map(), drafts: new Map(), uploads: 0, log: [] };
 }
 resetAssistantLive();
 
@@ -73,6 +73,56 @@ const bodyOf = (rawBytes) => {
     return null;
   }
 };
+
+// Simulate one atomic opening. Validate before adding any conversation, and
+// replay the original message even while it is still queued or running.
+function sendMessage(id, body, scenario) {
+  const opening = body?.open_with !== undefined;
+  let c = byId(id);
+  if (!c && !opening) return [404, BODIES[404]];
+  if (!body || typeof body.text !== 'string' || !body.idempotency_key) return [422, BODIES[422]];
+  const key = body.idempotency_key;
+  if (opening) {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuid.test(id) || !uuid.test(key) || id === key || !['tola', 'chidi', 'zainab'].includes(body.open_with)
+      || 'scope' in body || 'case_id' in body) return [422, BODIES[422]];
+    if (scenario === 'd403') return [403, BODIES[403]];
+    if (c && (c.scope !== 'department' || c.agent !== body.open_with || (c.messages.length && c.messages[0].id !== key))) return [409, BODIES[409]];
+  }
+  if (scenario === 'unset') return [422, NO_MODEL];
+  if (WRITE[scenario]) return [WRITE[scenario], BODIES[WRITE[scenario]]];
+  const question = body.text.trim();
+  if (!question) return [422, { code: 'invalid_input', message: 'Enter a message.' }];
+  const sources = body.source_keys ?? [];
+  const images = body.image_upload_ids ?? [];
+  const files = body.file_upload_ids ?? [];
+  const signature = JSON.stringify([id, question, sources, images, files]);
+  const existing = turnOwner(key);
+  if (existing && state.requests.get(key) !== signature) return [409, BODIES[409]];
+  if (!existing && c?.messages.some((m) => m.status === 'queued' || m.status === 'running')) {
+    return [422, { code: 'invalid_input', message: 'Wait for the current answer before sending another question.' }];
+  }
+  if (scenario === 'wdrop0') return ['drop'];
+  if (!c) {
+    c = conversation(0, body.open_with, 'All your projects', [], {
+      conversation_id: id, scope: 'department', django_url: '/assistant/' + id, updated_at: NOW,
+    });
+    state.conversations.push(c);
+    state.keys.set(id, c);
+    state.log.push({ op: 'create', scope: c.scope, case: c.case_id });
+  }
+  if (!existing) {
+    c.messages.push({ id: key, question, status: 'queued', answer: null, sources: [], at: NOW,
+      started_at: null, finished_at: null, image_upload_ids: images, file_upload_ids: files,
+      started_work_id: null, draft_url: null, transfer_url: null, live: true });
+    state.requests.set(key, signature);
+    state.log.push({ op: 'ask', conversation: id, key, sources, images });
+  }
+  if (scenario === 'wdrop') return ['drop'];
+  const message = publicMessage(c.messages.find((item) => item.id === key));
+  return [202, { message_id: key, status: message.status, message,
+    ...(opening ? { conversation: { ...row(c), topic: question.replace(/\s+/g, ' ').slice(0, 88) } } : {}) }];
+}
 
 /** A queued message runs on the next read of its conversation and answers on the one after. */
 function advance(c) {
@@ -190,27 +240,14 @@ export function assistantLive({ method, url, scenario, csrfOk, persona, rawBytes
     if (scenario === 'wdrop') return ['drop'];
     return [200, row(made)];
   }
-  const c = byId(id);
-  if (scenario === 'r404' || !c) return [404, BODIES[404]];
-  if (scenario === 'r403' && method === 'get') return [403, BODIES[403]];
   if (messages) {
     if (method !== 'post') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
     if (!csrfOk) return [403, CSRF_FAILED];
-    const body = bodyOf(rawBytes);
-    if (!body || typeof body.text !== 'string' || !body.idempotency_key) return [422, BODIES[422]];
-    if (scenario === 'unset') return [422, NO_MODEL];
-    if (WRITE[scenario]) return [WRITE[scenario], BODIES[WRITE[scenario]]];
-    if (body.text.trim() === '') return [422, { code: 'invalid_input', message: 'Enter a message.' }];
-    if (c.messages.some((m) => m.status === 'queued' || m.status === 'running')) return [422, { code: 'invalid_input', message: 'Wait for the current answer before sending another question.' }];
-    if (scenario === 'wdrop0') return ['drop'];
-    if (!c.messages.some((m) => m.id === body.idempotency_key)) {
-      c.messages.push({ id: body.idempotency_key, question: body.text, status: 'queued', answer: null, sources: [], at: NOW, started_at: null, finished_at: null, image_upload_ids: body.image_upload_ids ?? [], file_upload_ids: body.file_upload_ids ?? [], started_work_id: null, draft_url: null, transfer_url: null, live: true });
-      state.log.push({ op: 'ask', conversation: id, key: body.idempotency_key, sources: body.source_keys ?? [], images: body.image_upload_ids ?? [] });
-    }
-    if (scenario === 'wdrop') return ['drop'];
-    const message = publicMessage(c.messages.find((item) => item.id === body.idempotency_key));
-    return [202, { message_id: message.id, status: message.status, message }];
+    return sendMessage(id, bodyOf(rawBytes), scenario);
   }
+  const c = byId(id);
+  if (scenario === 'r404' || !c) return [404, BODIES[404]];
+  if (scenario === 'r403' && method === 'get') return [403, BODIES[403]];
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
   advance(c);
   return [200, url.searchParams.get('compact') === '1' ? { ...detail(c), available_sources: [] } : detail(c)];

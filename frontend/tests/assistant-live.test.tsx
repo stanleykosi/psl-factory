@@ -849,14 +849,161 @@ describe('actionable chat', () => {
     expect(box().value).toBe('Generate a report for me');
     expect(writes()).toHaveLength(0);
     type('Generate a report for last month');
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    const submit = screen.getByRole('button', { name: 'Send' });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    release();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const calls = await sent();
+    expect(calls).toHaveLength(1);
+    const opening = calls[0].path.split('/').at(-2);
+    expect(opening).toMatch(KEY);
+    expect(calls[0].path).toBe('/api/v1/assistant/conversations/' + opening + '/messages');
+    expect(nav.push).toHaveBeenCalledWith('/assistant/' + opening);
+    expect(calls[0].body).toEqual({
+      open_with: 'chidi', text: 'Generate a report for last month',
+      idempotency_key: expect.stringMatching(KEY), source_keys: [], image_upload_ids: [],
+    });
+    expect(calls[0].body.idempotency_key).not.toBe(opening);
+    expect(writes()[0][0].headers.get('X-CSRFToken')).toBe('t');
+    expect(reads(/conversations/)).toHaveLength(0);
+  });
+
+  it('recovers the exact first message by one compact read after a committed write loses its response', async () => {
+    const handoff = vi.fn<(data?: Conversation) => void>();
+    home('tola', handoff);
+    scenario = 'wdrop';
+    type('Where is my project?');
     send();
     await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
-    expect(nav.push).toHaveBeenCalledWith(expect.stringMatching(/^\/assistant\/96000000/));
+    const [write] = await sent();
+    const opening = write.path.split('/').at(-2);
+    expect(writes()).toHaveLength(1);
+    const lookups = reads(/conversations\//);
+    expect(lookups).toHaveLength(1);
+    const read = new URL(lookups[0][0].url);
+    expect(read.pathname).toBe('/api/v1/assistant/conversations/' + opening);
+    expect(read.searchParams.get('compact')).toBe('1');
+    expect(nav.push).toHaveBeenCalledWith('/assistant/' + opening);
+    expect(handoff.mock.calls[0][0]).toMatchObject({
+      conversation_id: opening, agent: 'tola', scope: 'department',
+      messages: [{ id: write.body.idempotency_key, question: 'Where is my project?', status: 'running' }],
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(['wdrop0', 'wdrop'])('after %s an explicit retry keeps both IDs when the read cannot confirm delivery', async (failure) => {
+    home('chidi');
+    scenario = failure;
+    if (failure === 'wdrop') {
+      override = (request) => request.method === 'GET' ? json(503, { code: 'unavailable', message: 'Offline' }) : undefined;
+    }
+    fireEvent.click(await screen.findByRole('button', { name: /My priorities.*Ask/ }));
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(box().value).toBe('What do I have left to do?');
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(writes()).toHaveLength(1);
+    expect(reads(/conversations\//)).toHaveLength(1);
+    scenario = undefined;
+    override = undefined;
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
     const calls = await sent();
     expect(calls).toHaveLength(2);
-    expect(calls[0].body).toMatchObject({ agent: 'chidi', scope: 'department', idempotency_key: expect.stringMatching(KEY) });
-    expect(calls[1].body).toMatchObject({ text: 'Generate a report for last month', idempotency_key: expect.stringMatching(KEY) });
-    expect(calls[1].body.idempotency_key).not.toBe(calls[0].body.idempotency_key);
+    expect(calls[1]).toEqual(calls[0]);
+    expect(assistantLiveLog().map((entry: { op: string }) => entry.op)).toEqual(['create', 'ask']);
+  });
+
+  it('uses a new opening and message key when the question changes after an uncertain write', async () => {
+    home('chidi');
+    scenario = 'wdrop';
+    override = (request) => request.method === 'GET' ? json(503, {}) : undefined;
+    type('Prepare the report');
+    send();
+    await screen.findByText(/couldn’t confirm it was sent/);
+    scenario = undefined;
+    override = undefined;
+    type('Show my priorities');
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const [original, changed] = await sent();
+    expect(changed.path).not.toBe(original.path);
+    expect(changed.body.idempotency_key).not.toBe(original.body.idempotency_key);
+    expect(changed.body).toMatchObject({ text: 'Show my priorities', open_with: 'chidi' });
+    expect(nav.push).toHaveBeenCalledWith('/assistant/' + changed.path.split('/').at(-2));
+  });
+
+  it('keeps a refused first question editable and creates no empty conversation', async () => {
+    home('chidi');
+    scenario = 'd403';
+    type('Check QuickBooks');
+    send();
+    await screen.findByText('You can’t use this assistant here.');
+    expect(box().value).toBe('Check QuickBooks');
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(assistantLiveLog()).toEqual([]);
+    expect(writes()).toHaveLength(1);
+    expect(reads(/conversations/)).toHaveLength(0);
+  });
+
+  it('shows sign-in if the session expires during the recovery read and never retries the write', async () => {
+    home('tola');
+    scenario = 'wdrop';
+    override = (request) => request.method === 'GET' ? json(401, { code: 'not_signed_in', message: 'Sign in' }) : undefined;
+    type('Where is the report?');
+    send();
+    await screen.findByRole('link', { name: 'Sign in' });
+    expect(writes()).toHaveLength(1);
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('hands an immediate Finance answer and its report to the new thread without a hydration read', async () => {
+    const handoff = vi.fn<(data?: Conversation) => void>();
+    home('chidi', handoff);
+    override = async (request, url) => {
+      if (!url.pathname.endsWith('/messages')) return;
+      const { text, idempotency_key: key } = await request.clone().json();
+      const conversation_id = url.pathname.split('/').at(-2);
+      const conversation = {
+        conversation_id, agent: 'chidi', scope: 'department', case_id: caseOf(2),
+        django_url: '/assistant/' + conversation_id, title: 'All your projects',
+        updated_at: '2026-11-26T09:00:00Z', last_status: 'answered',
+      };
+      const message = { ...first(), id: key, question: text, answer: 'Your workbook is ready.', result: report(key) };
+      return json(202, { message_id: key, status: 'answered', message, conversation });
+    };
+    type('Open my latest workbook');
+    send();
+    await waitFor(() => expect(handoff).toHaveBeenCalledTimes(1));
+    const [write] = await sent();
+    expect(handoff.mock.calls[0][0]).toMatchObject({
+      conversation_id: write.path.split('/').at(-2), last_status: 'answered',
+      messages: [{ id: write.body.idempotency_key, answer: 'Your workbook is ready.', result: { title: 'November workbook' } }],
+    });
+    expect(writes()).toHaveLength(1);
+    expect(reads(/assistant/)).toHaveLength(0);
+  });
+
+  it('will not hand off an opening for another agent or trust its immediate answer', async () => {
+    const handoff = vi.fn<(data?: Conversation) => void>();
+    home('chidi', handoff);
+    override = async (request, url) => {
+      if (!url.pathname.endsWith('/messages')) return;
+      const body = await request.clone().json();
+      return json(202, {
+        conversation: { ...detail(), conversation_id: url.pathname.split('/').at(-2), agent: 'tola', scope: 'department' },
+        message_id: body.idempotency_key, status: 'answered', message: { ...first(), id: body.idempotency_key },
+      });
+    };
+    type('Show my priorities');
+    send();
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(handoff).not.toHaveBeenCalled();
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(box().value).toBe('Show my priorities');
+    expect(writes()).toHaveLength(1);
   });
 
   it('hands the server response to the new page without a second conversation read', async () => {
@@ -879,6 +1026,13 @@ describe('actionable chat', () => {
     expect(reads(/conversations\/[^/]+$/)).toHaveLength(0);
     await screen.findByText('Here is what the records show for this project.', undefined, { timeout: 5000 });
     expect(reads(/turns\//)).toHaveLength(2);
+    type('Show the breakdown');
+    send();
+    await screen.findByText('Working on it');
+    const [opened, resumed] = await sent();
+    expect(resumed.path).toBe(opened.path);
+    expect(resumed.body).not.toHaveProperty('open_with');
+    expect(resumed.body.idempotency_key).not.toBe(opened.body.idempotency_key);
   }, 10000);
 
   it('offers a fresh topic with the same agent without creating a record on view', async () => {
@@ -934,7 +1088,8 @@ describe('actionable chat', () => {
     expect(writes()).toHaveLength(0);
     fireEvent.click(starter);
     await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
-    expect((await sent(/\/messages$/))[0].body.text).toBe('What can I start?');
+    expect(writes()).toHaveLength(1);
+    expect((await sent(/\/messages$/))[0].body).toMatchObject({ text: 'What can I start?', open_with: 'tola' });
   });
 
   it('renders an immediate answer without rereading the thread and keeps untrusted text inert', async () => {

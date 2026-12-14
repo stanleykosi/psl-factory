@@ -134,11 +134,16 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await box.fill('Tell me about the Ojo Foods project');
       expect(writes).toHaveLength(0);
       await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await expect(page).toHaveURL(/\/assistant\/96000000-/);
+      await expect(page).toHaveURL(/\/assistant\/[0-9a-f-]{36}$/);
       await expect(page.getByText('Here is what the records show for this project.')).toBeVisible();
-      expect(writes).toHaveLength(2);
-      expect(writes[0].body).toMatchObject({ scope: 'department', agent: 'tola' });
-      expect(writes[1].body).toMatchObject({ text: 'Tell me about the Ojo Foods project' });
+      expect(writes).toHaveLength(1);
+      const opening = new URL(page.url()).pathname.split('/').pop();
+      expect(writes[0].path).toBe('/api/v1/assistant/conversations/' + opening + '/messages');
+      expect(writes[0].body).toEqual({
+        open_with: 'tola', text: 'Tell me about the Ojo Foods project',
+        idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/), source_keys: [], image_upload_ids: [],
+      });
+      expect(writes[0].body.idempotency_key).not.toBe(opening);
       expect(await noSideScroll(page)).toBe(true);
       await clean(page);
     });

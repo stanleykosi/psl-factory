@@ -1,5 +1,9 @@
 # Build progress log
 
+## 14 December 2026 · First question and missing records
+
+Combined a department chat opening and its first question in one authenticated request. A Finance user can ask where to obtain each missing record for the selected template and period. The follow-up keeps the checked inputs available for an incomplete draft.
+
 ## 14 December 2026 · One staff interface, protected evidence and Finance chat
 
 Integrated the Finance invoice issue and delivery revisions, approval refresh, and cash flow and financial position checks. Removed the retired staff URL set, page switch, templates, scripts and unused handlers. The current screen map identifies the Next.js page for each group. Business-unit and shared-bid citations resolve through the authorised recipient’s API. Kept the independent recovery console on its own settings and database.

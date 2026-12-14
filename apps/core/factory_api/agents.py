@@ -1,9 +1,11 @@
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import OuterRef, Subquery
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
 from apps.agents import assistant, assistant_images, chat_operations, file_draft_reviews, upload_recovery, workflow_handoffs
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
@@ -182,24 +184,41 @@ def conversation(request, conversation_id):
 @endpoint(method='POST', request=obj({
     'text': {**TEXT, 'maxLength': 4000}, 'idempotency_key': UUID, 'source_keys': array(HASH, limit=5),
     'image_upload_ids': array(ID, limit=assistant_images.MAX_IMAGES), 'file_upload_ids': FILES,
-}, optional=('source_keys', 'image_upload_ids', 'file_upload_ids')),
-    response=obj({'message_id': UUID, 'status': TEXT, 'message': nullable(TURN)}, optional=('message',)), status=202,
-          summary='Queue an assistant question with currently authorised evidence')
+    'open_with': PERSONA,
+}, optional=('source_keys', 'image_upload_ids', 'file_upload_ids', 'open_with')),
+    response=obj({'message_id': UUID, 'status': TEXT, 'message': nullable(TURN), 'conversation': CONVERSATION},
+                 optional=('message', 'conversation')), status=202,
+    summary='Ask an assistant, optionally opening the department conversation on the first question')
+@sensitive_variables()
 def message(request, conversation_id, *, body):
-    row = _owned(request.user, conversation_id)
     question = body['text'].strip()
     if not question:
         raise Problem(422, 'invalid_input', 'Enter a message.')
-    turn = assistant.reserve(request.user, conversation_id, body['idempotency_key'], question, body.get('source_keys', []),
+    if 'open_with' not in body:
+        return _ask(_owned(request.user, conversation_id), request.user, body, question)
+    if str(conversation_id).lower() == str(body['idempotency_key']).lower():
+        raise Problem(422, 'invalid_input', 'Choose separate keys for the conversation and first message.')
+    # The path is the caller's opening key. A rejected first question must leave no empty thread.
+    with transaction.atomic():
+        row = open_conversation(request.user, body['open_with'], None, conversation_id, 'department')
+        result = _ask(row, request.user, body, question, opening=True)
+        row.last_status = result['status']
+        row.topic = question
+        return {**result, 'conversation': conversation_data(row)}
+
+
+@sensitive_variables()
+def _ask(row, actor, body, question, *, opening=False):
+    turn = assistant.reserve(actor, row.pk, body['idempotency_key'], question, body.get('source_keys', []),
                              image_upload_ids=body.get('image_upload_ids', []),
-                             file_upload_ids=body.get('file_upload_ids', []))
+                             file_upload_ids=body.get('file_upload_ids', []), opening=opening)
     if turn.status in ('queued', 'running') or getattr(turn, '_fresh_result', False):
         turn.stale = False
         if turn.started_work_id and getattr(turn, '_fresh_result', False):
             turn.started_visible = True
         data = _turn_data(turn)
     else:
-        data = _one(request.user, row, turn.pk)
+        data = _one(actor, row, turn.pk)
     return {'message_id': turn.pk, 'status': turn.status, 'message': data}
 
 

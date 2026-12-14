@@ -18,7 +18,7 @@ from apps.policy.organisation_rules import current_set
 
 from . import chat_report_analysis as analysis, chat_report_book as workbook, chat_report_intents as language
 from . import chat_report_history as history, chat_report_ledger as ledger_review, chat_report_uploads as uploads
-from . import report_answers
+from . import chat_report_sources as sources_guide, report_answers
 from .chat_report_intents import has, month_label, references_books, text
 from .chat_types import Reply, link, metric
 
@@ -40,7 +40,7 @@ def matches(conversation, question, previous=None):
     previous = previous or {}
     if conversation.persona != 'chidi':
         return False
-    if (previous.get('attachments') or ledger_review.matches(question, previous)
+    if (previous.get('attachments') or sources_guide.matches(question, previous) or ledger_review.matches(question, previous)
             or history.matches(question, previous) or language.matches(question, previous)):
         return True
     if not previous and language.legacy_input(question):
@@ -67,6 +67,8 @@ def needs_worker(conversation, question, previous, *, hint=None):
     previous = previous or {}
     if previous.get('attachments'):
         return True
+    if sources_guide.matches(question, previous):
+        return False
     if ledger_review.matches(question, previous):
         return ledger_review.needs_worker(question, previous)
     request = language.intent(question, previous, hint)
@@ -352,6 +354,11 @@ def current(conversation, state):
             case = _workspace(conversation, state['case_id'])
             if state.get('stage') == history.ACTION:
                 return history.current(conversation, case, state)
+            if state.get('guide_pin'):
+                check = dict(state, ledger_pin=state['guide_pin'])
+                guide = ('guide', str(case.pk), state['guide_pin'])
+                if not _cached(conversation, guide, lambda: ledger_review.current(conversation, case, check)):
+                    return False
             if state.get('stage') == 'ledger':
                 target = (str(case.pk), state.get('ledger_pin'), state.get('step') == 'saved',
                           state.get('batch'), state.get('reading'), state.get('grant'))
@@ -568,6 +575,8 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         suggestions.append('Which accounts are missing numbers?' if any(not r[0] for r in evidence['accounts']['rows'])
                            else 'Explain the trial balance')
     if missing:
+        if not preview and not waiting:
+            suggestions.append(sources_guide.QUESTION)
         suggestions.append(f"Upload {missing[0]['title']}")
     if issues and not waiting and not interim:
         suggestions.append(WATCH)
@@ -1011,6 +1020,8 @@ def handle(conversation, question, previous, key, *, hint=None):
                      state={'stage': 'cancelled'}, title='Request dismissed', suggestions=['Generate a report'])
     if previous.get('attachments'):
         return _upload(conversation, previous, question, key)
+    if sources_guide.matches(question, previous):
+        return sources_guide.guide(conversation, previous, key)
     ledger_command = ledger_review.matches(question, previous)
     if ledger_command:
         scope = {k: previous[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if previous.get(k)}

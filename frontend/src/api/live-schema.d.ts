@@ -6203,7 +6203,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Queue an assistant question with currently authorised evidence */
+        /** Ask an assistant, optionally opening the department conversation on the first question */
         post: operations["agents_message"];
         delete?: never;
         options?: never;
@@ -45483,6 +45483,8 @@ export interface operations {
                     source_keys?: string[];
                     image_upload_ids?: number[];
                     file_upload_ids?: number[];
+                    /** @enum {string} */
+                    open_with?: "tola" | "chidi" | "zainab";
                 };
             };
         };
@@ -45551,6 +45553,22 @@ export interface operations {
                             } | null;
                             file_upload_ids?: number[];
                         } | null;
+                        conversation?: {
+                            /** Format: uuid */
+                            conversation_id: string;
+                            /** Format: uuid */
+                            case_id: string;
+                            /** @enum {string} */
+                            scope: "project" | "department";
+                            /** @enum {string} */
+                            agent: "tola" | "chidi" | "zainab";
+                            /** Format: date-time */
+                            updated_at: string;
+                            django_url: string;
+                            title: string;
+                            last_status: string | null;
+                            topic?: string;
+                        };
                     };
                 };
             };

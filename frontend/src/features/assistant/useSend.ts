@@ -1,10 +1,12 @@
 'use client';
 
-// One explicit press has one key, including when the first message needs a new conversation.
+// A new department chat and its first message share one request, each with its own stable ID.
 // A lost response triggers a read. Only the person can retry a write.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { createConversation, fetchConversation, postMessage, uploadAttachment } from './api';
+import { ApiError } from '@/api/errors';
+
+import { fetchConversation, postMessage, uploadAttachment } from './api';
 import { IMAGE_LIMIT, IMAGE_TOO_BIG, IMAGE_UNSURE, MAX_IMAGE_BYTES, MAX_IMAGES, MAX_SOURCES, NEW_REFUSED, SEND_UNSURE, SETUP_MISSING, SOURCE_LIMIT, TEXT_LIMIT, TOO_MANY, tooLong } from './labels';
 import type { AgentName, Conversation, ConversationRow, Message } from './types';
 
@@ -21,6 +23,12 @@ type Props = {
   | { home: { agent: AgentName; initialText?: string; prepare: (id: string) => void; open: (row: ConversationRow, message?: Message) => void } }
   | { home?: never; conversationId: string; caseId: string; reload: () => Promise<Conversation | undefined>; append: (message: Message) => void }
 );
+
+const OPEN_UNSURE = 'We couldn’t confirm it was sent. Press Send again with the same question to retry safely.';
+
+function isOpening(row: ConversationRow | null | undefined, id: string, agent: AgentName): row is ConversationRow {
+  return row?.conversation_id === id && row.agent === agent && row.scope === 'department';
+}
 
 const notSetUp = (message: string) => /configured model/i.test(message);
 const release = (file: Attachment) => { if (file.src) URL.revokeObjectURL(file.src); };
@@ -39,8 +47,7 @@ export function useSend(props: Props) {
   const [restricted, setRestricted] = useState(false);
   const writing = useRef(false);
   const counter = useRef(0);
-  const action = useRef<{ key: string; signature: string }>(undefined);
-  const opening = useRef<{ key: string; row?: ConversationRow }>(undefined);
+  const action = useRef<{ id: string; key: string; signature: string }>(undefined);
   const present = useRef(true);
   useEffect(() => {
     present.current = true;
@@ -118,55 +125,64 @@ export function useSend(props: Props) {
       source_keys: again === undefined ? sources : [],
       image_upload_ids: files.filter((file) => file.kind === 'image').map((file) => file.uploadId!),
       ...(documents.length ? { file_upload_ids: documents } : {}),
+      ...(home ? { open_with: home.agent } : {}),
     };
     const signature = JSON.stringify(sent);
-    if (action.current?.signature !== signature) action.current = { key: crypto.randomUUID(), signature };
-    const key = action.current.key;
+    // A different question must never inherit the context of an uncertain opening.
+    if (action.current?.signature !== signature) {
+      action.current = {
+        id: 'conversationId' in props ? props.conversationId : crypto.randomUUID(),
+        key: crypto.randomUUID(),
+        signature,
+      };
+    }
+    const { id, key } = action.current;
+    if (home && again !== undefined) setText(sent.text);
     setPending({ id: key, text: sent.text, at: new Date().toISOString(), sending: true });
     try {
-      let id: string;
-      if (!('conversationId' in props)) {
-        const home = props.home;
-        opening.current ??= { key: crypto.randomUUID() };
-        if (!opening.current.row) {
-          const created = await createConversation({ agent: home.agent, scope: 'department', idempotency_key: opening.current.key });
-          if (created.kind === 'unsure') return setError('The conversation may have opened. Press Send to check it and continue.');
-          if (created.kind === 'refused') {
-            if (created.error.kind === 'unauthenticated') return setSignedOut(true);
-            return setError(created.error.kind === 'forbidden' ? NEW_REFUSED : created.error.message);
-          }
-          opening.current.row = created.data;
-          if (present.current) home.prepare(created.data.conversation_id);
-        }
-        id = opening.current.row.conversation_id;
-      } else id = props.conversationId;
+      home?.prepare(id);
       const result = await postMessage(id, { ...sent, idempotency_key: key });
       if (result.kind === 'refused') {
         const { kind, message } = result.error;
         if (kind === 'unauthenticated') return setSignedOut(true);
-        if (kind === 'forbidden') return setRestricted(true);
+        if (kind === 'forbidden') return home ? setError(NEW_REFUSED) : setRestricted(true);
         if (kind === 'rate_limited') return setError(TOO_MANY);
         if (kind === 'invalid' && notSetUp(message)) return setSetup(true);
         return setError(result.error.fields[0]?.message ?? message);
       }
-      if (result.kind === 'unsure') {
-        const latest = 'reload' in props ? await props.reload() : await fetchConversation(id).catch(() => undefined);
-        if (!latest?.messages.some((message) => message.id === key)) {
-          return setError(SEND_UNSURE);
+      const accepted = result.kind === 'ok' ? result.data : undefined;
+      let message = accepted?.message?.id === key ? accepted.message : undefined;
+      let row = accepted?.conversation;
+      if (home) {
+        // Never hand another thread, agent or turn to the destination page. A lost
+        // or incomplete acknowledgement can only be recovered through a read.
+        if (accepted?.message_id !== key || !isOpening(row, id, home.agent) || (accepted.message && !message)) {
+          try {
+            const latest = await fetchConversation(id);
+            if (!isOpening(latest, id, home.agent) || latest.messages?.[0]?.id !== key) return setError(OPEN_UNSURE);
+            row = latest;
+            // A resumed thread needs all of its history and any question restrictions.
+            message = latest.messages.length === 1 && !latest.questions_only ? latest.messages[0] : undefined;
+          } catch (error) {
+            if (error instanceof ApiError && error.kind === 'unauthenticated') return setSignedOut(true);
+            if (error instanceof ApiError && error.kind === 'forbidden') return setError(NEW_REFUSED);
+            return setError(OPEN_UNSURE);
+          }
         }
+      } else if (result.kind === 'unsure' && 'reload' in props) {
+        const latest = await props.reload();
+        if (!latest?.messages.some((item) => item.id === key)) return setError(SEND_UNSURE);
       }
       action.current = undefined;
-      if (again === undefined) {
+      if (again === undefined || home) {
         // Preserve anything typed while this request was in flight.
-        setText((current) => current === text ? '' : current);
+        const original = again === undefined ? text : sent.text;
+        setText((current) => current === original ? '' : current);
         setSources([]);
         images.forEach(release);
         setImages([]);
       }
-      const message = result.kind === 'ok' && result.data.message?.id === key ? result.data.message : undefined;
-      if (present.current && home && opening.current?.row) {
-        const row = opening.current.row;
-        opening.current = undefined;
+      if (present.current && home && row) {
         home.open(row, message);
       } else if (present.current && 'append' in props && result.kind === 'ok') {
         if (message) props.append(message);

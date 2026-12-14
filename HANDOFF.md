@@ -1,3 +1,7 @@
+## 14 December 2026 · Rehearsing the first question
+
+Use docs/runbooks/agent-chat-demo.md. After selecting management accounts and a month, ask “Where do I get the missing inputs?” before asking for a private draft. Show the inspection date and incomplete label. Verify the first turn has one message request, then reopen the chat. Production and design run the same staff application with separate credentials and records.
+
 ## 14 December 2026 · Operations chat and retired staff screens
 
 The staff site uses Next.js in both environments. Use docs/runbooks/agent-chat-demo.md for the Finance and PMO browser rehearsal. An empty invoice list in QuickBooks does not prove that nothing is owed. Verify ageing and ledger evidence independently. A private incomplete draft never becomes an approved report. The control database and config.cold_settings serve only independent disaster recovery. Keep production and design data separate when aligning code.

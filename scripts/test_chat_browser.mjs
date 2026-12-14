@@ -32,8 +32,13 @@ const page = await context.newPage();
 page.setDefaultTimeout(35000);
 let current = 'login', signedIn = false, polls = 0, appErrors = 0, latest, duringVoice = false;
 const voiceRequests = [];
+let openPosts = 0, turnPosts = 0;
 page.on('request', r => {
   const url = new URL(r.url());
+  if (r.method() === 'POST' && url.origin === origin) {
+    if (url.pathname === '/api/v1/assistant/conversations') openPosts++;
+    if (url.pathname.endsWith('/messages')) turnPosts++;
+  }
   if(duringVoice && (r.method() !== 'GET' || ![origin, 'null'].includes(url.origin))) {
     voiceRequests.push(r.method());
   }
@@ -72,7 +77,14 @@ async function ask(id, text, pattern, kind) {
   const response = await request;
   const sent = performance.now();
   assert(response.status()===202, 'turn refused');
-  const posted = (await response.json()).message;
+  const payload = await response.json();
+  if (id === 'priorities') {
+    assert.equal(openPosts, 0, 'opening chat used a separate request');
+    assert.equal(turnPosts, 1, 'first send was submitted more than once');
+    assert(payload.conversation?.conversation_id && payload.message_id, 'missing opening receipt');
+    output('first send', {openPosts, turnPosts});
+  }
+  const posted = payload.message;
   const turn = matching.nth(before);
   await turn.locator('.as-answer, .cmp-chat__cannot').first().waitFor({state:'visible', timeout:110000});
   const answer = await turn.locator('.cmp-chat--agent').innerText();
@@ -203,6 +215,16 @@ try {
   const voice=await page.locator('.cmp-composer__mic').getAttribute('aria-label');
   output(current, {signedIn:true, viewport:small?'phone':'desktop', prompts:await page.locator('.as-starter').count(),voice});
   await screen('home');
+  if (live && agent === 'chidi' && mode === 'full') {
+    current='session contract';
+    const response=await context.request.get(origin+'/api/v1/openapi.json');
+    assert.equal(response.status(),200);
+    const { info, paths }=await response.json();
+    for (const name of ['/api/v1/work/{work_id}/invoice-stations/refresh',
+      '/api/v1/projects/{case_id}/assistant/shared-bids/{bid_id}/releases/{sharing_id}',
+      '/api/v1/assistant/conversations/{conversation_id}/messages']) assert(Object.hasOwn(paths,name));
+    output(current,{version:info.version,paths:Object.keys(paths).length});
+  }
   if (audio) await dictate();
   const priority=await ask('priorities','What do I have left to do?',/checked|briefing/i,'briefing');
   assert(priority.reply.result.metrics.length>=2);
@@ -260,6 +282,12 @@ try {
       await screen('preflight');
       assert(['Inputs needed','Waiting for records'].includes(inputs.reply.result.status));
       assert(inputs.reply.result.suggestions.some(s=>/incomplete draft|checklist anyway/i.test(s)));
+      if (live) {
+        const guide=await ask('source guide','Where do I get the missing inputs?',/Where to get the inputs|records|ledger reading/i,'reports');
+        assert.equal(guide.reply.result.title, 'Where to get the inputs');
+        assert.equal(guide.reply.result.status, 'Inputs needed');
+        assert(!guide.reply.started_work_id && guide.reply.result.suggestions.some(s=>/incomplete draft/i.test(s)));
+      }
       const draft=await ask('draft','Go ahead anyway',/checklist|incomplete/i,'reports');
       assert(['Incomplete draft','Checklist only'].includes(draft.reply.result.status));
       assert(!draft.reply.started_work_id);
@@ -283,7 +311,12 @@ try {
     }
     if(running('spot','selfcheck')) {
       await ask('available work','What can I start?',/work|start|role/i,'lines');
-      await ask('invoices','Review my invoices',/invoice|project|work|payment/i,'lines');
+      const invoice=await ask('invoices','Review my invoices',/invoice|project|work|payment/i,'lines');
+      if(live && invoice.reply.result.suggestions.includes('Show invoice history')) {
+        const history=await ask('invoice history','Show invoice history',/WAT|Client (send|copy)|invoice history|payment/i,'lines');
+        assert.equal(history.reply.result.status,invoice.reply.result.status);
+        if(history.reply.result.status==='Paid') assert(!history.reply.result.refresh);
+      }
     }
     if(live && running('desk')) {
       const list=await ask('process catalogue','Show all Finance processes',/F01/i,'processes');

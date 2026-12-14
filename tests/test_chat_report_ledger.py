@@ -287,6 +287,60 @@ class LedgerReviewTests(TestCase):
         self.assertTrue(job.findings['refresh_books'])
         self.assertFalse(ReportInput.objects.exists())
 
+    def test_input_guide_reuses_authorized_ledger_without_turning_a_question_into_an_effect(self):
+        from apps.agents import chat_operations
+        from apps.agents import chat_report_sources as guide
+
+        entry = self.reading()
+        run = generation.Run(self.case, '2026-01', 'receivables', self.lead).calculate()
+        previous = chat._readiness(self.chat, self.case, dict(case_id=str(self.case.pk), kind=run.kind,
+                                   period=run.period), str(uuid4()), run)
+        self.assertEqual(previous.state['stage'], 'gaps')
+        self.assertIn(guide.QUESTION, previous.suggestions)
+        before = (ReportPreparation.objects.count(), ReportInput.objects.count(), ReportEdition.objects.count())
+        for question in (guide.QUESTION, 'Who should I ask for the outstanding records?', 'How do we fill these gaps?',
+                         'What can QuickBooks fill in?', 'What exactly is missing?', 'Where can we find those?'):
+            self.assertTrue(guide.matches(question, previous.state), question)
+            self.assertEqual(chat_operations._route(self.chat, question, 'reports', previous.state, []), 'reports')
+            self.assertFalse(chat.needs_worker(self.chat, question, previous.state))
+        for other in ('Which account is missing a number?', 'Where can I get these for May 2025?',
+                      'Refresh QuickBooks', 'Go ahead anyway', 'Approve this report', 'Cancel',
+                      'Explain the profit', 'Email HR for the outstanding records'):
+            self.assertFalse(guide.matches(other, previous.state), other)
+
+        answer = self.ask('What can QuickBooks fill in?', previous)
+        self.assertIn('ledger reading through 2026-01-31', answer.answer)
+        self.assertIn('0 invoice records', answer.answer)
+        self.assertIn('unpaid opening invoices', answer.answer)
+        self.assertNotIn('=SUM(', answer.answer)
+        self.assertEqual(answer.sources[-1]['record']['pk'], entry.pk)
+        self.assertEqual(answer.state['stage'], 'gaps')
+        self.assertIn(chat.PREVIEW, answer.suggestions)
+        self.assertIn(ledger.OPEN, answer.suggestions)
+        self.assertFalse(chat.current(self.staff, answer.state))
+        self.assertEqual((ReportPreparation.objects.count(), ReportInput.objects.count(),
+                          ReportEdition.objects.count()), before)
+        self.reading()
+        self.assertFalse(chat.current(self.chat, answer.state))
+        self.assertTrue(chat.current(self.chat, previous.state))
+
+    def test_missing_input_guide_preserves_a_private_interim_download_and_stays_off_other_cutoffs(self):
+        from apps.agents import chat_report_sources as guide
+
+        self.reading(through='2026-01-31')
+        run = generation.Run(self.case, '2026-01', 'receivables', self.lead).calculate()
+        previous = chat._readiness(self.chat, self.case, dict(case_id=str(self.case.pk), kind=run.kind,
+                                   period=run.period, cutoff='2026-01-14'), str(uuid4()), run, preview=True)
+        reply = self.ask(guide.QUESTION, previous)
+        self.assertNotIn('invoice records', reply.answer)
+        self.assertNotIn('guide_pin', reply.state)
+        self.assertIn('due date', reply.answer)
+        self.assertEqual(reply.state['cutoff'], '2026-01-14')
+        self.assertEqual(reply.state['stage'], 'preview')
+        self.assertTrue(reply.links[0]['download'])
+        self.assertIn(reply.state['key'], reply.links[0]['url'])
+        self.assertFalse(ReportPreparation.objects.exists())
+
     def test_preflight_and_history_are_lead_only_and_interim_readings_are_read_only(self):
         self.reading(complete=False, through='2026-01-14')
         run = generation.Run(self.case, '2026-01', 'receivables', self.lead).calculate()

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.124.0",
+    "version": "1.125.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -150557,7 +150557,7 @@
     },
     "/api/v1/assistant/conversations/{conversation_id}/messages": {
       "post": {
-        "summary": "Queue an assistant question with currently authorised evidence",
+        "summary": "Ask an assistant, optionally opening the department conversation on the first question",
         "operationId": "agents_message",
         "parameters": [
           {
@@ -150913,6 +150913,71 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "conversation": {
+                      "type": "object",
+                      "properties": {
+                        "conversation_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "case_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "scope": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "department"
+                          ]
+                        },
+                        "agent": {
+                          "type": "string",
+                          "enum": [
+                            "tola",
+                            "chidi",
+                            "zainab"
+                          ]
+                        },
+                        "updated_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "django_url": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "last_status": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "topic": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "conversation_id",
+                        "case_id",
+                        "scope",
+                        "agent",
+                        "updated_at",
+                        "django_url",
+                        "title",
+                        "last_status"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -151013,6 +151078,14 @@
                     },
                     "maxItems": 3,
                     "uniqueItems": true
+                  },
+                  "open_with": {
+                    "type": "string",
+                    "enum": [
+                      "tola",
+                      "chidi",
+                      "zainab"
+                    ]
                   }
                 },
                 "required": [

@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 14 December 2026 · Staff routes and first question on Railway
+
+At e8d7a9260 the full frontend run passed 6,386 tests plus lint and type checking. The staff API passed 85 tests. Production Chromium showed the invoice in 2.49 s and its history in 1.95 s after an earlier 10.85 s invoice lookup. Both environments returned JSON 404s for retired pages and the old staff script. On the next change, 49 report and activity tests, 46 assistant tests and two targeted opening checks passed on PostgreSQL. The initial 82 browser component tests passed. Live opening timing and the expanded suite are pending.
+
 ## 14 December 2026 · Production assistant rehearsal and removal checks
 
 On Railway, authenticated desktop Chromium on e886f3d71 completed 29 Finance turns and a mobile viewport completed 11 Finance and 6 PMO turns. Inventory covered 26 supported record types in 3.49 s and a repeat in 0.78 s. The file inspection covered all three listed attachments. Excel validation found three statement schedules, six open inputs and 140 numbered rows among 141 ledger entries across a private 14-sheet workbook. Clipboard, history and two editable dictation attempts passed with a simulated microphone. The paid invoice turn took 10.85 s and prompted a read-path change.

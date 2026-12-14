@@ -80,6 +80,8 @@ def _route(conversation, question, active, state, files):
         return active if active in ('reports', 'lines', 'accounting') else ''
     if conversation.persona == 'chidi':
         from . import chat_report_ledger, chat_service_activity
+        if active == 'reports' and chat_reports.sources_guide.matches(question, state):
+            return 'reports'
         if chat_report_ledger.matches(question, state if active == 'reports' else {}):
             return 'reports'
         if chat_service_activity.command(question):

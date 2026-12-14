@@ -1,5 +1,9 @@
 # Build decisions
 
+## 14 December 2026 · Chat retries and source evidence
+
+Open a department thread and reserve the first message in one transaction with separate keys. After an uncertain response, read the original thread before offering a retry. A pending confirmation from an older thread cannot become a first question. Show the relevant month and ledger coverage for each missing input. Leave financial decisions with the assigned person.
+
 ## 14 December 2026 · Staff and emergency access
 
 Keep the 108 current process bindings and all 14 deferred BaaS IDs. A staff page URL has no authority. Resolve evidence against the logged-in person, their project or company scope and the current shared release before displaying it. Preserve the public API field names for existing consumers. The disaster recovery runbook still uses a separate web process, so only config.cold_settings loads its forms and templates. The staff app cannot enable hosted Django pages through an environment switch.
