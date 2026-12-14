@@ -1,0 +1,142 @@
+"""The ledger line's three later stations (FL2 Trial balance, Business units and Review unit totals boards, design engineer, 14 Dec 2026).
+
+One read (GET /work/{id}/ledger-stations) and one write (POST /work/{id}/ledger-stations). The reference check (stations 1 and 2) is
+the native ledger and keeps its own panel. These three sit on records a person makes (apps/finance/ledger_stations): a supplied trial
+balance CSV that Chidi reads and adds up, the person's decision on a difference, the acceptance of the extract, the month's transactions
+placed in business units, and the BU reviewer's decision on the unit totals. Every figure is the file's or the policy's own: whatever
+PSL has not set (the accounting basis, who may accept a difference, the unit list, the shared-cost shares, whether totals may be approved
+with transactions left without a unit) is returned as `null` and drawn as "PSL to confirm". Unknown is never 0. Nothing is posted.
+"""
+from decimal import Decimal
+
+from apps.finance import ledger as domain, ledger_stations as stations
+from apps.workflows import factory_ledger as native
+
+from .commands import require_line
+from .delivery import RESPONSE, recorded
+from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, array, choice, endpoint, nullable, obj
+from .reviews import VERSIONS
+
+NOTE = {'type': 'string', 'maxLength': 2000}
+AMOUNT = nullable({'type': 'string'})
+COUNT = {'type': 'integer', 'minimum': 0}
+CSV = {'type': 'string', 'minLength': 1, 'maxLength': stations.MAX_CHARS}
+FILENAME = {**TEXT, 'maxLength': 200}
+SIDE = obj({'file': AMOUNT, 'chidi': AMOUNT, 'difference': AMOUNT})
+WHEN = obj({'by': TEXT, 'at': DATETIME})
+TRIAL = obj({
+    'file': obj({'name': TEXT, 'rows': COUNT, 'fingerprint': TEXT, 'by': TEXT, 'at': DATETIME}),
+    'company': TEXT, 'period': TEXT, 'basis': nullable(TEXT), 'accepted_rows': COUNT,
+    'left_out': array(obj({'row': COUNT, 'why': TEXT}), limit=1000),
+    'totals': obj({'debit': SIDE, 'credit': SIDE}),
+    'suspects': array(obj({'rows': array(COUNT, limit=2), 'account': TEXT, 'name': {'type': 'string'}, 'debit': AMOUNT, 'credit': AMOUNT}), limit=100),
+    'decision': nullable(obj({'kind': choice('keep_both', 'leave_out', 'new_export'), 'row': nullable(COUNT), 'by': TEXT, 'at': DATETIME})),
+    'accepted': nullable(WHEN), 'held': nullable(TEXT),
+})
+UNITS = obj({
+    'file': obj({'name': TEXT, 'by': TEXT, 'at': DATETIME}),
+    'unit_list': nullable(array(TEXT, limit=100)), 'shares': nullable(TEXT), 'transactions': COUNT,
+    'counts': obj({'direct': COUNT, 'shared': COUNT, 'none': COUNT, 'two': COUNT}),
+    'groups': array(obj({'supplier': TEXT, 'rows': array(COUNT, limit=1000), 'amount': AMOUNT, 'suggested': TEXT, 'others': COUNT}), limit=500),
+    'no_unit': array(obj({'row': COUNT, 'supplier': TEXT, 'amount': AMOUNT, 'why': TEXT}), limit=1000),
+    'placed': {'type': 'object', 'additionalProperties': {'type': 'string'}},
+    'shared': AMOUNT, 'in_units': AMOUNT, 'gap': AMOUNT, 'ledger': AMOUNT,
+    'sent': nullable(obj({'by': TEXT, 'at': DATETIME, 'changes': array(obj({'supplier': TEXT, 'was': TEXT, 'now': TEXT}), limit=500),
+                          'choices': {'type': 'object', 'additionalProperties': {'type': 'string'}},
+                          'row_units': {'type': 'object', 'additionalProperties': {'type': 'string'}}})),
+    'returned': nullable(obj({'by': TEXT, 'at': DATETIME, 'note': TEXT})),
+    'review': nullable(obj({'by': TEXT, 'at': DATETIME, 'verdict': choice('approve', 'return'), 'note': nullable(TEXT)})),
+    'review_held': nullable(TEXT),
+})
+READ = obj({
+    'work_id': ID, 'expected_revision': REVISION, 'case_revision': REVISION,
+    'viewer': obj({'name': TEXT, 'can_prepare': BOOLEAN, 'can_review_units': BOOLEAN}),
+    'ready': BOOLEAN, 'trial': nullable(TRIAL), 'units': nullable(UNITS),
+})
+
+
+def _amount(value):
+    return None if value is None else str(value)
+
+
+def _trial(work):
+    file, decision, accept = stations.current_trial(work)
+    if file is None:
+        return None
+    read, skip, mine, totals, diff = stations.trial_figures(file, decision)
+    p = file.payload
+    return {'file': {'name': p['filename'], 'rows': p['rows'], 'fingerprint': p['sha256'], 'by': stations.name(file.actor), 'at': file.created_at},
+            'company': p['company'], 'period': p['period'], 'basis': None, 'accepted_rows': len(read['accepted']) - len(skip),
+            'left_out': read['left_out'] + [{'row': r, 'why': 'Left out by your decision'} for r in sorted(skip)],
+            'totals': {side: {'file': totals[side], 'chidi': mine[side], 'difference': diff[side]} for side in ('debit', 'credit')},
+            'suspects': [{**s} for s in read['suspects']],
+            'decision': None if decision is None else {'kind': decision.payload['kind'], 'row': decision.payload['row'], 'by': stations.name(decision.actor), 'at': decision.created_at},
+            'accepted': None if accept is None else {'by': stations.name(accept.actor), 'at': accept.created_at},
+            'held': None if accept is not None else stations.accept_held(file, decision, diff)}
+
+
+def _units(work):
+    file, proposal, review = stations.units_state(work)
+    if file is None:
+        return None
+    trial, _, accept = stations.current_trial(work)
+    if accept is None:
+        return None
+    returned = review if review and review.payload['verdict'] == 'return' else None
+    sent = proposal.payload if proposal and not returned else None
+    figures = stations.units_figures(work, sent and sent['choices'], sent and sent['row_units'])
+    return {'file': {'name': file.payload['filename'], 'by': stations.name(file.actor), 'at': file.created_at},
+            'unit_list': figures['units'], 'shares': None, 'transactions': figures['transactions'], 'counts': figures['counts'],
+            'groups': figures['groups'], 'no_unit': figures['no_unit'], 'placed': figures['placed'], 'shared': figures['shared'],
+            'in_units': figures['in_units'], 'gap': figures['gap'], 'ledger': figures['ledger'],
+            'sent': None if sent is None else {'by': stations.name(proposal.actor), 'at': proposal.created_at, 'changes': sent['changes'],
+                                                               'choices': sent['choices'], 'row_units': sent['row_units']},
+            'returned': None if not returned else {'by': stations.name(returned.actor), 'at': returned.created_at, 'note': returned.payload['note']},
+            'review': None if not review or returned else {'by': stations.name(review.actor), 'at': review.created_at, 'verdict': review.payload['verdict'], 'note': review.payload['note']},
+            'review_held': None if sent is None else stations.review_held(sent)}
+
+
+@endpoint(response=READ, summary='Read the ledger line’s trial balance and business unit stations for this reader')
+def read(request, work_id):
+    actor = request.user
+    work = require_line(actor, work_id, native.DEFINITION)
+    domain.readable(actor, work.case)
+    return {'work_id': work.pk, 'expected_revision': work.revision, 'case_revision': work.case.revision,
+            'viewer': {'name': stations.name(actor), 'can_prepare': stations.prepares(actor, work.case),
+                       'can_review_units': stations.reviews_units(actor, work.case)},
+            'ready': stations.ready_for_stations(work, actor), 'trial': _trial(work), 'units': _units(work)}
+
+
+ACTIONS = {
+    'add_trial_balance': {'filename': FILENAME, 'csv': CSV, 'company': {**TEXT, 'maxLength': 100}, 'period': {'type': 'string', 'pattern': r'^\d{4}-(0[1-9]|1[0-2])$'}},
+    'decide': {'kind': choice('keep_both', 'leave_out', 'new_export'), 'row': nullable(COUNT)},
+    'accept': {},
+    'add_transactions': {'filename': FILENAME, 'csv': CSV},
+    'send_units': {'choices': {'type': 'object', 'additionalProperties': {**TEXT, 'maxLength': 100}},
+                   'row_units': {'type': 'object', 'additionalProperties': {**TEXT, 'maxLength': 100}}},
+    'review_units': {'verdict': choice('approve', 'return'), 'note': NOTE},
+}
+
+
+@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}) for action, fields in ACTIONS.items()]},
+          response=RESPONSE, status=201,
+          summary='Add the trial balance, decide a difference, accept it, add the transactions, send or review the unit totals')
+def act(request, work_id, *, body):
+    actor = request.user
+    work = require_line(actor, work_id, native.DEFINITION)
+    if work.revision != body['expected_revision']:
+        raise Problem(409, 'stale_version', 'The work changed. Refresh the page and try again.')
+    action, case_revision = body['action'], body['case_revision']
+    if action == 'add_trial_balance':
+        row = stations.add_trial_balance(actor, work, case_revision, body['filename'], body['csv'], body['company'], body['period'])
+    elif action == 'decide':
+        row = stations.decide_difference(actor, work, case_revision, body['kind'], body['row'])
+    elif action == 'accept':
+        row = stations.accept_trial_balance(actor, work, case_revision)
+    elif action == 'add_transactions':
+        row = stations.add_transactions(actor, work, case_revision, body['filename'], body['csv'])
+    elif action == 'send_units':
+        row = stations.send_units(actor, work, case_revision, body['choices'], body['row_units'])
+    else:
+        row = stations.review_units(actor, work, case_revision, body['verdict'], body['note'])
+    return recorded(work, row)

@@ -8,9 +8,12 @@ import { LedgerResolutionActions } from '@/features/ledger-source-resolution/Led
 import { useViewedStation } from '@/features/stations/viewing';
 
 import { LedgerStations } from './LedgerStations';
+import { isLater } from './laterModel';
 
 function Actions(props: LineActionsProps<Readback>) {
-  return useViewedStation() === null ? <LedgerResolutionActions {...props} /> : <LedgerStations {...props} />;
+  const viewed = useViewedStation();
+  if (isLater(viewed)) return null;   // the line's later stations are drawn by the `ledger-stations` panel
+  return viewed === null ? <LedgerResolutionActions {...props} /> : <LedgerStations {...props} />;
 }
 
 export const ledgerStationsAdapter: LineAdapter<Readback> = { ...ledgerResolutionAdapter, read: (ref, ctx) => ledgerResolutionAdapter.read(ref, ctx), Actions };

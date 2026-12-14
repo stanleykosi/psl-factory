@@ -144,6 +144,9 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
           <FieldRow label="Supplied by" why="The person recorded against the transaction in the supplied record.">
             <RowText label="Supplied by">{known(s.incumbent_user_reference)}</RowText>
           </FieldRow>
+          <FieldRow label="Amount" why="The supplied record has no amount field, so none is shown. Chidi doesn’t estimate one.">
+            <RowText label="Amount">{NOT_RECORDED}</RowText>
+          </FieldRow>
           <FieldRow label="Logged before?" why={duplicate ? 'Another capture uses this reference. The comparison is below the check.' : 'No other capture in this case uses this reference.'}>
             <RowText label="Logged before?">{duplicate ? 'Logged before' : 'Not logged before'}</RowText>
           </FieldRow>
@@ -151,6 +154,9 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
             <RowText label="Date and period">
               {s.transaction_date ? formatDate(s.transaction_date) : NOT_RECORDED} · {known(s.accounting_period)}
             </RowText>
+          </FieldRow>
+          <FieldRow label="What changed" why="A correction extends the capture it replaces. The supplied record does not list which fields were edited.">
+            <RowText label="What changed">{r.predecessor_id === null ? 'Nothing: this is the first capture' : `Replaces an earlier capture (#${r.predecessor_id}). Which fields changed is ${NOT_RECORDED.toLowerCase()}.`}</RowText>
           </FieldRow>
           <FieldRow label="Reported as" why="What the supplied record says happened. Chidi has not checked it against QuickBooks.">
             <RowText label="Reported as">{OUTCOME_WORDS[s.outcome] ?? NOT_RECORDED}</RowText>

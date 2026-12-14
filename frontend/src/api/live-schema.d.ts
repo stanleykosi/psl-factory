@@ -3365,6 +3365,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/ledger-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the ledger line’s trial balance and business unit stations for this reader */
+        get: operations["ledger_stations_read"];
+        put?: never;
+        /** Add the trial balance, decide a difference, accept it, add the transactions, send or review the unit totals */
+        post: operations["ledger_stations_act"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/incumbent-resolutions": {
         parameters: {
             query?: never;
@@ -28073,6 +28091,278 @@ export interface operations {
         responses: {
             /** @description Success */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                        record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    ledger_stations_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        expected_revision: number;
+                        case_revision: number;
+                        viewer: {
+                            name: string;
+                            can_prepare: boolean;
+                            can_review_units: boolean;
+                        };
+                        ready: boolean;
+                        trial: {
+                            file: {
+                                name: string;
+                                rows: number;
+                                fingerprint: string;
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            };
+                            company: string;
+                            period: string;
+                            basis: string | null;
+                            accepted_rows: number;
+                            left_out: {
+                                row: number;
+                                why: string;
+                            }[];
+                            totals: {
+                                debit: {
+                                    file: string | null;
+                                    chidi: string | null;
+                                    difference: string | null;
+                                };
+                                credit: {
+                                    file: string | null;
+                                    chidi: string | null;
+                                    difference: string | null;
+                                };
+                            };
+                            suspects: {
+                                rows: number[];
+                                account: string;
+                                name: string;
+                                debit: string | null;
+                                credit: string | null;
+                            }[];
+                            decision: {
+                                /** @enum {string} */
+                                kind: "keep_both" | "leave_out" | "new_export";
+                                row: number | null;
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            } | null;
+                            accepted: {
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            } | null;
+                            held: string | null;
+                        } | null;
+                        units: {
+                            file: {
+                                name: string;
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            };
+                            unit_list: string[] | null;
+                            shares: string | null;
+                            transactions: number;
+                            counts: {
+                                direct: number;
+                                shared: number;
+                                none: number;
+                                two: number;
+                            };
+                            groups: {
+                                supplier: string;
+                                rows: number[];
+                                amount: string | null;
+                                suggested: string;
+                                others: number;
+                            }[];
+                            no_unit: {
+                                row: number;
+                                supplier: string;
+                                amount: string | null;
+                                why: string;
+                            }[];
+                            placed: {
+                                [key: string]: string;
+                            };
+                            shared: string | null;
+                            in_units: string | null;
+                            gap: string | null;
+                            ledger: string | null;
+                            sent: {
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                                changes: {
+                                    supplier: string;
+                                    was: string;
+                                    now: string;
+                                }[];
+                                choices: {
+                                    [key: string]: string;
+                                };
+                                row_units: {
+                                    [key: string]: string;
+                                };
+                            } | null;
+                            returned: {
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                                note: string;
+                            } | null;
+                            review: {
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                                /** @enum {string} */
+                                verdict: "approve" | "return";
+                                note: string | null;
+                            } | null;
+                            review_held: string | null;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    ledger_stations_act: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "add_trial_balance";
+                    expected_revision: number;
+                    case_revision: number;
+                    filename: string;
+                    csv: string;
+                    company: string;
+                    period: string;
+                } | {
+                    /** @constant */
+                    action: "decide";
+                    expected_revision: number;
+                    case_revision: number;
+                    /** @enum {string} */
+                    kind: "keep_both" | "leave_out" | "new_export";
+                    row: number | null;
+                } | {
+                    /** @constant */
+                    action: "accept";
+                    expected_revision: number;
+                    case_revision: number;
+                } | {
+                    /** @constant */
+                    action: "add_transactions";
+                    expected_revision: number;
+                    case_revision: number;
+                    filename: string;
+                    csv: string;
+                } | {
+                    /** @constant */
+                    action: "send_units";
+                    expected_revision: number;
+                    case_revision: number;
+                    choices: {
+                        [key: string]: string;
+                    };
+                    row_units: {
+                        [key: string]: string;
+                    };
+                } | {
+                    /** @constant */
+                    action: "review_units";
+                    expected_revision: number;
+                    case_revision: number;
+                    /** @enum {string} */
+                    verdict: "approve" | "return";
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
