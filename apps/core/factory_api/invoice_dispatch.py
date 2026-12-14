@@ -49,6 +49,11 @@ def printable(actor,invoice,issue):
         checked = invoice_sends._issue(invoice.case,issue.pk)
     except ValidationError as exc:
         info['hold'] = exc.messages[0]
+        # A later correction blocks a new PDF or send. Never hide an earlier
+        # delivery that still needs reconciling from authorised Finance staff.
+        if (can(actor,invoice.case,'case.read') and can(actor,invoice.case,invoice_sends.ACTION)
+                and issue.sends.filter(kind='email',status__in=['unknown','pending']).exists()):
+            info['delivery'] = invoice_sends.delivery_state(issue)
         return info
     info['pdf'] = can(actor,invoice.case,'case.read')
     if info['pdf'] and can(actor,invoice.case,invoice_sends.ACTION):

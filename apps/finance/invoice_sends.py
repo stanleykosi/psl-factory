@@ -11,8 +11,10 @@ effect is reconciled before it is retried.
 """
 import hashlib
 import uuid
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation, localcontext
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import connection, transaction
@@ -98,6 +100,17 @@ def sent_before(issue):
     return InvoiceSend.objects.filter(issue=issue, status='sent').exists()
 
 
+def _status(row):
+    # If the host died after reserving the email, there will be no exception
+    # handler left to mark it uncertain. Never release the reservation on time
+    # alone. After the SMTP timeout window allow a human mailbox check.
+    if row.status == 'pending':
+        window = timedelta(seconds=max(300, 10 * (settings.EMAIL_TIMEOUT or 0)))
+        if row.created_at + window <= timezone.now():
+            return 'unknown'
+    return row.status
+
+
 def delivery_state(issue):
     """Pin the recipient, exact document, and latest attempt before a human confirms a send."""
     latest = InvoiceSend.objects.filter(issue=issue).order_by('-pk').first()
@@ -106,10 +119,10 @@ def delivery_state(issue):
     target = contact(issue)
     copy = sent_before(issue)
     revision = digest([issue.pk, issue.sha256, document(issue), target, copy,
-                       [current.pk,current.status] if current else None])
+                       [current.pk,_status(current)] if current else None])
     return dict(revision=revision,copy=copy,recipient=target[0] if target else None,
                 address=target[1] if target else None,configured=invoice_email.configured(),
-                latest=None if not current else dict(id=current.pk,status=current.status,how=current.how,
+                latest=None if not current else dict(id=current.pk,status=_status(current),how=current.how,
                     recipient=current.sent_to,address=current.address,date=current.sent_on,copy=current.copy))
 
 
@@ -171,6 +184,15 @@ def _reserve(actor, case_id, issue_id, values, *, expected=None):
 def _finish(row, status, receipt='', error=''):
     with transaction.atomic():
         row = InvoiceSend.objects.select_for_update().get(pk=row.pk)
+        if row.status != 'pending':
+            # A slow answer can race a human reconciliation. Preserve that
+            # decision and require a fresh check on conflicting evidence.
+            event(row.actor, row.case, 'invoice.late_mail_result', send=row.pk,
+                  issue=row.issue_id, recorded=row.status, transport=status)
+            if status == 'unknown' or row.status == status:
+                return row
+            status = 'unknown'
+            error = 'The late mail result differs from the recorded check. Verify the original message again.'
         row.status, row.receipt, row.error = status, receipt[:200], error[:300]
         row.save(update_fields=['status', 'receipt', 'error'])
         event(row.actor, row.case, 'invoice.send_' + status, send=row.pk, issue=row.issue_id)
@@ -227,9 +249,12 @@ def record_sent(actor, case_id, issue_id, how, sent_to, sent_on, address='', *, 
 def settle(actor, case_id, send_id, sent, note, *, issue_id=None):
     """Finance settles an email whose outcome was not known, after checking the mailbox."""
     case = lock_case(actor, case_id, ACTION)
-    row = InvoiceSend.objects.select_for_update().filter(pk=send_id, case=case, kind='email', status='unknown').first()
-    if row is None or (issue_id is not None and row.issue_id != issue_id):
+    require(actor, case, 'finance.read')
+    row = InvoiceSend.objects.select_for_update().filter(pk=send_id, case=case, kind='email').first()
+    if row is None or (issue_id is not None and row.issue_id != issue_id) or _status(row) != 'unknown':
         raise ValidationError('Choose an email of this project whose outcome is not known.')
+    if type(sent) is not bool:
+        raise ValidationError('Confirm whether the original email was sent.')
     if not isinstance(note, str) or not note.strip() or len(note) > 300:
         raise ValidationError('Say what you found in the mailbox (at most 300 characters).')
     row.status, row.error = ('sent' if sent else 'failed'), note.strip()

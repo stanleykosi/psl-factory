@@ -28,7 +28,7 @@ export function ClientDelivery({caseId,invoice,reload}:{
   const [day,setDay] = useState('');
   const [uncertain,setUncertain] = useState(false);
   const info = invoice.printable;
-  if (!info?.pdf) return null;
+  if (!info?.pdf && !info?.delivery) return null;
   const delivery = info.delivery;
   const last = delivery?.latest;
   const model = documentModel(invoice);
@@ -72,11 +72,12 @@ export function ClientDelivery({caseId,invoice,reload}:{
   return <section className="invdoc-send" aria-label="Client delivery">
     <div className="invdoc-toolbar">
       <strong>Client delivery</strong>
-      <a className="psl-link cmp-target" href={`/api/v1/projects/${caseId}/billing-invoices/${invoice.id}/pdf`}>Download {delivery?.copy ? 'copy' : 'PDF'}</a>
+      {info.pdf && <a className="psl-link cmp-target" href={`/api/v1/projects/${caseId}/billing-invoices/${invoice.id}/pdf`}>Download {delivery?.copy ? 'copy' : 'PDF'}</a>}
     </div>
     {notice && <p role="status">{notice}</p>}
     {last && <p>Latest delivery · {methods[last.how]} · {last.recipient} {last.address} · {last.date} · {{sent:'Sent',unknown:'Check mailbox',pending:'Sending',failed:'Not sent'}[last.status]}</p>}
     {delivery && !last && <p>Issued in the PSL register. No client send has been recorded.</p>}
+    {last?.status==='pending' && <p>Waiting for the mail server. Refresh to check the result before sending another copy.</p>}
     {(uncertain || last?.status==='pending') && <Button kind="secondary" disabled={busy} onClick={()=>void check()}>Refresh delivery</Button>}
     {delivery && !uncertain && last?.status==='unknown' && <>
       <p>Check Sent mail for this invoice number and address. Record what you found before trying again.</p>
@@ -87,7 +88,7 @@ export function ClientDelivery({caseId,invoice,reload}:{
           {sent ? 'Confirm it was sent' : 'Confirm it was not sent'}
         </Button>)}</div>
     </>}
-    {delivery && !uncertain && last?.status!=='unknown' && last?.status!=='pending' && <>
+    {info.pdf && delivery && !uncertain && last?.status!=='unknown' && last?.status!=='pending' && <>
       {delivery.configured && delivery.address
         ? <div className="invdoc-toolbar"><Button kind="primary" disabled={busy} onClick={()=>setDialog(true)}>Email {name}</Button>
           <span>{delivery.recipient} · {delivery.address}</span></div>
@@ -97,7 +98,7 @@ export function ClientDelivery({caseId,invoice,reload}:{
         e.preventDefault();
         void submit({action:'record',revision:delivery.revision,how:method,recipient,address,date:day});
       }}>
-        <Select label="Sent by" value={method} onChange={v=>setMethod(v as Method)}
+        <Select label="Sent by" placeholder="Choose how you sent the invoice" value={method} onChange={v=>setMethod(v as Method)}
           options={Object.entries(methods).map(([value,label])=>({value,label}))} />
         <TextField label="Sent to" value={recipient} maxLength={160} onChange={e=>setRecipient(e.target.value)} />
         <TextField label="Address or portal reference" value={address} maxLength={300} onChange={e=>setAddress(e.target.value)} />
