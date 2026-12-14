@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
+from uuid import UUID
 
 from apps.core.client_contacts import save as save_contact
 from apps.core.models import Case
@@ -49,18 +49,16 @@ class ClientDirectoryTests(TestCase):
             for action in ('case.read', 'engagement.read', 'finance.read')
         ] + [Grant(user=reader, case=self.hidden, action='finance.read')])
         self.client.force_login(reader)
-        url = reverse('design_clients')
+        url = '/api/v1/clients'
 
         def get(**params):
             response = self.client.get(url, params)
             self.assertEqual(response.status_code, 200)
-            return response, {item.pk: item.billing_status for item in response.context['projects']}
+            return response, {UUID(item['case_id']): item['billing'] for item in response.json()['projects']}
 
         page, rows = get(q='Same Display Name')
         self.assertEqual(rows, {self.first.pk: 'recorded', self.second.pk: 'needed'})
-        self.assertContains(page, 'Projects without a verified client link')
-        for case in (self.first, self.second):
-            self.assertContains(page, reverse('design_client_project', args=[case.pk]))
+        self.assertEqual(page.json()['groups'], [])
         self.assertNotContains(page, 'example.invalid')
         self.assertNotContains(page, str(self.hidden.pk))
 
@@ -110,12 +108,12 @@ class ClientDirectoryTests(TestCase):
             self.make_case(f'Sample directory page {index:02}')
         self.client.force_login(self.owner)
         with CaptureQueriesContext(connection) as queries:
-            result = self.client.get(reverse('design_clients'), {'q': 'directory page', 'billing': 'unknown'})
-        self.assertContains(result, 'q=directory%20page&amp;billing=unknown&amp;page=2')
-        self.assertEqual(len(result.context['projects']), 25)
+            result = self.client.get('/api/v1/clients', {'q': 'directory page', 'billing': 'unknown'})
+        self.assertEqual(result.json()['next_page'], 2)
+        self.assertEqual(len(result.json()['projects']), 25)
         self.assertLessEqual(sum('finance_billingcoverage' in entry['sql'] for entry in queries), 2)
-        next_page = self.client.get(reverse('design_clients'), {'q': 'directory page', 'billing': 'unknown', 'page': 2})
-        self.assertEqual(len(next_page.context['projects']), 1)
+        next_page = self.client.get('/api/v1/clients', {'q': 'directory page', 'billing': 'unknown', 'page': 2})
+        self.assertEqual(len(next_page.json()['projects']), 1)
         self.assertContains(next_page, 'Sample directory page 25')
 
 
@@ -127,11 +125,11 @@ class RestrictedClientDirectoryTests(FixedContractFixture, TestCase):
             Grant(user=reader, case=self.c, action=action) for action in ('case.read', 'engagement.read', 'finance.read')
         ])
         self.client.force_login(reader)
-        url = reverse('design_clients')
-        self.assertEqual(len(self.client.get(url, {'billing': 'needed'}).context['projects']), 0)
+        url = '/api/v1/clients'
+        self.assertEqual(len(self.client.get(url, {'billing': 'needed'}).json()['projects']), 0)
         page = self.client.get(url, {'billing': 'unknown'})
-        self.assertEqual([(item.pk, item.billing_status) for item in page.context['projects']], [(self.c.pk, 'unknown')])
+        self.assertEqual([(item['case_id'], item['billing']) for item in page.json()['projects']], [(str(self.c.pk), 'unknown')])
         self.assertNotContains(page, self.cov.customer)
-        detail = self.client.get(reverse('design_client_project', args=[self.c.pk]))
+        detail = self.client.get(f'/api/v1/clients/{self.c.pk}')
         self.assertEqual(detail.status_code, 200)
         self.assertNotContains(detail, self.cov.customer)

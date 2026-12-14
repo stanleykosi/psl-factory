@@ -1,4 +1,5 @@
 """Recovered P40/P42 factory contract, real native services and synthetic delivery."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from datetime import timedelta
@@ -6,7 +7,6 @@ from django.test import TestCase
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import DatabaseError,transaction,connection
 from django.utils import timezone
-from django.urls import reverse
 from apps.identity.models import Grant
 from apps.documents.models import Publication,PublicationReceipt,PublicationJob
 from apps.documents.controlled import reserve_publication,publication_requirements
@@ -120,7 +120,7 @@ class FactoryLeadershipTests(TestCase):
         self.start_work()
         self.assertTrue(factory.run_once(self.work.pk))
         self.client.force_login(self.actor)
-        url = reverse('factory_detail', args=[self.work.pk])
+        url = f'work/{self.work.pk}'
         label = 'Drafting the leadership report from the selected sources.'
         client = self.client
         test = self
@@ -128,15 +128,15 @@ class FactoryLeadershipTests(TestCase):
         class ObserveDraft(SyntheticFactoryCoordinator):
             def choose(self, context):
                 test.assertEqual(context['eligible'], ['ACT09'])
-                test.assertContains(client.get(url), label)
-                active = client.get(f'/api/v1/work/{test.work.pk}').json()
+                active = factory_api.read(test, url, client=client)
+                test.assertEqual(active['current_activity']['label'], label)
                 test.assertEqual(active['state'], 'processing')
                 test.assertIsNone(active['output_url'])
                 return super().choose(context)
 
-        self.assertNotContains(self.client.get(url), label)
+        self.assertNotIn('current_activity', factory_api.read(self, url))
         self.assertTrue(factory.run_once(self.work.pk, provider=ObserveDraft()))
-        self.assertNotContains(self.client.get(url), label)
+        self.assertNotIn('current_activity', factory_api.read(self, url))
         self.assertTrue(HumanTask.objects.filter(version=reporting.document(self.work), status='open').exists())
     def test_return_requires_fresh_version_without_budget_reset(self):
         artifact(self.actor,self.case,'D05.decision_action_matrix','schema:psl/decision-actions/v1',{'rules':[{'role':'PMO Lead','actions':['return']}]},self.owner)
@@ -162,11 +162,14 @@ class FactoryLeadershipTests(TestCase):
     def test_source_permissions_protect_history_and_ui(self):
         self.start_work();self.advance();Grant.objects.filter(case=self.case,user=self.actor,action='meeting.read').update(active=False)
         with self.assertRaises(PermissionDenied):reporting.source(self.work,self.actor,False)
-        self.client.force_login(self.actor);self.assertEqual(self.client.get(reverse('factory_detail',args=[self.work.pk])).status_code,403)
+        self.client.force_login(self.actor)
+        factory_api.read(self, f'work/{self.work.pk}/leadership-report', status=403)
     def test_needs_me_and_read_only_detail(self):
         from apps.workflows.factory_views import presentation
         self.start_work();self.advance();self.assertTrue(presentation(self.actor,self.work)['needs_me']);count=FactoryAttempt.objects.count()
-        self.client.force_login(self.actor);self.assertEqual(self.client.get(reverse('factory_detail',args=[self.work.pk])).status_code,200);self.assertEqual(FactoryAttempt.objects.count(),count)
+        self.client.force_login(self.actor)
+        factory_api.read(self, f'work/{self.work.pk}/leadership-report')
+        self.assertEqual(FactoryAttempt.objects.count(), count)
     def test_native_sql_helpers_and_anti_escape(self):
         self.start_work();self.advance();v=self.review();pins,recipients,retention=publication_requirements(self.case,v)
         with connection.cursor() as c:
@@ -196,8 +199,14 @@ class FactoryLeadershipTests(TestCase):
     def test_typed_owner_audience_creates_only_draft(self):
         from apps.policy.models import Configuration
         self.start_work();self.client.force_login(self.actor)
-        response=self.client.post(reverse('factory_detail',args=[self.work.pk]),{'action':'draft_audience','case_revision':rev(self.case),'purpose':'internal_tuesday:internal','participants':[self.recipient.pk],'evidence':self.owner.pk,'effective_from':timezone.now().isoformat()})
-        self.assertEqual(response.status_code,302);policy=Configuration.objects.filter(case=self.case,component='OPS.leadership_audience').latest('pk');self.assertEqual(policy.states.order_by('-pk').first().state,'draft')
+        from apps.policy.services import reference_values
+
+        value = {'internal_tuesday:internal': [self.recipient.pk],
+                 'monthly_executive:internal': None, 'monthly_executive:management': None}
+        draft_operator_policy(self.actor, self.case.pk, 'OPS.leadership_audience', value, self.owner.pk, timezone.now())
+        policy = Configuration.objects.filter(case=self.case, component='OPS.leadership_audience').latest('pk')
+        self.assertEqual(policy.states.latest('pk').state, 'draft')
+        self.assertEqual(reference_values(policy)[0], value)
     def test_selected_source_successor_invalidates_verified_output(self):
         from apps.pmo.meetings import record_meeting
         self.start_work();self.advance();self.review();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
@@ -213,5 +222,11 @@ class FactoryLeadershipTests(TestCase):
     def test_typed_role_configuration_retains_actual_owner_decision_only(self):
         from apps.policy.models import Configuration
         self.start_work();self.client.force_login(self.actor)
-        response=self.client.post(reverse('factory_detail',args=[self.work.pk]),{'action':'draft_review_role','case_revision':rev(self.case),'role':'Head of PMO','evidence':self.owner.pk,'effective_from':timezone.now().isoformat()})
-        self.assertEqual(response.status_code,302);policy=Configuration.objects.filter(case=self.case,component='OPS.leadership_review_authority').latest('pk');self.assertEqual(policy.states.order_by('-pk').first().state,'draft')
+        from apps.policy.services import reference_values
+
+        draft_operator_policy(self.actor, self.case.pk, 'OPS.leadership_review_authority',
+                              {'role': 'Head of PMO'}, self.owner.pk, timezone.now())
+        policy = Configuration.objects.filter(case=self.case, component='OPS.leadership_review_authority').latest('pk')
+        self.assertEqual(policy.states.latest('pk').state, 'draft')
+        self.assertEqual(reference_values(policy)[0], {'role': 'Head of PMO'})
+        self.assertEqual(policy.envelope['human_decision_ref'], f'evidence:{self.owner.pk}')

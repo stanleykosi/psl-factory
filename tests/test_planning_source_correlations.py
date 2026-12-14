@@ -4,7 +4,6 @@ import json
 import re
 from pathlib import Path
 from django.test import TestCase, Client
-from django.urls import reverse
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import connection, transaction, DatabaseError
 from apps.core.models import Audit, Evidence
@@ -57,11 +56,16 @@ class PlanningSourceCorrelationTests(TestCase):
 
     def http(self,actor=None):
         client=Client(enforce_csrf_checks=True);client.force_login(actor or self.f['a'])
-        url=reverse('planning',args=[self.f['c'].pk]);self.assertEqual(client.get(url).status_code,200)
+        url=f"/api/v1/projects/{self.f['c'].pk}/planning";client.get('/api/v1/session')
         return client,url,client.cookies['csrftoken'].value
 
     def post(self,client,url,csrf,**data):
-        return client.post(url,dict(data,csrfmiddlewaretoken=csrf,revision=rev(self.f['c'])))
+        if data['action']=='capture':
+            data=dict(action='capture',packet=json.loads(data['payload']),previous_id=data.get('predecessor'))
+        else:
+            url+='/source-clarifications'
+            data['action']='assign' if data['action']=='clarify_source' else 'respond'
+        return client.post(url,dict(data,revision=rev(self.f['c'])),content_type='application/json',HTTP_X_CSRFTOKEN=csrf)
 
     def test_security_physically_absent_with_total_and_no_sow__P06_M02(self):
         from tests.helpers import setup_case
@@ -79,10 +83,10 @@ class PlanningSourceCorrelationTests(TestCase):
         payload['source_correlations']=[{'key':field,'source_field':field,'source_id':item.pk,'document_version':'provided-v1',
             'target_prd_id':prd.pk,'target_scope_id':scope.pk,'evidence_id':item.pk,'state':'current',
             'detail':'Explicit supplied-source target declaration','resolution_id':None} for field,item in [('scope_id',scope),('engineering_estimate_id',engineering)]]
-        client=Client(enforce_csrf_checks=True);client.force_login(actor);url=reverse('planning',args=[case.pk])
+        client=Client(enforce_csrf_checks=True);client.force_login(actor);url=f'/api/v1/projects/{case.pk}/planning';client.get('/api/v1/session')
         self.assertEqual(client.get(url).status_code,200)
-        response=client.post(url,{'action':'capture','revision':rev(case),'payload':json.dumps(payload),'csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-        self.assertEqual(response.status_code,302);packet,value=planning.packet(case)
+        response=client.post(url,dict(action='capture',revision=rev(case),packet=payload,previous_id=None),content_type='application/json',HTTP_X_CSRFTOKEN=client.cookies['csrftoken'].value)
+        self.assertEqual(response.status_code,200,response.content);packet,value=planning.packet(case)
         self.assertIsNone(value['payload']['security_estimate_id'])
         self.assertFalse(case.evidence.filter(kind='security_estimate').exists())
         self.assertFalse(case.evidence.filter(kind__in=['sow','signature']).exists());self.assertFalse(Baseline.objects.filter(case=case).exists())
@@ -96,7 +100,7 @@ class PlanningSourceCorrelationTests(TestCase):
         p['source_correlations']=[r for r in p['source_correlations'] if r['source_field']!='security_estimate_id']
         snapshot=h.evidence(f,'calculator_snapshot',{'calculator_version':'owner-supplied-v7','total':'25000.00','currency':'TST','security_effort':None})
         client,url,csrf=self.http();response=self.post(client,url,csrf,action='capture',predecessor=f['packet'].pk,payload=json.dumps(p))
-        self.assertEqual(response.status_code,302)
+        self.assertEqual(response.status_code,200,response.content)
         packet,value=planning.packet(f['c']);self.assertIsNone(value['payload']['security_estimate_id'])
         self.assertEqual(json.loads(Evidence.objects.get(pk=snapshot.pk).body)['total'],'25000.00')
         report=planning.report(f['a'],f['c'].pk)
@@ -129,8 +133,7 @@ class PlanningSourceCorrelationTests(TestCase):
         reader=get_user_model().objects.create_user('ordinary-action-reader')
         for grant in ['case.read','meeting.read','action.read']:Grant.objects.create(case=f['c'],user=reader,action=grant)
         reader_client=Client();reader_client.force_login(reader)
-        self.assertNotContains(reader_client.get(reverse('meetings',args=[f['c'].pk])),'PRIVATE-SCOPE-INTERPRETATION')
-        self.assertEqual(reader_client.get(reverse('planning',args=[f['c'].pk])).status_code,403)
+        self.assertEqual(reader_client.get(f"/api/v1/projects/{f['c'].pk}/planning").status_code,403)
         self.assertNotIn('PRIVATE-SCOPE-INTERPRETATION',item.current.description)
         self.assertEqual(f['e']['plan'].body,before);self.assertTrue(f['c'].evidence.filter(pk=other.pk).exists())
         p['source_correlations']=[r for r in p['source_correlations'] if r['key']!='alternate-scope']
@@ -144,7 +147,7 @@ class PlanningSourceCorrelationTests(TestCase):
         p['source_correlations'][1].update(document_version='v3',target_prd_id=prd3.pk,detail='Engineering v3 explicitly estimates PRD v3')
         p['source_correlations'][2].update(document_version='v1',target_prd_id=f['e']['requirements'].pk,detail='Security v1 explicitly estimates PRD v1')
         client,url,csrf=self.http();response=self.post(client,url,csrf,action='capture',predecessor=f['packet'].pk,payload=json.dumps(p))
-        self.assertEqual(response.status_code,302);packet,value=planning.packet(f['c'])
+        self.assertEqual(response.status_code,200,response.content);packet,value=planning.packet(f['c'])
         report=planning.report(f['a'],f['c'].pk);finding=next(r for r in report['source_correlation']['findings'] if r['key']=='security_estimate_id')
         self.assertEqual(finding['document_version'],'v1');self.assertEqual(finding['declared_target_prd_id'],f['e']['requirements'].pk)
         self.assertIn('No conversion or equivalence',finding['detail'])
@@ -152,9 +155,9 @@ class PlanningSourceCorrelationTests(TestCase):
         self.assertEqual(value['payload']['source_correlations'][2]['document_version'],'v1')
         self.assertEqual(client.post(url,{'action':'clarify_source','packet_id':packet.pk,'key':'security_estimate_id'}).status_code,403)
         response=self.post(client,url,csrf,action='clarify_source',packet_id=packet.pk,key='security_estimate_id',owner_id=f['owners']['estimates'].pk)
-        self.assertEqual(response.status_code,302);self.assertEqual(ActionItem.objects.filter(case=f['c']).count(),1)
-        response=self.post(client,url,csrf,action='investigate')
-        self.assertEqual(response.status_code,200);self.assertIn('security_estimate_id',[q['key'] for q in response.json()['source_clarification_questions']])
+        self.assertEqual(response.status_code,201,response.content);self.assertEqual(ActionItem.objects.filter(case=f['c']).count(),1)
+        from apps.agents.planning import investigate
+        self.assertIn('security_estimate_id',[q['key'] for q in investigate(f['a'],f['c'].pk)['source_clarification_questions']])
         with self.assertRaises(ValidationError):self.ready(packet)
 
     def test_independent_document_labels_same_target_are_not_mismatches__P18_M01(self):
@@ -204,23 +207,19 @@ class PlanningSourceCorrelationTests(TestCase):
         response_evidence=h.evidence(f,'planning_clarification','Source owner confirms original is superseded by the exact replacement scope')
         item=sources.clarify(f['a'],f['c'].pk,packet.pk,'scope_id')
         first,owner=f['owners']['scope'],f['owners']['estimates']
-        admin,_,admin_csrf=self.http();meeting_url=reverse('meetings',args=[f['c'].pk])
-        response=self.post(admin,meeting_url,admin_csrf,action='transition',item=item.pk,operation='assign',evidence=response_evidence.pk,
-            reason='Explicit internal source question assignment',action_revision=1,owner=first.pk)
-        self.assertEqual(response.status_code,302)
+        from apps.pmo.meetings import change_action
+        change_action(f['a'],f['c'].pk,item.pk,'assign',response_evidence.pk,'Explicit internal source question assignment',rev(f['c']),1,owner_id=first.pk)
         item.refresh_from_db()
-        response=self.post(admin,meeting_url,admin_csrf,action='transition',item=item.pk,operation='assign',evidence=response_evidence.pk,
-            reason='Explicit reassignment; no invented authority',action_revision=item.current.number,owner=owner.pk)
-        self.assertEqual(response.status_code,302)
+        change_action(f['a'],f['c'].pk,item.pk,'assign',response_evidence.pk,'Explicit reassignment',rev(f['c']),item.current.number,owner_id=owner.pk)
         item.refresh_from_db()
         args={'packet_id':packet.pk,'key':'scope_id','action_id':item.pk,'expected_action':item.current.number,'disposition':'exclude_in_successor',
             'evidence_id':response_evidence.pk,'replacement_source_id':replacement.pk,'target_prd_id':p['prd_id'],'target_scope_id':replacement.pk}
         with self.assertRaises(PermissionDenied):sources.resolve(first,f['c'].pk,**args)
         with self.assertRaises(ValidationError):sources.resolve(owner,f['c'].pk,**dict(args,expected_action=1))
         client,url,csrf=self.http(owner);response=self.post(client,url,csrf,action='resolve_source',**args)
-        self.assertEqual(response.status_code,302)
+        self.assertEqual(response.status_code,201,response.content)
         resolution=Audit.objects.get(case=f['c'],action='planning.source_resolved');self.assertFalse(resolution.data['approval_granted'])
-        self.assertEqual(self.post(client,url,csrf,action='resolve_source',**args).status_code,302)
+        self.assertEqual(self.post(client,url,csrf,action='resolve_source',**args).status_code,201)
         self.assertEqual(Audit.objects.filter(case=f['c'],action='planning.source_resolved').count(),1)
         corrected=copy.deepcopy(p);corrected['scope_id']=replacement.pk
         corrected['source_correlations'][0].update(state='excluded',resolution_id=resolution.pk)
@@ -228,7 +227,7 @@ class PlanningSourceCorrelationTests(TestCase):
         corrected['source_correlations'].append(dict(p['source_correlations'][0],key='corrected-scope',source_id=replacement.pk,
             state='current',document_version='owner-v2',target_scope_id=replacement.pk,evidence_id=response_evidence.pk))
         client,url,csrf=self.http();response=self.post(client,url,csrf,action='capture',predecessor=packet.pk,payload=json.dumps(corrected))
-        self.assertEqual(response.status_code,302);successor,_=planning.packet(f['c']);ready=self.ready(successor)
+        self.assertEqual(response.status_code,200,response.content);successor,_=planning.packet(f['c']);ready=self.ready(successor)
         self.assertEqual(planning.current_readiness(f['c'],ready.pk)['inputs']['source_correlation']['resolution_ids'],[resolution.pk])
         self.assertIn('conflicting',Evidence.objects.get(pk=packet.pk).body)
         before=self.scoped_rows(f['c'])
@@ -317,7 +316,7 @@ class PlanningSourceCorrelationTests(TestCase):
         self.assertEqual(sources.clarifications(f['c'],packet.pk)[0]['owner_status'],'source_access_held')
         with self.assertRaises(PermissionDenied):sources.resolve(f['owners']['scope'],f['c'].pk,packet.pk,'scope_id',item.pk,item.current.number,'source_correction_required',f['e']['requirements'].pk)
         client,url,csrf=self.http();Grant.objects.filter(case=f['c'],user=f['a'],action='planning.coordinate').update(active=False)
-        self.assertEqual(self.post(client,url,csrf,action='capture',predecessor=packet.pk,payload=json.dumps(p)).status_code,200)
+        self.assertEqual(self.post(client,url,csrf,action='capture',predecessor=packet.pk,payload=json.dumps(p)).status_code,403)
         self.assertEqual(planning.latest(f['c'],'packet').pk,packet.pk)
 
 

@@ -3,7 +3,6 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.documents.models import Publication, PublicationReceipt
@@ -26,13 +25,16 @@ class LeadershipLiveDraftingSeedTests(TestCase):
         work = FactoryWork.objects.get(pk=independent['work'])
         self.assertNotEqual(work.actor_id, trial.pk)
         self.client.force_login(trial)
-        decision = reverse('factory_invoice_decision', args=[work.pk])
-        self.assertNotContains(self.client.get(decision), 'Return exact report')
+        root = f'/api/v1/work/{work.pk}'
+        decision = root + '/leadership-report'
+        self.assertNotIn('return', self.client.get(decision).json()['review_verdicts'])
 
         def inspect_claim(seconds):
             self.assertEqual(seconds, 50)
-            self.assertContains(self.client.get(independent['path']), 'Drafting the leadership report from the selected sources.')
-            self.assertNotContains(self.client.get(decision), 'Return exact report')
+            work.refresh_from_db()
+            progress = flow.projection(trial, work, include_progress=True)['progress']
+            self.assertEqual(progress['label'], 'Drafting the leadership report from the selected sources.')
+            self.assertNotIn('return', self.client.get(decision).json()['review_verdicts'])
 
         with patch.object(seed, 'sleep', side_effect=inspect_claim) as live:
             result = seed.observe(work.pk, 'trial_review')
@@ -41,24 +43,27 @@ class LeadershipLiveDraftingSeedTests(TestCase):
         report = flow.document(work)
         self.assertEqual(report.pk, result['report'])
         self.assertNotEqual(report.created_by_id, trial.pk)
-        self.assertContains(self.client.get(decision), 'Return exact report')
+        self.assertIn('return', self.client.get(decision).json()['review_verdicts'])
         note = 'Confirm the fictional cross-project coverage before publishing.'
-        response = self.client.post(decision, {'action': 'review', 'revision': work.revision,
-            'case_revision': rev(work.case), 'version': report.pk, 'verdict': 'return',
-            'note': note})
-        self.assertEqual(response.status_code, 302)
+        response = self.client.post(root + '/reviews', {'kind': 'document', 'expected_revision': work.revision,
+            'case_revision': rev(work.case), 'version_id': report.pk, 'verdict': 'return',
+            'note': note}, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(report.reviews.get().verdict, 'return')
         self.assertEqual(HumanTask.objects.get(pk=result['review']).status, 'returned')
-        review_page = self.client.get(decision)
-        self.assertContains(review_page, 'Returned for changes')
-        self.assertContains(review_page, note)
-        self.assertNotContains(review_page, 'Approve exact report')
+        work.refresh_from_db()
+        review_page = flow.projection(trial, work)
+        self.assertTrue(review_page['show_return_rationale'])
+        self.assertEqual(review_page['return_review'].note, note)
+        self.assertNotIn('approve', self.client.get(decision).json()['review_verdicts'])
         reader = get_user_model().objects.create_user('leadership-return-status-reader')
         seed.scoped.grant(work.case, reader, (*seed.scoped.READ, 'factory.read'))
         seed.scoped.grant(Case.objects.get(pk=independent['contributor']), reader, seed.scoped.READ)
         self.client.force_login(reader)
         read_only = self.client.get(decision)
-        self.assertContains(read_only, 'Returned for changes')
+        status = flow.projection(reader, work)
+        self.assertEqual(status['return_review'].verdict, 'return')
+        self.assertFalse(status['show_return_rationale'])
         self.assertNotContains(read_only, note)
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())
         self.assertFalse(flow.document(FactoryWork.objects.get(pk=original['work'])))
@@ -84,8 +89,10 @@ class LeadershipLiveDraftingSeedTests(TestCase):
                          {'case.read', 'report.read', 'meeting.read', 'factory.read'})
         self.client.force_login(trial)
         label = 'Drafting the leadership report from the selected sources.'
-        self.assertNotContains(self.client.get(sample['path']), label)
-        self.assertNotContains(self.client.get(sample['path']), 'Continue eligible work')
+        root = f'/api/v1/work/{work.pk}'
+        detail = root + '/leadership-report'
+        self.assertIsNone(flow.projection(trial, work, include_progress=True)['progress'])
+        self.assertNotIn('background', self.client.get(root).json()['actions'])
 
         def inspect_claim(seconds):
             self.assertEqual(seconds, seed.WINDOW_SECONDS)
@@ -93,11 +100,11 @@ class LeadershipLiveDraftingSeedTests(TestCase):
             claim = FactoryAttempt.objects.get(activity__work=work, activity__kind='ACT03',
                                                phase='started', fence=work.fence)
             self.assertFalse(claim.activity.attempts.filter(number=claim.number, phase='observed').exists())
-            active = self.client.get(sample['path'])
-            self.assertContains(active, label)
-            self.assertContains(active, '2 projects were checked')
-            self.assertNotContains(active, 'Approve exact report')
-            self.assertNotContains(self.client.get(reverse('factory_invoice_decision', args=[work.pk])), label)
+            active = flow.projection(trial, work, include_progress=True)
+            self.assertEqual(active['progress'], {'label': label, 'watching': True})
+            self.assertEqual(len(active['covered_projects']), 2)
+            self.assertNotIn('approve', active['review_verdicts'])
+            self.assertNotContains(self.client.get(detail), label)
             self.assertIsNone(flow.document(work))
             self.assertFalse(Publication.objects.filter(factory_work=work).exists())
 
@@ -112,12 +119,11 @@ class LeadershipLiveDraftingSeedTests(TestCase):
         task = HumanTask.objects.get(pk=result['review'], version=report, status='open', required_role='PMO Lead')
         self.assertIsNone(task.claimed_by)
         self.assertFalse(report.reviews.exists())
-        after = self.client.get(sample['path'])
-        self.assertNotContains(after, label)
-        self.assertNotContains(after, 'Approve exact report')
+        self.assertIsNone(flow.projection(trial, work, include_progress=True)['progress'])
+        self.assertNotIn('approve', self.client.get(detail).json()['review_verdicts'])
         reviewer = get_user_model().objects.get(username=seed.REVIEWER)
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(reverse('factory_invoice_decision', args=[work.pk])), 'Approve exact report')
+        self.assertIn('approve', self.client.get(detail).json()['review_verdicts'])
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())
         self.assertFalse(PublicationReceipt.objects.filter(publication__factory_work=work).exists())

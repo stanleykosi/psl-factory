@@ -1,5 +1,9 @@
 # Build decisions
 
+## 16 December 2026 · Move retired page tests to current services
+
+Keep business assertions about grants, stale inputs, approvals, receipts, retries and unknown values. Use API responses and persisted records for evidence. Drop checks tied only to HTML forms, redirect parameters and widget attributes. Check literal Django reverse calls against both supported URL configurations in ContractTests. This check does not inspect arbitrary strings or exercise every URL.
+
 ## 15 December 2026 · Keep independent recovery available
 
 Staff routing ends at the [API and protected downloads](config/urls.py). Retain the nine templates used by [independent recovery](config/cold_urls.py) under its separate settings. Use the current API and native permission checks to verify authorized reads, revisions and effects in tests that previously depended on HTML.

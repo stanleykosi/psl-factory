@@ -5,7 +5,6 @@ from threading import Barrier
 from django.test import TransactionTestCase
 from django.db import transaction,connection,DatabaseError,close_old_connections
 from django.core.exceptions import ValidationError,PermissionDenied
-from django.urls import reverse
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from django.test.utils import CaptureQueriesContext
@@ -164,11 +163,12 @@ class EngagementDetailsTests(TransactionTestCase):
         self.assertLessEqual(len(rows),51);self.assertIn(e.pk,[r.pk for r in rows])
         self.assertTrue(all('body' in r.get_deferred_fields() for r in rows))
         self.client.force_login(a)
-        page=self.client.get(reverse('engagement',args=[c.pk]))
-        self.assertContains(page,'Agreed planned start date');self.assertContains(page,'Registration settings')
-        response=self.client.post(reverse('engagement',args=[c.pk]),{'action':'register','revision':rev(c),'value':'SYN-DETAILS',
-            'role':'PMO Lead','evidence_id':e.pk,'plan_id':p.pk,'key':'legacy-missing-details'})
-        self.assertContains(response,'Save and select the project details')
+        options=self.client.get(f'/api/v1/projects/{c.pk}/engagement-intake').json()
+        self.assertEqual(options['capture']['evidence_id'], e.pk)
+        self.assertEqual(len(options['sources']),30)
+        self.assertIsNotNone(options['next_before'])
+        with self.assertRaisesMessage(ValidationError,'Save and select the project details'):
+            self.register(a,c,e,p,None)
         self.assertFalse(d.Identifier.objects.exists())
 
     def test_concurrent_saves_and_registration_converge(self):
@@ -250,30 +250,31 @@ class EngagementDetailsTests(TransactionTestCase):
 
     def test_stale_legacy_details_form_cannot_reattach_facts_to_a_successor_source(self):
         a,c,e,p,proof,rules=self.ready();capture=d.current_capture(c)
-        form=forms.DetailsForm(c)
-        self.assertEqual(form.initial['capture_id'],capture.pk)
-        d.capture(a,c.pk,'B',e.pk,'successor-source','capture-successor')
         self.client.force_login(a)
-        response=self.client.post(reverse('engagement',args=[c.pk]),{'action':'details','operation':'details','capture_id':capture.pk,
-            'key':'stale-browser-save','reference':'SYN-DETAILS','plan_id':p.pk,'evidence_id':e.pk,'checked':'on'})
-        self.assertContains(response,'The engagement source changed')
+        options=self.client.get(f'/api/v1/projects/{c.pk}/engagement-intake').json()
+        self.assertEqual(options['capture']['id'],capture.pk)
+        d.capture(a,c.pk,'B',e.pk,'successor-source','capture-successor')
+        with self.assertRaisesMessage(ValidationError,'The engagement source changed'):
+            details.save(a,c.pk,'SYN-DETAILS',p.pk,e.pk,'stale-browser-save',checked=True,capture_id=capture.pk)
         self.assertFalse(details.Details.objects.exists())
         with self.assertRaises(ValidationError):details.save(a,c.pk,'SYN\nREFERENCE',p.pk,e.pk,'bad-reference',checked=True)
 
     def test_contact_capture_returns_to_the_exact_authorised_registration_work(self):
         from tests.test_factory_engagement import setup
         f=setup();a,c=f['a'],f['c'];self.client.force_login(a)
-        url=reverse('design_client_project',args=[c.pk])+'?work='+str(f['w'].pk)
-        page=self.client.get(url)
-        self.assertContains(page,'Return to project registration')
-        response=self.client.post(url,{'purpose':'project','revision':rev(c),'evidence':f['e'].pk,'customer':'',
-            'client_name':'Fictional client','name':'Fictional registration contact','email':'contact@example.invalid','role':'Sponsor'})
-        self.assertRedirects(response,url)
-        self.assertEqual(ClientContactRevision.objects.get(case=c).name,'Fictional registration contact')
+        work_url=f"/api/v1/work/{f['w'].pk}/engagement"
+        self.assertIsNone(self.client.get(work_url).json()['project_contact_id'])
+        response=self.client.post(f'/api/v1/clients/{c.pk}/contacts',{
+            'purpose':'project','expected_revision':rev(c),'evidence_id':f['e'].pk,'customer':'',
+            'client_name':'Fictional client','name':'Fictional registration contact',
+            'email':'contact@example.invalid','role':'Sponsor'},content_type='application/json')
+        self.assertEqual(response.status_code,200,response.content)
+        contact=ClientContactRevision.objects.get(case=c)
+        self.assertEqual(contact.name,'Fictional registration contact')
+        self.assertEqual(self.client.get(work_url).json()['project_contact_id'],contact.pk)
         Grant.objects.filter(user=a,case=c,action='factory.read').update(active=False)
-        self.assertNotContains(self.client.get(url),'Return to project registration')
-        self.assertNotContains(self.client.get(reverse('design_client_project',args=[c.pk])+'?work=9999999999999999999999999999999'),
-                               'Return to project registration')
+        self.assertEqual(self.client.get(work_url).status_code,404)
+        self.assertEqual(self.client.get('/api/v1/work/99999999999999999/engagement').status_code,404)
 
     def test_fact_reader_checks_metadata_without_loading_source_bodies(self):
         a,c,e,p,proof,rules=self.ready();contact=self.contact(a,c,e);saved=self.save(a,c,e,p,contact)

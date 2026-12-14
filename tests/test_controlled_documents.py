@@ -34,32 +34,11 @@ class ControlledDocumentTests(TestCase):
         return artifact(self.actor,self.case,'D05.decision_action_matrix','schema:psl/decision-actions/v1',{'rules':[{'role':'PMO Lead','actions':actions},{'role':'PM','actions':['withdraw']}]},self.owner)
 
     def test_workbench_form_labels_are_unique_and_legacy_gate_fields_still_submit(self):
-        from collections import Counter
-        from html.parser import HTMLParser
-        from apps.pmo.gates import register_candidate
-
-        class FieldIds(HTMLParser):
-            def __init__(self):
-                super().__init__()
-                self.ids = []
-
-            def handle_starttag(self, tag, attrs):
-                self.ids.extend(value for name, value in attrs if name == 'id')
-
-        self.client.force_login(self.actor)
-        url = f'/cases/{self.case.pk}/documents/'
-        page = self.client.get(url)
-        fields = FieldIds()
-        fields.feed(page.content.decode())
-        self.assertFalse([key for key, count in Counter(fields.ids).items() if count > 1])
-        self.assertContains(page, '<label for="gate_evidence">Evidence:</label>', html=True)
+        from apps.pmo.gates import register_candidate, record_gate
         source = add_evidence(self.actor, self.case.pk, 'requirements',
             'SAMPLE candidate requirements for source-gate form verification.', 'synthetic:gate-labels')
         candidate = register_candidate(self.actor, self.case.pk, 'SAMPLE-GATE-LABELS', source.pk, rev(self.case))
-        response = self.client.post(url, {'action': 'gate', 'revision': rev(self.case),
-            'candidate': candidate.pk, 'kind': 'qa_exit', 'evidence': source.pk,
-            'external_ref': 'SAMPLE-QA-SOURCE'})
-        self.assertEqual(response.status_code, 302)
+        record_gate(self.actor, self.case.pk, candidate.pk, 'qa_exit', 'SAMPLE-QA-SOURCE', source.pk, rev(self.case))
         self.assertEqual(candidate.gates.get().external_ref, 'SAMPLE-QA-SOURCE')
 
     def test_publication_batch_checks_each_original_once_before_later_work(self):
@@ -89,21 +68,14 @@ class ControlledDocumentTests(TestCase):
         self.assertEqual(PublicationReceipt.objects.get().publication_id,second.publication_id)
 
     def test_focused_status_report_returns_revises_and_shows_original_receipt(self):
-        from django.urls import reverse
-
         self.action_matrix(['return'])
         version = create_version(self.actor, self.case.pk, self.template.pk, 'Client status update',
                                  'client', fields(self.source), rev(self.case))
         self.client.force_login(self.actor)
-        url = reverse('design_document_review', args=[self.case.pk, version.pk])
-        self.assertContains(self.client.get(url), 'Audience preview')
+        url = f'/api/v1/projects/{self.case.pk}/document-reviews/{version.pk}'
+        self.assertEqual(self.client.get(url).json()['audience'], 'client')
         self.assertNotContains(self.client.get(url), 'PRIVATE TRACE')
         original_api = f'/api/v1/projects/{self.case.pk}/document-reviews/{version.pk}/publication'
-
-        def submit(target, **values):
-            response = self.client.post(target, {**values, 'revision': rev(self.case)})
-            self.assertEqual(response.status_code, 302)
-            return response.url
 
         def command(target, action, **values):
             result = self.client.post(target, {'action': action, 'revision': rev(self.case), **values},
@@ -113,9 +85,11 @@ class ControlledDocumentTests(TestCase):
 
         self.assertTrue(self.client.get(original_api).json()['can_request_review'])
         command(original_api, 'request_review')
-        self.assertContains(self.client.get(url), 'Return for changes')
-        submit(url, action='review', verdict='return:0', note='Update the wording')
-        self.assertContains(self.client.get(url), 'Update the wording')
+        self.assertIn('return:0', self.client.get(url).json()['decisions'])
+        returned = self.client.post(url, {'verdict': 'return', 'delegated': False, 'expected_revision': rev(self.case),
+                                   'note': 'Update the wording'}, content_type='application/json')
+        self.assertEqual(returned.status_code, 200, returned.content)
+        self.assertEqual(ControlledReview.objects.get(pk=returned.json()['review_id']).note, 'Update the wording')
         controls = self.client.get(original_api).json()
         self.assertNotIn('internal_notes', {section['key'] for section in controls['editable']})
         corrected = {key: section['text'] for key, section in version.fields.items()}
@@ -125,13 +99,13 @@ class ControlledDocumentTests(TestCase):
             'sections': {'internal_notes': 'Attempted change outside the audience'}}, content_type='application/json')
         self.assertEqual(rejected.status_code, 422)
         revision = command(original_api, 'revise', sections={'status': corrected['status']})
-        successor_url = reverse('design_document_review', args=[self.case.pk, revision['version_id']])
+        successor_url = f"/api/v1/projects/{self.case.pk}/document-reviews/{revision['version_id']}"
         successor = version.document.versions.get(number=2)
         self.assertEqual(successor.source_manifest, version.source_manifest)
         self.assertEqual(successor.fields['internal_notes'], version.fields['internal_notes'])
         self.assertNotContains(self.client.get(successor_url), 'PRIVATE TRACE')
         self.assertNotContains(self.client.get(url), 'Clarified status for the client')
-        submit(successor_url, action='request')
+        command(successor_url + '/publication', 'request_review')
         review_api = f'/api/v1/projects/{self.case.pk}/document-reviews/{successor.pk}'
         compared = self.client.get(f'{review_api}/compare', {'from_version': version.pk})
         self.assertEqual(compared.status_code, 200, compared.content)
@@ -146,13 +120,14 @@ class ControlledDocumentTests(TestCase):
         decision = self.client.post(review_api, {'verdict':'approve', 'delegated':False,
             'expected_revision':rev(self.case), 'note':'Reviewed changed status'}, content_type='application/json')
         self.assertEqual(decision.json()['verdict'], 'approve')
-        page = self.client.get(successor_url)
-        self.assertContains(page, 'Recipients for version 2')
-        token = page.context['publication']['token']
-        self.assertContains(self.client.post(successor_url, {'action': 'publish', 'packet': 'stale',
-                            'revision': rev(self.case)}), 'Publication details changed')
-        self.assertFalse(Publication.objects.exists())
         publication_api = review_api + '/publication'
+        pins = self.client.get(publication_api).json()['publication']
+        self.assertTrue(pins['recipients'])
+        token = pins['packet']
+        stale = self.client.post(publication_api, {'action': 'publish', 'packet': '0' * 64,
+                                 'revision': rev(self.case)}, content_type='application/json')
+        self.assertContains(stale, 'Publication details changed', status_code=409)
+        self.assertFalse(Publication.objects.exists())
         self.assertEqual(self.client.get(publication_api).json()['publication']['packet'], token)
         command(publication_api, 'publish', packet=token)
         class Held(InternalPublicationAdapter):
@@ -160,16 +135,14 @@ class ControlledDocumentTests(TestCase):
                 raise ValueError('Synthetic delivery refusal')
 
         self.assertTrue(run_publication_once(Held()))
-        self.assertContains(self.client.get(successor_url), 'Retry this delivery')
         held = self.client.get(publication_api).json()['delivery']
         self.assertIn('retry', held['recovery_actions'])
         command(publication_api, 'retry', reason='Original channel recovered', job_id=held['job_id'])
         self.assertTrue(run_publication_once(PublicationTimeoutAfterAccept()))
-        uncertain = self.client.get(successor_url)
-        self.assertContains(uncertain, 'check for the original receipt')
-        self.assertNotContains(uncertain, 'Retry this delivery')
+        uncertain = self.client.get(publication_api).json()['delivery']
+        self.assertEqual(uncertain['state'], 'unknown')
+        self.assertNotIn('retry', uncertain['recovery_actions'])
         self.assertTrue(run_publication_once())
-        self.assertContains(self.client.get(successor_url), 'Receipt recorded')
         delivered = self.client.get(publication_api).json()['delivery']
         self.assertEqual(delivered['state'], 'confirmed')
         self.assertEqual(len(delivered['receipts']), 1)
@@ -178,26 +151,26 @@ class ControlledDocumentTests(TestCase):
 
     def test_staff_draft_review_publication_and_recipient_projection(self):
         import json
-        self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/documents/'
-        response=self.client.post(url,{'action':'draft','revision':rev(self.case),'template':self.template.pk,'title':'Delivery report',
-            'audience':'client','fields':json.dumps(fields(self.source))})
-        self.assertEqual(response.status_code,302)
-        version=Version.objects.get()
-        self.assertEqual(self.client.post(url,{'action':'request','version':version.pk,'revision':rev(self.case)}).status_code,302)
-        self.assertEqual(self.client.post(url,{'action':'review','version':version.pk,'verdict':'approve','note':'Checked exact projection','revision':rev(self.case)}).status_code,302)
-        self.assertEqual(self.client.post(url,{'action':'publish','version':version.pk,'revision':rev(self.case)}).status_code,302)
+        from apps.documents.controlled import publication_requirements
+        version=create_version(self.actor,self.case.pk,self.template.pk,'Delivery report','client',fields(self.source),rev(self.case))
+        request_review(self.actor,self.case.pk,version.pk,rev(self.case))
+        review_version(self.actor,self.case.pk,version.pk,'approve','Checked exact projection',rev(self.case))
+        reserve_publication(self.actor,self.case.pk,version.pk,rev(self.case))
         run_publication_once()
         self.assertEqual(PublicationReceipt.objects.count(),1)
-        self.client.force_login(self.recipient)
-        response=self.client.get('/documents/inbox/')
-        self.assertContains(response,'Delivery is progressing.')
+        _,recipients,_=publication_requirements(self.case,version)
+        self.assertIn(self.recipient.pk,recipients)
+        receipt=PublicationReceipt.objects.get(recipient=self.recipient,publication__version=version)
         self.assertTrue(version.document.case.synthetic)
-        self.assertEqual(PublicationReceipt.objects.get().publication.version_id,version.pk)
-        self.assertContains(response,'Executive summary')
-        self.assertNotContains(response,'PRIVATE TRACE')
-        self.assertNotContains(response,'Internal incident trace')
-        self.assertNotContains(response,'evidence_ids')
-        self.assertEqual(self.client.get(f'/cases/{self.case.pk}/').status_code,404)
+        self.assertEqual(receipt.payload,version.payload)
+        audience=json.dumps(receipt.payload)
+        self.assertIn('Delivery is progressing.',audience)
+        self.assertIn({'heading':'executive_summary','text':'Delivery is progressing.'},receipt.payload['sections'])
+        self.assertNotIn('PRIVATE TRACE',audience)
+        self.assertNotIn('Internal incident trace',audience)
+        self.assertNotIn('evidence_ids',audience)
+        self.client.force_login(self.recipient)
+        self.assertEqual(self.client.get(f'/api/v1/projects/{self.case.pk}').status_code,404)
 
     def test_drafting_and_review_continue_without_publication_configuration(self):
         transition(self.actor,self.storage.pk,'revoked')
@@ -349,8 +322,9 @@ class ControlledDocumentTests(TestCase):
     def test_receipt_access_is_rechecked_after_delivery_and_revocation(self):
         reserved(self.actor,self.case,self.template,self.source);run_publication_once()
         Grant.objects.filter(case=self.case,user=self.recipient).update(active=False)
-        self.client.force_login(self.recipient)
-        self.assertNotContains(self.client.get('/documents/inbox/'),'Delivery is progressing.')
+        from apps.documents.controlled import publication_requirements
+        with self.assertRaises(PermissionDenied):
+            publication_requirements(self.case,PublicationReceipt.objects.get().publication.version)
         self.assertEqual(PublicationReceipt.objects.count(),1)
 
     def test_expired_fence_cannot_deliver_or_finalize(self):
@@ -394,7 +368,7 @@ class ControlledDocumentTests(TestCase):
 
     def test_recipient_cannot_read_internal_workbench_and_staff_cannot_cross_case(self):
         self.client.force_login(self.recipient)
-        self.assertEqual(self.client.get(f'/cases/{self.case.pk}/documents/').status_code,404)
+        self.assertEqual(self.client.get(f'/api/v1/projects/{self.case.pk}/document-versions').status_code,404)
         other=Case.objects.create(title='Other tenant',tenant='other',kind='project')
         with self.assertRaises(ValidationError):create_version(self.actor,self.case.pk,999999,'Unknown','client',{},rev(self.case))
         with self.assertRaises(PermissionDenied):create_version(self.actor,other.pk,self.template.pk,'Cross','client',{},1)

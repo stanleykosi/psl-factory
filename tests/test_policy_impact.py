@@ -4,7 +4,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError,close_old_connections,connection
 from django.test import TestCase,TransactionTestCase,Client
-from django.urls import reverse
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
 from apps.policy import impact,scopes
@@ -164,26 +163,26 @@ class PolicyImpactTests(TestCase):
         client=Client();client.force_login(outsider)
         for pk in [row.pk,999999999]:
             with self.assertRaises(PermissionDenied):impact.inspect(outsider,self.c.pk,pk)
-            self.assertEqual(client.get(reverse('policy_impact_assessment',args=[self.c.pk,pk])).status_code,403)
+            self.assertEqual(client.get(f'/api/v1/setup/{self.c.pk}/policy-impact/{pk}').status_code,403)
         Grant.objects.create(user=outsider,case=self.c,action='case.read')
         for pk in [self.old.pk,999999999]:
             with self.assertRaises(PermissionDenied):impact.configuration(outsider,self.c.pk,pk)
 
     def test_ui_csrf_agent_and_limited_metadata(self):
-        client=Client(enforce_csrf_checks=True);client.force_login(self.a);url=reverse('policy_impact',args=[self.c.pk])
-        self.assertContains(client.get(url),'Domain policy impact')
+        client=Client(enforce_csrf_checks=True);client.force_login(self.a);url=f'/api/v1/setup/{self.c.pk}/policy-impact'
+        client.get('/api/v1/session');self.assertEqual(client.get(url).status_code,200)
         self.assertEqual(client.post(url,{}).status_code,403)
-        response=client.post(url,{'previous':self.old.pk,'successor':self.new.pk,'adapters':['pmo.decisions'],'evidence':self.e['policy_decision'].pk,'reason':'Review exact heads','csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-        self.assertEqual(response.status_code,302)
+        response=client.post(url,{'previous_id':self.old.pk,'successor_id':self.new.pk,'adapters':['pmo.decisions'],'evidence_id':self.e['policy_decision'].pk,'reason':'Review exact heads'},content_type='application/json',HTTP_X_CSRFTOKEN=client.cookies['csrftoken'].value)
+        self.assertEqual(response.status_code,201,response.content)
         row=ImpactAssessment.objects.get()
         report=investigate(self.a,self.c.pk,row.pk)
         self.assertEqual(report['effect_tools'],[]);self.assertFalse(report['business_approval'])
         self.assertNotIn(self.e['costing'].body,str(report))
-        self.assertContains(client.get(response.url),'Record independent review')
+        self.assertEqual(response.json()['assessment_id'],row.pk)
         client.force_login(self.b)
-        reviewurl=reverse('policy_impact_assessment',args=[self.c.pk,row.pk]);client.get(reviewurl)
-        result=client.post(reviewurl,{'verdict':'accept','evidence':self.e['policy_decision'].pk,'reason':'Current authorized heads reviewed','csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-        self.assertEqual(result.status_code,302)
+        reviewurl=f'{url}/{row.pk}';client.get('/api/v1/session')
+        result=client.post(reviewurl,{'verdict':'accept','evidence_id':self.e['policy_decision'].pk,'reason':'Current authorized heads reviewed'},content_type='application/json',HTTP_X_CSRFTOKEN=client.cookies['csrftoken'].value)
+        self.assertEqual(result.status_code,201,result.content)
 
 
 class DomainImpactTests(TestCase):
@@ -240,7 +239,8 @@ class DomainImpactTests(TestCase):
         self.assertNotIn('financial_metrics',str(result))
 
     def test_actual_invoice_effect_and_committed_receipt_survive_review_without_reissue(self):
-        from tests.settlement_helpers import fixture,draft,approve
+        from tests.settlement_helpers import fixture,draft
+        from tests.obligation_helpers import approve_identified as approve
         from tests.billing_helpers import policy,evidence
         from apps.finance import invoices,invoice_delivery
         from apps.finance.models import InvoiceIssue,InvoiceJob
@@ -306,7 +306,8 @@ class DomainImpactTests(TestCase):
 
 class ImpactConcurrencyTests(TransactionTestCase):
     def test_effect_lock_conflict_holds_observation_without_case_job_deadlock(self):
-        from tests.settlement_helpers import fixture,draft,approve
+        from tests.settlement_helpers import fixture,draft
+        from tests.obligation_helpers import approve_identified as approve
         from tests.billing_helpers import policy,evidence
         from apps.finance import invoices
         from apps.finance.models import InvoiceJob

@@ -2,7 +2,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.core import client_workspace_links as links
 from apps.core.client_contacts import save as save_contact
@@ -54,23 +53,24 @@ class ClientWorkspaceLinkTests(TestCase):
 
     def test_current_groups_use_only_reviewed_same_tenant_visible_projects(self):
         self.assertEqual(connection.vendor, 'postgresql')
-        detail = reverse('design_client_workspace_link', args=[self.first.pk])
-        index = reverse('design_clients')
+        detail = f'/api/v1/clients/{self.first.pk}/workspace-link'
+        index = '/api/v1/clients'
         self.client.force_login(self.maker)
-        self.assertEqual(self.client.post(detail, {'operation': 'propose', 'revision': rev(self.first), 'action': 'link',
-            'coverage': self.first_scope.pk, 'issuer': 'sample.customer.register', 'reference': 'SAMPLE-MASTER-001',
-            'name': 'Sample shared display name', 'source': 'Synthetic first coverage proof'}).status_code, 302)
+        proposal = self.client.post(detail, {'revision': rev(self.first), 'action': 'link',
+            'coverage_id': self.first_scope.pk, 'issuer': 'sample.customer.register', 'reference': 'SAMPLE-MASTER-001',
+            'name': 'Sample shared display name', 'source': 'Synthetic first coverage proof'}, content_type='application/json')
+        self.assertEqual(proposal.status_code, 201, proposal.content)
         proof = self.first.evidence.get(kind=CLIENT_WORKSPACE_LINK_PROOF)
         self.assertFalse(public_evidence(self.first.evidence.filter(pk=proof.pk)).exists())
-        self.assertNotContains(self.client.get(detail), 'Confirm client link')
+        self.assertFalse(self.client.get(detail).json()['proposals'][0]['can_confirm'])
         self.assertFalse(ClientWorkspaceLink.objects.exists())
-        self.assertEqual(self.client.post(detail, {'operation': 'confirm', 'revision': rev(self.first),
-                                                  'evidence': proof.pk}).status_code, 403)
+        confirm = f'{detail}/{proof.pk}/confirmation'
+        self.assertEqual(self.client.post(confirm, {'revision': rev(self.first)}, content_type='application/json').status_code, 403)
 
         self.client.force_login(self.reviewer)
         self.assertContains(self.client.get(detail), 'SAMPLE-MASTER-001')
-        self.assertEqual(self.client.post(detail, {'operation': 'confirm', 'revision': rev(self.first),
-                                                  'evidence': proof.pk}).status_code, 302)
+        self.assertTrue(self.client.get(detail).json()['proposals'][0]['can_confirm'])
+        self.assertEqual(self.client.post(confirm, {'revision': rev(self.first)}, content_type='application/json').status_code, 201)
         first = ClientWorkspaceLink.objects.get(case=self.first)
         self.assertFalse(public_timeline(self.first).filter(action='client.workspace_link_reviewed').exists())
         for project, scope in ((self.second, self.second_scope), (self.hidden, self.hidden_scope),
@@ -81,21 +81,18 @@ class ClientWorkspaceLinkTests(TestCase):
         self.assertNotEqual(first.group_key, other_tenant.group_key)
         self.client.force_login(self.reader)
         page = self.client.get(index, {'q': self.first.title, 'billing': 'needed'})
-        groups = list(page.context['groups'])
-        self.assertEqual([(row['group_key'], row['project_count'], row['contacts_needed']) for row in groups],
+        groups = list(page.json()['groups'])
+        self.assertEqual([(row['key'], row['project_count'], row['contacts_needed']) for row in groups],
                          [(first.group_key, 2, 1)])
         self.assertNotContains(page, self.hidden.title)
         self.assertNotContains(page, 'SAMPLE-MASTER-001')
-        grouped = self.client.get(index, {'client': first.group_key})
-        self.assertEqual({member.case_id for member in grouped.context['members']}, {self.first.pk, self.second.pk})
-        api = self.client.get(f'/api/v1/clients/groups/{first.group_key}')
-        self.assertEqual({row['case_id'] for row in api.json()['projects']}, {str(self.first.pk), str(self.second.pk)})
+        grouped = self.client.get(f'/api/v1/clients/groups/{first.group_key}')
+        self.assertEqual({row['case_id'] for row in grouped.json()['projects']}, {str(self.first.pk), str(self.second.pk)})
         self.assertContains(grouped, self.first.title)
         self.assertNotContains(grouped, self.hidden.title)
         self.assertNotContains(grouped, self.foreign.title)
         self.assertContains(self.client.get(index), self.unlinked.title)
         self.client.force_login(self.project_only)
-        self.assertEqual(self.client.get(index, {'client': first.group_key}).status_code, 404)
         self.assertEqual(self.client.get(f'/api/v1/clients/groups/{first.group_key}').status_code, 404)
         self.assertContains(self.client.get(index), self.first.title)
         self.assertNotContains(self.client.get(index), 'Sample shared display name')
@@ -115,10 +112,11 @@ class ClientWorkspaceLinkTests(TestCase):
                                   reference=self.first_scope.reference)
         self.assertEqual(amended_scope.version, self.first_scope.version + 1)
         self.client.force_login(self.reader)
-        index = reverse('design_clients')
-        self.assertEqual(self.client.get(index, {'client': first.group_key}).status_code, 404)
+        index = '/api/v1/clients'
+        group = f'/api/v1/clients/groups/{first.group_key}'
+        self.assertEqual(self.client.get(group).status_code, 404)
         unlinked = self.client.get(index)
-        self.assertIn(self.first.pk, [item.pk for item in unlinked.context['projects']])
+        self.assertIn(str(self.first.pk), [item['case_id'] for item in unlinked.json()['projects']])
 
         revised = self.proposal(self.first, amended_scope)
         current = links.confirm(self.reviewer, self.first, rev(self.first), revised.pk)
@@ -127,5 +125,5 @@ class ClientWorkspaceLinkTests(TestCase):
                                 source='Sample instruction to remove this exact project link')
         removed = links.confirm(self.reviewer, self.first, rev(self.first), removal.pk)
         self.assertEqual((removed.previous_id, removed.number, removed.coverage_id), (current.pk, 3, None))
-        self.assertEqual(self.client.get(index, {'client': first.group_key}).status_code, 404)
+        self.assertEqual(self.client.get(group).status_code, 404)
         self.assertEqual(ClientWorkspaceLink.objects.get(pk=first.pk).coverage_id, self.first_scope.pk)

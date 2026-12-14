@@ -5,7 +5,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.services import add_evidence
@@ -77,26 +76,20 @@ class RFPPendingDateTests(TestCase):
 
     def test_work_form_records_and_reads_each_date(self):
         self.client.force_login(self.actor)
-        url = reverse('factory_work_response', args=[self.work.pk])
-        self.assertContains(self.client.get(url, {'outcome': 'pending'}), 'name="customer_expected_on"')
-        self.assertNotContains(self.client.get(url, {'outcome': 'unknown'}), 'name="customer_expected_on"')
-        command = {'action': 'outcome', 'target': self.submission.pk, 'revision': self.work.revision,
-            'case_revision': rev(self.case), 'verdict': 'pending', 'role': 'Client', 'evidence': self.proof.pk,
+        url = f'/api/v1/work/{self.work.pk}/rfp-outcome'
+        command = {'submission_id': self.submission.pk, 'expected_revision': self.work.revision,
+            'case_revision': rev(self.case), 'verdict': 'pending', 'role': 'Client', 'evidence_id': self.proof.pk,
             'observed_at': self.observed_at.isoformat(), 'note': 'Sample client message with distinct dates.',
             'followup_on': self.today.isoformat(), 'customer_expected_on': self.customer_date.isoformat()}
-        self.assertContains(self.client.post(url, {**command, 'customer_expected_on': '2026-13-40'}),
-                            'Enter a valid date.')
+        invalid = self.client.post(url, {**command, 'customer_expected_on': '2026-13-40'}, content_type='application/json')
+        self.assertEqual(invalid.status_code, 422, invalid.content)
         self.assertFalse(self.submission.outcomes.exists())
-        response = self.client.post(url, command, follow=True)
-        self.assertContains(response, 'Expected decision date stated by the customer')
-        self.assertContains(response, 'Internal next check date')
-        self.assertContains(response, f'Customer evidence {self.proof.pk}')
-        self.assertContains(response, self.customer_date.strftime('%d %b %Y'))
-        self.assertContains(response, self.today.strftime('%d %b %Y'))
+        response = self.client.post(url, command, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
         recorded = self.submission.outcomes.get()
         self.assertEqual(recorded.customer_expected_on, self.customer_date)
         self.assertEqual(recorded.followup_on, self.today)
-        self.assertContains(self.client.get(reverse('rfp', args=[self.case.pk])), 'Customer expected decision')
+        self.assertEqual(recorded.evidence_id, self.proof.pk)
 
     def test_api_pending_date_and_unknown_reminder_remain_distinct(self):
         self.client.force_login(self.actor)
@@ -143,33 +136,27 @@ class RFPPendingDateTests(TestCase):
         Grant.objects.bulk_create([Grant(case=self.case, user=peer, action=action)
                                    for action in ['case.read', 'rfp.read', 'rfp.prepare']])
         self.client.force_login(self.actor)
-        outcome_url = reverse('factory_work_response', args=[self.work.pk])
-        alerts_url = reverse('design_alerts')
+        outcome_url = f'/api/v1/work/{self.work.pk}/rfp-outcome'
         with timezone.override('Africa/Lagos'):
             tomorrow = timezone.localdate(self.observed_at) + timedelta(days=1)
             due = timezone.make_aware(datetime.combine(tomorrow, time(13, 4, 5)))
-            command = {'action': 'outcome', 'target': self.submission.pk, 'revision': self.work.revision,
-                'case_revision': rev(self.case), 'verdict': 'pending', 'role': 'Client', 'evidence': self.proof.pk,
+            command = {'submission_id': self.submission.pk, 'expected_revision': self.work.revision,
+                'case_revision': rev(self.case), 'verdict': 'pending', 'role': 'Client', 'evidence_id': self.proof.pk,
                 'observed_at': self.observed_at.isoformat(), 'note': 'Sample pending response, remind the assigned PM.',
-                'customer_expected_on': self.customer_date.isoformat(), 'remind_at': due.strftime('%Y-%m-%dT%H:%M:%S')}
-            self.assertContains(self.client.get(outcome_url, {'outcome': 'pending'}), 'Internal reminder time (Africa/Lagos)')
-            self.assertNotContains(self.client.get(outcome_url, {'outcome': 'lost'}), 'name="remind_at"')
-            saved = self.client.post(outcome_url, command, follow=True)
-            self.assertContains(saved, '13:04:05 WAT')
-            self.assertContains(saved, self.customer_date.strftime('%d %b %Y'))
+                'customer_expected_on': self.customer_date.isoformat(), 'remind_at': due.isoformat()}
+            saved = self.client.post(outcome_url, command, content_type='application/json')
+            self.assertEqual(saved.status_code, 200, saved.content)
             recorded = self.submission.outcomes.get()
             self.assertEqual(recorded.remind_at, due)
             self.assertIsNone(recorded.followup_on)
             with patch('apps.pmo.rfp_followup.timezone.now', return_value=due - timedelta(seconds=1)):
-                self.assertNotContains(self.client.get(alerts_url), 'Bid follow-up due')
+                self.assertFalse(list(rfp_followup.reminders(self.actor)))
             with patch('apps.pmo.rfp_followup.timezone.now', return_value=due):
-                self.assertContains(self.client.get(alerts_url), 'Bid follow-up due')
-                self.assertContains(self.client.get(alerts_url), '13:04:05 WAT')
-                self.client.force_login(peer)
-                self.assertNotContains(self.client.get(alerts_url), 'Bid follow-up due')
-                self.client.force_login(self.actor)
+                reminder, = rfp_followup.reminders(self.actor)
+                self.assertIn('13:04:05 WAT', reminder['detail'])
+                self.assertFalse(list(rfp_followup.reminders(peer)))
                 self.record(result='won')
-                self.assertNotContains(self.client.get(alerts_url), 'Bid follow-up due')
+                self.assertFalse(list(rfp_followup.reminders(self.actor)))
             recorded.refresh_from_db()
             self.assertEqual(recorded.remind_at, due)
             self.assertFalse(RFPFollowupDispatch.objects.filter(outcome__submission=self.submission).exists())

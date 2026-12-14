@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence, public_timeline
@@ -35,7 +34,6 @@ class PayrollDepartureTests(TestCase):
         self.input = self.f['inputs'][0]
         row = self.input.payload['rows'][0]
         self.row, self.employee = row['row_ref'], row['employee_id']
-        self.path = reverse('payroll_departure_check', args=[self.case.pk])
         self.rules = {'entity': self.f['request'].metadata['entity'],
             'employment_holder_id': self.employer.pk, 'settlement_holder_id': self.cash_owner.pk,
             'reviewer_id': self.employer.pk, 'reader_ids': [self.operator.pk],
@@ -71,45 +69,34 @@ class PayrollDepartureTests(TestCase):
                                        json.dumps(leave_only), rev(self.case))
         self.assertNotIn(self.employee, {row['employee_id'] for row in membership.payload['rows']})
 
-        self.client.force_login(self.cash_owner)
-        response = self.client.post(self.path, {'action': 'settlement', 'revision': rev(self.case),
-            **self.fields('settlement')}, follow=True)
-        self.assertContains(response, 'Private source evidence')
-        payment = Audit.objects.get(case=self.case, action=timing.FACT, data__side='settlement')
+        payment = self.record('settlement')
+        self.assertEqual(payment.actor_id, self.cash_owner.pk)
         self.assertEqual(self.compare(payment).data['result'], 'awaiting_evidence')
+        with self.assertRaises(PermissionDenied):
+            timing.capture(self.employer, self.case.pk, 'settlement', expected=rev(self.case), **self.fields('settlement'))
+        employment = self.record('employment')
+        self.assertEqual(employment.actor_id, self.employer.pk)
 
-        self.client.force_login(self.employer)
-        self.assertContains(self.client.get(self.path), 'Record employment evidence')
-        self.assertNotContains(self.client.get(self.path), 'Record payment evidence')
-        self.assertRedirects(self.client.post(self.path, {'action': 'employment', 'revision': rev(self.case),
-            **self.fields('employment')}), self.path, fetch_redirect_response=False)
-
-        self.client.force_login(self.operator)
-        response = self.client.post(self.path, {'action': 'check', 'revision': rev(self.case),
-                                               'settlement_id': payment.pk}, follow=True)
-        self.assertContains(response, 'The recorded payment settled after the recorded departure.')
-        self.assertNotContains(response, 'Acknowledge this finding')
-        self.assertIn('no-store', response['Cache-Control'])
-        finding = response.context['comparison']['id']
+        finding = self.compare(payment).pk
+        response = timing.readback(self.operator, self.case.pk, finding)
+        self.assertEqual(response, {'id': finding, 'result': 'after', 'acknowledged': False, 'can_acknowledge': False})
         hidden = [self.departure, self.later_payment, self.episode, self.transaction, self.employee]
         for value in hidden:
-            self.assertNotContains(response, value)
-        self.assertEqual(self.client.post(self.path, {'action': 'review', 'revision': rev(self.case),
-                                                     'check_id': finding}).status_code, 403)
+            self.assertNotIn(value, json.dumps(response))
+        with self.assertRaises(PermissionDenied):
+            timing.acknowledge(self.operator, self.case.pk, finding, rev(self.case))
 
-        self.client.force_login(self.employer)
-        check_path = f'{self.path}?check={finding}'
-        self.assertContains(self.client.get(check_path), 'Acknowledge this finding')
+        self.assertTrue(timing.readback(self.employer, self.case.pk, finding)['can_acknowledge'])
         for _ in range(2):
-            response = self.client.post(self.path, {'action': 'review', 'revision': rev(self.case),
-                                                   'check_id': finding}, follow=True)
-            self.assertContains(response, 'HR acknowledged this exact finding.')
+            receipt = timing.acknowledge(self.employer, self.case.pk, finding, rev(self.case))
+            self.assertEqual(receipt.data['comparison'], finding)
+            response = timing.readback(self.employer, self.case.pk, finding)
+            self.assertTrue(response['acknowledged'])
         self.assertEqual(Audit.objects.filter(action=timing.REVIEW, case=self.case).count(), 1)
         for value in hidden:
-            self.assertNotContains(response, value)
-        self.client.force_login(self.f['manager'])
-        self.assertNotContains(self.client.get(check_path), 'Recorded timing check')
-        self.assertNotContains(self.client.get(self.path), 'Recorded checks')
+            self.assertNotIn(value, json.dumps(response))
+        with self.assertRaises(PermissionDenied):
+            timing.readback(self.f['manager'], self.case.pk, finding)
 
         proofs = Evidence.objects.filter(case=self.case, kind=timing.KIND)
         self.assertEqual(proofs.count(), 2)
@@ -179,32 +166,29 @@ class PayrollDepartureTests(TestCase):
         self.assertTrue(Audit.objects.filter(pk=finding.pk, case=self.case, action=timing.CHECK).exists())
 
     def test_optional_setting_does_not_change_an_existing_reviewed_payroll_report(self):
-        self.client.force_login(self.operator)
-        self.assertContains(self.client.get(self.path), 'Payroll matching can continue.')
+        with self.assertRaises(ValidationError):
+            timing.rule(self.case)
         _, prior_match, _, report = pipeline(self.f, 'payroll-timing-legacy')
         existing = payroll.read_publication(self.f['manager'], report.pk)
         with self.assertRaises(ValidationError):
             self.enable(reviewer_id=self.cash_owner.pk)
         with self.assertRaises(ValidationError):
             self.enable(employment_contract_id=self.rules['settlement_contract_id'])
-        self.client.force_login(self.employer)
         contract_ref = 'sample-reviewed-employment-source-v2'
-        response = self.client.post(self.path, {'action': 'source', 'side': 'employment', 'document_ref': contract_ref,
-                                                'revision': rev(self.case)}, follow=True)
-        self.assertContains(response, 'Approved source reference')
+        saved = timing.record_source_contract(self.employer, self.case.pk, 'employment', contract_ref, rev(self.case))
         current_contract = self.case.evidence.filter(kind=DEPARTURE_SOURCES['employment']).latest('version')
         self.assertFalse(public_evidence(Evidence.objects.filter(pk=current_contract.pk)).exists())
-        self.assertNotContains(response, contract_ref)
+        self.assertEqual(saved.pk, current_contract.pk)
+        self.assertEqual(timing.record_source_contract(self.employer, self.case.pk, 'employment', contract_ref,
+                                                       rev(self.case)).pk, saved.pk)
         self.rules['employment_contract_id'] = current_contract.pk
         configurations = Configuration.objects.filter(case=self.case, component=DEPARTURE_CHECK)
         prior_draft_ids = list(configurations.values_list('pk', flat=True))
-        fields = {key: value for key, value in self.rules.items() if key not in ('comparison', 'proof_max_age_seconds')}
-        result = self.client.post(self.path, {'action': 'policy', 'revision': rev(self.case), 'mode': 'check',
-            'proof_hours': 1, 'decision': self.f['e']['policy_decision'].pk,
-            'effective_from': (timezone.now() - timedelta(seconds=1)).isoformat(), **fields}, follow=True)
-        self.assertContains(result, 'Rule draft saved.')
-        self.assertContains(result, 'Payroll matching can continue.')
+        pending = timing.draft_rule(self.employer, self.case.pk, {'check': self.rules}, self.f['e']['policy_decision'].pk,
+                                    timezone.now() - timedelta(seconds=1), rev(self.case))
+        self.assertEqual(payroll.read_publication(self.f['manager'], report.pk), existing)
         draft = configurations.exclude(pk__in=prior_draft_ids).get()
+        self.assertEqual(pending.pk, draft.pk)
         with self.assertRaises(ValidationError):
             timing.rule(self.case)
         transition(self.employer, draft.pk, 'validated')

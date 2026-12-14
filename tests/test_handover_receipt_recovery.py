@@ -5,7 +5,6 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 
 from adapters.publications import InternalPublicationAdapter, PublicationTimeoutAfterAccept
 from apps.core.models import Audit
@@ -36,7 +35,13 @@ class HandoverReceiptRecoveryTests(TestCase):
         work.refresh_from_db()
         self.assertEqual((work.status, job.status), ('waiting_effect', 'unknown'))
         self.client.force_login(sample.actor)
-        return sample, job, progress, reverse('factory_invoice_recovery', args=[work.pk])
+        return sample, job, progress, f'/api/v1/work/{work.pk}'
+
+    def reconcile(self, path, expected, status=202):
+        response = self.client.post(path + '/actions', {'action': 'reconcile', 'expected_revision': expected},
+                                    content_type='application/json')
+        self.assertEqual(response.status_code, status, response.content)
+        return response
 
     def test_missing_receipt_stays_uncertain_without_a_background_request_or_repeated_send(self):
         class LostBeforeAcceptance(InternalPublicationAdapter):
@@ -50,14 +55,13 @@ class HandoverReceiptRecoveryTests(TestCase):
         sample, job, _, path = self.waiting(adapter)
         self.assertFalse(FactoryProgress.objects.filter(work=sample.work).exists())
         self.assertEqual(adapter.sends, 1)
-        page = self.client.get(path)
-        self.assertContains(page, 'Reconcile original delivery')
-        self.assertNotContains(page, 'Cancel unreceived delivery')
-        self.assertNotContains(page, 'Retry original delivery')
+        actions = self.client.get(path).json()['actions']
+        self.assertIn('reconcile', actions)
+        self.assertNotIn('cancel', actions)
+        self.assertNotIn('retry', actions)
         with patch.object(InternalPublicationAdapter, 'deliver', side_effect=AssertionError('Recovery cannot send')):
             self.assertTrue(delivery.run_publication_once(case_id=sample.case.pk, job_id=job.pk))
-            self.assertRedirects(self.client.post(path, {'action': 'reconcile', 'revision': sample.work.revision}),
-                                 path, fetch_redirect_response=False)
+            self.reconcile(path, sample.work.revision)
         sample.work.refresh_from_db()
         job.refresh_from_db()
         self.assertEqual((sample.work.status, job.status), ('waiting_effect', 'unknown'))
@@ -80,25 +84,25 @@ class HandoverReceiptRecoveryTests(TestCase):
         Grant.objects.bulk_create([Grant(case=sample.case, user=reader, action=action)
                                    for action in ('case.read', 'delivery.read', 'factory.read')])
         self.client.force_login(reader)
-        command = {'action': 'reconcile', 'revision': sample.work.revision}
-        self.assertNotContains(self.client.get(path), 'Check recorded handover receipts')
-        self.assertEqual(self.client.post(path, command).status_code, 403)
+        expected = sample.work.revision
+        self.assertNotIn('reconcile', self.client.get(path).json()['actions'])
+        self.reconcile(path, expected, 403)
 
         self.client.force_login(sample.actor)
-        page = self.client.get(path)
-        self.assertContains(page, 'Check recorded handover receipts')
-        self.assertNotContains(page, 'Record your actual receipt or gaps')
+        self.assertIn('reconcile', self.client.get(path).json()['actions'])
+        self.assertFalse(self.client.get(path + '/support-replies').json()['can_record'])
         authority = Grant.objects.filter(case=sample.case, user=job.publication.actor, action='document.publish')
         self.assertEqual(authority.update(active=False), 1)
-        self.assertNotContains(self.client.get(path), 'Check recorded handover receipts')
-        self.assertContains(self.client.post(path, command), 'Handover publisher no longer has current project permissions')
+        self.assertNotIn('reconcile', self.client.get(path).json()['actions'])
+        refused = self.reconcile(path, expected, 422)
+        self.assertContains(refused, 'Handover publisher no longer has current project permissions', status_code=422)
         authority.update(active=True)
         self.assertFalse(sample.d.records.filter(kind='handover').exists())
 
         same_attempt = (job.fence, job.attempts)
         with patch.object(delivery, 'run_publication_once', side_effect=AssertionError('The receipt already exists')):
-            self.assertRedirects(self.client.post(path, command), path, fetch_redirect_response=False)
-            self.assertContains(self.client.post(path, command), 'Refresh the exact original handover delivery')
+            self.reconcile(path, expected)
+            self.reconcile(path, expected, 409)
         sample.work.refresh_from_db()
         progress.refresh_from_db()
         job.refresh_from_db()

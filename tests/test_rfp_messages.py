@@ -8,7 +8,6 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.db import close_old_connections, connection
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.rfp_followup import SyntheticBidMailbox, expected
@@ -59,8 +58,10 @@ class BidMessageTests(TestCase):
 
     def test_fresh_outcome_offers_a_draft_before_any_review_exists(self):
         self.client.force_login(self.data['actor'])
-        page=self.client.get(reverse('factory_work_response',args=[self.work.pk]))
-        self.assertContains(page,'Prepare a follow-up draft')
+        page = self.client.get(f'/api/v1/work/{self.work.pk}/bid-outcomes/{self.outcome.pk}/followup').json()
+        self.assertIsNone(page['draft_id'])
+        self.assertIsNone(page['review_id'])
+        self.assertFalse(page['history'])
 
     def test_api_bid_followup_review_release_and_verified_receipt(self):
         actor, case = self.data['actor'], self.data['case']
@@ -106,11 +107,9 @@ class BidMessageTests(TestCase):
         self.assertTrue(dispatch.receipt.delivered)
         self.assertEqual(RFPFollowupMailbox.objects.count(),1)
         self.client.force_login(self.data['actor'])
-        page=self.client.get(reverse('factory_work_response',args=[self.work.pk]))
-        self.assertContains(page,'Delivery verified')
-        self.assertContains(page,'Read sample inbox message')
-        self.assertContains(page,'Released wording')
-        self.assertNotContains(page,'Release reviewed follow-up')
+        receipt, = self.client.get(f'/api/v1/work/{self.work.pk}/bid-outcomes/{self.outcome.pk}/followup').json()['history']
+        self.assertTrue(receipt['delivered'])
+        self.assertEqual(receipt['receipt_reference'], dispatch.receipt.reference)
 
     def test_uncertain_lookup_never_delivers_again_and_late_original_receipt_recovers(self):
         dispatch=self.release()
@@ -142,27 +141,20 @@ class BidMessageTests(TestCase):
         dispatch=self.release()
         f=self.data
         self.client.force_login(f['actor'])
-        url = reverse('factory_work_response', args=[self.work.pk])
+        url = f'/api/v1/work/{self.work.pk}/bid-outcomes/{self.outcome.pk}/followup'
         queued = self.client.get(url)
-        self.assertContains(queued, 'Delivery queued for the reviewed route.')
-        self.assertNotContains(queued, 'Check original message receipt')
-        self.assertTrue(queued.context['followup']['released'])
-        self.assertFalse(queued.context['followup']['waiting_on_original'])
+        self.assertEqual(queued.json()['history'][0]['id'], dispatch.pk)
+        self.assertIsNone(queued.json()['history'][0]['delivered'])
+        self.assertIsNone(rfp_messages.pre_attempt_hold(f['actor'], f['case'], dispatch.pk))
         self.assertFalse(RFPFollowupAttempt.objects.filter(dispatch=dispatch).exists())
         save_contact(f['actor'],f['case'],'project',{'revision':rev(f['case']),'customer':'',
             'client_name':'Sample procurement','name':'Replacement recipient','email':'replacement@example.invalid',
             'role':'Procurement','evidence':f['evidence']['policy_decision']})
-        held = self.client.get(url)
-        self.assertContains(held, 'Delivery held before its first attempt. Review the customer outcome, current wording and delivery route.')
-        self.assertNotContains(held, 'Review the changed project contact before releasing a message.')
-        self.assertNotContains(held, 'Release reviewed follow-up')
+        self.assertIn('Delivery held before its first attempt', rfp_messages.pre_attempt_hold(f['actor'], f['case'], dispatch.pk))
         self.assertFalse(rfp_messages.run_once(dispatch.pk))
         self.assertFalse(RFPFollowupAttempt.objects.exists())
         Grant.objects.filter(case=f['case'],user=f['actor'],action='rfp.submit').update(active=False)
-        held = self.client.get(url)
-        self.assertContains(held, 'Review the current sender’s bid access.')
-        self.assertNotContains(held, 'Check original message receipt')
-        self.assertNotContains(held, 'This record/action has no active grant')
+        self.assertIn('current sender’s bid access', rfp_messages.pre_attempt_hold(f['actor'], f['case'], dispatch.pk))
         self.assertFalse(rfp_messages.run_once(dispatch.pk))
         self.assertFalse(RFPFollowupMailbox.objects.exists())
         self.assertFalse(RFPFollowupReceipt.objects.exists())
@@ -171,9 +163,10 @@ class BidMessageTests(TestCase):
         dispatch = self.release()
         f = self.data
         configured(f, 'manual_evidence')
-        url = reverse('factory_work_response', args=[self.work.pk])
+        url = f'/api/v1/work/{self.work.pk}/bid-outcomes/{self.outcome.pk}/followup'
         self.client.force_login(f['actor'])
-        self.assertContains(self.client.get(url), 'Delivery held before its first attempt.')
+        self.assertIn('Delivery held before its first attempt', rfp_messages.pre_attempt_hold(f['actor'], f['case'], dispatch.pk))
+        self.assertEqual(self.client.get(url).json()['history'][0]['id'], dispatch.pk)
         peer = get_user_model().objects.create_user(username='sample-bid-followup-read-only-peer')
         Grant.objects.bulk_create([Grant(user=peer, case=f['case'], action=action)
                                    for action in ('case.read', 'factory.read', 'rfp.read')])
@@ -181,8 +174,8 @@ class BidMessageTests(TestCase):
             self.assertIsNone(rfp_messages.pre_attempt_hold(peer, f['case'], dispatch.pk))
             self.client.force_login(peer)
             page = self.client.get(url)
-            self.assertNotContains(page, 'Delivery held before its first attempt.')
-            self.assertNotContains(page, 'Sample reviewed customer message')
+            self.assertEqual(page.status_code, 403)
+            self.assertNotContains(page, 'Sample reviewed customer message', status_code=403)
             preflight.assert_not_called()
         self.assertFalse(RFPFollowupAttempt.objects.filter(dispatch=dispatch).exists())
 
@@ -190,28 +183,26 @@ class BidMessageTests(TestCase):
         dispatch = self.release()
         self.client.force_login(self.data['actor'])
         table = RFPFollowupDispatch._meta.db_table
-        for route in ('factory_invoice_decision', 'factory_invoice_recovery'):
+        for route in ('bid-review', 'bid-outcomes'):
             with self.subTest(route=route):
                 with CaptureQueriesContext(connection) as queries:
-                    page = self.client.get(reverse(route, args=[self.work.pk]))
-                self.assertNotContains(page, 'Follow-up delivery')
+                    page = self.client.get(f'/api/v1/work/{self.work.pk}/{route}')
+                self.assertNotContains(page, 'Sample reviewed customer message')
                 self.assertFalse(any(table in query['sql'] for query in queries.captured_queries))
         self.assertFalse(RFPFollowupAttempt.objects.filter(dispatch=dispatch).exists())
-
     def test_newer_wording_cannot_release_while_the_original_reservation_is_held(self):
         dispatch = self.release()
         f = self.data
         newer = rfp_followup.review(f['actor'], f['case'].pk, self.outcome.pk, dispatch.review.data['run'],
             'Sample replacement wording requires a separate release.', dispatch.review_id, rev(f['case']))
         self.client.force_login(f['actor'])
-        url = reverse('factory_work_response', args=[self.work.pk])
+        url = f'/api/v1/work/{self.work.pk}/bid-outcomes/{self.outcome.pk}/followup'
         page = self.client.get(url)
-        self.assertContains(page, 'Delivery held before its first attempt.')
-        self.assertContains(page, 'Review the earlier release before releasing new wording.')
-        self.assertNotContains(page, 'Release reviewed follow-up')
-        self.assertContains(self.client.post(url, {'action': 'followup_send', 'target': self.outcome.pk,
-            'reviewed': newer.pk, 'route': 'customer_followup', 'case_revision': rev(f['case'])}),
-            'Check the earlier message receipt before releasing another follow-up.')
+        self.assertEqual(page.json()['review_id'], newer.pk)
+        self.assertEqual(page.json()['history'][0]['review_id'], dispatch.review_id)
+        blocked = self.client.post(url, {'action': 'send', 'review_id': newer.pk, 'route': 'customer_followup',
+                                   'case_revision': rev(f['case'])}, content_type='application/json')
+        self.assertEqual(blocked.status_code, 422, blocked.content)
         preserved = RFPFollowupDispatch.objects.get(outcome=self.outcome)
         self.assertEqual(preserved.review_id, dispatch.review_id)
         self.assertEqual(preserved.payload['body'], 'Sample reviewed customer message')
@@ -226,13 +217,11 @@ class BidMessageTests(TestCase):
         self.assertTrue(rfp_messages.run_once(dispatch.pk, BeforeAcceptance()))
         configured(self.data, 'manual_evidence')
         self.client.force_login(self.data['actor'])
-        url = reverse('factory_work_response', args=[self.work.pk])
+        url = f'/api/v1/work/{self.work.pk}/bid-outcomes/{self.outcome.pk}/followup'
         with patch('apps.pmo.rfp_messages.check_current') as preflight:
             page = self.client.get(url)
-            self.assertContains(page, 'Awaiting evidence for the original message.')
-            self.assertContains(page, 'Check original message receipt')
-            self.assertNotContains(page, 'Delivery held before its first attempt.')
-            self.assertNotContains(page, 'Release reviewed follow-up')
+            self.assertIsNone(page.json()['history'][0]['delivered'])
+            self.assertIsNone(rfp_messages.pre_attempt_hold(self.data['actor'], self.data['case'], dispatch.pk))
             preflight.assert_not_called()
         self.assertEqual(RFPFollowupAttempt.objects.filter(dispatch=dispatch).count(), 1)
         self.assertFalse(RFPFollowupMailbox.objects.filter(dispatch=dispatch).exists())

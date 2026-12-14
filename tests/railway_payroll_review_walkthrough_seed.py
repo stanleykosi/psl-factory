@@ -9,7 +9,6 @@ from uuid import NAMESPACE_URL, uuid5
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -123,10 +122,10 @@ def prepare(invitation_id, user_id):
     if PayrollPublication.objects.filter(request__case=case).exists():
         raise RuntimeError('This walkthrough ends before payroll totals or publication.')
     return {**data, 'case': str(case.pk), 'preserved': not created,
-            'work_path': reverse('factory_detail', args=[work.pk]),
-            'decision': reverse('factory_invoice_decision', args=[work.pk]),
-            'recovery': reverse('factory_invoice_recovery', args=[work.pk]),
-            'inputs_page': reverse('design_payroll_inputs', args=[case.pk])}
+            'work_path': f'/work/{work.pk}',
+            'decision': f'/work/{work.pk}/decide',
+            'recovery': f'/work/{work.pk}',
+            'inputs_page': f'/projects/{case.pk}/payroll'}
 
 
 def run(invitation_id, user_id):

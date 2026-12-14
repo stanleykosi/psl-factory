@@ -1,8 +1,8 @@
 """Both native closure gates honor the selected template's required review."""
 
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.documents.controlled import request_review, review_version
 from apps.identity.models import Grant
@@ -18,8 +18,6 @@ class NativeClosureReviewGateTests(TestCase):
         fixture = setup(review=True, capture=False)
         actor, case, dossier = fixture.actor, fixture.case, fixture.d
         inputs = {name: fixture.inputs[name] for name in ('retrospective_id', 'report_evidence_id')}
-        url = reverse('delivery', args=[case.pk])
-        self.client.force_login(actor)
 
         def draft(data, previous=None):
             return draft_delivery_document(actor, case.pk, dossier.pk, 'closure', fixture.inputs['template_id'], data,
@@ -30,43 +28,47 @@ class NativeClosureReviewGateTests(TestCase):
             review_version(actor, case.pk, version.pk, 'approve', 'Reviewed this exact sample closure report.', rev(case))
 
         def approve_closure(version):
-            return self.client.post(url, {'action': 'closure_decision', 'dossier': dossier.pk, 'version': version.pk,
-                                          'verdict': 'approve', 'evidence': fixture.e['requirements'].pk,
-                                          'note': 'Head of PMO checked the exact sample closure packet.',
-                                          'revision': rev(case)})
+            return delivery_closure.decide_closure(actor, case.pk, version.pk, 'approve', fixture.e['requirements'].pk,
+                'Head of PMO checked the exact sample closure packet.', rev(case))
 
         def finish():
-            return self.client.post(url, {'action': 'close', 'dossier': dossier.pk, 'revision': rev(case)})
+            return delivery_closure.finalize_closure(actor, case.pk, dossier.pk, rev(case))
 
         original = draft(inputs)
         decisions = dossier.records.filter(kind='closure_decision')
         closures = dossier.records.filter(kind='closure')
-        self.assertContains(approve_closure(original), 'approval of this exact outward projection is required')
+        with self.assertRaisesMessage(ValidationError, 'approval of this exact outward projection is required'):
+            approve_closure(original)
         self.assertFalse(decisions.exists())
         self.assertFalse(closures.exists())
 
         approve_document(original)
-        self.assertRedirects(approve_closure(original), url, fetch_redirect_response=False)
+        approve_closure(original)
         prior = decisions.get()
         quality_grant = Grant.objects.filter(case=case, user=actor, action='document.review_controlled')
         self.assertEqual(quality_grant.update(active=False), 1)
         self.assertEqual(delivery_closure.closure_inputs(dossier, inputs), prior.snapshot)
-        self.assertEqual(approve_closure(original).status_code, 403)
-        self.assertEqual(finish().status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            approve_closure(original)
+        with self.assertRaises(PermissionDenied):
+            finish()
         self.assertFalse(closures.exists())
         self.assertEqual(decisions.get().pk, prior.pk)
         quality_grant.update(active=True)
 
         replacement_evidence = fixture.evidence('closure_report', 'A revised synthetic closure report with corrected lessons.')
         successor = draft(dict(inputs, report_evidence_id=replacement_evidence.pk), previous=original.pk)
-        self.assertContains(approve_closure(original), 'A newer document revision is current')
-        self.assertContains(finish(), 'A newer document revision is current')
-        self.assertContains(approve_closure(successor), 'approval of this exact outward projection is required')
+        with self.assertRaisesMessage(ValidationError, 'A newer document revision is current'):
+            approve_closure(original)
+        with self.assertRaisesMessage(ValidationError, 'A newer document revision is current'):
+            finish()
+        with self.assertRaisesMessage(ValidationError, 'approval of this exact outward projection is required'):
+            approve_closure(successor)
         self.assertFalse(closures.exists())
 
         approve_document(successor)
-        self.assertRedirects(approve_closure(successor), url, fetch_redirect_response=False)
-        self.assertRedirects(finish(), url, fetch_redirect_response=False)
+        approve_closure(successor)
+        finish()
         self.assertEqual(closures.get().data['version_id'], successor.pk)
         self.assertEqual(decisions.count(), 2)
         self.assertTrue(decisions.filter(pk=prior.pk, data__version_id=original.pk).exists())

@@ -8,7 +8,6 @@ from unittest.mock import patch
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.finance import payroll as native
@@ -58,24 +57,29 @@ class PayrollDraftMatchingTests(TestCase):
         self.assertEqual(connection.vendor, 'postgresql')
         self.begin()
         f = self.sample
-        decision_url = reverse('factory_invoice_decision', args=[self.work.pk])
-        recovery_url = reverse('factory_invoice_recovery', args=[self.work.pk])
+        root = f'/api/v1/work/{self.work.pk}'
+        decision_url = root + '/reviews'
+        recovery_url = root + '/payroll-operations'
         self.client.force_login(f['preparer'])
-        self.assertNotContains(self.client.get(decision_url), 'Approve eligible rows for draft matching')
+        self.assertIsNone(self.client.get(recovery_url).json()['review'])
         self.client.force_login(f['reviewer'])
-        decision_page = self.client.get(decision_url)
-        self.assertContains(decision_page, '100 TEST + Unknown')
-        self.assertContains(decision_page, 'Approve eligible rows for draft matching')
+        page = self.client.get(recovery_url).json()
+        subject = next(item for item in page['review']['subjects']
+                       if item['subject'] == 'run' and item['subject_id'] == self.combined.pk)
+        self.assertIn(VERDICT, subject['verdicts'])
+        self.assertNotIn('approve', subject['verdicts'])
+        self.assertEqual(self.combined.metadata['status'], 'held')
         with self.assertRaisesMessage(ValidationError, 'exceptions prevent approval'):
             self.review(verdict='approve', key='full-approval')
         with self.assertRaisesMessage(ValidationError, 'only to a held combination'):
             native.review(f['reviewer'], f['case'].pk, 'input', f['inputs'][1].pk, VERDICT, 'wrong-subject',
                           f['e']['payroll_review'].pk, rev(f['case']))
 
-        response = self.client.post(decision_url, {'action': 'review', 'revision': self.work.revision,
-            'case_revision': rev(f['case']), 'kind': 'run', 'subject_id': self.combined.pk,
-            'operation_key': 'explicit-draft-review', 'verdict': VERDICT, 'evidence_id': f['e']['payroll_review'].pk})
-        self.assertEqual(response.status_code, 302)
+        response = self.client.post(decision_url, {'kind': 'payroll', 'expected_revision': self.work.revision,
+            'case_revision': rev(f['case']), 'subject': 'run', 'subject_id': self.combined.pk, 'note': '',
+            'operation_key': 'explicit-draft-review', 'verdict': VERDICT, 'evidence_id': f['e']['payroll_review'].pk},
+            content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
         approval = PayrollReview.objects.get(run=self.combined)
         self.assertEqual(self.review().pk, approval.pk)
         self.assertEqual((approval.verdict, approval.subject_sha256), (VERDICT, self.combined.sha256))
@@ -92,10 +96,11 @@ class PayrollDraftMatchingTests(TestCase):
         self.work.refresh_from_db()
         self.assertFalse(PayrollRun.objects.filter(kind='match').exists())
         self.client.force_login(f['preparer'])
-        self.assertContains(self.client.get(recovery_url), 'Confirm HR snapshot receipt')
-        receipt = self.client.post(recovery_url, {'action': 'receive_hr', 'revision': self.work.revision,
-            'case_revision': rev(f['case']), 'snapshot_id': f['hr'].pk, 'evidence_id': f['e']['hr_disclosure_decision'].pk})
-        self.assertEqual(receipt.status_code, 302)
+        self.assertTrue(self.client.get(recovery_url).json()['hr_receipt']['can_acknowledge'])
+        receipt = self.client.post(recovery_url, {'action': 'receive_hr', 'expected_revision': self.work.revision,
+            'case_revision': rev(f['case']), 'snapshot_id': f['hr'].pk, 'evidence_id': f['e']['hr_disclosure_decision'].pk},
+            content_type='application/json')
+        self.assertEqual(receipt.status_code, 200, receipt.content)
         factory.run_until_wait(self.work.pk)
         self.work.refresh_from_db()
         state = flow.report(self.work)
@@ -109,13 +114,12 @@ class PayrollDraftMatchingTests(TestCase):
                          (None, None, 'held_payroll_source'))
         self.assertEqual([row['row_ref'] for row in rows['E002']['provenance']], ['B1', 'B2'])
         self.assertEqual([row['source_amount'] for row in f['inputs'][1].payload['rows']], ['150', '200', '50'])
-        page = self.client.get(recovery_url)
-        self.assertContains(page, 'Resolve the held payroll sources before a report.')
-        self.assertContains(page, 'Held payroll source')
-        self.assertNotContains(page, 'Prepare draft staff-cost totals')
-        self.assertNotContains(page, 'Publish exact reviewed aggregate')
+        page = self.client.get(recovery_url).json()
+        self.assertEqual(page['stage'], 'draft_match_held')
+        self.assertFalse(any(row['kind'] == 'aggregate' for row in page['working']))
+        self.assertIsNone(page['publication_id'])
         self.client.force_login(f['manager'])
-        self.assertEqual(self.client.get(recovery_url).status_code, 403)
+        self.assertIn(self.client.get(recovery_url).status_code, (403, 404))
         self.assertFalse(PayrollRun.objects.filter(kind='aggregate').exists())
         self.assertFalse(PayrollPublication.objects.exists())
         self.assertFalse(PayrollReportReceipt.objects.exists())

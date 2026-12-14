@@ -42,7 +42,13 @@ def scope(request, case_id, issue_id):
     return case, issue
 
 
-def item(actor, draft):
+def _recent_drafts(issue):
+    # Source and author permissions must be checked before fetching the draft content.
+    return (issue.message_drafts.select_related('issue__case', 'state', 'actor')
+            .defer('body', 'source').order_by('-number')[:20])
+
+
+def _summary(actor, draft):
     native.readable(actor, draft)
     review = IssueMessageReview.objects.filter(draft=draft).first()
     dispatch = None
@@ -64,7 +70,7 @@ def item(actor, draft):
                                    'source_evidence_id': receipt.source_evidence_id, 'reference': receipt.reference}
         else:
             label = {'approve': 'Wording approved', 'return': 'Returned for changes', 'reject': 'Rejected'}[review.verdict]
-    return {'draft_id': draft.pk, 'version': draft.number, 'kind': draft.kind, 'body': draft.body, 'status': label,
+    return {'draft_id': draft.pk, 'version': draft.number, 'kind': draft.kind, 'status': label,
             'review_id': review.pk if review else None, 'verdict': review.verdict if review else None,
             'dispatch_id': dispatch.pk if dispatch else None, 'receipt': visible_receipt, 'finding': finding}
 
@@ -72,9 +78,9 @@ def item(actor, draft):
 def timeline_events(actor, issue):
     require(actor, issue.case, 'issue.message.read')
     events = []
-    for draft in issue.message_drafts.select_related('issue__case', 'state', 'actor').order_by('-number')[:20]:
+    for draft in _recent_drafts(issue):
         try:
-            summary = item(actor, draft)
+            summary = _summary(actor, draft)
         except (PermissionDenied, ValidationError):
             continue
         events.append({'kind': draft.kind, 'id': draft.pk, 'at': draft.created_at, 'status': 'prepared'})
@@ -93,9 +99,10 @@ def index(request, case_id, issue_id):
     case, issue = scope(request, case_id, issue_id)
     with limit_queries(1000):
         messages = []
-        for draft in issue.message_drafts.select_related('issue__case', 'state', 'actor').order_by('-number')[:20]:
+        for draft in _recent_drafts(issue):
             try:
-                messages.append(item(request.user, draft))
+                summary = _summary(request.user, draft)
+                messages.append({**summary, 'body': draft.body})
             except (PermissionDenied, ValidationError):
                 continue
         proofs = public_evidence(case.evidence.filter(kind__in=('document', 'support_message', 'project_artifact',

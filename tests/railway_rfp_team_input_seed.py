@@ -6,7 +6,6 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -56,8 +55,8 @@ def prepare(recorder):
     proofs = case.evidence.filter(source__in=[SOURCE + team.lower() for team in EXAMPLES]).order_by('pk')
     return {'case': str(case.pk), 'work': work.pk, 'reference': KEY, 'assigned_pm': current_assignment(root(case)).pm_id,
             'recorder': recorder.pk, 'grants': grants, 'preserved': not created,
-            'team_input': reverse('rfp', args=[case.pk]) + '#team-inputs',
-            'work_path': reverse('factory_work_response', args=[work.pk]),
+            'team_input': f'/api/v1/received-bids/{case.pk}/team-inputs',
+            'work_path': f'/api/v1/work/{work.pk}',
             'proofs': [{'id': item.pk, 'source': item.source, **json.loads(item.body)} for item in proofs]}
 
 

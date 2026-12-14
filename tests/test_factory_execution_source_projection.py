@@ -1,4 +1,5 @@
 """A real source-owned correction must remain usable after the work starter leaves."""
+from tests import current_factory_checks as factory_api
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.test import TestCase
@@ -57,12 +58,12 @@ class DeliverySuccessorReaderTests(TestCase):
             self.assertTrue(row['intake_current'], row)
         else:
             self.assertNotIn('no active grant', row['finding'])
-        from django.urls import reverse
         self.client.force_login(f.actor)
-        response = self.client.get(reverse('factory_detail', args=[work.pk]))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Current worker: Needs current authority')
-        self.assertNotContains(response, 'Continue eligible work')
+        factory_api.read(self, f'work/{work.pk}')
+        current = factory_api.row(f.actor, work)
+        self.assertTrue(current['execution_owner_needed'])
+        self.assertFalse(current['can_advance'])
+        work.refresh_from_db()
         # Reading the current successor neither repairs the worker nor spends an allowance.
         self.assertEqual(work.budget_used, 0)
         from apps.workflows.models import FactoryActivity

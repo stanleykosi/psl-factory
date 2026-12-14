@@ -1,6 +1,8 @@
 from django.test import TestCase
-from django.urls import reverse
+from django.utils import timezone
 
+from apps.core import setup_finance
+from apps.identity.factory_access import project_actions
 from apps.identity.models import Grant
 from tests.helpers import setup_case
 
@@ -16,20 +18,22 @@ class SetupOverviewTests(TestCase):
             for number in range(26)
         ])
         Grant.objects.bulk_create([Grant(case=row, user=actor, action='case.read') for row in others])
-        url = reverse('design_setup')
-        page = self.client.get(url)
-        self.assertEqual(page.context['workspaces'].paginator.count, 1)
-        self.assertContains(page, reverse('workspace_settings', args=[case.pk]))
-        self.assertNotContains(page, 'Staff accounts')
+        url = '/api/v1/setup/scopes'
+        page = self.client.get(url).json()
+        self.assertEqual([row['rules_url'] for row in page['workspaces']], [f'/api/v1/setup/{case.pk}/rules'])
+        self.assertIsNone(page['next_page'])
         Grant.objects.bulk_create([Grant(case=row, user=actor, action='policy.read') for row in others[:25]])
-        page = self.client.get(url)
-        self.assertEqual(page.context['workspaces'].paginator.count, 26)
-        self.assertTrue(page.context['workspaces'].has_next())
-        second = self.client.get(url, {'page': 2})
-        self.assertEqual(len(second.context['workspaces']), 1)
-        self.assertNotContains(self.client.get(url, {'q': 'missing sample'}), str(case.pk))
+        page = self.client.get(url).json()
+        self.assertEqual(len(page['workspaces']), 25)
+        self.assertEqual(page['next_page'], 2)
+        second = self.client.get(url, {'page': page['next_page']}).json()
+        self.assertEqual(len(second['workspaces']), 1)
+        shown = [row['case_id'] for row in page['workspaces'] + second['workspaces']]
+        self.assertCountEqual(shown, [str(row.pk) for row in [case, *others[:25]]])
         Grant.objects.filter(case=case, user=actor, action='policy.read').update(active=False)
-        self.assertNotContains(self.client.get(url), reverse('workspace_settings', args=[case.pk]))
+        current = self.client.get(url).json()
+        self.assertIsNone(current['next_page'])
+        self.assertNotIn(str(case.pk), [row['case_id'] for row in current['workspaces']])
 
     def test_manage_only_authority_is_independent_of_case_creation_and_is_current(self):
         from datetime import timedelta
@@ -48,11 +52,12 @@ class SetupOverviewTests(TestCase):
         self.assertEqual(intake.options(actor), [])
         self.assertEqual(len(intake.options(actor, 'manage_access')), 1)
         self.client.force_login(actor)
-        page = self.client.get(reverse('design_setup'))
-        self.assertContains(page, reverse('case_access', args=[case.pk]))
-        self.assertNotContains(page, reverse('workspace_settings', args=[case.pk]))
+        url = '/api/v1/setup/scopes'
+        page = self.client.get(url).json()
+        self.assertEqual(page['organisations'], [case.tenant])
+        self.assertEqual(page['workspaces'], [])
         intake.provision(root, actor, case.tenant, value, expiry, False, 'Withdraw sample account manager')
-        self.assertEqual(self.client.get(reverse('design_setup')).context['workspaces'].paginator.count, 0)
+        self.assertEqual(self.client.get(url).json()['organisations'], [])
 
     def test_setup_is_safe_read_only_and_normal_navigation_exposes_it(self):
         from apps.core.models import Audit, Case
@@ -60,29 +65,33 @@ class SetupOverviewTests(TestCase):
         actor, case = setup_case()
         self.client.force_login(actor)
         before = (Audit.objects.count(), Case.objects.count(), Grant.objects.count())
-        self.assertContains(self.client.get(reverse('case', args=[case.pk])), reverse('design_setup'))
-        self.assertEqual(self.client.post(reverse('design_setup'), {}).status_code, 405)
-        self.assertEqual(self.client.get(reverse('design_setup')).status_code, 200)
+        url = '/api/v1/setup/scopes'
+        self.assertEqual(self.client.post(url, {}).status_code, 405)
+        page = self.client.get(url).json()
+        self.assertEqual(self.client.get(page['workspaces'][0]['rules_url']).status_code, 200)
         self.assertEqual(before, (Audit.objects.count(), Case.objects.count(), Grant.objects.count()))
 
     def test_read_only_rules_and_deferred_payroll_fields(self):
         actor, case = setup_case()
         self.client.force_login(actor)
-        url = reverse('workspace_settings',args=[case.pk])
-        finance = self.client.get(url, {'area': 'finance'})
-        self.assertContains(finance, 'Stage billing terms')
-        self.assertContains(finance, 'Invoice responsibilities')
-        self.assertNotContains(finance, 'Go-live milestone handoff')
-        delivery = self.client.get(url, {'area': 'delivery'})
-        self.assertContains(delivery, 'Hypercare window')
-        self.assertContains(delivery, 'What hypercare must meet')
-        self.assertContains(delivery, 'Go-live milestone handoff')
-        self.assertNotContains(delivery, 'Invoice responsibilities')
-        self.assertContains(self.client.get(url,{'area':'payroll'}),'Choose the HR source, recipients, purpose and retention terms')
+        url = f'/api/v1/setup/{case.pk}'
+        items = self.client.get(url + '/rules').json()['items']
+        finance = {row['label'] for row in items if row['area'] == 'Finance'}
+        delivery = {row['label'] for row in items if row['area'] == 'Delivery'}
+        self.assertIn('Invoice payment terms default', finance)
+        self.assertIn('Hypercare criteria', delivery)
+        self.assertIn('Archive storage and retention', delivery)
+        self.assertTrue(delivery.isdisjoint(finance))
+        visibility = self.client.get(url + '/hr-field-visibility').json()
+        self.assertEqual(visibility['status'], 'MISSING')
+        self.assertFalse(visibility['can_propose'])
         Grant.objects.filter(case=case,user=actor,action='policy.configure').update(active=False)
-        page = self.client.get(url)
-        self.assertContains(page,'View access only.')
-        self.assertNotContains(page,'Review rule versions and configuration')
+        page = self.client.get('/api/v1/setup/scopes').json()
+        self.assertFalse(page['workspaces'][0]['can_configure'])
+        self.assertEqual(self.client.get(url + '/rules').status_code, 200)
+
+    def finance_groups(self, actor, case):
+        return setup_finance.groups(actor, case, project_actions(actor, case), timezone.now())
 
     def test_finance_setup_resolves_the_registered_groups_and_current_profile_fields(self):
         import json
@@ -113,31 +122,31 @@ class SetupOverviewTests(TestCase):
         transition(actor, profile.pk, 'active')
 
         self.client.force_login(actor)
-        url = reverse('workspace_settings', args=[case.pk]) + '?area=finance'
+        url = f'/api/v1/setup/{case.pk}/rules'
         before = (Audit.objects.count(), Configuration.objects.count(), PolicyState.objects.count())
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        groups = {group['label']: group for group in response.context['finance_groups']}
+        groups = {group['label']: group for group in self.finance_groups(actor, case)}
         self.assertEqual([len(group['rules']) for group in groups.values()], [4, 3, 3, 3, 4, 3, 5])
         accounts = {row['label']: row['status'] for row in groups['Management accounts']['rules']}
         self.assertEqual(accounts, {'Statement contract': 'MISSING', 'Business-unit metrics': 'MISSING',
             'Report template and audience': 'MISSING', 'Finance executor who publishes': 'UNASSIGNED'})
         forecast = {row['label']: row['status'] for row in groups['Cash forecast']['rules']}
         self.assertEqual(forecast['Group reviewer'], 'UNASSIGNED')
-        self.assertContains(response, 'Stage billing terms')
-        self.assertContains(response, 'Invoice responsibilities')
-        self.assertContains(response, reverse('finance_schedules', args=[case.pk]))
-        self.assertContains(response, reverse('factory_configuration', args=[case.pk]) + '?definition=finance-accounts/v1')
+        self.assertContains(response, 'Invoice payment terms default')
+        self.assertEqual(groups['Income schedules']['url'], '/setup/rules/finance')
+        self.assertEqual(groups['Management accounts']['configuration'],
+                         '/setup/execution-settings?definition=finance-accounts/v1')
         self.assertEqual(self.client.post(url, {'action': 'active'}).status_code, 405)
         self.assertEqual(before, (Audit.objects.count(), Configuration.objects.count(), PolicyState.objects.count()))
 
         successor = draft_operator_policy(actor, case.pk, ACCOUNTING_PROFILE, dict(values, executor_id=actor.pk,
             template_id=template.pk, audience='internal', allocation_mode='company_only'), proof.pk, timezone.now())
         transition(actor, successor.pk, 'validated')
-        pending = {row['label']: row for row in self.client.get(url).context['finance_groups'][0]['rules']}
+        pending = {row['label']: row for row in self.finance_groups(actor, case)[0]['rules']}
         self.assertEqual(pending['Finance executor who publishes']['status'], 'UNASSIGNED')
         transition(actor, successor.pk, 'active')
-        current = {row['label']: row for row in self.client.get(url).context['finance_groups'][0]['rules']}
+        current = {row['label']: row for row in self.finance_groups(actor, case)[0]['rules']}
         self.assertEqual(current['Business-unit metrics']['value'], 'Company totals only')
         self.assertEqual(current['Finance executor who publishes']['revisions'], [successor.revision])
         self.assertEqual(current['Report template and audience']['revisions'], [successor.revision])
@@ -152,7 +161,6 @@ class SetupOverviewTests(TestCase):
         from django.db import connection
         from django.utils import timezone
 
-        from apps.core import setup_finance
         from apps.core.services import add_evidence
         from apps.policy.payroll_drafts import draft_payroll_policy
         from apps.policy.payroll_validators import MERGE
@@ -168,29 +176,24 @@ class SetupOverviewTests(TestCase):
         reader = get_user_model().objects.create_user('finance-aggregate-payroll-reader')
         Grant.objects.bulk_create([Grant(user=reader, case=case, action=action)
             for action in ('case.read', 'policy.read', 'finance.read', 'payroll.read', 'payroll.report.read')])
-        self.client.force_login(reader)
-        url = reverse('workspace_settings', args=[case.pk]) + '?area=finance'
-        payroll = reverse('payroll', args=[case.pk])
         with patch.object(setup_finance, 'resolve', wraps=setup_finance.resolve) as resolve:
-            restricted = self.client.get(url)
-        self.assertContains(restricted, 'Management accounts')
-        self.assertContains(restricted, 'Access required to view these settings.')
-        self.assertNotContains(restricted, 'Merge rules')
-        self.assertNotContains(restricted, payroll)
+            restricted = self.finance_groups(reader, case)
+        self.assertEqual(restricted[0]['label'], 'Management accounts')
+        self.assertEqual(restricted[-1], {'label': 'Payroll', 'restricted': True})
+        self.assertNotIn('Merge rules', str(restricted))
         self.assertNotIn(MERGE, [call.args[0] for call in resolve.call_args_list])
         private = Grant.objects.create(user=reader, case=case, action='payroll.private.read')
-        permitted = self.client.get(url)
-        self.assertContains(permitted, payroll)
-        self.assertNotContains(permitted, reverse('payroll_row_controls', args=[case.pk]))
-        rows = {row['label']: row for row in permitted.context['finance_groups'][-1]['rules']}
+        permitted = self.finance_groups(reader, case)[-1]
+        self.assertEqual(permitted['label'], 'Payroll')
+        self.assertNotIn('configuration', permitted)
+        rows = {row['label']: row for row in permitted['rules']}
         self.assertEqual(rows['Merge rules']['revisions'], [version.revision])
         self.assertEqual(rows['Who reviews payroll']['status'], 'UNASSIGNED')
-        self.assertNotContains(permitted, values['method'])
+        self.assertNotIn(values['method'], str(permitted))
         private.active = False
         private.save(update_fields=['active'])
-        self.assertNotContains(self.client.get(url), 'Merge rules')
-        self.client.force_login(actor)
-        self.assertContains(self.client.get(url), reverse('payroll_row_controls', args=[case.pk]))
+        self.assertNotIn('Merge rules', str(self.finance_groups(reader, case)))
+        self.assertEqual(self.finance_groups(actor, case)[-1]['configuration'], '/setup/payroll-visibility')
 
     def test_delivery_rows_follow_effective_criteria_templates_store_and_current_confirmation_grant(self):
         from django.contrib.auth import get_user_model
@@ -200,6 +203,7 @@ class SetupOverviewTests(TestCase):
         from apps.core.services import add_evidence
         from apps.documents.controlled import register_template
         from apps.policy.change_drafts import draft_standard_policy
+        from apps.policy.services import active_component, reference_values
         from apps.policy.operator_drafts import draft_operator_policy
         from apps.policy.services import transition
         from tests.document_helpers import artifact
@@ -212,23 +216,22 @@ class SetupOverviewTests(TestCase):
         Grant.objects.bulk_create([Grant(case=case, user=reader, action=action) for action in ('case.read', 'policy.read')])
         Grant.objects.filter(case=case, user=actor, action='delivery.finance_confirm').update(active=False)
         self.client.force_login(reader)
-        url = reverse('workspace_settings', args=[case.pk]) + '?area=delivery'
-        labels = (
-            'Hypercare window', 'What hypercare must meet', 'Who confirms Finance before closure',
-            'When a handover needs review', 'Archive storage rule',
-        )
+        url = f'/api/v1/setup/{case.pk}/rules'
 
         def rows(page):
-            return {item['label']: item for item in page.context['items']}
+            return {item['label']: item for item in page.json()['items']}
 
-        empty = self.client.get(url)
-        self.assertContains(empty, 'Used by')
-        self.assertContains(empty, 'View access only.')
-        self.assertNotContains(empty, 'Review rule versions and configuration')
+        labels = ('Hypercare criteria', 'Archive storage and retention')
+        restricted = rows(self.client.get(url))
         for label in labels:
-            self.assertContains(empty, label)
-            self.assertEqual(rows(empty)[label]['status'], 'MISSING')
-        self.assertNotContains(empty, 'Keep, never purge')
+            self.assertEqual(restricted[label]['status'], 'UNAVAILABLE')
+            self.assertIsNone(restricted[label]['url'])
+        Grant.objects.bulk_create([Grant(case=case, user=reader, action=action)
+                                   for action in ('delivery.read', 'document.read')])
+        empty = rows(self.client.get(url))
+        for label in labels:
+            self.assertEqual(empty[label]['status'], 'MISSING')
+            self.assertIsNone(empty[label]['value'])
         self.assertEqual(self.client.post(url, {}).status_code, 405)
 
         proof = add_evidence(actor, case.pk, 'policy_decision', 'Reviewed synthetic delivery settings', 'synthetic:setup')
@@ -239,7 +242,7 @@ class SetupOverviewTests(TestCase):
                          'operator': 'gte', 'threshold': 99.5}],
             'financial_controls': 'independent',
         }, proof.pk, timezone.now())
-        self.assertNotContains(self.client.get(url), '36 hours after the recorded release')
+        self.assertIsNone(rows(self.client.get(url))['Hypercare criteria']['value'])
         for state in ('validated', 'active'):
             transition(actor, criteria.pk, state)
         Grant.objects.bulk_create([Grant(case=case, user=completer, action=action)
@@ -258,12 +261,16 @@ class SetupOverviewTests(TestCase):
         storage = {'template_ids': [required.pk, incompatible.pk], 'repository': 'internal-versioned', 'retention_days': 30}
         artifact(actor, case, 'D11.template_storage_retention_rules', 'schema:psl/document-storage/v1', storage, proof)
         active = self.client.get(url)
-        self.assertContains(active, '36 hours after the recorded release')
-        self.assertContains(active, 'Infrastructure availability at least 99.5 percent')
-        self.assertContains(active, 'Authorised Finance recorder')
+        hypercare = rows(active)['Hypercare criteria']
+        self.assertEqual(hypercare['value'], '36 hours after release')
+        self.assertEqual(hypercare['details'], ['Engineering', 'Infrastructure'])
+        self.assertEqual(reference_values(active_component(criteria.component, case))[0]['metrics'][0]['threshold'], 99.5)
+        self.assertIn('delivery.finance_confirm', project_actions(completer, case))
         self.assertNotContains(active, completer.username)
-        self.assertContains(active, 'Review required before publication')
-        self.assertEqual(rows(active)['Archive storage rule']['status'], 'MISSING')
+        self.assertTrue(required.definition['internal_review_required'])
+        self.assertEqual(rows(active)['Archive storage and retention']['value'], 'Internal versioned archive for 30 days')
+        component = 'D11.template_storage_retention_rules'
+        self.assertNotIn('closure_inventory', reference_values(active_component(component, case))[0])
 
         artifact(actor, case, 'D11.template_storage_retention_rules', 'schema:psl/document-storage/v2', storage | {
             'template_ids': [required.pk, optional.pk],
@@ -271,20 +278,23 @@ class SetupOverviewTests(TestCase):
                                   'archive_mode': 'immutable_local_manifest'},
         }, proof)
         revised = self.client.get(url)
-        self.assertContains(revised, 'Review depends on the selected template')
-        self.assertContains(revised, 'Immutable project archive inventory')
+        current = reference_values(active_component(component, case))[0]
+        self.assertEqual(current['template_ids'], [required.pk, optional.pk])
+        self.assertFalse(optional.definition['internal_review_required'])
+        self.assertEqual(current['closure_inventory']['archive_mode'], 'immutable_local_manifest')
+        self.assertEqual(rows(revised)['Archive storage and retention']['version'], 2)
         transfer = draft_operator_policy(actor, case.pk, 'OPS.archive_file_transfer', {
             'adapter': 'synthetic_archive/v1', 'operator_id': actor.pk, 'max_files': 5, 'max_bytes': 5000, 'lease_seconds': 30,
         }, proof.pk, timezone.now())
         for state in ('validated', 'active'):
             transition(actor, transfer.pk, state)
-        self.assertContains(self.client.get(url), 'Sample archive store')
+        self.assertEqual(active_component('OPS.archive_file_transfer', case).pk, transfer.pk)
 
         transition(actor, criteria.pk, 'revoked')
         Grant.objects.filter(case=case, user=completer, action='delivery.finance_confirm').update(active=False)
         stale = self.client.get(url)
-        self.assertEqual(rows(stale)['Who confirms Finance before closure']['status'], 'MISSING')
-        self.assertEqual(rows(stale)['Hypercare window']['status'], 'REVOKED')
-        self.assertNotContains(stale, '36 hours after the recorded release')
+        self.assertNotIn('delivery.finance_confirm', project_actions(completer, case))
+        self.assertEqual(rows(stale)['Hypercare criteria']['status'], 'REVOKED')
+        self.assertIsNone(rows(stale)['Hypercare criteria']['value'])
         Grant.objects.filter(case=case, user=reader, action='policy.read').update(active=False)
-        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.get(url).status_code, 404)

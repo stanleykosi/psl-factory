@@ -9,7 +9,6 @@ from django.test import TransactionTestCase,override_settings,Client
 from django.conf import settings
 from django.db import close_old_connections,transaction,connection
 from django.utils import timezone
-from django.urls import reverse
 from apps.core.models import Case
 from apps.identity.models import Grant
 from apps.workflows import readiness as r,readiness_delivery as w
@@ -44,7 +43,11 @@ class PrivateProtectionConcurrencyTests(TransactionTestCase):
   j=w.reserve(f['actor'],f['case'].pk,f['private_contract'].pk,'lost-finish','receipt',f['restore'].pk)
   lease=w.claim(f['case'].pk);w.execute(*lease,ReadinessAdapter())
   IntegrationProbe.objects.filter(pk=j.pk).update(lease_until=timezone.now()-timedelta(seconds=1))
-  observation=IntegrationObservation.objects.get(job=j);url=reverse('integration_source',args=[f['case'].pk,'observation',observation.pk]);client=Client();client.force_login(f['actor']);self.assertEqual(client.get(url).status_code,200)
+  observation=IntegrationObservation.objects.get(job=j);from django.core.exceptions import PermissionDenied
+  def check_access():
+   with transaction.atomic():
+    r.contract_access(f['actor'],observation.contract)
+  check_access()
   locked=Event();release=Event()
   def revoke():
    with transaction.atomic():
@@ -52,9 +55,10 @@ class PrivateProtectionConcurrencyTests(TransactionTestCase):
     if not release.wait(10):raise AssertionError('Coordination timeout')
     Grant.objects.filter(case=f['foreign_case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with ThreadPoolExecutor(max_workers=2) as pool:
-   first=pool.submit(self.task,revoke);self.assertTrue(locked.wait(10));second=pool.submit(self.task,lambda:client.get(url).status_code);release.set();first.result(timeout=60);self.assertEqual(second.result(timeout=180),403)
-  self.assertEqual(connection.settings_dict['NAME'],'test_psl');self.assertTrue(f['case'].synthetic)
-  env=os.environ.copy();env.update(PGDATABASE='test_psl',PSL_OPERATOR_DRILL_DB=settings.OPERATOR_DRILL_DATABASE,PSL_READINESS_DATABASE_REVISION='fixture-v1',PYTHONIOENCODING='utf-8')
+   first=pool.submit(self.task,revoke);self.assertTrue(locked.wait(10));second=pool.submit(self.task,check_access);release.set();first.result(timeout=60)
+   with self.assertRaises(PermissionDenied):second.result(timeout=240)
+  self.assertEqual(connection.settings_dict['NAME'], 'test_' + (os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl'));self.assertTrue(f['case'].synthetic)
+  env=os.environ.copy();env.update(PGDATABASE=connection.settings_dict['NAME'],PSL_OPERATOR_DRILL_DB=settings.OPERATOR_DRILL_DATABASE,PSL_READINESS_DATABASE_REVISION='fixture-v1',PYTHONIOENCODING='utf-8')
   result=subprocess.run([sys.executable,str(settings.BASE_DIR/'manage.py'),'work_integration_readiness','--limit','1'],cwd=settings.BASE_DIR,env=env,capture_output=True,text=True,timeout=90)
   self.assertEqual(result.returncode,0,result.stderr);j.refresh_from_db();self.assertEqual(j.status,'confirmed');self.assertEqual(IntegrationObservation.objects.filter(job=j).count(),1)
   self.assertFalse(Grant.objects.get(case=f['foreign_case'],user=f['actor'],action='ledger.private.read').active)

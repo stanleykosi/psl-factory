@@ -1,10 +1,10 @@
 """Planning contracts grant neither private-data access nor another operator's authority."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
@@ -38,10 +38,11 @@ class FactoryPlannerBoundaryTests(TestCase):
             other=get_user_model().objects.create_user(username='other-accounting-executor')
             Grant.objects.bulk_create([Grant(case=f['case'],user=other,action=action)
                 for action in ['case.read','finance.read','factory.read','factory.execute']])
-            self.client.force_login(other);url=reverse('factory_detail',args=[work.pk])
-            self.assertEqual(self.client.get(url).status_code,200)
+            self.client.force_login(other)
+            path=f'work/{work.pk}'
+            self.assertNotIn('background',factory_api.read(self,path)['actions'])
             before=work.revision
-            self.assertEqual(self.client.post(url,{'action':'advance','revision':before}).status_code,403)
+            factory_api.send(self,path+'/background',{'expected_revision':before,'enabled':True},status=403)
             work.refresh_from_db();self.assertEqual(work.revision,before);self.assertEqual(work.budget_used,0)
             self.assertEqual(state.get('planning_calls',0),0);self.assertFalse(FinanceRun.objects.exists())
 

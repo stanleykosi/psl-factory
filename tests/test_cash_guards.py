@@ -4,8 +4,7 @@ from copy import deepcopy
 from decimal import Decimal
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,connection
-from django.test import TestCase,TransactionTestCase,Client
-from django.urls import reverse
+from django.test import TestCase,TransactionTestCase
 from django.contrib.auth import get_user_model
 from apps.core.models import Audit
 from apps.identity.models import Grant
@@ -90,12 +89,8 @@ class CashGuardTests(TestCase):
     def test_review_ui_agent_and_new_allocation_stale_old_pack_without_creating_cash(self):
         from apps.agents.pilot import investigate
         lot=self.lot();g=self.allocation_g(lot);contract,value=contract_payload(self.a,self.c,g);d=value['deployment']
-        client=Client(enforce_csrf_checks=True);client.force_login(self.a);url=reverse('pilot_bindings',args=[self.c.pk,contract.pk])
-        self.assertContains(client.get(url),'Exact verified cash lot');self.assertEqual(client.post(url,{}).status_code,403)
-        response=client.post(url,dict(operation='receipt.allocate',participant=self.a.pk,**g['arguments'],
-            deployment_ref=d['ref'],revision=d['revision'],web_key_ref=d['web_key_ref'],worker_key_ref=d['worker_key_ref'],families=d['families'],freshness_seconds=d['freshness_seconds'],
-            csrfmiddlewaretoken=client.cookies['csrftoken'].value,**d['expected']))
-        self.assertEqual(response.status_code,302);binding=PilotBinding.objects.get()
+        binding=pilot_bindings.configure(self.a,self.c.pk,contract.pk,value)
+        self.assertEqual(binding.payload['guards'],value['guards'])
         reviewer=get_user_model().objects.create_user(username='cash-preview-reviewer')
         Grant.objects.bulk_create([Grant(user=reviewer,case=self.c,action=k) for k in Grant.objects.filter(user=self.a,case=self.c).values_list('action',flat=True)])
         pilot_bindings.review(reviewer,self.c.pk,binding.pk,'accept','Cash facts only; no verification or allocation performed')

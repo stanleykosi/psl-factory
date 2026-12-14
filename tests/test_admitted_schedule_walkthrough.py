@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.core.models import Case
 from apps.identity import staff
@@ -53,14 +52,15 @@ class AdmittedScheduleWalkthroughTests(TestCase):
                          set(seed.MAKER_ACTIONS))
 
         self.client.force_login(maker)
-        path = sample['start_path']
-        self.assertContains(self.client.get(path), 'Start income detail or inventory work')
-        response = self.client.post(path, {'definition': schedules.DEFINITION, 'key': 'sample-admitted-schedule-start',
-                                           'reference': sample['reference'], 'case': case.pk, 'revision': rev(case),
-                                           'kind': 'income', 'parent_id': sample['mapping'], 'evidence_id': sample['source'],
-                                           'payload': '', 'background': 'on'})
-        work = FactoryWork.objects.get(case=case, definition=schedules.DEFINITION, actor=maker)
-        self.assertRedirects(response, reverse('factory_detail', args=[work.pk]), fetch_redirect_response=False)
+        started = self.client.post(sample['start_path'], {
+            'line': schedules.DEFINITION, 'case_id': str(case.pk), 'case_revision': rev(case),
+            'idempotency_key': 'sample-admitted-schedule-start', 'background': True,
+            'intake': {'kind': 'income', 'parent_id': sample['mapping'], 'evidence_id': sample['source'], 'payload': None},
+        }, content_type='application/json')
+        self.assertEqual(started.status_code, 200, started.content)
+        work = FactoryWork.objects.get(pk=started.json()['work_id'], case=case, actor=maker, definition=schedules.DEFINITION)
+        decision = f'/api/v1/work/{work.pk}/reviews'
+        detail = f'/api/v1/work/{work.pk}/finance-schedule'
         self.assertEqual(seed.prepare(invitation.pk, maker.pk)['existing_work'], work.pk)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
@@ -69,25 +69,22 @@ class AdmittedScheduleWalkthroughTests(TestCase):
         self.assertEqual(schedule.evidence_id, sample['source'])
         self.assertEqual(schedule.payload['rows'][-1]['key'], 'row-12')
 
-        decision = reverse('factory_invoice_decision', args=[work.pk])
-        recovery = reverse('factory_invoice_recovery', args=[work.pk])
-        self.assertNotContains(self.client.get(decision), 'Approve exact schedule')
+        self.assertEqual(self.client.get(detail).json()['review_verdicts'], [])
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(decision), 'Return for correction')
-        response = self.client.post(decision, {'action': 'review', 'target': schedule.pk, 'revision': work.revision,
-                                               'case_revision': rev(case), 'evidence': sample['review_evidence'],
-                                               'verdict': 'return', 'note': 'Review the row 12 relationship.'})
-        self.assertRedirects(response, decision, fetch_redirect_response=False)
-        self.assertNotContains(self.client.get(recovery), 'Row relationship')
+        self.assertIn('return', self.client.get(detail).json()['review_verdicts'])
+        response = self.client.post(decision, {'kind': 'schedule', 'target_id': schedule.pk, 'expected_revision': work.revision,
+                                               'case_revision': rev(case), 'evidence_id': sample['review_evidence'],
+                                               'verdict': 'return', 'note': 'Review the row 12 relationship.'}, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIsNone(self.client.get(detail).json()['returned'])
         self.client.force_login(maker)
-        self.assertContains(self.client.get(recovery), 'Row relationship')
-
-        form = self.client.get(recovery).context['correction_form']
-        response = self.client.post(recovery, {'action': 'resubmit_returned_row', 'target': schedule.pk,
-                                               'return_id': form.initial['return_id'], 'revision': work.revision,
-                                               'case_revision': rev(case), 'row_key': 'row-12',
-                                               'relationship': 'reclassification'})
-        self.assertRedirects(response, recovery, fetch_redirect_response=False)
+        current = self.client.get(detail).json()
+        self.assertIn('row-12', [row['key'] for row in current['returned']['rows']])
+        response = self.client.post(detail, {'action': 'resubmit_row', 'schedule_id': schedule.pk,
+            'return_id': current['returned']['review_id'], 'expected_revision': current['expected_revision'],
+            'case_revision': rev(case), 'row_key': 'row-12', 'relationship': 'reclassification'},
+            content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         successor = schedules.schedule(work)

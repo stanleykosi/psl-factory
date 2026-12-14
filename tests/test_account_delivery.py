@@ -4,7 +4,6 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
@@ -32,43 +31,45 @@ class AccountDeliveryTests(TestCase):
                                      answer='Sensitive Assistant content that stays inside the app')
 
     def test_recovery_http_through_original_email_new_sign_in_and_replay(self):
-        reset = reverse('password_reset')
-        accepted = reverse('factory_recovery_sent')
+        reset = '/api/v1/accounts/recovery/request'
         for address in ('missing@accounts.invalid', WORK_EMAIL, WORK_EMAIL.upper()):
-            self.assertRedirects(self.client.post(reset, {'email': address}), accepted)
+            requested = self.client.post(reset, {'email': address}, content_type='application/json')
+            self.assertEqual((requested.status_code, requested.json()), (202, {'requested': True}))
         self.assertEqual(AccountDelivery.objects.count(), 1)
         call_command('work_account_delivery')
         row = AccountDelivery.objects.get()
         self.assertEqual(row.state, AccountDelivery.State.DELIVERED)
         self.assertTrue(SampleAccountInbox.objects.filter(delivery=row, fingerprint=row.fingerprint).exists())
         token = account_delivery.recovery_token(row)
-        exchange = reverse('factory_recovery_token')
-        choose = reverse('factory_recovery_confirm')
-        self.assertEqual(self.client.get(exchange)['Referrer-Policy'], 'same-origin')
+        exchange = '/api/v1/accounts/recovery/link'
+        choose = '/api/v1/accounts/recovery/password'
         second_client = Client()
         for client in (self.client, second_client):
-            self.assertRedirects(client.post(exchange, {'token': token}), choose)
-            self.assertContains(client.get(choose), 'Choose a new password')
-        weak = self.client.post(choose, {'new_password1': 'short', 'new_password2': 'short'})
-        self.assertContains(weak, 'at least 12 characters')
+            self.assertTrue(client.post(exchange, {'token': token}, content_type='application/json').json()['ready'])
+            self.assertTrue(client.get(choose).json()['ready'])
+        weak = self.client.post(choose, {'new_password1': 'short', 'new_password2': 'short'}, content_type='application/json')
+        self.assertContains(weak, 'at least 12 characters', status_code=422)
         new = 'Synthetic!greenhouse.44.ORBIT'
-        self.assertRedirects(self.client.post(choose, {'new_password1': new, 'new_password2': new}),
-                             reverse('factory_recovery_complete'))
-        self.assertContains(second_client.post(choose, {'new_password1': new, 'new_password2': new}), 'This link has expired')
-        self.assertRedirects(self.client.post(exchange, {'token': token}), choose)
-        self.assertContains(self.client.get(choose), 'This link has expired')
+        values = {'new_password1': new, 'new_password2': new}
+        self.assertTrue(self.client.post(choose, values, content_type='application/json').json()['complete'])
+        replay = second_client.post(choose, values, content_type='application/json')
+        self.assertEqual((replay.status_code, replay.json()['code']), (422, 'recovery_unavailable'))
+        self.assertFalse(self.client.post(exchange, {'token': token}, content_type='application/json').json()['ready'])
+        self.assertFalse(self.client.get(choose).json()['ready'])
         self.assertTrue(self.client.login(username=self.actor.username, password=new))
 
     def test_expired_wrong_session_and_other_viewer_cannot_use_recovery(self):
-        self.client.post(reverse('password_reset'), {'email': WORK_EMAIL})
+        self.client.post('/api/v1/accounts/recovery/request', {'email': WORK_EMAIL}, content_type='application/json')
         call_command('work_account_delivery')
         row = AccountDelivery.objects.get()
         other = get_user_model().objects.create_user('other-contact')
         self.client.force_login(other)
-        self.assertEqual(self.client.get(reverse('design_sample_mailbox')).status_code, 404)
+        self.assertFalse(self.client.get('/api/v1/accounts/recovery/password').json()['ready'])
         AccountDelivery.objects.filter(pk=row.pk).update(created_at=timezone.now() - timedelta(minutes=31))
-        self.client.post(reverse('factory_recovery_token'), {'token': account_delivery.recovery_token(row)})
-        self.assertContains(self.client.get(reverse('factory_recovery_confirm')), 'This link has expired')
+        result = self.client.post('/api/v1/accounts/recovery/link', {'token': account_delivery.recovery_token(row)},
+                                  content_type='application/json')
+        self.assertFalse(result.json()['ready'])
+        self.assertFalse(self.client.get('/api/v1/accounts/recovery/password').json()['ready'])
 
     def test_same_origin_api_recovers_signs_in_and_updates_account_preferences(self):
         url = '/api/v1'
@@ -127,14 +128,13 @@ class AccountDeliveryTests(TestCase):
 
     def test_secure_recovery_post_uses_same_origin_and_csrf(self):
         secure = Client(enforce_csrf_checks=True)
-        url = reverse('password_reset')
-        form = secure.get(url, secure=True)
-        self.assertEqual(form['Referrer-Policy'], 'same-origin')
+        url = '/api/v1/accounts/recovery/request'
+        form = secure.get('/api/v1/session', secure=True)
         values = {'email': WORK_EMAIL}
-        self.assertEqual(secure.post(url, values, secure=True).status_code, 403)
-        values['csrfmiddlewaretoken'] = form.cookies['csrftoken'].value
-        response = secure.post(url, values, secure=True, HTTP_REFERER=f'https://testserver{url}')
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(secure.post(url, values, secure=True, content_type='application/json').status_code, 403)
+        response = secure.post(url, values, secure=True, HTTP_REFERER=f'https://testserver{url}',
+                               HTTP_X_CSRFTOKEN=form.json()['csrf_token'], content_type='application/json')
+        self.assertEqual(response.status_code, 202)
         self.assertEqual(AccountDelivery.objects.count(), 1)
 
     @override_settings(CONTACT_DELIVERY=None)
@@ -144,15 +144,15 @@ class AccountDeliveryTests(TestCase):
         with patch('apps.core.account_delivery.receipt_for') as relay:
             call_command('work_account_delivery')
             relay.assert_not_called()
-        self.assertContains(self.client.get(reverse('design_alerts')), 'Assistant reply')
+        self.assertContains(self.client.get('/api/v1/notifications'), 'Assistant reply')
         self.assertFalse(AccountDelivery.objects.filter(actor=self.actor, purpose='alert').exists())
 
     def test_native_alert_delivers_once_per_channel_and_has_private_receipts(self):
         self.client.force_login(self.actor)
-        preferences = reverse('design_alert_preferences')
-        self.assertRedirects(self.client.post(preferences, {'revision': 1, 'email_requested': 'on', 'whatsapp_requested': 'on'}),
-                             preferences)
         api = '/api/v1/me/alert-preferences'
+        initial = self.client.post(api, {'revision': 1, 'email_requested': True, 'whatsapp_requested': True},
+                                   content_type='application/json')
+        self.assertEqual(initial.status_code, 200, initial.content)
         updated = self.client.post(api, {'revision': 2, 'email_requested': True, 'whatsapp_requested': True},
                                    content_type='application/json')
         self.assertEqual(updated.status_code, 200, updated.content)
@@ -169,15 +169,10 @@ class AccountDeliveryTests(TestCase):
         self.assertEqual({row['channel']: (row['state'], row['receipt']) for row in delivery.json()['recent_deliveries']},
                          {row.channel: ('delivered', row.receipt) for row in rows})
         self.assertNotIn(WORK_EMAIL, delivery.content.decode())
-        page = self.client.get(preferences)
-        for row in rows:
-            self.assertContains(page, row.receipt)
-        self.assertNotContains(page, 'Sensitive Assistant content')
-        self.assertNotContains(page, WORK_EMAIL)
+        self.assertNotContains(delivery, 'Sensitive Assistant content')
         other = get_user_model().objects.create_user('other-alert-viewer')
         self.client.force_login(other)
         self.assertEqual(self.client.get(api).json()['recent_deliveries'], [])
-        self.assertNotContains(self.client.get(preferences), 'Delivery verified')
 
     def test_api_personal_alert_retains_read_state_without_cross_account_access(self):
         self.client.force_login(self.actor)
@@ -202,9 +197,10 @@ class AccountDeliveryTests(TestCase):
         alerts.save_preferences(self.actor, 1, True, True)
         account_delivery.queue_alerts(self.actor)
         alerts.save_preferences(self.actor, 2, False, True)
-        alert = AccountDelivery.objects.get(channel='whatsapp')
         self.client.force_login(self.actor)
-        self.client.post(reverse('design_alert_read'), {'key': alert.source})
+        alert, = self.client.get('/api/v1/notifications').json()['items']
+        read = self.client.post(f"/api/v1/notifications/{alert['id']}/read", {}, content_type='application/json')
+        self.assertEqual(read.status_code, 200, read.content)
         call_command('work_account_delivery')
         self.assertEqual(AccountDelivery.objects.filter(state='held').count(), 2)
         self.assertFalse(SampleAccountInbox.objects.exists())
@@ -215,7 +211,7 @@ class AccountDeliveryTests(TestCase):
         ), False)
         with self.settings(CONTACT_DELIVERY=runtime), patch('apps.core.account_delivery.receipt_for') as relay:
             relay.side_effect = [None, 'verified-original']
-            self.client.post(reverse('password_reset'), {'email': WORK_EMAIL})
+            self.client.post('/api/v1/accounts/recovery/request', {'email': WORK_EMAIL}, content_type='application/json')
             call_command('work_account_delivery')
             row = AccountDelivery.objects.get()
             self.assertEqual(row.state, AccountDelivery.State.UNCERTAIN)

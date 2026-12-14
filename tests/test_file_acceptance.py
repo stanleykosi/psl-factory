@@ -9,7 +9,6 @@ from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
 from django.utils import timezone
-from django.urls import reverse
 from apps.documents import protection_acceptance as d,validation as af
 from apps.documents.protection_models import PrivateProtectionPacket as Packet
 from apps.policy.protection_acceptance_validators import COMPONENT,OWNER,FILE_SCHEMA,SCHEMA
@@ -80,12 +79,12 @@ class FileAcceptanceTests(TestCase):
  def test_transport_withdrawal_and_source_grant_revocation_deny_cached_and_idempotent_paths(self):
   f=self.ready();r.review(f['reviewer'],f['case'].pk,f['file_assessment'].pk,'withdraw','transport-withdraw',f['file_review_evidence'].pk)
   self.assertFalse(d.report(f['actor'],f['case'].pk,f['protection_packet'].pk)['evidence_current']);af.review(f['acceptor'],f['case'].pk,f['protection_package'].pk,'acceptance','revoke','transport-held',f['protection_owner_evidence'].pk,'Withdraw held proof',None)
-  self.client.force_login(f['actor']);url=reverse('protection_acceptance_report',args=[f['case'].pk,f['protection_packet'].pk]);self.assertEqual(self.client.get(url).status_code,200)
+  self.assertEqual(d.report(f['actor'],f['case'].pk,f['protection_packet'].pk)['packet'],f['protection_packet'].pk)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   for call in [lambda:d.report(f['actor'],f['case'].pk,f['protection_packet'].pk),lambda:d.export(f['actor'],f['case'].pk,f['protection_packet'].pk),lambda:prepare(f),lambda:package(f,'file-owner-package')]:
    with self.assertRaises(PermissionDenied):call()
-  self.assertEqual(self.client.get(url).status_code,403);self.assertFalse(d.visible(f['actor'],f['case']).exists());self.assertEqual(agent.investigate(f['actor'],f['case'].pk)['findings'],[])
-  response=self.client.get(reverse('protection_acceptance',args=[f['case'].pk]));self.assertEqual(response.context['rows'],[]);self.assertFalse(next(x['form'] for x in response.context['commands'] if x['key']=='prepare').fields['assessment'].queryset.exists())
+  self.assertFalse(d.visible(f['actor'],f['case']).exists());self.assertEqual(agent.investigate(f['actor'],f['case'].pk)['findings'],[])
+  with self.assertRaises(PermissionDenied):Adapter().access(f['actor'],f['file_assessment'])
  def test_acceptor_independent_of_packet_transport_and_expectations(self):
   f=self.f;v=copy.deepcopy(f['owner_rules']);v['assignments'][1]['user_id']=f['reviewer'].pk;owners(f,v);configure(f)
   for kind in ['meaning','expectations']:af.review(f['recipient'],f['case'].pk,f['protection_package'].pk,kind,'approve',kind,f['protection_owner_evidence'].pk,'Synthetic independent owner '+kind,None)
@@ -115,11 +114,24 @@ class FileAcceptanceTests(TestCase):
   f=self.ready();before=AgentRun.objects.count();v=agent.investigate(f['actor'],f['case'].pk);self.assertEqual(v['findings'][0]['native_kind'],'backup');self.assertEqual(AgentRun.objects.count(),before)
   from apps.agents.validation import investigate
   run=investigate(f['actor'],f['case'].pk,None);self.assertFalse(any(x['package']==f['protection_package'].pk for x in run.result['packages']));self.assertFalse(public_timeline(f['case']).filter(action__startswith='agent.data.protection_acceptance').exists())
-  self.client.force_login(f['actor']);url=reverse('protection_acceptance',args=[f['case'].pk]);response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertEqual(response['Cache-Control'],'no-store');self.assertContains(response,'native kind backup');self.assertContains(response,'v2 acceptance inventory')
-  p=package(f,'http-file-package');count=Packet.objects.count();self.assertEqual(self.client.post(url,{'action':'prepare','revision':rev(f['case']),'assessment':f['file_assessment'].pk,'native_kind':'backup','package':p.pk,'reference':'http-file'}).status_code,302);self.assertEqual(Packet.objects.count(),count+1)
-  old=Configuration.objects.filter(component=COMPONENT).count();self.assertEqual(self.client.post(url,{'action':'policy','revision':rev(f['case']),'component':COMPONENT,'content':json.dumps(rules(f)),'evidence':f['e'].pk,'effective_from':timezone.now().isoformat()}).status_code,302);self.assertEqual(Configuration.objects.filter(component=COMPONENT).count(),old+1);self.assertEqual(Configuration.objects.filter(component=COMPONENT).latest('pk').envelope['value']['schema_ref'],FILE_SCHEMA)
-  b=Packet.objects.get(reference='http-file');self.client.force_login(f['recipient']);self.assertEqual(self.client.post(url,{'action':'review','revision':rev(f['case']),'packet':b.pk,'kind':'meaning','verdict':'return','operation_key':'http-file-return','reason':'Actual configured synthetic owner returns evidence','evidence':f['protection_owner_evidence'].pk}).status_code,302);self.assertTrue(b.package.reviews.filter(operation_key='http-file-return',verdict='return').exists())
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('protection_acceptance_report',args=[uuid4(),1])).status_code,404);Grant.objects.filter(case=f['case'],user=f['actor'],action__in=['validation.review','validation.accept']).update(active=False);response=self.client.get(url);self.assertNotContains(response,'Record separate AF13 owner decision');self.assertEqual(self.client.post(url,{'action':'review'}).status_code,403)
+  from apps.core.models import Case
+  from apps.policy.validation_drafts import draft_validation_policy
+  a,c=f['actor'],f['case']
+  p=package(f,'http-file-package');count=Packet.objects.count()
+  b=d.prepare(a,c.pk,f['file_assessment'].pk,p.pk,'http-file',expected=rev(c),native_kind='backup')
+  self.assertEqual(Packet.objects.count(),count+1)
+  self.assertEqual(d.report(a,c.pk,b.pk)['metadata']['evidence']['job_kind'],'backup')
+  old=Configuration.objects.filter(component=COMPONENT).count()
+  draft=draft_validation_policy(a,c.pk,COMPONENT,rules(f),f['e'].pk,timezone.now())
+  self.assertEqual(Configuration.objects.filter(component=COMPONENT).count(),old+1)
+  self.assertEqual(draft.envelope['value']['schema_ref'],FILE_SCHEMA)
+  af.review(f['recipient'],c.pk,b.package_id,'meaning','return','http-file-return',f['protection_owner_evidence'].pk,
+            'Actual configured synthetic owner returns evidence',rev(c))
+  self.assertTrue(b.package.reviews.filter(operation_key='http-file-return',verdict='return').exists())
+  with self.assertRaises(Case.DoesNotExist):d.report(a,uuid4(),b.pk)
+  Grant.objects.filter(case=c,user=a,action__in=['validation.review','validation.accept']).update(active=False)
+  with self.assertRaises(PermissionDenied):
+   af.review(a,c.pk,b.package_id,'meaning','return','unauthorised',f['protection_owner_evidence'].pk,'No review authority',rev(c))
  def test_export_kind_found_sql_artifact_requires_its_own_packet_and_criteria(self):
   f=self.f;f['file_contract']=capture(f,job=f['file_export'],reference='sql-export-owner');assessed(f,'export-owner');package(f,'sql-export-package');prepare(f,'sql-export-owner',kind='export');owners(f);configure(f,rules(f,receipt_requirement='found'));reviews(f,'sql-export-owner')
   v=d.export(f['actor'],f['case'].pk,f['protection_packet'].pk);self.assertEqual(v['evidence']['job_kind'],'export');self.assertEqual(v['evidence']['receipt_state'],'found');self.assertFalse(v['full_database_export'])

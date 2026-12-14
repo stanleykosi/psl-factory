@@ -1,7 +1,6 @@
 import copy,json
 from django.test import TestCase,Client
 from django.core.exceptions import ValidationError,PermissionDenied
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity.models import Grant
 from apps.core.models import Audit
@@ -80,8 +79,7 @@ class PlanningTests(TestCase):
         with self.assertRaises(ValidationError):d.prepare(a,c.pk,packet.pk)
         fake=add_evidence(a,c.pk,'planning_readiness',json.dumps({'packet_id':packet.pk,'comparison_required':False,'inputs':{}}),'untrusted:source-text')
         with self.assertRaises(ValidationError):d.current_readiness(c,fake.pk)
-        client=Client();client.force_login(a);self.assertContains(client.get(reverse('planning',args=[c.pk])),'Requirements, alignment and planning sources')
-        self.assertEqual(client.get(reverse('case',args=[c.pk])).status_code,200)
+        client=Client();client.force_login(a);self.assertEqual(client.get(f'/api/v1/projects/{c.pk}/planning').status_code,200)
         self.assertEqual(investigate(a,c.pk)['unknown_source_fields'],['prd_id'])
 
     def test_current_source_owner_and_contract_withdrawal_hold_without_deleting_history(self):
@@ -127,16 +125,16 @@ class PlanningTests(TestCase):
         d.compare(f['owners']['scope'],c.pk,f['packet'].pk,'no_difference',corrected.pk)
         self.assertTrue(d.current_readiness(c,d.prepare(a,c.pk,f['packet'].pk).pk)['comparison_required'])
 
-    def test_ui_capture_agent_and_csrf_use_actual_services(self):
+    def test_api_capture_agent_and_csrf_use_actual_services(self):
         f=self.f;a,c=f['a'],f['c'];client=Client(enforce_csrf_checks=True);client.force_login(a)
-        url=reverse('planning',args=[c.pk]);self.assertContains(client.get(url),'Typed capture interface')
-        payload={'action':'capture','revision':rev(c),'payload':json.dumps(f['payload']),'predecessor':f['packet'].pk}
-        self.assertEqual(client.post(url,payload).status_code,403)
-        payload['csrfmiddlewaretoken']=client.cookies['csrftoken'].value
-        self.assertEqual(client.post(url,payload).status_code,302)
+        url=f'/api/v1/projects/{c.pk}/planning';client.get('/api/v1/session')
+        payload=dict(action='capture',revision=rev(c),packet=f['payload'],previous_id=f['packet'].pk)
+        self.assertEqual(client.post(url,payload,content_type='application/json').status_code,403)
+        response=client.post(url,payload,content_type='application/json',HTTP_X_CSRFTOKEN=client.cookies['csrftoken'].value)
+        self.assertEqual(response.status_code,200,response.content)
         packet,_=d.packet(c);self.assertNotEqual(packet.pk,f['packet'].pk)
-        response=client.post(url,{'action':'investigate','revision':rev(c),'csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-        self.assertEqual(response.status_code,200);self.assertEqual(response.json()['effect_tools'],[])
+        from apps.agents.planning import investigate
+        self.assertEqual(investigate(a,c.pk)['effect_tools'],[])
 
     def test_question_action_heads_and_current_formal_meeting_versions_hold_successors(self):
         from apps.pmo.meetings import create_action,change_action,record_meeting
@@ -180,10 +178,10 @@ class PlanningTests(TestCase):
         f['pair']=d.open_requests(a,c.pk,p.pk);h.observe(f);ready=d.prepare(a,c.pk,p.pk)
         reader=get_user_model().objects.create_user('planning-reader')
         for action in ['case.read','planning.read','approval.read']:Grant.objects.create(case=c,user=reader,action=action)
-        client=Client();client.force_login(reader);response=client.get(reverse('case',args=[c.pk]))
+        client=Client();client.force_login(reader);response=client.get(f'/api/v1/projects/{c.pk}')
         self.assertNotContains(response,'PRIVATE-PLANNING-SENTINEL')
         self.assertNotIn('readiness_inputs',d.report(reader,c.pk))
-        self.assertContains(client.get(reverse('planning',args=[c.pk])),'PRIVATE-PLANNING-SENTINEL')
+        self.assertContains(client.get(f'/api/v1/projects/{c.pk}/planning'),'PRIVATE-PLANNING-SENTINEL')
         for item in [p,ready]:
             with self.assertRaises(ValidationError):extract_evidence(a,c.pk,item.pk,'P17')
         template=register_template(a,c.pk,'Planning generic-body boundary',{'document_type':'project_artifact','required_fields':['executive_summary'],'audience_fields':{'internal':['executive_summary']}},e['policy_decision'].pk,rev(c))

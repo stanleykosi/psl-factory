@@ -4,7 +4,6 @@ from uuid import NAMESPACE_URL, uuid5
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TransactionTestCase
-from django.urls import reverse
 
 from apps.core.models import Audit, Case, Evidence
 from apps.documents.models import Publication, PublicationReceipt
@@ -41,10 +40,7 @@ class WeeklyLiveDraftingSeedTests(TransactionTestCase):
         self.assertFalse(Audit.objects.filter(case=work.case, action=seed.OBSERVATION).exists())
         self.assertFalse(weekly.document(work))
         self.client.force_login(trial)
-        label = 'Assembling the weekly report'
-        review_path = reverse('factory_invoice_decision', args=[work.pk])
-        self.assertNotContains(self.client.get(sample['path']), label)
-        self.assertNotContains(self.client.get(sample['path']), 'Continue eligible work')
+        self.assertIsNone(self.client.get(sample['path']).json()['document_version_id'])
 
         def inspect_claim(seconds):
             self.assertEqual(seconds, seed.WINDOW)
@@ -53,16 +49,11 @@ class WeeklyLiveDraftingSeedTests(TransactionTestCase):
             claim = FactoryAttempt.objects.get(activity__work=work, activity__kind='ACT03',
                                                phase='started', fence=work.fence)
             self.assertFalse(claim.activity.attempts.filter(number=claim.number, phase='observed').exists())
-            active = self.client.get(sample['path'])
-            self.assertContains(active, label)
-            self.assertContains(active, 'Selected week')
-            self.assertContains(active, '4 meetings')
-            self.assertContains(active, seed.TEMPLATE)
-            self.assertContains(active, 'Using the four supplied sections with their cited records.')
-            self.assertContains(active, 'data-work-watch')
-            self.assertNotContains(active, 'Approve exact report')
-            self.assertEqual(active.context['row']['reporting']['progress']['started_at'], claim.created_at)
-            self.assertNotContains(self.client.get(review_path), label)
+            active = self.client.get(sample['path']).json()
+            self.assertIsNone(active['document_version_id'])
+            self.assertFalse(active['review_verdicts'])
+            progress = weekly.projection(trial, work, include_progress=True)['progress']
+            self.assertEqual(progress['started_at'], claim.created_at)
             self.assertFalse(weekly.document(work))
             self.assertFalse(Publication.objects.filter(factory_work=work).exists())
             visibility = Grant.objects.filter(case=work.case, user=trial, action='meeting.read')
@@ -89,13 +80,12 @@ class WeeklyLiveDraftingSeedTests(TransactionTestCase):
         self.assertIsNone(review.claimed_by)
         self.assertFalse(report.reviews.exists())
         self.assertEqual(FactoryAttempt.objects.filter(activity__work=work, activity__kind=seed.STEP, phase='observed').count(), 1)
-        settled = self.client.get(sample['path'])
-        self.assertNotContains(settled, label)
-        self.assertContains(settled, 'Weekly client report')
-        self.assertContains(settled, 'No receipt recorded for this exact report.')
-        self.assertNotContains(self.client.get(review_path), 'Approve exact report')
+        settled = self.client.get(sample['path']).json()
+        self.assertEqual(settled['document_version_id'], report.pk)
+        self.assertFalse(settled['review_verdicts'])
+        self.assertFalse(any(row['receipt_id'] for row in settled['recipients']))
         self.client.force_login(get_user_model().objects.get(pk=sample['reviewer']))
-        self.assertContains(self.client.get(review_path), 'Approve exact report')
+        self.assertIn('approve', self.client.get(sample['path']).json()['review_verdicts'])
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())
         self.assertFalse(PublicationReceipt.objects.filter(publication__factory_work=work).exists())
@@ -112,7 +102,8 @@ class WeeklyLiveDraftingSeedTests(TransactionTestCase):
         with self.assertRaises(FactoryWork.DoesNotExist):
             seed.observe(directed['work'])
         self.client.force_login(trial)
-        with patch.object(seed, 'sleep', side_effect=lambda _: self.assertContains(self.client.get(directed['path']), label)):
+        with patch.object(seed, 'sleep', side_effect=lambda _: self.assertIsNone(
+                self.client.get(directed['path']).json()['document_version_id'])):
             directed_result = seed.observe(directed['work'], 'directed')
         self.assertNotEqual(directed_result['report'], report.pk)
         self.assertFalse(Publication.objects.filter(factory_work_id=directed['work']).exists())
