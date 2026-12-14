@@ -32,17 +32,19 @@ def records(batch):
     return [r for r in batch.records if r['reference']!='none'] if batch else []
 
 
-def prior_debt(case, period):
+def prior_debt(case, period, *, historical=False):
     from .reports import status
     month = period_after(period_start(period),-1)
     row = ReportEdition.objects.filter(case=case,period=month,kind='receivables').order_by('-version').first()
-    if row and status(row)=='approved' and 'debts' in row.result and not outdated(row):
+    if (row and status(row)=='approved' and 'debts' in row.result
+            and not outdated(row,for_new_report=not historical)):
         return row
     return None
 
 
-def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
-    if kind not in TITLES or not 2000<=period_start(period).year<=2099:
+def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False):
+    start = period_start(period)
+    if kind not in TITLES or not 2000<=start.year<=2099:
         raise ValidationError('Select a supported month and report.')
     batches = inputs.current(case,period)
     required = list(inputs.REQUIRED[kind])
@@ -50,6 +52,11 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
         required.append('split')
     active = {k:batches.get(k) for k in required}
     links = {k:v.sha256 if v else None for k,v in active.items()}
+    # Change the pin only for affected legacy work. A valid monthly extract
+    # retains its original identity, as does a frozen historical approval.
+    invalid = inputs.off_date_balances(active,start)
+    if invalid and not historical:
+        links['off_date_balances'] = invalid
     checked = {}
     debt = None
     if kind in ('accounts','units'):
@@ -66,7 +73,7 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
         if activity_rules and any(r['activity'] for r in records(active['sales'])):
             links['activity_rules'] = activity_rules
     if kind=='forecast' and any(r['invoice'] for r in records(batches.get('plan'))):
-        debt = prior_debt(case,period)
+        debt = prior_debt(case,period,historical=historical)
         links['approved_debt'] = debt.pk if debt else None
     native = report_invoices.native_selection(active.get('bills'))
     invoice_data = None
@@ -80,17 +87,18 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
     return active,checked,debt,pin,invoice_data
 
 
-def outdated(row):
+def outdated(row,*,for_new_report=False):
     if not row.result.get('source_pin'):
         return False
+    from .reports import status
+    approved = status(row)=='approved'
     rules = ACTIVITY_RULES
-    if row.kind in ('accounts','units') and row.result.get('activity_rules')!=ACTIVITY_RULES:
-        # Existing sign-offs keep their original evidence. Old working drafts
-        # with linked activity must be prepared again under the stricter checks.
-        from .reports import status
-        if status(row)=='approved':
-            rules = row.result.get('activity_rules')
-    return row.result['source_pin']!=sources(row.case,row.period,row.kind,activity_rules=rules)[3]
+    if row.kind in ('accounts','units') and approved:
+        rules = row.result.get('activity_rules')
+    # Reading an old sign-off keeps its original evidence. A new forecast
+    # must instead pass the current closing-date checks on the prior debt.
+    current = sources(row.case,row.period,row.kind,activity_rules=rules,historical=approved and not for_new_report)
+    return row.result['source_pin']!=current[3]
 
 
 class Run:
@@ -104,6 +112,10 @@ class Run:
         self.horizon = [period_after(self.start,i) for i in range(5)]
         self.missing = defaultdict(list)
         self.rows = {s:records(b) for s,b in self.batches.items()}
+        for source in inputs.off_date_balances(self.batches,self.start):
+            self.need(source,f'Replace this extract with all closing balances dated {inputs.closing_date(self.start)}.')
+            # Retain the batch identity for replacement and the valid January opening.
+            self.rows[source] = [row for row in self.rows[source] if row.get('basis')=='opening']
         self.coverage = {}
         self.result = dict(figures=[],checks=[],generated={},source_pin=self.pin,native=protected,
                            input_ids={s:b.pk for s,b in self.batches.items() if b})

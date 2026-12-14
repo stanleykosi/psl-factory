@@ -96,6 +96,20 @@ class ReadContractTests(SimpleTestCase):
         newer['rows'].append(newer['rows'][0])
         self.assertFalse(books._drivers([newer, older], [1, 2]))
 
+    def test_comparison_handles_losses_zeros_and_missing_or_ambiguous_rows(self):
+        def fact(label, amount, basis='Accrual', currency='NGN'):
+            return dict(label=label, amount=amount, basis=basis, source='Profit and loss', currency=currency)
+        latest = [fact('Result', '-3'), fact('Income', None), fact('Zero', '0'), fact('Expense', '8'),
+                  fact('Other', '1'), fact('Sales', '5')]
+        prior = [fact('Result', '6'), fact('Income', '30'), fact('Zero', '0'), fact('Expense', '0', 'Cash'),
+                 fact('Other', '5'), fact('Other', '3'), fact('Sales', '5', currency='USD')]
+        rows = books._comparison(['Nov', 'Oct'], books._movements(latest, prior))['rows']
+        self.assertEqual([r['label'] for r in rows], ['Result', 'Zero'])
+        self.assertEqual([rows[0]['current_bar'], rows[0]['previous_bar']], [-500, 1000])
+        self.assertEqual(rows[0]['change'], '−₦9.00')
+        self.assertEqual(rows[1]['change'], 'Unchanged')
+        self.assertEqual(rows[1]['current_bar'], 0)
+
     def test_date_and_currency_are_verified_on_return(self):
         for field, value in [('ReportName', 'BalanceSheet'), ('EndPeriod', '2026-10-31'), ('Currency', '')]:
             data = accounting(('sandbox', '123'), 'temporary-auth', 'reports/ProfitAndLoss',
@@ -188,6 +202,17 @@ class OperationTests(TestCase):
         self.assertEqual(data['status'], 'answered', data)
         return data
 
+    def test_distinguishes_extract_intake_from_quickbooks_and_report_reads(self):
+        for text, expected in [('Upload a trial balance', 'accounting'), ('Show my accounting submissions', 'accounting'),
+                               ('Upload corrected extract', 'accounting'), ('Check accounting work', 'accounting'),
+                               ('Show the QuickBooks trial balance', 'books'), ('Show the trial balance', 'books'),
+                               ('Generate management accounts', 'reports'), ('What can I start?', 'lines')]:
+            with self.subTest(text=text):
+                self.assertEqual(chat_operations._route(self.chat, text, '', {}, []), expected)
+        self.assertEqual(chat_operations._route(self.chat, 'Source file', 'accounting', {}, [1]), 'accounting')
+        self.assertEqual(chat_operations._route(self.chat, 'Cancel', 'accounting', {'asking': 'file'}, []), 'accounting')
+        self.assertNotIn('accounting', chat_operations.catalogue(self.chat))
+
     def test_personalized_briefing_replay_and_revocation(self):
         self.connected()
         first = self.client.get(self.route + '?compact=1').json()
@@ -208,6 +233,22 @@ class OperationTests(TestCase):
         self.assertFalse(self.transport.called)
         self.client.force_login(self.member)
         self.assertEqual(self.client.get('/api/v1/assistant/turns/' + initial['id']).status_code, 404)
+
+    @patch('apps.agents.chat_report_intents.today_local', return_value=date(2026, 12, 14))
+    def test_empty_finance_queue_offers_a_company_check_without_creating_work(self, _):
+        self.connected()
+        row = self.ask('What do I have left to do?')
+        self.assertIn('November 2026', row['answer'])
+        self.assertIn('6 of 6 inputs', row['answer'])
+        self.assertEqual(row['result']['metrics'][0]['value'], '0')
+        self.assertFalse(self.transport.called)
+        self.assertFalse(chat_briefing.follow_up('Approve those records', {'month_check': '2026-11'}))
+        response = self.complete(self.ask('What’s missing?'))
+        self.assertEqual(response['result']['kind'], 'reports')
+        self.assertIn('Staff costs from HR', response['answer'])
+        self.assertIn('November 2026', response['answer'])
+        self.assertIsNone(response['started_work_id'])
+        self.assertFalse(ReportEdition.objects.exists())
 
     def test_dashboard_tracks_real_report_inbox_and_invalidates_changed_reading(self):
         self.bills()
@@ -237,6 +278,8 @@ class OperationTests(TestCase):
             self.assertEqual(self.transport.call_count, count)
             self.assertIn('Cached', repeat['result']['status'])
             files = self.complete(self.ask('Show QuickBooks files'))
+            self.assertEqual(self.transport.call_count, count)
+            self.assertIn('Cached', files['result']['status'])
             self.assertIn('Cash plan.xlsx', files['answer'])
             self.assertNotIn('secret-url-here', str(files))
             self.assertNotIn('VERY PRIVATE', str(self.chat.turns.get(pk=files['id']).operation))
@@ -319,11 +362,64 @@ class OperationTests(TestCase):
         diff = self.complete(self.ask('Compare with the previous month'))
         self.assertIn('rose by ₦22.04', diff['answer'])
         self.assertNotIn('Income rose', diff['answer'])
+        comparison = diff['result']['comparison']
+        self.assertEqual(comparison['current'], 'November 2026')
+        self.assertEqual(comparison['previous'], 'October 2026')
+        net = next(row for row in comparison['rows'] if row['label'] == 'Net income')
+        self.assertEqual([net['current'], net['previous'], net['change']], ['₦147.17', '₦125.13', '+₦22.04'])
+        self.assertNotIn('Income', [row['label'] for row in comparison['rows']])
         for row in (current, diff):
             download = self.client.get(row['result']['links'][0]['url'])
             self.assertEqual(download.status_code, 200)
             self.assertIn('QuickBooks', Book(download.content).paths)
         self.assertTrue(Audit.objects.filter(action='finance.quickbooks_chat_read').exists())
+
+    def test_who_owes_uses_customer_and_vendor_totals_with_open_entries_not_directory(self):
+        self.connected()
+
+        def external(company, token, endpoint, params):
+            reply = accounting(company, token, endpoint, params)
+            if 'reports/Aged' not in endpoint:
+                return reply
+            customer = 'Receivable' in endpoint
+            person = 'Customer' if customer else 'Vendor'
+            label = 'Sample buyer' if customer else 'Sample supplier'
+            if endpoint.endswith('Detail'):
+                cols = [('Date', 'Date'), ('Transaction Type', 'String'), ('Num', 'String'), (person, 'String'),
+                        ('Amount', 'Money'), ('Open Balance', 'Money')]
+                cells = ['2026-05-01', 'Journal Entry', '1', label, '300.00', '45.95']
+                rows = []
+            else:
+                cols = [('', person), ('91 and over', 'Money'), ('Total', 'Money')]
+                cells = [label, '', '45.95']
+                rows = [{'group': 'GrandTotal', 'Summary': {'ColData': [{'value': value} for value in ('Total', '', '45.95')]}}]
+            reply['Columns']['Column'] = [{'ColTitle': t, 'ColType': k} for t, k in cols]
+            reply['Rows']['Row'] = [{'ColData': [{'value': v} for v in cells]}, *rows]
+            return reply
+
+        self.transport.side_effect = external
+        for text, party, label in [('Which customers owe us in November 2026?', 'customer', 'Sample buyer'),
+                                   ('Who do we owe in QuickBooks for November 2026?', 'supplier', 'Sample supplier')]:
+            reply = self.complete(self.ask(text))
+            self.assertIn(f'Open balances by {party}', reply['answer'])
+            self.assertIn(label, reply['answer'])
+            self.assertIn('Journal Entry', reply['answer'])
+            self.assertIn('₦45.95', reply['answer'])
+            self.assertNotIn('₦300.00', reply['answer'])
+            self.assertNotIn('₦0.00', reply['answer'])
+            self.assertEqual(reply['result']['kind'], 'books')
+            if party == 'customer':
+                self.assertIn('no invoice records', reply['answer'])
+            self.assertEqual(len(self.chat.turns.get(pk=reply['id']).operation['state']['reports']), 2)
+
+    def test_statement_schedule_does_not_infer_a_ledger_code_from_a_label(self):
+        self.connected()
+        data = books.report_evidence(self.chat, 'accounts', '2026-11')
+        self.assertEqual([item['name'] for item in data['statements']], ['ProfitAndLoss', 'BalanceSheet', 'CashFlow'])
+        self.assertEqual(data['statements'][0]['rows'][0]['cells'][-1], None)
+        rows = [{'account_id': '12'}, {'account_id': '99', 'label': 'Checking'}, {'total': True}]
+        books._link_accounts([{'rows': rows}], {'12': '0038'})
+        self.assertEqual([row.get('account_code') for row in rows], ['0038', '', None])
 
     def test_partial_failure_and_read_only_boundary(self):
         self.connected()

@@ -4,6 +4,12 @@
 
 The isolated November usage request produced eight live readings and three route and review pairs. Its original source was only a label. The member received zero private readings and the lead received two at the first stop. The Finance Lead resolved three source checks in the browser against the accepted usage and price records. The invoice for 2,400 requests at ₦2.50 plus ₦450 tax required a unique source reference before approval. The same lead then approved and explicitly requested sending. PostgreSQL confirmed one issue and one internal delivery, each with a receipt. The browser showed the verified work with ₦6,450 outstanding. No external customer was contacted. This run preceded the single scoped usage check.
 
+## 14 December 2026 · Finance evidence and the assistant
+
+Railway's private PostgreSQL 16 service passed the 198-test backend group and 35 follow-on checks. The merged invoice and preparation group passed 32 tests. The subsequent 83-test run covered chat operations, balance dates, report generation, chat reports, report editions and preparation. The comparison and schema group passed 23 tests. Groups overlap. Tests use synthetic data and controlled external adapters. The separate live Intuit call checked the production ageing column roles and presence of underlying customer and supplier entries. No client message or accounting write was made.
+
+After integrating the Finance delivery form, Railway passed all 6,268 frontend tests in 298 files plus type checking and lint. The later comparison component passed 161 focused tests with a signed balance and two explicit zero amounts. The shared Table replaced the custom markup flagged by lint. Keep full-build, live sign-in and production latency evidence separate from these checks.
+
 ## 14 December 2026 · Initial Railway assistant evidence
 
 The following are separate runs with overlapping coverage. The PostgreSQL suites use real roles, policies, turn persistence and domain services, with external Intuit, mail and model fixtures. The isolated service had no production connector credentials.

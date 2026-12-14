@@ -4,6 +4,12 @@
 
 The accepted usage invoice reached verified internal delivery after Finance Lead review in Railway design. Its payment remains separate. Combined the new project Money tab and billing milestones with the Finance outcomes. New usage checks are tied to the accepted batch and original pricing decisions. API version 1.116.0 includes the visible source review.
 
+## 14 December 2026 · Finance evidence and the assistant
+
+QuickBooks company reads now pair customer and supplier balances with the entries behind them, reuse recent authorised reads, and compare dates with explicit values for both periods. The draft workbook can carry separate profit and loss, balance sheet and cash flow schedules, plus numbered trial balance rows. Each schedule stays separate from PSL figures that still need a Finance classification. An empty company queue can point the Finance Lead at the inputs missing for last month without opening or assigning any work.
+
+The reviewed delivery rules from the Finance branch are integrated. Approval and private draft controls are distinct. A month-end balance must refer to the actual closing date. Historic acknowledgements stay readable. The shared contract is 1.120.0. Deployment and live browser results are recorded separately from the private Railway checks.
+
 ## 14 December 2026 · Finance and PMO in chat
 
 The Assistant can open governed Finance and PMO work, explain source-driven steps, find personal decisions, check company figures, prepare the four report families and return private Excel workbooks. Its catalogue preserves the 108 release process IDs. Start choices come from the actor’s current role and records. BaaS stays outside this release.

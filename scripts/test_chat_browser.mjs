@@ -10,6 +10,8 @@ const { chromium } = createRequire(join(process.cwd(), 'frontend', 'package.json
 const args = JSON.parse(readFileSync(0, 'utf8'));
 const agent = args.agent;
 const live = args.live === true;
+const mode = args.mode || 'full';
+const running = (...names) => mode === 'full' || names.includes(mode);
 const origin = live ? 'https://psl-factory.up.railway.app' : 'http://127.0.0.1:8981';
 const small = args.phone === true;
 const base = origin + '/assistant?agent=' + agent;
@@ -87,7 +89,7 @@ async function ask(id, text, pattern, kind) {
       document.querySelector('.cmp-composer__send').getBoundingClientRect().bottom <= window.innerHeight+2,
   }));
   output(id, {acceptedMs: Math.round(sent-start), visibleMs: Math.round(performance.now()-start), ...timing,
-    status: reply?.status, kind:result?.kind, metrics:result?.metrics.length, cached:!!result?.status.includes('Cached'),
+    status: reply?.status, kind:result?.kind, metrics:result?.metrics.length, cached:!!result?.status?.includes('Cached'),
     choices:result?.suggestions.length, links:result?.links.length, size:answer.length, polls, matched, ...layout});
   if(!matched && !live) console.log(answer.slice(0,510));
   assert(matched, 'unexpected answer');
@@ -151,6 +153,7 @@ async function download(expectBooks, report) {
     'assert not any("externalLinks/" in n or "vbaProject" in n for n in z.namelist())',
     'assert not any(fromstring(z.read(n)).findall(".//{*}f") for n in z.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))',
     'info=dict(sheets=len(tabs),quickbooks=any(x.startswith("QuickBooks") for x in tabs),income="Income statement" in tabs)',
+    'info.update(statements=sum(n in tabs for n in ("QuickBooks P&L", "QuickBooks balance sheet", "QuickBooks cash flow")))',
     'if "Ledger accounts" in tabs:',
     '    page=tabs.index("Ledger accounts")+1',
     '    ledger=fromstring(z.read(f"xl/worksheets/sheet{page}.xml"))',
@@ -164,7 +167,10 @@ async function download(expectBooks, report) {
   output(current, info);
   assert(!expectBooks || info.quickbooks);
   assert(!report || info.income);
-  if(live && report && expectBooks) assert(info.entries>0 && info.linked>0 && info.linked<=info.entries, 'expected verified ledger details');
+  if(live && report && expectBooks) {
+    assert(info.entries>0 && info.linked>0 && info.linked<=info.entries, 'expected verified ledger details');
+    assert.equal(info.statements,3,'expected three source statements');
+  }
 }
 try {
   await page.goto(origin+'/sign-in?next='+encodeURIComponent('/assistant?agent='+agent));
@@ -192,36 +198,76 @@ try {
   await screen('briefing');
   if(audio) await dictate(true);
   if(agent==='chidi'){
-    if(live){
+    if(live && running('files')){
       await ask('inventory','What can you see in QuickBooks?',/record types|chart has/i,'books');
       await ask('files','Show QuickBooks files',/attachment|file details/i,'books');
       const files=await ask('inspect files','Inspect QuickBooks files',/readable content/i,'books');
       assert(files.reply.result.metrics.some(m=>m.label==='Readable files' && !m.value.startsWith('0 of')));
       output('attachment coverage',{selected:files.reply.result.metrics[0].value});
+    }
+    if(live && running('insights','speed','spot')) {
       const summary=await ask('previous month','Summarise QuickBooks for last month',/income|expenses/i,'books');
       assert(summary.answer.includes(lastMonth));
       assert(summary.reply.result.metrics.length>=2);
-      await download(true,false);
-      await ask('comparison','Compare with the previous month',/compared with/i,'books');
+      await ask('insights','What stands out in these numbers?',/what i.d check next/i,'books');
+      if(running('insights')) await download(true,false);
+      const comparison=await ask('comparison','Compare with the previous month',/compared with/i,'books');
+      assert(comparison.reply.result.comparison.rows.length>0);
+      current='comparison view';
+      await message.getByRole('button',{name:'Show as table'}).click();
+      const table=message.getByRole('table',{name:'Comparison values'});
+      assert.equal(await table.getByRole('columnheader').count(),4);
+      assert((await table.innerText()).includes(lastMonth));
+      await message.getByRole('button',{name:'Show bars'}).click();
+      assert.equal(await message.locator('.as-measure').count(),comparison.reply.result.comparison.rows.length*2);
+      output(current,{matched:true,pairs:comparison.reply.result.comparison.rows.length});
       const now=await ask('current','How are we doing in QuickBooks this month?',/income|expenses/i,'books');
       assert(now.reply.result.metrics.length>=2);
-      await ask('aging','Who owes us in QuickBooks?',/ageing|receivables|balance|ageing detail/i,'books');
+      await ask('aging','Who owes us in QuickBooks?',/open balances by customer/i,'books');
+      await ask('payables','Who do we owe?',/open balances by supplier/i,'books');
       await ask('expenses','Show my biggest expenses in QuickBooks for last month',/expenses/i,'books');
-      await ask('cache','Summarise QuickBooks for last month',/income|expenses/i,'books');
+      const repeat=await ask('cache','Summarise QuickBooks for last month',/income|expenses/i,'books');
+      assert(repeat.reply.result.status.includes('Cached'), 'cache did not hit');
     }
+    if(running('reports','spot')){
     await ask('report choices','Can you generate a report for me?',/which report/i,'reports');
     await ask('period','Management accounts',/which period/i,'reports');
     const inputs=await ask('check inputs','Last month',/missing|checklist|not supplied|inputs|gaps/i,'reports');
     assert(inputs.answer.includes(lastMonth));
     if(live) assert(/QuickBooks/i.test(inputs.answer));
     await screen('preflight');
-    await ask('draft','Go ahead anyway',/checklist|incomplete/i,'reports');
+    assert(['Inputs needed','Waiting for records'].includes(inputs.reply.result.status));
+    assert(inputs.reply.result.suggestions.some(s=>/incomplete draft|checklist anyway/i.test(s)));
+    const draft=await ask('draft','Go ahead anyway',/checklist|incomplete/i,'reports');
+    assert(['Incomplete draft','Checklist only'].includes(draft.reply.result.status));
+    assert(!draft.reply.started_work_id);
     await screen('draft');
     await copy();
     await download(live,true);
+    if(live) {
+      await ask('ledger follow-up','Which account is missing a number?',/no linked number|every returned trial balance/i,'reports');
+      await ask('explain report','Explain the profit',/income|profit|loss/i,'reports');
+      await ask('interim report','Check management accounts as of today',/through|interim|month|inputs/i,'reports');
+    }
+    if(live && mode==='reports') {
+      for(const [label,query] of [['units','Check the business unit report for last month'],
+          ['receivables','Check the receivables report for last month'],
+          ['forecast','Check the cash flow forecast for this month']]) {
+        const result=await ask(label,query,/inputs|missing|checklist|incomplete|records|gaps/i,'reports');
+        assert(!result.reply.started_work_id);
+        assert(/QuickBooks/i.test(result.answer));
+      }
+    }
+    }
+    if(running('spot','selfcheck')) {
     await ask('available work','What can I start?',/work|start|role/i,'lines');
     await ask('invoices','Review my invoices',/invoice|project|work|payment/i,'lines');
-    if(live) await ask('guidance','How can we improve collections?',/guidance|collections?/i,'guidance');
+    }
+    if(live && running('guidance')) {
+      const writing=await ask('guidance','How can we improve collections?',/guidance|collections?/i,'guidance');
+      assert.equal(writing.reply.result.status,'No company records used');
+      assert(writing.reply.answer.length>64);
+    }
   }else{
     await ask('available work','What can I start?',/work|start|role/i,'lines');
     await ask('process catalogue','Show all PMO processes',/P01/i,'processes');

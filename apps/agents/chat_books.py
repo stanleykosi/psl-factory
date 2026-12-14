@@ -2,7 +2,7 @@
 import calendar
 from collections import Counter
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, localcontext
 import re
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -43,11 +43,16 @@ GAPS = {
     'forecast': 'Book cash is historical. Confirm spendable balances, collection dates and planned payments for the five-month forecast.',
 }
 QB = r'quick[\s-]*books?(?: online)?|qbo|intuit'
+RECEIVABLES_DETAIL = (r'(?:receivables?|a/?r) (?:details?|breakdown)|who (?:owes|still owes|is owing) (?:us|psl)|'
+                      r'(?:which |what |list (?:the )?)?(?:customers?|clients?) (?:still )?(?:owe|owes|owing|with (?:debt|outstanding|unpaid))')
+PAYABLES_DETAIL = (r'(?:payables?|a/?p) (?:details?|breakdown)|who (?:do (?:we|i)|does psl) (?:still )?owe|'
+                   r'(?:which |what |list (?:the )?)?(?:vendors?|suppliers?) (?:we owe|do we owe|with (?:outstanding|unpaid))')
+AGEING = (('AgedReceivables', 'AgedReceivableDetail'), ('AgedPayables', 'AgedPayableDetail'))
 REPORT_TERMS = [
-    ('AgedReceivableDetail', r'(?:receivables?|a/?r) (?:details?|breakdown)|who owes us|which customers? owe'),
-    ('AgedPayableDetail', r'(?:payables?|a/?p) (?:details?|breakdown)|who do we owe'),
-    ('AgedReceivables', r'aged receivables?|receivables?|a/?r|outstanding debt|owed to us|owing us|debtors?'),
-    ('AgedPayables', r'aged payables?|payables?|a/?p|we owe|creditors?'),
+    ('AgedReceivableDetail', RECEIVABLES_DETAIL),
+    ('AgedPayableDetail', PAYABLES_DETAIL),
+    ('AgedReceivables', r'aged receivables?|(?:accounts? )?receivables?|a/?r|outstanding debt|owed to us|owing us|are we owed|debtors?'),
+    ('AgedPayables', r'aged payables?|(?:accounts? )?payables?|a/?p|we owe|creditors?'),
     ('BalanceSheet', r'balance sheet|assets?|liabilities|equity|financial position'),
     ('CashFlow', r'cash[\s-]?flow|cash (?:position|balance|movement)|closing cash|opening cash|cash in the bank'),
     ('TrialBalance', r'trial balance|tb|debits? (?:and|vs) credits?'),
@@ -184,6 +189,15 @@ def _ageing_evidence(data):
     return words
 
 
+def _link_accounts(reports, chart):
+    if not chart:
+        return
+    for report in reports:
+        for row in (report or {}).get('rows', []):
+            if row.get('account_id'):
+                row['account_code'] = chart.get(row['account_id'], '')
+
+
 def report_evidence(conversation, kind, period, *, cutoff='', fresh=False):
     """Read a comparable control for the native template. Never fill a missing PSL classification."""
     empty = dict(available=False, pin='', figures=[], gaps=[], as_of='', note='')
@@ -196,7 +210,7 @@ def report_evidence(conversation, kind, period, *, cutoff='', fresh=False):
         else:
             start, end = period_bounds(period, cutoff)
         requests = {name: ('report', name, start, end) for name in REPORT_INPUTS[kind]}
-        if kind == 'accounts':
+        if kind in ('accounts', 'units', 'forecast'):
             requests['chart'] = ('chart',)
         for name in {'accounts': ['Budget'], 'units': ['Class', 'Department'], 'receivables': ['Invoice', 'Payment']}.get(kind, []):
             requests[name] = ('count', name)
@@ -204,10 +218,7 @@ def report_evidence(conversation, kind, period, *, cutoff='', fresh=False):
     except (ValueError, ValidationError, PermissionDenied):
         return dict(empty, note='I couldn’t verify the QuickBooks controls for this period.')
     data = result['data']
-    if kind == 'accounts' and data.get('chart'):
-        for row in data.get('TrialBalance', {}).get('rows', []):
-            if row.get('account_id'):
-                row['account_code'] = data['chart'].get(row['account_id'], '')
+    _link_accounts((data.get(name) for name in REPORT_INPUTS[kind]), data.get('chart'))
     figures = [entry for name in REPORT_INPUTS[kind] for entry in _facts(data.get(name))]
     gaps = _missing(result)
     if kind == 'units' and data.get('Class') == 0 and data.get('Department') == 0:
@@ -224,6 +235,7 @@ def report_evidence(conversation, kind, period, *, cutoff='', fresh=False):
     return dict(available=any(f['amount'] is not None for f in figures), pin=result['pin'], as_of=_as_of(result),
                 note=note, figures=figures, gaps=gaps, start=start, end=end,
                 accounts=ledger_accounts(data.get('TrialBalance')) if kind == 'accounts' else {},
+                statements=[data[name] for name in REPORT_INPUTS[kind] if name in GROUPS and data.get(name)],
                 insights=_insight({f['label']: f for f in figures}))
 
 
@@ -231,7 +243,7 @@ def matches(conversation, question, previous=None):
     if conversation.persona != 'chidi':
         return False
     q = text(question)
-    if has(QB, q) or ledger_query(question):
+    if has(QB, q) or has(RECEIVABLES_DETAIL + '|' + PAYABLES_DETAIL, q) or ledger_query(question):
         return True
     if previous and previous.get('view') == 'Attachable' and has(INSPECT, q):
         return True
@@ -253,11 +265,14 @@ def _kind(q, previous, hint):
     if has(r'files?|attachments?|documents?', q) or previous.get('view') == 'Attachable' and (
             has(INSPECT, q) and has('these|those|them|it|first|second|third|one|inside|contents?', q)):
         return 'Attachable'
+    for name, pattern in REPORT_TERMS[:2]:
+        if has(pattern, q):
+            return name
     if has(r'chart of accounts|accounts? list|list (?:of |the )?accounts?|account codes?', q):
         return 'Account'
     if has(r'how many|count|list|show me (?:all |my |the )?|which', q):
         for entity, pattern in ENTITY_TERMS:
-            if has(pattern, q) and not (entity == 'Account' and has('accounts? (?:receivable|payable)', q)):
+            if has(pattern, q) and not (entity == 'Account' and has('accounts? (?:receivables?|payables?)', q)):
                 return entity
     names = [name for name, pattern in REPORT_TERMS if has(pattern, q)]
     if len(names) > 1 and not set(names) <= {'AgedReceivables', 'AgedReceivableDetail', 'AgedPayables', 'AgedPayableDetail'}:
@@ -342,7 +357,7 @@ def _snapshot(conversation, requests, fresh):
                      suggestions=['Check QuickBooks again', 'Show my latest reports'])
 
 
-def _reply(observation, key, state, title, lines, metrics, suggestions):
+def _reply(observation, key, state, title, lines, metrics, suggestions, *, comparison=None):
     stamp = _as_of(observation)
     state.update(pin=observation['pin'], as_of=stamp, sample=observation['sample'])
     warnings = _missing(observation)
@@ -357,7 +372,7 @@ def _reply(observation, key, state, title, lines, metrics, suggestions):
     export = [link('Download Excel', url, True)] if observation['data'] else []
     sources = [dict(label=f'{title} · {stamp}', url=url, record={'field': 'qbo_observation', 'pk': key})] if export else []
     return Reply('\n\n'.join(filter(None, lines)), state=state, title=title, status=status, metrics=metrics[:4],
-                 suggestions=suggestions, links=export, sources=sources)
+                 suggestions=suggestions, links=export, sources=sources, comparison=comparison or {})
 
 
 def _inventory(conversation, key, fresh):
@@ -483,8 +498,12 @@ def _listing(conversation, key, entity, periods, previous, q, fresh):
         offset = 1
     include_all = entity == 'Account' and (has('inactive|all accounts', q) or
                                           previous.get('all') and has('next page|more records', q))
-    requests = (dict(total=('all_accounts',), items=('all_account_rows', offset)) if include_all else
-                dict(total=('count', entity, start, end), items=('list', entity, start, end, offset)))
+    # Match the inventory keys for the same all-date count and initial file page.
+    if include_all:
+        requests = dict(total=('all_accounts',), items=('all_account_rows', offset))
+    else:
+        requests = dict(total=('count', entity, start, end) if start else ('count', entity),
+                        items=('list', entity, start, end, offset) if start or offset != 1 else ('list', entity))
     result = _snapshot(conversation, requests, fresh)
     if isinstance(result, Reply):
         return result
@@ -521,14 +540,33 @@ def _number(fact):
 
 
 def _movements(now, prior):
+    def identity(row):
+        return row['source'], row['basis'], row['label'], row['currency']
+    here, there = Counter(map(identity, now)), Counter(map(identity, prior))
+    old = {identity(row): row['amount'] for row in prior}
     differences = []
-    old = {(f['source'], f['basis'], f['label'], f['currency']): f['amount'] for f in prior}
-    for item in now:
-        before = old.get((item['source'], item['basis'], item['label'], item['currency']))
-        if item['amount'] is not None and before is not None:
-            value = Decimal(item['amount']) - Decimal(before)
-            differences.append((item['label'], value, item['currency'], before))
+    with localcontext() as ctx:
+        ctx.prec = 64
+        for item in now:
+            key = identity(item)
+            before = old.get(key)
+            if here[key] == there[key] == 1 and item['amount'] is not None and before is not None:
+                value, base = Decimal(item['amount']), Decimal(before)
+                differences.append((item['label'], value - base, item['currency'], value, base))
     return differences
+
+
+def _comparison(titles, changes):
+    """Use exact source amounts, and one zero-based scale per matched pair. Keep money out of JS arithmetic."""
+    rows = []
+    for label, change, currency, current, prior in changes:
+        extent = max(abs(current), abs(prior))
+        def bar(n):
+            return round(1000 * n / extent) if extent else 0
+        rows.append(dict(label=label, current=_money(current, currency), previous=_money(prior, currency),
+                         change=('+' if change > 0 else '') + _money(change, currency) if change else 'Unchanged',
+                         current_bar=bar(current), previous_bar=bar(prior)))
+    return dict(current=titles[0], previous=titles[1], rows=rows)
 
 
 def _drivers(reports, periods):
@@ -601,7 +639,7 @@ def _review_steps(view, facts, failures):
     return 'What I’d check next\n' + '\n'.join(f'{i}. {step}' for i, step in enumerate(steps[:4], 1))
 
 
-def _detail(report, q):
+def _detail(report, q, *, group=''):
     if not report or report['empty']:
         return ''
     rows = [r for r in report['rows'] if not r['total'] and r['cells']]
@@ -626,12 +664,19 @@ def _detail(report, q):
             pieces = [cells[0], cells[1], row['parent']] + [_money(cells[i], currency) for i, c in
                       enumerate(columns) if c[0] == 'Amount' and c[1] == 'Money']
         elif name in ('AgedReceivableDetail', 'AgedPayableDetail'):
-            pieces = [cells[0], cells[1], cells[3], _money(cells[-1], currency)]
+            # Read identified columns only. The vendor and customer layouts differ.
+            named = {c[0].casefold(): cells[i] for i, c in enumerate(columns)}
+            pieces = [named.get('customer') or named.get('vendor'), named.get('transaction type'), named.get('date'),
+                      _money(named.get('open balance'), currency)]
         else:
             pieces = [cells[0], _money(cells[-1], currency) if columns[-1][1] == 'Money' else '']
         items.append('• ' + ' · '.join(filter(None, pieces)))
     qualifier = ('Rows in report order' if name in ('TrialBalance', 'GeneralLedger', 'TransactionList')
                  else 'Largest lines by absolute amount')
+    if group:
+        qualifier = f'Open balances by {group}'
+    elif name in ('AgedReceivableDetail', 'AgedPayableDetail'):
+        qualifier = 'Largest open entries by absolute amount'
     return f'{qualifier} · {len(items)} of {len(rows)}\n' + '\n'.join(items)
 
 
@@ -667,10 +712,10 @@ def _insight(by_label):
 def _summarise(conversation, key, view, periods, q, fresh, *, original=''):
     names = ('ProfitAndLoss', 'BalanceSheet', 'CashFlow', 'AgedReceivables', 'AgedPayables', 'TrialBalance') if (
         view == 'summary') else (view,)
-    if view == 'AgedReceivables':
-        names = ('AgedReceivables', 'AgedReceivableDetail')
-    if view == 'AgedPayables':
-        names = ('AgedPayables', 'AgedPayableDetail')
+    # A customer or supplier question needs the net balance and the entries behind it.
+    ageing = next((pair for pair in AGEING if view in pair), None)
+    if ageing:
+        names = ageing
     requests = {f'{n}_{i}': ('report', n, a, b) for i, (a, b) in enumerate(periods) for n in names}
     if view in ('summary', 'TrialBalance'):
         requests['chart'] = ('chart',)
@@ -685,10 +730,7 @@ def _summarise(conversation, key, view, periods, q, fresh, *, original=''):
         label = _label(first, last)
         titles.append(label)
         reports = {name: result['data'].get(f'{name}_{i}') for name in names}
-        if reports.get('TrialBalance') and result['data'].get('chart'):
-            for row in reports['TrialBalance']['rows']:
-                if row.get('account_id'):
-                    row['account_code'] = result['data']['chart'].get(row['account_id'], '')
+        _link_accounts(reports.values(), result['data'].get('chart'))
         figures = [fact for name in names for fact in _facts(reports[name])]
         if view == 'TrialBalance' and len(periods) == 1 and reports.get('TrialBalance'):
             evidence = {'accounts': ledger_accounts(reports['TrialBalance']), 'figures': figures, 'note': label}
@@ -724,21 +766,29 @@ def _summarise(conversation, key, view, periods, q, fresh, *, original=''):
             lines.extend(_insight(by_label))
             if view in ('AgedReceivables', 'AgedReceivableDetail'):
                 lines.extend(_ageing_evidence({**reports, 'Invoice': result['data'].get('Invoice')}))
-            if view in reports and (not figures or has(TOP, q) or view.startswith('Aged')):
+            if ageing:
+                totals, entries = ageing
+                subject = 'customer' if totals == 'AgedReceivables' else 'supplier'
+                lines.append(_detail(reports[totals], q, group=subject))
+                if view == entries or has(TOP, q) or not reports[totals]:
+                    lines.append(_detail(reports[entries], q))
+            elif view in reports and (not figures or has(TOP, q)):
                 lines.append(_detail(reports[view], q))
         for report in reports.values():
             if report:
                 details.append(report)
+    chart = None
     if len(lists) == 2:
         diffs = _movements(*lists)
         if diffs:
             selected = sorted(diffs, key=lambda item: item[0] not in
                               ('Income', 'Net income', 'Operating expenses', 'Closing cash', 'Receivables'))[:5]
+            chart = _comparison(titles, selected)
             drivers = _drivers(details, periods)
             if drivers:
                 lines.insert(0, drivers)
             comparison = [f'{label} ' + (('rose by ' if value > 0 else 'fell by ') + _money(abs(value), currency)
-                                         if value else 'was unchanged') for label, value, currency, _ in selected]
+                                         if value else 'was unchanged') for label, value, currency, _, _ in selected]
             lines.insert(0, f'{titles[0]} compared with {titles[1]}\n' + '\n'.join('• ' + line for line in comparison))
         else:
             lines.append('I couldn’t match reported amounts in the same currency for both periods.')
@@ -747,14 +797,16 @@ def _summarise(conversation, key, view, periods, q, fresh, *, original=''):
     status_title = qb.REPORTS.get(view, 'Financial overview')
     state = dict(view=view, start=start, end=end, reports=details)
     suggestions = ['Compare with the previous month', 'Show my biggest expenses', 'Generate management accounts for ' + start[:7]]
-    if view.startswith('Aged'):
-        suggestions = ['QuickBooks receivables detail', 'Prepare receivables for ' + start[:7], 'Show QuickBooks cash flow']
+    if ageing:
+        suggestions = ['QuickBooks payables detail', 'Compare with the previous month', 'Show QuickBooks cash flow']
+        if view in AGEING[0]:
+            suggestions = ['QuickBooks receivables detail', 'Prepare receivables for ' + start[:7], 'Show QuickBooks cash flow']
     if view == 'summary':
         if not has(ADVICE, q):
             suggestions.insert(1, 'What stands out in these numbers?')
         lines.append('These are the company’s accounting reports. Finance has not verified a PSL close through this chat.')
     result['errors'] = {qb.REPORTS.get(k.split('_')[0], k): v for k, v in result['errors'].items()}
-    return _reply(result, key, state, status_title, lines, metrics, suggestions)
+    return _reply(result, key, state, status_title, lines, metrics, suggestions, comparison=chart)
 
 
 def handle(conversation, question, previous, key, *, hint=None):
@@ -818,7 +870,7 @@ def download(conversation, state):
         name = qb.REPORTS[report['name']]
         tab = f'{n} {name}'[:31]
         layout.row(tab, 1, [name, report['start'] or 'As of', report['end'], report['currency'], report['basis']], True)
-        numbered = report['name'] == 'TrialBalance'
+        numbered = report['name'] == 'TrialBalance' or any(row.get('account_code') for row in report['rows'])
         labels = ['Section', 'Account number'] if numbered else ['Section']
         layout.row(tab, 2, labels + [s or 'Account' for s, _ in report['columns']], True)
         if report['empty']:

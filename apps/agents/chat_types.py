@@ -24,8 +24,12 @@ class Reply:
     work_id: int | None = None
     kind: str = ''
     upload_case_id: str = ''
+    comparison: dict = field(default_factory=dict)
 
     def display(self, module, as_of):
-        return dict(kind=self.kind or module, title=self.title, status=self.status,
-                    metrics=self.metrics, suggestions=self.suggestions, links=self.links,
-                    refresh=self.refresh, upload_case_id=str(self.upload_case_id or ''), as_of=as_of)
+        result = dict(kind=self.kind or module, title=self.title, status=self.status,
+                      metrics=self.metrics, suggestions=self.suggestions, links=self.links,
+                      refresh=self.refresh, upload_case_id=str(self.upload_case_id or ''), as_of=as_of)
+        if self.comparison:
+            result['comparison'] = self.comparison
+        return result

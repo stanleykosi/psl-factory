@@ -932,6 +932,34 @@ describe('actionable chat', () => {
     expect(writes()).toHaveLength(1);
   });
 
+  it('compares signed amounts on a shared zero for each pair and offers an accessible table without another read', async () => {
+    const pair = {
+      current: 'November 2026', previous: 'October 2026', rows: [
+        { label: 'Net income', current: '−₦8.00', previous: '₦16.00', change: '−₦24.00', current_bar: -500, previous_bar: 1000 },
+        { label: 'Book cash', current: '₦0.00', previous: '₦0.00', change: 'Unchanged', current_bar: 0, previous_bar: 0 },
+      ],
+    };
+    const result = { ...report(turn(1)), kind: 'books', title: 'Financial overview', comparison: pair };
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result }] });
+    };
+    thread(id(1));
+    const chart = await screen.findByRole('figure');
+    const bars = chart.querySelectorAll<HTMLElement>('.as-measure__axis > span');
+    expect(Array.from(bars).map(s => [s.style.left, s.style.width])).toEqual([
+      ['25%', '25%'], ['50%', '50%'], ['0%', '0%'], ['0%', '0%'],
+    ]);
+    const readsBefore = reads(/conversations/).length;
+    fireEvent.click(within(chart).getByRole('button', { name: 'Show as table' }));
+    const table = within(chart).getByRole('table');
+    expect(within(table).getAllByRole('columnheader').map(s => s.textContent)).toEqual(['Measure', 'November 2026', 'October 2026', 'Change']);
+    expect(within(table).getByText('−₦24.00')).toBeTruthy();
+    fireEvent.click(within(chart).getByRole('button', { name: 'Show bars' }));
+    expect(within(chart).getByText('Unchanged')).toBeTruthy();
+    expect(reads(/conversations/)).toHaveLength(readsBefore);
+    expect(writes()).toHaveLength(0);
+  });
+
   it('copies the report with its evidence and downloads only a protected workbook on request', async () => {
     await useNodeUploads();
     const saved: string[] = [];

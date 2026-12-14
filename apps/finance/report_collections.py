@@ -78,7 +78,7 @@ def receivables(run):
                    invoice_refs[customer])
     total_row = max(168,len(groups)+5)
     total = sum_known(g[0] for g in groups.values()) if complete else None
-    control = sum_known(Decimal(r['amount']) for r in run.rows['control']) if run.batches['control'] else None
+    control = sum_known(Decimal(r['amount']) for r in run.rows['control']) if run.rows['control'] else None
     layout.set('SUMMARY','A'+str(total_row),'Total receivables')
     layout.set('SUMMARY','A'+str(total_row+1),'Ledger control')
     run.figure('outstanding','Total customer debt','SUMMARY',f'B{total_row}',total,'Customer schedule',

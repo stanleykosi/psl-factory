@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.119.0",
+    "version": "1.120.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -145968,6 +145968,69 @@
                                   },
                                   "upload_case_id": {
                                     "type": "string"
+                                  },
+                                  "comparison": {
+                                    "type": "object",
+                                    "properties": {
+                                      "current": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "previous": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "rows": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "label": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "current": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "previous": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "change": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "current_bar": {
+                                              "type": "integer",
+                                              "minimum": -1000,
+                                              "maximum": 1000
+                                            },
+                                            "previous_bar": {
+                                              "type": "integer",
+                                              "minimum": -1000,
+                                              "maximum": 1000
+                                            }
+                                          },
+                                          "required": [
+                                            "label",
+                                            "current",
+                                            "previous",
+                                            "change",
+                                            "current_bar",
+                                            "previous_bar"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        "maxItems": 5
+                                      }
+                                    },
+                                    "required": [
+                                      "current",
+                                      "previous",
+                                      "rows"
+                                    ],
+                                    "additionalProperties": false
                                   }
                                 },
                                 "required": [
@@ -146351,6 +146414,69 @@
                                     },
                                     "upload_case_id": {
                                       "type": "string"
+                                    },
+                                    "comparison": {
+                                      "type": "object",
+                                      "properties": {
+                                        "current": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "previous": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "rows": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "label": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "current": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "previous": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "change": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "current_bar": {
+                                                "type": "integer",
+                                                "minimum": -1000,
+                                                "maximum": 1000
+                                              },
+                                              "previous_bar": {
+                                                "type": "integer",
+                                                "minimum": -1000,
+                                                "maximum": 1000
+                                              }
+                                            },
+                                            "required": [
+                                              "label",
+                                              "current",
+                                              "previous",
+                                              "change",
+                                              "current_bar",
+                                              "previous_bar"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "maxItems": 5
+                                        }
+                                      },
+                                      "required": [
+                                        "current",
+                                        "previous",
+                                        "rows"
+                                      ],
+                                      "additionalProperties": false
                                     }
                                   },
                                   "required": [
@@ -146729,6 +146855,69 @@
                             },
                             "upload_case_id": {
                               "type": "string"
+                            },
+                            "comparison": {
+                              "type": "object",
+                              "properties": {
+                                "current": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "previous": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "rows": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "current": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "previous": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "change": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "current_bar": {
+                                        "type": "integer",
+                                        "minimum": -1000,
+                                        "maximum": 1000
+                                      },
+                                      "previous_bar": {
+                                        "type": "integer",
+                                        "minimum": -1000,
+                                        "maximum": 1000
+                                      }
+                                    },
+                                    "required": [
+                                      "label",
+                                      "current",
+                                      "previous",
+                                      "change",
+                                      "current_bar",
+                                      "previous_bar"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 5
+                                }
+                              },
+                              "required": [
+                                "current",
+                                "previous",
+                                "rows"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [

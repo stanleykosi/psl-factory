@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 
 import { Button, Disclosure, Icon, Link, Tag, TextArea, type TagTone } from '@/components';
 
+import { PeriodComparison } from './PeriodComparison';
 import { watWords } from './labels';
 import { fileHref, isPaymentStatement, needsInput, workspaceHref } from './model';
 import type { ChatResult, Message } from './types';
@@ -53,7 +54,8 @@ export const ResultSummary = memo(function ResultSummary({ message, monitoring =
         <strong>{result.title || kind}</strong>
         {result.status && <Tag className="as-result__status" tone={tone(result)} pulse={monitoring && result.refresh}>{result.status}</Tag>}
       </header>
-      {!!result.metrics.length && <Metrics values={result.metrics.slice(0, 6)} />}
+      {result.comparison ? <PeriodComparison data={result.comparison} /> :
+        !!result.metrics.length && <Metrics values={result.metrics.slice(0, 6)} />}
       {result.metrics.length > 6 && (
         <Disclosure summary={'Show all ' + result.metrics.length + ' figures'} openSummary="Show fewer figures" look="link">
           <Metrics values={result.metrics.slice(6)} />
@@ -74,6 +76,10 @@ function copyText(message: Message) {
   const result = message.result;
   return [
     result && [result.title, result.status, result.as_of && watWords(result.as_of)].filter(Boolean).join(' · '),
+    ...(result?.comparison ? [
+      ['Measure', result.comparison.current, result.comparison.previous, 'Change'].join('\t'),
+      ...result.comparison.rows.map(row => [row.label, row.current, row.previous, row.change].join('\t')),
+    ] : []),
     ...(result?.metrics ?? []).map((m) => [m.label, m.value, m.detail].filter(Boolean).join(' — ')),
     message.answer,
     message.sources.length ? 'Sources\n' + message.sources.map((source) => '• ' + source.label).join('\n') : '',

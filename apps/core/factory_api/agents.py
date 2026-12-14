@@ -28,12 +28,16 @@ SCOPE = choice('project', 'department')
 CONVERSATION = obj({'conversation_id': UUID, 'case_id': UUID, 'scope': SCOPE, 'agent': PERSONA, 'updated_at': DATETIME,
                     'django_url': TEXT, 'title': TEXT, 'last_status': nullable(TEXT), 'topic': STRING}, optional=('topic',))
 SOURCE = obj({'label': TEXT, 'django_url': TEXT})
+BAR = {'type': 'integer', 'minimum': -1000, 'maximum': 1000}
+COMPARISON = obj({'current': TEXT, 'previous': TEXT, 'rows': array(obj({
+    'label': TEXT, 'current': TEXT, 'previous': TEXT, 'change': TEXT, 'current_bar': BAR, 'previous_bar': BAR,
+}), limit=5)})
 TOOL_RESULT = obj({
     'kind': TEXT, 'title': STRING, 'status': STRING, 'as_of': DATETIME, 'refresh': BOOLEAN,
     'metrics': array(obj({'label': TEXT, 'value': STRING, 'detail': STRING})),
     'links': array(obj({'label': TEXT, 'url': TEXT, 'download': BOOLEAN})),
-    'suggestions': array(TEXT), 'upload_case_id': STRING,
-}, optional=('upload_case_id',))
+    'suggestions': array(TEXT), 'upload_case_id': STRING, 'comparison': COMPARISON,
+}, optional=('upload_case_id', 'comparison'))
 FILES = {**array(ID, limit=3), 'uniqueItems': True}
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 TURN = obj({

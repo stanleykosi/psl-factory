@@ -3,6 +3,7 @@ import csv
 import hashlib
 import io
 import re
+from calendar import monthrange
 from datetime import date, timedelta
 from itertools import islice
 from decimal import Decimal
@@ -134,8 +135,21 @@ def read_rows(source, file, raw):
     return [rows[n] for n in sorted(rows)]
 
 
+def closing_date(start):
+    return start.replace(day=monthrange(start.year,start.month)[1]).isoformat()
+
+
+def off_date_balances(batches,start):
+    """Old extracts could contain a mix of closing dates. Withhold each affected total in full."""
+    end = closing_date(start)
+    return [source for source in ('control','position') if batches.get(source) and
+            any(row['date']!=end for row in batches[source].records
+                if source=='control' or row['basis']=='closing')]
+
+
 def parse(source,period,file,raw):
     start = period_start(period)
+    end = closing_date(start)
     header = columns(source)
     records = read_rows(source,file,raw)
     headings = [v.strip().lower() for v in records[0]] if records else []
@@ -170,11 +184,11 @@ def parse(source,period,file,raw):
             require(day.year==start.year,'Use this budget year.')
         elif source=='banks':
             require(day==start,'Use the first day of the forecast.')
-        elif source=='control':
-            require(month==period,'Use the selected closing month.')
+        elif source=='control' or (source=='position' and d['basis']=='closing'):
+            require(d['date']==end,f'Use the month-end balance on {end}.')
         elif source=='position':
-            require((d['basis']=='opening' and day==start.replace(month=1)) or
-                    (d['basis']=='closing' and month==period),'Check the balance date and basis.')
+            require(d['basis']=='opening' and day==start.replace(month=1),
+                    f'Use opening at {start.year}-01-01 or closing at {end}.')
         else:
             require(month<=period and (day.year==start.year or source in ('bills','settlements')),
                     'This item is outside the period.')
@@ -249,6 +263,9 @@ def replace(actor,case_id,period,source,file,prior):
         raise ValidationError('Choose an input file up to 5 MB.')
     sha = hashlib.sha256(raw).hexdigest()
     if before and before.sha256==sha:
+        # Replaying a previously accepted early closing must not look successful.
+        if off_date_balances({source:before},period_start(period)):
+            raise ValidationError(f'Use month-end balances dated {closing_date(period_start(period))}.')
         return before
     if str(before.pk if before else 0)!=prior:
         raise ValidationError('STALE_VERSION: Reload before replacing another input.')

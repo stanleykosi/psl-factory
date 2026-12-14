@@ -9,7 +9,7 @@ from apps.core.presentation import workspace_name
 from apps.finance.report_books import Book
 from apps.finance.report_calculations import TITLES, period_start
 
-from .chat_report_layout import Workpaper
+from .chat_report_layout import STATEMENT_TABS, Workpaper
 
 NEXT = {
     'sales': 'Match customer sales to the period earned, product and unit. Include quantity and price or a checked fee.',
@@ -106,9 +106,78 @@ def ledger_coverage(evidence):
     return f'Account numbers are linked for {linked:,} of {len(rows):,} trial balance {unit}.'
 
 
-def has_observations(evidence):
+STATEMENT_SCOPE = {
+    'accounts': ('ProfitAndLoss', 'BalanceSheet', 'CashFlow'),
+    'units': ('ProfitAndLoss',),
+    'forecast': ('CashFlow',),
+}
+
+
+def statements(kind, evidence):
+    """Return only unambiguous single-period company statements from this observation."""
+    result = []
+    for name in STATEMENT_SCOPE.get(kind, ()):
+        candidates = [item for item in evidence.get('statements', []) if item.get('name') == name]
+        if len(candidates) != 1:
+            continue
+        report = candidates[0]
+        if (report.get('empty') or not report.get('currency') or not report.get('rows')
+                or any(not report.get(key) or report[key] != evidence.get(key) for key in ('start', 'end'))):
+            continue
+        columns = report.get('columns') or []
+        monetary = [i for i, (_, typ) in enumerate(columns) if typ == 'Money']
+        if len(monetary) != 1 or monetary[0] == 0:
+            continue
+        if any(len(row.get('cells', [])) != len(columns) for row in report['rows']):
+            continue
+        rows = []
+        for row in report['rows']:
+            # Use only provider group/summary markers. Preserve nested sections and
+            # the order supplied by QuickBooks, without summing or netting anything.
+            group = row.get('group') or ''
+            total = bool(row.get('total') or group)
+            code = row.get('account_code')
+            code = code if not total and isinstance(code, str) and code.strip() else None
+            value = amount({'amount': row['cells'][monetary[0]]})
+            rows.append([code, row['cells'][0] or None, None if total else value, value if total else None,
+                         'Group' if total else 'Detail', group or row.get('section') or None,
+                         row.get('parent') or None])
+        result.append((STATEMENT_TABS[name], report, rows))
+    return result
+
+
+def has_observations(evidence, schedules=()):
     return bool(observed(evidence) or any(
-        row[2] is not None or row[3] is not None for row in evidence.get('accounts', {}).get('rows', [])))
+        row[2] is not None or row[3] is not None for row in evidence.get('accounts', {}).get('rows', []))
+        or any(r[2] is not None or r[3] is not None for _, _, rows in schedules for r in rows))
+
+
+def _statements(layout, schedules, as_of, kind):
+    scope = {'units': 'Whole company', 'forecast': 'Historical cash'}.get(kind, 'Company books')
+    for tab, report, rows in schedules:
+        currency = report['currency']
+        layout.section(tab, 1, 'QuickBooks', tab.removeprefix('QuickBooks '), 'Private', 'Unapproved',
+                       'Read on', as_of, scope)
+        layout.row(tab, 2, ['From', report['start'], 'Through', report['end'], 'Basis',
+                            report.get('basis') or 'Not supplied', currency])
+        layout.note(tab, 3, 'Reading the lines',
+                    'Group totals can include other groups and detail. Do not sum the columns. A missing amount stays unknown.')
+        layout.section(tab, 4, 'Account number', 'Reported line', f'Detail ({currency})', f'Group ({currency})',
+                       'Line type', 'Provider group', 'Parent')
+        for n, row in enumerate(rows, 5):
+            layout.row(tab, n, row)
+            if row[4] == 'Group':
+                layout.totals[tab].add(n)
+
+
+def _verify_statements(book, schedules):
+    for tab, report, rows in schedules:
+        cells = book.read(tab)
+        if (book.value(tab, 'B2') != report['start'] or book.value(tab, 'D2') != report['end']
+                or book.value(tab, 'G2') != report['currency'] or any(formula for _, formula in cells.values())
+                or any(book.value(tab, f'{col}{n}') != value for n, row in enumerate(rows, 5)
+                       for col, value in zip('ABCDEFG', row))):
+            raise ValidationError('I couldn’t verify the statement detail. Refresh the report inputs.')
 
 
 def _ledger(layout, evidence):
@@ -273,7 +342,8 @@ def preview(run, case, state):
     cutoff = state.get('cutoff', '')
     sheet = 'Draft and coverage'
     layout = Workpaper()
-    only_checklist = not any(run.batches.values()) and not has_observations(evidence)
+    schedules = statements(run.kind, evidence)
+    only_checklist = not any(run.batches.values()) and not has_observations(evidence, schedules)
     title = 'Input checklist' if only_checklist else 'Incomplete working draft'
     layout.section(sheet, 1, 'PSL Finance', TITLES[run.kind], title, run.period, 'Private · Unapproved')
     n = layout.note(sheet, 2, 'Workspace', workspace_name(case) + (' · Sample' if case.synthetic else ''))
@@ -285,7 +355,7 @@ def preview(run, case, state):
         n = layout.note(sheet, n, 'Interim read', 'The requested cutoff applies to QuickBooks. Finance schedules cover a calendar month.')
     controls = {}
     ledger = ledger_coverage(evidence) if run.kind == 'accounts' else ''
-    if evidence.get('available') or ledger:
+    if evidence.get('available') or ledger or schedules:
         n = layout.section(sheet, n + 1, 'QuickBooks highlights', 'Amount', 'Currency', 'Source', 'Evidence')
         n = layout.note(sheet, n, 'Observed', evidence.get('note', ''))
         for f in highlights(run.kind, evidence):
@@ -295,6 +365,10 @@ def preview(run, case, state):
             n += 1
         n = layout.note(sheet, n, 'Use separately', 'These figures may overlap the Finance schedules. Do not add them together.')
         controls = _observations(layout, evidence, run.period, cutoff)
+        if schedules:
+            _statements(layout, schedules, evidence.get('as_of', ''), run.kind)
+            detail = ', '.join(f'{tab} ({len(rows):,} lines)' for tab, _, rows in schedules)
+            n = layout.note(sheet, n, 'Statement detail', detail + '. Amounts are in the currencies shown on those sheets.')
         if ledger:
             _ledger(layout, evidence)
             n = layout.note(sheet, n, 'Ledger accounts', ledger + ' Filter the sheet by account or amount.')
@@ -347,7 +421,8 @@ def preview(run, case, state):
             raise ValidationError('I couldn’t verify the source checks. Ask me to refresh the figures.')
     if ledger:
         _verify_ledger(check, evidence)
-    if evidence.get('available') or ledger:
+    _verify_statements(check, schedules)
+    if evidence.get('available') or ledger or schedules:
         for n, f in enumerate(evidence.get('figures', []), 5):
             if check.value('QuickBooks observations', f'B{n}') != amount(f):
                 raise ValidationError('The QuickBooks schedule needs a fresh read.')

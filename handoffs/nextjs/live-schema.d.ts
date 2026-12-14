@@ -44135,6 +44135,18 @@ export interface operations {
                                 }[];
                                 suggestions: string[];
                                 upload_case_id?: string;
+                                comparison?: {
+                                    current: string;
+                                    previous: string;
+                                    rows: {
+                                        label: string;
+                                        current: string;
+                                        previous: string;
+                                        change: string;
+                                        current_bar: number;
+                                        previous_bar: number;
+                                    }[];
+                                };
                             } | null;
                             file_upload_ids?: number[];
                         }[];
@@ -44240,6 +44252,18 @@ export interface operations {
                                 }[];
                                 suggestions: string[];
                                 upload_case_id?: string;
+                                comparison?: {
+                                    current: string;
+                                    previous: string;
+                                    rows: {
+                                        label: string;
+                                        current: string;
+                                        previous: string;
+                                        change: string;
+                                        current_bar: number;
+                                        previous_bar: number;
+                                    }[];
+                                };
                             } | null;
                             file_upload_ids?: number[];
                         } | null;
@@ -44323,6 +44347,18 @@ export interface operations {
                             }[];
                             suggestions: string[];
                             upload_case_id?: string;
+                            comparison?: {
+                                current: string;
+                                previous: string;
+                                rows: {
+                                    label: string;
+                                    current: string;
+                                    previous: string;
+                                    change: string;
+                                    current_bar: number;
+                                    previous_bar: number;
+                                }[];
+                            };
                         } | null;
                         file_upload_ids?: number[];
                     };

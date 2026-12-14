@@ -158,7 +158,7 @@ def _file(state, label):
 
 
 def _context(request, key, stage='', **extra):
-    state = {field: request[field] for field in ('kind', 'period', 'cutoff', 'case_id', 'other', 'other_cutoff', 'action')
+    state = {field: request[field] for field in ('kind', 'period', 'cutoff', 'day_explicit', 'case_id', 'other', 'other_cutoff', 'action')
              if request.get(field)}
     state.update(key=str(key), stage=stage, **extra)
     return state
@@ -357,7 +357,7 @@ def current(conversation, state):
                 if not observation:
                     continue
                 if not observation.get('pin'):
-                    if observation.get('available') or observation.get('figures') or observation.get('accounts'):
+                    if any(observation.get(k) for k in ('available', 'figures', 'accounts', 'statements')):
                         return False
                     continue
                 from .chat_books import evidence_current
@@ -388,12 +388,12 @@ def _books(conversation, state, previous, question):
         evidence = previous['books']
         if evidence.get('pin') and evidence_current(conversation, evidence['pin']):
             return evidence
-        if not evidence.get('available') and not evidence.get('figures') and not evidence.get('accounts'):
+        if not any(evidence.get(k) for k in ('available', 'figures', 'accounts', 'statements')):
             return evidence
         return {'note': 'The QuickBooks connection changed. Ask me to refresh the inputs.', 'available': False}
     fresh = has(r'refresh|recheck|check (?:report inputs )?again|reload|force (?:a )?live', text(question))
     evidence = report_evidence(conversation, state['kind'], state['period'], cutoff=state.get('cutoff', ''), fresh=fresh)
-    if (evidence.get('available') or evidence.get('accounts')) and not evidence.get('pin'):
+    if not evidence.get('pin') and any(evidence.get(k) for k in ('available', 'figures', 'accounts', 'statements')):
         return {'note': 'I couldn’t confirm the source of the QuickBooks figures.', 'available': False}
     return evidence
 
@@ -450,7 +450,9 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         state['figure'] = focus
     known = _book_headlines(kind, evidence)
     ledger = workbook.ledger_coverage(evidence) if kind == 'accounts' else ''
-    data = bool(any(run.batches.values()) or workbook.has_observations(evidence))
+    schedules = workbook.statements(kind, evidence)
+    observed = workbook.has_observations(evidence, schedules)
+    data = bool(any(run.batches.values()) or observed)
     subject = TITLES[kind] + ' · ' + month_label(month)
     status = 'Inputs needed' if issues else 'Ready to prepare'
     links = []
@@ -472,7 +474,7 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         links.append(_file(state, 'Download incomplete draft' if data else 'Download checklist'))
     else:
         count = len(questions) - len(missing)
-        if (known or ledger and data) and not count:
+        if observed and not count:
             lines.append(f'I can start the {month_label(month)} {TITLES[kind].lower()} for {_label(case)} '
                          f'with QuickBooks. The {len(questions)} Finance inputs still need confirmation.')
         else:
@@ -494,6 +496,10 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
                 f"{f['label'].lower()} of {analysis.number(f)}" for f in known[:2]) + '.')
         if evidence.get('note'):
             lines.append(evidence['note'])
+        if schedules and preview:
+            count = sum(len(rows) for _, _, rows in schedules)
+            lines.append(f"The statement sheets show {count:,} QuickBooks {'line' if count == 1 else 'lines'} "
+                         "with separate detail and group columns.")
         if ledger:
             lines.append(ledger + (' See the Ledger accounts sheet for debits and credits.' if preview else ''))
         insights = [x for x in evidence.get('insights', []) if 'left income blank' not in x.casefold()]
@@ -792,7 +798,7 @@ def _control_comparison(conversation, case, request, previous, question, key):
         return None
     # Comparisons need only matching aggregate measures, not a second copy of each account.
     def summary(evidence):
-        return {k: v for k, v in evidence.items() if k != 'accounts'}
+        return {k: v for k, v in evidence.items() if k not in ('accounts', 'statements')}
     state = _context(request, key, 'comparison', books=summary(earlier), other_books=summary(later))
     lines = ['I matched the QuickBooks observations for these dates by measure, currency and accounting basis.',
              earlier['note'], later['note']]
@@ -1045,15 +1051,38 @@ def handle(conversation, question, previous, key, *, hint=None):
     current_rows = reports.active(case, period)
     row = current_rows.get(kind)
     view = reports.read(actor, row, rows=current_rows) if row else None
-    if action in (*DECISIONS, 'confirm', 'note', 'confirm_prompt', 'review_info'):
-        if (previous.get('stage') in ('gaps', 'preview') and not request.get('time_explicit')
-                and all(previous.get(k) == request.get(k) for k in ('kind', 'period', 'case_id'))):
-            state = dict(previous, key=str(key))
-            return Reply('This is an incomplete working copy. Finance needs a saved version prepared from the '
-                         'required records before it can be submitted for review or approved.',
-                         state=state, title=TITLES[kind], status='No decision taken',
-                         links=[_file(state, 'Download working copy')] if state['stage'] == 'preview' else [],
-                         suggestions=[REFRESH, 'Show my latest reports'], upload_case_id=state['case_id'])
+    # A dated preview is a different object from a saved monthly edition, even
+    # when the person repeats the month, cutoff or a reason in the next message.
+    private = (previous.get('stage') in ('gaps', 'preview', 'interim')
+               and all(previous.get(k) == request.get(k) for k in ('kind', 'period', 'case_id')))
+    interim = workbook.interim(kind, request.get('cutoff'))
+    if action == 'saved':
+        if not private or not view or request['version'] and request['version'] != view['version']:
+            return Reply('I couldn’t match that saved version to the current report. Choose a current version first.',
+                         title=TITLES[kind], status='No decision taken', state=dict(previous, key=str(key)),
+                         suggestions=['Show my latest reports', REFRESH])
+        return _edition(case, dict(request, action='summary'), key, view,
+                        message='I opened the separate saved monthly report for review.')
+    review = action in (*DECISIONS, 'confirm', 'note', 'confirm_prompt', 'review_info')
+    if (private or (interim and request.get('day_explicit'))) and (
+            review or has(r'confirm (?:approval|submission|return|support)', q)):
+        state = dict(previous, key=str(key)) if private else _context(dict(request, action='summary'), key, 'interim')
+        suggestions = [REFRESH, 'Show my latest reports']
+        note = 'Finance needs a saved version prepared from the required records before review.'
+        if view:
+            suggestions.insert(0, f"Open saved report v{view['version']}")
+            note = (f"There is a separate saved report for {month_label(period)}, v{view['version']}. "
+                    "Open that version to review its figures and available decisions.")
+        if state['stage'] == 'interim':
+            day = date.fromisoformat(state['cutoff']).strftime('%d %B %Y')
+            reason = f'Your cutoff is {day}. Finance review applies to a full calendar month.'
+        else:
+            reason = 'This private working copy cannot be submitted or approved.'
+        return Reply(reason + ' ' + note,
+                     state=state, title=TITLES[kind], status='No decision taken',
+                     links=[_file(state, 'Download working copy')] if state['stage'] == 'preview' else [],
+                     suggestions=suggestions, upload_case_id=state['case_id'])
+    if review:
         if not view:
             return Reply('There is no saved version to decide on. An incomplete chat preview cannot be approved.',
                          state=_context(request, key, 'ready'), title=TITLES[kind],
@@ -1065,7 +1094,6 @@ def handle(conversation, question, previous, key, *, hint=None):
             and has(r'what.s missing|what is missing|what.s still missing|which figures|support|gaps', q)
             and not has(r'input|inputs|records|files|again|refresh', q)):
         return _edition(case, dict(request, action='explain'), key, view, question, previous)
-    interim = workbook.interim(kind, request.get('cutoff'))
     if action == 'compare':
         partial = interim or workbook.interim(kind, request.get('other_cutoff'))
         if view and not partial:
@@ -1093,7 +1121,7 @@ def handle(conversation, question, previous, key, *, hint=None):
             return _edition(case, request, key, view)
         return Reply(f"There’s no active preparation for {_label(case)} in {month_label(period)}.",
                      state=_context(request, key, 'ready'), title=TITLES[kind], suggestions=['Generate it', REFRESH])
-    if view and (action in ('explain', 'summary', 'download') or
+    if view and (not private and action in ('explain', 'summary', 'download') or
                  action in ('generate', 'watch') and (view['state'] in ('approved', 'submitted') or
                                                      view['state'] == 'draft' and not view['stale'])):
         if not interim or (not request.get('time_explicit') and previous.get('stage') not in ('gaps', 'preview')):
@@ -1110,9 +1138,8 @@ def handle(conversation, question, previous, key, *, hint=None):
     if (missing or interim) and not evidence and has(r'quick[\s-]*books?|qbo', q):
         evidence = {'note': 'I couldn’t use company-wide QuickBooks records for this workspace. '
                             'They require Finance Lead access in the connected organisation home.'}
-    same_selection = all(previous.get(k, '') == request.get(k, '') for k in ('kind', 'period', 'cutoff', 'case_id'))
-    preview = action == 'preview' or (same_selection and previous.get('stage') == 'preview'
-                                      and action in ('download', 'explain'))
+    preview = action == 'preview' or (private and previous['stage'] == 'preview'
+                                      and action in ('download', 'explain', 'summary'))
     changed = preview and (previous.get('input_pin') != run.pin or previous.get('case_id') != str(case.pk)
                            or previous.get('cutoff', '') != request.get('cutoff', ''))
     answer = _readiness(conversation, case, request, key, run, evidence=evidence, preview=preview and not changed,
@@ -1155,8 +1182,9 @@ def download(conversation, state):
         if run.pin != state.get('input_pin'):
             raise ValidationError('The report inputs changed. Request a fresh draft.')
         data = workbook.preview(run, case, state)
-        suffix = ('incomplete' if any(run.batches.values()) or workbook.has_observations(state.get('books', {}))
-                  else 'checklist')
+        evidence = state.get('books', {})
+        observed = workbook.has_observations(evidence, workbook.statements(run.kind, evidence))
+        suffix = 'incomplete' if any(run.batches.values()) or observed else 'checklist'
         if not current(conversation, state):
             raise PermissionDenied
         event(actor, case, 'finance.report_chat_preview_exported', period=run.period, kind=run.kind,

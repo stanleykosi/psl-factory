@@ -4,6 +4,12 @@
 
 Use a single price check for each new usage preparation. Do not send the original multi-customer usage file. The coordinator and the three assigned specialists can read the accepted partition under the invoice_usage_check purpose only. In a real project the model, process F29, roles A03, A05 and A07, and purpose must be explicitly allowed. Preserve the signed project route, ordinary Finance review and separate delivery confirmation. No extra source review for a PMO milestone.
 
+## 14 December 2026 · Finance evidence and the assistant
+
+Authorise the company read again before serving the result or a workbook. An inventory result can supply the exact same count or first file page for 120 seconds in the same actor and grant scope. A refresh still requires a new read. Compare only amounts with one unambiguous counterpart in the same source, currency and basis. The server calculates changes and signed bar positions. A missing amount cannot supply either bar.
+
+Finance calls for a closing balance at month end. Do not add rows from different closing dates together. Preserve an accepted historical edition while requiring corrected evidence before that balance can support new preparation. A conversational request to approve a dated preview must never select a different saved edition implicitly. A client PDF, a delivery to the internal register and a confirmed external send are three distinct facts.
+
 ## 14 December 2026 · Chat authority, readings and voice
 
 Use native actions and typed reads for chat. A model may select a bounded question or propose intake text. It cannot supply consent, invent an assignee, bypass a stage, infer a missing amount or set an approval policy. A command uses the signed-in actor and current record checks. Earlier proposals cannot be replayed as fresh consent.

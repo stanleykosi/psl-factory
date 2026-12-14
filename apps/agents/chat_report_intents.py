@@ -115,6 +115,16 @@ def ledger_followup(question, previous):
                 and ledger_query(question))
 
 
+def saved_selection(question, previous):
+    """Only a deliberate read can move a private preview to its separate saved version."""
+    if previous.get('stage') not in ('gaps', 'preview', 'interim'):
+        return None
+    match = re.fullmatch(r'(?:please )?(?:open|show|inspect|view|read|select)(?: me)? (?:the )?(?:current )?'
+                         r'saved (?:report|version|edition)(?: (?:v|version )?([1-9]\d{0,8}))?(?: please)?', text(question))
+    if match:
+        return int(match[1] or '0')
+
+
 def references_books(question, previous):
     """Follow-ups on the report's accounting evidence stay attached to the right cutoff and workspace."""
     if ledger_followup(question, previous):
@@ -130,6 +140,8 @@ def matches(question, previous):
     stage = previous.get('stage')
     if stage == 'cancelled':
         stage = None
+    if saved_selection(question, previous) is not None:
+        return True
     if stage and has(r'what do i have|what.s on my plate|my work|dashboard|to.do|start (?:a |the )?process', q) and not has(REPORT, q):
         return False
     if stage and has(r'upload|import|attach|replace|support|what figures|confirm complete coverage|confirm|sure|ok|okay|do it|please do', q):
@@ -250,6 +262,9 @@ def intent(question, previous, hint=None):
                  r'preview|incomplete|partial|use what (?:you|we) have|with (?:what|the data) (?:you|we) (?:have|can find)', q)
     if re.fullmatch(CANCEL, q):
         return {'action': 'cancel'}
+    selected = saved_selection(question, previous)
+    if selected is not None:
+        return dict(action='saved', version=selected, kind=previous.get('kind', ''), period=previous.get('period', ''))
     if ledger_followup(question, previous):
         return {'action': 'ledger', 'kind': 'accounts', 'period': previous.get('period', '')}
     if stage == 'confirm' and confirmed(q, previous.get('review', 'submitted')):
@@ -333,6 +348,7 @@ def intent(question, previous, hint=None):
     if month == today.strftime('%Y-%m') and not cutoff and kind != 'forecast':
         cutoff = today.isoformat()
     return dict(action=action, kind=kind or '', period=month, cutoff=cutoff,
+                day_explicit=bool(explicit_period[1] if explicit_period else previous.get('day_explicit')),
                 other=periods[1][0] if len(periods) == 2 else previous.get('other', '') if stage == 'workspace' else '',
                 other_cutoff=periods[1][1] if len(periods) == 2 else previous.get('other_cutoff', '') if stage == 'workspace' else '',
                 latest=has('latest|most recent', q), time_explicit=bool(explicit_period))

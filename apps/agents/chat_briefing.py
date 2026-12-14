@@ -200,6 +200,51 @@ def _bids(conversation, allowed, items):
     return bool(queue['next_cursor'])
 
 
+def _month_check(conversation, allowed):
+    """An optional check for the last complete month. It is never a new assignment or a close deadline."""
+    from apps.finance import report_inputs, revenue
+    from apps.finance.report_calculations import period_after
+    from apps.finance.report_models import ReportEdition, ReportInput, ReportPreparation
+    from apps.policy.organisation_rules import current_set
+    from .chat_report_intents import today_local
+
+    case = conversation.case
+    rules = current_set(case.tenant, case.synthetic)
+    if not rules or str(rules.home_id) not in allowed or not revenue.finance_cases(
+            conversation.actor, lead=True).filter(pk=rules.home_id).exists():
+        return None
+    period = period_after(today_local(), -1)
+    scope = dict(case_id=rules.home_id, period=period, kind='accounts')
+    if ReportEdition.objects.filter(**scope).exists() or ReportPreparation.objects.filter(**scope).exists():
+        return None
+    required = report_inputs.REQUIRED['accounts']
+    recorded = set(ReportInput.objects.filter(case_id=rules.home_id, period=period, source__in=required)
+                   .values_list('source', flat=True).distinct())
+    missing = [report_inputs.SPECS[key][0] for key in required if key not in recorded]
+    if missing:
+        return dict(period=period, missing=missing, total=len(required))
+
+
+def check_prompt(period):
+    from .chat_report_intents import month_label
+    return f'Check management accounts inputs for {month_label(period)} at the company home'
+
+
+def follow_up(question, state):
+    """Use the date of the displayed briefing for a question about its gaps. Never infer an action."""
+    period = state.get('month_check')
+    if not period or not re.fullmatch(r'20\d\d-(?:0[1-9]|1[0-2])', period):
+        return ''
+    q = ' '.join(re.sub(r"[^\w]+", ' ', question.casefold()).split())
+    if re.fullmatch(r'(?:(?:ok|yes|please|chidi|can you|could you) )*(?:'
+                    r'(?:show|list|check|explain|review)(?: me)? (?:the |those |these |that |my )?(?:missing )?'
+                    r'(?:gaps?|files?|inputs?|records?|missing inputs?|missing records?|checklist|what s missing)|'
+                    r'what (?:s|is|else is) missing|which (?:ones|files|inputs|records) (?:are missing|do you need)|'
+                    r'what (?:records|files|inputs) do (?:you|we|i) (?:still )?need)(?: please)?', q):
+        return check_prompt(period)
+    return ''
+
+
 @read_observation
 def _snapshot(conversation):
     cases = _scope(conversation)
@@ -212,8 +257,11 @@ def _snapshot(conversation):
     else:
         limited |= _bids(conversation, ids, items)
     items.sort(key=lambda r: (not r['mine'], ('Review', 'Blocked', 'Next', 'Waiting', 'Team').index(r['group'])))
-    pin = digest([str(timezone.localdate()), sorted(ids), items, checked, bool(limited)])
-    return pin, items, checked, bool(limited), len(ids)
+    optional = _month_check(conversation, ids) if conversation.persona == 'chidi' and not items and not limited else None
+    values = [str(timezone.localdate()), sorted(ids), items, checked, bool(limited)]
+    if optional:
+        values.append(optional)
+    return digest(values), items, checked, bool(limited), len(ids), optional
 
 
 def current(conversation, state):
@@ -252,7 +300,9 @@ def handle(conversation, question, previous, key, *, hint=None):
             hello = 'You’re welcome' + (', ' + name if name else '') + '. '
         return Reply(hello + message + ' Tell me what you want to do, and I’ll ask for any missing details.',
                      title=f'Your {unit} assistant', suggestions=['What do I have left to do?', *ideas[:3]])
-    pin, items, checked, limited, spaces = _snapshot(conversation)
+    pin, items, checked, limited, spaces, optional = _snapshot(conversation)
+    if mode not in ('work', 'more'):
+        optional = None
     more = mode == 'more' and pin == previous.get('pin')
     if mode == 'more':
         mode = previous['mode']
@@ -274,7 +324,7 @@ def handle(conversation, question, previous, key, *, hint=None):
                 'exceptions': 'I didn’t find a blocker or overdue invoice in this check.' if finance else
                               'I didn’t find a blocker in this check.',
                 'waiting': 'I didn’t find anything waiting on others in this check.'}[mode]
-        if mode == 'work' and finance:
+        if mode == 'work' and finance and not optional and any('QuickBooks' in i for i in ideas):
             lead += ' I can check the books for this month separately, including any missing figures.'
     elif offset:
         lead = f'Here are items {offset + 1}–{offset + len(page)} of {len(visible)} from the same check.'
@@ -288,6 +338,14 @@ def handle(conversation, question, previous, key, *, hint=None):
         lead = name + ', ' + (lead if lead.startswith('I') else lead[0].lower() + lead[1:])
     lines = [lead]
     links, suggestions = [], []
+    if optional:
+        from .chat_report_intents import month_label
+        missing, period, total = optional['missing'], optional['period'], optional['total']
+        start = ' and '.join(missing[:2]).lower().replace('from hr', 'from HR')
+        lines.append(f'One useful check for {month_label(period)} · the company workspace is missing '
+                     f'{len(missing)} of {total} inputs for management accounts. I’d start with {start}. '
+                     'Ask “What’s missing?” for the full checklist.')
+        suggestions.append(check_prompt(period))
     for index, row in enumerate(page, offset + 1):
         lines.append(f"{index}. {row['group']} · {row['text']}")
         if row['action'] and row['action'] not in suggestions:
@@ -301,7 +359,10 @@ def handle(conversation, question, previous, key, *, hint=None):
         (' · Assignments, reports and invoice records checked.' if finance else ' · Assignments and bids checked.')))
     if not links or limited:
         links.append(link('My work', '/my-work'))
-    return Reply('\n\n'.join(lines), state=dict(pin=pin, mode=mode, offset=offset),
+    state = dict(pin=pin, mode=mode, offset=offset)
+    if optional:
+        state['month_check'] = optional['period']
+    return Reply('\n\n'.join(lines), state=state,
                  title=headings[mode], status='Partial check' if limited else 'Checked',
                  metrics=[metric('For you', personal), metric('Blocked or overdue', blocked), metric('Waiting', waiting)],
                  links=links[:6], suggestions=list(dict.fromkeys([*suggestions, *ideas]))[:4])

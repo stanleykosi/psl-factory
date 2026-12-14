@@ -19,7 +19,7 @@ from .assistant_models import AssistantTurn
 from .chat_types import Reply
 
 PROGRESS = {
-    'processes': 'Checking handoffs',
+    'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
     'books': 'Reading QuickBooks', 'lines': 'Checking the current step',
     'reports': 'Checking report inputs', 'briefing': 'Checking your work', 'guidance': 'Thinking it through',
 }
@@ -27,6 +27,9 @@ CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, 
 
 
 def _tool(name):
+    if name == 'accounting':
+        from . import chat_accounting
+        return chat_accounting
     if name == 'processes':
         from . import chat_processes
         return chat_processes
@@ -74,7 +77,7 @@ def _route(conversation, question, active, state, files):
     from . import chat_briefing, chat_books, chat_guidance, chat_lines, chat_processes, chat_reports
     q = question.casefold().strip()
     if files:
-        return active if active in ('reports', 'lines') else ''
+        return active if active in ('reports', 'lines', 'accounting') else ''
     if chat_processes.line_request(conversation, question):
         return 'lines'
     if chat_processes.matches(conversation, question, state if active == 'processes' else {}):
@@ -95,6 +98,10 @@ def _route(conversation, question, active, state, files):
     if books and not template and not (active == 'reports' and (
             chat_reports.references_books(question, state) or re.search(r'go ahead|anyway|proceed', q))):
         return 'books'
+    if conversation.persona == 'chidi' and not books and not template:
+        from . import chat_accounting
+        if chat_accounting.matches(conversation, question, state if active == 'accounting' else {}):
+            return 'accounting'
     if conversation.persona == 'chidi' and not books and active != 'lines':
         from . import chat_line_billing
         from .chat_line_tools import normal
@@ -197,7 +204,9 @@ def reserve(conversation, key, question, files):
     last = _last(conversation)
     previous = (last.operation or {}) if last and last.status == 'answered' else {}
     active = previous.get('tool', '')
-    name = _route(conversation, question, active, previous.get('state', {}), files)
+    follow_up = (_tool('briefing').follow_up(question, previous.get('state', {}))
+                 if active == 'briefing' and not files else '')
+    name = 'reports' if follow_up else _route(conversation, question, active, previous.get('state', {}), files)
     if not name:
         return None
     engine = _tool(name)
@@ -206,19 +215,23 @@ def reserve(conversation, key, question, files):
         active, last = '', None
     try:
         state = _state(conversation, last, name, files)
+        if follow_up and not _tool('briefing').current(conversation, previous['state']):
+            state = None
     except CHECK_ERRORS:
         if files:
             raise
         state = None
     defer = state is not None and (name in ('books', 'guidance') or files or (
-        name in ('lines', 'reports') and engine.needs_worker(conversation, question, state)))
-    operation = dict(tool=name, files=files, prior=str(last.pk) if last and active == name else '')
+        name in ('lines', 'reports', 'accounting') and engine.needs_worker(conversation, follow_up or question, state)))
+    operation = dict(tool=name, files=files, prior=str(last.pk) if last and (active == name or follow_up) else '')
+    if follow_up:
+        operation['briefing_check'] = True
     turn, created = AssistantTurn.objects.get_or_create(pk=key, defaults=dict(
         conversation=conversation, question=question, operation=operation))
     if not created:
         raise ValidationError('This request key has already been used.')
     if not defer:
-        reply = _changed() if state is None else engine.handle(conversation, line_request or question, state, str(key))
+        reply = _changed() if state is None else engine.handle(conversation, follow_up or line_request or question, state, str(key))
         if reply is None:
             reply = Reply('What would you like to check first?', suggestions=starters(conversation))
         _record(turn, reply, name, AssistantTurn.objects.filter(pk=turn.pk, status='queued'))
@@ -242,12 +255,20 @@ def execute(turn, claim):
         return _record(turn, _changed(), name, claim)
     try:
         state = _state(conversation, last, name, op.get('files', []))
+        prompt = turn.question
+        if op.get('briefing_check'):
+            prior = last.operation if last and last.status == 'answered' else {}
+            if name != 'reports' or not prior or prior.get('tool') != 'briefing':
+                return _record(turn, _changed(), name, claim)
+            prompt = _tool('briefing').follow_up(turn.question, prior['state'])
+            if not prompt or not _tool('briefing').current(conversation, prior['state']):
+                return _record(turn, _changed(), name, claim)
     except CHECK_ERRORS:
         return _record(turn, _changed(), name, claim)
     if not claim.exists():
         return False
     start = _tool('processes').line_request(conversation, turn.question) if name == 'lines' and not last else ''
-    reply = engine.handle(conversation, start or turn.question, state, str(turn.pk),
+    reply = engine.handle(conversation, start or prompt, state, str(turn.pk),
                           hint={'attached': True} if op.get('files') else None)
     check(conversation.actor, conversation)
     if not reply:
@@ -290,7 +311,8 @@ def public_result(turn):
         return op.get('result')
     if turn.status in ('queued', 'running') and op.get('tool') in PROGRESS:
         name = op['tool']
-        return Reply('', title=PROGRESS[name], status=PROGRESS[name]).display(name, turn.created_at.isoformat())
+        return Reply('', title=PROGRESS[name], status=PROGRESS[name]).display(
+            'lines' if name == 'accounting' else name, turn.created_at.isoformat())
     return None
 
 

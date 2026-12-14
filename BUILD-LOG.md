@@ -4,6 +4,10 @@
 
 Combined the signed billing records, payment states and project Money tab with the six Finance outcomes. Kept the automatic path from a PMO milestone to the Finance queue. A new usage preparation can supply one checked set of quantities, prices and totals to its specialists under a separate model permission. The Finance Lead resolves exceptions within the same invoice. Existing requests retain their original intake identity.
 
+## 14 December 2026 · Finance evidence and the assistant
+
+Integrated the Finance delivery and tax review changes through 1d6eba675. Preserved the single-use email reservation and case revision on the chat route in addition to the shared recipient and document check. Connected separate accounting schedules, missing account-number checks, period comparisons and reviewed Finance control dates. Matched the API schema in contracts and the Next handoff using the Railway generator. The first three design services reached a successful deployment on 16cdb3343 and the worker passed its migration check. That deployment predates this combined increment.
+
 ## 14 December 2026 · Operational assistant
 
 Joined the invoice settings and report preparation histories using the shared Finance 0096 migration. Added the nullable Agents 0026 turn state and short-lived encrypted accounting cache. Connected the assistant to native department queues, verified accounting reads, the report coordinator, invoice services and PMO stations. Kept calculations, approvals and effects in their existing services.

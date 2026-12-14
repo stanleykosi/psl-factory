@@ -215,6 +215,84 @@ class ReportChatTests(TestCase):
         self.ask('Confirm approval', decision, conversation=lead)
         self.assertEqual(ReportAction.objects.filter(action='approved').count(), 1)
 
+    def test_private_cutoff_cannot_redirect_a_review_even_when_the_month_is_repeated(self):
+        self.bills()
+        self.generate('receivables')
+        draft = self.ask('Show January 2026 receivables')
+        proposal = self.ask('Submit for review because I checked the records', draft)
+        submitted = self.ask('Confirm submission', proposal)
+        lead = self.supervisor
+        gaps = self.ask('Generate receivables as of 15 January 2026', conversation=lead)
+        self.assertEqual(gaps.state['stage'], 'gaps')
+        preview = self.ask('Go ahead anyway', gaps, conversation=lead)
+        self.assertEqual(preview.state['stage'], 'preview')
+        for prior, phrase in [
+            (gaps, 'Approve January 2026 receivables because I checked the ledger'),
+            (preview, 'Can I approve this report for January 2026?'),
+            (preview, 'Return January 2026 receivables because the creditor is missing'),
+            (preview, 'Approve receivables as of 15 January 2026 because I checked the ledger'),
+        ]:
+            paused = self.ask(phrase, prior, conversation=lead)
+            self.assertEqual(paused.status, 'No decision taken')
+            self.assertEqual(paused.state['stage'], prior.state['stage'])
+            self.assertEqual(paused.state['cutoff'], '2026-01-15')
+            self.assertNotIn('edition', paused.state)
+            self.assertIn('Open saved report v1', paused.suggestions)
+        ignored = self.ask('Confirm approval', paused, conversation=lead)
+        self.assertEqual(ignored.status, 'No decision taken')
+        copy = self.ask('Download the draft', ignored, conversation=lead)
+        self.assertEqual(copy.state['stage'], 'preview')
+        self.assertIn('incomplete', chat.download(lead, copy.state)[0])
+        mismatch = self.ask('Open saved report v9', copy, conversation=lead)
+        self.assertEqual(mismatch.status, 'No decision taken')
+        self.assertEqual(ReportAction.objects.count(), 1)
+        selected = self.ask('Open saved report v1', mismatch, conversation=lead)
+        self.assertEqual(selected.state['edition'], submitted.state['edition'])
+        self.assertNotIn('cutoff', selected.state)
+        decision = self.ask('Approve this report because I checked the ledger', selected, conversation=lead)
+        self.assertEqual(decision.state['stage'], 'confirm')
+        self.assertFalse(ReportAction.objects.filter(action='approved').exists())
+        approved = self.ask('Confirm approval', decision, conversation=lead)
+        self.assertEqual(approved.state['status'], 'approved')
+
+    def test_direct_interim_review_requires_opening_the_monthly_edition(self):
+        self.bills()
+        self.generate('receivables')
+        draft = self.ask('Show January 2026 receivables')
+        proposal = self.ask('Submit for review because I checked the records', draft)
+        submitted = self.ask('Confirm submission', proposal)
+        lead = self.supervisor
+        for prior in (None, self.ask('Show January 2026 receivables', conversation=lead)):
+            paused = self.ask('Approve receivables as of 15 January 2026 because I checked the ledger',
+                              prior, conversation=lead)
+            self.assertEqual(paused.status, 'No decision taken')
+            self.assertEqual(paused.state['stage'], 'interim')
+            self.assertIn('15 January 2026', paused.answer)
+            self.assertNotIn('edition', paused.state)
+            self.assertIn('Open saved report v1', paused.suggestions)
+            ignored = self.ask('Confirm approval', paused, conversation=lead)
+            self.assertEqual(ignored.status, 'No decision taken')
+            selected = self.ask('Open saved report v1', ignored, conversation=lead)
+            self.assertEqual(selected.state['edition'], submitted.state['edition'])
+            self.assertNotIn('cutoff', selected.state)
+        month_end = self.ask('Approve receivables as of 31 January 2026 because I checked the ledger', conversation=lead)
+        self.assertEqual(month_end.state['stage'], 'confirm')
+        self.assertFalse(ReportAction.objects.filter(action='approved').exists())
+
+    def test_full_month_private_download_stays_private_until_saved_version_is_selected(self):
+        self.supply('bills', '2026-01-03,B,Example,I1,2026-01-13,invoice,700,50')
+        saved = self.generate('receivables')
+        gaps = self.ask('Check report inputs for January 2026 receivables')
+        preview = self.ask('Go ahead anyway', gaps)
+        blocked = self.ask('Submit receivables for January 2026 because I checked the schedule', preview)
+        self.assertEqual(blocked.status, 'No decision taken')
+        copy = self.ask('Download the draft', blocked)
+        self.assertEqual(copy.state['stage'], 'preview')
+        self.assertIn('incomplete', chat.download(self.chat, copy.state)[0])
+        selected = self.ask('Show the saved version', copy)
+        self.assertEqual(selected.state['edition'], saved['id'])
+        self.assertFalse(ReportAction.objects.exists())
+
     def test_wait_resume_all_templates_and_private_copies(self):
         waiting = self.ask('Prepare management accounts for 2026-01')
         request = self.ask(chat.WATCH, waiting)
@@ -292,6 +370,13 @@ class ReportChatTests(TestCase):
         selected = self.ask('Workspace 2', prompt, conversation=department)
         self.assertEqual(selected.state['case_id'], str(self.case.pk))
         self.assertFalse(chat.current(self.chat, prompt.state))
+        ask = self.ask('Approve receivables as of 15 January 2026', conversation=department)
+        self.assertEqual(ask.state['stage'], 'workspace')
+        self.bills()
+        self.generate('receivables')
+        paused = self.ask('Workspace 2', ask, conversation=department)
+        self.assertEqual(paused.state['stage'], 'interim')
+        self.assertIn('Open saved report v1', paused.suggestions)
         sole = self.ask('Generate management accounts for January 2026')
         self.assertEqual(sole.state['case_id'], str(self.case.pk))
         self.assertNotEqual(str(other.pk), sole.state['case_id'])
@@ -373,7 +458,9 @@ class ReportChatTests(TestCase):
                             {'group': 'GrandTotal', 'Summary': {'ColData': [
                                 {'value': 'Total'}, {'value': '175.55'}, {'value': '175.55'}]}}]}}
             income = '250' if start == '2026-02-01' else '175'
-            rows = [{'group': 'Income', 'Summary': {'ColData': [{'value': 'Income'}, {'value': ''}]}},
+            rows = [{'group': 'Income', 'Header': {'ColData': [{'value': 'Income'}]},
+                     'Rows': {'Row': [{'ColData': [{'value': 'One detail', 'id': '20'}, {'value': '0'}]}]},
+                     'Summary': {'ColData': [{'value': 'Income'}, {'value': ''}]}},
                     {'group': 'NetIncome', 'Summary': {'ColData': [{'value': 'Net income'}, {'value': income}]}}]
             return {'Header': {'ReportName': name, 'StartPeriod': start, 'EndPeriod': end,
                                'Currency': 'NGN', 'ReportBasis': 'Accrual'},
@@ -392,6 +479,8 @@ class ReportChatTests(TestCase):
         self.assertFalse(chat.current(self.chat, gaps.state))
         unpinned = dict(gaps.state, books=dict(gaps.state['books'], pin=''))
         self.assertFalse(chat.current(lead, unpinned))
+        statement_only = dict(gaps.state, books={'statements': gaps.state['books']['statements']})
+        self.assertFalse(chat.current(lead, statement_only))
         n = requests.call_count
         self.assertGreater(n, 0)
         self.assertFalse(chat.needs_worker(lead, 'Go ahead anyway', gaps.state))
@@ -407,6 +496,12 @@ class ReportChatTests(TestCase):
         book = Book(chat.download(lead, preview.state)[1])
         self.assertIsNone(book.value('QuickBooks observations', 'B5'))
         self.assertEqual(book.value('QuickBooks observations', 'B6'), Decimal(250))
+        self.assertEqual(book.value('QuickBooks P&L', 'A5'), '0042')
+        self.assertEqual(book.value('QuickBooks P&L', 'C5'), Decimal(0))
+        self.assertEqual(book.label('QuickBooks P&L', 'F5'), 'Income')
+        self.assertIsNone(book.value('QuickBooks P&L', 'D6'))
+        self.assertEqual(book.value('QuickBooks P&L', 'D7'), Decimal(250))
+        self.assertNotIn('QuickBooks cash flow', book.paths)
         self.assertIn('2 of 4 trial balance lines', preview.answer)
         tab = 'Ledger accounts'
         self.assertIn('WAT', book.label(tab, 'F1'))
@@ -448,6 +543,8 @@ class ReportChatTests(TestCase):
         self.assertIn('Up ₦75.00', change.answer)
         self.assertNotIn('accounts', change.state['books'])
         self.assertNotIn('accounts', change.state['other_books'])
+        self.assertNotIn('statements', change.state['books'])
+        self.assertNotIn('statements', change.state['other_books'])
         copy = self.ask('Download comparison', change, conversation=lead)
         comparison = Book(chat.download(lead, copy.state)[1])
         self.assertIsNone(comparison.value('Comparison', 'D5'))
@@ -602,3 +699,62 @@ class ReportChatTests(TestCase):
         self.assertEqual(tab.find(MAIN + 'autoFilter').get('ref'), 'A4:F14')
         self.assertFalse(any(formula for _, formula in values.values()))
         self.assertFalse(ReportEdition.objects.exists())
+
+    def test_private_statement_tabs_match_the_dated_company_reports_without_prefilling_psl_cells(self):
+        from apps.finance.report_books import MAIN, xml
+        from apps.agents.chat_report_layout import STATEMENT_TABS
+        def report(name):
+            return dict(name=name, start='2026-11-01', end='2026-11-30', currency='NGN', basis='Accrual',
+                        columns=[['', 'Account'], ['Total', 'Money']],
+                        rows=[
+                            dict(cells=['=SUM(A1:A2)', '-25.20'], account_code='0007', parent='Main', section='Top'),
+                            dict(cells=['Explicit zero', '0'], section='Top'),
+                            dict(cells=['Missing', None], section='Top'),
+                            dict(cells=['Total', '31'], total=True, group='Top', account_code='must be ignored')])
+        evidence = dict(available=False, start='2026-11-01', end='2026-11-30', as_of='30 Nov 2026, 17:46 WAT',
+                        figures=[], gaps=[], note='Synthetic statement controls',
+                        statements=[report(name) for name in STATEMENT_TABS])
+        for kind, expected, template, cell in [
+                ('accounts', list(STATEMENT_TABS.values()), 'Income statement', 'H27'),
+                ('units', ['QuickBooks P&L'], 'Income stat', 'X14'),
+                ('receivables', [], 'SUMMARY', 'B168'),
+                ('forecast', ['QuickBooks cash flow'], 'Sheet1', 'B34')]:
+            with self.subTest(kind=kind):
+                period = '2026-12' if kind == 'forecast' else '2026-11'
+                run = generation.Run(self.case, period, kind, self.member).calculate()
+                state = dict(books=evidence, as_of='30 Nov 2026')
+                book = Book(chat_report_book.preview(run, self.case, state))
+                self.assertEqual([s for s in book.paths if s in STATEMENT_TABS.values()], expected)
+                self.assertIsNone(book.value(template, cell))
+                for tab in expected:
+                    self.assertEqual(book.label(tab, 'F1'), evidence['as_of'])
+                    self.assertEqual(book.label(tab, 'B2'), evidence['start'])
+                    self.assertEqual(book.label(tab, 'D2'), evidence['end'])
+                    self.assertEqual(book.label(tab, 'F2'), 'Accrual')
+                    self.assertEqual(book.label(tab, 'G2'), 'NGN')
+                    self.assertEqual(book.value(tab, 'A5'), '0007')
+                    self.assertEqual(book.read(tab)['B5'], ('=SUM(A1:A2)', ''))
+                    self.assertEqual(book.value(tab, 'C5'), Decimal('-25.20'))
+                    self.assertIsNone(book.value(tab, 'D5'))
+                    self.assertEqual(book.value(tab, 'F5'), 'Top')
+                    self.assertEqual(book.value(tab, 'G5'), 'Main')
+                    self.assertEqual(book.value(tab, 'C6'), Decimal(0))
+                    self.assertIsNone(book.value(tab, 'C7'))
+                    self.assertIsNone(book.value(tab, 'A8'))
+                    self.assertIsNone(book.value(tab, 'C8'))
+                    self.assertEqual(book.value(tab, 'D8'), Decimal('31'))
+                    sheet = xml(book.archive.read(book.paths[tab]))
+                    self.assertEqual(sheet.find(MAIN + 'autoFilter').get('ref'), 'A4:G8')
+                    self.assertEqual(sheet.find(f".//{MAIN}c[@r='D8']").get('s'), '4')
+        self.assertFalse(ReportEdition.objects.exists())
+        self.assertFalse(ReportInput.objects.exists())
+
+    def test_statement_projection_excludes_duplicate_reports_wrong_dates_and_ambiguous_amounts(self):
+        source = dict(name='ProfitAndLoss', start='2026-11-01', end='2026-11-30', currency='NGN',
+                      columns=[['Account', 'Account'], ['Total', 'Money']], rows=[{'cells': ['Income', '0']}])
+        for contents in [[source, source], [dict(source, empty=True)], [dict(source, currency='')],
+                         [dict(source, end='2026-12-01')], [dict(source, name='GeneralLedger')],
+                         [dict(source, columns=[*source['columns'], ['Previous', 'Money']],
+                               rows=[{'cells': ['Income', '10', '20']}])]]:
+            evidence = dict(statements=contents, start='2026-11-01', end='2026-11-30')
+            self.assertEqual(chat_report_book.statements('accounts', evidence), [])
