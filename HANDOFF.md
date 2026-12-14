@@ -1,3 +1,7 @@
+## 15 December 2026 · Brief leadership and verify the next step
+
+After a monthly QuickBooks summary, try “What should I tell the CEO?” and “Give me the short version”. Check the provisional label, month and gaps. Do not share unreviewed amounts as final. For verified delivery with changed evidence, use “Reassess delivery evidence” with the work number. Only the current manager with the relevant rights can confirm a new review. The chat preserves the earlier record and does not deploy anything.
+
 ## 15 December 2026 · Review the source before sharing
 
 Start with the Finance Lead in docs/runbooks/agent-chat-demo.md. Confirm the reporting dates, the open inputs and the missing account number before presenting November’s private draft. A full report still needs the native Finance checks. Try a long conversation, load earlier messages, rename and pin it, then archive and restore it. Archive affects personal history only. Keep the release code aligned across both Railway environments while leaving the books and credentials in their own environment.

@@ -126,6 +126,7 @@ jobs:
               tests.test_assistant_history tests.test_department_assistant
               tests.test_assistant_payroll_aggregate tests.test_assistant_payroll_aggregate_walkthrough
               tests.test_chat_briefing_queue
+              tests.test_chat_delivery_reassessment tests.test_factory_delivery
           - group: Finance
             suites: >-
               tests.test_chat_operations tests.test_chat_reports tests.test_chat_billing

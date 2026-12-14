@@ -1,22 +1,29 @@
 """Owner-supplied delivery records, independent gate checks and post-release handoff."""
 import re
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import F
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
 from apps.core.factory_api import delivery
+from apps.core.services import lock_case
 from apps.documents.contracts import digest
+from apps.identity.models import Grant
 from apps.identity.services import can, require
 from apps.pmo import approvals, delivery as domain, gates
 from apps.pmo.models import DeliverySource, GateRecord, MeetingVersion
 from apps.policy.services import decision_authority
+from apps.workflows import factory, factory_delivery as workflow
+from apps.workflows.models import FactoryWork
 
 from .chat_line_actions import recorded
 from .chat_line_delivery import actual_release
 from .chat_line_reviews import evidence, show, versions
-from .chat_line_tools import Unavailable, invoke, past
+from .chat_line_tools import Unavailable, invoke, normal, past
 
 LABELS = {
     'capture_source': 'Record delivery source', 'verify_source': 'Verify delivery source',
@@ -127,7 +134,91 @@ def available(f, panel, dossier, requested):
     return permitted
 
 
-def apply(f, action):
+def reassessment(actor, row):
+    """A failed verification alone can mean lost access. Require a real successor to the verified inputs."""
+    if (row.definition != workflow.DEFINITION or row.status != 'verified' or row.cancel_requested
+            or row.lease_until and row.lease_until > timezone.now()):
+        return None
+    try:
+        factory.access(actor, row.case, 'factory.manage', workflow.DEFINITION)
+        dossier = workflow.subject(row, actor)
+        domain.ensure_open(dossier)
+        ready = workflow.prepared(row)
+        if not ready or domain.latest(dossier, 'release_outcome', False):
+            return None
+        require(ready.actor, row.case, 'delivery.manage')
+        before = ready.snapshot
+        try:
+            current = domain.readiness_inputs(dossier)
+        except ValidationError as exc:
+            # The native service stops at an obsolete request before returning any inputs.
+            # Fail closed for every other validation failure, including an unknown future hold.
+            if getattr(exc, 'code', None) != domain.REQUEST_INPUTS_CHANGED:
+                return None
+            request = domain.latest(dossier, 'glpi_request')
+            if request.pk != before.get('request_id') or request.snapshot != before.get('upstream'):
+                return None
+            current = dict(upstream=domain.upstream(dossier), request_id=request.pk,
+                           glpi=domain.verified_gates(dossier, domain.GLPI_GATES, request.data['external_ref']))
+            if current['upstream'] == request.snapshot:
+                return None
+    except (PermissionDenied, ValidationError):
+        return None
+    changes = []
+    prior = before.get('upstream') or {}
+    if current['upstream'] != prior:
+        if current['upstream']['gates'] != prior.get('gates'):
+            changes.append('delivery approvals')
+        if current['upstream']['planning_id'] != prior.get('planning_id'):
+            changes.append('Planning approval')
+        if current['upstream']['kickoff_id'] != prior.get('kickoff_id'):
+            changes.append('kickoff record')
+    if current['request_id'] != before.get('request_id'):
+        changes.append('release request')
+    if current['glpi'] != before.get('glpi'):
+        changes.append('GLPI approvals')
+    if not changes:
+        return None
+    pin = digest([actor.pk, str(row.case_id), row.case.revision, row.pk, row.revision, row.source_head_id,
+                  dossier.pk, ready.pk, before, current])
+    return {'pin': pin, 'changed': ', '.join(changes)}
+
+
+def review_reason(value):
+    if normal(value) in {'', 'skip', 'unknown', 'none', 'confirm', 'yes', 'go ahead', 'confirm delivery reassessment'}:
+        raise ValueError
+    return value.strip()
+
+
+def reassess(f, row):
+    proposal = reassessment(f.actor, row)
+    if not proposal or f.state.get('release_reassessment', proposal['pin']) != proposal['pin']:
+        raise Unavailable('I can’t confirm a change to this verified delivery under your current access. '
+                          'Review the release checks before requesting another assessment.')
+    f.state['release_reassessment'] = proposal['pin']
+    f.facts.append(('Changed evidence', proposal['changed']))
+    reason = f.field('reason', 'Your reason', 'What changed, and why should I reopen this readiness check?',
+                     parse=review_reason)
+    f.confirm('Confirm delivery reassessment', [proposal, reason],
+              'I’ll return this work for a fresh readiness check. The prior record and budget stay in place. '
+              'This does not approve or dispatch a deployment.')
+    # Serialize with both native work actions and project evidence changes. Recheck under those locks.
+    with transaction.atomic():
+        locked = FactoryWork.objects.select_for_update(of=('self',)).select_related('source_head').get(
+            pk=row.pk, case_id=row.case_id, definition=workflow.DEFINITION)
+        locked.case = lock_case(f.actor, row.case_id, 'factory.manage', row.case.revision)
+        list(Grant.objects.select_for_update().filter(case_id=row.case_id).order_by('pk').values_list('pk', flat=True))
+        actor = get_object_or_404(get_user_model(), pk=f.conversation.actor_id, is_active=True)
+        if reassessment(actor, locked) != proposal:
+            raise Unavailable('The delivery evidence changed. Review the current release checks again.')
+        workflow.reassess(actor, locked.pk, row.revision, reason)
+    return recorded(f, 'I reopened this delivery for a readiness check. No deployment was approved or sent.',
+                    suggestions=['Show release checks'])
+
+
+def apply(f, action, row):
+    if action == 'reassess_release':
+        return reassess(f, row)
     pk = f.state['work_id']
     panel = f.read(delivery.release_register, pk)
     dossier = domain.dossier_for(f.case, panel['dossier_id'], current=False)
@@ -137,8 +228,14 @@ def apply(f, action):
         lines = [f"{r['title']} · {r['status']} · {r['authority']}" for phase in panel['phases'] for r in phase['checks']]
         if panel['release']:
             lines.insert(0, 'Observed release · ' + panel['release']['reference'] + ' · ' + panel['release']['released_at'])
+        suggestions = [label for key, label in LABELS.items() if key in allowed] + ['Show planning exit']
+        proposal = reassessment(f.actor, row)
+        if proposal:
+            lines.insert(0, 'Changed since verification · ' + proposal['changed'])
+            suggestions.insert(0, 'Reassess delivery evidence')
+            f.state['release_reassessment'] = proposal['pin']
         return show(f, '\n'.join(lines) or 'No current checks are available.', status='Release checks',
-                    suggestions=[label for key, label in LABELS.items() if key in allowed] + ['Show planning exit'])
+                    suggestions=suggestions)
     if action not in allowed:
         raise Unavailable('This delivery needs the current source, authority and earlier decisions before this step.')
     body = dict(**versions(panel), action=action)

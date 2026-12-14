@@ -127,7 +127,7 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       const writes = track(page);
       await page.goto(`/assistant/${id(11)}`);
       await page.getByRole('button', { name: 'Which milestones are late?' }).click();
-      await page.getByRole('button', { name: /sources/i }).click();
+      await page.getByRole('button', { name: 'Choose sources', exact: true }).click();
       await page.getByRole('checkbox', { name: 'Workspace' }).check();
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Send' }).click();

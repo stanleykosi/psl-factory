@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Rehearsal follow-ups on Railway
+
+PostgreSQL 16 passed 17 delivery cases, including concurrency and changed approvals, three invoice journeys including PDF download and pre-issue date rejection, five cold recoveries and seven application recovery checks. The isolated assistant suite passed three leadership briefing scenarios and four reassessment cases with permissions, stale evidence and replay. The focused frontend run passed 112 checks with lint and type checking. These tests used the real application services with external fixtures. Production rehearsal is a separate check.
+
 ## 15 December 2026 · Production observations and history checks
 
 On 95d4fa76d, 6,396 frontend tests and 14 Chromium scenarios passed on Railway alongside lint and type checking. Production Chromium confirmed one request for the first turn, 30 Finance turns on desktop, 12 Finance and six PMO turns on mobile. The QuickBooks inventory took 3.30 s, then 0.43 s from cache. The November workbook had 14 tabs, three statement schedules, six gaps and 141 ledger rows with 140 linked numbers. Simulated audio produced editable text twice with no audio requests. This run did not check a human microphone or authorise a financial action.

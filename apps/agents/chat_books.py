@@ -802,6 +802,8 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
         if view in AGEING[0]:
             suggestions = ['QuickBooks receivables detail', 'Prepare receivables for ' + start[:7], 'Show QuickBooks cash flow']
     if view == 'summary':
+        if len(periods) == 1 and details and start.endswith('-01') and start[:7] == end[:7]:
+            suggestions[1] = 'What should I tell the CEO?'
         if not has(ADVICE, q):
             suggestions.insert(1, 'What stands out in these numbers?')
         lines.append('These are the company’s accounting reports. Finance has not verified a PSL close through this chat.')

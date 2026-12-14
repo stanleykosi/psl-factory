@@ -322,6 +322,15 @@ try {
       assert(repeat.reply.result.status.includes('Cached'), 'cache did not hit');
       assert.deepEqual(repeat.reply.result.metrics,summary.reply.result.metrics);
       assert.equal(polls,0, 'complete cached summary waited for a worker');
+      if (live && mode === 'full') {
+        const brief = await ask('leadership briefing','What should I tell the CEO?',/provisional/i,'reports');
+        assert(!brief.reply.started_work_id);
+        assert(brief.answer.includes(lastMonth) && /QuickBooks/i.test(brief.answer));
+        assert(/inputs? still need|check/.test(brief.answer));
+        const shorter = await ask('talking points','Give me the short version',/provisional/i,'reports');
+        assert.equal(polls,0);
+        assert(shorter.answer.includes(lastMonth) && shorter.answer.length < brief.answer.length);
+      }
     }
     if(running('reports','spot')){
       await ask('report choices','Can you generate a report for me?',/which report/i,'reports');

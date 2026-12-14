@@ -6,9 +6,9 @@
     "inputs": "Customer sales, delivery and rates, payroll totals, shared costs, budgets, period adjustments, customer allocations, spendable accounts and future commitments need business confirmation."
   },
   "operations_chat_20261214": {
-    "implemented": "Finance and PMO chat with role-aware work, process starts, invoice controls, plan and service-activity confirmation, report readiness and missing input guidance, dated QuickBooks analyses, incomplete workbooks, corrections, on-device dictation and personal history with read-only older messages.",
+    "implemented": "Finance and PMO chat with role-aware work, process starts, invoice controls, plan and service-activity confirmation, report readiness and missing input guidance, dated QuickBooks analyses, incomplete workbooks, corrections, on-device dictation, monthly leadership briefings, authorised delivery reassessment and personal history with read-only older messages.",
     "tested": "Live Finance and PMO rehearsal covered 26 QuickBooks record types, attachments, private drafts, editable voice, source controls, 45 Finance and 63 PMO process choices. PostgreSQL and browser results are recorded in BUILD-TESTS.md.",
-    "next": "Rehearse conversation history and PMO work coverage, then verify the shared GitHub and Railway revisions.",
+    "next": "Rehearse the handoff from a single month in QuickBooks, shorter talking points, personal history and PMO work coverage on the shared release.",
     "limits": "No report is certified by an assistant response. Source-only events and role-dependent decisions remain governed by the native services."
   },
   "finance_generation_20261213": {

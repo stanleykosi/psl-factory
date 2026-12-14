@@ -83,6 +83,7 @@ TRANSITIONS = {
         'record_glpi_request': r'record (?:the )?(?:release|glpi) request',
         'record_progress': r'record (?:the )?delivery progress',
         'prepare_readiness': r'prepare release readiness',
+        'reassess_release': r'reassess (?:the |this )?(?:changed |verified |prior )?(?:delivery|release) (?:evidence|readiness|checks|gates)',
     },
     'delivery-handover/v1': {
         'support_sources': r'(?:correct|replace|update|edit) (?:the |this )?(?:support )?handover (?:inputs|sources|documents)',
@@ -361,6 +362,12 @@ def current(conversation, state):
             if row.definition != 'delivery-go-live/v1' or cache_read(
                     conversation, ('go_live_document', row.pk, pk),
                     lambda: document(conversation.actor, row, pk).payload_sha256) != signature:
+                return False
+        if state.get('release_reassessment'):
+            from .chat_line_release import reassessment
+            proposal = cache_read(conversation, ('reassess_release', row.pk),
+                                  lambda: reassessment(conversation.actor, row))
+            if not proposal or proposal['pin'] != state['release_reassessment']:
                 return False
         if state.get('release_options'):
             from apps.documents.contracts import digest
@@ -641,7 +648,7 @@ def apply(f):
         if row.definition == steps.PLAN:
             return steps.planning_step(f, action, row)
         if row.definition == steps.RELEASE:
-            return steps.delivery_step(f, action)
+            return steps.delivery_step(f, action, row)
         if row.definition == steps.SUPPORT:
             from . import chat_line_support as support
             if action in ('support_record', 'support_replies'):

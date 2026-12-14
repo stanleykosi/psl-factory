@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Finance briefings and changed delivery evidence
+
+Ask Chidi what to tell the CEO after checking a single month. The briefing labels working figures and QuickBooks separately, describes open inputs and keeps an interim reading separate from a monthly report. Tola can ask the authorised manager for the reason to reassess a verified delivery when its evidence has changed. A second check under lock is required for that exact confirmation.
+
 ## 15 December 2026 · Personal history and live work
 
 API 1.126.0 lets staff page through recent, pinned and archived conversations and load the earlier messages of long exchanges. Only the owner can organise a thread. Read access is checked again with each page. The work overview avoids preparing unused delivery detail panels. PMO still sees outstanding client decisions after a statement of work is verified. Finance includes the latest Lagos reporting dates and issue-before-send checks.

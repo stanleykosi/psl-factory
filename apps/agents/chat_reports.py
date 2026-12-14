@@ -85,7 +85,7 @@ def needs_worker(conversation, question, previous, *, hint=None):
         from .chat_books import can_read
         return bool(can_read(conversation))
     if (not request.get('kind') or request['action'] not in
-            ('readiness', 'summary', 'generate', 'preview', 'explain', 'download', 'watch')):
+            ('readiness', 'summary', 'generate', 'preview', 'explain', 'download', 'watch', 'brief')):
         return False
     if not request.get('period') and not request.get('latest') and not (
             request['action'] in ('summary', 'download', 'explain') and
@@ -586,6 +586,15 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         suggestions.extend(['Generate it', REFRESH])
     elif preview:
         suggestions.append(REFRESH)
+    if request.get('action') == 'brief' and not message:
+        day = date.fromisoformat(cutoff).strftime('%d %B %Y') if interim else ''
+        lines = [f'{_label(case)} · {subject} · Provisional',
+                 analysis.briefing(run, evidence, known, missing, differences, day, request.get('concise', False))]
+        if interim:
+            metrics = [item for item in metrics if item['detail'].startswith('QuickBooks')]
+        if not request.get('concise'):
+            suggestions.insert(1, 'Give me the short version')
+        subject = 'Finance briefing · ' + month_label(month)
     links.append(link('Check inputs', _url(state)))
     return Reply('\n\n'.join(lines), state=state, title=subject, status=status, metrics=metrics,
                  links=links, sources=[_source(state)], suggestions=suggestions[:4],
@@ -1215,10 +1224,11 @@ def handle(conversation, question, previous, key, *, hint=None):
             return _edition(case, request, key, view)
         return Reply(f"There’s no active preparation for {_label(case)} in {month_label(period)}.",
                      state=_context(request, key, 'ready'), title=TITLES[kind], suggestions=['Generate it', REFRESH])
-    if view and (not private and action in ('explain', 'summary', 'download') or
+    if view and (not private and action in ('explain', 'summary', 'download', 'brief') or
                  action in ('generate', 'watch') and (view['state'] in ('approved', 'submitted') or
                                                      view['state'] == 'draft' and not view['stale'])):
-        if not interim or (not request.get('time_explicit') and previous.get('stage') not in ('gaps', 'preview')):
+        if not interim or (action != 'brief' and not request.get('time_explicit')
+                           and previous.get('stage') not in ('gaps', 'preview')):
             return _edition(case, request, key, view, question, previous)
     if action == 'watch' and not interim:
         progress = preparation.request_run(actor, case.pk, period, kind)
@@ -1233,7 +1243,7 @@ def handle(conversation, question, previous, key, *, hint=None):
         evidence = {'note': 'I couldn’t use company-wide QuickBooks records for this workspace. '
                             'They require Finance Lead access in the connected organisation home.'}
     preview = action == 'preview' or (private and previous['stage'] == 'preview'
-                                      and action in ('download', 'explain', 'summary'))
+                                      and action in ('download', 'explain', 'summary', 'brief'))
     changed = preview and (previous.get('input_pin') != run.pin or previous.get('case_id') != str(case.pk)
                            or previous.get('cutoff', '') != request.get('cutoff', ''))
     answer = _readiness(conversation, case, request, key, run, evidence=evidence, preview=preview and not changed,

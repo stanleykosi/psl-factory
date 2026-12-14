@@ -80,6 +80,8 @@ def _route(conversation, question, active, state, files):
         return active if active in ('reports', 'lines', 'accounting') else ''
     if conversation.persona == 'chidi':
         from . import chat_report_ledger, chat_service_activity
+        if chat_reports.language.briefing(question, state if active == 'reports' else {}):
+            return 'reports'
         if active == 'reports' and chat_reports.sources_guide.matches(question, state):
             return 'reports'
         if chat_report_ledger.matches(question, state if active == 'reports' else {}):
@@ -177,6 +179,20 @@ def _report_handoff(conversation, prior, name, question):
         return {}
     source = prior.get('tool')
     before = prior.get('state') or {}
+    if source == 'books' and name == 'reports':
+        from .chat_report_intents import briefing
+        if not (before.get('pin') and before.get('reports') and briefing(question, {})):
+            return {}
+        start, end = before.get('start', ''), before.get('end', '')
+        if not start.endswith('-01') or start[:7] != end[:7] or not _tool('books').current(conversation, before):
+            return {}
+        from .chat_books import period_bounds
+        from .chat_reports import _home
+        # A company observation can select a month, never stand in for an approved template input.
+        selection = {'period': start[:7], 'case_id': _home(conversation)}
+        if end != period_bounds(start[:7])[1]:
+            selection.update(cutoff=end, day_explicit=True)
+        return selection
     if source == 'reports' and name == 'lines':
         from . import chat_service_activity
         if (before.get('stage') not in ('gaps', 'preview', 'waiting') or

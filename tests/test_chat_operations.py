@@ -16,7 +16,7 @@ from apps.core.models import Audit
 from apps.finance import intuit_connection as oauth
 from apps.finance.intuit_models import IntuitConnection
 from apps.finance.report_books import Book
-from apps.finance.report_models import ReportEdition, ReportAction
+from apps.finance.report_models import ReportEdition, ReportAction, ReportPreparation
 from apps.policy.organisation_rules import register
 from . import test_finance_generation as fixtures
 from .test_intuit_connection import CFG, ORIGIN
@@ -531,6 +531,67 @@ class OperationTests(TestCase):
         refusal = self.complete(self.ask('Post a payment to QuickBooks'))
         self.assertIn('read-only', refusal['answer'])
         self.assertFalse(self.transport.called)
+
+    def test_financial_briefing_carries_a_verified_month_but_never_executes_or_guesses(self):
+        self.connected()
+        source = self.complete(self.ask('Summarise QuickBooks for November 2026'))
+        self.assertIn('What should I tell the CEO?', source['result']['suggestions'])
+        brief = self.complete(self.ask('I have a meeting. What should I tell the CEO?'))
+        self.assertEqual(brief['result']['kind'], 'reports')
+        self.assertIn('November 2026', brief['answer'])
+        self.assertIn('Provisional', brief['answer'])
+        self.assertIn('Give me the short version', brief['result']['suggestions'])
+        self.assertIn('QuickBooks', brief['answer'])
+        self.assertIn('₦147.17', brief['answer'])
+        self.assertIn('income', brief['answer'].lower())
+        self.assertIn('blank', brief['answer'])
+        self.assertIn('6 Finance inputs', brief['answer'])
+        self.assertFalse(any(link['download'] for link in brief['result']['links']))
+        self.assertNotIn('pin', brief['result'])
+        calls = self.transport.call_count, self.batches.call_count
+        shorter = self.ask('Give me the short version')
+        self.assertEqual(shorter['status'], 'answered')
+        self.assertLess(len(shorter['answer']), len(brief['answer']))
+        self.assertIn('₦147.17', shorter['answer'])
+        self.assertIn('6 Finance inputs', shorter['answer'])
+        self.assertEqual((self.transport.call_count, self.batches.call_count), calls)
+        guide = self.ask('Where do I get the missing inputs?')
+        self.assertIn('November 2026', guide['answer'])
+        draft = self.ask('Go ahead anyway')
+        self.assertEqual(draft['result']['status'], 'Incomplete draft')
+        talking = self.ask('Give me talking points for the board')
+        self.assertIn('Provisional', talking['answer'])
+        link = next(item['url'] for item in talking['result']['links'] if item['download'])
+        file = self.client.get(link)
+        self.assertEqual(file.status_code, 200)
+        self.assertIn('QuickBooks observations', Book(file.content).paths)
+        self.assertFalse(ReportEdition.objects.exists())
+        self.assertFalse(ReportAction.objects.exists())
+        self.assertFalse(ReportPreparation.objects.exists())
+
+    def test_finance_brief_asks_for_dates_and_never_presents_an_interim_month_as_complete(self):
+        self.connected()
+        first = self.ask('Draft a finance briefing for the board')
+        self.assertIn('Which period', first['answer'])
+        brief = self.complete(self.ask('As of 15 November 2026'))
+        self.assertIn('partial month through 15 November 2026', brief['answer'])
+        self.assertIn('Provisional', brief['answer'])
+        self.assertFalse(any(m['detail'].startswith('Finance') for m in brief['result']['metrics']))
+        self.assertFalse(ReportEdition.objects.exists())
+        self.assertFalse(ReportAction.objects.exists())
+
+    def test_monthly_brief_never_reuses_year_to_date_or_a_revoked_reading(self):
+        self.connected()
+        self.complete(self.ask('QuickBooks financial summary for 2025'))
+        reply = self.ask('What should I tell the CEO?')
+        self.assertIn('Which period', reply['answer'])
+        self.complete(self.ask('Summarise QuickBooks for November 2026'))
+        self.grant.status = 'revocation_pending'
+        self.grant.save(update_fields=['status'])
+        reply = self.ask('Can you brief the board?')
+        self.assertNotIn('₦147.17', reply['answer'])
+        self.assertNotIn('November', reply['answer'])
+        self.assertFalse(ReportAction.objects.exists())
 
     def test_full_coordinated_report_exchange_keeps_private_state_and_downloads_exactly_once(self):
         self.connected()

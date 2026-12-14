@@ -229,7 +229,7 @@ def planning_step(f, action, work):
                     suggestions=['Show project plan'])
 
 
-def delivery_step(f, action):
+def delivery_step(f, action, row):
     pk = f.state['work_id']
     if action in ('exit', 'workaround', *VERDICTS):
         panel = f.read(delivery.planning_exit, pk)
@@ -262,7 +262,7 @@ def delivery_step(f, action):
         invoke(f.actor, delivery.decide_planning_exit, pk, body=body)
         return recorded(f, 'I recorded your decision against the current Planning exit checks.')
     from . import chat_line_release
-    return chat_line_release.apply(f, action)
+    return chat_line_release.apply(f, action, row)
 
 
 def handover(f, action):

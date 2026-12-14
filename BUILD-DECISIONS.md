@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Reuse the month and recheck the evidence
+
+One dated QuickBooks reading can select a Finance month. Never carry accounting amounts into a classified report as approved inputs. A revoked reading or a date range across months cannot choose that month. Reassessment can reopen verified work only for a demonstrated evidence change, with current management authority, the original work revision, a reason and exact confirmation. Distinguish changed release prerequisites with a native validation code. An access denial alone cannot justify reassessment.
+
 ## 15 December 2026 · Reading history without repeating actions
 
 A personal archive or pin cannot close a case, advance a job or change the last exchange time. Loading a prior page must never reactivate a decision or upload. Recheck the current user, role and source on every request. Omit private HR questions, images and custom titles from the view limited to a received payroll report. Keep exact delivery controls on the work detail. Use a lighter list only when its work status and outstanding human decision agree with the detailed view.

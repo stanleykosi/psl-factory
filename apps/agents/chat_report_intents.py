@@ -134,13 +134,36 @@ def references_books(question, previous):
                     r'for (?:this|that|the) (?:report|template)|which sources|what inputs', text(question)))
 
 
+def briefing(question, previous):
+    """Read-only talking points. Never treat a board request as a submission or send."""
+    q = text(question)
+    if previous.get('stage') in ('note', 'confirm', 'ledger', 'upload') or previous.get('attachments'):
+        return False
+    if has(r'send|email|publish|submit|sign off|approv\w*|reject|return|upload|replace|cancel|attach|'
+           r'signed|historical|confirm|invoice|payment|client report|weekly|payroll report|project update', q):
+        return False
+    audience = r'(?:the |our |my )?(?:ceo|cfo|board|directors?|management|execs?|leadership)(?: team)?'
+    brief = r'(?:briefing|brief|update|summary|talking points|headlines)'
+    if has(r'(?:finance|financial) (?:leadership |executive |board |management )?' + brief +
+           r'|(?:finance|financial) (?:highlights|talking points)' +
+           r'|(?:board|executive|leadership|ceo|cfo) (?:finance |financial )?' + brief +
+           r'|(?:what (?:can|should|do|would) (?:we|i|you) (?:tell|say to|share with)|brief) ' + audience +
+           r'|' + brief + r' (?:to|for|with) ' + audience, q):
+        return True
+    if previous.get('stage') not in ('edition', 'ready', 'gaps', 'preview'):
+        return False
+    return has(r'(?:make|keep) (?:that|it|this) (?:much |a little )?(?:shorter|brief|concise)|'
+               r'(?:give me |just )?(?:the )?(?:talking points|headlines|short version|key takeaways)|'
+               r'(?:in|to) (?:3|three|a few) (?:bullet points|bullets|sentences|lines)', q)
+
+
 def matches(question, previous):
     """Keep specialised controls from swallowing invoice work and free-form questions."""
     q = text(question)
     stage = previous.get('stage')
     if stage == 'cancelled':
         stage = None
-    if saved_selection(question, previous) is not None:
+    if briefing(question, previous) or saved_selection(question, previous) is not None:
         return True
     if stage and has(r'what do i have|what.s on my plate|my work|dashboard|to.do|start (?:a |the )?process', q) and not has(REPORT, q):
         return False
@@ -275,13 +298,17 @@ def intent(question, previous, hint=None):
         return {'action': 'note'}
     if stage == 'confirm' and q in ('yes', 'sure', 'confirm', 'go ahead', 'ok', 'do it', 'proceed'):
         return {'action': 'confirm_prompt'}
-    reset = not name and (has(r'new report|another report|change (?:the )?report type|different report|'
+    brief = briefing(question, previous)
+    reset = not brief and not name and (has(r'new report|another report|change (?:the )?report type|different report|'
                               r'what (?:kind|type)s? of reports?', q)
                           or start and has(r'a (?:finance |financial |monthly )?report', q) and not follow)
     if reset:
         kind = None
     explicit = decision(q)
-    if has(r"don['’]t|do not|never|cancel", q):
+    if brief:
+        action = 'brief'
+        kind = name or ('accounts' if has('finance|financial', q) else kind or 'accounts')
+    elif has(r"don['’]t|do not|never|cancel", q):
         action = 'summary'
     elif review_question and not has('list|latest|show|download|which figures|what figures', q):
         action = 'review_info'
@@ -348,6 +375,7 @@ def intent(question, previous, hint=None):
     if month == today.strftime('%Y-%m') and not cutoff and kind != 'forecast':
         cutoff = today.isoformat()
     return dict(action=action, kind=kind or '', period=month, cutoff=cutoff,
+                concise=action == 'brief' and has(r'shorter|short version|concise|three (?:lines|sentences)|3 lines', q),
                 day_explicit=bool(explicit_period[1] if explicit_period else previous.get('day_explicit')),
                 other=periods[1][0] if len(periods) == 2 else previous.get('other', '') if stage == 'workspace' else '',
                 other_cutoff=periods[1][1] if len(periods) == 2 else previous.get('other_cutoff', '') if stage == 'workspace' else '',

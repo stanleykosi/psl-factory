@@ -1,5 +1,5 @@
 """Explain a provisional report without inventing equivalence between accounting and PSL measures."""
-from .chat_report_book import NEXT, amount, interim, ledger_coverage
+from .chat_report_book import NEXT, amount, headlines, interim, ledger_coverage
 from .chat_report_intents import has, ledger_query, text
 from .chat_types import metric
 from .report_answers import display
@@ -31,6 +31,49 @@ def number(figure, value=None):
     if figure['currency'] == 'NGN':
         return display(value)
     return f"{figure['currency']} {value:,.2f}"
+
+
+def briefing(run, evidence, known, missing, differences, interim_day, concise=False):
+    """Compose short talking points from two separate sets of figures. No inferred classifications."""
+    lines = []
+    if interim_day:
+        lines.append(f'This is a partial month through {interim_day}. Monthly Finance totals are excluded.')
+    else:
+        facts = [f'{label} {display(entry["amount"])}' for label, entry in headlines(run.kind, run.result['figures'])
+                 if entry['amount'] is not None]
+        if facts:
+            lines.append('Finance working figures · ' + ' · '.join(facts[:3]) + '.')
+    if known:
+        amounts = [f"{item['label']} {number(item)}" for item in known[:2 if concise else 4]]
+        lines.append(evidence['note'] + '\n' + ' · '.join(amounts) + '.')
+        # Mention a cash movement only when both ends came from the same currency.
+        movement = next((s for s in evidence.get('insights', [])
+                         if s.startswith(('Book cash ', 'Opening and closing book cash', 'The balance sheet has'))), '')
+        if movement and not concise:
+            lines.append(movement)
+    elif evidence.get('note'):
+        lines.append(evidence['note'] + ' There are no supported accounting amounts to quote.')
+    if evidence:
+        unknown = [item['label'].lower() for item in evidence.get('figures', []) if item['amount'] is None]
+        if unknown:
+            lines.append('QuickBooks left these figures blank · ' + ', '.join(unknown[:4]) + '. Don’t report them as zero.')
+        elif len(evidence.get('gaps', [])) > 1:
+            # The last item always describes the boundary between the ledger and the template.
+            lines.append(evidence['gaps'][0])
+    if missing:
+        labels = ', '.join(item['title'] for item in missing[:3])
+        extra = f' and {len(missing)-3} more' if len(missing) > 3 else ''
+        noun = 'input still needs' if len(missing) == 1 else 'inputs still need'
+        lines.append(f'{len(missing)} Finance {noun} confirmation' + ('.' if concise else f', including {labels}{extra}.'))
+    if differences:
+        check = differences[0]
+        lines.append(f"{check['label']} has a difference of {display(check['difference'])}. {check['action']}")
+    elif missing and not concise:
+        first = missing[0]
+        lines.append(NEXT[first['source']])
+    elif not interim_day and not missing:
+        lines.append('The required inputs are in. Prepare the report for review before sharing a final figure.')
+    return '\n\n'.join(lines)
 
 
 def ledger_answer(evidence, question):
