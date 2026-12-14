@@ -11,7 +11,7 @@ from django.shortcuts import get_object_or_404
 from adapters import case_uploads
 from apps.core.services import event
 from apps.documents.contracts import digest
-from . import report_inputs as inputs, report_invoices, revenue
+from . import report_inputs as inputs, report_invoices, report_ledger, revenue
 from .report_calculations import money, period_start, period_after, TITLES
 from .report_layout import Layout
 from .report_models import ReportEdition, RevenueEntry
@@ -41,15 +41,25 @@ def prior_debt(case, period):
     return None
 
 
-def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
+def active_inputs(case,period,kind):
     if kind not in TITLES or not 2000<=period_start(period).year<=2099:
         raise ValidationError('Select a supported month and report.')
     batches = inputs.current(case,period)
     required = list(inputs.REQUIRED[kind])
     if kind=='units' and any(d['unit'].startswith('@') for s in ('costs','pay') for d in records(batches.get(s))):
         required.append('split')
-    active = {k:batches.get(k) for k in required}
+    return {k:batches.get(k) for k in required}
+
+
+def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES):
+    active = active_inputs(case,period,kind)
     links = {k:v.sha256 if v else None for k,v in active.items()}
+    ledger, marker = report_ledger.linkage(case,period,kind,active)
+    if ledger:
+        links['company_books'] = marker
+        for name, item in ledger.items():
+            active[name].confirmed_source = item
+            active[name].current_reading = marker[0]
     checked = {}
     debt = None
     if kind in ('accounts','units'):
@@ -121,6 +131,17 @@ class Run:
                     self.need('sales',f'Found {count} through {period}, including {refs}. '
                               'Supply the sales record showing which fees were earned and in which reporting unit.')
         self.layout = Layout()
+        self.ledger = {}
+        for source,batch in self.batches.items():
+            link = getattr(batch,'confirmed_source',None)
+            if link:
+                self.ledger[source] = link
+                if batch.current_reading != link.reading.fingerprint:
+                    self.need(source,'The connected books changed or could not be checked. Review the updated schedule.')
+        if self.ledger:
+            self.result['ledger_sources'] = {source:dict(reading=link.reading_id,review=link.pk,
+                through=link.reading.payload['through'],fingerprint=link.reading.fingerprint)
+                for source,link in self.ledger.items()}
         if native:
             bills,events,problems = native
             manual = [r for r in self.rows['bills'] if r['type']!='factory']
@@ -210,6 +231,12 @@ class Run:
             self.layout.row(sheet,offset+2,[sale['reference'],entry.reference,entry.unit,entry.service,
                 entry.quantity,format(entry.rate,'f'),amount,str(entry.decision.pk),sale['unit'],sale['product'],
                 sale.get('classification_ref','')])
+        if self.ledger:
+            self.layout.row('Accounting evidence',1,['Schedule','Source version','Through','Finance review',
+                'Verified source fingerprint'],True)
+            for n,(source,link) in enumerate(sorted(self.ledger.items()),2):
+                self.layout.row('Accounting evidence',n,[inputs.SPECS[source][0],link.reading_id,
+                    link.reading.payload['through'],link.pk,link.reading.fingerprint])
         self.result['sheets'] = list(self.layout.sheets)
         return self.layout.render()
 
@@ -217,7 +244,11 @@ class Run:
 def plan(actor,case_id,period,kind):
     case = get_object_or_404(revenue.finance_cases(actor),pk=case_id)
     run = Run(case,period,kind,actor).calculate()
-    return dict(pin=run.pin,inputs=run.result['requirements'],checks=run.result['checks'])
+    result = dict(pin=run.pin,inputs=run.result['requirements'],checks=run.result['checks'])
+    books = report_ledger.present(actor,case,period,kind,run.batches)
+    if books:
+        result['books'] = books
+    return result
 
 
 @transaction.atomic

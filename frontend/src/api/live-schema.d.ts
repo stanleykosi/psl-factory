@@ -73,6 +73,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finance/reports/{case_id}/ledger-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read account positions from the April reference workbook without importing historical figures */
+        post: operations["finance_reports_reference_layout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/ledger/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm an exact company ledger schedule without changing the books */
+        post: operations["finance_reports_confirm_books"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}": {
         parameters: {
             query?: never;
@@ -6433,6 +6467,12 @@ export interface operations {
                             unit: string;
                             services: string[];
                         }[];
+                        company?: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            sample: boolean;
+                        };
                     };
                 };
             };
@@ -6771,6 +6811,128 @@ export interface operations {
             };
         };
     };
+    finance_reports_reference_layout: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        sha256: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_confirm_books: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pin: string;
+                    prior: string;
+                    /** @enum {string} */
+                    source: "banks" | "control" | "costs" | "position";
+                    note: string;
+                    confirmed: boolean;
+                    selection: {
+                        ref: string;
+                        code: string;
+                        unit: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        version: number;
+                        sha256: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     finance_reports_readiness: {
         parameters: {
             query?: never;
@@ -6811,6 +6973,58 @@ export interface operations {
                             passed: boolean;
                             action: string;
                         }[];
+                        books?: {
+                            /** @enum {string} */
+                            state: "pending" | "failed" | "ready";
+                            message: string;
+                            /** Format: date */
+                            through?: string;
+                            /** Format: date-time */
+                            observed?: string;
+                            reading?: number;
+                            pin?: string;
+                            complete?: boolean;
+                            has_layout?: boolean;
+                            summaries?: string[];
+                            rows?: {
+                                ref: string;
+                                name: string;
+                                number: string;
+                                category: string;
+                                opening: string | null;
+                                closing: string | null;
+                                months: (string | null)[];
+                                source: string;
+                                options: string[];
+                                code: string;
+                                unit: string;
+                                reused: boolean;
+                                template: number | null;
+                                /** @enum {string} */
+                                comparison: "" | "matches" | "different";
+                                journal: {
+                                    entries: number;
+                                    debits: string;
+                                    credits: string;
+                                } | null;
+                            }[];
+                            amounts?: {
+                                month: string;
+                                sales: string | null;
+                                profit: string | null;
+                            }[];
+                            schedules?: {
+                                /** @enum {string} */
+                                source: "banks" | "control" | "costs" | "position";
+                                title: string;
+                                guidance: string;
+                                accepted: boolean;
+                            }[];
+                            guidance?: {
+                                source: string;
+                                message: string;
+                            }[];
+                        };
                     };
                 };
             };
@@ -7002,7 +7216,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    refresh_books?: boolean;
+                };
             };
         };
         responses: {

@@ -12,7 +12,7 @@ from django.utils import timezone
 from apps.agents import finance_preparation as agents
 from apps.core.models import Case
 from apps.core.services import event
-from . import generation, reports, report_inputs, revenue
+from . import generation, reports, report_inputs, report_ledger, revenue
 from .report_models import ReportPreparation, ReportEdition, ReportInput
 from .report_calculations import period_start, period_after, TITLES
 
@@ -115,24 +115,31 @@ def queue(job,reason):
 
 
 @transaction.atomic
-def request_run(actor,case_id,period,kind):
+def request_run(actor,case_id,period,kind,*,refresh_books=False):
     case = scope(actor,case_id,period,kind,lock=True)
+    if refresh_books:
+        report_ledger.grant(actor,case)
     job = ReportPreparation.objects.select_for_update().filter(case=case,period=period,kind=kind).first()
     current = ReportEdition.objects.filter(case=case,period=period,kind=kind).order_by('-version').first()
     if current:
         view = reports.read(actor,current)
-        if view['state'] in ('submitted','approved') or (not view['stale'] and view['state']=='draft'):
+        if view['state'] in ('submitted','approved') or (
+                not refresh_books and not view['stale'] and view['state']=='draft'):
             event(actor,case,'finance.preparation_opened',edition=current.pk,state=view['state'])
             return describe(ReportPreparation(state=view['state'],edition=current,revision=current.version))
         if current.actor_id!=actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
             raise PermissionDenied()
-    if job and job.state in ('running','queued','waiting'):
+    if job and (job.state in ('running','queued') or (job.state=='waiting' and not refresh_books)):
         return describe(job)
     if not job:
         job = ReportPreparation(actor=actor,case=case,period=period,kind=kind,revision=0)
     job.actor = actor
     job.edition = current
     queue(job,'requested')
+    if refresh_books:
+        job.findings = {'refresh_books':True}
+        job.save(update_fields=['findings'])
+        log(job,'books_requested')
     return describe(job)
 
 
@@ -279,10 +286,16 @@ def process():
     job,expired = item
     try:
         permitted(job)
+        report_ledger.obtain(job)
+        if not ReportPreparation.objects.filter(pk=job.pk,state='running',revision=job.revision).exists():
+            return True
+        permitted(job)
         run = generation.Run(job.case,job.period,job.kind,job.actor)
         # Never repeat a model call after an abandoned lease. Missing data can be
         # reported immediately with the local tools, without a paid request.
-        routing = agents.route(job,run.checklist(),local_only=not all(run.batches.values()),expired=expired)
+        books = report_ledger.inspect_current(job.actor,job.case,job.period,job.kind)
+        has_books = bool(books and report_ledger.usable(books[2],books[1]))
+        routing = agents.route(job,run.checklist(),local_only=not (all(run.batches.values()) or has_books),expired=expired)
         finish(job,run.pin,routing)
     except Exception as exc:
         with transaction.atomic():
