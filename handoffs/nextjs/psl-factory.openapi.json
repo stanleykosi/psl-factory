@@ -24630,6 +24630,18 @@
                               "minimum": 1,
                               "maximum": 9223372036854775807
                             },
+                            "issue_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "number": {
                               "anyOf": [
                                 {
@@ -25038,6 +25050,7 @@
                           },
                           "required": [
                             "id",
+                            "issue_id",
                             "number",
                             "draft_reference",
                             "replaces",
@@ -25698,6 +25711,9 @@
                                 }
                               ]
                             },
+                            "can_approve": {
+                              "type": "boolean"
+                            },
                             "voided": {
                               "type": "boolean"
                             },
@@ -25784,6 +25800,7 @@
                           "required": [
                             "can_request",
                             "request_reason",
+                            "can_approve",
                             "voided",
                             "replaced_by",
                             "pending",

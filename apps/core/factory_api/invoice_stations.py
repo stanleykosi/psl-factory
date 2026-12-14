@@ -44,7 +44,7 @@ WHY_KEYS = ('client', 'contact', 'stage', 'milestone', 'line', 'amount', 'due', 
 
 PERSON = obj({'name': TEXT, 'role': nullable(TEXT)})
 INVOICE = obj({
-    'id': ID, 'number': nullable(TEXT), 'draft_reference': TEXT, 'replaces': nullable(TEXT), 'project': nullable(TEXT),
+    'id': ID, 'issue_id': nullable(ID), 'number': nullable(TEXT), 'draft_reference': TEXT, 'replaces': nullable(TEXT), 'project': nullable(TEXT),
     'client': nullable(TEXT), 'contract': nullable(TEXT), 'contract_total': AMOUNT,
     'contact': nullable(obj({'name': TEXT, 'email': nullable(TEXT), 'role': nullable(TEXT)})),
     'stage': nullable(obj({'name': TEXT, 'percent': TEXT, 'on_signing': BOOLEAN, 'position': ID, 'count': ID})),
@@ -76,7 +76,7 @@ PAYMENT = obj({
     'recorded_by': TEXT, 'recorded_at': DATETIME, 'proof': nullable(obj({'name': TEXT, 'url': TEXT})),
 })
 CORRECTION = obj({
-    'can_request': BOOLEAN, 'request_reason': nullable(TEXT), 'voided': BOOLEAN, 'replaced_by': nullable(TEXT),
+    'can_request': BOOLEAN, 'request_reason': nullable(TEXT), 'can_approve': BOOLEAN, 'voided': BOOLEAN, 'replaced_by': nullable(TEXT),
     'pending': nullable(obj({'reason': TEXT, 'by': TEXT, 'at': DATETIME, 'can_approve': BOOLEAN, 'approve_reason': nullable(TEXT)})),
     'chain': array(obj({'reference': TEXT, 'state': TEXT}), limit=10),
 })
@@ -181,7 +181,7 @@ def _invoice(work, invoice, issue, value, stage, finance):
                     else f'Replaces {replaced and of_invoice(replaced) or "the voided invoice"}.' if replaced else
                     'Given when the invoice was issued: PSL-INV, the year and the running number.'),
             payment_instructions='PSL’s bank details for client payments are not set yet. They print as PSL to confirm.')
-    return {'id': invoice.pk, 'number': number.number if number else None, 'draft_reference': invoice.reference,
+    return {'id': invoice.pk, 'issue_id': issue.pk if issue else None, 'number': number.number if number else None, 'draft_reference': invoice.reference,
             'replaces': of_invoice(replaced) if replaced else None,
             'project': value['project'] if value else invoice.case.title, 'client': value['client'] if value else prep.coverage.customer,
             'contract': value['reference'] if value else prep.coverage.contract, 'contract_total': _text(value['total']) if value and finance else None,
@@ -313,7 +313,8 @@ def _correction(actor, work, case, invoice, issue, state):
                   if code in ('paid', 'part_paid', 'unknown') else None)
               or (None if stations.holds(actor, case, stations.CORRECTION_ACTIONS) else 'Only Finance asks for a correction.'))
     replaced_by = chain[-1] if voided and len(chain) > 1 and chain[-1].pk != invoice.pk else None
-    return {'can_request': reason is None, 'request_reason': reason, 'voided': voided,
+    return {'can_request': reason is None, 'request_reason': reason,
+            'can_approve': stations.holds(actor, case, stations.CORRECTION_REVIEW_ACTIONS), 'voided': voided,
             'replaced_by': (of_invoice(replaced_by) or replaced_by.reference) if replaced_by else None,
             'pending': pending, 'chain': shown}
 

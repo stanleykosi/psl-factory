@@ -240,6 +240,7 @@ class InvoiceStationTests(SignedSow, TransactionTestCase):
         alerted = {row['name'] for row in read['paid']['alerted']}
         self.assertIn(member.get_full_name() or member.get_username(), alerted)
         self.assertTrue(read['paid']['correction']['can_request'])
+        self.assertEqual((read['paid']['correction']['can_approve'], self.read(member, work)['paid']['correction']['can_approve']), (True, False))
 
         # Correct this invoice: a member asks (it waits for the Finance Lead); the Finance Lead approves the void and the
         # replacement comes back to Prepare, naming the voided invoice; its approval issues it with the next number.

@@ -13528,6 +13528,7 @@ export interface operations {
                         finance_lead: string | null;
                         invoice: {
                             id: number;
+                            issue_id: number | null;
                             number: string | null;
                             draft_reference: string;
                             replaces: string | null;
@@ -13674,6 +13675,7 @@ export interface operations {
                             correction: {
                                 can_request: boolean;
                                 request_reason: string | null;
+                                can_approve: boolean;
                                 voided: boolean;
                                 replaced_by: string | null;
                                 pending: {
