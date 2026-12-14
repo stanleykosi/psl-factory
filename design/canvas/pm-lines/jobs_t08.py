@@ -5,7 +5,7 @@ USERS['ngozi'] = ('Ngozi Okafor', 'PM')
 
 GROUP = 'T8 · Tola: Escalation'
 
-WHO = 'Who reviews escalations: PSL to confirm (PMO Lead or CTO).'
+WHO = 'The PMO Lead reviews escalations.'
 
 JOBS = [
     dict(
@@ -79,7 +79,6 @@ JOBS = [
             ('ai', [
                 ('p', 'Camala sent the draft for review. She changed <b>1 paragraph</b>: under “What we have tried” she named the 8 December call. '
                       'Everything else is as I wrote it.'),
-                ('note', WHO),
                 ('p', 'What did you check, and why are you deciding this?'),
             ]),
             ('you', 'The dates match the mail log and the tone is firm but polite. It’s ready to go.'),
@@ -135,7 +134,6 @@ JOBS = [
             ('you', 'Approve the escalation message to Adaora.'),
             ('ai', [
                 ('p', 'You can’t approve this message on Harbourline Fleet Tracker. <b>Kosisochukwu Eze</b>, PMO Lead, does.'),
-                ('note', WHO),
                 ('box', dict(icon='lock', k='APPROVE AN ESCALATION · NOT YOURS TO DO', title='Driver app sign-off needed by 14 December',
                              lines=[('', 'Sent for review by you · Wed 9 Dec'),
                                     ('', '<span class="tag t-wait">WAITING ON KOSISOCHUKWU EZE</span>')],

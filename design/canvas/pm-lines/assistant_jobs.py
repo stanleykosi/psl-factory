@@ -24,6 +24,7 @@ Blocks: ('p', html) · ('steps', [(label, meta)]) · ('fold', text[, link]) · (
 Button kinds: pri (blue), ok (green confirm), sec (outline), ret (return, red outline), link.
 """
 import importlib
+import assistant_kit as kit
 import re
 import subprocess
 import sys
@@ -38,7 +39,7 @@ AVATAR_FILE = HERE.parent.parent / 'mascots' / 'pmo' / 'pmo-avatar.png'
 
 
 def localise(src: Path, dst: Path, measure=False):
-    s = src.read_text().replace('/_blob/1edc867478209be5350f9ab937b5d1f3', 'av.png')
+    s = src.read_text().replace('/_blob/1edc867478209be5350f9ab937b5d1f3', 'av.png').replace('/_blob/61279614aa22644779933258650fcb2f', 'av-chidi.png')
     if measure:
         s = s.replace('</body>', "<script>addEventListener('load',()=>{const a=document.querySelector('.app');"
                                  "a.style.minHeight='0';document.title='H='+a.scrollHeight})</script></body>")
@@ -72,17 +73,23 @@ def png(path: Path):
                     f'file://{tmp}'], capture_output=True, timeout=180)
 
 
+DEFAULT_CHATS = kit.CHATS
+
+
 def main(args):
     SCRATCH.mkdir(parents=True, exist_ok=True)
     (SCRATCH / 'av.png').write_bytes(AVATAR_FILE.read_bytes())
+    (SCRATCH / 'av-chidi.png').write_bytes((HERE.parent.parent / 'mascots' / 'finance' / 'finance-avatar.png').read_bytes())
     want_png = '--png' in args
-    groups = [a for a in args if not a.startswith('--')] or sorted(p.stem[5:] for p in HERE.glob('jobs_t*.py'))
+    groups = [a for a in args if not a.startswith('--')] or sorted(p.stem[5:] for p in HERE.glob('jobs_[tc]*.py'))
     for g in groups:
         mod = importlib.import_module(f'jobs_{g}')
+        kit.set_assistant(getattr(mod, 'ASSISTANT', 'tola'))
+        kit.CHATS = {**DEFAULT_CHATS, **getattr(mod, 'CHATS', {})}
         for job in mod.JOBS:
             for phone in (False, True):
                 name = f'{job["id"]}-{"phone" if phone else "desktop"}.dc.html'
-                title = f'{job["id"][:3]} Tola · {job["title"]} · {"phone" if phone else "desktop"}'
+                title = f'{job["id"][:3]} {kit.NAME} · {job["title"]} · {"phone" if phone else "desktop"}'
                 page(name, title, render_job(job, phone), 390 if phone else 1440, 1000, phone=phone)
                 h = size(ROOT / name, phone)
                 if want_png:

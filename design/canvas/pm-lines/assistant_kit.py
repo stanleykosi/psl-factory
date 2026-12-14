@@ -8,6 +8,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent / 'project'
 AVATAR = '/_blob/1edc867478209be5350f9ab937b5d1f3'
+NAME = 'Tola'
+ASSISTANTS = {'tola': ('Tola', '/_blob/1edc867478209be5350f9ab937b5d1f3'),
+              'chidi': ('Chidi', '/_blob/61279614aa22644779933258650fcb2f')}
+
+
+def set_assistant(key):
+    global AVATAR, NAME
+    NAME, AVATAR = ASSISTANTS[key]
 STATES = re.search(r'<style id="psl-states">.*?</style>',
                    (ROOT / 'A01-concept-a-chat-cards-desktop.dc.html').read_text(), re.S).group(0)
 FONTS = ('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100,500;'
@@ -275,7 +283,7 @@ def side(user, selected=None, selected_sub=''):
     first = name.split()[0]
     return (f'<aside class="side"><a href="#" class="newchat">{ic("plus")}New chat</a>'
             f'<div class="search">{ic("search", 16)}Search chats</div>{groups}'
-            f'<div class="role"><img src="{AVATAR}" alt=""><span>Tola works as <b>{first}, {role}</b>. '
+            f'<div class="role"><img src="{AVATAR}" alt=""><span>{NAME} works as <b>{first}, {role}</b>. '
             'It can do what you can do, and asks before it records anything.</span></div></aside>')
 
 
@@ -297,7 +305,7 @@ def you(text, files=()):
 
 
 def ai(inner):
-    return f'<div class="ai"><img class="av" src="{AVATAR}" alt="Tola"><div class="c">{inner}</div></div>'
+    return f'<div class="ai"><img class="av" src="{AVATAR}" alt="{NAME}"><div class="c">{inner}</div></div>'
 
 
 def composer(text=None, typed=False, working=False, big=False):
@@ -315,7 +323,7 @@ def composer(text=None, typed=False, working=False, big=False):
 
 
 def dock(**kw):
-    hint = kw.pop('hint', 'Tola can make mistakes. It shows where each value came from, and records nothing until you say yes.')
+    hint = kw.pop('hint', f'{NAME} can make mistakes. It shows where each value came from, and records nothing until you say yes.')
     return f'<div class="dock">{composer(**kw)}<div class="hint">{hint}</div></div>'
 
 
@@ -515,7 +523,7 @@ def render_job(job, phone):
     right = (f'<a href="#" class="lnk hide">{job["project"]}</a>' if job.get('project') else '')
     body = ''.join(turn(t) for t in job['turns'])
     main = (bar(job['chat'], tg, right) + f'<div class="thread">{body}</div>'
-            + dock(text=job.get('composer', 'Reply to Tola, or ask for something else…'),
+            + dock(text=job.get('composer', f'Reply to {NAME}, or ask for something else…'),
                    typed=job.get('typed', False)))
     if phone:
         return frame(user, True, None, main)

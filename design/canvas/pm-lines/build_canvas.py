@@ -121,13 +121,13 @@ def main():
             boards[f.name] = {'x': xs.get(f.name.split('-')[2], x), 'y': tallest + 160, 'w': w, 'h': h, 'page': 'a2', 'title': title(f)}
             order.append(f.name)
 
-    for jf in sorted(HERE_JOBS.glob('jobs_t*.py'), key=lambda f: int(f.stem[6:])):
-        n = int(jf.stem[6:])
+    for jf in sorted(HERE_JOBS.glob('jobs_[tc]*.py'), key=lambda f: (f.stem[5] == 'c', int(f.stem[6:]))):
+        n = int(jf.stem[6:]); L = jf.stem[5].upper()
         gm = re.search(r"^GROUP = '(.*?)'", jf.read_text(), re.M)
-        files = sorted(ROOT.glob(f'T{n:02d}-*.dc.html'), key=lambda f: (int(f.name.split('-')[1]), f.name))
+        files = sorted(ROOT.glob(f'{L}{n:02d}-*.dc.html'), key=lambda f: (int(f.name.split('-')[1]), f.name))
         if not files or not gm:
             continue
-        pid = f't{n}'
+        pid = f'{L.lower()}{n}'
         pages.append({'id': pid, 'name': gm.group(1).replace('\\u00b7', '\u00b7')})
         x, xs, tallest = 0, {}, 0
         for f in [f for f in files if f.name.endswith('-desktop.dc.html')]:
