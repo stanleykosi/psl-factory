@@ -130,6 +130,17 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
                        'Checked the amount, client and due date')
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
+        from apps.identity.factory_access import finance_lead_membership
+        if finance_lead_membership(lead, c):
+            from apps.workflows.factory_progress import queue_invoice_release
+            from apps.finance.models import InvoiceJob
+
+            self.assertEqual((work.status, work.finding), ('waiting', factory.AWAITING_INVOICE_SEND))
+            self.assertFalse(InvoiceIssue.objects.filter(invoice=work.invoice).exists())
+            self.assertFalse(InvoiceJob.objects.filter(invoice=work.invoice).exists())
+            queue_invoice_release(lead, work.pk, work.revision)
+            factory.run_until_wait(work.pk)
+            work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
         return InvoiceIssue.objects.get(invoice=work.invoice)
 

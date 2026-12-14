@@ -517,6 +517,12 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
             lines.append('I still need these records\n' + '\n'.join(
                 '• ' + row['title'] + ' — ' + _input_gap(run, row) for row in missing))
             lines.append(workbook.NEXT[first['source']])
+    activity_prompt = ''
+    if missing and kind in ('accounts', 'units'):
+        from .chat_service_activity import preflight
+        guidance, activity_prompt = preflight(run, conversation.actor)
+        if guidance:
+            lines.append(guidance)
     if differences:
         lines.append('These checks don’t balance\n' + '\n'.join(
             f"• {item['label']} · {report_answers.display(item['difference'])}. {item['action']}"
@@ -528,6 +534,8 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         lines.append('Should I make an incomplete Excel draft with the available figures and mark the gaps?' if data
                      else 'I can prepare the Excel checklist now and leave unsupported figures blank.')
         suggestions.append(PREVIEW if data else 'Prepare the checklist anyway')
+    if activity_prompt:
+        suggestions.append(activity_prompt)
     if evidence.get('available') and preview:
         suggestions.extend(['Explain the profit' if kind in ('accounts', 'units') else
                             'Explain the closing cash' if kind == 'forecast' else 'Explain the ageing',

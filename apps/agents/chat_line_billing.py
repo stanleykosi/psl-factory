@@ -23,12 +23,13 @@ from apps.finance.models import InvoiceDelivery, InvoiceIssue, InvoiceNumber, In
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import can, require
 
+from . import chat_invoice_reminders as reminders
 from .chat_line_inputs import project
 from .chat_line_tools import Unavailable, cache_read, cases, normal, say_day
 from .chat_types import Reply, link, metric
 
 
-READERS = ()  # No API GET calls. current() guards the service-level reads.
+READERS = reminders.READERS
 NUMBER = re.compile(r'\bpsl inv (\d{4}) (\d{4,})\b')
 BASE = ('case.read', 'finance.read')
 DELIVER = (invoice_sends.ACTION,)
@@ -60,6 +61,8 @@ def command(q):
     def has(pattern):
         return re.search(r'\b(?:' + pattern + r')\b', q) is not None
 
+    if reminders.command(q):
+        return 'reminder'
     number = has('psl inv')
     if has('billing stages?|signed (?:sow )?billing|signed (?:sow )?invoices|sow billing schedule') and not number:
         return 'stages'
@@ -104,6 +107,8 @@ def plan(f, previous):
     first = normal(re.split(r'[;\n]', f.text, maxsplit=1)[0])
     action = command(first)
     f.state.update(action=action, line='', request_key=f.key)
+    if action == 'reminder':
+        return reminders.plan(f, previous, reminders.command(first))
     if action == 'stages':
         if (previous.get('flow') == 'billing_receipt' and previous.get('case_id')
                 and first in ('show billing stages', 'show signed billing') and not f.raw.get('project')):
@@ -175,6 +180,8 @@ def _options(conversation, action, *, ids=None, number=None, term=None, kind=Non
 
 def current(conversation, state):
     action = state.get('action')
+    if action == 'reminder':
+        return reminders.current(conversation, state)
     if conversation.persona != 'chidi' or action not in ACTIONS:
         return False
     cid, pk = state.get('case_id'), state.get('issue_id')
@@ -360,6 +367,8 @@ def _status(f, issue, info):
     if (issue.invoice.preparation.kind == signed_billing.KIND and status['owed'] is not None
             and status['owed'] > 0 and can(f.actor, f.case, 'finance.cash.record')):
         suggestions.append('Record invoice payment')
+    if status['owed'] is not None and status['owed'] > 0 and can(f.actor, f.case, 'finance.reminder.read'):
+        suggestions.append('Check reminder status')
     return receipt(f, issue, '\n'.join(text), label, suggestions, metrics)
 
 
@@ -399,6 +408,8 @@ def download(conversation, state):
 
 def apply(f):
     action = f.state['action']
+    if action == 'reminder':
+        return reminders.apply(f)
     if (f.conversation.persona != 'chidi' or action not in ACTIONS
             or f.state.get('attachments') and action != 'payment'):
         raise PermissionDenied

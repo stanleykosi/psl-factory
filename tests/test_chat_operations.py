@@ -22,6 +22,17 @@ from . import test_finance_generation as fixtures
 from .test_intuit_connection import CFG, ORIGIN
 
 
+def batch_fixture(request):
+    assert request.full_url.endswith('/v3/company/123/batch?minorversion=75')
+    assert request.get_method() == 'POST'
+    assert request.headers['Authorization'] == 'Bearer temporary-auth'
+    items = json.loads(request.data)['BatchItemRequest']
+    assert 1 <= len(items) <= 9
+    assert all(set(item) == {'bId', 'Query'} and item['Query'].startswith('select count(*) from ') for item in items)
+    return {'BatchItemResponse': [dict(bId=item['bId'], **accounting(
+        ('sandbox', '123'), 'temporary-auth', 'query', {'query': item['Query']})) for item in reversed(items)]}
+
+
 def accounting(company, access, endpoint, params):
     """External QuickBooks HTTP fixture including metadata that must never reach a turn."""
     if company != ('sandbox', '123') or access != 'temporary-auth':
@@ -64,6 +75,29 @@ def accounting(company, access, endpoint, params):
 
 
 class ReadContractTests(SimpleTestCase):
+    def test_batches_are_fixed_count_only_and_correlated_independently_of_order(self):
+        def counts(names):
+            return qb.batch_counts(('sandbox', '123'), 'temporary-auth', names)
+        with patch.object(qb, '_json_response', side_effect=batch_fixture) as transport:
+            for bad in [[], ['Expense'], ['Account', 'Account'], ['JournalEntry where Id = 1'],
+                        ['Account', 'all_accounts', 'query'], list(qb.ENTITIES)[:10]]:
+                with self.assertRaises(ValueError):
+                    counts(bad)
+            transport.assert_not_called()
+            self.assertEqual(counts(['Account', 'all_accounts', 'Invoice']),
+                             {'Account': 11, 'all_accounts': 14, 'Invoice': 0})
+            self.assertEqual(transport.call_count, 1)
+        valid = {'bId': 'c1', 'QueryResponse': {'totalCount': 4}}
+        with patch.object(qb, '_json_response') as transport:
+            for invalid in [dict(valid), dict(valid, bId='c3'), None]:
+                transport.return_value = {'BatchItemResponse': [valid, invalid]}
+                with self.assertRaises(qb.Unavailable):
+                    counts(['Invoice', 'Payment'])
+            transport.return_value = {'BatchItemResponse': [
+                valid, {'bId': 'c0', 'QueryResponse': {'totalCount': True}},
+                {'bId': 'c2', 'Fault': {}, 'QueryResponse': {'totalCount': 0}}]}
+            self.assertEqual(counts(['Invoice', 'Payment', 'Customer', 'Account']), {'Payment': 4})
+
     def test_query_is_fixed_and_rejects_out_of_scope_dates(self):
         for raw in [None, True, 'null', 'NaN', ' 10', 'inf', '1e10000', '--7', '']:
             self.assertIsNone(qb.amount(raw))
@@ -174,6 +208,7 @@ class OperationTests(TestCase):
         self.chat = AssistantConversation.objects.create(case=self.case, actor=self.lead, persona='chidi')
         self.route = '/api/v1/assistant/conversations/' + str(self.chat.pk)
         self.transport = self.enterContext(patch.object(qb, '_get', side_effect=accounting))
+        self.batches = self.enterContext(patch.object(qb, '_json_response', side_effect=batch_fixture))
 
     def connected(self):
         self.enterContext(patch.dict(os.environ, dict(CFG, PSL_QBO_TENANT=self.case.tenant)))
@@ -192,6 +227,9 @@ class OperationTests(TestCase):
         return response.json()['message']
 
     def complete(self, row):
+        if row['status'] == 'answered':
+            self.assertIsNone(assistant.claim_turn(row['id']))
+            return row
         self.assertEqual(row['status'], 'queued', row)
         claim = assistant.claim_turn(row['id'])
         self.assertTrue(assistant.answer_claim(claim, os.environ['OPENROUTER_MODEL']))
@@ -266,6 +304,9 @@ class OperationTests(TestCase):
             self.assertEqual(queued['result']['title'], 'Reading QuickBooks')
             seen = self.complete(queued)
             self.assertIn('including inactive', seen['answer'])
+            self.assertEqual(self.batches.call_count, 3)
+            self.assertEqual(self.transport.call_count, 1)
+            self.assertNotIn('Partial', seen['result']['status'])
             self.assertIn('no invoice', seen['answer'])
             self.assertNotIn('operation', seen)
             self.assertNotIn('pin', seen['result'])
@@ -274,10 +315,13 @@ class OperationTests(TestCase):
             self.assertTrue(AssistantBookCache.objects.exists())
             self.assertNotIn('Cash plan', str(list(AssistantBookCache.objects.values('sealed'))))
             count = self.transport.call_count
-            repeat = self.complete(self.ask('Check QuickBooks inventory'))
+            repeat = self.ask('Check QuickBooks inventory')
+            self.assertEqual(repeat['status'], 'answered')
             self.assertEqual(self.transport.call_count, count)
             self.assertIn('Cached', repeat['result']['status'])
-            files = self.complete(self.ask('Show QuickBooks files'))
+            self.assertEqual(self.batches.call_count, 3)
+            files = self.ask('Show QuickBooks files')
+            self.assertEqual(files['status'], 'answered')
             self.assertEqual(self.transport.call_count, count)
             self.assertIn('Cached', files['result']['status'])
             self.assertIn('Cash plan.xlsx', files['answer'])
@@ -297,7 +341,8 @@ class OperationTests(TestCase):
         member = AssistantConversation.objects.create(case=self.case, actor=self.member, persona='chidi')
         count = self.transport.call_count
         denied = assistant.reserve(self.member, member.pk, uuid4(), 'Show QuickBooks files')
-        assistant.answer_claim(assistant.claim_turn(denied.pk), 'mock/flash')
+        self.assertEqual(denied.status, 'answered')
+        self.assertIsNone(assistant.claim_turn(denied.pk))
         denied.refresh_from_db()
         self.assertIn('Finance Lead', denied.answer)
         self.assertEqual(self.transport.call_count, count)
@@ -310,6 +355,56 @@ class OperationTests(TestCase):
         self.assertIsNone(stale['result'])
         self.assertIsNone(stale['answer'])
         self.assertEqual(stale['sources'], [])
+
+    def test_cache_hits_skip_the_queue_and_partial_hits_do_not_touch_the_network_in_reserve(self):
+        self.connected()
+        first = self.ask('What can you see in QuickBooks?')
+        self.assertEqual(first['status'], 'queued')
+        self.assertFalse(self.transport.called)
+        self.complete(first)
+        count = self.transport.call_count
+        key = uuid4()
+        with patch.object(oauth, 'access_token', side_effect=AssertionError('No token for an inline answer')):
+            immediate = self.ask('Show QuickBooks inventory', key=key)
+            self.assertEqual(immediate['status'], 'answered')
+            self.assertIn('Cached', immediate['result']['status'])
+            self.assertEqual(self.ask('Show QuickBooks inventory', key=key)['id'], immediate['id'])
+            self.assertIsNone(assistant.claim_turn(immediate['id']))
+            self.assertEqual(Audit.objects.filter(action='finance.quickbooks_chat_read').count(), 2)
+            cached = AssistantBookCache.objects.first()
+            cached.sealed = 'unreadable'
+            cached.save(update_fields=['sealed'])
+            miss = self.ask('Show QuickBooks inventory')
+            self.assertEqual(miss['status'], 'queued')
+            self.assertEqual(Audit.objects.filter(action='finance.quickbooks_chat_read').count(), 2)
+            self.assertEqual(self.transport.call_count, count)
+        self.complete(miss)
+        self.assertEqual(self.transport.call_count, count + 1)
+        refresh = self.ask('Refresh')
+        self.assertEqual(refresh['status'], 'queued')
+        self.assertEqual(self.transport.call_count, count + 1)
+        self.complete(refresh)
+        self.assertGreaterEqual(self.transport.call_count, count + 2)
+        self.assertEqual(self.batches.call_count, 6)
+
+    def test_missing_batch_rows_stay_unknown_and_only_failed_reads_are_retried(self):
+        self.connected()
+        def partial(request):
+            batch = batch_fixture(request)
+            batch['BatchItemResponse'] = [r for r in batch['BatchItemResponse'] if r['bId'] != 'c0']
+            return batch
+        self.batches.side_effect = partial
+        result = self.complete(self.ask('Show QuickBooks inventory'))
+        self.assertIn('Partial', result['result']['status'])
+        self.assertIn('I couldn’t verify', result['answer'])
+        self.assertNotIn('active accounts', result['answer'])
+        self.assertEqual(AssistantBookCache.objects.count(), len(qb.ENTITIES) + 2 - 3)
+        self.batches.side_effect = batch_fixture
+        retry = self.complete(self.ask('Show QuickBooks inventory'))
+        self.assertIn('active accounts', retry['answer'])
+        self.assertNotIn('Partial', retry['result']['status'])
+        self.assertEqual(self.batches.call_count, 4)
+        self.assertEqual(len(json.loads(self.batches.call_args.args[0].data)['BatchItemRequest']), 3)
 
     def test_attachment_inspection_reports_bounded_evidence_and_rechecks_the_inventory(self):
         self.connected()

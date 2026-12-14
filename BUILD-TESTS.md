@@ -4,6 +4,12 @@
 
 The isolated November usage request produced eight live readings and three route and review pairs. Its original source was only a label. The member received zero private readings and the lead received two at the first stop. The Finance Lead resolved three source checks in the browser against the accepted usage and price records. The invoice for 2,400 requests at ₦2.50 plus ₦450 tax required a unique source reference before approval. The same lead then approved and explicitly requested sending. PostgreSQL confirmed one issue and one internal delivery, each with a receipt. The browser showed the verified work with ₦6,450 outstanding. No external customer was contacted. This run preceded the single scoped usage check.
 
+## 14 December 2026 · First production assistant rehearsal
+
+Production Chromium on Railway exercised 22 Finance turns, 6 PMO turns at phone width, reloading and sign-out. A synthetic English WAV passed two on-device recognition sessions with editable text and no audio upload. Copy succeeded. The incomplete workbook had 14 sheets including three dated QuickBooks statements. Among 141 trial-balance lines 140 carried a linked number. Three attachments were inspected. The first inventory was partial and took 37.8 s. Require all 26 types on subsequent runs. Three parallel groups of read-only Intuit count queries returned all 27 counts including the extra inclusive account count, in 0.85–1.38 s per group. This timing excludes browser and app overhead.
+
+Private Railway passed 6,270 frontend checks, 14 desktop and phone browser scenarios with fixture responses, 59 QuickBooks, report and chat checks, 52 planning and core checks, 21 Finance preparation and billing checks, 28 report-correction and line checks, and 10 emergency, workbook and correction checks. These runs overlap. No actual payments, issues, client deliveries or decisions were initiated in production.
+
 ## 14 December 2026 · Finance evidence and the assistant
 
 Railway's private PostgreSQL 16 service passed the 198-test backend group and 35 follow-on checks. The merged invoice and preparation group passed 32 tests. The subsequent 83-test run covered chat operations, balance dates, report generation, chat reports, report editions and preparation. The comparison and schema group passed 23 tests. Groups overlap. Tests use synthetic data and controlled external adapters. The separate live Intuit call checked the production ageing column roles and presence of underlying customer and supplier entries. No client message or accounting write was made.

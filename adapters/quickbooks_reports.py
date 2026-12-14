@@ -1,4 +1,4 @@
-"""Allowlisted, bounded QuickBooks Accounting GETs for the Finance Lead's company view.
+"""Allowlisted, bounded QuickBooks Accounting reads for the Finance Lead's company view.
 
 No model-provided SQL, credentials, download URLs, notes, personal contacts or unfiltered JSON
 enter a chat turn. Preserve missing values independently of explicit zero amounts.
@@ -65,14 +65,23 @@ def iso(value):
     return date.fromisoformat(value).isoformat()
 
 
-def _get(company, access, endpoint, params):
+def _company_url(company, access):
     environment, realm = company
     if (environment not in ORIGINS or not ID.fullmatch(realm) or
-            endpoint not in {'query', *('reports/' + key for key in REPORTS)} or
             not re.fullmatch(r'[!-~]{1,4096}', access)):
         raise Unavailable('configuration')
-    url = f'{ORIGINS[environment]}/v3/company/{realm}/{endpoint}?' + urlencode({**params, 'minorversion': '75'})
+    return f'{ORIGINS[environment]}/v3/company/{realm}/'
+
+
+def _get(company, access, endpoint, params):
+    if endpoint not in {'query', *('reports/' + key for key in REPORTS)}:
+        raise Unavailable('configuration')
+    url = _company_url(company, access) + endpoint + '?' + urlencode({**params, 'minorversion': '75'})
     request = Request(url, headers={'Authorization': 'Bearer ' + access, 'Accept': 'application/json'}, method='GET')
+    return _json_response(request)
+
+
+def _json_response(request):
     try:
         with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=8) as response:
             if response.status != 200 or response.headers.get_content_type() != 'application/json':
@@ -99,6 +108,40 @@ def _get(company, access, endpoint, params):
         raise Unavailable(code or 'unavailable') from None
     except (OSError, HTTPException, ValueError, RecursionError):
         raise Unavailable('unavailable') from None
+
+
+# The Intuit batch endpoint uses POST even for SELECT. Construct it here exclusively
+# from predefined count queries. There is no caller-supplied SQL, body or operation.
+COUNT_QUERIES = {key: 'select count(*) from ' + key for key in ENTITIES}
+COUNT_QUERIES['all_accounts'] = 'select count(*) from Account where Active in (true, false)'
+COUNT_BATCH = 9
+
+
+def batch_counts(company, access, names):
+    """Return a verified count per correlated response. Omitted counts remain unknown."""
+    if (not 1 <= len(names) <= COUNT_BATCH or any(type(key) is not str or key not in COUNT_QUERIES for key in names)
+            or len(set(names)) != len(names)):
+        raise ValueError('Choose a supported group of counts.')
+    ids = {'c' + str(index): key for index, key in enumerate(names)}
+    body = {'BatchItemRequest': [{'bId': tag, 'Query': COUNT_QUERIES[key]} for tag, key in ids.items()]}
+    req = Request(_company_url(company, access) + 'batch?minorversion=75',
+                  data=json.dumps(body, separators=(',', ':')).encode(), method='POST',
+                  headers={'Authorization': 'Bearer ' + access, 'Content-Type': 'application/json',
+                           'Accept': 'application/json'})
+    rows = _json_response(req).get('BatchItemResponse')
+    if not isinstance(rows, list) or len(rows) > len(names):
+        raise Unavailable('unexpected_reply')
+    results, seen = {}, set()
+    for row in rows:
+        tag = row.get('bId') if isinstance(row, dict) else None
+        if not isinstance(tag, str) or tag not in ids or tag in seen:
+            raise Unavailable('unexpected_reply')
+        seen.add(tag)
+        response = row.get('QueryResponse')
+        total = response.get('totalCount') if isinstance(response, dict) else None
+        if 'Fault' not in row and type(total) is int and total >= 0:
+            results[ids[tag]] = total
+    return results
 
 
 def _query(company, access, entity, *, count, start='', end='', offset=1, include_inactive=False, chart=False):

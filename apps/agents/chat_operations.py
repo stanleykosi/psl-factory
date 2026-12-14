@@ -78,6 +78,12 @@ def _route(conversation, question, active, state, files):
     q = question.casefold().strip()
     if files:
         return active if active in ('reports', 'lines', 'accounting') else ''
+    if conversation.persona == 'chidi':
+        from . import chat_service_activity
+        if chat_service_activity.command(question):
+            return 'lines'
+        if active == 'lines' and _report_recheck(q, state):
+            return 'reports'
     if chat_processes.line_request(conversation, question):
         return 'lines'
     if chat_processes.matches(conversation, question, state if active == 'processes' else {}):
@@ -156,8 +162,41 @@ def _last(conversation, before=None):
     return recent.only('pk', 'created_at', 'status', 'operation').order_by('-created_at', '-pk').first()
 
 
-def _state(conversation, last, name, files):
+def _report_recheck(question, state):
+    return (state.get('flow') == 'service_activity' and state.get('report_context') and
+            question.casefold().strip().rstrip('.!?') == 'check report inputs again')
+
+
+def _report_handoff(conversation, prior, name, question):
+    """Carry only a verified period and scope between the two native Finance tools."""
+    if conversation.persona != 'chidi':
+        return {}
+    source = prior.get('tool')
+    before = prior.get('state') or {}
+    if source == 'reports' and name == 'lines':
+        from . import chat_service_activity
+        if (before.get('stage') not in ('gaps', 'preview', 'waiting') or
+                before.get('kind') not in ('accounts', 'units') or not chat_service_activity.command(question)):
+            return {}
+        context = before
+    elif source == 'lines' and name == 'reports' and _report_recheck(question, before):
+        context = before['report_context']
+    else:
+        return {}
+    if not _tool(source).current(conversation, before):
+        raise ValidationError('The underlying records or your access changed. Check the report again.')
+    selection = {k: context[k] for k in ('kind', 'period', 'case_id', 'cutoff') if k in context}
+    if source == 'reports':
+        if 'input_pin' in context:
+            selection['input_pin'] = context['input_pin']
+        return {'service_report': selection}
+    return selection
+
+
+def _state(conversation, last, name, files, question=''):
     prior = (last.operation or {}) if last and last.status == 'answered' else {}
+    if not files and name != prior.get('tool'):
+        return _report_handoff(conversation, prior, name, question)
     if name != prior.get('tool'):
         prior = {}
     state = deepcopy(prior.get('state') or {})
@@ -214,7 +253,7 @@ def reserve(conversation, key, question, files):
     if line_request:
         active, last = '', None
     try:
-        state = _state(conversation, last, name, files)
+        state = _state(conversation, last, name, files, question)
         if follow_up and not _tool('briefing').current(conversation, previous['state']):
             state = None
     except CHECK_ERRORS:
@@ -223,15 +262,20 @@ def reserve(conversation, key, question, files):
         state = None
     defer = state is not None and (name in ('books', 'guidance') or files or (
         name in ('lines', 'reports', 'accounting') and engine.needs_worker(conversation, follow_up or question, state)))
-    operation = dict(tool=name, files=files, prior=str(last.pk) if last and (active == name or follow_up) else '')
+    operation = dict(tool=name, files=files, prior=str(last.pk) if last and (active == name or follow_up or state) else '')
     if follow_up:
         operation['briefing_check'] = True
     turn, created = AssistantTurn.objects.get_or_create(pk=key, defaults=dict(
         conversation=conversation, question=question, operation=operation))
     if not created:
         raise ValidationError('This request key has already been used.')
-    if not defer:
-        reply = _changed() if state is None else engine.handle(conversation, follow_up or line_request or question, state, str(key))
+    cached = (engine.cached_reply(conversation, question, state, str(key))
+              if name == 'books' and state is not None and not files else None)
+    if not defer or cached is not None:
+        reply = cached
+        if reply is None:
+            reply = _changed() if state is None else engine.handle(
+                conversation, follow_up or line_request or question, state, str(key))
         if reply is None:
             reply = Reply('What would you like to check first?', suggestions=starters(conversation))
         _record(turn, reply, name, AssistantTurn.objects.filter(pk=turn.pk, status='queued'))
@@ -254,7 +298,7 @@ def execute(turn, claim):
     if op.get('prior') and (not last or str(last.pk) != op['prior']):
         return _record(turn, _changed(), name, claim)
     try:
-        state = _state(conversation, last, name, op.get('files', []))
+        state = _state(conversation, last, name, op.get('files', []), turn.question)
         prompt = turn.question
         if op.get('briefing_check'):
             prior = last.operation if last and last.status == 'answered' else {}

@@ -142,19 +142,26 @@ def engagement(f, action):
     return recorded(f, 'I recorded this step on the current engagement.', suggestions=['Show engagement details'])
 
 
-def planning_step(f, action):
+def planning_step(f, action, work):
+    from apps.pmo import planning as domain
+    from . import chat_line_plan as plan
     cid = f.state['case_id']
     panel = f.read(planning.detail, cid)
     if not panel['packet_id'] or not panel['packet']:
         raise Unavailable(panel['finding'] or 'There’s no current planning packet for this project.')
+    _, packet = domain.packet(f.case, panel['packet_id'])
+    if packet['engagement_id'] != work.request['engagement']:
+        raise Unavailable('This plan belongs to a different engagement. Select the current Planning work.')
+    if action == 'save_plan':
+        return plan.revise(f, panel)
     schedule = panel.get('schedule') or {}
     baseline = panel.get('baseline') or {}
     readiness = panel.get('readiness') or {}
-    lines = []
-    if schedule.get('planned_start'):
-        lines.append('Planned start · ' + schedule['planned_start'])
-    for row in schedule.get('planned_milestones', []):
-        lines.append(f"{row['phase']} · {row['name']} · weeks {row['start_week']}–{row['end_week']}")
+    phases = plan.standing(schedule)
+    lines = plan.schedule_lines(schedule, phases, reasons=action == 'preview')
+    if not phases:
+        for row in schedule.get('planned_milestones', []):
+            lines.append(f"{row['phase']} · {row['name']} · weeks {row['start_week']}–{row['end_week']}")
     for row in baseline.get('steps', []):
         lines.append(row['detail'])
     if panel['finding']:
@@ -163,8 +170,14 @@ def planning_step(f, action):
     confirmation = panel.get('plan_confirmation') or {}
     if action == 'preview':
         options = []
-        if confirmation.get('can_confirm'):
-            options.append('Confirm project plan')
+        if confirmation.get('can_confirm') and phases and schedule.get('billing_stages'):
+            options.append('Edit project plan')
+            found = plan.plan_split.problems(phases, schedule['billing_stages'])
+            if found:
+                lines.extend(found)
+                options.append('Move a billing stage')
+            else:
+                options.append('Confirm project plan')
         if panel.get('can_attach_plan'):
             options.append('Attach agreed plan')
         if baseline.get('can_agree'):
@@ -182,8 +195,10 @@ def planning_step(f, action):
     elif action == 'confirm_plan':
         if not confirmation.get('can_confirm'):
             raise Unavailable(panel['finding'] or 'The current plan is already confirmed or needs the assigned project manager.')
-        f.facts.extend(('Milestone', line) for line in lines)
-        phrase, effect = 'Confirm plan', 'Confirm only if you checked the current plan and its milestones against Costing.'
+        plan.check(schedule, phases)
+        f.facts.append(('Plan for Delivery and PMO', '\n' + '\n'.join(lines)))
+        phrase, effect = ('Confirm plan', 'Confirm only after checking these milestones and billing stages against Costing. '
+                          'I’ll record your confirmation and create the delivery milestones. Later edits require a change request.')
     elif action == 'agree_baseline':
         if not baseline.get('can_agree'):
             raise Unavailable(baseline.get('held') or 'Check the required approvals and the client’s signed response in Costing.')

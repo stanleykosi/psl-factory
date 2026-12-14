@@ -54,10 +54,12 @@ def overview(f, panel):
     if blocked:
         lines.append('Milestone held · ' + blocked['name'])
     choices = []
+    if team['mode'] == 'team' and can(f.actor, f.case, 'issue.message.read'):
+        choices.append('Show owner messages')
     if row['status'] in ('Open', 'In Progress'):
         if panel['can_request_update']:
             choices.append('Request an owner update')
-        if panel['response_task'] or panel['can_report']:
+        if panel['response_task'] or panel['can_report'] or team['mode'] == 'team' and team['can_record']:
             if not row['acknowledged_at']:
                 choices.append('Acknowledge issue')
             else:
@@ -161,6 +163,22 @@ def reply_facts(f, panel):
                 channel=f.choose('channel', 'Channel', [(v, v) for v in sorted(rules['channels'])], auto=False),
                 responded_at=f.field('responded_at', 'Replied at (WAT)', 'When did the team reply? Include the time.', parse=past),
                 source_ref=f.field('source_ref', 'Source', 'What is the source reference for this reply?', max_len=240))
+
+
+def team_reply(f, panel, action):
+    """A named team recorder may capture the actual reply without an open owner task."""
+    row, cid = panel['issue'], f.state['case_id']
+    require(f.actor, f.case, 'issue.work')
+    reply = reply_facts(f, panel)
+    body = dict(case_revision=panel['case_revision'], state_id=row['state_id'], operation=action,
+                evidence_id=evidence(f, f.read(issues.register, cid)['proofs']), **reply,
+                note=f.field('note', 'Owner update', 'What did the team confirm?', max_len=4000),
+                next_action=f.field('next_action', 'Next action', 'What happens next?', max_len=1000),
+                fix_id=None, root_cause_id=None, resolution_role=None)
+    label = 'acknowledgement' if action == 'acknowledge' else 'progress update'
+    f.confirm('Confirm team reply', body, f'I’ll record the team’s actual {label} against this issue.')
+    invoke(f.actor, issues.team_reply, cid, row['id'], body=body)
+    return recorded(f, 'I recorded the team’s response against this issue.', suggestions=['Show issue details'])
 
 
 def resolution(f, panel):

@@ -4,6 +4,10 @@
 
 The accepted usage invoice reached verified internal delivery after Finance Lead review in Railway design. Its payment remains separate. Combined the new project Money tab and billing milestones with the Finance outcomes. New usage checks are tied to the accepted batch and original pricing decisions. API version 1.116.0 includes the visible source review.
 
+## 14 December 2026 · First production assistant rehearsal
+
+Chidi and Tola passed their first production browser rehearsal. The Finance Lead reached a private incomplete workbook from the live company reading. Chidi can revisit a missing service activity with the selected report period and workspace, then request a fresh readiness check. Tola can review the actual proposal and milestones before a project plan is confirmed. The same native role, evidence and delivery checks apply on every route.
+
 ## 14 December 2026 · Finance evidence and the assistant
 
 QuickBooks company reads now pair customer and supplier balances with the entries behind them, reuse recent authorised reads, and compare dates with explicit values for both periods. The draft workbook can carry separate profit and loss, balance sheet and cash flow schedules, plus numbered trial balance rows. Each schedule stays separate from PSL figures that still need a Finance classification. An empty company queue can point the Finance Lead at the inputs missing for last month without opening or assigning any work.

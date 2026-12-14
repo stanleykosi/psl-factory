@@ -6,9 +6,9 @@
     "inputs": "Real service records, Finance classifications and coverage, bank and HR data and QuickBooks discovery remain separate from the test extracts."
   },
   "operations_chat_20261214": {
-    "implemented": "Chidi and Tola use scoped tools, real work queues, native starts, report checks and private output downloads. QuickBooks reads are limited to current Finance Lead authority. Dictation stays on device. Dated comparisons, statement schedules, role-based missing-input guidance and private draft review guards are integrated.",
-    "tested": "Railway PostgreSQL including 83 combined Finance checks, 6,268 frontend checks before the comparison component, focused browser and microphone runs, separate read-only production Intuit evidence. See BUILD-TESTS.md.",
-    "next": "Reconcile branch and service revisions, check the sign-in experience and record verified production timings.",
+    "implemented": "Finance and PMO chat with role-aware work, process starts, invoice controls, plan and service-activity confirmation, report readiness, dated QuickBooks analyses, incomplete workbooks, corrections and on-device dictation.",
+    "tested": "First production Finance Lead and PMO Lead browser runs passed the main scenarios. The slow initial inventory was partial. Remote PostgreSQL, UI, attachment, voice and separate Intuit evidence are recorded in BUILD-TESTS.md.",
+    "next": "Validate every record count and report type after the batching change, retest role restrictions and verify revision parity on Railway and GitHub.",
     "limits": "No report is certified by an assistant response. Source-only events and role-dependent decisions remain governed by the native services."
   },
   "finance_generation_20261213": {

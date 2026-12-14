@@ -10,10 +10,10 @@ from apps.identity.services import visible_cases
 from apps.pmo import rfp_assignment_queue
 from apps.pmo.models import ActionItem
 
-from . import chat_line_bid_intake, chat_line_bid_prices, chat_line_support
+from . import chat_line_bid_intake, chat_line_bid_prices, chat_line_support, chat_line_workbook
 from .chat_line_closure import FINANCE, FINANCE_CHECK, FINANCE_TITLE
 from .chat_line_inputs import project
-from .chat_line_tools import Unavailable, cache_read, cases, invoke, normal, parse_when
+from .chat_line_tools import Unavailable, cache_read, cases, command_text, invoke, normal, parse_when
 from .chat_types import Reply, metric
 
 
@@ -22,7 +22,8 @@ OPTIONS = {'start': 'Start action', 'assign': 'Assign action', 'complete': 'Comp
 MILESTONE = 'milestone'
 ASSIGN_BID = 'assign_bid'
 HEADINGS = {ASSIGN_BID: 'Assign a bid manager', MILESTONE: 'Complete a milestone', 'details': 'Project actions', **OPTIONS, **FINANCE_TITLE,
-            **chat_line_support.PROJECT, **chat_line_bid_intake.HEADINGS, **chat_line_bid_prices.TITLE}
+            **chat_line_support.PROJECT, **chat_line_bid_intake.HEADINGS, **chat_line_bid_prices.TITLE,
+            **chat_line_workbook.HEADINGS}
 FINANCE_ACTIONS = set(FINANCE_TITLE) | set(chat_line_bid_prices.TITLE)
 
 
@@ -31,6 +32,10 @@ def command(q, persona='tola'):
         price = chat_line_bid_prices.finance_command(q)
         if price:
             return price
+    if persona == 'tola':
+        tracker = chat_line_workbook.command(q)
+        if tracker:
+            return tracker
     bid = chat_line_bid_intake.command(q)
     if bid:
         return bid
@@ -80,16 +85,23 @@ def candidates(conversation, action, *, exact=None):
     if action in chat_line_bid_intake.HEADINGS:
         possible = cases(conversation).filter(pk__in=granted(conversation.actor, ['rfp.read']).values('pk'))
         return possible.filter(rfpcase__current_intake__isnull=False).order_by('title', 'pk')
+    if action in chat_line_workbook.HEADINGS:
+        permissions = chat_line_workbook.access(action)
     permitted = granted(conversation.actor, permissions)
     return cases(conversation).filter(pk__in=visible_cases(conversation.actor).values('pk')).filter(
         pk__in=permitted.values('pk')).order_by('title', 'pk')
 
 
 def plan(f, previous):
-    action = command(normal(f.text), f.conversation.persona)
+    action = command(normal(command_text(f.text)), f.conversation.persona)
     f.state.update(action=action)
     if action in chat_line_bid_prices.TITLE:
         return chat_line_bid_prices.plan(f, previous)
+    if action in chat_line_workbook.HEADINGS:
+        if (previous.get('case_id') and not f.raw.get('project') and (
+                previous.get('action') in chat_line_workbook.HEADINGS or previous.get('line') == 'pmo-issues/v1')):
+            f.state['case_id'] = previous['case_id']
+        return
     same_dossier = ((action in FINANCE_TITLE and previous.get('action') in FINANCE_TITLE) or
                     (action in chat_line_support.PROJECT and (previous.get('action') in chat_line_support.PROJECT
                                                             or previous.get('line') == 'delivery-handover/v1')))
@@ -281,6 +293,8 @@ def apply(f):
         return Reply('I couldn’t find a bid waiting for an assignment in your current PMO scope.',
                      title=f.title, status='No bid to assign', suggestions=['Log a received bid', 'Show my work'])
     project(f, None, rows=options)
+    if action in chat_line_workbook.HEADINGS:
+        return chat_line_workbook.apply(f)
     if action in chat_line_bid_prices.TITLE:
         return chat_line_bid_prices.finance(f)
     if action in chat_line_bid_intake.HEADINGS:

@@ -81,7 +81,40 @@ def _request(company, token, request):
         return {'error': str(exc)}
 
 
-def observe(conversation, requests, *, fresh=False):
+def _count_group(company, token, names):
+    try:
+        valid = qb.batch_counts(company, token, names)
+    except qb.Unavailable as exc:
+        return {key: {'error': str(exc)} for key in names}
+    return {key: {'data': valid[key]} if key in valid else {'error': 'unexpected_reply'} for key in names}
+
+
+def _read_group(company, token, names, single):
+    if single is not None:
+        return {names[0]: _request(company, token, single)}
+    return _count_group(company, token, names)
+
+
+def _groups(missing, requests):
+    # Date-filtered and paginated requests keep their own parameters. Only the
+    # company inventory has the exact unfiltered keys used by the adapter.
+    inventory = []
+    for name in missing:
+        if ((name in qb.ENTITIES and requests[name] == ('count', name)) or
+                (name == 'all_accounts' and requests[name] == ('all_accounts',))):
+            inventory.append(name)
+        else:
+            yield [name], requests[name]
+    for start in range(0, len(inventory), qb.COUNT_BATCH):
+        group = inventory[start:start + qb.COUNT_BATCH]
+        yield group, requests[group[0]] if len(group) == 1 else None
+
+
+class ReadRequired(Exception):
+    """A complete answer requires the worker to contact Intuit."""
+
+
+def observe(conversation, requests, *, fresh=False, cache_only=False):
     """Fetch independent, bounded reads in parallel without passing the ORM or user input to threads."""
     if not requests or len(requests) > 36:
         raise ValueError('Choose a smaller accounting view.')
@@ -101,13 +134,19 @@ def observe(conversation, requests, *, fresh=False):
                 except (InvalidToken, ValueError, TypeError, AttributeError):
                     pass
     missing = [name for name in requests if name not in results]
+    if missing and cache_only:
+        # The caller can hold the conversation lock. Never renew a token, contact
+        # the provider or audit an incomplete attempt on that connection.
+        raise ReadRequired
     if missing:
         token = connection.access_token(home, config, str(grant.generation))
         company = config['environment'], config['realm']
         with ThreadPoolExecutor(max_workers=4) as pool:
-            tasks = {name: pool.submit(_request, company, token, requests[name]) for name in missing}
-            for name, task in tasks.items():
-                results[name] = dict(task.result(), key=keys[name], at=timezone.now().isoformat())
+            tasks = [pool.submit(_read_group, company, token, names, single)
+                     for names, single in _groups(missing, requests)]
+            for task in tasks:
+                for name, packet in task.result().items():
+                    results[name] = dict(packet, key=keys[name], at=timezone.now().isoformat())
     if access(conversation)[3] != pin:
         raise PermissionDenied
     writes = []

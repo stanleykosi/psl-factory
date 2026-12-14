@@ -56,11 +56,14 @@ TRANSITIONS = {
     },
     'planning/v1': {
         'attach_agreed_plan': r'(?:attach|upload|add) (?:the )?(?:agreed|signed|approved) (?:project )?plan',
-        'confirm_plan': r'confirm (?:the |this )?(?:project )?plan',
+        'save_plan': (r'(?:edit|update|revise|change|reset|restore) (?:the |my |this |tola s )?(?:project |delivery )?plan|'
+                      r'(?:edit|change|set|add|insert|move|remove|delete|reorder|rename) (?:the |a |this |new )*'
+                      r'(?:(?:project |delivery )?plan )?phases?|move (?:a |the )?billing stage'),
+        'confirm_plan': r'confirm (?:the |this )?(?:project |delivery )?plan',
         'agree_baseline': r'(?:agree|adopt|confirm) (?:the |this )?(?:signed |project )?baseline',
         'prepare_readiness': r'prepare planning readiness',
         'handoff': r'hand (?:over )?planning to delivery|planning handoff',
-        'preview': r'(?:show|check|review) (?:me )?(?:the |this )?(?:project plan|planning details|planning packet|baseline)',
+        'preview': r'(?:show|check|review) (?:me )?(?:the |this )?(?:project plan|delivery plan|plan phases|planning details|planning packet|baseline)',
     },
     'delivery-release/v1': {
         'exit': r'(?:review|show|check) (?:the )?planning exit',
@@ -160,9 +163,12 @@ def transition(q, persona='tola'):
         return '', ''
     from . import chat_line_bid_answers as answers, chat_line_bid_delivery as dispatch, chat_line_bid_prices as prices, chat_line_bid_review as bid
     from . import chat_line_emergency as emergency, chat_line_changes as changes
+    from .chat_line_reports import WEEKLY_STEPS, LEADERSHIP_STEPS
+    from .chat_line_chasing import ACTIONS as messages
     from . import chat_line_delivery as delivery, chat_line_closure as closure, chat_line_archive as archive
     bid_steps = {**answers.ACTIONS, **prices.ACTIONS, **bid.ACTIONS, **dispatch.ACTIONS}
-    for name, operations in {RFP: bid_steps, COMMERCIAL: costing, emergency.LINE: emergency.ACTIONS,
+    for name, operations in {ISSUE: messages, WEEKLY: WEEKLY_STEPS, LEADERSHIP: LEADERSHIP_STEPS,
+                             RFP: bid_steps, COMMERCIAL: costing, emergency.LINE: emergency.ACTIONS,
                              changes.LINE: changes.ACTIONS, closure.LINE: closure.ACTIONS,
                              archive.LINE: archive.ACTIONS, **delivery.ACTIONS, **TRANSITIONS}.items():
         for action, pattern in operations.items():
@@ -211,6 +217,11 @@ def plan(f, previous, hint):
     f.state.update(action=action, work_id=pk, request_key=f.key)
     if not line and (action in INFORMATION or action in ('proof', 'reference', 'invoice_findings', 'invoice_recheck', 'release_invoice')):
         f.state['line'] = INVOICE
+    if action == 'message_release' and 'schedule' in q:
+        f.state['schedule_message'] = True
+    if action == 'save_plan':
+        from .chat_line_plan import seed
+        seed(f)
     if action == 'prepare_weekly':
         f.state['line'] = WEEKLY
     if not pk:
@@ -523,7 +534,7 @@ def apply(f):
         if row.definition == steps.ENGAGEMENT:
             return steps.engagement(f, action)
         if row.definition == steps.PLAN:
-            return steps.planning_step(f, action)
+            return steps.planning_step(f, action, row)
         if row.definition == steps.RELEASE:
             return steps.delivery_step(f, action)
         if row.definition == steps.SUPPORT:

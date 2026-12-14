@@ -180,6 +180,13 @@ def match_choice(text, rows):
 # field discards the confirmation and rechecks the dependent source choices.
 ALIASES = {
     'project': ('project', 'workspace'), 'owner_id': ('owner', 'responsible owner'),
+    'project_reference': ('project reference', 'project filter'), 'share_url': ('share link', 'workbook link'),
+    'engineers': ('engineers', 'assigned engineer', 'assigned engineers'), 'date_opened': ('opened on', 'date opened'),
+    'jira_ticket': ('jira', 'jira ticket'), 'category': ('category', 'change category'),
+    'sections': ('sections', 'section'), **{
+        'text_' + key: (key.replace('_', ' ') + ' text',) for key in (
+            'status', 'risks', 'timeline', 'next_steps', 'progress', 'dependencies', 'blockers',
+            'delivery_health', 'performance', 'escalations', 'critical_incidents')},
     'evidence_id': ('evidence', 'proof'), 'title': ('title', 'issue title'), 'kind': ('kind', 'type'),
     'next_action': ('next action', 'next step'), 'note': ('note', 'comment', 'review note'),
     'reason': ('reason', 'why'), 'severity': ('severity',), 'description': ('description', 'details'),
@@ -188,11 +195,16 @@ ALIASES = {
     'due_date': ('due date', 'due'), 'reference': ('reference', 'bid reference', 'billing reference'),
     'received_at': ('received', 'received at', 'received on'), 'project_name': ('project name',),
     'deadline': ('deadline', 'deadline status'), 'audience': ('audience',), 'to': ('destination', 'to'),
+    'plan_edit': ('plan edit', 'plan change'), 'plan_field': ('phase detail',),
+    'phase': ('phase', 'target phase'), 'phase_name': ('phase name', 'new phase'),
+    'weeks': ('weeks', 'phase weeks'), 'position': ('position',), 'billing_stage': ('billing stage',),
+    'other_phase': ('alternate phase',),
     'plan': ('plan', 'fix'), 'critical_production': ('critical', 'critical production'), 'p1': ('p1',),
     'issue_id': ('issue',), 'template_id': ('template',), 'objective': ('objective',),
     'dependencies': ('dependencies',), 'notes': ('notes', 'meeting notes'),
     'content': ('content', 'information'), 'amount': ('amount',), 'amount_basis': ('tax basis', 'amount basis'), 'source': ('bank', 'source'),
     'locator': ('statement reference', 'locator'), 'transaction_ref': ('transaction reference', 'bank reference'),
+    'not_before': ('not before', 'schedule for'), 'delivered_at': ('delivered at', 'delivery time'),
     'party': ('responder',), 'channel': ('channel',), 'responded_at': ('reply time',),
     'source_ref': ('source reference',), 'sent_to': ('sent to',), 'sent_on': ('sent on',),
     'where': ('address',), 'how': ('how',), 'answer': ('client reply', 'new answer'), 'answered_on': ('answered on',),
@@ -246,7 +258,7 @@ def inline(text, hint=None):
     if isinstance(hint, dict) and isinstance(hint.get('fields'), dict):
         for name, val in list(hint['fields'].items())[:20]:
             key = name.split('.')[-1]
-            if (key in ALIASES and key not in ('role', 'owner_id', 'evidence_id', 'proof', 'issue_id', 'template_id', 'content', 'source')
+            if (key in ALIASES and key not in ('role', 'owner_id', 'engineers', 'evidence_id', 'proof', 'issue_id', 'template_id', 'content', 'source')
                     and isinstance(val, str) and val.strip() and val.strip().casefold() in text.casefold()):
                 fields[key] = val.strip()
     found = list(INLINE.finditer(text))
@@ -392,10 +404,12 @@ class Flow:
             suggestions.append('Previous page')
         self.ask(name, '\n'.join(lines), suggestions=suggestions, upload=upload)
 
-    def several(self, name, label, rows, *, limit=50):
+    def several(self, name, label, rows, *, limit=50, required=False):
         """A named or numbered set, pinned to the exact options the person saw."""
         rows = list(rows)
         if not rows:
+            if required:
+                raise Unavailable(f'I couldn’t find a current selection for {label.lower()}.')
             return self.remember(name, [], label, 'None available')
         current = {r[0]: r for r in rows}
         chosen = self.values.get(name)
@@ -406,7 +420,7 @@ class Flow:
                 chosen = None
         if chosen is None:
             raw = self.input(name)
-            if raw and normal(raw) in SKIP:
+            if raw and normal(raw) in SKIP and not required:
                 chosen = []
             elif raw and normal(raw) in ('all', 'all listed', 'everyone') and len(rows) <= min(limit, PAGE):
                 pins = [[row[0], digest(row[1])] for row in rows]
@@ -435,9 +449,9 @@ class Flow:
                 page = max(0, min((len(rows)-1)//PAGE, self.page + int(normal(self.text) in NEXT) - int(normal(self.text) in BACK)))
             shown = rows[page*PAGE:(page+1)*PAGE]
             self.state.update(page=page, offered=[[r[0], digest(r[1])] for r in shown])
-            lines = [f'{label} · give names or numbers separated by commas. Say “skip” for none.']
+            lines = [f'{label} · give names or numbers separated by commas.' + ('' if required else ' Say “skip” for none.')]
             lines.extend(f'{i}. {display(item[1])}' for i, item in enumerate(shown, 1))
-            suggestions = ['All listed', 'Skip'] if len(rows) <= min(limit, PAGE) else ['Skip']
+            suggestions = (['All listed'] if len(rows) <= min(limit, PAGE) else []) + ([] if required else ['Skip'])
             if len(rows) > (page+1)*PAGE:
                 suggestions.append('Show more')
             if page:
@@ -517,7 +531,7 @@ def current_reads(conversation, state):
         return True
     from apps.core.factory_api import (
         accounting_work, archive_files, assets, bank_payments, bid_assignments, business_units, changes, closure, commercial, delivery, documents, emergency, engagements, escalations, hypercare,
-        commercial_decisions, forecasting, intake_sources, invoice_recovery, issues, leadership_reports, ledger,
+        commercial_decisions, forecasting, intake_sources, invoice_recovery, issue_communications, issues, leadership_reports, ledger,
         bid_delivery, bid_submission, bid_pricing, bid_requirements, bid_responses, bid_review, commands, received_bids, go_live_replies, meeting_records, minutes, planning, project_operations, project_rates, proposal_discount, schedule_work, sow,
         support_contract, support_replies, weekly_reports, work, work_information, work_proofs, work_tracking,
     )
@@ -535,8 +549,9 @@ def current_reads(conversation, state):
                commercial_decisions.detail, invoice_recovery.milestone_proof, project_rates.detail,
                proposal_discount.detail, schedule_work.detail, sow.detail,
                delivery.planning_exit, delivery.release_register, delivery.support_publication, delivery.support_receipt,
-               emergency.detail, engagements.detail, engagements.options, escalations.start_options, escalations.detail,
-               intake_sources.forecast_selection, intake_sources.options, issues.register, issues.work_detail, issues.milestone_options,
+               emergency.detail, emergency.followups, emergency.followup_options, engagements.detail, engagements.options,
+               escalations.start_options, escalations.detail,
+               intake_sources.forecast_selection, intake_sources.options, issues.register, issues.workbook, issues.work_detail, issues.milestone_options, issue_communications.index,
                leadership_reports.options, leadership_reports.detail, minutes.detail, meeting_records.options,
                planning.detail, project_operations.action, project_operations.milestone_options,
                support_contract.read, support_replies.options,

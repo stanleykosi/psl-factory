@@ -205,6 +205,13 @@ def document_action(f, action):
     line = f.state['line']
     pk = f.state['work_id']
     panel = f.read(PANELS[line], pk)
+    steps = []
+    if line in (WEEKLY, LEADERSHIP):
+        from . import chat_line_reports
+        if action in chat_line_reports.STEPS:
+            return chat_line_reports.correct(f, action, panel)
+        steps = chat_line_reports.options(panel, line == WEEKLY)
+        steps.append('Show weekly sources' if line == WEEKLY else 'Show leadership coverage')
     if line == WEEKLY and action == 'prepare_weekly':
         return prepare_weekly(f, panel)
     if action in ('record_sent', 'answer_client'):
@@ -213,7 +220,7 @@ def document_action(f, action):
     version = panel.get('document_version_id') or document.get('version_id')
     verdicts = panel.get('review_verdicts') or panel.get('review', {}).get('verdicts', [])
     if not version or not document:
-        suggestions = ['Prepare the weekly draft'] if line == WEEKLY and panel.get('can_correct') else []
+        suggestions = steps
         return show(f, panel.get('next_action') or panel.get('next_step') or
                     'No draft is available for your review yet.', suggestions=suggestions, status='Awaiting draft')
     if panel.get('deck_url'):
@@ -228,10 +235,16 @@ def document_action(f, action):
         copy.append(label.replace('_', ' ').capitalize() + '\n' + section['text'])
     checks = panel.get('source_checks') or {}
     warnings = [x['text'] for x in panel.get('review_notes', [])] + list(checks.get('details', []))
+    if panel.get('return_note'):
+        warnings.insert(0, panel['return_note'])
+    if line == WEEKLY and 'approve' in verdicts and (
+            document.get('id') != version or not parts or panel.get('source_checks') is not None and not checks.get('token')):
+        verdicts = [item for item in verdicts if item != 'approve']
+        warnings.append('The complete report and source checks are needed before approval.')
     warnings.extend(x['message'] for x in panel.get('final_checks', []) if x['state'] != 'complete')
     if panel.get('sources_changed'):
         warnings.insert(0, 'Sources have changed since this report was prepared.')
-    available = [v.capitalize() for v in verdicts if v in VERDICTS]
+    available = [v.capitalize() for v in verdicts if v in VERDICTS] + steps
     if document.get('can_request_review') or panel.get('can_request_communication_review'):
         available.append('Request a review')
     if panel.get('sending', {}).get('can_record_sent'):
@@ -267,8 +280,14 @@ def document_action(f, action):
     if action not in VERDICTS or action not in verdicts:
         raise Unavailable('This decision isn’t open to you on the current version. Check progress for the next station.')
     body = dict(kind='document', **versions(panel), version_id=version, verdict=action)
-    if checks.get('token'):
+    if action == 'approve' and checks.get('token'):
         body['source_check'] = checks['token']
+    if action == 'approve' and line in (WEEKLY, LEADERSHIP):
+        if panel.get('sending', {}).get('mode') == 'record':
+            f.facts.append(('After approval', 'The project manager must still record the actual client delivery.'))
+        else:
+            audience = panel.get('audience') or 'client'
+            f.facts.append(('After approval', f'The workflow can continue to the configured {audience} recipients.'))
     for warning in warnings:
         f.facts.append(('Check', display(warning)))
     body['note'] = f.field('note', 'Review note', 'What did you check in this version? Give the reason for your decision.',
@@ -338,6 +357,15 @@ def issue_action(f, action):
     panel = f.read(issues.work_detail, pk)
     row = panel['issue']
     f.facts.extend([('Issue', f"{row['reference']} · {row['title']}"), ('State', row['status'])])
+    if action == 'message_reply':
+        if not panel['team']['can_record'] or row['status'] not in ('Open', 'In Progress'):
+            raise Unavailable('Only the authorised recorder may record this team’s response on an open issue.')
+        action = 'progress' if row['acknowledged_at'] else 'acknowledge'
+    if action == 'message_chase' and panel['team']['mode'] != 'team':
+        action = 'request_update'
+    if action.startswith('message_'):
+        from . import chat_line_chasing
+        return chat_line_chasing.apply(f, panel, action)
     if action in register_steps.ACTIONS:
         return register_steps.register_decision(f, panel, action)
     if action == 'resolve' and (panel['team']['mode'] == 'team' or row['severity'] == 'Critical'
@@ -356,6 +384,8 @@ def issue_action(f, action):
         return assign(f, panel, row)
     elif action in ('acknowledge', 'progress', 'resolve'):
         task = panel.get('response_task') or {}
+        if not task and panel['team']['mode'] == 'team':
+            return register_steps.team_reply(f, panel, action)
         if not task and not panel['can_report']:
             raise Unavailable('The named owner needs to answer this request. ' + panel['next_action'])
         body.update(action='respond', task_id=task.get('id'), task_revision=task.get('revision'),

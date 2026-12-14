@@ -126,6 +126,11 @@ jobs:
               tests.test_chat_line_recovery tests.test_chat_line_support
               tests.test_chat_line_bid_intake tests.test_chat_line_bid_answers tests.test_chat_line_bid_prices
               tests.test_chat_line_bid_delivery
+          - group: Evidence and project controls
+            suites: >-
+              tests.test_chat_service_activity tests.test_chat_invoice_reminders
+              tests.test_chat_line_plan tests.test_chat_line_followups tests.test_chat_line_reports
+              tests.test_chat_line_workbook tests.test_chat_line_chasing
     services:
       postgres:
         image: postgres:16

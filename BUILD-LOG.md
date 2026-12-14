@@ -10,6 +10,10 @@ Production: the Finance Lead's "Prepare an invoice" (Signing, work 15) stopped a
 - Tests: `tests/test_finance_lead_invoice_permissions.py` (role only, no grant by hand: Signing → past ACT03 to a draft → approved → PSL-INV-<year>-0001 → sent by hand → part payment → the rest → Paid; PMO and Finance members refused; nothing on a project whose Who does what names someone else; a later project gets them; losing the role takes them away. Migration: production's stop reproduced, grants stored, only that work woken, it runs on to 0001, her own void and replacement 0002).
 - Found, not changed (shared code): a Who does what version put in force after a project's signed baseline makes milestone completion refuse ("Signature recorder authority changed", `pmo/signatures.validate_packet_policy`), and after costing the costing check refuses; role sync puts a new version on every project whenever a lead joins or leaves.
 
+## 14 December 2026 · First production assistant rehearsal
+
+Reconciled the role-based invoice grant migration on main with Finance through 00d8d6d35 and the additional role test in 33ea6729e. Compared the generated API and both TypeScript handoffs to the Railway output. Added account inventory batching, in-request cached readings, activity review from reports, payment reminder controls, real PMO plan details, manual issue follow-up and receipt recovery. Snapshot tests cover signed and usage invoicing, handoffs and refusal after access changes.
+
 ## 14 December 2026 · Accepted usage and signed project billing
 
 Combined the signed billing records, payment states and project Money tab with the six Finance outcomes. Kept the automatic path from a PMO milestone to the Finance queue. A new usage preparation can supply one checked set of quantities, prices and totals to its specialists under a separate model permission. The Finance Lead resolves exceptions within the same invoice. Existing requests retain their original intake identity.

@@ -344,9 +344,9 @@ def _bounds(q, previous):
     return list(dict.fromkeys(periods))
 
 
-def _snapshot(conversation, requests, fresh):
+def _snapshot(conversation, requests, fresh, cache_only):
     try:
-        return books.observe(conversation, requests, fresh=fresh)
+        return books.observe(conversation, requests, fresh=fresh, cache_only=cache_only)
     except PermissionDenied:
         return Reply('Company-wide QuickBooks figures require a Finance Lead conversation for this organisation. '
                      'I can still check the Finance work and reports in your scope.',
@@ -375,10 +375,10 @@ def _reply(observation, key, state, title, lines, metrics, suggestions, *, compa
                  suggestions=suggestions, links=export, sources=sources, comparison=comparison or {})
 
 
-def _inventory(conversation, key, fresh):
+def _inventory(conversation, key, fresh, cache_only):
     requests = {entity: ('count', entity) for entity in qb.ENTITIES}
     requests.update(all_accounts=('all_accounts',), files=('list', 'Attachable'))
-    result = _snapshot(conversation, requests, fresh)
+    result = _snapshot(conversation, requests, fresh, cache_only)
     if isinstance(result, Reply):
         return result
     data = result['data']
@@ -422,7 +422,7 @@ def _item_line(entity, row):
     return ' · '.join(filter(None, [row['code'], row['name'], row['type'], 'Inactive' if row.get('active') is False else '']))
 
 
-def _inspect_files(conversation, key, previous, q, fresh):
+def _inspect_files(conversation, key, previous, q, fresh, cache_only):
     from adapters.quickbooks_files import fingerprint, MAX_SELECTION
 
     page = previous.get('offset', 1) if previous.get('view') == 'Attachable' else 1
@@ -445,7 +445,7 @@ def _inspect_files(conversation, key, previous, q, fresh):
     if first >= qb.PAGE_SIZE:
         return Reply('That is the end of this page. I can show the next page of attachments.',
                      state=previous, suggestions=['Next page', 'Show QuickBooks files'])
-    result = _snapshot(conversation, {'files': ('files', page, first, count, pin)}, fresh)
+    result = _snapshot(conversation, {'files': ('files', page, first, count, pin)}, fresh, cache_only)
     if isinstance(result, Reply):
         return result
     observed = result['data'].get('files', {})
@@ -485,7 +485,7 @@ def _inspect_files(conversation, key, previous, q, fresh):
     return _reply(result, key, state, 'Inside the attachments', lines, metrics, suggestions)
 
 
-def _listing(conversation, key, entity, periods, previous, q, fresh):
+def _listing(conversation, key, entity, periods, previous, q, fresh, cache_only):
     start, end = periods[0]
     if entity not in qb.TRANSACTIONS or has('all time|all dates|ever|on file', q) or (
             not has(MONTH + '|' + DATE_WORDS + r'|20\d\d|this year|last year|recent', q) and
@@ -504,7 +504,7 @@ def _listing(conversation, key, entity, periods, previous, q, fresh):
     else:
         requests = dict(total=('count', entity, start, end) if start else ('count', entity),
                         items=('list', entity, start, end, offset) if start or offset != 1 else ('list', entity))
-    result = _snapshot(conversation, requests, fresh)
+    result = _snapshot(conversation, requests, fresh, cache_only)
     if isinstance(result, Reply):
         return result
     rows = result['data'].get('items', [])
@@ -709,7 +709,7 @@ def _insight(by_label):
     return lines
 
 
-def _summarise(conversation, key, view, periods, q, fresh, *, original=''):
+def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, original=''):
     names = ('ProfitAndLoss', 'BalanceSheet', 'CashFlow', 'AgedReceivables', 'AgedPayables', 'TrialBalance') if (
         view == 'summary') else (view,)
     # A customer or supplier question needs the net balance and the entries behind it.
@@ -721,7 +721,7 @@ def _summarise(conversation, key, view, periods, q, fresh, *, original=''):
         requests['chart'] = ('chart',)
     if view in ('AgedReceivables', 'AgedReceivableDetail'):
         requests['Invoice'] = ('count', 'Invoice')
-    result = _snapshot(conversation, requests, fresh)
+    result = _snapshot(conversation, requests, fresh, cache_only)
     if isinstance(result, Reply):
         return result
     metrics, lines, details, lists, titles = [], [], [], [], []
@@ -809,7 +809,15 @@ def _summarise(conversation, key, view, periods, q, fresh, *, original=''):
     return _reply(result, key, state, status_title, lines, metrics, suggestions, comparison=chart)
 
 
-def handle(conversation, question, previous, key, *, hint=None):
+def cached_reply(conversation, question, previous, key):
+    """Only return an immediate answer when no network read is needed."""
+    try:
+        return handle(conversation, question, previous, key, cache_only=True)
+    except books.ReadRequired:
+        return None
+
+
+def handle(conversation, question, previous, key, *, hint=None, cache_only=False):
     if conversation.persona != 'chidi':
         return None
     q = text(question)
@@ -819,18 +827,20 @@ def handle(conversation, question, previous, key, *, hint=None):
                      suggestions=['What can I start?', 'Show QuickBooks inventory'])
     view = _kind(q, previous, hint or {})
     fresh = has(REFRESH, q)
+    if cache_only and fresh:
+        return None
     if view == 'inventory':
-        return _inventory(conversation, key, fresh)
+        return _inventory(conversation, key, fresh, cache_only)
     if view == 'Attachable' and has(INSPECT, q) and not has('list|file names|filenames|details only', q):
-        return _inspect_files(conversation, key, previous, q, fresh)
+        return _inspect_files(conversation, key, previous, q, fresh, cache_only)
     try:
         periods = _bounds(q, previous)
     except ValueError:
         return Reply('Which period should I check? I can read through today, or look back at a specific month.',
                      suggestions=['QuickBooks this month', 'QuickBooks last month'])
     if view in qb.ENTITIES:
-        return _listing(conversation, key, view, periods, previous, q, fresh)
-    return _summarise(conversation, key, view, periods, q, fresh, original=question)
+        return _listing(conversation, key, view, periods, previous, q, fresh, cache_only)
+    return _summarise(conversation, key, view, periods, q, fresh, cache_only, original=question)
 
 
 def download(conversation, state):

@@ -7,6 +7,7 @@ from apps.pmo import emergencies
 from apps.policy.services import decision_authority
 from apps.workflows import factory_emergency
 
+from . import chat_line_followups
 from .chat_line_actions import VERDICTS, recorded
 from .chat_line_reviews import decision, show, versions
 from .chat_line_tools import Unavailable, flag, invoke, normal, past
@@ -14,6 +15,7 @@ from .chat_types import link
 
 LINE = 'pmo-emergency/v1'
 ACTIONS = {
+    **chat_line_followups.ACTIONS,
     'preview': r'(?:show|review|check|download|read) (?:me )?(?:the |this )?(?:emergency|incident report|retrospective)',
     'authorize': r'(?:pre ?)?authori[sz]e (?:this |the )?emergency',
     'capture_outcome': r'(?:record|log|capture) (?:the |this )?(?:actual )?(?:emergency|incident) (?:outcome|implementation)',
@@ -96,6 +98,10 @@ def apply(f, action, row):
         f.facts.extend([('Implemented', panel['implemented_at'] or 'Unknown'), ('Outcome', panel['outcome_note'] or 'Unknown'),
                         ('Customers affected', customers if customers is not None else 'Unknown'),
                         ('Side effects', impact.get('side_effects') or 'Unknown')])
+    if action in chat_line_followups.ACTIONS:
+        return chat_line_followups.apply(f, action, panel['outcome_id'])
+    if panel['outcome_id']:
+        options['list_followups'] = chat_line_followups.LIST
     report = panel['report']
     if report:
         f.links.append(link('Download emergency report', report['pdf_url'], True))

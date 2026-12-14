@@ -2,6 +2,10 @@
 
 The six Finance Lead choices remain the entry points. Keep the signed project billing stages and Money tab from main. The lead resolved three legacy source holds, approved and sent the November training invoice to the internal register. New usage work carries a versioned reading limited to the accepted partition at pricing. The public contract includes the private invoice review route. Validate the new route on a fresh accepted batch. Real customer records, actual bank access and outbound customer delivery are outside this test.
 
+## 14 December 2026 · First production assistant rehearsal
+
+Use docs/runbooks/agent-chat-demo.md and scripts/test_chat_browser.mjs. A production rehearsal of 26b01b145 verified the Finance and PMO sign-ins, voice sample, reply copy, comparison, downloads and reload. The initial inventory was slow and partial. Subsequent releases must check the inventory completeness assertion, the four readiness paths, work queue response times and both production roles. Never mirror the production database, OAuth state, uploaded records or staff credentials into design.
+
 ## 14 December 2026 · Finance evidence and the assistant
 
 The company-wide chat is the Finance Lead path to QuickBooks. For an empty work queue, try “What’s missing?” immediately after the monthly suggestion. For a comparison, check the named periods and switch the chart to its table. For the management workbook, verify the three QuickBooks statement tabs and the trial balance against the same dated observation. Verify that an unsupported PSL cell remains blank. A new signed revision must include the parallel Finance history and production service changes. Keep the databases and connection secrets separate.

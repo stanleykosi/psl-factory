@@ -254,8 +254,21 @@ def issue(f):
                         [(p['id'], f"{p['kind'].replace('_', ' ')} · v{p['version']}") for p in data['proofs']], auto=False)
     note = f.field('note', 'Note', 'What should I record about how the issue was found?', max_len=4000)
     severity = f.choose('severity', 'Severity', [(k, k) for k in issues.SEVERITY['anyOf'][0]['enum']], optional=True)
+    extras = {}
+    for name, label, limit in [('module', 'Module', 120), ('description', 'Description', 4000),
+                               ('jira_ticket', 'Jira ticket', 240), ('date_opened', 'Date opened', 30)]:
+        if name in f.raw or name in f.values or f.waiting == name:
+            extras[name] = f.field(name, label, f'What is the {label.lower()}?', max_len=limit,
+                                   parse=date_input if name == 'date_opened' else None)
+    if 'engineers' in f.raw or 'engineers' in f.values or f.waiting == 'engineers':
+        rows = {person['id']: person['name'] for person in data['owners']}
+        engineers = f.several('engineers', 'Assigned engineers', list(rows.items()))
+        extras['assigned_engineer'] = ' / '.join(rows[person] for person in engineers)
+        if len(extras['assigned_engineer']) > 240:
+            f.clear('engineers')
+            f.ask('engineers', 'The engineers’ names can total up to 240 characters. Choose fewer names.')
     return dict(title=title, kind=kind, owner_id=owner, next_action=step, evidence_id=evidence,
-                note=note, severity=severity, external_links=[])
+                note=note, severity=severity, external_links=[], **extras)
 
 
 def request_change(f):

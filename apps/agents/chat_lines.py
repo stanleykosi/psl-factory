@@ -13,6 +13,7 @@ from apps.workflows import factory, factory_views
 
 from . import assistant, chat_line_actions as actions, chat_line_billing as billing
 from . import chat_line_payments as payments, chat_line_projects as projects
+from . import chat_service_activity as activity
 from .chat_line_inputs import (
     BID, INVOICE, ISSUE, LEADERSHIP, MENU, WEEKLY, bid_scope, catalogue, project_candidates, start,
 )
@@ -113,6 +114,8 @@ def intent(conversation, question, previous):
         explicit = intent(conversation, question, {})
         if explicit:
             return explicit
+    if not stage and conversation.persona == 'chidi' and activity.command(q):
+        return 'service_activity'
     if has(OTHER, q) and not stage == 'notes':
         return ''
     if has(BROWSE, q) or q in ('start', 'lines', 'pmo lines', 'finance lines', 'start something'):
@@ -157,6 +160,8 @@ def needs_worker(conversation, question, previous, *, hint=None):
     # Uploads, bank records and reconciliation can involve external I/O or a durable transaction.
     if normal(question) in CANCEL:
         return False
+    if previous.get('action') == 'tracker_import' and previous.get('attachments'):
+        return True
     if actions.recovery(normal(command_text(question))) == 'invoice_recheck':
         return True
     if previous.get('action') in ('invoice_findings', 'invoice_recheck') or has('invoice (?:source )?(?:findings|questions)|billing findings', normal(question)):
@@ -248,10 +253,10 @@ def route(conversation, question, previous, key, hint):
         return Reply('I’ve set that request aside. Any work already recorded stays in place.',
                      status='Request cancelled', suggestions=['What can I start?', 'Show my work'])
     if mode == 'answer':
-        flow = Flow(conversation, question, previous, key, None if previous.get('flow') == 'billing' else hint)
+        flow = Flow(conversation, question, previous, key, None if previous.get('flow') in ('billing', 'service_activity') else hint)
     else:
-        line = identify(conversation, normal(command_text(question)))
-        proposed = hint.get('line')
+        line = '' if mode == 'service_activity' else identify(conversation, normal(command_text(question)))
+        proposed = None if mode == 'service_activity' else hint.get('line')
         if not line and isinstance(proposed, str) and proposed in catalogue(conversation.persona):
             line = proposed
         if mode == 'start' and not line:
@@ -259,11 +264,13 @@ def route(conversation, question, previous, key, hint):
         state = {'flow': mode, 'line': line}
         if previous.get('attachments') and not previous.get('asking'):
             state['attachments'] = previous['attachments']
-        flow = Flow(conversation, question, state, key, None if mode == 'billing' else hint)
+        flow = Flow(conversation, question, state, key, None if mode in ('billing', 'service_activity') else hint)
         if mode in ('start', 'status', 'action', 'payment', 'project'):
             seed(flow, line, hint)
         if mode in ('status', 'action'):
             actions.plan(flow, previous, hint)
+        if mode == 'service_activity':
+            activity.plan(flow, previous)
         if mode == 'billing':
             billing.plan(flow, previous)
         if mode == 'payment':
@@ -271,7 +278,8 @@ def route(conversation, question, previous, key, hint):
         if mode == 'project':
             projects.plan(flow, previous)
     handler = {'start': start, 'browse': browse, 'action': actions.apply,
-               'status': actions.apply, 'billing': billing.apply, 'payment': payments.apply, 'project': projects.apply}.get(flow.state['flow'])
+               'service_activity': activity.apply, 'status': actions.apply,
+               'billing': billing.apply, 'payment': payments.apply, 'project': projects.apply}.get(flow.state['flow'])
     if handler:
         try:
             return handler(flow)
@@ -353,6 +361,9 @@ def current(conversation, state):
             if not actions.current(conversation, state):
                 return False
             case = cases(conversation).get(pk=case_id) if state.get('attachments') else None
+        elif flow == 'service_activity':
+            return bool(conversation.persona == 'chidi' and not state.get('attachments')
+                        and activity.current(conversation, state))
         elif flow == 'project':
             case = projects.current(conversation, state)
             if not case:

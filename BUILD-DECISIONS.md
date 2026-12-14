@@ -4,6 +4,12 @@
 
 Use a single price check for each new usage preparation. Do not send the original multi-customer usage file. The coordinator and the three assigned specialists can read the accepted partition under the invoice_usage_check purpose only. In a real project the model, process F29, roles A03, A05 and A07, and purpose must be explicitly allowed. Preserve the signed project route, ordinary Finance review and separate delivery confirmation. No extra source review for a PMO milestone.
 
+## 14 December 2026 · First production assistant rehearsal
+
+Intuit inventory uses fixed SELECT count queries only, in groups of nine correlated by response ID. Contact with Intuit and token renewal stay outside the conversation lock. Fully cached readings still verify current membership, organisation, connection generation and packet integrity. An unavailable result remains unknown. Each saved report handoff passes only the minimum workspace, report kind, period, cutoff and matching input identity. Returning from a recorded activity checks the report anew.
+
+Retain Finance Lead rights on their own staff workspace. On another project its invoice actions require the named Finance project assignment and existing grant. Presenting an approved invoice and authorising release are separate steps.
+
 ## 14 December 2026 · Finance evidence and the assistant
 
 Authorise the company read again before serving the result or a workbook. An inventory result can supply the exact same count or first file page for 120 seconds in the same actor and grant scope. A refresh still requires a new read. Compare only amounts with one unambiguous counterpart in the same source, currency and basis. The server calculates changes and signed bar positions. A missing amount cannot supply either bar.

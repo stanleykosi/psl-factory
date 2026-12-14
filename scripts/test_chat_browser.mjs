@@ -199,7 +199,11 @@ try {
   if(audio) await dictate(true);
   if(agent==='chidi'){
     if(live && running('files')){
-      await ask('inventory','What can you see in QuickBooks?',/record types|chart has/i,'books');
+      const inventory=await ask('inventory','What can you see in QuickBooks?',/record types|chart has/i,'books');
+      assert(!/Partial|Unavailable/i.test(inventory.reply.result.status), 'inventory incomplete');
+      assert(/active accounts/i.test(inventory.answer) && inventory.reply.result.metrics.length===4);
+      assert(/26 QuickBooks record types/i.test(inventory.answer));
+      output('inventory coverage',{complete:true,types:26});
       await ask('files','Show QuickBooks files',/attachment|file details/i,'books');
       const files=await ask('inspect files','Inspect QuickBooks files',/readable content/i,'books');
       assert(files.reply.result.metrics.some(m=>m.label==='Readable files' && !m.value.startsWith('0 of')));
