@@ -204,7 +204,7 @@ function FileCard({ inv, link }: { inv: Invoice; link: string }) {
       <Icon name="doc" />
       <span className="inv-file__text">
         <strong>{inv.number ? `${inv.number}.pdf` : 'Invoice PDF'}</strong>
-        <small>Invoice PDF · Tax: not applied</small>
+        <small>Invoice PDF · {inv.tax}</small>
       </span>
       {inv.pdf_url && (
         <a className="inv-file__link" href={inv.pdf_url} download>

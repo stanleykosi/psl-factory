@@ -263,8 +263,9 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         # mailbox finding can settle a stale attempt, never an active one.
         with override_settings(**EMAIL):
             attempt, _ = invoice_sends._reserve(lead,c.pk,issue.pk,dict(
-                kind='email',how='email',sent_to=emailed.sent_to,address=emailed.address,
-                sent_on=today,status='pending'))
+                kind='email',how='email',sent_on=today,status='pending'))
+        self.assertEqual((attempt.address,attempt.sent_to),(emailed.address,emailed.sent_to))
+        self.assertEqual(len(mail.outbox),1)
         reconcile = dict(action='reconcile',send_id=attempt.pk,sent=False,
                          note='Checked the mailbox and transport records for this copy.')
         self.assertEqual(self.client.post(url+'/send',reconcile,content_type='application/json').status_code,422)

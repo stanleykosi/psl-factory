@@ -52,6 +52,20 @@ it('keeps a partial month read-only and never chooses an account simply because 
   expect(screen.getByText(/Wait until the period closes/)).toBeTruthy();
 });
 
+it('compares posted income by line without adding it to customer sales or treating a blank as zero',async()=>{
+  const income_lines=[
+    {title:'BaaS',code:'baas',notes:9,template:90,posted:'150.00',earned:'145.00',difference:'5.00'},
+    {title:'Maintenance',code:'maintenance',notes:12,template:null,posted:null,earned:'30.00',difference:null},
+  ];
+  vi.stubGlobal('fetch',async()=>reply({inputs:[],checks:[],books:{...books,has_layout:true,income_lines,schedules:[]}}));
+  render(<Generate {...props} kind="accounts"/>);
+  fireEvent.click(await screen.findByText('See what Chidi found'));
+  expect(screen.getByText('Check ₦5.00')).toBeTruthy();
+  expect(screen.getByText('Unconfirmed')).toBeTruthy();
+  expect(screen.getByText(/Notes 1–4 · row 9/)).toBeTruthy();
+  expect(screen.queryByText('₦295.00')).toBeNull();
+});
+
 it('keeps ordinary file intake available without a connection or grant',async()=>{
   vi.stubGlobal('fetch',async()=>reply({inputs,checks:[]}));
   render(<Generate {...props} kind="forecast"/>);

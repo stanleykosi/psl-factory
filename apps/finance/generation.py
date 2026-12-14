@@ -143,6 +143,7 @@ class Run:
                     self.need('sales',f'Found {count} through {period}, including {refs}. '
                               'Supply the sales record showing which fees were earned and in which reporting unit.')
         self.layout = Layout()
+        self.posted_comparison = None
         self.ledger = {}
         self.withheld_ledger = set()
         for source,batch in self.batches.items():
@@ -267,7 +268,7 @@ def plan(actor,case_id,period,kind):
     case = get_object_or_404(revenue.finance_cases(actor),pk=case_id)
     run = Run(case,period,kind,actor).calculate()
     result = dict(pin=run.pin,inputs=run.result['requirements'],checks=run.result['checks'])
-    books = report_ledger.present(actor,case,period,kind,run.batches)
+    books = report_ledger.present(actor,case,period,kind,run.batches,earned=run.posted_comparison)
     if books:
         result['books'] = books
     return result

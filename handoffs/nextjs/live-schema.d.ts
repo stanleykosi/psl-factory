@@ -7229,6 +7229,16 @@ export interface operations {
                                     credits: string;
                                 } | null;
                             }[];
+                            income_lines?: {
+                                title: string;
+                                /** @enum {string} */
+                                code: "baas" | "pos_finance" | "development" | "maintenance" | "it" | "implementation";
+                                notes: number;
+                                template: number | null;
+                                posted: string | null;
+                                earned: string | null;
+                                difference: string | null;
+                            }[];
                             amounts?: {
                                 month: string;
                                 sales: string | null;

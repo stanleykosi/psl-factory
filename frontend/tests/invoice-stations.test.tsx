@@ -346,6 +346,13 @@ describe('Prepare', () => {
 });
 
 describe('Send', () => {
+  it('shows the reviewed usage tax on the PDF card when sending a service bill', async () => {
+    const r = issued();
+    await open({ ...r, invoice: { ...r.invoice!, stage: null, tax: 'Tax included · ₦150' } }, 'The email');
+    expect(screen.getByText('Invoice PDF · Tax included · ₦150')).toBeTruthy();
+    expect(screen.queryByText('Invoice PDF · Tax: not applied')).toBeNull();
+  });
+
   it('email set up: Send it from PSL Factory is chosen, shows Chidi’s email and the PDF, and Send invoice sends once', async () => {
     await open(issued(), 'The email');
     expect(screen.getByRole('radio', { name: /Send it from PSL Factory/ }).getAttribute('aria-checked')).toBe('true');

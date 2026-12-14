@@ -65,8 +65,10 @@ LEDGER_ROW = obj(dict(ref=TEXT,name=TEXT,number=STR,category=TEXT,opening=AMOUNT
                       reused=BOOLEAN,template=nullable(ID),comparison=choice('','matches','different'),
                       journal=nullable(JOURNAL)))
 SCHEDULE = obj(dict(source=LEDGER_SOURCE,title=TEXT,guidance=TEXT,accepted=BOOLEAN))
+POSTED_SALE = obj(dict(title=TEXT,code=choice(*report_inputs.SALES),notes=ID,template=nullable(ID),
+                       posted=AMOUNT,earned=AMOUNT,difference=AMOUNT))
 LEDGER_DETAIL = dict(through=DATE,observed=DATETIME,reading=ID,pin=TEXT,complete=BOOLEAN,has_layout=BOOLEAN,
-                     summaries=array(TEXT),rows=array(LEDGER_ROW,limit=1000),
+                     summaries=array(TEXT),rows=array(LEDGER_ROW,limit=1000),income_lines=array(POSTED_SALE,limit=6),
                      amounts=array(obj(dict(month=MONTH,sales=AMOUNT,profit=AMOUNT)),limit=12),
                      schedules=array(SCHEDULE),guidance=array(obj(dict(source=TEXT,message=TEXT))))
 BOOKS = obj(dict(state=choice('pending','failed','ready'),message=TEXT,**LEDGER_DETAIL),optional=tuple(LEDGER_DETAIL))

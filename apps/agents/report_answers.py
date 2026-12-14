@@ -110,6 +110,10 @@ def pending_inputs(actor, case, period, kind):
         if books['state']=='ready':
             lines += books['summaries']
             hints = {x['source']:x['message'] for x in books['guidance']}
+            for row in books.get('income_lines', []):
+                if row['difference'] is not None and Decimal(row['difference']):
+                    lines.append(f"{row['title']} · Notes 1–4, row {row['notes']}. Posted less customer sales "
+                                 f"{display(row['difference'])}. Check the product and timing.")
             current = next((m for m in books['amounts'] if m['month']==period),None)
             if current:
                 lines.append(f"Posted sales {display(current['sales'])}. "

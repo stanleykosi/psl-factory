@@ -17,3 +17,11 @@ The API and worker must receive the same settings for their environment and shar
 Choose **Connect to QuickBooks**, sign in at Intuit with a QuickBooks company administrator account, and approve PSL’s company. Setup displays **Connected** only after Intuit exchanges the code and a company-information read succeeds in the pinned realm. Normal invoice reads still require the existing Finance authority and an exact invoice ID. Tokens are encrypted in PostgreSQL. A refresh replaces the token pair under a row lock.
 
 **Disconnect** pauses new reads before revocation. **Retry disconnect** retries the provider revocation while reads stay paused. If consent or a refresh grant expires, return to Setup and reconnect. After a lost exchange or an unavailable original encryption key, an Intuit company administrator can also revoke the app in QuickBooks under **My Apps**.
+
+## Finance reports
+
+The production API and its worker need the same company configuration and encryption key. Keep grants in their own environment. The Finance Lead starts a period in the organisation workspace. The read-only worker checks the organisation, company, effective grant and actor again before saving a response. The registered accounting connection is also used for the separate exact invoice read.
+
+The report reader requests the chart including inactive accounts, dated trial balances, monthly profit and loss, the balance sheet, cash flow, ageing and narrowly scoped journal or supporting counts. It checks dates, naira amounts and the accounting basis where reported. Missing or ambiguous figures stay unconfirmed. A provider mismatch holds the affected confirmation. It never creates invoices, journals, payments or refunds in the company books.
+
+A lead can index the original April management workbook from the report. The index has 166 salted account comparisons and the file fingerprint. It stores no customer names or historical workbook copy. Only an exact, unique account number can propose a report row. Use **Refresh books** after posting a correction or reconnecting. Review the account decisions again if the evidence changes. A disconnect leaves prior reviewed source versions in the Finance history.

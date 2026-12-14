@@ -13,7 +13,7 @@ type Props = {
   disabled:boolean; checking:boolean; refresh:()=>Promise<void>; saved:(message:string)=>void;
 };
 const groups:Record<string,string> = {
-  other_assets:'Other assets', bank:'Bank balances', placements:'Placements', premium:'Share premium',
+  capital:'Share capital', premium:'Share premium', other_assets:'Other assets', bank:'Bank balances', placements:'Placements and investments',
   retained:'Retained earnings', directors_balance:'Directors’ balances', payroll:'Staff costs · check against HR totals',
   baas_cost:'BaaS cost', finance_charge:'Finance charges', exchange_gain:'Foreign exchange gain',
   associates:'Investments in associates', intangibles:'Intangible assets', revaluation:'Revaluation',
@@ -28,6 +28,8 @@ function Details({row}:{row:Account}) {
     <strong>{keyFor(row)}</strong>
     <small>{row.category}{row.template ? ' · Trial Balance row '+row.template : ''}{row.reused ? ' · Previous choice' : ''}</small>
     {differences && <b>Differs from the April workbook</b>}
+    {row.category==='Long Term Liability' && (row.options.includes('capital') || row.options.includes('premium')) &&
+      <b>The books show debt. The workbook shows equity. Check the evidence and record your choice below.</b>}
     {row.comparison==='matches' && <small>Agrees with April</small>}
     <details>
       <summary>{row.closing!==null ? naira(row.closing) : 'See monthly figures'}</summary>
@@ -166,6 +168,21 @@ export function LedgerPanel(props:Props) {
               {key:'month',header:'Month',cell:r=>r.month},
               {key:'sales',header:'Sales',num:true,cell:r=>naira(r.sales)},
               {key:'profit',header:'Net result',num:true,cell:r=>naira(r.profit)},
+            ]} />
+        </div>}
+        {!!books.income_lines?.length && <div className="fr-books-table">
+          <strong>Sales by report line · {props.period}</strong>
+          <p>The April reference links account numbers to Notes 1–4. Compare the postings with customer records.
+            The two amounts are never added together.</p>
+          <Table caption="Posted sales compared with customer records" rows={books.income_lines}
+            rowKey={r=>r.code} empty="No linked income accounts."
+            columns={[
+              {key:'name',header:'Report line',cell:r=><>{r.title}<small>Notes 1–4 · row {r.notes}
+                {r.template ? ' · Trial Balance '+r.template : ' · No account match'}</small></>},
+              {key:'posted',header:'Posted',num:true,cell:r=>naira(r.posted)},
+              {key:'earned',header:'Customer records',num:true,cell:r=>naira(r.earned)},
+              {key:'gap',header:'Posted less records',num:true,cell:r=>r.difference === null
+                ? 'Unconfirmed' : r.difference === '0.00' ? 'Agrees' : <strong>Check {naira(r.difference)}</strong>},
             ]} />
         </div>}
         {!!income.length && <details><summary>Income accounts · {income.length}</summary>
