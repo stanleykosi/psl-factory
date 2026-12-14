@@ -286,15 +286,18 @@ def position_for(coverage, handoff):
     return row['position']
 
 
-def obligation(case_id, coverage, position):
-    """One obligation per billing stage of the signed SOW."""
-    return _digest({'case': str(case_id), 'customer': coverage.customer, 'contract': coverage.contract, 'kind': KIND,
-                    'stage': position, 'usage': None})
+def obligation(case_id, coverage, position, replaces=None):
+    """One obligation per billing stage of the signed SOW; a correction's replacement is its own, naming the voided issue."""
+    identity = {'case': str(case_id), 'customer': coverage.customer, 'contract': coverage.contract, 'kind': KIND,
+                'stage': position, 'usage': None}
+    if replaces is not None:
+        identity['replaces'] = replaces
+    return _digest(identity)
 
 
 # One billing stage's invoice: its preparation and due date.
 
-def _snapshot(coverage, value, position, handoff, prepared_on):
+def _snapshot(coverage, value, position, handoff, prepared_on, replaces=None):
     rows = stages(coverage, value)
     if not 0 <= position < len(rows):
         raise ValidationError('Choose a billing stage of the signed SOW.')
@@ -308,7 +311,8 @@ def _snapshot(coverage, value, position, handoff, prepared_on):
             'stage_milestone': row['milestone'].pk if row['milestone'] else None,
             'planned_milestone': {'id': carrier.pk, 'name': carrier.name, 'end_week': carrier.end_week} if carrier else None,
             'planned_start': start.isoformat() if start else None, 'plan_date': row['plan_date'].isoformat() if row['plan_date'] else None,
-            'signed_on': value['signed_on'], 'prepared_on': prepared_on.isoformat()}
+            'signed_on': value['signed_on'], 'prepared_on': prepared_on.isoformat(),
+            **({'replaces': replaces} if replaces is not None else {})}
 
 
 def _result(coverage, value, snapshot):
@@ -337,8 +341,10 @@ def _result(coverage, value, snapshot):
 
 
 @transaction.atomic
-def prepare(actor, case_id, coverage_id, position, handoff_id, expected):
-    """Finance's preparation of one billing stage's invoice: the signed amount and the due date from the plan."""
+def prepare(actor, case_id, coverage_id, position, handoff_id, expected, *, replaces=None):
+    """Finance's preparation of one billing stage's invoice: the signed amount and the due date from the plan.
+
+    `replaces` (PSL's invoice rules, 14 Dec 2026): the voided issued invoice of this stage that a correction replaces."""
     from .billing import exact
 
     case = lock_case(actor, case_id, 'finance.billing.prepare', expected)
@@ -348,7 +354,10 @@ def prepare(actor, case_id, coverage_id, position, handoff_id, expected):
     value = terms(coverage)
     if value is None:
         raise ValidationError('This billing record was not made from a signed SOW.')
-    snapshot = _snapshot(coverage, value, position, handoff, timezone.localdate())
+    if replaces is not None:
+        from .invoice_replacements import replaceable
+        replaceable(case, coverage, position, replaces)
+    snapshot = _snapshot(coverage, value, position, handoff, timezone.localdate(), replaces)
     result = _result(coverage, value, snapshot)
     key = _digest({'case': str(case.pk), 'kind': KIND, 'snapshot': snapshot})
     old = BillingPreparation.objects.filter(operation_key=key).first()
@@ -425,6 +434,10 @@ def factory_step(work, kind, latest):
     case.refresh_from_db()
     i = invoices.draft(work.execution_actor, case.pk, p.pk, work.request['reference'], date.fromisoformat(p.result['due_date']), case.revision)
     work.invoice = i
+    # PSL's invoice rules (14 Dec 2026): the stage's identity is declared with the draft (apps/finance/invoice_identity.py).
+    from .invoice_identity import bind_stage
+    bind_stage(work.execution_actor, i)
+    case.refresh_from_db()
     return {'preparation': p.pk, 'invoice': i.pk, 'amount': i.payload['amount'], 'due_date': p.result['due_date']}
 
 
