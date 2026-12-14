@@ -5,7 +5,6 @@ from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from apps.finance import hrfinance, payroll
 from apps.finance.models import PayrollRun
@@ -23,19 +22,16 @@ class PayrollStartSourceTests(TestCase):
 
     def setup_paths(self):
         self.case = self.sample['case']
-        self.path = reverse('factory_create')
-        self.get_url = f'{self.path}?definition={factory_payroll.DEFINITION}&case={self.case.pk}'
-
-    def options(self, response, field):
-        return set(response.context['inputs_form'].fields[field].queryset.values_list('pk', flat=True))
+        self.path = '/api/v1/work'
+        self.get_url = f"/api/v1/projects/{self.case.pk}/payroll/requests/{self.sample['request'].pk}/start-choices"
 
     def submit(self, inputs, snapshot):
         return self.client.post(self.path, {
-            'definition': factory_payroll.DEFINITION, 'case': self.case.pk,
-            'key': 'sample-restricted-payroll-start', 'reference': 'Sample exact payroll start',
-            'revision': rev(self.case), 'request_id': self.sample['request'].pk,
-            'input_ids': [source.pk for source in inputs], 'hr_snapshot_id': snapshot.pk,
-        })
+            'line': factory_payroll.DEFINITION, 'case_id': str(self.case.pk),
+            'idempotency_key': 'sample-restricted-payroll-start', 'background': False,
+            'case_revision': rev(self.case), 'intake': {'request_id': self.sample['request'].pk, 'inputs': {
+                'input_ids': [source.pk for source in inputs], 'hr_snapshot_id': snapshot.pk}},
+        }, content_type='application/json')
 
     def test_case_grants_without_current_source_nomination_show_no_choices(self):
         self.setup_paths()
@@ -77,9 +73,10 @@ class PayrollStartSourceTests(TestCase):
             page = self.client.get(self.get_url)
         self.assertEqual(page.status_code, 200)
         self.assertEqual(rev(case), earlier_revision)
-        self.assertEqual(self.options(page, 'request_id'), {sample['request'].pk})
-        self.assertEqual(self.options(page, 'input_ids'), {newest.pk, sample['inputs'][1].pk})
-        self.assertEqual(self.options(page, 'hr_snapshot_id'), {sample['hr'].pk})
+        choices = page.json()
+        self.assertEqual(choices['request']['id'], sample['request'].pk)
+        self.assertEqual({row['id'] for row in choices['inputs']}, {newest.pk, sample['inputs'][1].pk})
+        self.assertEqual({row['id'] for row in choices['hr_snapshots']}, {sample['hr'].pk})
         self.assertNotContains(page, str(foreign_request))
         self.assertNotContains(page, str(original))
         self.assertNotContains(page, str(other_snapshot))
@@ -89,21 +86,22 @@ class PayrollStartSourceTests(TestCase):
             self.assertNotRegex(select, r'"finance_(payrollinput|hrreadsnapshot)"\."payload"(?=\s*(?:,|$))')
 
         declined = self.submit([newest, sample['inputs'][1]], other_snapshot)
-        self.assertContains(declined, 'Select a valid choice')
+        self.assertEqual(declined.status_code, 403, declined.content)
         declined = self.submit(sample['inputs'], sample['hr'])
-        self.assertContains(declined, 'Select a valid choice')
+        self.assertEqual(declined.status_code, 422, declined.content)
         self.assertFalse(FactoryWork.objects.filter(case=case).exists())
 
         Grant.objects.filter(case=case, user=maker, action='hrfinance.snapshot.read').update(active=False)
         page = self.client.get(self.get_url)
-        self.assertEqual(self.options(page, 'hr_snapshot_id'), set())
-        self.assertContains(self.submit([newest, sample['inputs'][1]], sample['hr']), 'Select a valid choice')
+        self.assertEqual(page.json()['hr_snapshots'], [])
+        self.assertEqual(self.submit([newest, sample['inputs'][1]], sample['hr']).status_code, 403)
         Grant.objects.filter(case=case, user=maker, action='hrfinance.snapshot.read').update(active=True)
         response = self.submit([newest, sample['inputs'][1]], sample['hr'])
         work = FactoryWork.objects.get(case=case, actor=maker, definition=factory_payroll.DEFINITION)
-        self.assertRedirects(response, reverse('factory_detail', args=[work.pk]), fetch_redirect_response=False)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['work_id'], work.pk)
         selected, source = factory_payroll.source(work, maker)
         self.assertEqual(selected.pk, sample['request'].pk)
-        self.assertEqual(source['inputs'], {'input_ids': sorted((newest.pk, sample['inputs'][1].pk)),
+        self.assertEqual(source['inputs'], {'input_ids': [newest.pk, sample['inputs'][1].pk],
                                              'hr_snapshot_id': sample['hr'].pk})
         self.assertFalse(PayrollRun.objects.filter(request__case=case).exists())

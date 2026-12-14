@@ -4,7 +4,6 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,connection,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity.models import Grant
 from apps.policy.services import transition
@@ -87,7 +86,8 @@ class FinanceAcceptanceTests(TestCase):
   Grant.objects.filter(case=f['case'],user=f['recipient'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):d.report(f['recipient'],f['case'].pk,f['handoff'].pk)
   with self.assertRaises(PermissionDenied):af13.acceptance_report(f['recipient'],f['case'].pk,f['af13_reviews'][-1].pk)
-  self.client.force_login(f['recipient']);self.assertEqual(self.client.get(reverse('finance_acceptance',args=[f['case'].pk])).status_code,403);response=self.client.get(reverse('validation',args=[f['case'].pk]));self.assertEqual(response.status_code,200);self.assertNotContains(response,'Separate explicit synthetic AF13')
+  with self.assertRaises(PermissionDenied):d.readable(f['recipient'],f['case'])
+  self.assertFalse(d.visible_packages(f['recipient'],f['case']).filter(pk=f['package'].pk).exists())
  def test_private_agent_is_bounded_no_decisions_or_generic_output_and_generic_agent_omits_binding(self):
   from apps.agents.finance_acceptance import investigate
   from apps.agents.validation import investigate as generic
@@ -98,9 +98,16 @@ class FinanceAcceptanceTests(TestCase):
  def test_real_http_prepare_receive_validate_af13_accept_and_export_no_store(self):
   f=self.f
   with endpoint():
-   draft(f);self.client.force_login(f['actor']);url=reverse('finance_acceptance',args=[f['case'].pk]);self.assertContains(self.client.get(url),'Finance recipient validation and acceptance');response=self.client.post(url,{'action':'prepare','revision':rev(f['case']),'draft':f['draft'].pk,'package':f['package'].pk,'reference':'http'});self.assertEqual(response.status_code,302);f['handoff']=d.Handoff.objects.get();self.client.force_login(f['recipient'])
-   for phase in ['receive','validate']:self.assertEqual(self.client.post(url,{'action':phase,'revision':rev(f['case']),'handoff':f['handoff'].pk,'verdict':'confirm','operation_key':phase,'reason':'Explicit HTTP human decision'}).status_code,302)
-   af13_reviews(f);self.client.force_login(f['acceptor']);self.client.post(url,{'action':'accept','revision':rev(f['case']),'handoff':f['handoff'].pk,'verdict':'confirm','operation_key':'accept','reason':'Exact AF13 approved scope'});response=self.client.get(reverse('finance_acceptance_report',args=[f['case'].pk,f['handoff'].pk]));self.assertEqual(response['Cache-Control'],'no-store');self.assertTrue(response.json()['scoped_acceptance_current'])
+   draft(f);c=f['case']
+   f['handoff']=d.prepare(f['actor'],c.pk,f['draft'].pk,f['package'].pk,'http',expected=rev(c))
+   for phase in ['receive','validate']:
+    d.decide(f['recipient'],c.pk,f['handoff'].pk,phase,'confirm',phase,'Explicit human decision',rev(c))
+   af13_reviews(f)
+   d.decide(f['acceptor'],c.pk,f['handoff'].pk,'accept','confirm','accept','Exact AF13 approved scope',rev(c))
+   report=d.report(f['acceptor'],c.pk,f['handoff'].pk)
+   self.assertTrue(report['scoped_acceptance_current'])
+   self.assertTrue(all(report['states'][phase]['current'] for phase in ['receive','validate','accept']))
+   self.assertFalse(report['deployment_authorized'])
  def test_intent_idempotence_sql_immutability_and_wrong_actor_lineage(self):
   f=self.f
   with endpoint():
@@ -158,4 +165,5 @@ class FinanceAcceptanceTests(TestCase):
    for actor,phase in [(f['acceptor'],'receive'),(f['recipient'],'accept')]:
     with self.assertRaises(PermissionDenied):d.decide(actor,f['case'].pk,h.pk,phase,'return','retarget-'+phase,'New route cannot alter the old addressed record')
    self.assertEqual(d.Decision.objects.count(),0)
-   self.client.force_login(f['acceptor']);response=self.client.post(reverse('finance_acceptance',args=[f['case'].pk]),{'action':'receive','revision':rev(f['case']),'handoff':h.pk,'verdict':'return','operation_key':'http-retarget','reason':'Wrong record addressee'});self.assertEqual(response.status_code,403)
+   with self.assertRaises(PermissionDenied):
+    d.decide(f['acceptor'],f['case'].pk,h.pk,'receive','return','http-retarget','Wrong record addressee',rev(f['case']))

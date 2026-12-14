@@ -8,7 +8,6 @@ from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
 from django.utils import timezone
-from django.urls import reverse
 from apps.documents import protection_acceptance as d,validation as af
 from apps.documents.protection_models import PrivateProtectionPacket
 from apps.workflows import readiness as r,operator_delivery as ow
@@ -71,11 +70,12 @@ class ProtectionAcceptanceTests(TestCase):
   from apps.finance.readiness_acceptance import export
   self.assertTrue(export(f['actor'],f['case'].pk,f['packet'].pk))
  def test_revoked_source_denies_cached_reports_exports_reviews_revisions_and_ui_choices(self):
-  f=self.ready();self.client.force_login(f['actor']);url=reverse('protection_acceptance_report',args=[f['case'].pk,f['protection_packet'].pk]);self.assertEqual(self.client.get(url).status_code,200)
+  f=self.ready();d.report(f['actor'],f['case'].pk,f['protection_packet'].pk)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   for call in [lambda:d.report(f['actor'],f['case'].pk,f['protection_packet'].pk),lambda:d.export(f['actor'],f['case'].pk,f['protection_packet'].pk),lambda:package(f,'protection-owner-package')]:
    with self.assertRaises(PermissionDenied):call()
-  self.assertEqual(self.client.get(url).status_code,403);self.assertFalse(d.visible(f['actor'],f['case']).exists());self.assertEqual(agent.investigate(f['actor'],f['case'].pk)['findings'],[])
+  with self.assertRaises(PermissionDenied):d.report(f['actor'],f['case'].pk,f['protection_packet'].pk)
+  self.assertFalse(d.visible(f['actor'],f['case']).exists());self.assertEqual(agent.investigate(f['actor'],f['case'].pk)['findings'],[])
   Grant.objects.filter(case=f['case'],user=f['acceptor'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):af.review(f['acceptor'],f['case'].pk,f['protection_package'].pk,'acceptance','approve','owner-acceptance',f['protection_owner_evidence'].pk,'Explicit synthetic protection evidence acceptance',None)
  def test_transport_withdrawal_and_policy_changes_hold_current_use_but_allow_negative_owner_decision(self):
@@ -113,38 +113,26 @@ class ProtectionAcceptanceTests(TestCase):
   f=self.ready();before=AgentRun.objects.count();self.assertTrue(agent.investigate(f['actor'],f['case'].pk)['findings']);self.assertEqual(AgentRun.objects.count(),before)
   from apps.agents.validation import investigate
   run=investigate(f['actor'],f['case'].pk,None);self.assertFalse(any(x['package']==f['protection_package'].pk for x in run.result['packages']));self.assertFalse(public_timeline(f['case']).filter(action__startswith='agent.data.protection_acceptance').exists())
-  self.client.force_login(f['actor']);url=reverse('protection_acceptance',args=[f['case'].pk]);response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertEqual(response['Cache-Control'],'no-store');self.assertContains(response,'Private protection readiness')
-  p=package(f,'http-package');self.assertEqual(self.client.post(url,{'action':'prepare','revision':rev(f['case']),'assessment':f['private_assessment'].pk,'package':p.pk,'reference':'http-packet'}).status_code,302)
+  p=package(f,'http-package');d.prepare(f['actor'],f['case'].pk,f['private_assessment'].pk,p.pk,'http-packet',expected=rev(f['case']))
   self.assertTrue(PrivateProtectionPacket.objects.filter(reference='http-packet').exists())
   from apps.policy.models import Configuration
   count=Configuration.objects.filter(component=COMPONENT).count()
-  self.assertEqual(self.client.post(url,{'action':'policy','revision':rev(f['case']),'component':COMPONENT,'content':json.dumps(rules(f)),'evidence':f['e'].pk,'effective_from':timezone.now().isoformat()}).status_code,302)
-  from apps.policy.models import Configuration
+  from apps.policy.validation_drafts import draft_validation_policy
+  draft_validation_policy(f['actor'],f['case'].pk,COMPONENT,rules(f),f['e'].pk,timezone.now())
   self.assertEqual(Configuration.objects.filter(component=COMPONENT).count(),count+1)
   self.assertEqual(Configuration.objects.filter(component=COMPONENT).latest('pk').envelope['value']['schema_ref'],SCHEMA)
-  self.assertEqual(self.client.get(reverse('protection_acceptance_export',args=[f['case'].pk,f['protection_packet'].pk])).status_code,200)
-  self.assertEqual(self.client.get(reverse('protection_acceptance_report',args=[f['case'].pk,999999])).status_code,404)
-  http_packet=PrivateProtectionPacket.objects.get(reference='http-packet');self.client.force_login(f['recipient'])
-  self.assertEqual(self.client.post(url,{'action':'review','revision':rev(f['case']),'packet':http_packet.pk,'kind':'meaning','verdict':'return','operation_key':'http-owner-return','reason':'Actual synthetic owner requests more evidence','evidence':f['protection_owner_evidence'].pk}).status_code,302)
+  d.export(f['actor'],f['case'].pk,f['protection_packet'].pk)
+  with self.assertRaises(ValidationError):d.report(f['actor'],f['case'].pk,999999)
+  http_packet=PrivateProtectionPacket.objects.get(reference='http-packet')
+  af.review(f['recipient'],f['case'].pk,http_packet.package_id,'meaning','return','http-owner-return',f['protection_owner_evidence'].pk,'Actual synthetic owner requests more evidence',rev(f['case']))
   self.assertTrue(http_packet.package.reviews.filter(operation_key='http-owner-return',verdict='return',actor=f['recipient']).exists())
- def test_http_review_form_requires_granted_actions_and_limits_decision_types(self):
-  from uuid import uuid4
-  f=self.f;self.client.force_login(f['actor']);grants=Grant.objects.filter(case=f['case'],user=f['actor'],action__in=['validation.review','validation.accept'])
-  for route in ['protection_acceptance_report','protection_acceptance_export','private_readiness_report','private_readiness_export']:
-   self.assertEqual(self.client.get(reverse(route,args=[uuid4(),1])).status_code,404)
-  for route in ['protection_acceptance','private_readiness_acceptance']:
-   with self.subTest(route=route):
-    self.assertEqual(self.client.get(reverse(route,args=[uuid4()])).status_code,404)
-    url=reverse(route,args=[f['case'].pk]);grants.update(active=False)
-    response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertNotContains(response,'Record separate AF13 owner decision');self.assertFalse(any(x['key']=='review' for x in response.context['commands']))
-    self.assertEqual(self.client.post(url,{'action':'review'}).status_code,403)
-    for action,expected in [('validation.review',['meaning','expectations']),('validation.accept',['acceptance'])]:
-     grants.update(active=False);grants.filter(action=action).update(active=True)
-     response=self.client.get(url);self.assertEqual(response.status_code,200);form=next(x['form'] for x in response.context['commands'] if x['key']=='review');self.assertEqual([k for k,_ in form.fields['kind'].choices],expected)
-  Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
-  for route in ['protection_acceptance','private_readiness_acceptance']:
-   response=self.client.get(reverse(route,args=[f['case'].pk]));self.assertEqual(response.status_code,200);self.assertEqual(response.context['rows'],[])
-   self.assertFalse(next(x['form'] for x in response.context['commands'] if x['key']=='prepare').fields['assessment'].queryset.exists())
+ def test_review_authority_is_limited_to_granted_actions(self):
+   f=self.ready()
+   for action,kind in [('validation.review','meaning'),('validation.accept','acceptance')]:
+    actor=f['recipient' if kind=='meaning' else 'acceptor']
+    Grant.objects.filter(case=f['case'],user=actor,action=action).update(active=False)
+    with self.assertRaises(PermissionDenied):
+     af.review(actor,f['case'].pk,f['protection_package'].pk,kind,'revoke','denied-'+kind,f['protection_owner_evidence'].pk,'Withdraw a review',rev(f['case']))
  def test_selected_four_process_synthetic_acceptance_keeps_independent_tester_and_source_policy(self):
   f=self.f;ids=['F01','B13','P13','P15'];original=af.DiscoverySource.objects.get(pk=f['package'].payload['source_ids'][0]);metadata=copy.deepcopy(original.metadata);metadata['process_ids']=ids
   for clause in metadata['clauses']:clause['process_ids']=ids

@@ -77,7 +77,7 @@ class SourceUnitBoundary777Tests(TestCase):
         self.assertEqual(source.unit_declaration, declarations)
         with self.assertRaisesMessage(ValidationError, 'unsupported'):
             self.mapping(source)
-        with self.assertRaisesMessage(DatabaseError, 'no numeric preview'), transaction.atomic():
+        with self.assertRaisesMessage(DatabaseError, 'Current reviewed conversion is required'), transaction.atomic():
             FinanceRun.objects.create(case=self.c, source=source, kind='mapping', request={},
                 snapshot={'source_units': {'status': 'declared_major_currency', 'declaration': declarations,
                                            'findings': []}}, result={'rows': [{'amount': '1000000'}]},
@@ -101,7 +101,7 @@ class SourceUnitBoundary777Tests(TestCase):
                     with self.assertRaises(ValidationError):
                         capture(source.batch, envelope)
                 else:
-                    sample = SimpleNamespace(batch=source.batch, unit_declaration=envelope)
+                    sample = SimpleNamespace(case=self.c, batch=source.batch, unit_declaration=envelope)
                     self.assertEqual(inspect(sample)['status'], expected)
 
     def test_unknown_feed_is_not_overridden_by_known_feed(self):
@@ -252,13 +252,13 @@ class SourceUnitBoundary777Tests(TestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():
             FinanceRun.objects.create(case=self.c,source=s,kind='mapping',request=run.request,snapshot=bad,result=run.result,operation_key='e'*64,actor=self.a)
 
-    def test_ui_exposes_unknown_reason_without_claiming_legacy(self):
-        self.source_with()
-        self.client.force_login(self.a)
-        from django.urls import reverse
-        response=self.client.get(reverse('finance_analysis',args=[self.c.pk]))
-        self.assertContains(response,'Source unit: unknown')
-        self.assertContains(response,'no conversion')
+    def test_agent_exposes_unknown_without_claiming_legacy_or_conversion(self):
+        source = self.source_with()
+        report = inspect_source_units(self.a, self.c.pk, source.pk)
+        self.assertEqual(report['source_units']['status'], 'unknown')
+        self.assertIsNotNone(report['source_units']['declaration'])
+        self.assertIsNone(report['numeric_result'])
+        self.assertFalse(report['ledger_posted'])
 
 
 class SourceUnitShape777Tests(SimpleTestCase):

@@ -8,7 +8,6 @@ from django.test import TestCase, TransactionTestCase
 from django.db import connection, transaction, DatabaseError, close_old_connections
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.contrib.auth import get_user_model
-from django.urls import reverse
 from apps.core.models import Evidence, Audit
 from apps.documents.contracts import digest
 from apps.identity.models import Grant
@@ -172,8 +171,11 @@ class HRScopeClarificationTests(TestCase):
 
     def test_private_queue_and_agent_check_current_read_grants(self):
         f=self.f;configure(f);t=question(f,rejected(f));self.client.force_login(f['hr'])
-        url=reverse('hrfinance',args=[f['case'].pk]);res=self.client.get(url)
-        self.assertContains(res,'Assigned to you');self.assertNotContains(res,'RAW-SECRET-774');self.assertEqual(res['Cache-Control'],'no-store')
+        url=f"/api/v1/projects/{f['case'].pk}/hr-disclosures/clarifications/{t.pk}"
+        res=self.client.get(url)
+        self.assertNotContains(res,'RAW-SECRET-774');self.assertIn('no-store',res['Cache-Control'])
+        self.assertEqual(res.json()['owner_id'],f['hr'].pk)
+        self.assertTrue(res.json()['can_reply'])
         run=investigate(f['hr'],f['case'].pk,rev(f['case']))
         self.assertEqual(run.result['findings'][0]['contracts'][0]['snapshots'][0]['scope_exception']['task_id'],t.pk)
         Grant.objects.filter(case=f['case'],user=f['hr'],action='hrfinance.read').update(active=False)
@@ -223,12 +225,17 @@ class HRScopeClarificationTests(TestCase):
         self.assertEqual(HRReadSnapshot.objects.get(pk=s.pk).payload,{})
 
     def test_UI_typed_request_reply_and_no_extra_fields(self):
-        f=self.f;configure(f);s=rejected(f);self.client.force_login(f['hr']);url=reverse('hrfinance',args=[f['case'].pk])
-        self.client.post(url,{'action':'scope_request','revision':rev(f['case']),'snapshot':s.pk})
-        t=HumanTask.objects.get(context__purpose=scope.PURPOSE)
-        res=self.client.post(url,{'action':'scope_reply','revision':rev(f['case']),'scope_task':t.pk,'task_revision':t.revision,'reply':scope.REPLIES[1],'body':'RAW-SECRET-774'},follow=True)
-        self.assertNotContains(res,'RAW-SECRET-774');self.assertContains(res,'Unexpected command fields')
-        self.client.post(url,{'action':'scope_reply','revision':rev(f['case']),'scope_task':t.pk,'task_revision':t.revision,'reply':scope.REPLIES[1]})
+        f=self.f;configure(f);s=rejected(f);self.client.force_login(f['hr'])
+        url=f"/api/v1/projects/{f['case'].pk}/hr-disclosures"
+        created=self.client.post(url,{'action':'scope_request','revision':rev(f['case']),'snapshot_id':s.pk},
+                                 content_type='application/json')
+        self.assertEqual(created.status_code,200,created.content)
+        t=HumanTask.objects.get(context__purpose=scope.PURPOSE,pk=created.json()['record_id'])
+        command={'action':'scope_reply','revision':rev(f['case']),'task_id':t.pk,'task_revision':t.revision,'reply':scope.REPLIES[1]}
+        res=self.client.post(url,{**command,'body':'RAW-SECRET-774'},content_type='application/json')
+        self.assertNotContains(res,'RAW-SECRET-774',status_code=422)
+        self.assertEqual(res.json()['code'],'invalid_input')
+        self.assertEqual(self.client.post(url,command,content_type='application/json').status_code,200)
         t.refresh_from_db();self.assertEqual(t.status,'completed');self.assertEqual(scope.response_event(t).data['reply'],scope.REPLIES[1])
 
 

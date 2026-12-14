@@ -1,7 +1,8 @@
 """F07 native connection. All fixture financial policies are explicit synthetic inputs."""
+from tests import current_factory_checks as factory_api
 import copy,json
 from datetime import timedelta
-from django.test import TestCase,Client
+from django.test import TestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError
 from django.utils import timezone
@@ -51,7 +52,8 @@ class FactoryPPETests(TestCase):
         self.assertEqual(self.client.get(api + '/assets').json()['schedule_review_id'], approved.json()['review_id'])
         proof=flow.verify(self.work,f['actor']);self.assertEqual(proof['ledger'],f['parent'].pk);self.assertFalse(proof['ledger_posted']);self.assertEqual(proof['full_owner_oracle_acceptance'],'unresolved')
         self.client.force_login(f['actor']);before=self.rows()
-        response=self.client.get('/work/'+str(self.work.pk)+'/');self.assertContains(response,'Full owner-oracle acceptance remains unresolved');self.assertIn('no-store',response['Cache-Control'])
+        detail = factory_api.read(self, f'work/{self.work.pk}/assets')
+        self.assertEqual(detail['schedule_id'], s.pk)
         self.assertEqual(before,self.rows())
         count=FactoryWork.objects.count();self.assertEqual(self.start().pk,self.work.pk);self.assertEqual(FactoryWork.objects.count(),count)
         review(f,s,verdict='revoke');self.assertTrue(flow.projection(f['actor'],self.work)['readiness_changed'])
@@ -60,50 +62,44 @@ class FactoryPPETests(TestCase):
 
     def test_live_calculation_step_requires_current_lease_and_authority(self):
         from django.contrib.auth import get_user_model
-        from django.urls import reverse
         from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
 
         f = self.f
         self.start()
         check_investigation_progress(self, f['actor'], self.work, 'Investigating the asset register and supporting records.')
-        path = reverse('factory_detail', args=[self.work.pk])
-        decision = reverse('factory_invoice_decision', args=[self.work.pk])
+        path = f'work/{self.work.pk}'
         label = 'Calculating the asset schedule.'
         reader = get_user_model().objects.create_user(username='calculation-status-reader')
         Grant.objects.bulk_create([Grant(case=f['case'], user=reader, action=action)
                                    for action in ('case.read', 'factory.read', 'finance.read', 'ppe.read')])
         self.client.force_login(reader)
-        self.assertNotContains(self.client.get(path), label)
-        api = f'/api/v1/work/{self.work.pk}'
+        self.assertNotIn('current_activity', factory_api.read(self, path))
 
         class ObserveCalculation(SyntheticFactoryCoordinator):
             def choose(provider, context):
                 self.assertEqual(context['eligible'], ['ACT08'])
                 self.assertIsNone(flow.schedule(self.work))
-                page = self.client.get(path)
-                self.assertContains(page, label)
-                self.assertEqual(self.client.get(api).json()['current_activity']['label'], label)
-                self.assertContains(page, 'data-work-watch')
-                self.assertNotContains(self.client.get(decision), label)
+                active = factory_api.read(self, path)
+                self.assertEqual(active['current_activity'], {'label': label, 'watching': True})
+                self.assertNotIn('current_activity', factory_api.read(self, path + '/assets'))
 
                 grants = Grant.objects.filter(case=f['case'], user=f['actor'], action='finance.calculate')
                 grants.update(active=False)
                 try:
-                    self.assertNotContains(self.client.get(path), label)
+                    self.assertNotIn('current_activity', factory_api.read(self, path))
                 finally:
                     grants.update(active=True)
 
                 read_grant = Grant.objects.filter(case=f['case'], user=reader, action='ppe.read')
                 read_grant.update(active=False)
-                page = self.client.get(path)
-                self.assertNotIn(label, page.content.decode())
+                denied = factory_api.read(self, path, status=404)
+                self.assertNotIn(label, str(denied))
                 read_grant.update(active=True)
-                self.assertContains(self.client.get(path), label)
+                self.assertEqual(factory_api.read(self, path)['current_activity']['label'], label)
                 return super().choose(context)
 
         self.assertTrue(factory.run_once(self.work.pk, provider=ObserveCalculation()))
-        self.assertNotContains(self.client.get(path), label)
-        self.assertNotIn('current_activity', self.client.get(api).json())
+        self.assertNotIn('current_activity', factory_api.read(self, path))
         self.work.refresh_from_db()
         schedule = flow.schedule(self.work)
         self.assertIsNotNone(schedule, self.work.finding)
@@ -119,44 +115,47 @@ class FactoryPPETests(TestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():FactoryWork.objects.filter(pk=self.work.pk).update(status='verified')
         self.assertTrue(ScheduleWork.objects.filter(pk=old.pk).exists())
     def test_focused_asset_schedule_return_requires_a_new_exact_version(self):
-        from django.urls import reverse
 
         f=self.f;self.start();self.advance();original=flow.schedule(self.work)
         self.client.force_login(f['reviewer'])
-        decision=reverse('factory_invoice_decision',args=[self.work.pk])
-        recovery=reverse('factory_invoice_recovery',args=[self.work.pk])
-        self.assertContains(self.client.get(decision),'Calculated schedule decision')
-        response=self.client.post(decision,{'action':'review','revision':self.work.revision,'case_revision':rev(f['case']),
-            'target':original.pk,'purpose':'schedule','verdict':'return','evidence':f['e']['finance_review'].pk,
-            'note':'Reconcile the opening asset evidence'})
-        self.assertRedirects(response,decision,fetch_redirect_response=False)
-        page=self.client.get(decision)
-        self.assertContains(page,'Returned for correction')
-        self.assertNotContains(page,'Approve exact schedule')
+        path = f'work/{self.work.pk}/assets'
+        detail = factory_api.read(self, path)
+        self.assertEqual(detail['stage'], 'output_review')
+        factory_api.review(self, self.work, 'asset', target_id=original.pk, purpose='schedule',
+                           verdict='return', evidence_id=f['e']['finance_review'].pk,
+                           note='Reconcile the opening asset evidence')
+        returned = factory_api.read(self, path)
+        self.assertEqual(returned['stage'], 'returned')
+        self.assertFalse(any(item['purpose'] == 'schedule' and 'approve' in item['verdicts']
+                             for item in returned['review_options']))
         with self.assertRaisesMessage(ValidationError,'Record corrected asset evidence'):
             review(f,original)
         self.client.force_login(f['actor'])
-        self.assertContains(self.client.get(recovery),'Select corrected sources and rebuild')
+        self.assertEqual(factory_api.read(self, path)['stage'], 'returned')
         body=copy.deepcopy(f['ppe']['body'])
         from tests.schedule_helpers import evidence
         body['opening_evidence_id']=evidence(f,'ppe_opening','Synthetic corrected opening reference').pk
         register=capture(f,body);review(f,register,'register')
-        response=self.client.post(recovery,{'action':'correct','revision':self.work.revision,'case_revision':rev(f['case']),
-            'register_id':register.pk,'ledger_id':f['parent'].pk,'reason':'Use the corrected register version'})
-        self.assertRedirects(response,recovery,fetch_redirect_response=False)
+        factory_api.correct(self, self.work, {'register_id': register.pk, 'ledger_id': f['parent'].pk, 'prior_id': None},
+                            'Use the corrected register version')
         self.advance();successor=flow.schedule(self.work)
         self.assertNotEqual(successor.pk,original.pk)
         review(f,successor);self.advance();self.assertEqual(self.work.status,'verified')
         self.assertEqual(original.reviews.get().verdict,'return')
     def test_access_csrf_forgery_cancellation_and_no_automatic_restart(self):
-        f=self.f;self.start();self.client.force_login(f['actor']);url='/work/'+str(self.work.pk)+'/'
-        response=self.client.post(url,{'action':'advance','revision':self.work.revision,'approved_by':'Finance'});self.assertContains(response,'exact typed PPE command');self.assertIsNone(flow.schedule(self.work))
-        client=Client(enforce_csrf_checks=True);client.force_login(f['actor']);self.assertEqual(client.post(url,{'action':'advance','revision':self.work.revision}).status_code,403)
+        f = self.f
+        self.start()
+        self.client.force_login(f['actor'])
+        url = f'work/{self.work.pk}'
+        payload = {'expected_revision': self.work.revision, 'enabled': True}
+        factory_api.send(self, url + '/background', {**payload, 'approved_by': 'Finance'}, status=422)
+        self.assertIsNone(flow.schedule(self.work))
+        factory_api.csrf_denied(self, f['actor'], url + '/background', payload)
         factory.manage(f['actor'],self.work.pk,self.work.revision,'cancel');self.advance();self.assertEqual(self.work.status,'cancelled');self.assertIsNone(flow.schedule(self.work))
         with self.assertRaises(ValidationError):factory.manage(f['actor'],self.work.pk,self.work.revision,'resume')
         flow.restart(f['actor'],self.work.pk,self.work.revision,rev(f['case']),'Fresh human instruction after settled cancellation');self.work.refresh_from_db();self.assertFalse(self.work.cancel_requested)
         Grant.objects.filter(user=f['actor'],case=f['case'],action='ppe.read').update(active=False)
-        self.assertEqual(self.client.get(url).status_code,404)
+        factory_api.read(self, url, status=404)
     def test_note_source_review_withdrawal_invalidates_exact_mapping_and_verified_schedule(self):
         f=self.f;self.start();self.advance();s=flow.schedule(self.work);review(f,s);self.advance();self.assertEqual(self.work.status,'verified')
         before=s.pk;analysis.review(f['actor'],f['case'].pk,'source',f['source'].pk,'Finance','return',f['e']['finance_review'].pk,'Source completeness needs corrected evidence',rev(f['case']))
@@ -179,19 +178,23 @@ class FactoryPPETests(TestCase):
     def test_private_finance_boundary_and_exact_target_review(self):
         f=self.f;self.start();self.advance();s=flow.schedule(self.work)
         with self.assertRaises(ValidationError):flow.review(f['reviewer'],self.work.pk,self.work.revision,rev(f['case']),f['register'].pk,'schedule','approve',f['e']['finance_review'].pk,'Wrong typed native target')
-        self.client.force_login(f['reviewer']);url='/work/'+str(self.work.pk)+'/'
-        before=self.rows();self.assertEqual(self.client.get(url).status_code,200);self.assertEqual(before,self.rows())
-        Grant.objects.filter(user=f['reviewer'],case=f['case'],action='finance.read').update(active=False)
-        self.assertEqual(self.client.get(url).status_code,404)
-        response=self.client.get('/');self.assertNotContains(response,'factory-assets')
+        self.client.force_login(f['reviewer'])
+        url = f'work/{self.work.pk}/assets'
+        before = self.rows()
+        factory_api.read(self, url)
+        self.assertEqual(before, self.rows())
+        Grant.objects.filter(user=f['reviewer'], case=f['case'], action='finance.read').update(active=False)
+        factory_api.read(self, url, status=404)
+        self.assertNotIn(self.work.pk, [item['id'] for item in factory_api.queue(self, 'needs_me')])
         self.assertFalse(s.reviews.exists())
     def test_typed_http_intake_and_human_decisions_keep_exact_source(self):
-        from django.urls import reverse
         from apps.workflows import factory_progress
 
         f=self.f;review(f,f['register'],'register','revoke');self.client.force_login(f['actor'])
-        payload={'definition':flow.DEFINITION,'key':'PPE-HTTP','case':f['case'].pk,'reference':'http-assets','revision':rev(f['case']),'register_id':f['register'].pk,'prior_id':'','ledger_id':f['parent'].pk,'background':'on'}
-        response=self.client.post(reverse('factory_create'),payload);self.assertEqual(response.status_code,302)
+        result = factory_api.start(self, f['case'], rev(f['case']), flow.DEFINITION, 'PPE-HTTP', {
+            'register_id': f['register'].pk, 'prior_id': None, 'ledger_id': f['parent'].pk,
+        }, background=True)
+        self.assertEqual(result['background'], 'queued')
         self.work=FactoryWork.objects.get(key='PPE-HTTP');job=self.work.background_progress
 
         def progress_to_stop():
@@ -206,21 +209,36 @@ class FactoryPPETests(TestCase):
             self.fail('The background request did not reach a step requiring a decision')
 
         self.assertEqual(progress_to_stop(),'waiting');self.assertIsNone(flow.schedule(self.work))
-        self.client.force_login(f['reviewer']);url=reverse('factory_detail',args=[self.work.pk]);response=self.client.post(url,{'action':'review','revision':self.work.revision,'case_revision':rev(f['case']),'target':f['register'].pk,'purpose':'register','verdict':'approve','evidence':f['e']['finance_review'].pk,'note':'Human reviewed exact selected register'})
-        self.assertEqual(response.status_code,302);self.assertEqual(progress_to_stop(),'waiting');s=flow.schedule(self.work);self.assertIsNotNone(s,self.work.finding)
-        response=self.client.post(url,{'action':'review','revision':self.work.revision,'case_revision':rev(f['case']),'target':s.pk,'purpose':'schedule','verdict':'approve','evidence':f['e']['finance_review'].pk,'note':'Human reviewed exact calculated output'})
-        self.assertEqual(response.status_code,302);self.assertEqual(progress_to_stop(),'finished');self.assertEqual(self.work.status,'verified',self.work.finding)
+        self.client.force_login(f['reviewer'])
+        factory_api.review(self, self.work, 'asset', target_id=f['register'].pk, purpose='register',
+                           verdict='approve', evidence_id=f['e']['finance_review'].pk, note='Human reviewed exact selected register')
+        self.assertEqual(progress_to_stop(), 'waiting')
+        s = flow.schedule(self.work)
+        self.assertIsNotNone(s, self.work.finding)
+        factory_api.review(self, self.work, 'asset', target_id=s.pk, purpose='schedule',
+                           verdict='approve', evidence_id=f['e']['finance_review'].pk, note='Human reviewed exact calculated output')
+        self.assertEqual(progress_to_stop(), 'finished')
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
     def test_reader_without_report_permission_sees_current_verified_metadata(self):
         f=self.f;self.start();self.advance();review(f,flow.schedule(self.work));self.advance();self.assertEqual(self.work.status,'verified')
         Grant.objects.filter(user=f['reviewer'],case=f['case'],action='ppe.report').update(active=False)
-        self.client.force_login(f['reviewer']);before=self.rows();response=self.client.get('/?queue=verified')
-        self.assertContains(response,'factory-assets');self.assertEqual(before,self.rows());self.assertFalse(flow.projection(f['reviewer'],self.work)['readiness_changed'])
-        self.assertEqual(self.client.get('/cases/'+str(f['case'].pk)+'/finance/assets/'+str(flow.schedule(self.work).pk)+'/report/').status_code,403)
+        self.client.force_login(f['reviewer'])
+        before = self.rows()
+        self.assertIn(self.work.pk, [item['id'] for item in factory_api.queue(self, 'verified')])
+        self.assertEqual(before, self.rows())
+        self.assertFalse(flow.projection(f['reviewer'], self.work)['readiness_changed'])
+        metadata = factory_api.read(self, f'work/{self.work.pk}/assets')
+        self.assertEqual(metadata['schedule_id'], flow.schedule(self.work).pk)
+        self.assertIsNone(metadata['schedule'])
+        self.assertIsNone(metadata['register'])
+        self.assertIsNone(metadata['accounting_note_url'])
     def test_native_human_waits_reach_decision_and_attention_queues(self):
         f=self.f;review(f,f['register'],'register','revoke');self.start();self.advance();self.client.force_login(f['reviewer'])
-        for queue in ['needs_me','decisions']:self.assertContains(self.client.get('/?queue='+queue),'factory-assets')
+        for queue in ('needs_me', 'decisions'):
+            self.assertIn(self.work.pk, [item['id'] for item in factory_api.queue(self, queue)])
         review(f,f['register'],'register');self.advance()
-        for queue in ['needs_me','decisions']:self.assertContains(self.client.get('/?queue='+queue),'factory-assets')
+        for queue in ('needs_me', 'decisions'):
+            self.assertIn(self.work.pk, [item['id'] for item in factory_api.queue(self, queue)])
     def test_stopped_superseded_register_recovers_only_with_fresh_instruction_and_selection(self):
         f=self.f;self.start();factory.manage(f['actor'],self.work.pk,self.work.revision,'cancel');self.advance();spent=self.work.budget_used
         r=capture(f);review(f,r,'register')

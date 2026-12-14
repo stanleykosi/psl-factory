@@ -6,7 +6,6 @@ from pathlib import Path
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, transaction
 from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
@@ -92,13 +91,9 @@ class PlanningDepartmentInputTests(TestCase):
 
     def test_received_facts_survive_missing_policy_unknowns_and_cannot_disable_collection(self):
         f = enhanced(False)
-        self.client.force_login(f['a'])
-        url=reverse('factory_detail',args=[f['work'].pk])
-        self.assertNotContains(self.client.get(url),'Record Engineering input or correction')
         factory.run_until_wait(f['work'].pk)
-        page=self.client.get(url)
-        self.assertContains(page,'Record Engineering input or correction')
-        self.assertNotContains(page,'owner_needed:')
+        self.client.force_login(f['a'])
+        self.assertEqual(self.client.get(f"/api/v1/projects/{f['c'].pk}/planning").status_code,200)
         row = record(f, state='unknown', days=None)
         self.assertIsNone(row.person_days)
         self.assertEqual(planning_inputs.projection(f['a'], f['c'], f['packet'])['rows'][0]['record']['effort_state'], 'unknown')
@@ -169,11 +164,7 @@ class PlanningDepartmentInputTests(TestCase):
         renewed = self.client.get(api).json()
         self.assertTrue(renewed['effort_reviewed'])
         self.assertNotEqual(renewed['readiness']['evidence_id'], ready['evidence_id'])
-        self.client.force_login(f['a'])
-        page=self.client.get(reverse('factory_detail',args=[f['work'].pk]))
-        self.assertContains(page,'Changed effort reviewed')
-        self.assertNotContains(page,'Changed effort needs review')
-        self.assertContains(page,'Input revision 2')
+        self.assertEqual(next(d['input']['version'] for d in renewed['departments'] if d['department']=='Engineering'), 2)
         self.assertEqual(successor.previous_id, rows['Engineering'].pk)
         record(f, previous=successor, days=Decimal('3'))
         with self.assertRaisesMessage(ValidationError, 'exact department inputs'):
@@ -184,18 +175,16 @@ class PlanningDepartmentInputTests(TestCase):
         factory.run_until_wait(f['work'].pk)
         f['work'].refresh_from_db()
         self.client.force_login(f['a'])
-        url = reverse('factory_detail', args=[f['work'].pk])
-        page = self.client.get(url)
-        self.assertContains(page, 'Department inputs')
-        self.assertContains(page, 'Record Infrastructure input or correction')
-        values = {'action': 'department_input', 'revision': f['work'].revision, 'case_revision': rev(f['c']),
+        url = f"/api/v1/projects/{f['c'].pk}/planning/department-inputs"
+        values = {'revision': rev(f['c']), 'previous_id': None, 'person_days': None,
             'packet_id': f['packet'].pk, 'department': 'QA', 'source_id': f['e']['plan'].pk,
             'source_party': 'Synthetic tester', 'received_at': timezone.now().isoformat(),
             'summary': 'Test scope supplied. Effort has not been estimated.', 'effort_state': 'unknown'}
-        self.assertEqual(self.client.post(url, values).status_code, 302)
+        response = self.client.post(url,values,content_type='application/json')
+        self.assertEqual(response.status_code,201,response.content)
         row = PlanningDepartmentInput.objects.get(case=f['c'])
         self.assertIsNone(row.person_days)
-        self.assertContains(self.client.post(url, values), 'planning work changed')
+        self.assertEqual(self.client.post(url,values,content_type='application/json').status_code,409)
         private = evidence(f, 'qbo_native_intent', 'Private Finance source excluded from Planning capture')
         with self.assertRaises(ValidationError):
             planning_inputs.record(f['a'], f['c'].pk, f['packet'].pk, 'Product', None, private.pk,
@@ -206,16 +195,17 @@ class PlanningDepartmentInputTests(TestCase):
             record(f, 'QA')
         f['work'].refresh_from_db()
         base = active_component(COMPONENT, f['c'])
-        values = dict(RULES, action='department_input_rules', revision=f['work'].revision,
-            case_revision=rev(f['c']), base_configuration=base.pk, evidence_id=f['e']['policy_decision'].pk,
-            allow_recorder_review='yes')
-        self.assertEqual(self.client.post(url, values).status_code, 302)
+        from apps.policy.operator_drafts import draft_operator_policy
+        criteria = json.loads(Path('fixtures/planning-packet.json').read_text())['criteria']
+        criteria['department_inputs'] = dict(RULES, allow_recorder_review=True)
+        draft = draft_operator_policy(f['a'],f['c'].pk,COMPONENT,criteria,f['e']['policy_decision'].pk,timezone.now())
+        self.assertNotEqual(draft.pk,base.pk)
         self.assertEqual(active_component(COMPONENT, f['c']).pk, base.pk)
         Grant.objects.filter(case=f['c'], user=f['a'], action='planning.coordinate').update(active=False)
         with self.assertRaises(PermissionDenied):
             record(f, 'QA', previous=row)
-        page = self.client.get(url)
-        self.assertNotContains(page, 'Record QA input or correction')
+        values['revision'] = rev(f['c'])
+        self.assertEqual(self.client.post(url,values,content_type='application/json').status_code,403)
 
     def test_changed_effort_rules_require_fresh_costing_and_current_recorder_and_reviewer_authority(self):
         f = enhanced()

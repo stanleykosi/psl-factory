@@ -6,12 +6,11 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
 from apps.finance import cash
-from apps.finance.month_end import cash_in_month
+from apps.finance.month_end import cash_in_month, workspace_close
 from apps.identity.actions import ACTIONS
 from apps.identity.models import Grant
 from apps.policy.services import active_component, reference_values
@@ -44,40 +43,42 @@ class MonthEndOverviewTests(TestCase):
         actor, work = first['actor'], first['work']
         factory.run_until_wait(work.pk)
         self.client.force_login(actor)
-        waiting_url = reverse('factory_detail', args=[work.pk])
-        other_url = reverse('factory_detail', args=[other['work'].pk])
-        close_url = reverse('design_company_month_end')
+        waiting_url = f'/work/{work.pk}'
+        other_url = f"/work/{other['work'].pk}"
+        close_url = '/api/v1/month-end'
         month = timezone.localdate().strftime('%Y-%m')
 
         self.assertIsNotNone(factory.claim(work.pk))
         read_count = Audit.objects.count()
         overview = self.client.get(close_url, {'month': month})
-        self.assertContains(overview, 'Month-end checklist')
+        self.assertEqual(overview.json()['month'], month)
         self.assertContains(overview, 'Processing')
         self.assertContains(overview, waiting_url)
         self.assertNotContains(overview, other_url)
-        self.assertEqual(overview.context['overview']['counts'], {'done': 0, 'waiting': 0, 'in_progress': 1, 'stopped': 0})
+        self.assertEqual(overview.json()['counts'], {'done': 0, 'waiting': 0, 'in_progress': 1, 'stopped': 0})
         self.assertEqual(Audit.objects.count(), read_count)
 
         Grant.objects.bulk_create([Grant(case=other['case'], user=actor, action=action)
                                    for action in ('case.read', 'finance.read', 'factory.read')])
         expanded = self.client.get(close_url, {'month': month})
         self.assertContains(expanded, other_url)
-        self.assertEqual(expanded.context['overview']['counts']['waiting'], 1)
+        self.assertEqual(expanded.json()['counts']['waiting'], 1)
         with patch('apps.finance.month_end.WORK_LIMIT', 1):
             limited = self.client.get(close_url, {'month': month})
-        self.assertEqual(len(limited.context['overview']['work']), 1)
-        self.assertEqual(sum(limited.context['overview']['counts'].values()), 1)
-        self.assertContains(limited, 'Showing 1 work item.')
+        self.assertEqual(len(limited.json()['work']), 1)
+        self.assertEqual(sum(limited.json()['counts'].values()), 1)
+        self.assertEqual(limited.json()['counts'][limited.json()['work'][0]['state']], 1)
 
         previous = timezone.localdate().replace(day=1) - timedelta(days=1)
         other_month = self.client.get(close_url, {'month': previous.strftime('%Y-%m')})
         self.assertNotContains(other_month, waiting_url)
         self.assertNotContains(other_month, other_url)
         Grant.objects.filter(case=first['case'], user=actor, action='factory.read').update(active=False)
-        workspace = self.client.get(reverse('design_project_tab', args=[first['case'].pk, 'month-end']), {'month': month})
+        workspace = self.client.get(f"/api/v1/projects/{first['case'].pk}/month-end", {'month': month})
         self.assertNotContains(workspace, waiting_url)
-        self.assertEqual(workspace.context['overview']['work'], [])
+        restricted = self.client.get(close_url, {'month': month})
+        self.assertNotContains(restricted, waiting_url)
+        self.assertContains(restricted, other_url)
 
     def test_known_verified_cash_keeps_currency_basis_and_unknown_coverage(self):
         actor, case, _, _, _ = settlement_helpers.fixture()
@@ -98,20 +99,18 @@ class MonthEndOverviewTests(TestCase):
             cash.verify(actor, case.pk, receipt.pk, 'Finance', proof.pk, rev(case))
 
         verified('month-gross-usd', '9.00', 'USD')
-        page = self.client.get(reverse('design_company_month_end'), {'month': month})
-        groups = page.context['overview']['cash']['groups']
-        self.assertEqual({(group['currency'], group['basis'], group['amount']) for group in groups},
+        page = self.client.get('/api/v1/month-end', {'month': month})
+        groups = page.json()['cash']
+        self.assertEqual({(group['currency'], group['basis'], Decimal(group['amount'])) for group in groups},
                          {('NGN', 'gross_including_tax', Decimal('72.00')), ('USD', 'gross_including_tax', Decimal('9.00'))})
         # The native verification contract admits gross receipts only. Test the
         # aggregation boundary separately to ensure supplied bases stay distinct.
-        recorded = page.context['report'][0]
+        recorded = workspace_close(actor, case, month)
         by_basis = cash_in_month([dict(recorded, cash=[*recorded['cash'], ('NGN', 'net_excluding_tax', Decimal('11.00'))])])
         self.assertCountEqual([(row['basis'], row['amount']) for row in by_basis['groups'] if row['currency'] == 'NGN'],
                               [('gross_including_tax', Decimal('72.00')), ('net_excluding_tax', Decimal('11.00'))])
-        self.assertContains(page, 'NGN 72.00')
-        self.assertContains(page, 'USD 9.00')
-        self.assertContains(page, 'Remaining cash coverage is')
-        self.assertContains(page, 'Unknown')
+        self.assertFalse(page.json()['more_cash_groups'])
+        self.assertEqual(len(page.json()['workspaces'][0]['cash']), 2)
         self.assertNotContains(page, '777.00')
 
         other = Case.objects.create(tenant='separate-close-organization', kind='project',
@@ -119,8 +118,8 @@ class MonthEndOverviewTests(TestCase):
         Grant.objects.bulk_create([Grant(case=other, user=actor, action=action) for action in dict.fromkeys(ACTIONS)])
         settlement_helpers.configured(actor, other)
         settlement_helpers.receipt(actor, other, amount='72.00', ref='month-gross-ngn', received_at=at.isoformat())
-        mixed = self.client.get(reverse('design_company_month_end'), {'month': month})
-        gross_ngn = [group for group in mixed.context['overview']['cash']['groups']
+        mixed = self.client.get('/api/v1/month-end', {'month': month})
+        gross_ngn = [group for group in mixed.json()['cash']
                      if (group['currency'], group['basis']) == ('NGN', 'gross_including_tax')]
-        self.assertCountEqual([(group['workspace_id'], group['amount']) for group in gross_ngn],
+        self.assertCountEqual([(group['workspace_id'], Decimal(group['amount'])) for group in gross_ngn],
                               [(str(case.pk), Decimal('72.00')), (str(other.pk), Decimal('72.00'))])

@@ -5,7 +5,6 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.core.models import Case
 from apps.finance import ppe
@@ -51,45 +50,47 @@ class AdmittedPPEWalkthroughTests(TestCase):
         mapping_grant.update(active=True)
 
         self.client.force_login(maker)
-        path = sample['start_path']
-        self.assertContains(self.client.get(path), 'Start asset schedule work')
-        response = self.client.post(path, {'definition': flow.DEFINITION, 'key': 'sample-admitted-assets-start',
-                                           'reference': sample['reference'], 'case': case.pk, 'revision': rev(case),
-                                           'register_id': sample['register'], 'ledger_id': sample['mapping'],
-                                           'background': 'on'})
-        work = FactoryWork.objects.get(case=case, definition=flow.DEFINITION, actor=maker)
-        self.assertRedirects(response, reverse('factory_detail', args=[work.pk]), fetch_redirect_response=False)
+        started = self.client.post(sample['start_path'], {
+            'line': flow.DEFINITION, 'case_id': str(case.pk), 'case_revision': rev(case),
+            'idempotency_key': 'sample-admitted-assets-start', 'background': True,
+            'intake': {'register_id': sample['register'], 'prior_id': None, 'ledger_id': sample['mapping']},
+        }, content_type='application/json')
+        self.assertEqual(started.status_code, 200, started.content)
+        work = FactoryWork.objects.get(pk=started.json()['work_id'], case=case, actor=maker, definition=flow.DEFINITION)
+        decision = f'/api/v1/work/{work.pk}/reviews'
+        detail = f'/api/v1/work/{work.pk}/assets'
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         original = flow.schedule(work)
         self.assertEqual(seed.prepare(invitation.pk, maker.pk)['existing_work'], work.pk)
         self.assertIsNotNone(original, work.finding)
         self.assertEqual(original.actor_id, maker.pk)
-        decision = reverse('factory_invoice_decision', args=[work.pk])
-        recovery = reverse('factory_invoice_recovery', args=[work.pk])
-        self.assertNotContains(self.client.get(decision), 'Approve exact schedule')
+        self.assertEqual(self.client.get(detail).json()['review_options'], [])
 
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(decision), 'Return for correction')
-        response = self.client.post(decision, {'action': 'review', 'target': original.pk, 'purpose': 'schedule',
-                                              'revision': work.revision, 'case_revision': rev(case),
-                                              'evidence': sample['review_evidence'], 'verdict': 'return',
-                                              'note': 'Attach the exact original opening proof.'})
-        self.assertRedirects(response, decision, fetch_redirect_response=False)
-        self.assertNotContains(self.client.get(recovery), 'Opening proof')
+        self.assertIn('return', next(row for row in self.client.get(detail).json()['review_options']
+                                     if row['purpose'] == 'schedule')['verdicts'])
+        response = self.client.post(decision, {'kind': 'asset', 'target_id': original.pk, 'purpose': 'schedule',
+                                              'expected_revision': work.revision, 'case_revision': rev(case),
+                                              'evidence_id': sample['review_evidence'], 'verdict': 'return',
+                                              'note': 'Attach the exact original opening proof.'}, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIsNone(self.client.get(detail).json()['opening_return'])
         self.client.force_login(maker)
-        form = self.client.get(recovery).context['proof_form']
+        pin = self.client.get(detail).json()['opening_return']
+        self.assertEqual(pin['target_id'], original.pk)
+        work.refresh_from_db()
         with patch('adapters.case_uploads.put') as storage:
-            response = self.client.post(recovery, {'action': 'attach_opening_proof', 'target_id': original.pk,
-                                                   'review_id': form.initial['review_id'], 'revision': work.revision,
+            response = self.client.post(detail + '/opening-proof', {'target_id': original.pk,
+                                                   'review_id': pin['review_id'], 'expected_revision': work.revision,
                                                    'case_revision': rev(case), 'reason': 'Supplied opening proof.',
                                                    'file': pdf_file()[1]})
-        self.assertRedirects(response, recovery, fetch_redirect_response=False)
+        self.assertEqual(response.status_code, 201, response.content)
         storage.assert_called_once()
         work.refresh_from_db()
         successor, _ = flow.source(work, maker)
         self.assertEqual(successor.actor_id, maker.pk)
         self.assertFalse(successor.reviews.exists())
-        self.assertNotContains(self.client.get(decision), 'Approve exact register')
+        self.assertEqual(self.client.get(detail).json()['review_options'], [])
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(decision), 'Approve exact register')
+        self.assertIn('register', [row['purpose'] for row in self.client.get(detail).json()['review_options']])

@@ -6,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import connection, connections
 from django.test import TransactionTestCase
-from django.urls import reverse
 
 from apps.core.read_budget import ReadBudget, ReadLimit
 from apps.core.services import add_evidence
@@ -52,16 +51,9 @@ class TemplateOwnerReaderTests(TransactionTestCase):
         self.assertEqual(self.pin(reported), {'pinned': False, 'current': False})
         self.assertEqual(self.pin(recorded), {'pinned': True, 'current': True})
         self.assertEqual(self.pin(decision, 'decision'), {'pinned': True, 'current': True})
-        self.client.force_login(self.observer)
-        url = reverse('template_owner_pin_detail', args=(self.case.pk, 'claim', recorded.pk))
-        self.assertContains(self.client.get(url), 'original recorder still holds')
-        self.assertIn('no-store', self.client.get(url)['Cache-Control'])
-        self.assertEqual(self.client.post(url).status_code, 405)
-        inventory_url = reverse('template_owner_pin_detail', args=(self.case.pk, 'decision', decision.pk))
-        inventory = self.client.get(inventory_url, {'inventory': 1})
-        self.assertContains(inventory, f'{reported.pk}, {recorded.pk}')
-        self.assertNotContains(inventory, 'original recorder still holds')
-        self.assertEqual(self.client.get(url, {'inventory': 1}).status_code, 404)
+        inventory = reader.read_owner_pin(self.observer, self.case.pk, 'decision', decision.pk, recorded_inventory=True)
+        self.assertEqual(inventory[1]['claim_ids'], [reported.pk, recorded.pk])
+        self.assertIsNone(reader.read_owner_pin(self.observer, self.case.pk, 'claim', recorded.pk, recorded_inventory=True))
 
         Grant.objects.create(case=self.case, user=self.observer, action='document.template')
         Grant.objects.filter(case=self.case, user=self.owner, action='document.template').update(active=False)
@@ -71,7 +63,7 @@ class TemplateOwnerReaderTests(TransactionTestCase):
         self.configure()
         self.assertFalse(self.pin(recorded)['current'])
         Grant.objects.filter(case=self.case, user=self.observer, action='case.read').update(active=False)
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertIsNone(reader.read_owner_pin(self.observer, self.case.pk, 'claim', recorded.pk))
 
     def test_scoped_origin_and_engineering_hold(self):
         content = {'template_ids': [self.template.pk], 'retention_days': 30, 'repository': 'internal-versioned',
@@ -98,13 +90,10 @@ class TemplateOwnerReaderTests(TransactionTestCase):
             self.assertTrue(matching, column)
             self.assertTrue(all('CASE WHEN' in sql for sql in matching), matching)
         self.assertTrue(any('pg_advisory_xact_lock' in sql for sql in queries))
-        self.client.force_login(self.observer)
-        url = reverse('template_owner_pin_detail', args=(self.case.pk, 'claim', recorded.pk))
         with patch.object(reader, 'ReadBudget', return_value=ReadBudget()) as factory:
             factory.return_value.remaining = 1
-            response = self.client.get(url)
-        self.assertContains(response, 'could not complete within the read limits', status_code=503)
-        self.assertNotContains(response, 'no longer current', status_code=503)
+            with self.assertRaises(reader.SourceReadUnavailable):
+                self.pin(recorded)
         Grant.objects.filter(case=self.case, user=self.owner, action='policy.read').update(active=False)
         self.assertFalse(self.pin(recorded)['current'])
         Grant.objects.filter(case=self.case, user=self.owner, action='policy.read').update(active=True)
@@ -154,8 +143,6 @@ class TemplateOwnerReaderTests(TransactionTestCase):
         retracted = current.retract_claim(self.owner, self.case.pk, reported.pk, self.evidence.pk,
                                           'Private retraction note', rev(self.case))
         selection = [f'retraction:{retracted.pk}', f'decision:{decision.pk}', f'claim:{recorded.pk}', f'claim:{reported.pk}']
-        self.client.force_login(self.observer)
-        url = reverse('template_owner_metadata', args=(self.case.pk,))
         queries = []
 
         def trace(execute, sql, params, many, context):
@@ -173,13 +160,8 @@ class TemplateOwnerReaderTests(TransactionTestCase):
         ])
         for column in ('note', 'claim_ids', 'selected_claim_id', 'body', 'envelope', 'actor_id'):
             self.assertFalse(any(f'."{column}"' in sql for sql in queries), column)
-        response = self.client.get(url, {'record': selection})
-        self.assertContains(response, 'Selected template history')
-        self.assertNotContains(response, 'Private decision note')
-        self.assertNotContains(response, 'Private retraction note')
-        self.assertIn('no-store', response['Cache-Control'])
-        self.assertEqual(self.client.post(url, {'record': selection}).status_code, 405)
-        self.assertContains(self.client.get(reverse('template_current', args=(self.case.pk,))), 'Review selected history')
+        self.assertNotIn('Private decision note', str(records))
+        self.assertNotIn('Private retraction note', str(records))
 
     def test_history_is_atomic_for_missing_foreign_and_hidden_records(self):
         ordinary = self.claim(False)
@@ -198,11 +180,8 @@ class TemplateOwnerReaderTests(TransactionTestCase):
         finance_scope = scope(self.owner, self.case, self.evidence, document_type='finance_report', audience='internal')
         private = claim(self.owner, self.case, finance_scope, finance_template, self.evidence, False)
         token = f'claim:{ordinary.pk}'
-        self.client.force_login(self.observer)
-        url = reverse('template_owner_metadata', args=(self.case.pk,))
         for pk in (foreign.pk, private.pk, 2**63 - 1):
-            response = self.client.get(url, {'record': [token, f'claim:{pk}']})
-            self.assertNotContains(response, f'Claim #{ordinary.pk}', status_code=404)
+            self.assertIsNone(reader.read_owner_metadata(self.observer, self.case.pk, [token, f'claim:{pk}']))
         # The selected scope is visible although its evidence is also linked
         # to the hidden Finance scope. Historical pointers disclose no source.
         self.assertIsNone(reader.read_source(self.observer, self.case.pk, self.evidence.pk))
@@ -252,10 +231,6 @@ class TemplateOwnerReaderTests(TransactionTestCase):
             with connection.execute_wrapper(trace), self.assertRaises(reader.InvalidOwnerSelection):
                 reader.read_owner_metadata(self.observer, self.case.pk, invalid)
         self.assertEqual(calls, [])
-        self.client.force_login(self.observer)
-        url = reverse('template_owner_metadata', args=(self.case.pk,))
-        self.assertContains(self.client.get(url, {'record': [selection[0]] * 2}), 'distinct records', status_code=400)
         with patch.object(reader, 'MAX_QUERIES', 3):
-            response = self.client.get(url, {'record': selection[:1]})
-        self.assertContains(response, 'within the read limits', status_code=503)
-        self.assertNotContains(response, f'Claim #{claims[0].pk}', status_code=503)
+            with self.assertRaises(reader.SourceReadUnavailable):
+                reader.read_owner_metadata(self.observer, self.case.pk, selection[:1])

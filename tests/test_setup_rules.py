@@ -2,12 +2,12 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core import setup_rules
@@ -39,34 +39,39 @@ class SetupRulesTests(TestCase):
         with CaptureQueriesContext(connection) as queries:
             response = self.client.get(sample['rules'])
         self.assertLessEqual(len(queries), setup_rules.BOARD_QUERY_LIMIT + 16)
-        self.assertContains(response, 'Current rules')
+        self.assertEqual(response.status_code, 200, response.content)
         self.assertContains(response, 'Keep the balance owed and request proof')
         self.assertContains(response, 'Internal versioned archive for 30 days')
-        self.assertContains(response, 'Chief executive')
-        self.assertContains(response, reverse('policy', args=[seed.CASE_ID]))
-        self.assertNotContains(response, 'D05.decision_action_matrix')
-        rows = response.context['rule_rows']
-        self.assertEqual(len(rows), 10)
-        self.assertEqual(rows[0]['roles'], (seed.ROLE,))
+        rows = response.json()['items']
+        self.assertEqual(rows[7]['roles'], ['CEO'])
+        self.assertEqual(rows[0]['component'], setup_rules.MATRIX)
+        self.assertEqual(rows[0]['url'], '/setup/pre-sale')
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(rows[0]['roles'], [seed.ROLE])
         self.assertEqual(rows[0]['version'], 1)
         self.assertEqual(rows[6]['status'], 'MISSING')
         case = Case.objects.get(pk=seed.CASE_ID)
         before = (case.revision, Audit.objects.filter(case=case).count())
+        options = self.client.get(sample['delegation'] + '/options', {'role': sample['role']}).json()
+        self.assertIn(sample['valid_person'], [item['id'] for item in options['people']])
+        self.assertNotIn(sample['wrong_person'], [item['id'] for item in options['people']])
+        path = sample['delegation'] + '/drafts'
         form = {'role': sample['role'], 'principal': sample['principal'], 'delegate': sample['wrong_person'],
+                'submission_key': str(uuid4()), 'source_configuration': options['source_configuration'],
                 'starts': sample['starts'], 'ends': sample['invalid_end'], 'effective': sample['effective'],
                 'evidence': sample['evidence'], 'revision': rev(case)}
-        self.assertContains(self.client.get(sample['delegation']), 'Sample Finance Staff (Finance)')
-        denied = self.client.post(sample['delegation'], form)
-        self.assertContains(denied, 'Choose someone with a current project management lead assignment.')
-        self.assertContains(denied, 'Enter a time after the start.')
-        self.assertEqual(denied.context['form']['ends'].value(), sample['invalid_end'])
-        self.assertEqual(denied.context['form']['delegate'].value(), str(sample['wrong_person']))
+        denied = self.client.post(path, form, content_type='application/json')
+        self.assertEqual(denied.status_code, 422, denied.content)
+        errors = {item['name']: item['message'] for item in denied.json()['fields']}
+        self.assertEqual(set(errors), {'delegate', 'ends'})
+        self.assertIn('Enter a time after the start.', errors['ends'])
         self.assertFalse(Configuration.objects.filter(case=case, component='D05.delegation_rules').exists())
         self.assertEqual((rev(case), Audit.objects.filter(case=case).count()), before)
 
-        self.assertEqual(self.client.post(sample['delegation'], {
+        valid = self.client.post(path, {
             **form, 'delegate': sample['valid_person'], 'ends': sample['valid_end'],
-        }).status_code, 302)
+        }, content_type='application/json')
+        self.assertEqual(valid.status_code, 201, valid.content)
         draft = Configuration.objects.get(case=case, component='D05.delegation_rules')
         self.assertEqual(reference_values(draft)[0]['delegate_id'], sample['valid_person'])
         self.assertEqual(list(draft.states.values_list('state', flat=True)), ['draft'])
@@ -91,21 +96,21 @@ class SetupRulesTests(TestCase):
         transition(actor, applied.pk, 'active')
 
         self.client.force_login(actor)
-        url = reverse('workspace_settings', args=[case.pk])
-        rows = self.client.get(url, {'area': 'rules'}).context['rule_rows']
-        self.assertEqual(rows[0]['roles'], ('PM',))
+        url = f'/api/v1/setup/{case.pk}/rules'
+        rows = self.client.get(url).json()['items']
+        self.assertEqual(rows[0]['roles'], ['PM'])
         self.assertEqual(rows[0]['version'], applied.revision)
         revoke = Grant.objects.get(case=owner_case, user=actor, action='rfp.read')
         Grant.objects.filter(pk=revoke.pk).update(active=False)
         with patch.object(setup_rules, 'resolve', wraps=resolve) as reader:
-            denied = self.client.get(url, {'area': 'rules'}).context['rule_rows'][0]
+            denied = self.client.get(url).json()['items'][0]
         self.assertEqual(denied['status'], 'UNAVAILABLE')
         self.assertIsNone(denied['version'])
         self.assertFalse(denied['roles'])
         self.assertNotIn(setup_rules.MATRIX, [call.args[0] for call in reader.call_args_list])
         Grant.objects.filter(pk=revoke.pk).update(active=True)
         with patch.object(setup_rules, 'COMPONENT_QUERY_LIMIT', 0):
-            bounded = self.client.get(url, {'area': 'rules'}).context['rule_rows'][0]
+            bounded = self.client.get(url).json()['items'][0]
         self.assertEqual(bounded['status'], 'UNKNOWN')
         self.assertFalse(bounded['roles'])
         self.assertIsNone(bounded['version'])
@@ -119,16 +124,16 @@ class SetupRulesTests(TestCase):
         document_helpers.artifact(actor, case, setup_rules.MATRIX, 'schema:psl/decision-actions/v2',
                                   {'rfp': {'outcome_roles': ['CEO']}}, proof)
         self.client.force_login(actor)
-        url = reverse('workspace_settings', args=[case.pk])
-        shown = self.client.get(url, {'area': 'rules'}).context['rule_rows']
+        url = f'/api/v1/setup/{case.pk}/rules'
+        shown = self.client.get(url).json()['items']
         self.assertEqual(shown[6]['value'], 'From the signed agreement')
         self.assertTrue(shown[6]['details'])
-        self.assertEqual(shown[7]['roles'], ('CEO',))
+        self.assertEqual(shown[7]['roles'], ['CEO'])
         Grant.objects.filter(case=case, user=actor, action='finance.read').update(active=False)
         with patch.object(setup_rules, 'resolve', wraps=resolve) as reader:
-            hidden = self.client.get(url, {'area': 'rules'}).context['rule_rows']
+            hidden = self.client.get(url).json()['items']
         self.assertEqual(hidden[6]['status'], 'UNAVAILABLE')
         self.assertIsNone(hidden[6]['url'])
         self.assertFalse(hidden[6]['details'])
         self.assertNotIn(setup_rules.PAYMENT_TERMS, [call.args[0] for call in reader.call_args_list])
-        self.assertEqual(hidden[7]['roles'], ('CEO',))
+        self.assertEqual(hidden[7]['roles'], ['CEO'])

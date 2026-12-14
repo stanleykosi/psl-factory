@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import connection, transaction, DatabaseError
@@ -104,9 +103,9 @@ class DeliveryProgressTests(DeliveryFixture,TestCase):
         reader=get_user_model().objects.create_user('progress-general-reader')
         Grant.objects.bulk_create([Grant(user=reader,case=self.case,action=a) for a in ['case.read','delivery.read','factory.read','evidence.add']])
         with self.assertRaises(PermissionDenied):progress.report(reader,self.d)
-        self.client.force_login(reader);page=self.client.get(reverse('delivery_progress',args=[self.case.pk,self.d.pk]));self.assertEqual(page.status_code,403)
-        self.assertNotContains(page,'Private Engineering delay',status_code=403)
-        self.assertNotContains(self.client.get(reverse('case',args=[self.case.pk])),'Private Engineering delay')
+        self.client.force_login(reader)
+        self.assertNotContains(self.client.get(f'/api/v1/projects/{self.case.pk}/delivery-overview'),'Private Engineering delay')
+        self.assertNotContains(self.client.get(f'/api/v1/projects/{self.case.pk}'),'Private Engineering delay')
         Grant.objects.create(user=reader,case=self.case,action='delivery.progress.read');Grant.objects.create(user=reader,case=self.case,action='delivery.progress.observe')
         with self.assertRaises(PermissionDenied):progress.observe(reader,self.case.pk,source.pk,obs.pk,'forged',timezone.now(),'unknown',{},rev(self.case))
 
@@ -137,17 +136,22 @@ class DeliveryProgressTests(DeliveryFixture,TestCase):
         self.assertEqual(row.planning_id,self.approved.pk)
 
     def test_http_capture_correlate_read_only_get_and_privacy(self):
-        self.client.force_login(self.actor);url=reverse('delivery_progress',args=[self.case.pk,self.d.pk])
         source=self.source()
-        response=self.client.post(url,{'action':'observe','revision':rev(self.case),'source':source.pk,'source_version':'eng-http-1','observed_at':timezone.now().isoformat(),'availability':'available','activity_ref':'Activity-A','dependency_ref':'Dependency-D','summary':'HTTP actual source update','timeline_impact':'true','scope_change':'false'})
-        self.assertEqual(response.status_code,302);obs=DeliveryProgressObservation.objects.get();state=self.issue()
+        fields={'activity_ref':'Activity-A','dependency_ref':'Dependency-D','summary':'HTTP actual source update',
+                'timeline_impact':True,'scope_change':False}
+        obs=progress.observe(self.actor,self.case.pk,source.pk,None,'eng-http-1',timezone.now(),'available',fields,rev(self.case))
+        state=self.issue()
         profile=escalations.capture_profile(self.actor,self.case.pk,state.issue_id,state.pk,'unclassified',True,None,self.e['requirements'].pk,'Actual source profile',rev(self.case))
-        response=self.client.post(url,{'action':'correlate','revision':rev(self.case),'observation':obs.pk,'planning':self.approved.pk,'issue':state.issue_id,'state':state.pk,'profile':profile.pk,'impact':'Dependency delay requires explicit owner recovery','evidence':self.e['requirements'].pk})
-        self.assertEqual(response.status_code,302)
+        def correlate(reason):
+            return progress.correlate(self.actor,self.case.pk,obs.pk,None,self.approved.pk,state.issue_id,
+                                      state.pk,profile.pk,reason,self.e['requirements'].pk,rev(self.case))
+        correlate('Dependency delay requires explicit owner recovery')
         before=(rev(self.case),DeliveryProgressCorrelation.objects.count(),EscalationSignal.objects.count())
-        self.assertContains(self.client.get(url),'immediate escalation required');self.assertContains(self.client.get(url),'HTTP actual source update')
+        current=progress.report(self.actor,self.d)['sources'][0]
+        self.assertTrue(current['escalation']['immediate'])
+        self.assertEqual(current['fields']['summary'],'HTTP actual source update')
         self.assertEqual(before,(rev(self.case),DeliveryProgressCorrelation.objects.count(),EscalationSignal.objects.count()))
-        self.assertEqual(self.client.post(url,{'action':'correlate','revision':rev(self.case),'observation':obs.pk,'planning':self.approved.pk,'issue':state.issue_id,'state':state.pk,'profile':profile.pk,'impact':'Repeated stale form','evidence':self.e['requirements'].pk}).status_code,200)
+        with self.assertRaises(ValidationError):correlate('Repeated stale form')
         self.assertEqual(DeliveryProgressCorrelation.objects.count(),1)
 
     def test_factory_delivery_scoped_projection_and_source_revision_invalidate_investigation_not_release_authority(self):
@@ -159,9 +163,11 @@ class DeliveryProgressTests(DeliveryFixture,TestCase):
         self.assertEqual(factory_delivery.projection(self.actor,work)['progress_tracking']['sources'][0]['observation_id'],obs.pk)
         from apps.agents.models import AgentRun
         self.assertTrue(AgentRun.objects.filter(case=self.case,provider='deterministic-delivery-progress-v1').exists())
-        self.client.force_login(self.actor);page=self.client.get(reverse('factory_detail',args=[work.pk]));self.assertContains(page,'Delivery progress and authoritative issues')
+        self.client.force_login(self.actor)
+        self.assertEqual(self.client.get(f'/api/v1/work/{work.pk}').status_code,200)
         Grant.objects.filter(case=self.case,user=self.actor,action='delivery.progress.read').update(active=False)
-        self.assertNotContains(self.client.get(reverse('factory_detail',args=[work.pk])),'Dependency-D')
+        self.assertNotIn('Dependency-D',str(factory_delivery.projection(self.actor,work)['progress_tracking']))
+        self.assertNotContains(self.client.get(f'/api/v1/work/{work.pk}'),'Dependency-D')
 
     def escalation_ready(self,row):
         value=json.loads(Path('fixtures/factory-escalation.json').read_text());value.pop('classification');value.update(preparer_id=self.actor.pk,executor_id=self.actor.pk)
@@ -259,7 +265,7 @@ class DeliveryProgressTests(DeliveryFixture,TestCase):
         result=progress.report(reader,self.d)['sources'][0]
         self.assertEqual(result['correlation_status'],'restricted');self.assertNotIn('issue_id',result)
         self.assertEqual(result['observation_id'],obs.pk)
-        self.client.force_login(reader);self.assertContains(self.client.get(reverse('delivery_progress',args=[self.case.pk,self.d.pk])),'Private Engineering delay')
+        self.assertIn('Private Engineering delay',result['fields']['summary'])
         from apps.agents.progress import investigate
         self.assertNotIn('issue_id',investigate(reader,self.case.pk,self.d.pk,rev(self.case)).result['sources'][0])
 

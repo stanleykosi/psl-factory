@@ -6,7 +6,6 @@ from django.test import TestCase
 from django.db import connection,transaction,DatabaseError
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.utils import timezone
-from django.urls import reverse
 from apps.identity.models import Grant
 from apps.core.models import Evidence,Audit
 from apps.core.services import add_evidence
@@ -95,7 +94,10 @@ class BUTests(TestCase):
   f=self.f;publish(f,staff(f));publish(f,event(f))
   def forbidden(_):raise AssertionError('Private JSON accessed on metadata path')
   with patch.object(BUWork,'payload',new=property(forbidden)),patch.object(BUReport,'payload',new=property(forbidden)),patch.object(PayrollRun,'result',new=property(forbidden)),patch.object(PayrollInput,'payload',new=property(forbidden)):
-   a=investigate(f['preparer'],f['case'].pk,rev(f['case']));self.assertFalse(a.result['private_payloads_read']);self.assertNotIn('E900',json.dumps(a.result));self.client.force_login(f['manager']);r=self.client.get(reverse('bu',args=[f['case'].pk]));self.assertEqual(r.status_code,200);self.assertNotContains(r,'E900');self.assertNotContains(r,'70.00')
+   a=investigate(f['preparer'],f['case'].pk,rev(f['case']));self.assertFalse(a.result['private_payloads_read']);self.assertNotIn('E900',json.dumps(a.result));self.client.force_login(f['manager'])
+   r=self.client.get(f"/api/v1/projects/{f['case'].pk}/business-unit-intake")
+   self.assertNotContains(r,'E900',status_code=403)
+   self.assertNotContains(r,'70.00',status_code=403)
  def test_private_named_readers_independent_actual_humans_and_case_scope(self):
   f=self.f;w=staff(f)
   with self.assertRaises(PermissionDenied):domain.read_private(f['manager'],f['case'].pk,w.pk)
@@ -115,9 +117,22 @@ class BUTests(TestCase):
   with self.assertRaises(ValidationError):domain.capture(f['preparer'],f['case'].pk,'events','same',scope,raw+' ',rev(f['case']))
   p=publish(f,event(f,s=s));r=domain.receive(f['manager'],f['case'].pk,p.pk,rev(f['case']));v=rev(f['case']);self.assertEqual(domain.receive(f['manager'],f['case'].pk,p.pk,v).pk,r.pk);self.assertEqual(rev(f['case']),v)
  def test_no_store_human_report_UI_private_denial_and_safe_capture(self):
-  f=self.f;p=publish(f,staff(f));self.client.force_login(f['manager']);r=self.client.get(reverse('bu_inspect',args=[f['case'].pk,'report',p.pk]));self.assertContains(r,'220.00');self.assertNotContains(r,'E900');self.assertEqual(r['Cache-Control'],'no-store');self.assertEqual(self.client.get(reverse('bu_inspect',args=[f['case'].pk,'work',p.work_id])).status_code,403)
-  self.client.force_login(f['preparer']);r=self.client.get(reverse('bu_inspect',args=[f['case'].pk,'work',p.work_id]));self.assertContains(r,'E900');self.assertEqual(r['Cache-Control'],'no-store')
-  v=json.loads(body(f));v['medical']='PRIVATE-UI-REJECT';r=self.client.post(reverse('bu',args=[f['case'].pk]),{'action':'capture','revision':rev(f['case']),'reference':'events','operation_key':'bad-UI','scope':json.dumps({k:v[k] for k in ['entity','period','currency']}),'body':json.dumps(v)},follow=True);self.assertNotContains(r,'PRIVATE-UI-REJECT');self.assertContains(r,'event_schema_rejected')
+  f=self.f;p=publish(f,staff(f))
+  self.client.force_login(f['manager'])
+  url=f"/api/v1/projects/{f['case'].pk}/assistant/business-unit-reports/{p.pk}"
+  access=Grant.objects.create(case=f['case'],user=f['manager'],action='agent.extract')
+  self.assertEqual(self.client.get(url).status_code,404)
+  domain.receive(f['manager'],f['case'].pk,p.pk,rev(f['case']))
+  r=self.client.get(url)
+  self.assertContains(r,'220.00');self.assertNotContains(r,'E900');self.assertIn('no-store',r['Cache-Control'])
+  access.active=False;access.save(update_fields=['active'])
+  self.assertEqual(self.client.get(url).status_code,404)
+  with self.assertRaises(PermissionDenied):domain.read_private(f['manager'],f['case'].pk,p.work_id)
+  self.assertIn('E900',json.dumps(domain.read_private(f['preparer'],f['case'].pk,p.work_id)))
+  v=json.loads(body(f));v['medical']='PRIVATE-UI-REJECT'
+  row=domain.capture(f['preparer'],f['case'].pk,'events','bad-UI',{k:v[k] for k in ['entity','period','currency']},json.dumps(v),rev(f['case']))
+  self.assertEqual(row.payload,{});self.assertIn('event_schema_rejected',row.metadata['codes'])
+  self.assertNotIn('PRIVATE-UI-REJECT',json.dumps(row.metadata))
  def test_typed_oracles_actual_actors_residuals_and_superseded_evidence(self):
   f=self.f
   for key,name in [(STAFF,'staff'),(MAPPING,'mapping')]:

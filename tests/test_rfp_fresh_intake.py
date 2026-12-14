@@ -71,7 +71,7 @@ class FreshBidIntakeTests(TestCase):
     def setUp(self):
         self.key = uuid4()
         self.received = (timezone.now() - timedelta(minutes=5)).replace(microsecond=0)
-        self.url = reverse('factory_create') + '?definition=received-bid'
+        self.url = '/api/v1/received-bids'
         self.client.force_login(self.recorder)
         self.command = {'definition': rfp_fresh_intake.LINE, 'authority': self.authority.pk,
             'start_key': self.key, 'reference': 'SAMPLE-RECEIVED-BID', 'received_at': self.received.isoformat(),
@@ -82,7 +82,7 @@ class FreshBidIntakeTests(TestCase):
         for model in (Case, CaseIntake, RFPIntake, CaseUpload, Grant, Evidence):
             self.assertFalse(model.objects.exists(), model.__name__)
 
-    def test_api_and_form_share_the_original_file_receipt_and_delegation(self):
+    def test_api_replays_the_original_file_receipt_and_checks_delegation(self):
         url = '/api/v1/received-bids'
         orgs = self.client.get(url + '/organisations').json()['items']
         self.assertEqual(orgs, [{'id':self.authority.pk,'organisation':self.authority.tenant}])
@@ -93,7 +93,7 @@ class FreshBidIntakeTests(TestCase):
             first = self.client.post(url, {**self.command, 'document':pdf_file()})
             self.assertEqual(first.status_code,200,first.content)
             second = self.client.post(self.url, {**self.command,'document':pdf_file()})
-            self.assertRedirects(second,first.json()['django_url'],fetch_redirect_response=False)
+            self.assertEqual(second.json(), first.json())
             self.assertEqual(first.json()['receipt_id'], RFPIntake.objects.get().pk)
             typed = {key: value for key, value in self.command.items() if key not in {'definition', 'deadline_at'}}
             replay = self.client.post(url, {**typed, 'context_attested': 'true', 'document': pdf_file()})
@@ -149,19 +149,18 @@ class FreshBidIntakeTests(TestCase):
     def test_start_work_records_one_new_workspace_with_exact_private_file(self):
         self.assertEqual(connection.vendor, 'postgresql')
         self.assertFalse(Grant.objects.filter(user=self.recorder).exists())
-        self.assertContains(self.client.get(reverse('factory_intake')), 'Log a received bid')
-        self.assertContains(self.client.get(self.url), 'Attach the bid document')
+        self.assertEqual(self.client.get(self.url + '/organisations').json()['items'][0]['id'], self.authority.pk)
         document = pdf_file()
         original = document.read()
         document.seek(0)
         with patch('adapters.case_uploads.put') as store:
             accepted = self.client.post(self.url, {**self.command, 'document': document})
-            self.assertEqual(accepted.status_code, 302)
+            self.assertEqual(accepted.status_code, 200, accepted.content)
             receipt = RFPIntake.objects.get()
             case = receipt.rfp.case
-            location = f"{reverse('rfp', args=[case.pk])}?received={receipt.pk}"
+            location = f'{self.url}/{case.pk}/receipts/{receipt.pk}'
             proof_url = reverse('rfp_intake_attachment', args=[case.pk, receipt.pk])
-            self.assertRedirects(accepted, location, fetch_redirect_response=False)
+            self.assertEqual(accepted.json()['receipt_id'], receipt.pk)
             self.assertEqual((case.tenant, case.kind, case.synthetic), (TENANT, 'project', True))
             self.assertEqual(case.caseintake.authority_id, self.authority.pk)
             self.assertEqual(set(Grant.objects.filter(case=case, user=self.recorder).values_list('action', flat=True)), rfp_fresh_intake.GRANTS)
@@ -179,14 +178,14 @@ class FreshBidIntakeTests(TestCase):
             self.assertEqual((repeat.pk, repeat.rfp.current_intake_id), (receipt.pk, successor.pk))
             original_link = self.client.post(self.url, {**self.command,
                 'document': SimpleUploadedFile('SAMPLE-renamed.pdf', original)})
-            self.assertRedirects(original_link, location, fetch_redirect_response=False)
+            self.assertEqual(original_link.json()['receipt_id'], receipt.pk)
             readback = self.client.get(location)
-            self.assertContains(readback, 'Original bid receipt')
-            self.assertContains(readback, proof_url)
+            self.assertFalse(readback.json()['current'])
+            self.assertEqual(readback.json()['original']['download_url'], proof_url)
             self.assertNotContains(readback, PRIVATE_TEXT)
             changed = self.client.post(self.url, {**self.command, 'submission_target': 'different@example.invalid',
                 'document': SimpleUploadedFile('SAMPLE-renamed.pdf', original)})
-            self.assertContains(changed, 'This start request already has different details')
+            self.assertIn(changed.status_code, (409, 422), changed.content)
             store.assert_called_once()
         self.assertEqual(Case.objects.count(), 1)
         self.assertEqual(CaseUpload.objects.count(), 1)
@@ -214,11 +213,11 @@ class FreshBidIntakeTests(TestCase):
         document.seek(0)
         with patch('adapters.case_uploads.put'):
             invalid = self.client.post(self.url, {**self.command, 'deadline_status': 'stated', 'document': word_file()})
-            self.assertContains(invalid, 'Enter the deadline only when it is stated')
+            self.assertEqual(invalid.status_code, 422, invalid.content)
             self.assert_no_intake()
             recorded = self.client.post(self.url, {**self.command, 'deadline_status': 'stated',
                 'deadline_at': deadline.isoformat(), 'document': document})
-        self.assertEqual(recorded.status_code, 302)
+        self.assertEqual(recorded.status_code, 200, recorded.content)
         intake = RFPIntake.objects.get()
         proof = intake.deadline_evidence
         self.assertEqual((proof.case_id, proof.created_by_id, proof.source),
@@ -231,10 +230,8 @@ class FreshBidIntakeTests(TestCase):
         missing['initial_actions'].remove('document.read')
         successor = provision(self.administrator, self.recorder, missing)
         with patch('apps.pmo.rfp_intake_upload.read_file') as read, patch('adapters.case_uploads.put') as store:
-            chooser = self.client.get(reverse('factory_intake'))
-            self.assertContains(chooser, 'value="received-bid" required disabled')
-            self.assertNotIn(rfp_fresh_intake.LINE, {option['definition'] for option in chooser.context['options']})
-            self.assertEqual(self.client.get(self.url).status_code, 403)
+            self.assertFalse(self.client.get(self.url + '/organisations').json()['items'])
+            self.assertEqual(self.client.post(self.url, {**self.command, 'document': word_file()}).status_code, 403)
             for stale_scope in (self.authority, successor):
                 with self.assertRaises(PermissionDenied):
                     rfp_fresh_intake.record(self.recorder, stale_scope.pk, self.key, 'SAMPLE-BID', self.received,
@@ -245,7 +242,7 @@ class FreshBidIntakeTests(TestCase):
         with patch('adapters.case_uploads.put') as store:
             bad = self.client.post(self.url, {**self.command, 'authority': fresh.pk,
                 'document': SimpleUploadedFile('SAMPLE-bad.docx', b'broken')})
-            self.assertContains(bad, 'The file could not be read')
+            self.assertEqual(bad.status_code, 422, bad.content)
             store.assert_not_called()
         self.assert_no_intake()
 
@@ -255,7 +252,7 @@ class FreshBidIntakeTests(TestCase):
             patch('adapters.case_uploads.discard_unbound') as discard,
         ):
             failure = self.client.post(self.url, {**self.command, 'document': word_file()})
-            self.assertContains(failure, 'Private storage is unavailable')
+            self.assertEqual(failure.status_code, 422, failure.content)
             store.assert_called_once()
             discard.assert_not_called()
         staged = RFPStagedUpload.objects.get(authority=self.authority, actor=self.recorder)

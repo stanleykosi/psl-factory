@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -116,8 +115,8 @@ def prepare(operator, *, scenario='initial'):
             'release': release.pk, 'released_at': release.data['released_at'], 'acceptance': accepted.pk,
             'receipt': accepted.data['receipt_id'], 'infrastructure_source': infra.pk,
             'infrastructure_recorder': infra.actor_id, 'criteria_draft': criteria.pk, 'criteria_proof': criteria_proof.pk,
-            'engineering_proofs': proofs, 'path': reverse('factory_detail', args=[work.pk]),
-            'case_policy_path': reverse('policy', args=[case.pk]), 'existing_work_preserved': not created}
+            'engineering_proofs': proofs, 'path': f'/work/{work.pk}',
+            'case_policy_path': '/setup/rules/delivery', 'existing_work_preserved': not created}
 
 
 def run():

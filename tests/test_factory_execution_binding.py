@@ -1,7 +1,8 @@
 """Native reviewed recovery never rewrites the initiator, grant set or lifetime budget."""
+from tests import current_factory_checks as factory_api
 from datetime import timedelta
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction,DatabaseError
 from django.test import TestCase
 from django.utils import timezone
@@ -77,41 +78,48 @@ class FactoryExecutionBindingTests(TestCase):
         self.assertFalse(FactoryExecutionBinding.objects.exists())
 
     def test_operator_reviews_exact_current_replacement_and_rejects_stale_post(self):
-        from django.urls import reverse
-        f=self.data;url=reverse('factory_execution_review',args=[f['work'].pk])
+        f = self.data
         self.client.force_login(f['actor'])
-        response=self.client.get(url)
-        self.assertContains(response,'Review worker replacement');self.assertContains(response,self.worker.username)
-        self.assertEqual(response['Cache-Control'],'no-store')
-        data={'revision':f['work'].revision,'evidence':f['evidence']['policy_decision'].pk,'reason':'Reviewed synthetic recovery'}
-        self.assertEqual(self.client.post(url,data).status_code,302)
-        response=self.client.post(url,data)
-        self.assertContains(response,'STALE_VERSION');self.assertEqual(FactoryExecutionBinding.objects.count(),1)
+        factory_api.read(self, f"work/{f['work'].pk}")
+        _, _, worker, reviewer = factory_execution.qualified_rule(f['work'])
+        self.assertEqual((worker.pk, reviewer.pk), (self.worker.pk, f['actor'].pk))
+        self.bind()
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            self.bind()
+        self.assertEqual(FactoryExecutionBinding.objects.count(), 1)
         self.assertEqual(FactoryWork.objects.get(pk=f['work'].pk).actor_id,f['actor'].pk)
 
     def test_recovery_settings_preserve_other_rules_and_refuse_stale_draft(self):
-        from django.urls import reverse
         from apps.policy.models import Configuration
         from apps.policy.services import reference_values
-        f=self.data;url=reverse('factory_execution_configuration',args=[f['case'].pk])
+        from tests.helpers import rev
+
+        f = self.data
         self.client.force_login(f['actor'])
-        response=self.client.get(url);self.assertContains(response,'Worker recovery')
-        data={'action':'draft','base':self.policy.pk,'definition':'planning/v1','evidence':f['evidence']['policy_decision'].pk}
-        self.assertEqual(self.client.post(url,data).status_code,302)
+        case = f['case']
+        path = f'setup/{case.pk}/policy-configurations'
+        source = factory_api.read(self, path, query={'component': COMPONENT})
+        self.assertEqual(source['items'][0]['id'], self.policy.pk)
+        rules = reference_values(self.policy)[0]['rules']
+        rules.append({**dict.fromkeys(self.rule), 'definition': 'planning/v1'})
+        draft_operator_policy(f['actor'], case.pk, COMPONENT, {'rules': rules},
+                              f['evidence']['policy_decision'].pk, timezone.now())
         latest=Configuration.objects.filter(case=f['case'],component=COMPONENT).order_by('-revision').first()
         rules=reference_values(latest)[0]['rules']
         self.assertEqual(next(r for r in rules if r['definition']=='pmo-finance/v1'),self.rule)
         self.assertIsNone(next(r for r in rules if r['definition']=='planning/v1')['independent_of_worker'])
-        self.assertContains(self.client.post(url,data),'Settings changed')
+        factory_api.send(self, path, {
+            'case_revision': rev(case) - 1, 'envelope': latest.envelope,
+        }, status=409)
         self.assertEqual(Configuration.objects.filter(case=f['case'],component=COMPONENT).count(),2)
         self.assertFalse(FactoryExecutionBinding.objects.exists())
 
     def test_execute_permission_alone_cannot_review_recovery(self):
-        from django.urls import reverse
-        self.client.force_login(self.worker)
-        response=self.client.post(reverse('factory_execution_review',args=[self.data['work'].pk]),
-                                  {'revision':self.data['work'].revision,'evidence':self.data['evidence']['policy_decision'].pk,'reason':'Not an authorised reviewer'})
-        self.assertEqual(response.status_code,403);self.assertFalse(FactoryExecutionBinding.objects.exists())
+        f = self.data
+        with self.assertRaises(PermissionDenied):
+            factory_execution.bind(self.worker, f['work'].pk, f['work'].revision,
+                                   f['evidence']['policy_decision'].pk, 'Not an authorised reviewer')
+        self.assertFalse(FactoryExecutionBinding.objects.exists())
 
     def test_failed_claim_cannot_overwrite_a_successful_replacement_claim(self):
         from unittest.mock import patch

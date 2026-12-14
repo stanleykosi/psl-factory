@@ -1,10 +1,10 @@
 """Complete Standard and conditional commercial paths through the native change factory."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from django.test import TestCase
 from django.utils import timezone
 from django.core.exceptions import ValidationError
-from django.urls import reverse
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
@@ -104,11 +104,15 @@ class FactoryChangeBranchTests(TestCase):
         self.assessments(False,False,False)
         for role in ['Product','Engineering']:decide_change(self.actor,self.case.pk,self.cv.pk,role,'approve',self.source.pk,'Actual human scope decision',rev(self.case))
         self.start();Grant.objects.filter(case=self.case,user=self.actor,action='change.manage').update(active=False)
-        self.client.force_login(self.actor);url=reverse('factory_detail',args=[self.work.pk]);self.assertContains(self.client.get(url),'Record native change authorization')
-        response=self.client.post(url,{'action':'authorize','revision':self.work.revision,'case_revision':rev(self.case),'change_version':self.cv.pk})
-        self.assertEqual(response.status_code,302);self.assertEqual(self.cv.changeauthorization_set.count(),1)
+        self.client.force_login(self.actor)
+        path=f'work/{self.work.pk}/change'
+        detail=factory_api.read(self,path)
+        self.assertTrue(detail['can_authorize'])
+        factory_api.send(self,path,{'action':'authorize','expected_revision':self.work.revision,
+                                   'case_revision':rev(self.case),'change_version_id':self.cv.pk,'commercial':None},status=201)
+        self.assertEqual(self.cv.changeauthorization_set.count(),1)
         Grant.objects.filter(case=self.case,user=self.actor,action='change.authorize').update(active=False)
-        self.assertNotContains(self.client.get(url),'Record native change authorization')
+        self.assertFalse(factory_api.read(self,path)['can_authorize'])
 
     def test_missing_client_signature_blocks_closure_after_all_native_prerequisites_and_receipts(self):
         auth=native_tests.ChangeExecutionTests.authorized(self);self.start(auth);self.finish(auth,missing_client=True)

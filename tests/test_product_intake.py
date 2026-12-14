@@ -8,7 +8,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,close_old_connections
 from django.utils import timezone
-from django.urls import reverse
 from apps.identity import intake as d
 from apps.identity.models import Grant
 from apps.policy.models import Configuration
@@ -32,32 +31,32 @@ class ProductIntakeTests(TransactionTestCase):
             with self.assertRaises(ValidationError):d.provision(root,a,'tenant-a',{**v,**change},expiry,True,'Synthetic invalid delegation')
         cfg=d.provision(root,a,'tenant-a',v,expiry,True,'Synthetic explicit technical delegation')
         client=Client();client.force_login(a)
-        self.assertEqual(client.get(reverse('tenant_access')).status_code,403)
-        self.assertContains(client.get(reverse('case_create')),'tenant-a')
-        response=client.post(reverse('case_create'),{'tenant':'tenant-a','reference':'first','title':'Engagement before planning','kind':'project'})
-        self.assertEqual(response.status_code,302);c=Case.objects.get();self.assertTrue(c.synthetic)
-        self.assertContains(client.get(reverse('case',args=[c.pk])),'People and access')
+        self.assertEqual(d.options(a), [cfg])
+        c = d.create_case(a, 'tenant-a', 'first', 'Engagement before planning', 'project')
+        self.assertTrue(c.synthetic)
+        url = f'/api/v1/projects/{c.pk}'
+        self.assertEqual(client.get(url).status_code, 200)
         self.assertEqual(d.create_case(a,'tenant-a','first',c.title,'project').pk,c.pk)
         with self.assertRaises(ValidationError):d.create_case(a,'tenant-a','first','Different engagement','project')
         self.assertEqual(set(Grant.objects.filter(case=c,user=a).values_list('action',flat=True)),{'case.read','evidence.add'})
         e=add_evidence(a,c.pk,'requirements','Synthetic engagement requirements before signed SOW','synthetic:intake')
         self.assertEqual(e.case_id,c.pk);self.assertEqual(Configuration.objects.count(),0)
-        response=client.post(reverse('case_access',args=[c.pk]),{'subject':b.pk,'action':'case.read','enabled':'grant','reason':'Synthetic explicitly scoped reader'})
-        self.assertEqual(response.status_code,302);client.force_login(b);self.assertEqual(client.get(reverse('case',args=[c.pk])).status_code,200)
-        self.assertNotContains(client.get(reverse('case',args=[c.pk])),'People and access')
-        self.assertEqual(client.get(reverse('case_access',args=[c.pk])).status_code,403)
+        d.change_access(a, c.pk, b.pk, 'case.read', True, 'Synthetic explicitly scoped reader')
+        client.force_login(b)
+        self.assertEqual(client.get(url).status_code, 200)
+        with self.assertRaises(PermissionDenied):
+            d.change_access(b, c.pk, a.pk, 'case.read', False, 'Reader cannot manage')
         d.change_access(a,c.pk,b.pk,'case.read',False,'Synthetic revoke reader')
-        self.assertEqual(client.get(reverse('case',args=[c.pk])).status_code,404)
+        self.assertEqual(client.get(url).status_code, 404)
         self.assertEqual(d.AccessChange.objects.count(),4)
         for model in [d.Authority,d.Intake,d.AccessChange]:
             with self.assertRaises(DatabaseError),transaction.atomic():model.objects.all().delete()
             with self.assertRaises(DatabaseError),transaction.atomic():model.objects.all().update(created_at=timezone.now())
         self.assertEqual(d.investigate(a,c.pk)['effect_tools'],[])
-        client.force_login(a);self.assertEqual(client.get(reverse('intake_investigate',args=[c.pk])).json()['process_ids'],['P03','P16'])
-        client.force_login(root);self.assertContains(client.get(reverse('tenant_access')),'Configuration format')
-        self.assertContains(client.get(reverse('home')),'Organization settings')
+        self.assertTrue(d.investigate(a, c.pk)['intake_recorded'])
+        self.assertFalse(d.investigate(a, c.pk)['business_authority_granted'])
         csrf=Client(enforce_csrf_checks=True);csrf.force_login(a)
-        self.assertEqual(csrf.post(reverse('case_create'),{}).status_code,403)
+        self.assertEqual(csrf.post('/api/v1/work', {}, content_type='application/json').status_code, 403)
 
     def test_current_tenant_classification_action_and_successor_limits(self):
         root,a,b,v,expiry=self.fixture();cfg=d.provision(root,a,'tenant-a',v,expiry,True,'Synthetic scope')
@@ -88,15 +87,18 @@ class ProductIntakeTests(TransactionTestCase):
         d.change_access(operator,case.pk,reader.pk,'case.read',True,'Synthetic reader')
         client=Client()
         client.force_login(operator)
-        path=reverse('case_access',args=[case.pk])
-        page=client.get(path,{'person':'reader'})
-        self.assertEqual(page['Cache-Control'],'no-store')
-        self.assertContains(page,'Staff accounts in this workspace')
-        self.assertContains(page,f'Account {reader.pk}')
-        self.assertNotContains(client.get(path),'restricted-staff-sentinel')
-        self.assertEqual(client.get(reverse('case_access',args=[other.pk])).status_code,403)
+        path = '/api/v1/staff'
+        page = client.get(path, {'q': 'reader'})
+        self.assertIn('no-store', page['Cache-Control'])
+        self.assertEqual(page.json()['people'], [])
+        self.assertFalse(d.investigate(reader, case.pk)['business_authority_granted'])
+        self.assertNotContains(client.get(path), 'restricted-staff-sentinel')
+        with self.assertRaises(PermissionDenied):
+            d.change_access(operator, other.pk, reader.pk, 'case.read', True, 'Different classification')
         d.provision(root,operator,'tenant-a',scope,expiry,False,'Synthetic revocation')
-        self.assertEqual(client.get(path).status_code,403)
+        self.assertFalse(client.get(path).json()['people'])
+        with self.assertRaises(PermissionDenied):
+            d.change_access(operator, case.pk, reader.pk, 'case.read', False, 'Revoked manager')
 
     def test_two_connections_converge_without_duplicate_initial_grants(self):
         root,a,b,v,expiry=self.fixture();d.provision(root,a,'tenant-a',v,expiry,True,'Synthetic concurrency');barrier=Barrier(2)

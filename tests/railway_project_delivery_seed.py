@@ -6,7 +6,6 @@ from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -107,8 +106,8 @@ def prepare(actor, scenario):
                                        key=f'SAMPLE-PROJECT-DELIVERY-{scenario.upper()}')
     dossier = delivery.dossier_for(case, work.request['dossier'], current=False)
     result = {'scenario': scenario, 'case': str(case.pk), 'work': work.pk, 'dossier': dossier.pk,
-              'candidate': dossier.candidate_id, 'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-              'case_policy_path': reverse('policy', args=[case.pk]), 'delivery_path': reverse('delivery', args=[case.pk]),
+              'candidate': dossier.candidate_id, 'decision_path': f'/api/v1/work/{work.pk}/planning-exit',
+              'case_policy_path': f'/api/v1/setup/{case.pk}/policy-configurations', 'delivery_path': f'/api/v1/work/{work.pk}/release-register',
               'existing_work_preserved': not created}
     if scenario == 'planning':
         nomination = case.evidence.get(source=NOMINATION_SOURCE)

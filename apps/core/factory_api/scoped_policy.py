@@ -107,8 +107,6 @@ def impacts(request, case_id):
     case = impact.context(actor, case_id)
     page = page_number(request)
     offset = (page - 1) * 20
-    rows = list(ImpactAssessment.objects.filter(previous__case=case).order_by('-pk')
-                .values('id', 'previous_id', 'successor_id', 'adapters')[offset:offset + 21])
     grants = {action for _, action in active_case_grants(actor, [case.pk])}
     available = []
     for key in adapter.REGISTRY:
@@ -117,6 +115,8 @@ def impacts(request, case_id):
         except PermissionDenied:
             continue
         available.append(key)
+    rows = list(ImpactAssessment.objects.filter(previous__case=case, adapters__contained_by=available).order_by('-pk')
+                .values('id', 'previous_id', 'successor_id', 'adapters')[offset:offset + 21])
     return {'available_adapters': available, 'assessments': rows[:20], 'can_capture': 'policy.configure' in grants,
             'can_review': 'policy.activate' in grants, 'next_page': page + 1 if len(rows) > 20 and page < PAGE['maximum'] else None}
 

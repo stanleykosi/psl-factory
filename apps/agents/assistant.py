@@ -499,6 +499,10 @@ def _context_access(conversation):
 
 
 def message_context(conversation, focus, *, question='', cached=False):
+    if focus and conversation.persona == 'tola':
+        from apps.pmo import rfp_estimate_model
+        if question == rfp_estimate_model.QUESTION:
+            return source_focus(rfp_estimate_model.bid_sources(conversation), focus), []
     sources, next_work = (cached_tool_context if cached else tool_context)(conversation, question=question if not focus else '')
     return source_focus(sources, focus), next_work
 

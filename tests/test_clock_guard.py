@@ -5,8 +5,7 @@ from datetime import timedelta
 from unittest.mock import patch
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError
-from django.test import TestCase,Client
-from django.urls import reverse
+from django.test import TestCase
 from django.utils import timezone
 from apps.core.models import Audit
 from apps.identity.models import Grant
@@ -145,15 +144,8 @@ class ClockGuardTests(TestCase):
         value=document_payload(self.a,self.c,state);value['guards']=[self.selected(state)]
         value['deployment']['families']=['publication']
         pilot_binding_validators.validate(contract,value)
-        client=Client(enforce_csrf_checks=True);client.force_login(self.a)
-        url=reverse('pilot_bindings',args=[self.c.pk,contract.pk])
-        self.assertContains(client.get(url),'Exact recorded action clock state')
-        self.assertEqual(client.post(url,{}).status_code,403)
-        d=value['deployment']
-        response=client.post(url,dict(operation='workflow.clock.evaluate',participant=self.a.pk,expected_revision=rev(self.c),action_state_id=state.pk,
-            deployment_ref=d['ref'],revision=d['revision'],web_key_ref=d['web_key_ref'],worker_key_ref=d['worker_key_ref'],families=d['families'],freshness_seconds=d['freshness_seconds'],
-            csrfmiddlewaretoken=client.cookies['csrftoken'].value,**d['expected']))
-        self.assertEqual(response.status_code,302);binding=PilotBinding.objects.get()
+        binding=pilot_bindings.configure(self.a,self.c.pk,contract.pk,value)
+        self.assertEqual(binding.payload['guards'],value['guards'])
         other,foreign=setup_case(username='foreign-clock-source')
         from apps.core.services import add_evidence
         foreign_evidence=add_evidence(other,foreign.pk,'meeting_notes','Foreign action source','synthetic:foreign-clock')

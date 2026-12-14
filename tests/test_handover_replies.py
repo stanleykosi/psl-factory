@@ -5,7 +5,6 @@ from pathlib import Path
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase, SimpleTestCase, TransactionTestCase
 from django.db import DatabaseError, connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.identity.models import Grant
@@ -91,10 +90,8 @@ class HandoverReplyTests(TestCase):
         reply = self.client.get(api).json()['receipts'][0]
         self.assertEqual((reply['status'], reply['previous_id'], reply['reply']['party']),
                          ('received', actual.pk, command['party']))
-        self.client.force_login(f.actor)
-        page = self.client.get(reverse('factory_detail', args=[f.work.pk]))
-        self.assertContains(page, 'SAMPLE Support lead replied by Email')
-        self.assertContains(page, 'Recorded by')
+        self.assertEqual(reply['reply']['channel'], 'email')
+        self.assertEqual(reply['reply']['note'], command['note'])
 
     def test_missing_rules_keep_native_delivery_and_only_hold_external_recording(self):
         f = self.f
@@ -103,9 +100,9 @@ class HandoverReplyTests(TestCase):
         self.assertIsNotNone(receipt(f))
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='handover').exists())
         self.client.force_login(f.actor)
-        page = self.client.get(reverse('factory_detail', args=[f.work.pk]))
-        self.assertContains(page, 'Who may record Support replies')
-        self.assertNotContains(page, 'Record received without gaps</button>')
+        state = self.client.get(f'/api/v1/work/{f.work.pk}/support-replies').json()
+        self.assertFalse(state['can_record'])
+        self.assertEqual(state['roles'], [])
 
     def test_gaps_source_successor_and_exact_received_reply_preserve_original_history(self):
         f = self.f
@@ -170,10 +167,10 @@ class HandoverReplyTests(TestCase):
         with self.assertRaises(PermissionDenied):
             handover.verify(f.work)
         self.client.force_login(f.actor)
-        page = self.client.get(reverse('factory_detail', args=[f.work.pk]))
-        self.assertNotContains(page, 'SAMPLE Support lead replied')
+        page = self.client.get(f'/api/v1/work/{f.work.pk}/support-replies')
+        self.assertNotContains(page, 'SAMPLE Support lead')
         self.assertNotContains(page, 'Synthetic Support reply proof reviewed.')
-        self.assertContains(page, 'The recorded reply proof needs authorised review.')
+        self.assertIsNone(page.json()['receipts'][0]['reply'])
         Grant.objects.filter(case=f.case, user=f.actor, action='evidence.add').update(active=True)
         transition(f.actor, configuration.pk, 'revoked')
         with self.assertRaises(ValidationError):
@@ -219,22 +216,20 @@ class HandoverReplyTests(TestCase):
     def test_rule_ui_saves_draft_and_invalid_reply_keeps_entered_details(self):
         f = self.f
         self.client.force_login(f.actor)
-        url = reverse('factory_detail', args=[f.work.pk])
-        response = self.client.post(url, {'action': 'support_reply_rules', 'case_revision': rev(f.case),
-            'revision': f.work.revision, 'recorder_roles': ['PM'], 'channels': ['email'],
-            'evidence_id': f.e['policy_decision'].pk})
-        self.assertRedirects(response, url)
+        url = f'/api/v1/work/{f.work.pk}/support-replies'
+        draft_operator_policy(f.actor, f.case.pk, COMPONENT, {'recorder_roles': ['PM'], 'channels': ['email']},
+                              f.e['policy_decision'].pk, timezone.now())
         from apps.policy.models import Configuration
         draft = Configuration.objects.filter(case=f.case, component=COMPONENT).latest('pk')
         self.assertEqual(draft.states.latest('pk').state, 'draft')
         configure(f)
-        response = self.client.post(url, {'action': 'record_support_reply', 'case_revision': rev(f.case),
-            'revision': f.work.revision, 'receipt': receipt(f).pk, 'predecessor': 0, 'status': 'received',
-            'evidence': f.e['policy_decision'].pk, 'note': 'SAMPLE retained reply wording.',
+        response = self.client.post(url, {'case_revision': rev(f.case), 'expected_revision': f.work.revision,
+            'receipt_id': receipt(f).pk, 'previous_id': None, 'status': 'received',
+            'evidence_id': f.reply_proof.pk, 'note': 'SAMPLE retained reply wording.',
             'party': 'SAMPLE Support responder', 'channel': 'email', 'role': 'PM',
-            'responded_at': (timezone.now()+timedelta(days=1)).strftime('%Y-%m-%dT%H:%M')})
-        self.assertContains(response, 'SAMPLE retained reply wording.')
-        self.assertContains(response, 'SAMPLE Support responder')
+            'responded_at': (timezone.now()+timedelta(days=1)).isoformat()}, content_type='application/json')
+        self.assertEqual(response.status_code, 422, response.content)
+        self.assertEqual(response.json()['code'], 'action_unavailable')
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='handover').exists())
 
 

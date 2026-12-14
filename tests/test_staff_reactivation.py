@@ -8,7 +8,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import close_old_connections
 from django.test import Client,TestCase,TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.identity import intake,staff_profiles,staff_reactivation as domain
@@ -99,8 +98,9 @@ class StaffReactivationTests(TestCase):
         d=self.data;value=deepcopy(d['value']);value['staff_lifecycle']['allow_reactivation']=None
         intake.provision(d['root'],d['actor'],'staff-accounts',value,d['authority'].expires_at,True,'Operational restoration authority undecided')
         with self.assertRaises(PermissionDenied):domain.prepare(d['actor'],d['target'].pk)
-        self.client.force_login(d['actor']);self.assertContains(self.client.get(reverse('staff_roster')),d['target'].email)
-        self.assertEqual(self.client.get(reverse('staff_invites',args=[d['scopes'][0]['case'].pk])).status_code,200)
+        self.client.force_login(d['actor']);self.assertContains(self.client.get('/api/v1/staff'),d['target'].email)
+        path=f"/api/v1/setup/{d['scopes'][0]['case'].pk}/invitations"
+        self.assertEqual(self.client.get(path).status_code,200)
 
     def test_unmanaged_previous_scope_is_not_disclosed_or_partially_restored(self):
         from apps.core.models import Case
@@ -108,16 +108,18 @@ class StaffReactivationTests(TestCase):
         Grant.objects.create(case=other,user=d['target'],action='case.read',active=False)
         with self.assertRaises(PermissionDenied):domain.prepare(d['actor'],d['target'].pk)
         self.client.force_login(d['actor'])
-        page=self.client.get(reverse('staff_account_reactivation',args=[d['target'].pk]))
-        self.assertContains(page,'every affected workspace');self.assertNotContains(page,other.title)
+        page=self.client.get(f"/api/v1/staff/{d['target'].pk}/restoration")
+        self.assertEqual(page.status_code,403)
+        self.assertNotContains(page,other.title,status_code=403)
         self.assertFalse(get_user_model().objects.get(pk=d['target'].pk).is_active)
 
     def test_role_source_read_permission_is_required_before_nomination_checks(self):
         d=self.data;Grant.objects.filter(user=d['actor'],action='policy.read').update(active=False)
         with self.assertRaises(PermissionDenied):domain.prepare(d['actor'],d['target'].pk)
-        self.client.force_login(d['actor']);page=self.client.get(reverse('staff_account_reactivation',args=[d['target'].pk]))
-        self.assertNotContains(page,'previous project roles')
-        self.assertContains(page,'role-source access')
+        self.client.force_login(d['actor'])
+        page=self.client.get(f"/api/v1/staff/{d['target'].pk}/restoration")
+        self.assertEqual(page.status_code,403)
+        self.assertNotContains(page,'role_source',status_code=403)
 
     def test_active_grants_on_an_inactive_account_are_not_carried_forward(self):
         d=self.data;remove_old_nominations(d)
@@ -141,14 +143,17 @@ class StaffReactivationTests(TestCase):
 
     def test_http_get_cancel_and_restore_require_current_review_without_restoring_access(self):
         d=self.data;remove_old_nominations(d);self.client.force_login(d['actor'])
-        url=reverse('staff_account_reactivation',args=[d['target'].pk]);page=self.client.get(url)
-        self.assertContains(page,'Restore sign-in without old access');self.assertContains(page,'Cancel')
+        url=f"/api/v1/staff/{d['target'].pk}/restoration";page=self.client.get(url).json()
+        self.assertFalse(page['blocked'])
+        self.assertFalse(page['person']['active'])
         self.assertFalse(get_user_model().objects.get(pk=d['target'].pk).is_active)
-        form=page.context['form'];post={'fingerprint':form.initial['fingerprint'],'operation':form.initial['operation'],
-            'reason':'SAMPLE HTTP fresh restoration','confirmed':'on'}
-        self.assertRedirects(self.client.post(url,post),reverse('staff_person',args=[d['target'].pk]),fetch_redirect_response=False)
-        detail=self.client.get(reverse('staff_person',args=[d['target'].pk]))
-        self.assertContains(detail,'Active');self.assertContains(detail,'Review access')
+        post={'fingerprint':page['fingerprint'],'operation':str(uuid4()),
+              'reason':'SAMPLE HTTP fresh restoration','confirmed':True}
+        response=self.client.post(url,post,content_type='application/json')
+        self.assertEqual(response.json(),{'person_id':d['target'].pk,'active':True})
+        detail=self.client.get(f"/api/v1/staff/{d['target'].pk}").json()
+        self.assertTrue(detail['person']['active'])
+        self.assertTrue(detail['workspaces'])
         self.assertFalse(Grant.objects.filter(user=d['target'],active=True).exists())
 
     def test_invalid_identity_fingerprint_or_operation_never_restores_the_account(self):
@@ -163,7 +168,7 @@ class StaffReactivationSessionsTests(TestCase):
         d=configured();devices=[Client(),Client()]
         for device in devices:self.assertTrue(device.login(username=d['target'].username,password='Synthetic!staff.account.51'))
         departed(d);remove_old_nominations(d);restore(d)
-        for device in devices:self.assertEqual(device.get(reverse('design_setup')).status_code,302)
+        for device in devices:self.assertEqual(device.get('/api/v1/setup/scopes').status_code,401)
         self.assertFalse(Grant.objects.filter(user=d['target'],active=True).exists())
         self.assertTrue(Client().login(username=d['target'].username,password='Synthetic!staff.account.51'))
 

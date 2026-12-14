@@ -5,9 +5,8 @@ from datetime import timedelta
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from django.test import TransactionTestCase,Client
+from django.test import TransactionTestCase
 from django.db import connection,transaction,DatabaseError,close_old_connections
-from django.urls import reverse
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.utils import timezone
 from apps.finance import receipt_followup as d,corrections
@@ -71,10 +70,9 @@ class InvoiceVariantTests(TransactionTestCase):
         with patch('apps.finance.receipt_followup.timezone.now',return_value=timezone.now()+timedelta(hours=2)):
             self.assertFalse(d.report(a,c.pk,request.pk)['decision_current'])
             with self.assertRaises(ValidationError):d.decide(a,c.pk,request.pk,'decline','Expired request','expired')
-        client=Client();client.force_login(a);url=reverse('finance_receipt_followup',args=[c.pk])
-        response=client.get(url);self.assertEqual(response.status_code,200);self.assertEqual(response['Cache-Control'],'no-store')
-        response=client.post(url,{'action':'investigate','request_id':request.pk});self.assertEqual(response.status_code,200);self.assertEqual(response.json()['effect_tools'],[])
-        self.assertNotIn('lines',response.content.decode());self.assertNotIn('Synthetic exact legal',response.content.decode())
+        answer=investigate(a,c.pk,request.pk)
+        self.assertEqual(answer['effect_tools'],[])
+        self.assertNotIn('lines',json.dumps(answer));self.assertNotIn('Synthetic exact legal',json.dumps(answer))
         other,foreign=setup_case(username='foreign')
         with self.assertRaises(ValidationError):d.receive(other,foreign.pk,projection,proof.pk)
         with self.assertRaises(d.Request.DoesNotExist):d.decide(other,foreign.pk,request.pk,'decline','Foreign scope','foreign')

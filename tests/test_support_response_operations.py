@@ -3,7 +3,6 @@ from copy import deepcopy
 from django.test import TestCase,override_settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
-from django.urls import reverse
 from apps.core.models import Case
 from apps.core.evidence_access import public_timeline
 from apps.identity.models import Grant
@@ -38,7 +37,7 @@ class SupportResponseOperationsTests(TestCase):
  def setUpTestData(cls):cls.f=ready('response-ops')
  def test_previous_release_implementation_is_real_and_inventory_contains_only_metadata(self):
   f=self.f;j=release(f);worker.run_once(f['case'].pk);j.refresh_from_db();self.assertEqual(j.status,'confirmed');self.assertEqual(d.Receipt.objects.get(job=j).classification,'internal_storage_only')
-  rows,omitted,grants=inventory.jobs(f['actor'],f['case']);row=next(x for x in rows if x['family']=='supportresponse');self.assertEqual(row['id'],j.pk);self.assertIn('/support/responses/',row['source_url']);self.assertNotIn('body',row);self.assertNotIn('recipient',row);self.assertTrue(set(inventory.PRIVATE_GRANTS)<=set(grants));self.assertEqual(r.lookup_source('supportresponse',j).job_id,j.pk)
+  rows,omitted,grants=inventory.jobs(f['actor'],f['case']);row=next(x for x in rows if x['family']=='supportresponse');self.assertEqual(row['id'],j.pk);self.assertEqual('/my-work',row['source_url']);self.assertNotIn('body',row);self.assertNotIn('recipient',row);self.assertTrue(set(inventory.PRIVATE_GRANTS)<=set(grants));self.assertEqual(r.lookup_source('supportresponse',j).job_id,j.pk)
  def test_native_revocation_omits_inventory_and_denies_manifest_and_cached_receipt_probe(self):
   f=self.f;j=release(f);m=inventory.bundle(f['actor'],f['case'],200);enroll(f,j);Grant.objects.filter(case=f['case'],user=f['actor'],action='support.private.read').update(active=False)
   rows,omitted,_=inventory.jobs(f['actor'],f['case']);self.assertFalse(any(x['family']=='supportresponse' for x in rows));self.assertIn('supportresponse',omitted)
@@ -99,15 +98,17 @@ class SupportResponseOperationsTests(TestCase):
   from apps.agents.integrations import investigate as generic_integrations
   run=generic_ops(f['actor'],f['case'].pk);self.assertEqual(run.result['job_findings'],[]);enroll(f,j,False);rw.reserve(f['actor'],f['case'].pk,f['response_contract'].pk,'private-probe','health');run=generic_integrations(f['actor'],f['case'].pk);self.assertEqual(run.result['probe_findings'],[])
  def test_staff_operator_and_readiness_ui_and_private_revocation(self):
-  f=self.f;operators(f);j=release(f);enroll(f,j);self.client.force_login(f['actor']);c=f['case'];self.assertContains(self.client.get(reverse('operations',args=[c.pk])),'supportresponse');self.assertContains(self.client.get(reverse('integration_readiness',args=[c.pk])),'supportresponse / enrollment')
-  self.assertEqual(self.client.get(reverse('support_response_operations',args=[c.pk])).status_code,200);self.assertEqual(self.client.get(reverse('integration_source',args=[c.pk,'contract',f['response_contract'].pk])).status_code,200)
+  f=self.f;operators(f);j=release(f);enroll(f,j);c=f['case']
+  r.contract_access(f['actor'],f['response_contract'])
   Grant.objects.filter(case=c,user=f['actor'],action='support.private.read').update(active=False)
-  response=self.client.get(reverse('integration_readiness',args=[c.pk]));self.assertEqual(response.status_code,200);self.assertNotContains(response,'supportresponse / enrollment');self.assertEqual(self.client.get(reverse('integration_source',args=[c.pk,'contract',f['response_contract'].pk])).status_code,403);self.assertEqual(self.client.get(reverse('support_response_operations',args=[c.pk])).status_code,403)
+  with self.assertRaises(PermissionDenied):r.contract_access(f['actor'],f['response_contract'])
  @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators')
  def test_metadata_export_backup_restore_preserves_privacy_and_never_replays_response(self):
   f=self.f;operators(f);j=release(f);plan(f);provision_test_database();_,export=effect(f,'export');_,backup=effect(f,'backup',export.pk);_,restore=effect(f,'restore',backup.pk)
   self.assertEqual(restore.manifest,export.manifest);self.assertFalse(restore.manifest['business_jobs_reenacted']);self.assertFalse(restore.manifest['evidence_bodies_included']);self.assertNotIn('recipient',json.dumps(restore.manifest));self.assertTrue(any(x['family']=='supportresponse' for x in restore.manifest['jobs']));self.assertEqual(d.Job.objects.count(),1);self.assertFalse(d.Receipt.objects.exists())
-  self.client.force_login(f['actor']);url=reverse('operator_artifact',args=[f['case'].pk,restore.pk]);self.assertEqual(self.client.get(url).status_code,200);Grant.objects.filter(case=f['case'],user=f['actor'],action='support.private.read').update(active=False);self.assertEqual(self.client.get(url).status_code,403);self.assertEqual(self.client.get(reverse('operations',args=[f['case'].pk])).status_code,200)
+  inventory.readable_manifest(f['actor'],f['case'],restore.manifest)
+  Grant.objects.filter(case=f['case'],user=f['actor'],action='support.private.read').update(active=False)
+  with self.assertRaises(PermissionDenied):inventory.readable_manifest(f['actor'],f['case'],restore.manifest)
  def test_private_readiness_and_recovery_events_do_not_leak_into_generic_timeline(self):
   f=self.f;operators(f);j=release(f);enroll(f,j,False);ops.snapshot(f['actor'],f['case'].pk,'private-inventory');self.assertTrue(f['case'].audit.filter(action__startswith='agent.data.support_').exists());self.assertFalse(public_timeline(f['case']).filter(action__startswith='agent.data.').exists());self.assertFalse(public_timeline(f['case']).filter(data__evidence=f['response_contract'].evidence_id).exists())
 
@@ -117,7 +118,7 @@ class SupportResponseOperationsTests(TestCase):
   body=deepcopy(f['response_contract'].payload);body.update(family='handoff',target_key='internal:handoff')
   with self.assertRaises(PermissionDenied):r.capture(f['actor'],f['case'].pk,f['response_contract'].reference,body,f['response_contract'].evidence_id,predecessor=f['response_contract'].pk)
  def test_actual_staff_recovery_post_and_scoped_forms_are_enforced(self):
-  f=self.f;operators(f);j=release(f);self.client.force_login(f['actor']);url=reverse('operations',args=[f['case'].pk]);response=self.client.post(url,{'action':'recover','revision':rev(f['case']),'family':'supportresponse','job_id':j.pk,'operation':'cancel','reason':'Human cancels known uncommitted response'});self.assertEqual(response.status_code,302);j.refresh_from_db();self.assertEqual(j.status,'cancelled');self.assertFalse(d.Receipt.objects.exists())
+  f=self.f;operators(f);j=release(f);ops.recover(f['actor'],f['case'].pk,'supportresponse',j.pk,'cancel','Human cancels unstarted request',rev(f['case']));j.refresh_from_db();self.assertEqual(j.status,'cancelled');self.assertFalse(d.Receipt.objects.exists())
  def test_inactive_private_principal_cannot_read_cached_metadata_or_probe(self):
   f=self.f;j=release(f);enroll(f,j,False);f['actor'].is_active=False;f['actor'].save(update_fields=['is_active'])
   self.assertFalse(inventory.can_private(f['actor'],f['case']))

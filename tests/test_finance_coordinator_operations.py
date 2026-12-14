@@ -5,7 +5,6 @@ from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.finance import TimeoutAfterAccept
@@ -118,11 +117,11 @@ class FinanceHandoffStations(KeepsHandoffs, TransactionTestCase):
         work = start_station(self, "F35", contract)
         assert_waiting(self, work)
         self.client.force_login(reader)
-        project = reverse("project_handoffs", args=[case.pk])
-        detail = reverse("factory_detail", args=[work.pk])
+        project = f'/api/v1/projects/{case.pk}/department-handoffs'
+        detail = f'/api/v1/work/{work.pk}/department-handoff'
         period = f["need"].payload["period"]
         definitions = ["finance-accounts/v1"]
-        self.assertContains(self.client.get(project), f'href="{detail}"')
+        self.assertIn(work.pk, [item['work_id'] for item in self.client.get(project).json()['items']])
         self.assertContains(self.client.get(detail), period)
         self.assertTrue(sources_for(reader, [case.pk], definitions, work_id=work.pk))
         self.assertFalse(contract.snapshots.exists())
@@ -133,7 +132,7 @@ class FinanceHandoffStations(KeepsHandoffs, TransactionTestCase):
             hrfinance.decide(hr, case.pk, contract.pk, verdict, verdict + "-before-capture",
                              proof["hr_disclosure_decision"].pk, rev(case))
             with self.subTest(verdict=verdict):
-                self.assertNotContains(self.client.get(project), f'href="{detail}"')
+                self.assertNotIn(work.pk, [item['work_id'] for item in self.client.get(project).json()['items']])
                 self.assertIn(self.client.get(detail).status_code, (403, 404))
                 self.assertFalse(sources_for(reader, [case.pk], definitions, work_id=work.pk))
                 self.assertFalse(outcome_sources(reader, [case.pk], definitions))
@@ -173,9 +172,9 @@ class FinanceHandoffStations(KeepsHandoffs, TransactionTestCase):
         work = start_station(self, "F35", contract)
         assert_waiting(self, work)
         self.client.force_login(second)
-        project = reverse("project_handoffs", args=[case.pk])
-        detail = reverse("factory_detail", args=[work.pk])
-        self.assertContains(self.client.get(project), f'href="{detail}"')
+        project = f'/api/v1/projects/{case.pk}/department-handoffs'
+        detail = f'/api/v1/work/{work.pk}/department-handoff'
+        self.assertIn(work.pk, [item['work_id'] for item in self.client.get(project).json()['items']])
         snapshot = disclosures.capture(f)
         received = disclosures.receive(f, snapshot)
         finish_station(self, work, received, first)
@@ -183,7 +182,7 @@ class FinanceHandoffStations(KeepsHandoffs, TransactionTestCase):
         # snapshot. The completed receipt belongs exclusively to the first.
         self.assertEqual(hrfinance.snapshot_access(second, snapshot).pk, snapshot.pk)
         self.assertFalse(contract.records.filter(kind="receipt", actor=second).exists())
-        self.assertNotContains(self.client.get(project), f'href="{detail}"')
+        self.assertNotIn(work.pk, [item['work_id'] for item in self.client.get(project).json()['items']])
         self.assertIn(self.client.get(detail).status_code, (403, 404))
         self.assertFalse(outcome_sources(second, [case.pk], ["finance-accounts/v1"]))
         self.assertTrue(outcome_sources(first, [case.pk], ["finance-accounts/v1"]))

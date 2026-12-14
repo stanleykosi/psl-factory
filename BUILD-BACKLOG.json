@@ -1,4 +1,9 @@
 {
+  "staff_route_test_migration_20261216": {
+    "completed": "Replaced named staff route dependencies across the 641-method inventory and its shared fixtures. Added route checks for both URL configurations.",
+    "current": "All 640 retained methods passed on Railway PostgreSQL. The other method tested only the retired redirect.",
+    "next": "Inventory older handwritten staff paths separately and preserve intentional isolation checks."
+  },
   "finance_receivable_comparison_20261215": {
     "completed": "The receivables report and Chidi distinguish matching closing balances from possible individual matches. The same reviewed control selection limits the report and the workbook. Earlier evidence is preserved.",
     "current": "Use the private comparison to confirm the accounts, resolve the first month with differences and identify payment batches by invoice. Keep ambiguous and unapplied cash separate.",

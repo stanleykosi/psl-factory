@@ -9,7 +9,6 @@ from pathlib import Path
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.pmo_gates import SyntheticGateAdapter
@@ -37,12 +36,6 @@ class ReleaseHandoverExactTests(DeliveryFixture, TestCase):
         with self.assertRaisesMessage(ValidationError, missing):
             delivery.record_release_request(self.actor, self.case.pk, self.d.pk,
                 'GLPI-754', self.e['plan'].pk, 'Actual request cannot bypass exact prerequisites', rev(self.case))
-        self.client.force_login(self.actor)
-        response = self.client.post(reverse('delivery', args=[self.case.pk]), {
-            'action': 'request', 'revision': rev(self.case), 'dossier': self.d.pk,
-            'external_ref': 'GLPI-754', 'evidence': self.e['plan'].pk,
-            'note': 'Exact missing gate must remain visible'})
-        self.assertContains(response, missing)
         self.assertEqual(before, list(self.d.records.values_list('pk', 'kind')))
         self.assertFalse(self.d.records.filter(kind__in=['glpi_request', 'release_ready', 'release_outcome']).exists())
 
@@ -114,9 +107,6 @@ class ReleaseHandoverExactTests(DeliveryFixture, TestCase):
         self.gates(['glpi_cto', 'glpi_ceo'], 'GLPI-754')
         with self.assertRaisesMessage(ValidationError, 'glpi_security'):
             delivery.prepare_readiness(self.actor, self.case.pk, self.d.pk, rev(self.case))
-        response = self.client.post(reverse('delivery', args=[self.case.pk]), {
-            'action': 'ready', 'revision': rev(self.case), 'dossier': self.d.pk})
-        self.assertContains(response, 'glpi_security')
         self.assertFalse(self.d.records.filter(kind__in=['release_ready', 'release_outcome']).exists())
         self.assertEqual(request.evidence_id, approved.pk)
         self.gates(['glpi_security'], 'GLPI-754')
@@ -155,13 +145,10 @@ class ReleaseHandoverExactTests(DeliveryFixture, TestCase):
         with self.assertRaisesMessage(ValidationError, 'required kind'):
             closure.accept_go_live(self.actor, self.case.pk, self.d.pk, receipt.pk,
                 pm_uat.pk, client_uat.pk, 'Attempt to reuse only UAT results', rev(self.case))
-        self.client.force_login(self.actor)
-        response = self.client.post(reverse('delivery', args=[self.case.pk]), {
-            'action': 'accept', 'revision': rev(self.case), 'dossier': self.d.pk,
-            'receipt': receipt.pk, 'pm_signature': pm_uat.pk, 'client_signature': client_uat.pk,
-            'attestation': json.dumps(self.attestation(receipt, pm_uat, client_uat)),
-            'note': 'Only pre-release UAT evidence is supplied'})
-        self.assertContains(response, 'required kind')
+        with self.assertRaisesMessage(ValidationError, 'required kind'):
+            closure.accept_go_live(self.actor, self.case.pk, self.d.pk, receipt.pk, pm_uat.pk, client_uat.pk,
+                'Only pre-release UAT evidence is supplied', rev(self.case),
+                attestation=self.attestation(receipt, pm_uat, client_uat))
         self.assertFalse(self.d.records.filter(kind__in=['go_live', 'go_live_reaffirmation']).exists())
         with self.assertRaises(DatabaseError), transaction.atomic():
             pm_uat.__class__.objects.filter(pk=pm_uat.pk).update(kind='signature')
@@ -245,14 +232,7 @@ class ReleaseHandoverExactTests(DeliveryFixture, TestCase):
         self.assertEqual(cash.open_amount(issue), invoice.amount)
         self.assertEqual(InvoiceReview.objects.filter(invoice=pending).latest('pk').pk, returned.pk)
         self.assertFalse(InvoiceIssue.objects.filter(invoice=pending).exists())
-        self.client.force_login(self.actor)
-        self.assertContains(self.client.get(reverse('delivery', args=[self.case.pk])), 'Closure recorded; immutable archive index preserved')
-        page = self.client.get(reverse('finance_settlement', args=[self.case.pk]))
-        self.assertContains(page, 'UNPAID-754')
-        self.assertContains(page, 'OPEN-REVIEW-754')
-        pending_projection = next(i for i in page.context['invoices'] if i.pk == pending.pk)
-        self.assertEqual(pending_projection.display_status, 'Draft; not issued')
-        self.assertIn('human Finance approval', ' '.join(pending_projection.current_findings))
+        self.assertEqual(closure.current_archive(self.d).dossier_id, closed.dossier_id)
         with self.assertRaises(DatabaseError), transaction.atomic():
             DeliveryRecord.objects.filter(pk=closed.pk).update(snapshot=dict(closed.snapshot, debt_waived=True))
 
@@ -285,7 +265,7 @@ class FactoryReleaseHandoverExactTests(TestCase):
         with self.assertRaises(ValidationError):
             factory_hypercare.verify(f.work)
         self.client.force_login(f.actor)
-        page = self.client.get(reverse('factory_detail', args=[f.work.pk]))
+        page = self.client.get(f'/api/v1/work/{f.work.pk}/stability')
         self.assertContains(page, 'confirmation is unknown')
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='closure').exists())
         with self.assertRaises(DatabaseError), transaction.atomic():
@@ -319,8 +299,8 @@ class FactoryReleaseHandoverExactTests(TestCase):
         grant = Grant.objects.get(case=f.case, user=f.actor, action='document.receive:internal')
         Grant.objects.filter(pk=grant.pk).update(active=False)
         self.client.force_login(f.actor)
-        inbox = self.client.get(reverse('document_inbox'))
-        self.assertNotIn(original.pk, [r.pk for r in inbox.context['receipts']])
+        url = f'/api/v1/work/{f.work.pk}/support-receipt'
+        self.assertEqual(self.client.get(url).status_code, 403)
         with self.assertRaises(PermissionDenied):
             handover.acknowledge(f.actor, f.work.pk, f.work.revision, rev(f.case), original.pk,
                                 'received', access_issue.pk, 'Cannot fabricate receipt while access is withdrawn')
@@ -331,10 +311,11 @@ class FactoryReleaseHandoverExactTests(TestCase):
         Grant.objects.filter(pk=grant.pk).update(active=True)
         replacement = f.evidence('support_document', 'Corrected accessible Support operations instructions, version 2')
         inputs = dict(f.inputs, support_document=replacement.pk)
-        response = self.client.post(reverse('factory_detail', args=[f.work.pk]), {
-            'action': 'correct', 'revision': f.work.revision, 'case_revision': rev(f.case),
-            **inputs, 'reason': 'Authorized source correction and re-delivery for recorded access issue'})
-        self.assertEqual(response.status_code, 302)
+        response = self.client.post(f'/api/v1/work/{f.work.pk}/corrections', {
+            'line': f.work.definition, 'expected_revision': f.work.revision, 'case_revision': rev(f.case),
+            'source': {'inputs': inputs}, 'reason': 'Authorized source correction and re-delivery for recorded access issue'
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
         factory.run_until_wait(f.work.pk)
         f.work.refresh_from_db()
         current = receipt(f)
@@ -345,8 +326,8 @@ class FactoryReleaseHandoverExactTests(TestCase):
         self.assertEqual(current.payload, current.publication.version.payload)
         self.assertEqual(current.payload_sha256, current.publication.version.payload_sha256)
         self.assertIn('Corrected accessible Support operations instructions, version 2', json.dumps(current.payload))
-        accessible = self.client.get(reverse('document_inbox'))
-        self.assertIn(current.pk, [r.pk for r in accessible.context['receipts']])
+        accessible = self.client.get(url)
+        self.assertIn(current.pk, [row['id'] for row in accessible.json()['receipts']])
         self.assertContains(accessible, 'Corrected accessible Support operations instructions, version 2')
         with self.assertRaisesMessage(ValidationError, 'exact current handover receipt'):
             handover.acknowledge(f.actor, f.work.pk, f.work.revision, rev(f.case), original.pk,

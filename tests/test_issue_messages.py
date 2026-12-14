@@ -8,7 +8,6 @@ from uuid import uuid4
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, transaction, connections
 from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.issue_messages import SyntheticIssueMailbox, expected_receipt
@@ -204,13 +203,17 @@ class IssueMessageTests(TestCase):
         issues.update_issue(self.a,self.c.pk,self.issue.pk,self.issue.current_id,'manage',
             self.e['requirements'].pk,'Changed source facts',rev(self.c),next_action='New source next action')
         self.assertEqual(messages.status(dispatch)[0],'Needs review')
-        messages.cancel(self.a,self.c.pk,dispatch.pk,'PM','Cancel exact unsent stale source',rev(self.c))
-        self.assertEqual(messages.status(dispatch)[0],'Cancelled')
-        self.assertFalse(IssueMessageAttempt.objects.exists())
         self.client.force_login(self.a)
-        response=self.client.get(reverse('issue_message_detail',args=[self.c.pk,self.issue.pk,dispatch.review.draft_id]))
-        self.assertContains(response,'Cancel exact unsent stale source')
-        self.assertContains(response,'Cancelled by')
+        path = f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}/messages'
+        response = self.client.post(path, {'action': 'cancel', 'dispatch_id': dispatch.pk,
+            'case_revision': rev(self.c), 'role': 'PM', 'reason': 'Cancel exact unsent stale source'},
+            content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        cancellation = IssueMessageCancellation.objects.get(pk=response.json()['id'], dispatch=dispatch)
+        self.assertEqual((cancellation.reason, cancellation.actor), ('Cancel exact unsent stale source', self.a))
+        self.assertEqual(messages.status(dispatch)[0], 'Cancelled')
+        self.assertEqual(self.client.get(path).json()['items'][0]['status'], 'Cancelled')
+        self.assertFalse(IssueMessageAttempt.objects.exists())
 
     def test_reminder_waits_for_configured_interval_and_does_not_move_the_first_escalation_deadline(self):
         dispatch=self.released()
@@ -271,13 +274,14 @@ class IssueMessageTests(TestCase):
         self.assertEqual(facts['escalation_due_at'],original.delivered_at+timedelta(hours=2))
         self.assertEqual(facts['escalation_target'],'CTO')
         self.client.force_login(self.a)
-        response=self.client.get(reverse('issue_messages',args=[self.c.pk,self.issue.pk]))
-        self.assertContains(response,'Delivery time needed')
-        self.assertContains(response,'Chief technology officer')
-        self.assertNotContains(response,'Awaiting timing decision')
-        response=self.client.get(reverse('issue_message_detail',args=[self.c.pk,self.issue.pk,reminder.review.draft_id]))
-        self.assertContains(response,'Delivered')
-        self.assertNotContains(response,'The source, owner or drafting authority changed.')
+        page = self.client.get(f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}/messages').json()
+        self.assertIsNone(page['timing']['reminder_due_at'])
+        self.assertEqual(page['timing']['escalation_target'], 'CTO')
+        self.assertIsNotNone(page['timing']['escalation_due_at'])
+        delivered = next(row for row in page['items'] if row['draft_id'] == reminder.review.draft_id)
+        self.assertEqual(delivered['status'], 'Delivered')
+        self.assertEqual(delivered['receipt']['id'], last.pk)
+        self.assertFalse(delivered['finding'])
 
     def test_postgresql_append_and_scope_guards_cover_native_message_chain(self):
         draft=self.draft()
@@ -357,9 +361,19 @@ class IssueMessageTests(TestCase):
             Grant.objects.create(user=reader,case=self.c,action=action)
         Grant.objects.filter(user=self.a,case=self.c,action='issue.message.read').update(active=False)
         self.client.force_login(reader)
-        with patch.object(IssueMessageDraft,'body',new_callable=PropertyMock,side_effect=AssertionError('Unauthorised body loaded')):
-            response=self.client.get(reverse('issue_message_detail',args=[self.c.pk,self.issue.pk,draft.pk]))
-        self.assertEqual(response.status_code,403)
+        path = f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}'
+        with (
+            patch.object(IssueMessageDraft, 'body', new_callable=PropertyMock, side_effect=AssertionError('Unauthorised body loaded')),
+            patch.object(IssueMessageDraft, 'source', new_callable=PropertyMock, side_effect=AssertionError('Unauthorised source loaded')),
+        ):
+            with self.assertRaises(PermissionDenied):
+                messages.readable(reader, draft)
+            page = self.client.get(path + '/messages')
+            detail = self.client.get(path)
+        self.assertEqual(page.status_code, 200, page.content)
+        self.assertEqual(page.json()['items'], [])
+        self.assertEqual(detail.status_code, 200, detail.content)
+        self.assertFalse(any(row['kind'] == draft.kind and row['id'] == draft.pk for row in detail.json()['timeline']))
 
     def test_distinct_current_sender_is_required_when_independent_release_is_chosen(self):
         from django.contrib.auth import get_user_model
@@ -380,57 +394,48 @@ class IssueMessageTests(TestCase):
         self.assertTrue(messages.run_once(dispatch.pk))
         self.assertEqual(IssueMessageReceipt.objects.get(dispatch=dispatch).actor_id,sender.pk)
 
-    def test_actual_message_forms_edit_review_release_and_display_verified_receipt(self):
+    def test_message_api_edit_review_release_and_display_verified_receipt(self):
         self.client.force_login(self.a)
-        url=reverse('issue_messages',args=[self.c.pk,self.issue.pk])
+        url = f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}/messages'
         self.issue.refresh_from_db()
-        response=self.client.post(url,{'kind':'request','state':self.issue.current_id,
-            'operation_key':str(uuid4()),'revision':rev(self.c)})
-        self.assertEqual(response.status_code,302)
-        draft=IssueMessageDraft.objects.latest('pk')
-        detail=reverse('issue_message_detail',args=[self.c.pk,self.issue.pk,draft.pk])
-        self.assertContains(self.client.get(detail),'Record wording decision')
-        self.assertEqual(self.client.post(detail,{'action':'edit','body':'Please confirm the source issue and its next action.',
-            'state':draft.state_id,'previous':draft.pk,'operation_key':str(uuid4()),'revision':rev(self.c),
-            'evidence':self.e['requirements'].pk,'reason':'Human wording correction'}).status_code,302)
-        edited=IssueMessageDraft.objects.latest('pk')
-        detail=reverse('issue_message_detail',args=[self.c.pk,self.issue.pk,edited.pk])
-        self.assertEqual(self.client.post(detail,{'action':'review','role':'PM','verdict':'approve',
-            'evidence':self.e['requirements'].pk,'note':'Checked exact source-bound wording','revision':rev(self.c)}).status_code,302)
-        self.assertEqual(self.client.post(detail,{'action':'release','role':'PM','channel':'email','revision':rev(self.c)}).status_code,302)
-        dispatch=IssueMessageDispatch.objects.get(review__draft=edited)
-        messages.run_once(dispatch.pk)
-        page=self.client.get(detail)
-        self.assertContains(page,'Delivered')
-        self.assertContains(page,'Observed automatically in the internal test mailbox.')
-        self.assertContains(page,'Please confirm the source issue and its next action.')
-        self.assertNotContains(page,'Record wording decision')
 
-    def test_configuration_form_saves_deferred_owner_choices_as_a_draft_only(self):
-        self.client.force_login(self.a)
-        url=reverse('issue_message_configuration',args=[self.c.pk])
-        self.assertContains(self.client.get(url),'Add another destination')
-        response=self.client.post(url,{'reviewer_roles':[],'sender_roles':[],
-            'independent_release':'','reminder_after_hours':'','escalation_after_hours':'',
-            'escalation_target':'','clock_basis':'','draft_on_owner_wait':'','evidence':self.e['policy_decision'].pk,
-            'revision':rev(self.c),'routes-TOTAL_FORMS':'0','routes-INITIAL_FORMS':'0'})
-        self.assertEqual(response.status_code,302)
+        def command(action, **values):
+            response = self.client.post(url, {'action': action, 'case_revision': rev(self.c), **values},
+                                        content_type='application/json')
+            self.assertEqual(response.status_code, 201, response.content)
+            return response.json()['id']
+
+        draft = command('prepare', kind='request', state_id=self.issue.current_id, operation_key=str(uuid4()))
+        self.assertEqual(self.client.get(url).json()['items'][0]['status'], 'Review needed')
+        body = 'Please confirm the source issue and its next action.'
+        edited = command('edit', draft_id=draft, body=body, state_id=self.issue.current_id,
+                         kind='request', operation_key=str(uuid4()), evidence_id=self.e['requirements'].pk,
+                         reason='Human wording correction')
+        approved = command('review', draft_id=edited, role='PM', verdict='approve',
+                           evidence_id=self.e['requirements'].pk, reason='Checked exact source-bound wording')
+        dispatch = command('release', review_id=approved, role='PM', channel='email', not_before=None)
+        self.assertTrue(messages.run_once(dispatch))
+        page = self.client.get(url).json()
+        item = next(row for row in page['items'] if row['draft_id'] == edited)
+        self.assertEqual((item['status'], item['body'], item['review_id']), ('Delivered', body, approved))
+        self.assertEqual(item['receipt']['id'], IssueMessageReceipt.objects.get(dispatch_id=dispatch).pk)
+        self.assertTrue(item['receipt']['delivered'])
+
+    def test_configuration_saves_deferred_owner_choices_as_a_draft_only(self):
+        def draft(routes):
+            value = {'reviewer_roles': [], 'sender_roles': [], 'independent_release': None,
+                     'reminder_after_hours': None, 'escalation_after_hours': None, 'escalation_target': None,
+                     'clock_basis': None, 'draft_on_owner_wait': None, 'routes': routes}
+            return draft_operator_policy(self.a, self.c.pk, COMPONENT, value, self.e['policy_decision'].pk, timezone.now())
+
+        draft([])
         from apps.policy.services import resolve,reference_values
         from apps.policy.models import Configuration
         latest=Configuration.objects.filter(case=self.c,component=COMPONENT).latest('revision')
         self.assertEqual(latest.states.order_by('-pk').first().state,'draft')
         self.assertEqual(reference_values(latest)[0]['routes'],[])
         self.assertEqual(resolve(COMPONENT,self.c).configuration.pk,self.message_config.pk)
-        # Submit the actual rendered rows: one current route, the extra row and
-        # an untouched added row. Empty rows must not invent email/test choices.
-        response=self.client.post(url,{'independent_release':'','reminder_after_hours':'','escalation_after_hours':'',
-            'escalation_target':'','clock_basis':'','draft_on_owner_wait':'','evidence':self.e['policy_decision'].pk,
-            'revision':rev(self.c),'routes-TOTAL_FORMS':'3','routes-INITIAL_FORMS':'1',
-            'routes-0-team_key':self.message_value['routes'][0]['team_key'],'routes-0-channel':'email',
-            'routes-0-destination':self.message_value['routes'][0]['destination'],'routes-0-mode':'synthetic_mailbox',
-            'routes-1-team_key':'','routes-1-channel':'','routes-1-destination':'','routes-1-mode':'',
-            'routes-2-team_key':'','routes-2-channel':'','routes-2-destination':'','routes-2-mode':''})
-        self.assertEqual(response.status_code,302)
+        draft(self.message_value['routes'])
         latest=Configuration.objects.filter(case=self.c,component=COMPONENT).latest('revision')
         value=reference_values(latest)[0]
         self.assertEqual(value['routes'],self.message_value['routes'])

@@ -1,10 +1,10 @@
 """Reuse native report receipts without confusing historical delivery with current output."""
+from tests import current_factory_checks as factory_api
 from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError,transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from apps.documents.controlled import create_version, reserve_publication
 from apps.documents.delivery import run_publication_once
@@ -56,9 +56,10 @@ class AccountingReceiptReuseTests(TestCase):
         self.assertEqual(accounting.verified(self.work, self.value)['receipt_ids'], [receipt.pk])
         self.assertEqual(before, (FinanceRun.objects.count(), FinanceDocumentBinding.objects.count(), Publication.objects.count(), PublicationReceipt.objects.count()))
         self.client.force_login(self.actor)
-        page = self.client.get(reverse('factory_detail', args=[self.work.pk]))
-        self.assertEqual(page.context['row']['state'], 'Verified')
-        self.assertContains(page, 'Confirmed for')
+        page=factory_api.read(self,f'work/{self.work.pk}/accounting')
+        self.assertEqual(page['state'],'Verified')
+        self.assertEqual(page['publication']['receipt_ids'],[receipt.pk])
+        self.assertFalse(page['publication']['ledger_posted'])
 
     def test_superseded_document_cannot_reuse_historical_receipts_as_current_output(self):
         factory.run_until_wait(self.work.pk); self.work.refresh_from_db()
@@ -72,8 +73,9 @@ class AccountingReceiptReuseTests(TestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():
             type(self.work).objects.filter(pk=self.work.pk).update(status='verified')
         self.client.force_login(self.actor)
-        page=self.client.get(reverse('factory_detail',args=[self.work.pk]))
-        self.assertEqual(page.context['row']['state'],'Published report needs review')
-        self.assertTrue(page.context['row']['readiness_changed'])
+        page=factory_api.read(self,f'work/{self.work.pk}/accounting')
+        self.assertEqual(page['state'],'Published report needs review')
+        self.assertIsNone(page['publication'])
+        self.assertTrue(factory_api.row(self.actor,self.work)['readiness_changed'])
         self.assertEqual(PublicationReceipt.objects.get(pk=receipt.pk).payload_sha256, receipt.payload_sha256)
         self.assertEqual(PublicationReceipt.objects.count(), 1)

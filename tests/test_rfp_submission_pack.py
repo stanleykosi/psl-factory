@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import SimpleTestCase, TestCase
-from django.urls import reverse
+from django.http import Http404
 from pypdf import PdfReader
 
 from adapters.rfp_pdf import render, verify_pdf
@@ -16,7 +16,7 @@ from apps.documents.models import Publication, PublicationReceipt
 from apps.identity.models import Grant
 from apps.pmo import rfp, rfp_documents, rfp_submission_pack as packs
 from apps.pmo.models import RFPDocumentBinding, RFPSubmission, RFPSubmissionArtifact, RFPSubmissionPack
-from apps.pmo.rfp_submission_artifacts import materialize, requirement_findings
+from apps.pmo.rfp_submission_artifacts import materialize, pdf_response, requirement_findings
 from apps.policy.services import register_reference
 from apps.workflows import factory, factory_rfp
 from apps.workflows.models import HumanTask
@@ -61,25 +61,33 @@ class RFPSubmissionPackTests(TestCase):
         self.assertNotIn('submission_pack', original)
         self.assertFalse(RFPSubmissionArtifact.objects.exists())
         self.assertEqual(current_version(case, legacy.pk), legacy)
-        decision_url = reverse('factory_invoice_decision', args=[work.pk])
-        api_url = f'/api/v1/work/{work.pk}/bid-pack'
+        root = f'/api/v1/work/{work.pk}'
+        decision_url = root + '/bid-review'
+        api_url = root + '/bid-pack'
+        api_submission = root + '/bid-submission'
 
-        def command(action, **fields):
+        def post(path, **fields):
             work.refresh_from_db()
-            return self.client.post(decision_url, {'action': action, 'revision': work.revision,
-                                                  'case_revision': rev(case), **fields})
+            return self.client.post(path, {'expected_revision': work.revision,
+                                    'case_revision': rev(case), **fields}, content_type='application/json')
+
+        def request_review(version):
+            return post(api_url + '/review-request', pack_id=pack.pk, version_id=version.pk)
+
+        def decide(version, verdict, note):
+            return post(root + '/reviews', kind='bid', subject='document', role='PMO Lead',
+                        target_id=version.pk, verdict=verdict, note=note, evidence_id=None)
 
         self.client.force_login(maker)
-        self.assertContains(self.client.get(decision_url), 'Save pack draft')
-        declared = {'pack-target': response.pk, 'pack-base': 0, 'pack-file_extension': 'PDF',
-                    'pack-file_count': 1, 'pack-file_size_bytes': 100}
-        invalid = command('submission_pack', **declared, **{'pack-cover_note': 'Draft note.'})
-        self.assertContains(invalid, 'Enter both the stated byte limit')
+        self.assertEqual(self.client.get(decision_url).json()['pack_response_id'], response.pk)
+        declared = {'response_id': response.pk, 'base_pack_id': None, 'file_extension': 'PDF',
+                    'file_count': 1, 'file_size_bytes': 100}
+        invalid = post(api_url, **declared, file_size_rule='', cover_note='Draft note.')
+        self.assertEqual(invalid.status_code, 422)
         self.assertFalse(RFPSubmissionPack.objects.exists())
         first_note = 'Draft note. Quoted cost ₦20.00. Procurement review <final> & evidence.'
-        first = command('submission_pack', **declared, **{'pack-file_size_rule': 'less_than',
-                                                          'pack-cover_note': first_note})
-        self.assertEqual(first.status_code, 302)
+        first = post(api_url, **declared, file_size_rule='less_than', cover_note=first_note)
+        self.assertEqual(first.status_code, 200, first.content)
         pack = packs.current(response)
         self.assertEqual((pack.number, pack.source_id, pack.actor_id, pack.file_extension,
                           pack.file_count, pack.file_size_bytes, pack.file_size_rule),
@@ -99,16 +107,15 @@ class RFPSubmissionPackTests(TestCase):
         self.assertEqual(binding.snapshot['reviews'], original['reviews'])
         artifact = RFPSubmissionArtifact.objects.get(binding=binding)
         self.assertFalse(HumanTask.objects.filter(version=first_version).exists())
-        self.assertContains(self.client.get(decision_url), 'Send for review')
-        self.assertContains(command('submission_pack_review', pack=pack.pk, version=legacy.pk),
-                            'Choose the exact current prepared pack')
+        self.assertEqual(self.client.get(api_url).json()['document_version_id'], first_version.pk)
+        self.assertContains(request_review(legacy), 'Choose the exact current prepared pack', status_code=422)
         self.assertFalse(HumanTask.objects.filter(version=first_version).exists())
-        self.assertEqual(command('submission_pack_review', pack=pack.pk, version=first_version.pk).status_code, 302)
+        self.assertEqual(request_review(first_version).status_code, 200)
         task = HumanTask.objects.get(version=first_version)
         self.assertEqual((task.status, task.created_by_id), ('open', maker.pk))
-        self.assertEqual(command('submission_pack_review', pack=pack.pk, version=first_version.pk).status_code, 302)
+        self.assertEqual(request_review(first_version).status_code, 200)
         self.assertEqual(HumanTask.objects.get(version=first_version).pk, task.pk)
-        self.assertNotContains(self.client.get(decision_url), '<button type="submit">Send for review</button>', html=True)
+        self.assertFalse(self.client.get(decision_url).json()['document_preview'])
         self.assertFalse(Publication.objects.exists())
         self.assertEqual(materialize(binding).pk, artifact.pk)
         self.assertEqual(artifact.payload_sha256, first_version.payload_sha256)
@@ -120,12 +127,12 @@ class RFPSubmissionPackTests(TestCase):
             review_version(maker, case.pk, first_version.pk, 'approve', 'Maker self-review.', rev(case))
 
         self.client.force_login(self.reviewer)
-        pdf_url = reverse('rfp_submission_pdf', args=[case.pk, first_version.pk])
+        pdf_url = f'{api_submission}/pdf/{first_version.pk}'
         file = self.client.get(pdf_url)
         self.assertEqual(file.status_code, 200)
         self.assertEqual(file.headers['Content-Type'], 'application/pdf')
         self.assertIn('no-store', file.headers['Cache-Control'])
-        self.assertIn('inline;', file.headers['Content-Disposition'])
+        self.assertIn('attachment;', file.headers['Content-Disposition'])
         original_pdf = b''.join(file.streaming_content)
         self.assertEqual(original_pdf, bytes(artifact.content))
         original_text = '\n'.join(page.extract_text() for page in PdfReader(BytesIO(original_pdf)).pages)
@@ -134,31 +141,37 @@ class RFPSubmissionPackTests(TestCase):
         other = Case.objects.create(tenant=case.tenant, kind='project', synthetic=True, title='Sample unrelated bid')
         Grant.objects.bulk_create([Grant(user=self.reviewer, case=other, action=permission)
                                    for permission in ('case.read', 'document.read', 'rfp.read')])
-        self.assertEqual(self.client.get(reverse('rfp_submission_pdf', args=[other.pk, first_version.pk])).status_code, 404)
+        with self.assertRaises(Http404):
+            pdf_response(self.reviewer, other, first_version.pk)
+        self.assertEqual(self.client.get(f'{api_submission}/pdf/{legacy.pk}').status_code, 404)
         read_grant = Grant.objects.filter(case=case, user=self.reviewer, action='document.read')
         read_grant.update(active=False)
         self.assertNotContains(self.client.get(decision_url), 'Draft note.')
         self.assertEqual(self.client.get(pdf_url).status_code, 403)
         read_grant.update(active=True)
-        page = self.client.get(decision_url)
-        for phrase in ['Client submission pack', 'Draft note.', 'Format PDF', 'Under 100 bytes per file',
-                       'Final client response review', 'Open the full pack PDF', 'exceeds the requested file size']:
-            self.assertContains(page, phrase)
-        self.assertNotContains(page, 'Save pack draft')
-        self.assertEqual(command('submission_pack_review', pack=pack.pk, version=first_version.pk).status_code, 403)
+        page = self.client.get(decision_url).json()
+        self.assertIsNone(page['pack_response_id'])
+        self.assertEqual(page['pack_values']['cover_note'], first_note)
+        self.assertEqual(page['pack_values']['file_extension'], 'pdf')
+        self.assertEqual(page['pack_values']['file_size_bytes'], 100)
+        self.assertEqual(page['pack_values']['file_size_rule'], 'less_than')
+        self.assertTrue(any(row['kind'] == 'document' and 'return' in row['verdicts']
+                            and 'approve' not in row['verdicts'] for row in page['decisions']))
+        actual = self.client.get(api_submission).json()['file']
+        self.assertEqual([check['code'] for check in actual['checks']], ['file_size_exceeded'])
+        self.assertEqual(request_review(first_version).status_code, 403)
         with self.assertRaisesMessage(ValidationError, 'exceeds the requested file size'):
             review_version(self.reviewer, case.pk, first_version.pk, 'approve', 'File too large.', rev(case))
-        self.assertEqual(command('submission_pack', **declared, **{'pack-file_size_rule': 'less_than',
-                                                                  'pack-cover_note': 'Reviewer edit.'}).status_code, 403)
+        self.assertEqual(post(api_url, **declared, file_size_rule='less_than', cover_note='Reviewer edit.').status_code, 403)
         return_note = 'Revise the cover note before final review.'
-        returned = command('document', target=first_version.pk, role='PMO Lead', verdict='return', note=return_note)
-        self.assertEqual(returned.status_code, 302)
-        returned_page = self.client.get(decision_url)
-        self.assertContains(returned_page, 'Returned for changes · Pack draft 1 · Document version 2')
-        self.assertContains(returned_page, return_note)
+        returned = decide(first_version, 'return', return_note)
+        self.assertEqual(returned.status_code, 200, returned.content)
         api = self.client.get(api_url)
         self.assertEqual(api.status_code, 200, api.content[:500])
         self.assertEqual(api.json()['decision']['note'], return_note)
+        self.assertEqual(api.json()['number'], 1)
+        self.assertEqual(api.json()['decision']['document_number'], 2)
+        self.assertEqual(api.json()['decision']['label'], 'Returned for changes')
         self.assertEqual(api.json()['document_version_id'], first_version.pk)
         read_grant.update(active=False)
         self.assertNotContains(self.client.get(decision_url), return_note)
@@ -168,22 +181,17 @@ class RFPSubmissionPackTests(TestCase):
         Grant.objects.bulk_create(Grant(user=other_reader, case=case, action=action)
                                   for action in ('case.read', 'factory.read', 'rfp.read', 'document.read'))
         self.client.force_login(other_reader)
-        other_page = self.client.get(decision_url)
-        self.assertContains(other_page, 'Returned for changes · Pack draft 1 · Document version 2')
+        other_page = self.client.get(api_url)
+        self.assertEqual(other_page.json()['decision']['label'], 'Returned for changes')
         self.assertNotContains(other_page, return_note)
-        self.assertIsNone(self.client.get(api_url).json()['decision']['note'])
+        self.assertIsNone(other_page.json()['decision']['note'])
         self.assertFalse(Publication.objects.exists())
 
         self.client.force_login(maker)
-        self.assertContains(self.client.get(decision_url), return_note)
-        self.assertContains(self.client.get(reverse('factory_detail', args=[work.pk])), return_note)
-        revised = dict(declared, **{'pack-base': pack.pk, 'pack-file_size_rule': 'less_than', 'pack-file_size_bytes': 20_000_000,
-                                    'pack-cover_note': 'Revised cover note.'})
-        work.refresh_from_db()
-        saved = self.client.post(api_url, {'expected_revision': work.revision, 'case_revision': rev(case),
-            'response_id': response.pk, 'base_pack_id': pack.pk, 'file_extension': 'PDF', 'file_count': 1,
-            'file_size_rule': 'less_than', 'file_size_bytes': 20_000_000, 'cover_note': 'Revised cover note.'},
-            content_type='application/json')
+        self.assertEqual(self.client.get(api_url).json()['decision']['note'], return_note)
+        revised = dict(declared, base_pack_id=pack.pk, file_size_rule='less_than',
+                       file_size_bytes=20_000_000, cover_note='Revised cover note.')
+        saved = post(api_url, **revised)
         self.assertEqual(saved.status_code, 200, saved.content[:500])
         successor = packs.current(response)
         self.assertEqual(saved.json()['pack_id'], successor.pk)
@@ -191,7 +199,7 @@ class RFPSubmissionPackTests(TestCase):
         self.assertEqual(self.client.get(api_url).json()['cover_note'], 'Revised cover note.')
         self.assertEqual((successor.number, successor.supersedes_id), (2, pack.pk))
         self.assertEqual(pack.cover_note, first_note)
-        self.assertContains(command('submission_pack', **revised), 'pack changed')
+        self.assertContains(post(api_url, **revised), 'pack changed', status_code=422)
         with self.assertRaises(DatabaseError), transaction.atomic():
             RFPSubmissionPack.objects.filter(pk=pack.pk).update(cover_note='A rewritten original')
         with self.assertRaises(DatabaseError), transaction.atomic():
@@ -215,14 +223,14 @@ class RFPSubmissionPackTests(TestCase):
         self.assertEqual(request.status_code, 200, request.content)
         self.client.force_login(self.reviewer)
         self.assertContains(self.client.get(decision_url), 'Revised cover note.')
-        self.assertContains(self.client.get(decision_url), 'Matches the recorded file requirements.')
-        old_file = self.client.get(pdf_url)
+        self.assertEqual(self.client.get(api_submission).json()['file']['checks'], [])
+        # The public API link pins the current version. The original remains readable by its exact private binding.
+        self.assertEqual(self.client.get(pdf_url).status_code, 404)
+        old_file = pdf_response(self.reviewer, case, first_version.pk)
         self.assertEqual(b''.join(old_file.streaming_content), original_pdf)
-        approved = command('document', target=exact.pk, role='PMO Lead', verdict='approve',
-                           note='Reviewed the exact cover note, approved costing and declared file requirements.')
-        self.assertEqual(approved.status_code, 302)
+        approved = decide(exact, 'approve', 'Reviewed the exact cover note, approved costing and declared file requirements.')
+        self.assertEqual(approved.status_code, 200, approved.content)
         self.assertEqual(exact.reviews.get().actor_id, self.reviewer.pk)
-        api_submission = f'/api/v1/work/{work.pk}/bid-submission'
         summary = self.client.get(api_submission)
         self.assertEqual(summary.status_code, 200, summary.content)
         self.assertTrue(summary.json()['approval_recorded'])
