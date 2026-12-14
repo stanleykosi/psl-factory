@@ -86,6 +86,10 @@ def context(job, *, read_reports=True):
     members = list(packet.members.select_related("source", "work__case", "actor").order_by("role", "pk"))
     role_tasks = {row["id"]: row["process_responsibility"] for row in routes()[packet.process]["specialist_roles"]}
     allowed = memory.read_context(work, work.execution_actor, packet.process)
+    if memory.usage_invoice_review.applies(work) and any(
+        kind == memory.usage_invoice_review.KIND for kind, _ in allowed.values()
+    ):
+        role_tasks = {role: memory.usage_invoice_review.task(role) for role in role_tasks}
     projections = {}
     assigned = defaultdict(set)
     for member in members:

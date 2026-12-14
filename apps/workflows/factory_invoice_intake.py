@@ -129,8 +129,11 @@ def start(actor, case_id, key, preparation_id, reference, due_date, expected, in
     business_key = invoices.obligation(prep)
     payload = {'mode': MODE, 'coverage': prep.coverage_id, 'preparation': pins(prep),
                'reference': reference, 'due_date': due_date.isoformat() if due_date else None, 'existing_invoice': invoice_id}
-    sha = billing.digest(payload)
     old = FactoryWork.objects.filter(case=case).filter(Q(key=key) | Q(definition='pmo-finance/v1', business_key=business_key)).first()
+    # Preserve the exact identity and source protocol of in-flight and pre-upgrade requests.
+    if prep.kind == 'usage' and (not old or old.request.get('usage_review') == 'v1'):
+        payload['usage_review'] = 'v1'
+    sha = billing.digest(payload)
     if old:
         if old.request_hash != sha:
             raise ValidationError('IDEMPOTENCY_CONFLICT: this obligation already has factory work; preserve its history and use explicit native correction/recovery')

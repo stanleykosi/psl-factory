@@ -38,10 +38,18 @@ def no_source_review():
     return frozenset(row["id"] for row in rows if row["department"] == "PMO") - KEEPS_SOURCE_REVIEW
 
 
+def skipped_reviews(work):
+    # One visible price review for accepted usage. Milestones and the remaining
+    # Finance steps continue without extra source-review decisions.
+    if memory.usage_invoice_review.applies(work):
+        return (no_source_review() | {"P34", "F30"}) - memory.usage_invoice_review.PROCESSES
+    return no_source_review()
+
+
 def schedule(work, child, process, sources, profile, *, weekly_content_only=False):
     """Called with the work lock held. Reserve the complete group or none of it."""
     model = os.environ.get("OPENROUTER_MODEL")
-    if process in no_source_review():
+    if process in skipped_reviews(work):
         return None
     if not FactoryProgress.objects.filter(work=work, status__in=("running", "queued", "waiting")).exists():
         return None
@@ -250,7 +258,7 @@ def inspect(packet, actor, *, include_coordination=True, include_citations=False
 def join(work, actor, sources, profile, *, assembling_weekly=False):
     from . import weekly_draft_checks
     results = []
-    outstanding = SpecialistPacket.objects.filter(work=work, consumed_at=None, superseded_by=None).exclude(process__in=no_source_review())
+    outstanding = SpecialistPacket.objects.filter(work=work, consumed_at=None, superseded_by=None).exclude(process__in=skipped_reviews(work))
     draft_source = weekly_draft_checks.written_source(work) if work.definition == "pmo-weekly-report/v1" and outstanding.exists() else None
     for packet in list(outstanding.select_related("child").order_by("pk")):
         draft_check = weekly_draft_checks.matches(packet, draft_source)

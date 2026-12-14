@@ -132603,7 +132603,8 @@
                                       "report_input",
                                       "weekly_client_sections",
                                       "delivery_progress_observation",
-                                      "native_station_projection"
+                                      "native_station_projection",
+                                      "invoice_usage_check"
                                     ]
                                   }
                                 },

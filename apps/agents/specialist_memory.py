@@ -23,7 +23,7 @@ from apps.workflows import factory
 from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryAttempt
 from .specialist_models import SpecialistReading
-from . import reply_allowance
+from . import reply_allowance, usage_invoice_review
 from .specialists import routes
 
 
@@ -147,6 +147,11 @@ def inputs_for(work, sources, profile, actor, process):
         yield work.source_head, leadership.KIND, {str(index): line for index, line in enumerate(statements, 1)}
         return
     kinds = set(profile["required_evidence_kinds"])
+    if usage_invoice_review.applies(work) and process in usage_invoice_review.PROCESSES:
+        # Only the selected partition. Separate permission is checked at
+        # scheduling and readback. Never mix in project-wide evidence.
+        yield usage_invoice_review.reading(work, actor)
+        return
     if work.definition == "engagement/v1":
         # The engagement reader returns only the signed intake pointer and its
         # original source. The raw pointer is private.
@@ -460,6 +465,8 @@ def run_once():
         from .upload_jobs import ROLES
 
         task += " Your responsibility: " + ROLES[job.role][1]
+        if job.process in usage_invoice_review.PROCESSES and usage_invoice_review.applies(job.work):
+            task = usage_invoice_review.task(job.role)
 
         priorities = focus_lines(job, lines)
         if priorities:

@@ -35,13 +35,18 @@ SUPPORT = {
 
 def validate_selection(processes, roles, source_kinds=(), *, coordinate=False):
     from apps.workflows.native_station_contracts import PROCESSES, PROJECTION
+    from . import usage_invoice_review
+    invoice = usage_invoice_review.KIND in source_kinds
+    if invoice and not usage_invoice_review.PROCESSES.intersection(processes):
+        raise ValidationError("Select a usage invoice check for invoice evidence.")
     assigned = set()
     for process in processes:
         route = routes().get(process)
         matching = {row["id"] for row in route["specialist_roles"]} if route else set()
         if not route or route["department"] == "BaaS" or not matching.intersection(roles):
             raise ValidationError("Each process needs a matching release specialist.")
-        if (coordinate or (PROJECTION in source_kinds and process in PROCESSES)) and matching.difference(roles):
+        if (coordinate or (PROJECTION in source_kinds and process in PROCESSES)
+                or (invoice and process in usage_invoice_review.PROCESSES)) and matching.difference(roles):
             missing = ", ".join(sorted(matching.difference(roles)))
             raise ValidationError(f"The department handoff for {process} also requires {missing}.")
         assigned.update(matching)
