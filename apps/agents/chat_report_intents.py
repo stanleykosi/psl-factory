@@ -382,7 +382,7 @@ def intent(question, previous, hint=None):
         action = 'compare'
     elif has(r'watch|resume (?:when|once)|when the (?:data|inputs|records|files) arrive', q):
         action = 'watch'
-    elif stage in ('gaps', 'preview') and (follow or q in ('yes', 'yes please', 'do it', 'okay', 'sure', 'please do', 'ok')):
+    elif stage in ('gaps', 'preview', 'template_match') and (follow or q in ('yes', 'yes please', 'do it', 'okay', 'sure', 'please do', 'ok')):
         action = 'preview'
     elif has('download|export|excel|copy|file link', q) and not start:
         action = 'download'

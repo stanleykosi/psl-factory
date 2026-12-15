@@ -32,6 +32,19 @@ As Finance Lead, ask **Check receivables for last month**, then **Show the invoi
 
 When working on an actual report, select only the ready invoices you checked. For example, **Select rows 1 and 3** opens a preview. Use the dated confirmation shown on that preview only to link those specific invoices. Ask **Review payment coverage** and inspect the linked amounts, receipts and corrections on every page. Only the Finance Lead who verified completeness should give the second dated confirmation. Keep the separate input when there are payments or adjustments to add. A blank list is insufficient evidence for a zero balance.
 
+## See what QuickBooks can supply
+
+Ask **Match QuickBooks to the template for last month**. You can also ask **Match QuickBooks to the template** after checking the inputs for a specific set of management accounts. Chidi compares the connected company’s ledger to the registered reference. Larger readings cover the year to date and can take longer than the ordinary report check.
+
+Open **Download template check**. The first sheet lists coverage. **Account matches** shows the unique account number, opening and closing values and the matching reference row. **Monthly checks** separates sales and profit and checks cash and balance-sheet totals. **Posted sales** appears only when the income reconciles by account and month and every posting matches a sales line. Posting dates do not establish when revenue was earned.
+
+- **Which accounts did not match?** identifies missing and duplicate numbers or a missing reference row.
+- **Show sales by month** gives the monthly figures from this reading. A blank stays unknown.
+- **Which checks need attention?** returns the remaining controls and required source records.
+- **Refresh the template match** asks for a fresh read. Earlier downloads remain tied to their original reading and permissions.
+
+The private analysis changes no QuickBooks entry, Finance input or approval. It is evidence for discussion. Use the separate review sheet below when Finance is ready to classify postings.
+
 ## Posted sales and signed corrections
 
 **Review posted sales for November 2026** opens the Finance worksheet if an authorised, reconciled ledger reading is on file. If it is missing, review the inputs and ask for **Refresh ledger proposals**. The next prompt explains the effect before any coordinated work starts. Use the private analysis for a read-only demo.

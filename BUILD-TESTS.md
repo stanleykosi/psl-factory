@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Template comparison and wider chat checks
+
+Railway completed the earlier 275-case PostgreSQL run, then 49 template, sales, recovery and correction cases and 54 workbook, ledger and month-end tests. A focused run of 24 private analysis tests passed. The synthetic workbook checks reopened cells with signed values, blanks and explicit zeroes. Browser-facing endpoints checked that refresh, scope change, loss of consent, a superseded layout and a replaced source cannot disclose the earlier analysis. Follow-ups read the same snapshot without another Intuit call. The checks cover 49 chat modules in CI.
+
 ## 15 December 2026 · Production rehearsal and signed source checks
 
 On Railway production 1b6995139, desktop Finance passed 53 turns, phone Finance 12 and phone PMO 11. Chromium verified sign-in, coverage, four report paths, comparisons, named ageing, the private 14-sheet draft with six unknown inputs, PDF, DOCX and XLSX attachments, copy, history and sign-out. Two dictated turns used synthetic speech without outbound audio. A partial inventory withheld nine counts. The next read recovered the missing group and the cached inventory took 360 ms. Three files took 4.81 s. A mobile report check with a Profit and Loss retry took 10.89 s. PMO opened an existing release, verified by its earlier start time. A separate native accounting read matched the template and reconciled the full journal set after an initially unavailable sales schedule. No production report or input was created.

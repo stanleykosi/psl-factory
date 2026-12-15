@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Reconcile a private ledger read against the registered management template
+
+Reused the Finance close reader, layout index, sales reconciliation and statement controls for an on-demand analysis in Chidi. Wired the period through from report readiness and unavailable sales review, added an Excel evidence download, and kept question follow-ups bound to the original reading. Extended the production browser test to reconcile the row counts with the downloaded file.
+
 ## 15 December 2026 · Integrate signed Finance controls and reduce repeated lookups
 
 Integrated Finance’s journal and recheck service through 0fa91e73a. Matched both API contracts and generated TypeScript copies. Added signed corrections, reviewed sales, protected uploads, read-only preview of an existing release and direct navigation to another PMO menu. Verify linked work by process and start time. Added safe counters for failed accounting reads. All 47 chat suites are included in GitHub checks.

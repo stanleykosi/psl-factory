@@ -87,7 +87,8 @@ def _route(conversation, question, active, state, files):
         return active if active in ('reports', 'lines', 'accounting', 'ledger_sales') else ''
     if conversation.persona == 'chidi':
         from . import chat_ledger_sales, chat_report_ledger, chat_report_register, chat_service_activity
-        if chat_reports.corrections.command(question, state if active == 'reports' else {}):
+        if (chat_reports.corrections.command(question, state if active == 'reports' else {})
+                or chat_reports.template_check.matches(question, state if active == 'reports' else {})):
             return 'reports'
         if active == 'ledger_sales' and _sales_return(question):
             return 'reports'
@@ -207,8 +208,9 @@ def _register_return(question):
 def _sales_return(question):
     from .chat_report_intents import text
     from .chat_report_ledger import OPEN, RECHECK, REFRESH
-    return text(question) in (text(OPEN), text(RECHECK), text(REFRESH), 'prepare a corrected draft',
-                              'recheck signed sources')
+    from .chat_template_check import matches
+    return (text(question) in (text(OPEN), text(RECHECK), text(REFRESH), 'prepare a corrected draft',
+                               'recheck signed sources') or matches(question))
 
 
 def _report_handoff(conversation, prior, name, question):
@@ -224,7 +226,7 @@ def _report_handoff(conversation, prior, name, question):
                 or interim(before['kind'], before.get('cutoff'))):
             return {}
         if source == 'reports' and before.get('stage') not in (
-                'gaps', 'preview', 'ready', 'waiting', 'edition', 'ledger'):
+                'gaps', 'preview', 'ready', 'waiting', 'edition', 'ledger', 'template_match'):
             return {}
         if not _tool(source).current(conversation, before):
             raise ValidationError('The sales records changed. Check the latest reading first.')
@@ -246,7 +248,8 @@ def _report_handoff(conversation, prior, name, question):
         return {}
     if source == 'books' and name == 'reports':
         from .chat_report_intents import briefing
-        if not (before.get('pin') and before.get('reports') and briefing(question, {})):
+        from .chat_template_check import matches
+        if not (before.get('pin') and before.get('reports') and (briefing(question, {}) or matches(question))):
             return {}
         start, end = before.get('start', ''), before.get('end', '')
         if not start.endswith('-01') or start[:7] != end[:7] or not _tool('books').current(conversation, before):
@@ -296,7 +299,8 @@ def _state(conversation, last, name, files, question=''):
         # Reopen from the new request, without reusing a stale month, selection or scope.
         if name in ('register', 'ledger_sales') and not files and _tool(name).matches(conversation, question):
             return {}
-        if name == 'reports' and not files and _tool(name).corrections.command(question, {}):
+        if name == 'reports' and not files and (
+                _tool(name).corrections.command(question, {}) or _tool(name).template_check.matches(question)):
             # Only a new read-only proposal. It must choose scope again and cannot reuse a confirmation.
             return {}
         # A changed source cannot validate an old command, even if the actor says "confirm".

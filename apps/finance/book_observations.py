@@ -90,6 +90,11 @@ def _codes(packets):
 def _request(company, token, request):
     kind, *arguments = request
     try:
+        if kind == 'company_close':
+            from adapters.quickbooks_close import capture
+            from datetime import date
+            period, today = arguments
+            return {'data': capture(company, token, period, 'company', date.fromisoformat(today))}
         if kind == 'report':
             return {'data': qb.report(company, token, *arguments)}
         if kind == 'count':
@@ -137,7 +142,7 @@ def _read_group(company, token, names, single, *, retry_errors=None, pause=None)
 
     result = attempt()
     # A partially returned batch has independent answers. Never repeat successes or guess a missing count.
-    if ((single is not None and single[0] == 'files') or not result or len(result) != len(names)
+    if ((single is not None and single[0] in ('files', 'company_close')) or not result or len(result) != len(names)
             or not all(temporary(packet) for packet in result.values()) or (pause is not None and pause.is_set())):
         return result, False
     sleep(uniform(0.15, 0.35))
@@ -216,6 +221,9 @@ def observe(conversation, requests, *, fresh=False, cache_only=False):
     writes = []
     for name in missing:
         packet = results[name]
+        if requests[name][0] == 'company_close' and packet.get('data', {}).get('issues'):
+            # An incomplete optional group must be eligible for a later fresh comparison.
+            continue
         if 'error' not in packet:
             encoded = json.dumps(packet, separators=(',', ':'), allow_nan=False).encode()
             writes.append(AssistantBookCache(key=keys[name], sealed=sealed.encrypt(encoded).decode(),

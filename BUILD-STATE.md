@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Private template comparison
+
+Chidi can compare the live company ledger with the registered Finance template for management accounts and business-unit reports. The comparison distinguishes opening and closing account matches, typed monthly statements, mapped postings and missing classifications. Ask for unmatched accounts, monthly sales or open checks using the same reading. The private workbook gives an audit trail for the conversation while leaving Finance inputs and editions unchanged.
+
 ## 15 December 2026 · Signed records and reviewed journal sales
 
 Finance Leads can review posted sales, download the private review sheet and submit a checked breakdown for a closed month from Chidi. Ledger schedules, source replacements, completed workbook imports and invoice links identify the signed edition they affect. A signed recheck reads the books. A corrected draft uses the Finance coordinator and needs new approval. PMO readiness can show the first planning hold and open the existing work.

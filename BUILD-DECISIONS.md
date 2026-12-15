@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Use the private analysis as evidence
+
+Keep the native timed accounting cache scoped to the current organisation, actor, role and consent generation. Preserve an encrypted point-in-time reading for each private analysis. Verify the conversation, grant, reference layout, input versions and reading fingerprint before serving any download. A match is based on a unique chart number. It cannot classify a posting or start an approval. Offer the sales review only for the same saved Finance reading.
+
 ## 15 December 2026 · Separate the observation, input confirmation and correction
 
 Chidi requires a Finance Lead’s typed confirmation of the exact period and edition before updating signed sources. Recheck rights and current inputs under the case lock. A signed recheck needs a fresh complete ledger reading and audit event between request and completion. A corrected draft needs a verified predecessor and new edition. Neither grants approval. Cap temporary transport recovery at one retry of a fixed read. Denied, throttled and ambiguous reads stay unknown. Record error categories without accounting payloads.

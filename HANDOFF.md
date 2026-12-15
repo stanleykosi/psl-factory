@@ -1,3 +1,7 @@
+## 15 December 2026 · Template comparison demo
+
+Ask “Match QuickBooks to the template for last month”, “Which accounts did not match?”, “Show sales by month” and “Which checks need attention?”. The private Excel includes separate account matches, monthly checks and, where fully reconciled, posted sales. This evidence file cannot be imported as a report. For a draft use “Go ahead anyway”. To change a real input, use the separate Finance review with the authorised person’s confirmation.
+
 ## 15 December 2026 · Signed rechecks and sales review
 
 Try “Review posted sales for November 2026”. Finance needs a current ledger reading and chart mapping to enter reviewed sales. “Recheck signed sources” opens a proposal for a new observation. “Prepare a corrected draft” needs changed sources and its own confirmation. Keep the demo read-only. Use a private working copy. The real month still needs inputs from Finance and HR.

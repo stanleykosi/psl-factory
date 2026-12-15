@@ -17,7 +17,7 @@ from apps.finance.report_models import ReportAction, ReportEdition, ReportInput,
 from apps.policy.organisation_rules import current_set
 
 from . import chat_report_analysis as analysis, chat_report_book as workbook, chat_report_intents as language
-from . import chat_report_corrections as corrections
+from . import chat_report_corrections as corrections, chat_template_check as template_check
 from . import chat_report_history as history, chat_report_ledger as ledger_review, chat_report_uploads as uploads
 from . import chat_report_sources as sources_guide, report_answers
 from .chat_report_intents import has, month_label, references_books, text
@@ -41,7 +41,7 @@ def matches(conversation, question, previous=None):
     previous = previous or {}
     if conversation.persona != 'chidi':
         return False
-    if (previous.get('attachments') or corrections.command(question, previous)
+    if (previous.get('attachments') or corrections.command(question, previous) or template_check.matches(question, previous)
             or sources_guide.matches(question, previous) or ledger_review.matches(question, previous)
             or history.matches(question, previous) or language.matches(question, previous)):
         return True
@@ -69,6 +69,11 @@ def needs_worker(conversation, question, previous, *, hint=None):
     previous = previous or {}
     if previous.get('attachments'):
         return True
+    if template_check.follow_up(question, previous):
+        return False
+    if template_check.matches(question, previous):
+        request = template_check.request_for(question, previous)
+        return bool(request.get('period') and request.get('kind') in template_check.KINDS)
     if corrections.command(question, previous) or sources_guide.matches(question, previous):
         return False
     if ledger_review.matches(question, previous):
@@ -354,6 +359,8 @@ def current(conversation, state):
                 return False
         if state.get('case_id'):
             case = _workspace(conversation, state['case_id'])
+            if state.get('stage') == template_check.ACTION and not template_check.current(conversation, case, state):
+                return False
             if state.get('stage') in (corrections.PROMPT, corrections.PENDING):
                 return corrections.current(conversation, case, state)
             if state.get('stage') == history.ACTION:
@@ -570,6 +577,9 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         suggestions.append(PREVIEW if data else 'Prepare the checklist anyway')
     if activity_prompt:
         suggestions.append(activity_prompt)
+    if (kind in template_check.KINDS and evidence.get('pin') and not interim and not waiting
+            and request.get('action') != 'brief'):
+        suggestions.append(template_check.OPEN)
     if (kind == 'receivables' and not interim and request.get('action') != 'brief'
             and ((conversation.scope == 'department') == (str(case.pk) == _home(conversation)))):
         from apps.finance import report_register
@@ -1054,11 +1064,19 @@ def handle(conversation, question, previous, key, *, hint=None):
                      state={'stage': 'cancelled'}, title='Request dismissed', suggestions=['Generate a report'])
     if previous.get('attachments'):
         return _upload(conversation, previous, question, key)
+    if not hint and (focus := template_check.follow_up(question, previous)):
+        if not current(conversation, previous):
+            return _changed()
+        return template_check.detail(conversation, _workspace(conversation, previous['case_id']), previous, key, focus)
     if sources_guide.matches(question, previous):
         return sources_guide.guide(conversation, previous, key)
+    match = template_check.matches(question, previous) and not hint
     change = corrections.command(question, previous) if not hint else ''
     ledger_command = ledger_review.matches(question, previous)
-    if change:
+    if match:
+        request = template_check.request_for(question, previous)
+        action = template_check.ACTION
+    elif change:
         if previous.get('stage') == corrections.PROMPT and has('confirm|proceed|yes|go ahead|do it|ok|okay', q):
             request = _context(previous, key)
         request['action'] = action = change
@@ -1139,7 +1157,10 @@ def handle(conversation, question, previous, key, *, hint=None):
     today = language.today_local()
     if kind != 'forecast' and (period > today.strftime('%Y-%m') or request.get('cutoff', '') > today.isoformat()):
         return _period(dict(request, invalid_date=True), key)
-    if ledger_action and previous.get('stage') == 'ledger' and not ledger_review.START.match(q):
+    if (match and conversation.scope == 'department' and previous.get('stage') != 'workspace'
+            and not has('workspace|project|switch', q) and (previous.get('case_id') or _home(conversation))):
+        target = _workspace(conversation, previous.get('case_id') or _home(conversation))
+    elif ledger_action and previous.get('stage') == 'ledger' and not ledger_review.START.match(q):
         # Never interpret account numbers or text in a review note as navigation.
         target = _workspace(conversation, previous['case_id'])
     elif (ledger_action and conversation.scope == 'department' and previous.get('stage') != 'workspace'
@@ -1151,6 +1172,8 @@ def handle(conversation, question, previous, key, *, hint=None):
         return target
     case = target
     request['case_id'] = str(case.pk)
+    if match:
+        return template_check.handle(conversation, case, request, question, key)
     if change:
         return corrections.handle(conversation, case, request, previous, question, key)
     if action == history.ACTION:
@@ -1181,7 +1204,7 @@ def handle(conversation, question, previous, key, *, hint=None):
     # A dated preview is a different object from a saved monthly edition, even
     # when the person repeats the month, cutoff or a reason in the next message.
     same_report = all(previous.get(k) == request.get(k) for k in ('kind', 'period', 'case_id'))
-    private = same_report and previous.get('stage') in ('gaps', 'preview', 'interim')
+    private = same_report and previous.get('stage') in ('gaps', 'preview', 'interim', template_check.ACTION)
     proposal = same_report and previous.get('stage') == 'ledger'
     interim = workbook.interim(kind, request.get('cutoff'))
     if action == 'saved':
@@ -1297,11 +1320,13 @@ def handle(conversation, question, previous, key, *, hint=None):
 def download(conversation, state):
     """Verify ownership, current grants, native source versions and any pinned external observation."""
     if not current(conversation, state) or state.get('stage') not in (
-            'preview', 'edition', 'comparison', 'upload', 'ledger', history.ACTION):
+            'preview', 'edition', 'comparison', 'upload', 'ledger', history.ACTION, template_check.ACTION):
         raise PermissionDenied
     actor = conversation.actor
     case = _workspace(conversation, state['case_id'])
     stem = f"{state['kind']}-{state['period']}"
+    if state['stage'] == template_check.ACTION:
+        return template_check.download(conversation, case, state)
     if state['stage'] == history.ACTION:
         result = history.download(conversation, case, state)
         event(actor, case, 'finance.report_signed_copy_exported', edition=state['edition'], turn=state['key'],

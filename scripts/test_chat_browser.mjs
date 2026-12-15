@@ -206,8 +206,8 @@ async function copy() {
   assert(length>20);
   output(current, {copied:true, size:length});
 }
-async function download(expectBooks, report, balances=false, overdue=false) {
-  current = report ? 'report workbook' : 'accounting workbook';
+async function download(expectBooks, report, balances=false, overdue=false, template=false) {
+  current = template ? 'template workbook' : report ? 'report workbook' : 'accounting workbook';
   const ready = page.waitForEvent('download');
   await message.getByRole('button',{name:/download/i}).first().click();
   const file = await ready;
@@ -224,6 +224,21 @@ async function download(expectBooks, report, balances=false, overdue=false) {
     'info.update(statements=sum(n in tabs for n in ("QuickBooks P&L", "QuickBooks balance sheet", "QuickBooks cash flow")))',
     'def sheet(name):',
     '    return fromstring(z.read("xl/worksheets/sheet%d.xml" % (tabs.index(name)+1)))',
+    'if "Template check" in tabs:',
+    '    assert "Account matches" in tabs and "Monthly checks" in tabs',
+    '    overview=sheet("Template check").findall(".//{*}row")',
+    '    assert "Private" in "".join(overview[0].itertext()) and "Unapproved" in "".join(overview[0].itertext())',
+    '    def at(r,key): return next(("".join(c.itertext()) for c in r if c.attrib.get("r","").startswith(key)), "")',
+    '    def items(tab): return [r for r in sheet(tab).findall(".//{*}row") if int(r.attrib["r"])>=5]',
+    '    accounts=items("Account matches")',
+    '    matched=sum(bool(at(r,"G")) for r in accounts)',
+    '    assert at(overview[4],"B")==f"{matched} of {len(accounts)}"',
+    '    info.update(private=True, rows=len(accounts), matched=matched)',
+    '    if "Posted sales" in tabs:',
+    '        rows=items("Posted sales")',
+    '        assert at(overview[4],"C")==str(len(rows))',
+    '        assert all(at(r,"C") and at(r,"D") and at(r,"F") and at(r,"G") and at(r,"H") for r in rows)',
+    '        info.update(sales=len(rows))',
     'if "Draft and coverage" in tabs:',
     '    title=" ".join(sheet("Draft and coverage").find(".//{*}row").itertext())',
     '    assert "Private" in title and "Unapproved" in title',
@@ -263,6 +278,11 @@ async function download(expectBooks, report, balances=false, overdue=false) {
   const info=JSON.parse(verified.stdout);
   output(current, info);
   assert(!expectBooks || info.quickbooks);
+  if (template) {
+    assert(info.private && info.rows && info.matched && info.matched<=info.rows);
+    assert(info.sales>0, 'no mapped sales schedule returned');
+    return info;
+  }
   if (balances) assert(info.balanceCheck, 'expected matched summary and signed open amounts');
   if (overdue) assert(info.overdueNames>0,'expected name-level ageing worksheet');
   assert(!report || (info.income && info.private));
@@ -463,6 +483,32 @@ try {
       assert(back && back.includes(lastMonth));
       const again=await ask('back to report',back,/receivables|ageing/i,'reports');
       assert(again.answer.includes(lastMonth) && !again.reply.started_work_id);
+    }
+    if(live && running('template')) {
+      const initial=await ask('sales availability','Review posted sales for '+lastMonth,/ledger|sales|books|sheet/i,'reports');
+      assert(!initial.reply.started_work_id);
+      assert(initial.reply.result.title.includes(lastMonth));
+      const match=await ask('template check','Match QuickBooks to the template',/matched|available ledger|verify/i,'reports');
+      assert.equal(match.reply.result.status,'Private analysis');
+      assert.equal(match.reply.result.title,'Template check · '+lastMonth);
+      assert(!match.reply.started_work_id);
+      const book=await download(false,false,false,false,true);
+      const values=Object.fromEntries(match.reply.result.metrics.map(m=>[m.label,m.value.replaceAll(',','')]));
+      assert.equal(values['Template matches'],book.matched+' of '+book.rows);
+      assert.equal(values['Posted sales'],String(book.sales));
+      const accounts=await ask('unmatched accounts','Which accounts did not match?',/accounts|reference/i,'reports');
+      assert.equal(accounts.reply.result.title,'Accounts to check');
+      assert.equal(polls,0);
+      const monthly=await ask('monthly breakdown','Show sales by month',/posting month/i,'reports');
+      assert(monthly.answer.includes(lastMonth));
+      assert.equal(polls,0);
+      const checks=await ask('outstanding checks','Which checks need attention?',/inputs|checks|Finance/i,'reports');
+      assert(!checks.reply.started_work_id);
+      assert.equal(polls,0);
+      const repeat=await ask('template reused','Match QuickBooks to the template',/Cached reading/i,'reports');
+      assert.deepEqual(repeat.reply.result.metrics,match.reply.result.metrics);
+      const privateDraft=await ask('draft after analysis','Go ahead anyway',/incomplete|checklist/i,'reports');
+      assert(!privateDraft.reply.started_work_id && privateDraft.reply.result.status==='Incomplete draft');
     }
     if(running('spot','selfcheck')) {
       await ask('available work','What can I start?',/work|start|role/i,'lines');

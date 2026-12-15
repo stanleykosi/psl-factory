@@ -239,7 +239,7 @@ def _sheet(view, key, *, notice='', codes=False):
                      title='Review posted sales', suggestions=['Last month', 'This month'])
     if view.problem:
         return _reply(view, view.state('blocked'), [view.problem], 'Check sales coverage',
-                      [RECHECK, 'Refresh ledger proposals'])
+                      ['Match QuickBooks to the template', RECHECK, 'Refresh ledger proposals'])
     review = view.review
     details = review.preview(bool(view.prior and ReportLedgerSource.objects.filter(
         batch=view.prior, reading__fingerprint=review.read.fingerprint).exists()))
