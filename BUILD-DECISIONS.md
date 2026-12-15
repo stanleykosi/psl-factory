@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Keep independent recovery available
+
+Staff routing ends at the [API and protected downloads](config/urls.py). Retain the nine templates used by [independent recovery](config/cold_urls.py) under its separate settings. Use the current API and native permission checks to verify authorized reads, revisions and effects in tests that previously depended on HTML.
+
 ## 15 December 2026 · Distinguish freshness from coverage
 
 Partial coverage means at least one requested result is unavailable. A partly cached answer can still contain every required result. Count individual reads before combining repeated report names in a warning. Retain the oldest reading time in the private copy and keep the same current-role, consent, company and two-minute expiry checks. Never lengthen the cache to pass a speed test.

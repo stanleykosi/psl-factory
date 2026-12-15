@@ -3,7 +3,6 @@ from datetime import timedelta
 from unittest.mock import patch
 from django.test import TestCase
 from django.db import connection,transaction,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from django.core.exceptions import PermissionDenied,ValidationError
 from apps.identity.models import Grant
@@ -54,11 +53,25 @@ class LedgerAgentTests(TestCase):
   with self.assertRaises(ValidationError):gateway.project(f['actor'],f['case'].pk,e.pk,'F01','purpose',['forged'])
   p=project(f).projection
   with self.assertRaises(ValidationError):gateway.project(f['actor'],f['case'].pk,p.evidence_id,'F01',p.purpose,p.payload['quotes'])
- def test_private_grant_revocation_blocks_new_send_and_cached_result_and_ui(self):
+ def test_private_grant_revocation_blocks_new_send_projection_and_ledger_reads(self):
   f=self.f
   with endpoint() as remote:
    project(f);integration(f);gateway.review_projection(f['reviewer'],f['case'].pk,f['projection'].pk,'confirm');j=gateway.reserve(f['actor'],f['case'].pk,f['projection'].pk,'revoked');Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False);worker.run_once(f['case'].pk);j.refresh_from_db();self.assertEqual(j.status,'held');self.assertNotIn('private_inputs',remote)
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('private_projection',args=[f['case'].pk,f['projection'].pk])).status_code,403);self.assertEqual(self.client.get(reverse('ledger_agents',args=[f['case'].pk])).status_code,403);response=self.client.get(reverse('private_evidence',args=[f['case'].pk]));self.assertNotContains(response,'QB-101');self.assertNotContains(response,'Projection #'+str(f['projection'].pk))
+  actor,case=f['actor'],f['case']
+  gateway.readable(actor,case,private=True)
+  with self.assertRaises(PermissionDenied):gateway.source_access(actor,f['projection'])
+  with self.assertRaises(PermissionDenied):d.source_access(actor,case)
+  self.assertFalse(gateway.visible_projections(actor,case).filter(pk=f['projection'].pk).exists())
+  self.assertTrue(gateway.visible_projections(f['reviewer'],case).filter(pk=f['projection'].pk).exists())
+  self.client.force_login(actor)
+  denied=self.client.get(f'/api/v1/projects/{case.pk}/incumbent-resolutions')
+  self.assertEqual(denied.status_code,403)
+  self.assertEqual(denied.json()['code'],'forbidden')
+  self.assertNotContains(denied,'QB-101',status_code=403)
+  response=self.client.get(f'/api/v1/projects/{case.pk}/documents')
+  self.assertEqual(response.status_code,200,response.content)
+  self.assertNotIn(f['projection'].evidence_id,[item['record_id'] for item in response.json()['sections'][0]['items']])
+  self.assertNotContains(response,'QB-101')
  def test_generic_case_timeline_agent_and_export_cannot_read_native_bodies(self):
   f=self.f;p=project(f);self.assertFalse(public_evidence(f['case'].evidence.all()).filter(kind__in=[d.KIND,'ledger_source','quickbooks_verification']).exists());self.assertFalse(public_timeline(f['case']).filter(action__startswith='agent.data.ledger').exists())
   for e in [f['lineage'].evidence,p.projection.evidence]:
@@ -87,20 +100,55 @@ class LedgerAgentTests(TestCase):
  def test_native_policy_replacement_keeps_old_projection_inspectable_but_not_current(self):
   f=self.f;p=project(f).projection;policy(f,PROJECTION,dict(f['native_rules'],fields=['source_reference']))
   with self.assertRaises(ValidationError):d.current(p)
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('private_projection',args=[f['case'].pk,p.pk])).status_code,200)
+  gateway.source_access(f['actor'],p)
+  historical=gateway.visible_projections(f['actor'],f['case']).get(pk=p.pk)
+  self.assertEqual(historical.payload['quotes'],['TX-001','QB-101','sync-1'])
+  self.assertEqual(historical.sha256,p.sha256)
  def test_cross_case_resolution_requires_every_historical_private_scope_on_reuse(self):
   f=self.f;g=second_case(f);g['case'].tenant=f['case'].tenant;g['case'].save(update_fields=['tenant']);b=capture(g);verify(g,b);verify(f,f['lineage']);r=propose(f,f['lineage'],[b]);confirm(f,r);current(f,f['lineage']);p=project(f)
   self.assertEqual(set(p.snapshot['participant_cases']),{str(f['case'].pk),str(g['case'].pk)})
+  self.assertTrue(gateway.visible_projections(f['actor'],f['case']).filter(pk=p.projection_id).exists())
   Grant.objects.filter(case=g['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):d.projection_access(f['actor'],p.projection)
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('private_projection',args=[f['case'].pk,p.projection_id])).status_code,403)
+  with self.assertRaises(PermissionDenied):gateway.source_access(f['actor'],p.projection)
+  self.assertFalse(gateway.visible_projections(f['actor'],f['case']).filter(pk=p.projection_id).exists())
+  self.client.force_login(f['actor'])
+  response=self.client.get(f"/api/v1/projects/{f['case'].pk}/incumbent-resolutions")
+  self.assertEqual(response.status_code,200,response.content)
+  self.assertEqual([row['id'] for row in response.json()['claims']],[f['lineage'].pk])
+  self.assertEqual(response.json()['resolutions'],[])
+  self.assertNotContains(response,str(g['case'].pk))
  def test_pending_resolution_successor_invalidates_existing_projection(self):
   f=self.f;b=capture(f);verify(f,f['lineage']);verify(f,b);r=propose(f,f['lineage'],[b]);confirm(f,r);current(f,f['lineage']);p=project(f);propose(f,f['lineage'],[b],reference='pending')
   with self.assertRaises(ValidationError):d.current(p.projection)
- def test_actual_http_forms_project_reuse_revision_review_and_no_store(self):
-  f=self.f;url=reverse('ledger_agents',args=[f['case'].pk]);self.client.force_login(f['actor']);self.assertContains(self.client.get(url),'Private Finance projections and drafts');self.assertEqual(self.client.post(url,{'action':'project','revision':rev(f['case']),'lineage':f['lineage'].pk,'reference':'ui'}).status_code,302);f['binding']=d.LedgerProjection.objects.get();f['projection']=f['binding'].projection
+ def test_scoped_ledger_api_no_store_and_native_projection_revision_review(self):
+  f=self.f
+  actor,reviewer,case=f['actor'],f['reviewer'],f['case']
+  self.client.force_login(actor)
+  response=self.client.get(f'/api/v1/projects/{case.pk}/incumbent-resolutions')
+  self.assertEqual(response.status_code,200,response.content)
+  self.assertIn('no-store',response['Cache-Control'])
+  page=response.json()
+  claim,=page['claims']
+  self.assertEqual(claim,{'id':f['lineage'].pk,'case_id':str(case.pk),
+                          'source_reference':'TX-001','target_reference':'QB-101'})
+  binding=d.project(actor,case.pk,claim['id'],'review-source',expected=page['case_revision'])
+  self.assertEqual(d.LedgerProjection.objects.get().pk,binding.pk)
+  f['projection']=binding.projection
   with endpoint():
-   r=extracted(f);self.client.post(url,{'action':'reuse','revision':rev(f['case']),'receipt':r.pk,'reference':'ui-draft'});draft=d.Draft.objects.get();self.client.force_login(f['reviewer']);self.client.post(url,{'action':'review','revision':rev(f['case']),'draft':draft.pk,'verdict':'approve'});response=self.client.get(reverse('ledger_agent_report',args=[f['case'].pk,draft.pk]));self.assertTrue(response.json()['currently_approved']);self.assertEqual(response['Cache-Control'],'no-store')
+   receipt=extracted(f)
+   draft=d.reuse(actor,case.pk,receipt.pk,'review-draft',expected=rev(case))
+   self.assertEqual(draft.source_id,binding.pk)
+   self.assertEqual(draft.body,'TX-001')
+   revision=d.revise(actor,case.pk,draft.pk,'Reviewed reference TX-001',expected=rev(case))
+   approval=d.review(reviewer,case.pk,revision.pk,'approve',expected=rev(case))
+   report=d.report(reviewer,case.pk,revision.pk)
+   self.assertTrue(report['currently_approved'])
+   self.assertEqual(report['review'],approval.pk)
+   self.assertEqual(report['parent'],draft.pk)
+   self.assertEqual(report['body'],revision.body)
+   self.assertFalse(report['ledger_posted'])
+   self.assertFalse(report['sent'])
  def test_unknown_selected_adapter_field_never_becomes_zero_or_empty(self):
   from adapters.ledger_projection import LedgerProjectionAdapter
   f=self.f;report=ledger.report(f['actor'],f['case'].pk,f['lineage'].pk);report['incumbent']['incumbent_version']=None
@@ -135,7 +183,13 @@ class LedgerAgentTests(TestCase):
    with self.assertRaises(ValidationError):d.approved_evidence(f['actor'],f['case'].pk,draft.pk)
    d.review(f['reviewer'],f['case'].pk,draft.pk,'approve');value=d.approved_evidence(f['actor'],f['case'].pk,draft.pk);self.assertEqual(value['body'],draft.body);self.assertFalse(value['posted']);self.assertFalse(value['owner_acceptance_granted'])
    with self.assertRaises(PermissionDenied):d.approved_evidence(f['reviewer'],f['case'].pk,draft.pk)
-   self.client.force_login(f['actor']);url=reverse('ledger_approved_evidence',args=[f['case'].pk,draft.pk]);self.assertEqual(self.client.get(url).status_code,200);d.review(f['reviewer'],f['case'].pk,draft.pk,'withdraw');self.assertEqual(self.client.get(url).status_code,409);self.assertEqual(d.report(f['actor'],f['case'].pk,draft.pk)['body'],draft.body)
+   self.assertEqual(value['review'],d.report(f['actor'],f['case'].pk,draft.pk)['review'])
+   d.review(f['reviewer'],f['case'].pk,draft.pk,'withdraw',expected=rev(f['case']))
+   with self.assertRaises(ValidationError):d.approved_evidence(f['actor'],f['case'].pk,draft.pk)
+   historical=d.report(f['actor'],f['case'].pk,draft.pk)
+   self.assertFalse(historical['currently_approved'])
+   self.assertEqual(historical['body'],draft.body)
+   self.assertEqual([item['verdict'] for item in historical['review_history']],['withdraw','approve'])
  def test_adversarial_provider_actions_rejected_and_safe_human_correction_remains_cited(self):
   f=self.f
   with endpoint() as remote:

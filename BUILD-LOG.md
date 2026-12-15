@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Verify the combined release
+
+Checked both lead accounts on the combined Finance, chat and Setup release. Reconciled existing work references, confirmed that the old staff templates cannot load, and corrected the developer handoff. Moved tests for assistant entry, private source access, shared bids and ledger decisions to the live API and native services. See the [production checks](BUILD-TESTS.md#15-december-2026--production-chat-rehearsal-and-django-retirement).
+
 ## 15 December 2026 · Reproduce a mixed QuickBooks reading
 
 During a production rehearsal three of seven summary inputs expired while the presenter explored other questions. The worker rechecked those three. The visible figures matched, but the browser test had incorrectly required an instant reply. Updated the test to request a fresh baseline before measuring reuse. Added separate checks for a single expired input, a missing response, workbook notes and different failures for the same report in two months.

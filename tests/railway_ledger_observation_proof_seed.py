@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case, Evidence
@@ -86,8 +85,8 @@ def prepare():
             or Evidence.objects.filter(case=case,kind='quickbooks_verification',pk__in=data['observations'].values()).count()!=2):
         raise RuntimeError('Preserve exact original source and only held supplied observation history.')
     return {**data,'case':str(case.pk),'preserved':not created,'file_name':PNG_NAME,
-            'observation_path':reverse('factory_work_response',args=[work.pk]),
-            'decision_path':reverse('factory_invoice_decision',args=[work.pk]),
+            'observation_path':f'/api/v1/work/{work.pk}/incumbent-reference/observations',
+            'decision_path':f'/api/v1/work/{work.pk}/incumbent-reference',
             'latest_check':LedgerCheck.objects.filter(lineage=lineage).order_by('-pk').values_list('pk',flat=True).first()}
 
 

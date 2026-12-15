@@ -1,5 +1,15 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Production chat rehearsal and Django retirement
+
+At `9ae4a875d`, API, worker and frontend files matched GitHub in production and design acceptance. Both hosts served identical assistant portraits and speech assets. Railway passed 6,445 frontend tests in 302 files, 138 focused PostgreSQL tests with external fixtures, and 11 staff API and recovery checks. A scan of 1,674 Django sources found no dangling imports or asset references from the retired archive. All nine recovery templates have callers. Staff settings resolved none of the 333 distinct former or recovery template names. The old login, work, invitation and static URLs returned JSON 404 responses.
+
+Signed-in production Chromium answered 128 Finance and 80 PMO turns. All 13 conversations were archived. The four work references linked to unchanged, existing records. Neither account created work. All 24 available starts reached an input prompt and were cancelled. Each of the four report types produced a private Excel draft with missing inputs marked unknown. A two-period comparison disclosed its oldest reading and reuse count in both chat and Excel. Two synthetic microphone captures produced editable text. Both assistants shortened a requested draft and retained the requested phrase.
+
+The median visible response across the 208 turns took 598 ms. The 95th percentile was 3.64 seconds. A fresh monthly summary took 3.19 seconds and a repeat took 434 ms. At 1280 × 720, the live template check took 6.37 seconds and the next private draft took 739 ms. First briefings can take several seconds while the server checks current work and access. These measurements describe the rehearsal.
+
+The tests that used staff pages for assistant navigation, agent evidence, shared bids and ledger review now use the authenticated API and native services. Initial isolated Railway runs passed 14 navigation tests, six focused ledger work tests and three private proof tests. The backend workflow runs the complete eleven migrated modules in three PostgreSQL jobs. Historical page assertions in other modules are outside this release suite.
+
 ## 15 December 2026 · Joint release and per-input expiry
 
 The merged application at 2cf32b0e3 matched both Railway deployments across the API, worker and frontend. The 19 checked portraits and voice assets matched. Retired staff page URLs returned JSON 404s. Both assistant routes opened and the recovery templates were unavailable from staff settings. The isolated Railway source comparison covered 3,602 files with no differences. PostgreSQL runs of 141, 76 and 241 tests passed, covering 420 distinct chat tests across 55 modules.

@@ -4,7 +4,6 @@ from datetime import timedelta
 from django.test import TestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity.models import Grant
 from apps.core.evidence_access import public_evidence,public_agent_runs
@@ -44,7 +43,19 @@ class FactoryLedgerTests(TestCase):
     def test_native_chain_current_history_and_read_preservation(self):
         w,x=self.accepted();f=self.f;p=flow.verify(self.work,f['actor']);self.assertFalse(p['posting_performed']);self.assertFalse(p['native_authenticity_verified']);self.assertFalse(p['financial_completeness_verified'])
         self.assertTrue(self.work.activities.filter(kind='ACT04',status='succeeded').exists());self.assertEqual(LedgerLineage.objects.count(),1)
-        self.client.force_login(f['actor']);before=self.rows();response=self.client.get('/work/'+str(self.work.pk)+'/');self.assertContains(response,'Supplied incumbent transaction reference');self.assertContains(response,'Private scoped agent activity');self.assertContains(response,'current at that time');self.assertEqual(before,self.rows())
+        self.client.force_login(f['actor'])
+        before = self.rows()
+        path = f'/api/v1/work/{self.work.pk}'
+        self.assertEqual(self.client.get(path).json()['state'], 'verified')
+        source = self.client.get(path + '/incumbent-reference')
+        self.assertEqual(source.status_code, 200, source.content)
+        self.assertIn('no-store', source['Cache-Control'])
+        self.assertEqual(source.json()['verified']['lineage_id'], w.pk)
+        self.assertEqual(source.json()['verified']['check_id'], x.pk)
+        self.assertFalse(source.json()['verified']['posting_performed'])
+        history = self.client.get(path + '/history').json()['items']
+        self.assertTrue(any(item['actor_kind'] == 'worker' for item in history))
+        self.assertEqual(before, self.rows())
         self.assertEqual(flow.start(f['actor'],f['case'].pk,'ledger-1',self.source.pk,None,rev(f['case'])).pk,self.work.pk)
         review(f,x,'reject');self.assertTrue(flow.projection(f['actor'],self.work)['readiness_changed'])
         with self.assertRaises(ValidationError):flow.verify(self.work,f['actor'])
@@ -89,7 +100,14 @@ class FactoryLedgerTests(TestCase):
     def test_private_reader_and_generic_disclosure_denied(self):
         self.accepted();f=self.f
         self.assertFalse(public_evidence(Evidence.objects.all()).filter(pk=self.work.source_head_id).exists());self.assertFalse(public_agent_runs(AgentRun.objects.all()).filter(process_id='F01').exists())
-        Grant.objects.filter(case=f['case'],user=f['reviewer'],action='ledger.private.read').update(active=False);self.client.force_login(f['reviewer']);before=self.rows();r=self.client.get('/work/'+str(self.work.pk)+'/');self.assertIn(r.status_code,[403,404]);self.assertEqual(before,self.rows())
+        Grant.objects.filter(case=f['case'],user=f['reviewer'],action='ledger.private.read').update(active=False)
+        self.client.force_login(f['reviewer'])
+        before = self.rows()
+        for suffix in ('', '/incumbent-reference', '/history'):
+            denied = self.client.get(f'/api/v1/work/{self.work.pk}{suffix}')
+            self.assertIn(denied.status_code, (403, 404))
+            self.assertNotIn('source', denied.json())
+        self.assertEqual(before, self.rows())
 
     def test_live_investigation_requires_exact_private_reader_and_worker_claim(self):
         from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
@@ -98,26 +116,25 @@ class FactoryLedgerTests(TestCase):
         f = self.f
         reader = f['reviewer']
         self.client.force_login(reader)
-        path = reverse('factory_detail', args=[self.work.pk])
-        decision = reverse('factory_invoice_decision', args=[self.work.pk])
         label = 'Investigating the supplied ledger reference.'
-        self.assertNotContains(self.client.get(path), label)
         api = f'/api/v1/work/{self.work.pk}'
+        self.assertNotIn('current_activity', self.client.get(api).json())
 
         class ObserveInvestigation(SyntheticFactoryCoordinator):
             def choose(provider, context):
                 self.assertEqual(context['eligible'], ['ACT04'])
-                page = self.client.get(path)
-                self.assertContains(page, label)
-                self.assertContains(page, 'data-work-watch')
-                self.assertEqual(self.client.get(api).json()['current_activity'], {'label': label, 'watching': True})
-                self.assertNotContains(self.client.get(decision), label)
+                active = self.client.get(api)
+                self.assertEqual(active.status_code, 200, active.content)
+                self.assertEqual(active.json()['current_activity'], {'label': label, 'watching': True})
+                panel = self.client.get(api + '/incumbent-reference')
+                self.assertEqual(panel.status_code, 200, panel.content)
+                self.assertNotContains(panel, label)
+                self.assertEqual(panel.json()['review_options'], [])
                 for actor, action in ((reader, 'ledger.private.read'), (f['actor'], 'agent.ledger')):
                     grant = Grant.objects.filter(case=f['case'], user=actor, action=action)
                     self.assertTrue(grant.filter(active=True).exists())
                     grant.update(active=False)
                     try:
-                        self.assertNotIn(label, self.client.get(path).content.decode())
                         reduced = self.client.get(api)
                         if reduced.status_code == 200:
                             self.assertNotIn('current_activity', reduced.json())
@@ -125,12 +142,11 @@ class FactoryLedgerTests(TestCase):
                             self.assertIn(reduced.status_code, (403, 404))
                     finally:
                         grant.update(active=True)
-                self.assertContains(self.client.get(path), label)
+                self.assertEqual(self.client.get(api).json()['current_activity'], {'label': label, 'watching': True})
                 self.assertFalse(LedgerLineage.objects.filter(case=f['case']).exists())
                 return super().choose(context)
 
         self.assertTrue(factory.run_once(self.work.pk, provider=ObserveInvestigation()))
-        self.assertNotContains(self.client.get(path), label)
         self.assertNotIn('current_activity', self.client.get(api).json())
         self.assertTrue(self.work.activities.filter(kind='ACT04', status='succeeded').exists())
         self.assertFalse(LedgerLineage.objects.filter(case=f['case']).exists())
@@ -156,11 +172,18 @@ class FactoryLedgerTests(TestCase):
         self.assertIsNone(flow.lineage(self.work))
         self.assertEqual(LedgerLineage.objects.filter(case=f['case']).count(),1)
         self.client.force_login(f['actor'])
-        url=reverse('factory_invoice_recovery',args=[self.work.pk]);page=self.client.get(url)
-        self.assertContains(page,'Source evidence comparison');self.assertContains(page,'Correct the original lineage')
-        self.assertEqual(self.client.post(url,{'action':'correct','revision':self.work.revision,
-                         'case_revision':rev(f['case']),'evidence_id':self.source.pk,'predecessor_id':earlier.pk,
-                         'reason':'The selected evidence is a correction to the original lineage.'}).status_code,302)
+        root = f'/api/v1/work/{self.work.pk}'
+        panel = self.client.get(root + '/incumbent-reference').json()
+        self.assertEqual((panel['stage'], panel['conflict_id']), ('duplicate', earlier.pk))
+        self.assertEqual(panel['source_id'], self.source.pk)
+        response = self.client.post(root + '/corrections', {
+            'line': flow.DEFINITION, 'expected_revision': panel['expected_revision'],
+            'case_revision': panel['case_revision'],
+            'source': {'evidence_id': self.source.pk, 'predecessor_id': earlier.pk},
+            'reason': 'The selected evidence is a correction to the original lineage.',
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['work_id'], self.work.pk)
         self.advance();self.assertEqual(flow.lineage(self.work).predecessor_id,earlier.pk)
     def test_focused_observation_and_rejection_require_fresh_proof(self):
         self.start();self.advance();f=self.f;w=flow.lineage(self.work)
@@ -168,17 +191,25 @@ class FactoryLedgerTests(TestCase):
                                       'transaction_date','accounting_period','treatment_evidence_id']}
         value.update(state='found',observed_at=(timezone.now()-timedelta(seconds=1)).isoformat(),incumbent_version='sync-1')
         proof=evidence(f,'quickbooks_verification',value)
-        observe=reverse('factory_work_response',args=[self.work.pk]);decision=reverse('factory_invoice_decision',args=[self.work.pk])
-        command={'action':'observe','revision':self.work.revision,'case_revision':rev(f['case']),
-                 'target':w.pk,'evidence':proof.pk,'outcome':'unknown'}
-        self.client.force_login(f['actor']);self.assertContains(self.client.get(observe),'What you found')
-        self.assertContains(self.client.post(observe,command),'The selected outcome must match the supplied evidence.')
-        self.assertFalse(w.checks.exists())
-        self.assertEqual(self.client.post(observe,{**command,'outcome':'found'}).status_code,302)
-        check=w.checks.get();self.client.force_login(f['reviewer'])
-        self.assertContains(self.client.get(decision),'Independent Finance decision')
         url = f'/api/v1/work/{self.work.pk}/incumbent-reference'
+        self.client.force_login(f['actor'])
+        current = self.client.get(url).json()
+        self.assertTrue(current['can_observe'])
+        command = {'action': 'observe', 'expected_revision': current['expected_revision'],
+                   'case_revision': current['case_revision'], 'lineage_id': w.pk,
+                   'evidence_id': proof.pk, 'outcome': 'unknown'}
+        mismatch = self.client.post(url, command, content_type='application/json')
+        self.assertEqual(mismatch.status_code, 422, mismatch.content)
+        self.assertIn('selected outcome must match', mismatch.json()['message'])
+        self.assertFalse(w.checks.exists())
+        response = self.client.post(url, {**command, 'outcome': 'found'}, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        check = w.checks.get()
+        self.assertEqual(response.json()['record_id'], check.pk)
+        self.assertEqual(self.client.get(url).json()['review_hold_code'], 'independent_reviewer_required')
+        self.client.force_login(f['reviewer'])
         panel = self.client.get(url).json()
+        self.assertCountEqual(panel['review_options'], ['approve', 'reject'])
         response = self.client.post(url, {'action': 'review', 'expected_revision': panel['expected_revision'],
             'case_revision': panel['case_revision'], 'check_id': check.pk, 'evidence_id': f['e'].pk,
             'verdict': 'reject', 'reason': 'Sample evidence does not establish the reference.'},
@@ -189,8 +220,7 @@ class FactoryLedgerTests(TestCase):
         self.assertEqual(rejected['latest_decision']['id'], response.json()['record_id'])
         self.assertEqual(rejected['latest_decision']['reason'], 'Sample evidence does not establish the reference.')
         self.assertEqual(rejected['review_options'], [])
-        self.assertContains(self.client.get(decision),'Sample evidence does not establish the reference.')
-        self.assertNotContains(self.client.get(decision),'Approve supplied reference')
+        self.assertIsNone(rejected['verified'])
         with self.assertRaisesMessage(ValidationError,'Supply fresh evidence'):
             ledger.review(f['reviewer'],f['case'].pk,check.pk,f['e'].pk,'approve',rev(f['case']))
         with self.assertRaisesMessage(ValidationError,'Supply fresh evidence'):
@@ -203,24 +233,40 @@ class FactoryLedgerTests(TestCase):
         with self.assertRaises(ValidationError):flow.command(f['reviewer'],self.work.pk,self.work.revision,rev(f['case']),'review',1,f['e'].pk,'approve')
 
     def test_exact_http_intake_and_commands_reject_extra_fields(self):
-        f=self.f;self.client.force_login(f['actor'])
-        from django.urls import reverse
         from apps.core.presentation import workspace_name
-        create_url=reverse('factory_create')
-        choice=self.client.get(create_url, {'definition':flow.DEFINITION})
-        self.assertContains(choice, workspace_name(f['case']))
-        self.assertContains(choice, 'Choose workspace')
+
+        f = self.f
+        self.client.force_login(f['actor'])
+        choice = self.client.get('/api/v1/lines/projects', {'line': flow.DEFINITION})
+        self.assertEqual(choice.status_code, 200, choice.content)
+        project = next(item for item in choice.json()['items'] if item['case_id'] == str(f['case'].pk))
+        self.assertIn(workspace_name(f['case']), project['title'])
         self.assertNotContains(choice, 'Case object (')
-        response=self.client.post(create_url,{'definition':flow.DEFINITION,'case':str(f['case'].pk),'key':'http-ledger','revision':rev(f['case']),'evidence_id':self.source.pk,'predecessor_id':''})
-        self.assertEqual(response.status_code,302,response.content);self.work=FactoryWork.objects.get(key='http-ledger');self.advance()
-        before=self.rows();r=self.client.post('/work/'+str(self.work.pk)+'/',{'action':'observe','revision':self.work.revision,'case_revision':rev(f['case']),'target':flow.lineage(self.work).pk,'evidence':self.source.pk,'post_to_quickbooks':'yes'});self.assertEqual(r.status_code,200);self.assertEqual(before,self.rows())
+        body = {'line': flow.DEFINITION, 'case_id': project['case_id'], 'case_revision': project['case_revision'],
+                'idempotency_key': 'http-ledger', 'intake': {'evidence_id': self.source.pk, 'predecessor_id': None}}
+        response = self.client.post('/api/v1/work', body, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.work = FactoryWork.objects.get(pk=response.json()['work_id'], key='http-ledger')
+        self.advance()
+        url = f'/api/v1/work/{self.work.pk}/incumbent-reference'
+        panel = self.client.get(url).json()
+        before = self.rows()
+        refused = self.client.post(url, {'action': 'observe', 'expected_revision': panel['expected_revision'],
+            'case_revision': panel['case_revision'], 'lineage_id': panel['lineage_id'],
+            'evidence_id': self.source.pk, 'outcome': 'found', 'post_to_quickbooks': 'yes'},
+            content_type='application/json')
+        self.assertEqual(refused.status_code, 422, refused.content)
+        self.assertEqual(refused.json()['code'], 'invalid_input')
+        self.assertEqual(before, self.rows())
         checked = verify(f, flow.lineage(self.work), {'state': 'unknown'})
         self.assertEqual(checked.status, 'held')
-        page = self.client.get(reverse('factory_work_response', args=[self.work.pk]))
-        self.assertContains(page, 'Latest supplied observation')
-        self.assertContains(page, 'Needs further evidence before Finance can verify the reference.')
-        detail = self.client.get(reverse('factory_detail', args=[self.work.pk]))
-        self.assertContains(detail, 'Earlier source to correct')
+        detail = self.client.get(url)
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()['check_id'], checked.pk)
+        self.assertEqual(detail.json()['observation']['state'], 'unknown')
+        self.assertIsNone(detail.json()['verified'])
+        self.assertEqual(detail.json()['review_options'], [])
+        self.assertIn('predecessor_id', detail.json())
         self.assertNotContains(detail, 'LedgerLineage object')
         self.assertFalse(checked.decisions.exists())
     def test_recheck_current_observation_reuses_lineage_and_budget(self):

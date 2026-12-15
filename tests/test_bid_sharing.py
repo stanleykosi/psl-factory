@@ -5,14 +5,13 @@ from unittest.mock import patch
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents import assistant
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
 from apps.documents.contracts import digest
 from apps.identity.models import Grant
-from apps.pmo import bid_sharing as sharing, rfp, winning_answers
+from apps.pmo import bid_sharing as sharing, rfp, rfp_intake_upload, winning_answers
 from apps.pmo.models import RFPCase
 from apps.workflows import factory, factory_rfp
 from tests.factory_rfp_helpers import configured, reviewed_document, start
@@ -41,35 +40,54 @@ class BidSharingTests(TestCase):
     def publish(self):
         return sharing.set_visibility(self.owner, self.source, self.bid.pk, 'public', 0)
 
+    def upload_bid(self, owner, case, reference):
+        from tests.test_rfp_intake_upload import word_file
+
+        file = word_file()
+        original = file.read()
+        file.seek(0)
+        with patch('adapters.case_uploads.put'):
+            intake = rfp_intake_upload.record(owner, case.pk, reference, timezone.now(), 'unknown',
+                None, None, 'Client sent their brief.', rev(case), file)
+        self.assertEqual(intake.rfp.current_intake_id, intake.pk)
+        return intake, original
+
     def test_public_opens_original_and_reuse_then_private_withdraws_both(self):
         user, workspace = self.member, self.target
         self.client.force_login(user)
-        url = reverse('bid_record', args=[workspace.pk, self.bid.pk])
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertFalse(sharing.available(user, workspace).filter(pk=self.bid.pk).exists())
         self.assertFalse(Grant.objects.filter(user=user, case=self.source).exists())
         public = self.publish()
-        page = self.client.get(url)
+        url = f'/api/v1/projects/{workspace.pk}/assistant/shared-bids/{self.bid.pk}/releases/{public.pk}'
+        entries = [row['value'] for row in self.client.get(url).json()['entries']]
         for fact in (self.body, 'Client confirmed the award.', self.response.matrix[0]['response']):
-            self.assertContains(page, fact)
-        self.assertNotContains(page, 'Save sharing')
-        self.assertEqual(self.client.post(url, {'action':'sharing', 'visibility':'private'}).status_code, 403)
+            self.assertIn(fact, entries)
+        self.assertFalse(sharing.owns(user, self.bid))
+        with self.assertRaises(PermissionDenied):
+            sharing.set_visibility(user, workspace, self.bid.pk, 'private', public.pk)
         self.assertFalse(sharing.workspaces(user).filter(pk=self.source.pk).exists())
         _, pin, citation = winning_answers.options(user, workspace)[0]
         self.assertEqual(citation['url'], url)
         self.assertEqual(winning_answers.read(user, workspace, pin), citation)
         chat = AssistantConversation.objects.create(actor=user, case=workspace, persona='tola')
-        sources, _ = assistant.tool_context(chat)
+        question = 'What did the client request?'
+        sources, _ = assistant.tool_context(chat, question=question)
         self.assertIn(self.body, str(sources))
         selected = next(s for s in sources if s['url'] == url)
-        AssistantTurn.objects.create(pk=uuid4(), conversation=chat, question='What did the client request?',
+        AssistantTurn.objects.create(pk=uuid4(), conversation=chat, question=question,
             status='answered', answer=self.body, sources=[selected], context_hash=digest(sources))
+        thread = f'/api/v1/assistant/conversations/{chat.pk}'
+        self.assertEqual(self.client.get(thread).json()['messages'][0]['answer'], self.body)
         sharing.set_visibility(self.owner, self.source, self.bid.pk, 'private', public.pk)
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(winning_answers.options(user, workspace), [])
         with self.assertRaises(PermissionDenied):
             winning_answers.read(user, workspace, pin)
         self.assertNotIn(self.body, str(assistant.tool_context(chat)))
-        self.assertNotContains(self.client.get(reverse('assistant_thread', args=[chat.pk])), self.body)
+        withdrawn = self.client.get(thread)
+        self.assertNotContains(withdrawn, self.body)
+        message = withdrawn.json()['messages'][0]
+        self.assertEqual((message['status'], message['answer'], message['sources']), ('source_changed', None, []))
         own = SimpleNamespace(actor=self.owner, case=self.source, persona='tola')
         self.assertIn(self.body, str(sharing.chat_sources(own)))
 
@@ -99,48 +117,42 @@ class BidSharingTests(TestCase):
 
     def test_file_download_and_extracted_text_follow_the_same_visibility(self):
         from tests.test_rfp import fixture
-        from tests.test_rfp_intake_upload import PRIVATE_TEXT, word_file
+        from tests.test_rfp_intake_upload import PRIVATE_TEXT
 
         owner, case = setup_case(username='uploaded-bid-owner')
         _, _, evidence, _, _ = fixture(record_intake=False, context=(owner, case))
         self.client.force_login(owner)
-        file = word_file()
-        original = file.read()
-        file.seek(0)
-        with patch('adapters.case_uploads.put'):
-            page = self.client.post(reverse('rfp', args=[case.pk]), {'action':'intake', 'revision':rev(case),
-                'reference':'ORIGINAL-DOCUMENT', 'received_at':timezone.now().isoformat(), 'deadline_status':'unknown',
-                'note':'Client sent their brief.', 'rfp_file':file})
-            self.assertEqual(page.status_code, 302)
+        intake, original = self.upload_bid(owner, case, 'ORIGINAL-DOCUMENT')
         bid = RFPCase.objects.get(case=case)
         rfp.assign(owner, case.pk, owner, 'CEO', evidence['policy_decision'].pk, 'Original bid owner.', rev(case))
         public = sharing.set_visibility(owner, case, bid.pk, 'public', 0)
-        self.client.force_login(self.member)
-        url = reverse('bid_original_file', args=[self.target.pk, bid.pk])
+        receipt = self.client.get(f'/api/v1/received-bids/{case.pk}/receipts/{intake.pk}').json()
+        download = receipt['original']['download_url']
+        url = f'/api/v1/projects/{self.target.pk}/assistant/shared-bids/{bid.pk}/releases/{public.pk}'
         chat = SimpleNamespace(actor=self.member, case=self.target, persona='tola')
         with patch('adapters.case_uploads.read', return_value=original) as storage:
-            self.assertEqual(b''.join(self.client.get(url).streaming_content), original)
+            self.assertEqual(b''.join(self.client.get(download).streaming_content), original)
+            self.client.force_login(self.member)
+            # A shared release exposes the original text, without granting access to the owner's project.
+            self.assertEqual(self.client.get(download).status_code, 404)
+            visible = sharing.available(self.member, self.target).get(pk=bid.pk)
+            self.assertEqual(sharing.visible_attachment(self.member, visible), storage.call_args.args[0])
+            self.assertContains(self.client.get(url), PRIVATE_TEXT)
             self.assertIn(PRIVATE_TEXT, str(sharing.chat_sources(chat, 'ORIGINAL-DOCUMENT')))
             sharing.set_visibility(owner, case, bid.pk, 'private', public.pk)
             storage.reset_mock()
             self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertFalse(sharing.available(self.member, self.target).filter(pk=bid.pk).exists())
             self.assertNotIn(PRIVATE_TEXT, str(sharing.chat_sources(chat, 'ORIGINAL-DOCUMENT')))
             storage.assert_not_called()
 
     def test_assistant_reads_the_received_document_first_or_says_it_could_not(self):
         from tests.test_rfp import fixture
-        from tests.test_rfp_intake_upload import PRIVATE_TEXT, word_file
+        from tests.test_rfp_intake_upload import PRIVATE_TEXT
 
         owner, case = setup_case(username='document-first-owner')
         fixture(record_intake=False, context=(owner, case))
-        self.client.force_login(owner)
-        file = word_file()
-        original = file.read()
-        file.seek(0)
-        with patch('adapters.case_uploads.put'):
-            self.client.post(reverse('rfp', args=[case.pk]), {'action':'intake', 'revision':rev(case),
-                'reference':'DOCUMENT-FIRST', 'received_at':timezone.now().isoformat(), 'deadline_status':'unknown',
-                'note':'Client sent their brief.', 'rfp_file':file})
+        _, original = self.upload_bid(owner, case, 'DOCUMENT-FIRST')
         chat = SimpleNamespace(actor=owner, case=case, persona='tola')
         # A general question ("what is this project about?") gets the document itself, ahead of the intake notes.
         with patch('adapters.case_uploads.read', return_value=original):

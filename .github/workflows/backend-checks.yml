@@ -122,6 +122,17 @@ jobs:
               tests.test_quickbooks_native_link tests.test_quickbooks_mcp_native
               tests.test_invoice_processing_seed tests.test_invoice_recipient_stale
               tests.test_invoice_walkthrough_stations
+          - group: Staff navigation and private sources
+            suites: >-
+              tests.test_design_consolidation tests.test_factory_console
+              tests.test_bid_sharing tests.test_agent_data tests.test_agent_source_visibility
+          - group: Ledger references and proof
+            suites: >-
+              tests.test_factory_ledger tests.test_factory_ledger_observation_proof
+          - group: Ledger agents and operator recovery
+            suites: >-
+              tests.test_ledger_agents tests.test_ledger_operations
+              tests.test_ledger_resolution tests.test_ledger_review_preview
           - group: History and permissions
             suites: >-
               tests.test_assistant_history tests.test_department_assistant

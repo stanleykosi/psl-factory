@@ -5,7 +5,6 @@ from django.test import TestCase
 from django.utils import timezone
 from django.db import transaction,connection,DatabaseError
 from django.core.exceptions import ValidationError,PermissionDenied
-from django.urls import reverse
 from apps.finance import ledger,ledger_resolution as d
 from apps.policy.ledger_validators import RESOLUTION,RULES
 from apps.policy.services import transition
@@ -13,7 +12,6 @@ from apps.identity.models import Grant
 from apps.core.evidence_access import public_evidence,public_timeline
 from .ledger_resolution_helpers import fixture,aliases,propose,confirm,fresh,current,second_case
 from .ledger_helpers import evidence,policy,capture,verify,review
-from .helpers import rev
 
 class LedgerResolutionTests(TestCase):
  @classmethod
@@ -122,8 +120,52 @@ class LedgerResolutionTests(TestCase):
   with self.assertRaises(ValidationError):propose(f,a,[b])
   policy(f,RESOLUTION,dict(f['conflicts'],allow_cross_case=True));policy(g,RESOLUTION,dict(f['conflicts'],allow_cross_case=True));Grant.objects.filter(case=g['case'],user=f['actor'],action='ledger.resolve').update(active=False)
   with self.assertRaises(PermissionDenied):propose(f,a,[b])
- def test_actual_staff_forms_independent_review_and_no_store(self):
-  f=self.f;a,b=aliases(f);self.client.force_login(f['actor']);url=reverse('ledger',args=[f['case'].pk]);response=self.client.post(url,{'action':'resolve','revision':rev(f['case']),'selected':a.pk,'members':[a.pk,b.pk],'retired':[b.pk],'mode':'duplicate_alias','reference':'ui','predecessor':'','evidence':f['resolution_evidence'].pk,'reason':'Human chooses duplicate alias'});self.assertEqual(response.status_code,302);r=d.Resolution.objects.get();self.client.force_login(f['reviewer']);response=self.client.post(url,{'action':'resolve_review','revision':rev(f['case']),'resolution':r.pk,'verdict':'confirm','evidence':f['resolution_review_evidence'].pk});self.assertEqual(response.status_code,302);self.assertEqual(d.accepted(r)[0].verdict,'confirm');response=self.client.get(url);self.assertEqual(response['Cache-Control'],'no-store');self.assertContains(response,'Human claim dispositions')
+ def test_staff_resolution_api_lists_exact_dispositions_and_independent_review_without_caching(self):
+  f=self.f
+  selected,duplicate=aliases(f)
+  url=f"/api/v1/projects/{f['case'].pk}/incumbent-resolutions"
+  self.client.force_login(f['actor'])
+  page=self.client.get(url)
+  self.assertEqual(page.status_code,200,page.content)
+  self.assertIn('no-store',page['Cache-Control'])
+  self.assertEqual({row['id'] for row in page.json()['claims']},{selected.pk,duplicate.pk})
+  proofs={row['kind']:row['id'] for row in page.json()['resolution_evidence']}
+  self.assertEqual(proofs['ledger_resolution'],f['resolution_evidence'].pk)
+  request={'action':'propose','case_revision':page.json()['case_revision'],'selected_id':selected.pk,
+           'member_ids':[selected.pk,duplicate.pk],'retired_ids':[duplicate.pk],'mode':'duplicate_alias',
+           'reference':'staff-selection','predecessor_id':None,'evidence_id':proofs['ledger_resolution'],
+           'reason':'Human chooses duplicate alias'}
+  proposed=self.client.post(url,request,content_type='application/json')
+  self.assertEqual(proposed.status_code,201,proposed.content)
+  resolution=d.Resolution.objects.get(pk=proposed.json()['id'])
+  self.assertEqual(resolution.actor_id,f['actor'].pk)
+  self.assertFalse(resolution.reviews.exists())
+
+  self.client.force_login(f['reviewer'])
+  pending=self.client.get(url).json()
+  packet,=pending['resolutions']
+  self.assertEqual(packet['id'],resolution.pk)
+  self.assertFalse(packet['current_reviewed'])
+  self.assertIsNone(packet['last_review_id'])
+  self.assertEqual({row['lineage_id']:row['disposition'] for row in packet['members']},
+                   {selected.pk:'selected',duplicate.pk:'retired'})
+  decision={'action':'review','case_revision':pending['case_revision'],'resolution_id':packet['id'],
+            'verdict':'confirm','evidence_id':f['resolution_review_evidence'].pk}
+  confirmed=self.client.post(url,decision,content_type='application/json')
+  self.assertEqual(confirmed.status_code,201,confirmed.content)
+  review_row,members=d.accepted(resolution)
+  self.assertEqual(review_row.actor_id,f['reviewer'].pk)
+  self.assertNotEqual(review_row.actor_id,resolution.actor_id)
+  self.assertEqual(review_row.verdict,'confirm')
+  self.assertEqual({member.lineage_id for member in members},{selected.pk,duplicate.pk})
+  reviewed=self.client.get(url)
+  self.assertEqual(reviewed.status_code,200,reviewed.content)
+  self.assertIn('no-store',reviewed['Cache-Control'])
+  packet,=reviewed.json()['resolutions']
+  self.assertTrue(packet['current_reviewed'])
+  self.assertEqual(packet['last_review_id'],confirmed.json()['id'])
+  self.assertEqual(packet['last_verdict'],'confirm')
+  self.assertNotContains(reviewed,f['resolution_review_evidence'].body)
  def test_agent_and_generic_evidence_do_not_expose_cross_case_sources_or_execute_decisions(self):
   f=self.f;a,b=aliases(f);propose(f,a,[b]);from apps.agents.ledger import investigate
   value=investigate(f['actor'],f['case'].pk);self.assertFalse(value.result['resolution_decision_executed']);self.assertFalse(value.result['cross_case_source_details_read']);self.assertFalse(d.Review.objects.exists());self.assertFalse(public_evidence(f['case'].evidence.all()).filter(kind='ledger_resolution').exists());self.assertFalse(public_timeline(f['case']).filter(action__startswith='agent.data.ledger_resolution').exists())
