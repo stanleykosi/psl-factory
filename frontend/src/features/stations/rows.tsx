@@ -181,7 +181,8 @@ export type Choice = { value: string; label: string };
 /** A group of one-of-many choices: joined options for a few short ones, a radio list when there are many or long ones. A read-only group keeps only the chosen one. */
 export function ChoiceGroup({ label, choices, value, onChange, readOnly = false }: { label: string; choices: Choice[]; value: string | null; onChange: (value: string) => void; readOnly?: boolean }) {
   const phone = useIsPhone();
-  const short = choices.length <= 4 && choices.every((c) => c.label.length <= 28);
+  const words = Math.max(...choices.map((c) => c.label.length));
+  const short = choices.length <= 4 ? words <= 28 : choices.length <= 7 && !phone && words <= 14;
   if (!short) return <RadioGroup hideLegend legend={label} options={choices} value={value ?? undefined} onChange={onChange} disabled={readOnly} className="st-choices" />;
   return <Segmented label={label} options={choices.map((c) => ({ ...c, disabled: readOnly && value !== c.value }))} value={value ?? undefined} onChange={onChange} phone={phone} className="st-choices" />;
 }
