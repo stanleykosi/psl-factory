@@ -1,6 +1,5 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.identity.models import Grant
 from apps.pmo import rfp
@@ -18,27 +17,29 @@ class FactoryRFPPricingTests(TestCase):
     def test_pricing_keeps_supplied_legacy_reference_separate_from_calculated_amounts(self):
         actor, case = self.data['actor'], self.data['case']
         self.client.force_login(actor)
-        url = reverse('factory_rfp_pricing', args=[self.work.pk])
+        url = f'/api/v1/work/{self.work.pk}/bid-pricing'
         initial_revision = rev(case)
-        page = self.client.get(url)
-        self.assertContains(page, 'A costing reference was supplied. Its calculated amounts are unavailable here.')
-        self.assertContains(page, 'Not yet recorded')
-        self.assertContains(self.client.get(reverse('factory_detail', args=[self.work.pk])),
-                            f'href="{url}"')
+        page = self.client.get(url).json()
+        self.assertEqual(page['costing_note'], 'A costing reference was supplied. Its calculated amounts are unavailable here.')
+        self.assertEqual(page['amounts'], [])
+        self.assertEqual({row['status'] for row in page['approvals']}, {'Not yet recorded'})
+        self.assertEqual(self.client.post(url, {}, content_type='application/json').status_code, 422)
         self.assertEqual(rev(case), initial_revision)
-        self.assertEqual(self.client.post(url, {}).status_code, 405)
         Grant.objects.filter(case=case, user=actor, action='costing.source.read').update(active=False)
-        self.assertContains(self.client.get(url), 'Your access does not include the calculation amounts.')
+        denied = self.client.get(url).json()
+        self.assertEqual(denied['costing_note'], 'Your access does not include the calculation amounts.')
+        self.assertFalse(denied['amounts'])
 
     def test_exact_recorded_proposal_decisions_and_current_access(self):
         actor, case, evidence = self.data['actor'], self.data['case'], self.data['evidence']
         response = test_rfp.response(actor, case, evidence)
         test_rfp.approve(actor, case, evidence, response)
         self.client.force_login(actor)
-        url = reverse('factory_rfp_pricing', args=[self.work.pk])
-        page = self.client.get(url)
-        self.assertContains(page, 'Proposal version')
-        self.assertContains(page, 'Approved', count=4)
+        url = f'/api/v1/work/{self.work.pk}/bid-pricing'
+        page = self.client.get(url).json()
+        self.assertEqual(page['commercial_revision_id'], response.commercial_id)
+        self.assertEqual([row['role'] for row in page['approvals'] if row['status']=='Approved'],
+                         ['PM', 'PMO Lead', 'Finance', 'CEO'])
         self.assertEqual(CommercialDecision.objects.filter(revision=response.commercial).count(), 4)
         Grant.objects.filter(case=case, user=actor, action='rfp.read').update(active=False)
         self.assertIn(self.client.get(url).status_code, (403, 404))
@@ -49,11 +50,13 @@ class FactoryRFPPricingTests(TestCase):
         grant = Grant.objects.create(case=case, user=security, action='rfp.contribute:Security')
         rfp.contribute(security, case.pk, 'Security', evidence['security_estimate'].pk, rev(case))
         self.client.force_login(actor)
-        url = reverse('factory_rfp_pricing', args=[self.work.pk])
-        self.assertNotContains(self.client.get(url), 'Total unknown until the Engineering and Security inputs are recorded.')
+        url = f'/api/v1/work/{self.work.pk}/bid-pricing'
+        self.assertFalse(self.client.get(url).json()['estimate_missing'])
         grant.active = False
         grant.save(update_fields=['active'])
-        self.assertContains(self.client.get(url), 'Total unknown until the Engineering and Security inputs are recorded.')
+        after = self.client.get(url).json()
+        self.assertTrue(after['estimate_missing'])
+        self.assertTrue(after['security_estimate_missing'])
 
 
 class FactoryFinalCostingDecisionTests(TestCase):
@@ -63,17 +66,16 @@ class FactoryFinalCostingDecisionTests(TestCase):
         work, response, run = factory_rfp_helpers.final_costing_wait()
         actor, case = work.actor, work.case
         self.client.force_login(actor)
-        url = reverse('factory_invoice_decision', args=[work.pk])
-        page = self.client.get(url)
-        self.assertContains(page, 'Final costing decision')
-        self.assertContains(page, 'Project manager · Approved')
-        self.assertContains(page, 'Head of project management · Approved')
-        self.assertContains(page, 'Finance · Approved')
-        self.assertContains(page, 'Amounts come from the reviewed calculation for these inputs.')
-        for item in run.result['values']:
-            self.assertContains(page, item['value'])
         root = f'/api/v1/work/{work.pk}'
         pricing = self.client.get(root + '/bid-pricing').json()
+        self.assertEqual(pricing['costing_note'], 'Amounts come from the reviewed calculation for these inputs.')
+        self.assertEqual([row['role'] for row in pricing['approvals'] if row['status'] == 'Approved'],
+                         ['PM', 'PMO Lead', 'Finance'])
+        original = CommercialDecision.objects.get(revision=response.commercial, role='Head of PMO')
+        self.assertIsNotNone(pricing['approvals'][1]['recorded_at'])
+        self.assertFalse(CommercialDecision.objects.filter(revision=response.commercial,role='PMO Lead').exists())
+        decisions = self.client.get(root + '/bid-review').json()['decisions']
+        self.assertEqual([d['role'] for d in decisions if d['kind'] == 'commercial'], ['CEO'])
         self.assertEqual(pricing['commercial_revision_id'], response.commercial_id)
         self.assertEqual({row['value'] for row in pricing['amounts']}, {item['value'] for item in run.result['values']})
         result = self.client.post(root + '/reviews', {'kind': 'bid', 'subject': 'commercial',
@@ -86,8 +88,16 @@ class FactoryFinalCostingDecisionTests(TestCase):
         self.assertEqual(len(after['approvals']), 4)
         self.assertTrue(all(row['status'] == 'Approved' and row['recorded_at'] for row in after['approvals']))
         self.assertTrue(CommercialDecision.objects.filter(revision=response.commercial, role='CEO', verdict='approve').exists())
-        self.assertNotContains(self.client.get(url), 'Final costing decision')
+        self.assertFalse(any(d['kind'] == 'commercial' for d in self.client.get(root + '/bid-review').json()['decisions']))
         self.assertFalse(RFPSubmission.objects.filter(response=response).exists())
+        Grant.objects.filter(case=case, user=original.actor, action='commercial.decide').update(active=False)
+        held = self.client.get(root + '/bid-pricing').json()['approvals'][1]
+        self.assertEqual(held['role'], 'PMO Lead')
+        self.assertEqual(held['status_code'], 'review_needed')
+        self.assertEqual(held['status'], 'Earlier decision needs fresh review')
+        self.assertEqual(held['recorded_at'], pricing['approvals'][1]['recorded_at'])
+        original.refresh_from_db()
+        self.assertEqual((original.role, original.verdict), ('Head of PMO', 'approve'))
 
 
 class FactoryBidAdjustmentTests(TestCase):
@@ -143,21 +153,23 @@ class FactoryBidAdjustmentTests(TestCase):
         work, original, base_run = factory_rfp_helpers.final_costing_wait(adjustable=True)
         actor, case = work.actor, work.case
         self.client.force_login(actor)
-        url = reverse('factory_rfp_pricing', args=[work.pk])
-        self.assertNotContains(self.client.get(url), 'Apply adjustment')
+        url = f'/api/v1/work/{work.pk}/bid-pricing'
+        self.assertEqual(self.client.get(url).json()['adjustment_targets'], [])
         authority = factory_rfp_helpers.configure_sample_adjustment(actor, case, base_run)
-        posted = {'action': 'adjust', 'target': 'adjustment', 'amount': '5.25',
-                  'reason': 'Apply the supplied synthetic change.', 'revision': work.revision, 'case_revision': rev(case)}
+        page = self.client.get(url).json()
+        self.assertEqual(page['adjustment_run_id'], base_run.pk)
+        self.assertEqual(page['adjustment_targets'][0]['key'], 'adjustment')
+        posted = {'target': 'adjustment', 'amount': '5.25', 'reason': 'Apply the supplied synthetic change.',
+                  'expected_revision': page['expected_revision'], 'case_revision': page['case_revision']}
         count = CostingRun.objects.count()
-        self.assertContains(self.client.post(url, {**posted, 'amount': '7.01'}), 'exceed the configured limit')
+        def adjust(payload):
+            return self.client.post(url, payload, content_type='application/json')
+        self.assertContains(adjust({**posted, 'amount': '7.01'}), 'exceed the configured limit', status_code=422)
         self.assertEqual(CostingRun.objects.count(), count)
-        self.assertContains(self.client.get(url), 'Add an adjustment')
-        page = self.client.post(url, posted, follow=True)
-        self.assertContains(page, '25.25')
-        self.assertContains(page, 'The updated bid requires fresh decisions')
-        self.assertContains(page, 'Adjustment history')
+        accepted = adjust(posted)
+        self.assertEqual(accepted.status_code, 200, accepted.content)
         self.assertEqual(CostingRun.objects.count(), count + 1)
-        self.assertContains(self.client.post(url, posted), 'Stale revision')
+        self.assertEqual(adjust(posted).status_code, 409)
         work.refresh_from_db()
         selected = factory_rfp.inputs(work)
         replacement = CostingBinding.objects.get(costing_id=selected['sources']['costing']).run
@@ -167,41 +179,16 @@ class FactoryBidAdjustmentTests(TestCase):
         self.assertIn(authority.pk, audit.data['authority'].values())
         self.assertEqual(audit.data['previous_run'], base_run.pk)
         self.assertEqual(audit.data['current_run'], replacement.pk)
-        next_post = {**posted, 'revision': work.revision, 'case_revision': rev(case), 'amount': '2.00'}
-        self.assertContains(self.client.post(url, next_post), 'exceed the configured limit')
+        next_post = {**posted, 'expected_revision': work.revision, 'case_revision': rev(case), 'amount': '2.00'}
+        self.assertContains(adjust(next_post), 'exceed the configured limit', status_code=422)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         current = factory_rfp.response_for(work)
         self.assertIsNotNone(current, work.finding)
         self.assertNotEqual(current.pk, original.pk)
         self.assertEqual(current.commercial.previous_id, original.commercial_id)
+        self.assertIn({'key': 'cost', 'unit': 'NGN', 'value': '25.25'}, self.client.get(url).json()['amounts'])
         self.assertEqual(original.commercial.decisions.count(), 3)
         self.assertFalse(current.commercial.decisions.exists())
         self.assertFalse(current.reviews.exists())
         self.assertFalse(RFPSubmission.objects.filter(response__rfp=original.rfp).exists())
-
-    def test_api_adjustment_recalculates_current_bid_without_reusing_old_human_decisions(self):
-        from apps.workflows import factory, factory_rfp
-
-        work, original, run = factory_rfp_helpers.final_costing_wait(adjustable=True)
-        actor, case = work.actor, work.case
-        self.client.force_login(actor)
-        url = f'/api/v1/work/{work.pk}/bid-pricing'
-        factory_rfp_helpers.configure_sample_adjustment(actor, case, run)
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, 200, response.content)
-        page = response.json()
-        self.assertEqual(page['adjustment_run_id'], run.pk)
-        self.assertEqual(page['adjustment_targets'][0]['key'], 'adjustment')
-        versions = {key: page[key] for key in ('expected_revision', 'case_revision')}
-        values = {**versions, 'target': 'adjustment', 'amount': '5.25', 'reason': 'Reviewed synthetic change.'}
-        excess = self.client.post(url, dict(values, amount='7.01'), content_type='application/json')
-        self.assertNotEqual(excess.status_code, 200)
-        adjusted = self.client.post(url, values, content_type='application/json')
-        self.assertEqual(adjusted.status_code, 200, adjusted.content)
-        factory.run_until_wait(work.pk)
-        work.refresh_from_db()
-        current = factory_rfp.response_for(work)
-        self.assertEqual(current.commercial.previous_id, original.commercial_id)
-        self.assertFalse(current.commercial.decisions.exists())
-        self.assertIn({'key': 'cost', 'unit': 'NGN', 'value': '25.25'}, self.client.get(url).json()['amounts'])

@@ -207,46 +207,47 @@ class RFPTests(TestCase):
         with self.assertRaises(ValidationError):rfp.outcome(a,c.pk,s.pk,'won',timezone.now()+timedelta(days=1),'Client',e['rfp_outcome'].pk,'Future assertion',rev(c))
         self.assertFalse(RFPDisposition.objects.exists())
 
-    def test_ui_agent_and_policy_draft_are_connected(self):
-        a,c,e=self.a,self.c,self.e;self.client.force_login(a);url=f'/cases/{c.pk}/rfp/'
-        self.assertContains(self.client.get(url),'RFP intake and response studio')
-        self.assertContains(self.client.get(url),'Public terms:')
-        self.assertEqual(self.client.post(url,{'action':'investigate','revision':rev(c)}).status_code,302)
-        self.assertContains(self.client.get(url),'Cited RFP investigation')
-        from apps.core.presentation import workspace_name
-        self.assertContains(self.client.get(f'/cases/{c.pk}/'),workspace_name(c))
-        self.assertContains(self.client.get(f'/cases/{c.pk}/commercial/'),'RFP pre-engagement workspace')
-        result=investigate_rfp(a,c.pk,rev(c)).result;self.assertFalse(result['approval_granted']);self.assertFalse(result['submission_dispatched'])
-        self.assertTrue(result['citations'])
+    def test_team_inputs_and_investigation_use_the_same_current_intake(self):
+        self.client.force_login(self.a)
+        page = self.client.get(f'/api/v1/received-bids/{self.c.pk}/team-inputs')
+        self.assertEqual(page.status_code, 200, page.content)
+        inputs = page.json()
+        self.assertEqual({item['team'] for item in inputs['items']}, set(rfp.TEAMS))
+        run = investigate_rfp(self.a, self.c.pk, rev(self.c))
+        self.assertEqual(run.evidence_id, rfp.root(self.c).current_intake.evidence_id)
+        self.assertTrue(all(item['intake_id'] == inputs['intake_id'] for item in inputs['items']))
+        self.assertTrue(self.c.audit.filter(action='agent.rfp_investigation', data__run=run.pk).exists())
+        self.assertFalse(run.result['approval_granted'])
+        self.assertFalse(run.result['submission_dispatched'])
+        self.assertTrue(run.result['citations'])
 
     def test_rfp_factory_settings_use_native_template_and_route_choices(self):
         import json
         from pathlib import Path
-        from django.urls import reverse
+        from apps.policy.operator_drafts import draft_operator_policy
         from apps.policy.models import Configuration
         from apps.policy.services import reference_values,transition
         from apps.policy.factory_rfp_validators import COMPONENT
         a,c,e=self.a,self.c,self.e;self.client.force_login(a)
-        url=reverse('factory_configuration',args=[c.pk])+'?definition=rfp-response/v1'
-        page=self.client.get(url)
-        self.assertContains(page,'Client response template');self.assertContains(page,'Reviewed submission destination')
-        self.assertNotContains(page,'Invoice executor')
-        value=json.loads(Path('fixtures/factory-rfp.json').read_text());value.pop('classification');value.pop('review_role')
-        value.update(action='draft',required_evidence_kinds='rfp_intake',executor_id='',information_resolver_id='',
-            template_id=self.t.pk,route_key='client_bid',evidence=e['policy_decision'].pk)
-        result=self.client.post(url,value)
-        if result.status_code==200:self.assertFalse(result.context['form'].errors,result.context['form'].errors.as_json())
-        self.assertRedirects(result,url)
-        policy=Configuration.objects.filter(case=c,component=COMPONENT).latest('pk')
+        value=json.loads(Path('fixtures/factory-rfp.json').read_text())
+        value.pop('classification')
+        value.update(template_id=self.t.pk,route_key='client_bid')
+        def draft(fields):
+            return draft_operator_policy(a, c.pk, COMPONENT, fields, e['policy_decision'].pk, timezone.now())
+        policy=draft(value)
         configured=reference_values(policy)[0]
         self.assertIsNone(configured['review_role']);self.assertIsNone(configured['executor_id'])
         self.assertEqual(configured['template_id'],self.t.pk);self.assertEqual(configured['route_key'],'client_bid')
         transition(a,policy.pk,'validated')
         count=Configuration.objects.filter(case=c,component=COMPONENT).count()
-        page=self.client.post(url,dict(value,route_key='unconfigured'))
-        self.assertEqual(page.status_code,200);self.assertTrue(page.context['form'].errors)
+        with self.assertRaisesMessage(ValidationError, 'submission route'), transaction.atomic():
+            invalid = draft(dict(value,route_key='unconfigured'))
+            transition(a,invalid.pk,'validated')
         self.assertEqual(Configuration.objects.filter(case=c,component=COMPONENT).count(),count)
-        self.assertEqual(self.client.get(url)['Cache-Control'],'no-store')
+        settings = self.client.get(f'/api/v1/setup/{c.pk}/policy-configurations')
+        self.assertEqual(settings.status_code, 200, settings.content)
+        self.assertIn('no-store', settings['Cache-Control'])
+        self.assertIn(policy.pk, [item['id'] for item in settings.json()['items']])
 
     def test_completed_agent_cites_actual_outcome_and_loss_lessons(self):
         a,c,e,t=self.a,self.c,self.e,self.t;v=response(a,c,e);approve(a,c,e,v);s=submit(a,c,e,t,v)

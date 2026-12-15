@@ -6,7 +6,7 @@ from apps.core.models import Evidence
 from apps.documents.controlled import request_review,review_version
 from apps.documents.delivery import operate_publication,run_publication_once
 from apps.documents.models import ControlledReview,Publication,PublicationReceipt,Version
-from apps.pmo import rfp_documents
+from apps.pmo import commercial, rfp, rfp_documents
 from apps.pmo.models import CommercialDecision,RFPDisposition,RFPResponse,RFPReview,RFPSubmission
 from apps.workflows import factory,factory_rfp
 from tests import factory_rfp_helpers as helpers
@@ -15,6 +15,12 @@ from tests import test_rfp as native
 
 
 class FactoryRFPCanceledPublicationTests(TestCase):
+    def assert_approved_once(self, response):
+        reviews = RFPReview.objects.filter(response=response, verdict='approve')
+        decisions = CommercialDecision.objects.filter(revision_id=response.commercial_id, verdict='approve')
+        self.assertCountEqual(reviews.values_list('role', flat=True), rfp.REVIEW_ROLES)
+        self.assertEqual(list(decisions.order_by('pk').values_list('role', flat=True)), commercial.RFP_ROLES)
+
     def test_preexisting_reviewed_native_response_is_reused_without_duplicate_decisions_or_document(self):
         data=helpers.configured();actor=data['actor'];case=data['case'];evidence=data['evidence']
         response=native.response(actor,case,evidence)
@@ -23,7 +29,8 @@ class FactoryRFPCanceledPublicationTests(TestCase):
         request_review(actor,case.pk,document.pk,rev(case))
         review_version(actor,case.pk,document.pk,'approve','Exact native outward version reviewed before factory intake',rev(case))
         before=(RFPResponse.objects.count(),RFPReview.objects.count(),CommercialDecision.objects.count(),Version.objects.count(),ControlledReview.objects.count())
-        self.assertEqual(before,(1,2,3,1,1))
+        self.assert_approved_once(response)
+        self.assertEqual(before, (1, len(rfp.REVIEW_ROLES), len(commercial.RFP_ROLES), 1, 1))
         self.assertFalse(Publication.objects.exists())
         work=helpers.start(data)
         factory.run_until_wait(work.pk);work.refresh_from_db()
@@ -51,7 +58,8 @@ class FactoryRFPCanceledPublicationTests(TestCase):
         review=review_version(data['actor'],data['case'].pk,original.pk,'return',
             'Revise the outward document before another final review',rev(data['case']))
         decisions=(RFPReview.objects.count(),CommercialDecision.objects.count())
-        self.assertEqual(decisions,(2,3))
+        self.assert_approved_once(response)
+        self.assertEqual(decisions, (len(rfp.REVIEW_ROLES), len(commercial.RFP_ROLES)))
         factory.run_until_wait(work.pk);work.refresh_from_db()
         self.assertEqual(Version.objects.count(),1)
         self.assertFalse(Publication.objects.exists())
