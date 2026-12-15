@@ -74,7 +74,7 @@ describe('chooser', () => {
     expect(requests().filter((r) => new URL(r.url).pathname === '/api/v1/lines')).toHaveLength(1);
   });
 
-  it('shows a line it cannot start, or has no form for, as unavailable with a link, and no invoice line when the server sends none (AC2)', async () => {
+  it('shows startable lines without a historical form link (AC2)', async () => {
     await chooser([
       ...startLive({ method: 'get', url: new URL('http://m/api/v1/lines'), persona: 'pm' })[1].items,
     ]);
@@ -87,6 +87,17 @@ describe('chooser', () => {
     expect((within(dialog).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(dialog).getAllByRole('radio')[0]);
     expect((within(dialog).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('does not offer a retired or arbitrary full form when a line cannot be started here', async () => {
+    const items = startLive({ method: 'get', url: new URL('http://m/api/v1/lines'), persona: 'pm' })[1].items;
+    await chooser([items[0], ...['/factory/new/', '/my-work', 'https://example.com/'].map((django_url, i) => ({
+      ...items[0], key: 'unsupported-' + i, title: 'Other line ' + i, django_url, can_submit_via_api: false,
+    }))]);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getAllByText('This line can’t be started here.')).toHaveLength(3);
+    expect(dialog.queryByText(/full form/)).toBeNull();
+    expect(dialog.queryAllByRole('link').map((link) => link.getAttribute('href')).every((href) => href === '/assistant')).toBe(true);
   });
 
   it('says so for an empty list; a line `/lines` does not list is never added (F-88)', async () => {

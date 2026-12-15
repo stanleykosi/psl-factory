@@ -1,7 +1,6 @@
 from uuid import uuid4
 
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.identity.models import Grant
 from tests.test_staff_profiles import PROFILES, configured
@@ -65,7 +64,12 @@ class StaffAccessAPITests(TestCase):
             'operation': str(uuid4()), 'reason': 'Synthetic fresh sign-in review.'})
         self.assertTrue(restored['active'])
         self.assertFalse(Grant.objects.filter(user=person, active=True).exists())
-        self.assertContains(self.client.get(reverse('staff_person', args=[person.pk])), 'No current access')
+        after = self.client.get(base)
+        self.assertEqual(after.status_code, 200, after.content)
+        rows = after.json()['workspaces']
+        self.assertEqual({row['case_id'] for row in rows}, {str(s['case'].pk) for s in d['scopes']})
+        self.assertIn('No current access', {row['access'] for row in rows})
+        self.assertFalse(any(row['can_assign_primary_role'] for row in rows))
 
     def test_workspace_departure_preserves_separate_scope_and_action_deadline(self):
         d = self.data

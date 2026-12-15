@@ -6,7 +6,7 @@ Use the version in [the bundled contract](psl-factory.openapi.json) and compare 
 
 On invoices, use the station read for the approval and delivery options. Issue only when the work item offers `release_invoice`. It assigns a number in the register. Re-read before a client send. Carry the server's delivery revision with the displayed recipient and copy status. Never repeat an uncertain delivery automatically.
 
-Start from the existing [Next.js app](../../frontend/). Django owns sessions, work, approvals, uploads and background work. The [archived Django pages](../../legacy_ui/README.md) are available for local comparison. Use the Railway API through Next.js when that app is connected. [Production OpenAPI](https://psl-web-production.up.railway.app/api/v1/openapi.json) · [Acceptance OpenAPI](https://psl-design-web-design-acceptance.up.railway.app/api/v1/openapi.json)
+Start from the existing [Next.js app](../../frontend/). Django owns sessions, work, approvals, uploads and background work. The [screen map](../../contracts/factory-api-screen-map.json) links each workflow to its current Next.js pages. Use the Railway API through Next.js. [Production OpenAPI](https://psl-web-production.up.railway.app/api/v1/openapi.json) · [Acceptance OpenAPI](https://psl-design-web-design-acceptance.up.railway.app/api/v1/openapi.json)
 
 ## Files to use
 

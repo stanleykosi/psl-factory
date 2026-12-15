@@ -2,7 +2,7 @@
 import copy
 import json
 from unittest.mock import patch
-from django.test import TestCase, TransactionTestCase, Client, override_settings
+from django.test import Client, TransactionTestCase
 from django.core.exceptions import ValidationError, PermissionDenied
 from apps.core.evidence_access import public_evidence, public_timeline
 from apps.finance import quickbooks_read as service
@@ -10,7 +10,8 @@ from apps.finance.models import LedgerCheck, LedgerDecision
 from apps.identity.models import Grant
 from apps.policy.ledger_validators import RULES
 from adapters import quickbooks_online as adapter
-from .ledger_helpers import fixture, capture, policy, evidence
+from .helpers import rev
+from .ledger_helpers import fixture, capture, policy
 
 
 class QBOFixtureMixin:
@@ -98,61 +99,98 @@ class NativeQBOReadTests(QBOFixtureMixin, TransactionTestCase):
         with self.assertRaises(ValidationError): self.execute(intent)
 
 
-@override_settings(ROOT_URLCONF='legacy_ui.preview_urls')
 class NativeQBOHTTPTests(QBOFixtureMixin, TransactionTestCase):
+    """Only the scoped service can reserve and execute. HTTP accepts supplied ledger proof."""
+
     def setUp(self):
         super().setUp()
+        self.actor, self.case = self.f['actor'], self.f['case']
         self.client = Client(enforce_csrf_checks=True)
-        self.client.force_login(self.f['actor'])
-        self.url = f"/cases/{self.f['case'].pk}/finance/ledger/"
+        self.client.force_login(self.actor)
+        self.api = f'/api/v1/projects/{self.case.pk}'
+        self.proofs = self.api + '/incumbent-evidence'
+        self.claims = self.api + '/incumbent-resolutions'
 
-    def post(self, action, **fields):
-        from .helpers import rev
-        response = self.client.get(self.url)
-        self.assertEqual(response.status_code, 200)
-        token = self.client.cookies['csrftoken'].value
-        return self.client.post(self.url, dict(action=action, revision=rev(self.f['case']),
-                                               csrfmiddlewaretoken=token, **fields))
+    def post(self, data):
+        token = self.client.get('/api/v1/session').json()['csrf_token']
+        return self.client.post(self.proofs, data, content_type='application/json', HTTP_X_CSRFTOKEN=token)
 
-    def test_csrf_workbench_reserve_execute_and_private_status(self):
-        response = self.post('qbo_reserve', lineage=self.lineage.pk, binding='optional')
-        self.assertEqual(response.status_code, 302)
-        intent = self.f['case'].evidence.get(kind=service.INTENT)
+    def test_exact_native_read_has_private_status_without_finance_verification(self):
+        intent = service.reserve(self.actor, self.case.pk, self.lineage.pk, 'optional', expected=rev(self.case))
+        [pending] = service.visible(self.actor, self.case)
+        self.assertEqual((pending['id'], pending['status']), (intent.pk, 'reserved'))
+
         def send(url, token):
+            self.assertEqual(url, 'https://sandbox-quickbooks.api.intuit.com/v3/company/123/invoice/42?minorversion=75')
+            self.assertEqual(token, 'synthetic-test-token')
             return 200, 'application/json', b'{"Invoice":{"Id":"42","SyncToken":"0","TxnDate":"2026-11-07"}}'
+
         with patch.object(service, 'read', side_effect=lambda *args: adapter.read(*args, send=send)) as remote:
-            response = self.post('qbo_execute', intent=intent.pk)
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(remote.call_count, 1)
-        self.assertEqual(self.f['case'].evidence.filter(kind=service.OBSERVATION).count(), 1)
-        response = self.client.get(self.url)
-        self.assertContains(response, 'observed_object')
-        self.assertContains(response, 'not Finance verification')
-        self.assertNotContains(response, 'synthetic-test-token')
-        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            result = service.execute(self.actor, self.case.pk, intent.pk, expected=rev(self.case))
+        remote.assert_called_once()
+        self.assertEqual(self.case.evidence.filter(kind=service.OBSERVATION).count(), 1)
+        self.assertEqual(json.loads(result.body)['intent_id'], intent.pk)
+        observation, completed = service.visible(self.actor, self.case)
+        self.assertEqual((completed['id'], completed['status']), (intent.pk, 'completed'))
+        self.assertEqual(observation['id'], result.pk)
+        self.assertEqual(observation['status'], 'observed_object / current_at_capture / not Finance verification')
+        self.assertEqual(set(observation), {'id', 'kind', 'status', 'created_at'})
+        self.assertNotIn('synthetic-test-token', str((observation, completed, result.body, intent.body)))
+        self.assertFalse(LedgerCheck.objects.exists())
+        self.assertFalse(LedgerDecision.objects.exists())
+
+        response = self.client.get(self.claims)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn('no-store', response.headers['Cache-Control'])
+        for private in (b'synthetic-test-token', b'credential_binding', b'observed_object', b'qbo_native_intent'):
+            self.assertNotIn(private, response.content)
 
     def test_missing_csrf_stale_revision_and_extra_fields_cannot_reserve(self):
-        from .helpers import rev
-        response = self.client.post(self.url, {'action':'qbo_reserve','revision':rev(self.f['case']),
-                                               'lineage':self.lineage.pk,'binding':'optional'})
-        self.assertEqual(response.status_code, 403)
-        self.client.get(self.url)
-        token = self.client.cookies['csrftoken'].value
-        for fields in ({'revision':0}, {'revision':rev(self.f['case']), 'extra':'unauthorized'}):
-            response = self.client.post(self.url, dict(action='qbo_reserve', lineage=self.lineage.pk,
-                binding='optional', csrfmiddlewaretoken=token, **fields))
-            self.assertEqual(response.status_code, 302)
-        self.assertFalse(self.f['case'].evidence.filter(kind=service.INTENT).exists())
+        revision = rev(self.case)
+        payload = {'kind': 'ledger_source', 'case_revision': revision, 'value': self.f['v']['source']}
+        original = self.case.evidence.count()
+        response = self.client.post(self.proofs, payload, content_type='application/json')
+        self.assertEqual((response.status_code, response.json()['code']), (403, 'csrf_failed'))
+        stale = self.post({**payload, 'case_revision': revision - 1})
+        self.assertEqual((stale.status_code, stale.json()['code']), (409, 'stale_version'))
+        with self.assertRaisesMessage(ValidationError, 'Stale revision'):
+            service.reserve(self.actor, self.case.pk, self.lineage.pk, 'optional', expected=revision - 1)
+        for extra in ({'extra': 'unauthorized'}, {'action': 'qbo_reserve', 'lineage': self.lineage.pk,
+                                                'binding': 'optional'}, {'kind': service.INTENT}):
+            with self.subTest(extra=extra):
+                refused = self.post({**payload, **extra})
+                self.assertEqual((refused.status_code, refused.json()['code']), (422, 'invalid_input'))
+        self.assertEqual(self.case.evidence.count(), original)
+        self.assertEqual(rev(self.case), revision)
+        supplied = self.post(payload)
+        self.assertEqual(supplied.status_code, 201, supplied.content)
+        proof = self.case.evidence.get(pk=supplied.json()['id'])
+        self.assertEqual((proof.kind, proof.created_by_id), ('ledger_source', self.actor.pk))
+        self.assertFalse(self.case.evidence.filter(kind=service.INTENT).exists())
 
     def test_get_never_executes_and_revoked_post_is_held(self):
         intent = self.reserve()
+        revision = rev(self.case)
         with patch.object(service, 'read', side_effect=AssertionError('Unexpected transport')):
-            response = self.client.get(self.url, {'action':'qbo_execute','intent':intent.pk})
-            self.assertEqual(response.status_code, 200)
-            Grant.objects.filter(case=self.f['case'], user=self.f['actor'], action='ledger.verify').update(active=False)
-            response = self.post('qbo_execute', intent=intent.pk)
-            self.assertEqual(response.status_code, 302)
-        self.assertFalse(self.f['case'].evidence.filter(kind=service.OBSERVATION).exists())
+            params = {'action': 'qbo_execute', 'intent': intent.pk}
+            self.assertEqual(self.client.get(self.claims, params).status_code, 200)
+            self.assertEqual(self.client.get(self.proofs, params).status_code, 405)
+            self.assertEqual(self.post({**params, 'case_revision': revision}).status_code, 422)
+            with self.assertRaisesMessage(ValidationError, 'Original read principal'):
+                service.execute(self.f['reviewer'], self.case.pk, intent.pk, expected=revision)
+            with self.assertRaisesMessage(ValidationError, 'Stale revision'):
+                service.execute(self.actor, self.case.pk, intent.pk, expected=revision - 1)
+            Grant.objects.filter(case=self.case, user=self.actor, action='ledger.verify').update(active=False)
+            with self.assertRaises(PermissionDenied):
+                service.execute(self.actor, self.case.pk, intent.pk, expected=revision)
+            [unclaimed] = service.visible(self.actor, self.case)
+            self.assertEqual(unclaimed['status'], 'reserved')
+            self.assertEqual(rev(self.case), revision)
+            self.assertFalse(self.case.evidence.filter(kind=service.OBSERVATION).exists())
+            Grant.objects.filter(case=self.case, user=self.actor, action='ledger.read').update(active=False)
+            self.assertEqual(self.client.get(self.claims).status_code, 403)
+            with self.assertRaises(PermissionDenied):
+                service.visible(self.actor, self.case)
 
 
 class NativeQBOContentionTests(QBOFixtureMixin, TransactionTestCase):

@@ -1,13 +1,20 @@
-from django.core.exceptions import PermissionDenied
-from django.db.models import OuterRef, Subquery
-from django.http import Http404
+from uuid import UUID as CursorID
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
-from apps.agents import assistant, assistant_images, file_draft_reviews, upload_recovery, workflow_handoffs
-from apps.agents.assistant_models import AssistantTurn
-from apps.agents.assistant_views import OPEN_TITLE, current_turns, open_conversation, owned_conversations
+from apps.agents import (
+    assistant, assistant_history, assistant_images, chat_operations, file_draft_reviews, upload_recovery, workflow_handoffs,
+)
+from apps.agents.assistant_models import AssistantConversation, AssistantTurn
+from apps.agents.assistant_presentation import (
+    OPEN_TITLE, conversation_preview, current_turns, listed_conversations, open_conversation,
+)
 from apps.agents.models import AgentJob, CaseUpload
 from apps.agents.upload_jobs import ROLES, authorize
 from apps.agents.upload_views import queue_draft, upload_file
@@ -25,31 +32,76 @@ HASH = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
 STATUS = choice('queued', 'running', 'draft', 'reviewed', 'held', 'interrupted')
 STRING = {'type': 'string'}
 SCOPE = choice('project', 'department')
+PERSONAL = ('topic', 'archived', 'pinned', 'custom_title', 'can_rename')
 CONVERSATION = obj({'conversation_id': UUID, 'case_id': UUID, 'scope': SCOPE, 'agent': PERSONA, 'updated_at': DATETIME,
-                    'django_url': TEXT, 'title': TEXT, 'last_status': nullable(TEXT)})
+                    'django_url': TEXT, 'title': TEXT, 'last_status': nullable(TEXT), 'topic': STRING,
+                    'pinned': BOOLEAN, 'archived': BOOLEAN, 'can_rename': BOOLEAN,
+                    'custom_title': nullable(STRING)}, optional=PERSONAL)
 SOURCE = obj({'label': TEXT, 'django_url': TEXT})
+BAR = {'type': 'integer', 'minimum': -1000, 'maximum': 1000}
+COMPARISON = obj({'current': TEXT, 'previous': TEXT, 'rows': array(obj({
+    'label': TEXT, 'current': TEXT, 'previous': TEXT, 'change': TEXT, 'current_bar': BAR, 'previous_bar': BAR,
+}), limit=5)})
+TOOL_RESULT = obj({
+    'kind': TEXT, 'title': STRING, 'status': STRING, 'as_of': DATETIME, 'refresh': BOOLEAN,
+    'metrics': array(obj({'label': TEXT, 'value': STRING, 'detail': STRING})),
+    'links': array(obj({'label': TEXT, 'url': TEXT, 'download': BOOLEAN})),
+    'suggestions': array(TEXT), 'upload_case_id': STRING, 'comparison': COMPARISON,
+}, optional=('upload_case_id', 'comparison'))
+FILES = {**array(ID, limit=3), 'uniqueItems': True}
+XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 TURN = obj({
     'id': UUID, 'question': TEXT, 'status': TEXT, 'answer': nullable(STRING), 'sources': array(SOURCE),
     'at': DATETIME, 'started_at': nullable(DATETIME), 'finished_at': nullable(DATETIME),
     'image_upload_ids': array(ID, limit=assistant_images.MAX_IMAGES),
     'started_work_id': nullable(ID), 'draft_url': nullable(TEXT), 'transfer_url': nullable(TEXT),
-})
+    'transfer_agent': PERSONA, 'result': nullable(TOOL_RESULT), 'file_upload_ids': FILES,
+}, optional=('transfer_agent', 'result', 'file_upload_ids'))
 
 
 def conversation_data(conversation):
+    allowed = assistant_history.may_rename(conversation)
+    custom = conversation.custom_title if allowed else None
     return {'conversation_id': conversation.pk, 'case_id': conversation.case_id, 'agent': conversation.persona,
             'scope': conversation.scope, 'updated_at': conversation.updated_at,
-            'title': OPEN_TITLE if conversation.scope == 'department' else workspace_name(conversation.case), 'last_status': getattr(conversation, 'last_status', None),
-            'django_url': reverse('assistant_thread', args=[conversation.pk])}
+            'title': OPEN_TITLE if conversation.scope == 'department' else workspace_name(conversation.case),
+            'last_status': getattr(conversation, 'last_status', None),
+            'pinned': conversation.pinned_at is not None, 'archived': conversation.archived_at is not None,
+            'custom_title': custom, 'can_rename': allowed,
+            'topic': custom or ' '.join((getattr(conversation, 'topic', '') or '').split())[:88],
+            'django_url': f'/assistant/{conversation.pk}'}
 
 
-@endpoint(response=obj({'items': array(CONVERSATION, limit=25), 'as_of': DATETIME}),
-          summary='List the current user’s accessible assistant conversations')
+def _before(request):
+    if 'before' not in request.GET:
+        return None
+    try:
+        return CursorID(request.GET['before'])
+    except ValueError:
+        raise Problem(422, 'invalid_input', 'Refresh this conversation list to continue.') from None
+
+
+@endpoint(response=obj({'items': array(CONVERSATION, limit=25), 'as_of': DATETIME,
+                        'next_before': nullable(UUID)}, optional=('next_before',)),
+          query={'before': UUID, 'archived': choice('1', '0')},
+          summary='List current or archived conversations with pinned conversations first')
 def conversations(request):
-    latest = AssistantTurn.objects.filter(conversation_id=OuterRef('pk')).order_by('-created_at', '-pk')
-    rows = owned_conversations(request.user).annotate(last_status=Subquery(latest.values('status')[:1])
-                                                     ).order_by('-updated_at', '-pk')[:25]
-    return {'items': [conversation_data(row) for row in rows], 'as_of': timezone.now()}
+    archived = request.GET.get('archived', '0')
+    if archived not in ('0', '1'):
+        raise Problem(422, 'invalid_input', 'Choose recent or archived conversations.')
+    rows, cursor = listed_conversations(request.user, archived=archived == '1', before=_before(request))
+    return {'items': [conversation_data(row) for row in rows], 'as_of': timezone.now(), 'next_before': cursor}
+
+
+@endpoint(method='POST', request=obj({
+    'action': choice('rename', 'pin', 'unpin', 'archive', 'restore'),
+    'name': {**STRING, 'maxLength': 88},
+}, optional=('name',)), response=CONVERSATION,
+    summary='Organize your own conversations without changing messages or underlying work')
+@sensitive_variables()
+def organize_conversation(request, conversation_id, *, body):
+    row = assistant_history.organize(request.user, conversation_id, body['action'], body.get('name'))
+    return conversation_data(conversation_preview(request.user, row))
 
 
 @endpoint(method='POST', request=obj({'agent': PERSONA, 'case_id': UUID, 'idempotency_key': UUID, 'scope': SCOPE},
@@ -66,56 +118,207 @@ def start_conversation(request, *, body):
     return conversation_data(open_conversation(request.user, body['agent'], case, body['idempotency_key'], body.get('scope', 'project')))
 
 
+def _owned(actor, conversation_id):
+    row = get_object_or_404(AssistantConversation.objects.select_related('case'), pk=conversation_id, actor=actor)
+    row.actor = actor
+    try:
+        assistant.check(actor, row)
+    except PermissionDenied:
+        raise Http404 from None
+    return row
+
+
+def _turn_data(turn):
+    visible = turn.status == 'answered' and not turn.stale
+    op = turn.operation or {}
+    result = chat_operations.public_result(turn)
+    if result and getattr(turn, 'historical', False):
+        result = {**result, 'suggestions': [], 'refresh': False}
+        result.pop('upload_case_id', None)
+    return {'id': turn.pk, 'question': turn.question, 'at': turn.created_at,
+            'status': 'source_changed' if turn.stale else turn.status,
+            'started_at': turn.started_at, 'finished_at': turn.finished_at,
+            'image_upload_ids': turn.image_upload_ids if not turn.stale else [],
+            'file_upload_ids': op.get('files', []) if not turn.stale else [],
+            'answer': turn.answer if visible else None,
+            'result': result,
+            'sources': [{'label': item['label'], 'django_url': item['url']} for item in turn.sources] if visible else [],
+            'started_work_id': turn.started_work_id if visible and getattr(turn, 'started_visible', False) else None,
+            'draft_url': getattr(turn, 'next_url', None), 'transfer_url': getattr(turn, 'transfer_url', None),
+            **({'transfer_agent': turn.transfer_agent} if visible and getattr(turn, 'transfer_agent', None) else {})}
+
+
+def _one(actor, row, key):
+    payroll = assistant.payroll_report_only(row)
+    plain = row.turns.filter(pk=key, operation__isnull=True, status='answered')
+    # Department threads have no generic draft actions. Their plain answers build
+    # their own question-specific evidence when current_turns rechecks each turn.
+    sources, choices = assistant.cached_tool_context(row) if row.scope != 'department' and plain.exists() else ([], [])
+    turns = current_turns(actor, row, sources, choices, payroll, turn_id=key)
+    if not turns:
+        raise Http404
+    return _turn_data(turns[0])
+
+
+@endpoint(response=TURN, summary='Read one private chat answer and the current state of its requested work')
+def chat_turn(request, turn_id):
+    turn = get_object_or_404(AssistantTurn.objects.only('conversation_id'), pk=turn_id, conversation__actor=request.user)
+    row = _owned(request.user, turn.conversation_id)
+    return _one(request.user, row, turn.pk)
+
+
+@endpoint(response={'type': 'string', 'format': 'binary'}, media_type=XLSX,
+          summary='Download the exact Finance workbook after rechecking the conversation, source and version')
+def chat_download(request, turn_id):
+    return _chat_attachment(request, turn_id, XLSX)
+
+
+@endpoint(response={'type': 'string', 'format': 'binary'}, media_type='application/pdf',
+          summary='Download the issued invoice PDF for this exact private Finance conversation')
+def chat_invoice_pdf(request, turn_id):
+    return _chat_attachment(request, turn_id, 'application/pdf')
+
+
+def _chat_attachment(request, turn_id, media_type):
+    turn = get_object_or_404(AssistantTurn.objects.select_related('conversation__case'), pk=turn_id,
+                             conversation__actor=request.user, status='answered', conversation__persona='chidi')
+    turn.conversation.actor = request.user
+    assistant.check(request.user, turn.conversation)
+    name, data = chat_operations.download(turn, invoice=media_type == 'application/pdf')
+    from django.utils.http import content_disposition_header
+
+    response = HttpResponse(data, content_type=media_type)
+    response['Content-Disposition'] = content_disposition_header(True, name)
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
 @endpoint(response=obj({
-    **CONVERSATION['properties'], 'messages': array(TURN, limit=30),
+    **CONVERSATION['properties'], 'messages': array(TURN, limit=30), 'earlier_before': nullable(UUID),
     'available_sources': array(obj({'key': HASH, **SOURCE['properties']})),
-    'question_options': array(TEXT),
-}), summary='Read current assistant answers and authorised evidence selections')
+    'question_options': array(TEXT), 'greeting': STRING, 'questions_only': BOOLEAN,
+}, optional=(*PERSONAL, 'greeting', 'questions_only', 'earlier_before')),
+    query={'compact': choice('1'), 'before': UUID},
+    summary='Read current assistant answers and authorised evidence selections')
 def conversation(request, conversation_id):
-    row = get_object_or_404(owned_conversations(request.user), pk=conversation_id)
-    sources, next_work = assistant.cached_tool_context(row)
+    row = _owned(request.user, conversation_id)
+    before = _before(request)
+    compact = before is not None or request.GET.get('compact') == '1'
+    needs_context = not compact or (row.scope != 'department' and row.turns.filter(
+        operation__isnull=True, status='answered').exists())
+    sources, next_work = assistant.cached_tool_context(row) if needs_context else ([], [])
     payroll_only = assistant.payroll_report_only(row)
-    turns = current_turns(request.user, row, sources, next_work, payroll_only)
+    row._recipient_only = payroll_only
+    turns = current_turns(request.user, row, sources, next_work, payroll_only, before=before)
     if turns:
         row.last_status = 'source_changed' if turns[-1].stale else turns[-1].status
     return {
-        **conversation_data(row),
-        'available_sources': [{'key': digest(item), 'label': item['label'], 'django_url': item['url']} for item in sources],
-        'question_options': list(assistant.payroll_questions_for(row)) if payroll_only else [],
-        'messages': [
-            {'id': turn.pk, 'question': turn.question, 'at': turn.created_at,
-             'status': 'source_changed' if turn.stale else turn.status,
-             'started_at': turn.started_at, 'finished_at': turn.finished_at,
-             'image_upload_ids': turn.image_upload_ids if not turn.stale else [],
-             'answer': turn.answer if turn.status == 'answered' and not turn.stale else None,
-             'sources': [{'label': item['label'], 'django_url': item['url']} for item in turn.sources]
-             if turn.status == 'answered' and not turn.stale else [],
-             'started_work_id': turn.started_work_id if getattr(turn, 'started_url', None) else None,
-             'draft_url': getattr(turn, 'next_url', None), 'transfer_url': getattr(turn, 'transfer_url', None)}
-            for turn in turns
-        ],
+        **conversation_data(row), 'earlier_before': row.earlier_before,
+        'available_sources': [] if compact else [
+            {'key': digest(item), 'label': item['label'], 'django_url': item['url']} for item in sources],
+        'greeting': chat_operations.greeting(row), 'questions_only': payroll_only,
+        'question_options': [] if before else (list(assistant.payroll_questions_for(row)) if payroll_only else
+                             chat_operations.starters(row) if not turns else []),
+        'messages': [_turn_data(turn) for turn in turns],
     }
 
 
 @endpoint(method='POST', request=obj({
     'text': {**TEXT, 'maxLength': 4000}, 'idempotency_key': UUID, 'source_keys': array(HASH, limit=5),
-    'image_upload_ids': array(ID, limit=assistant_images.MAX_IMAGES),
-}, optional=('source_keys', 'image_upload_ids')), response=obj({'message_id': UUID, 'status': TEXT}), status=202,
-          summary='Queue an assistant question with currently authorised evidence')
+    'image_upload_ids': array(ID, limit=assistant_images.MAX_IMAGES), 'file_upload_ids': FILES,
+    'open_with': PERSONA,
+}, optional=('source_keys', 'image_upload_ids', 'file_upload_ids', 'open_with')),
+    response=obj({'message_id': UUID, 'status': TEXT, 'message': nullable(TURN), 'conversation': CONVERSATION},
+                 optional=('message', 'conversation')), status=202,
+    summary='Ask an assistant, optionally opening the department conversation on the first question')
+@sensitive_variables()
 def message(request, conversation_id, *, body):
-    get_object_or_404(owned_conversations(request.user), pk=conversation_id)
     question = body['text'].strip()
     if not question:
         raise Problem(422, 'invalid_input', 'Enter a message.')
-    turn = assistant.reserve(request.user, conversation_id, body['idempotency_key'], question, body.get('source_keys', []),
-                             image_upload_ids=body.get('image_upload_ids', []))
-    return {'message_id': turn.pk, 'status': turn.status}
+    if 'open_with' not in body:
+        return _ask(_owned(request.user, conversation_id), request.user, body, question)
+    if str(conversation_id).lower() == str(body['idempotency_key']).lower():
+        raise Problem(422, 'invalid_input', 'Choose separate keys for the conversation and first message.')
+    # The path is the caller's opening key. A rejected first question must leave no empty thread.
+    with transaction.atomic():
+        row = open_conversation(request.user, body['open_with'], None, conversation_id, 'department')
+        result = _ask(row, request.user, body, question, opening=True)
+        row.last_status = result['status']
+        row.topic = question
+        return {**result, 'conversation': conversation_data(row)}
+
+
+@sensitive_variables()
+def _ask(row, actor, body, question, *, opening=False):
+    turn = assistant.reserve(actor, row.pk, body['idempotency_key'], question, body.get('source_keys', []),
+                             image_upload_ids=body.get('image_upload_ids', []),
+                             file_upload_ids=body.get('file_upload_ids', []), opening=opening)
+    if turn.status in ('queued', 'running') or getattr(turn, '_fresh_result', False):
+        turn.stale = False
+        if turn.started_work_id and getattr(turn, '_fresh_result', False):
+            turn.started_visible = True
+        data = _turn_data(turn)
+    else:
+        data = _one(actor, row, turn.pk)
+    return {'message_id': turn.pk, 'status': turn.status, 'message': data}
 
 
 @endpoint(method='POST', request=obj({'agent': PERSONA}), response=CONVERSATION,
           summary='Transfer an exact assistant result to an authorised department assistant')
 def transfer(request, turn_id, *, body):
     return conversation_data(assistant.transfer(request.user, turn_id, body['agent']))
+
+
+CITATION = obj({'title': TEXT, 'scope': TEXT, 'entries': array(obj({'label': TEXT, 'value': TEXT}))})
+
+
+@endpoint(response=CITATION, summary='Read a current business unit aggregate received by this Finance reader')
+def business_unit_report(request, case_id, report_id):
+    from apps.finance import bu
+    from apps.finance.bu_models import BUReceipt
+
+    actor = request.user
+    case = get_object_or_404(assistant.cases_for(actor, 'chidi'), pk=case_id)
+    if not BUReceipt.objects.filter(actor=actor, report_id=report_id, report__work__case=case).exists():
+        raise Http404
+    try:
+        # Recheck source, disclosure policy, publication, reviewer and recipient.
+        report = bu.read_report(actor, report_id)
+    except (PermissionDenied, ValidationError):
+        raise Http404 from None
+    amounts = [('Total allocated', report['allocated_total']), *sorted(report['by_bu'].items())]
+    return {'title': f'Reviewed business unit report {report_id} · {report["period"]}',
+            'scope': 'Totals cover the selected source population. Individual records remain private.',
+            'entries': [{'label': unit, 'value': f'{report["currency"]} {amount}' if amount is not None else 'Unknown'}
+                        for unit, amount in amounts]}
+
+
+@endpoint(response=CITATION, summary='Read a currently shared bid from the reader’s own PMO workspace')
+def shared_bid(request, case_id, bid_id, sharing_id):
+    from apps.pmo import bid_sharing
+
+    actor = request.user
+    workspace = get_object_or_404(assistant.cases_for(actor, 'tola'), pk=case_id)
+    try:
+        allowed = bid_sharing.available(actor, workspace).exclude(case=workspace).filter(
+            pk=bid_id, is_public=True, sharing_version=sharing_id)
+    except PermissionDenied:
+        raise Http404 from None
+    bid = get_object_or_404(allowed)
+    entries = [{'label': row['label'], 'value': row['body']} for row in bid_sharing.record_entries(bid)]
+    text = bid_sharing.original_document_text(actor, bid)
+    if text:
+        limit = bid_sharing.DOCUMENT_CHARS
+        label = 'Original bid document' + (' (excerpt)' if len(text) > limit else '')
+        entries.insert(0, {'label': label, 'value': text[:limit]})
+    # An owner may have withdrawn the release while the original document was read.
+    if (not allowed.filter(current_intake_id=bid.current_intake_id).exists()
+            or not bid_sharing.workspaces(actor).filter(pk=workspace.pk).exists()):
+        raise Http404
+    return {'title': 'Shared bid · ' + bid.reference,
+            'scope': 'Shared by the bid owner. Includes the received brief and client-facing records available to you.',
+            'entries': entries}
 
 
 FILE = obj({'upload_id': ID, 'name': TEXT, 'size': ID, 'sha256': HASH, 'download_url': TEXT})

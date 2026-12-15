@@ -4,6 +4,7 @@ from contextvars import ContextVar
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from apps.core.models import Case
+from apps.core.read_observation import is_observing, observed_check, observed_value
 from .models import Grant
 from django.db.models import Exists, Q
 
@@ -34,8 +35,6 @@ def subject_actions(actor, case, actions):
 
 
 def require(actor, case, action):
-    from apps.core.read_observation import observed_check
-
     scope = _subject_actions.get()
     return observed_check(('require', actor.pk, case.pk, action, scope), lambda: _require(actor, case, action))
 
@@ -51,6 +50,14 @@ def can(actor, case, action):
         return False
 
 
+def _legacy_actions(actor, case):
+    # Keep managed projects, role grants and protected payroll reads on their
+    # individual action paths. Only plain grants for this one case are shared.
+    allowed = legacy_projects(actor, Case.objects.filter(pk=case.pk), None)
+    return frozenset(Grant.objects.filter(user=actor, user__is_active=True, active=True, case__in=allowed)
+                     .values_list('action', flat=True))
+
+
 def _require(actor, case, action):
     if not actor.is_authenticated or not actor.is_active:
         raise PermissionDenied('This record/action has no active grant')
@@ -61,7 +68,11 @@ def _require(actor, case, action):
         raise PermissionDenied('This record/action has no active grant')
     cases_with_grant = Case.objects.filter(pk=case.pk, grant__user=actor, grant__action=action,
                                          grant__user__is_active=True, grant__active=True)
-    if legacy_projects(actor, cases_with_grant, None).exists():
+    if is_observing():
+        granted = observed_value(('legacy-actions', actor.pk, case.pk), lambda: _legacy_actions(actor, case))
+        if action in granted:
+            return
+    elif legacy_projects(actor, cases_with_grant, None).exists():
         return
     from .factory_access import role_cases
 

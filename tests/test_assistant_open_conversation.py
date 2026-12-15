@@ -14,7 +14,7 @@ from django.utils import timezone
 from jsonschema import Draft202012Validator, FormatChecker
 
 from apps.agents import assistant
-from apps.agents.assistant_views import open_conversation
+from apps.agents.assistant_presentation import open_conversation
 from apps.agents.department_context import records
 from apps.core.factory_api.urls import contract
 from apps.core.services import add_evidence
@@ -177,3 +177,65 @@ class OpenConversationTests(TestCase):
         self.assertIn('payments review', str(provider.call_args))
         latest = self.read(self.lead, chat.pk)['messages'][-1]
         self.assertEqual((latest['status'], latest['answer']), ('answered', 'Second answer.'))
+
+    def test_one_press_opens_and_asks_once_even_if_the_browser_loses_the_response(self):
+        self.client.force_login(self.lead)
+        thread, turn = str(uuid4()), str(uuid4())
+        url = f'/api/v1/assistant/conversations/{thread}/messages'
+        payload = dict(open_with='tola', text='What can I start?', idempotency_key=turn,
+                       source_keys=[], image_upload_ids=[])
+
+        def ask(**changes):
+            return self.client.post(url, dict(payload, **changes), content_type='application/json')
+
+        response = ask()
+        self.assertEqual(response.status_code, 202, response.content[:480])
+        result = response.json()
+        schema = contract()['paths']['/api/v1/assistant/conversations/{conversation_id}/messages'][
+            'post']['responses']['202']['content']['application/json']['schema']
+        Draft202012Validator(schema, format_checker=FormatChecker()).validate(result)
+        opened = result['conversation']
+        self.assertEqual((opened['agent'], opened['scope'], opened['conversation_id'], opened['case_id']),
+                         ('tola', 'department', thread, str(self.home.pk)))
+        self.assertEqual((result['message_id'], result['message']['id'], result['status']),
+                         (turn, turn, 'answered'))
+        self.assertEqual(result['message']['result']['kind'], 'lines')
+        self.assertEqual(ask().json()['message']['answer'], result['message']['answer'])
+        # No new "first" request can execute as a reply on the same open thread.
+        replay = ask(text='Confirm', idempotency_key=str(uuid4()))
+        self.assertEqual(replay.status_code, 409)
+        self.assertEqual(replay.json()['code'], 'idempotency_conflict')
+        self.assertIn(ask(text='Confirm').status_code, (409, 422))
+        self.assertEqual(assistant.AssistantTurn.objects.filter(conversation_id=thread).count(), 1)
+        self.client.force_login(self.member)
+        denied = ask()
+        self.assertIn(denied.status_code, (403, 404))
+        self.assertNotIn('conversation', denied.json())
+        self.assertNotIn('answer', denied.json())
+        self.client.force_login(self.lead)
+        next_turn = self.client.post(url, dict(text='Show all PMO processes', idempotency_key=str(uuid4())),
+                                     content_type='application/json')
+        self.assertEqual(next_turn.status_code, 202)
+        self.assertNotIn('conversation', next_turn.json())
+        self.assertEqual(ask().json()['message_id'], turn)
+        self.assertEqual(assistant.AssistantTurn.objects.filter(conversation_id=thread).count(), 2)
+
+    def test_refused_initial_message_rolls_back_the_opening_and_cannot_retarget_a_project(self):
+        self.client.force_login(self.lead)
+        thread = str(uuid4())
+        payload = dict(open_with='tola', text='What can I start?', idempotency_key=str(uuid4()))
+        url = f'/api/v1/assistant/conversations/{thread}/messages'
+        same_key = self.client.post(url, {**payload, 'idempotency_key': thread},
+                                    content_type='application/json')
+        self.assertEqual(same_key.status_code, 422)
+        self.assertFalse(assistant.AssistantConversation.objects.filter(pk=thread).exists())
+        rejected = self.client.post(url, {**payload, 'file_upload_ids': [123456]},
+                                    content_type='application/json')
+        self.assertIn(rejected.status_code, (403, 404, 422))
+        self.assertFalse(assistant.AssistantConversation.objects.filter(pk=thread).exists())
+        project = self.start(self.lead, case_id=str(self.case.pk), idempotency_key=thread)
+        self.assertEqual(project['scope'], 'project')
+        retarget = self.client.post(url, payload, content_type='application/json')
+        self.assertEqual(retarget.status_code, 409)
+        self.assertFalse(assistant.AssistantTurn.objects.filter(conversation_id=thread).exists())
+        self.assertEqual(assistant.AssistantConversation.objects.get(pk=thread).scope, 'project')

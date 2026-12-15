@@ -47,15 +47,6 @@ def source_summary(row):
             'health': scopes.source_health(row), 'binding_paths': row.binding_paths}
 
 
-def readable_application(actor, application):
-    try:
-        scopes.authorized(actor, application.source.configuration.case, 'policy.read')
-    except PermissionDenied:
-        return {'configuration_id': application.configuration_id, 'source_id': None, 'status': 'source_access_needed'}
-    return {'configuration_id': application.configuration_id, 'source_id': application.source_id,
-            'status': scopes.application_health(application.configuration)}
-
-
 @endpoint(response=obj({'sources': array(SOURCE, limit=15), 'applications': array(obj({
     'configuration_id': ID, 'source_id': nullable(ID), 'status': TEXT}), limit=15),
     'can_configure': BOOLEAN, 'can_activate': BOOLEAN, 'decisions': array(PROOF, limit=30), 'next_page': nullable(PAGE)}),
@@ -75,7 +66,7 @@ def catalogue(request, case_id):
         configure = 'policy.configure' in grants
         evidence = public_evidence(case.evidence.filter(kind='policy_decision')).only('id', 'kind', 'version').order_by('-pk')
         return {'sources': [source_summary(row) for row in versions[:15]],
-                'applications': [readable_application(actor, row) for row in applications[:15]],
+                'applications': [scopes.readable_application(actor, row) for row in applications[:15]],
                 'can_configure': configure, 'can_activate': 'policy.activate' in grants,
                 'decisions': proof_rows(evidence[:30]) if configure else [],
                 'next_page': page + 1 if max(len(versions), len(applications)) > 15 and page < PAGE['maximum'] else None}

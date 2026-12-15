@@ -7,7 +7,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from pypdf import PdfWriter
 
@@ -46,21 +45,21 @@ class BankReceiptCaptureTests(TestCase):
         self.actor,self.case,self.coverage,prep,proof=fixture()
         self.proofs=proof
         self.issue=issue_identified(self.actor,self.case,draft(self.actor,self.case,prep,'SAMPLE-BANK-INVOICE'),proof)
-        self.url=reverse('finance_record_payment',args=[self.case.pk,self.issue.pk])
+        self.url = f'/api/v1/projects/{self.case.pk}/invoices/{self.issue.pk}/payments'
         self.client.force_login(self.actor)
         self.at=(timezone.now()-timedelta(minutes=1)).isoformat()
         self.objects={}
 
     def report(self, amount='20', file=None):
-        return self.client.post(self.url,{'action':'report','revision':rev(self.case),
+        return self.client.post(self.url, {'revision': rev(self.case),
             'customer':self.coverage.customer,'amount':amount,'currency':'NGN','amount_basis':'gross_including_tax',
             'received_at':self.at,'source':'synthetic-bank','transaction_ref':'TEST-BANK-TRANSFER-20',
             'locator':'test-reported-statement','file':file or pdf_file('reported-bank.pdf')})
 
     def verify(self, receipt_url, *, locator='', file=None):
-        fields={'action':'verify','revision':rev(self.case),'role':'Finance','confirmed':'on','locator':locator}
+        fields = {'revision': rev(self.case), 'role': 'Finance', 'confirmed': 'on', 'locator': locator}
         if file:fields['file']=file
-        return self.client.post(receipt_url,fields)
+        return self.client.post(receipt_url + '/verification', fields)
 
     def test_api_report_verify_allocate_and_private_readback(self):
         self.check_payment_journey()
@@ -187,69 +186,97 @@ class BankReceiptCaptureTests(TestCase):
         self.assertIn('cash_finance_lead', lot.authority)
 
     def test_report_verify_and_apply_retains_shortfall_and_private_statement(self):
-        initial=cash.open_amount(self.issue)
-        self.assertGreater(initial,20)
-        self.assertContains(self.client.get(self.url),'Record reported payment')
-        with (patch('adapters.case_uploads.put',side_effect=self.objects.__setitem__),
-              patch('adapters.case_uploads.read',side_effect=lambda p:self.objects[p.key]) as private_read):
-            posted=self.report()
-            self.assertEqual(posted.status_code,302)
-            receipt=CashReceipt.objects.get(case=self.case)
-            receipt_url=reverse('finance_bank_receipt',args=[self.case.pk,self.issue.pk,receipt.pk])
-            self.assertRedirects(posted,receipt_url)
-            self.assertEqual(self.report().status_code,302)
-            self.assertEqual(CashReceipt.objects.filter(case=self.case).count(),1)
-            self.assertEqual(Audit.objects.filter(case=self.case,action=PROOF).count(),1)
+        initial = cash.open_amount(self.issue)
+        self.assertGreater(initial, 20)
+        self.assertTrue(self.client.get(self.url).json()['can_report'])
+        with (patch('adapters.case_uploads.put', side_effect=self.objects.__setitem__),
+              patch('adapters.case_uploads.read', side_effect=lambda proof: self.objects[proof.key]) as private_read):
+            posted = self.report()
+            self.assertEqual(posted.status_code, 201, posted.content)
+            receipt = CashReceipt.objects.get(case=self.case)
+            self.assertEqual(posted.json(), {'id': receipt.pk, 'receipt_id': receipt.pk, 'revision': rev(self.case)})
+            receipt_url = f'{self.url}/{receipt.pk}'
+            replay = self.report()
+            self.assertEqual(replay.status_code, 201, replay.content)
+            self.assertEqual(replay.json(), posted.json())
+            self.assertEqual(CashReceipt.objects.filter(case=self.case).count(), 1)
+            self.assertEqual(Audit.objects.filter(case=self.case, action=PROOF).count(), 1)
             self.assertFalse(CashVerification.objects.filter(receipt=receipt).exists())
-            self.assertEqual(cash.open_amount(self.issue),initial)
-            self.assertNotContains(self.client.get(receipt_url),'Apply verified payment')
-            self.assertRedirects(self.verify(receipt_url),receipt_url)
-            lot=CashVerification.objects.get(receipt=receipt)
-            self.assertEqual(lot.amount,20)
+            self.assertEqual(cash.open_amount(self.issue), initial)
+
+            reported = self.client.get(receipt_url).json()
+            self.assertIsNone(reported['verified_lot_id'])
+            self.assertEqual(reported['allocation_roles'], [])
+            fields = {'revision': reported['revision'], 'role': 'Finance', 'key': 'sample-bank-apply',
+                      'amount': '20', 'reason': 'Confirmed synthetic payment applied to this exact invoice.'}
+            refused = self.client.post(receipt_url + '/allocations', fields, content_type='application/json')
+            self.assertEqual(refused.status_code, 422, refused.content)
+            self.assertEqual(refused.json()['code'], 'action_unavailable')
+            verified = self.verify(receipt_url)
+            self.assertEqual(verified.status_code, 201, verified.content)
+            lot = CashVerification.objects.get(receipt=receipt)
+            self.assertEqual(verified.json(), {'id': lot.pk, 'receipt_id': receipt.pk, 'revision': rev(self.case)})
+            self.assertEqual(lot.amount, 20)
             self.assertFalse(CashAllocation.objects.filter(lot=lot).exists())
-            self.assertContains(self.client.get(receipt_url),'Apply verified payment')
-            self.assertEqual(cash.open_amount(self.issue),initial)
-            fields={'action':'allocate','revision':rev(self.case),'role':'Finance','key':'sample-bank-apply',
-                    'amount':'20','reason':'Confirmed synthetic payment applied to this exact invoice.'}
-            self.assertRedirects(self.client.post(receipt_url,fields),receipt_url)
-            allocation=CashAllocation.objects.get(lot=lot,issue=self.issue)
-            self.assertEqual(allocation.amount,20)
-            self.assertEqual(cash.open_amount(self.issue),initial-20)
+            checked = self.client.get(receipt_url).json()
+            self.assertEqual(checked['verified_lot_id'], lot.pk)
+            self.assertIn('Finance', checked['allocation_roles'])
+            self.assertEqual(cash.open_amount(self.issue), initial)
+
+            fields['revision'] = checked['revision']
+            applied = self.client.post(receipt_url + '/allocations', fields, content_type='application/json')
+            self.assertEqual(applied.status_code, 201, applied.content)
+            allocation = CashAllocation.objects.get(lot=lot, issue=self.issue)
+            self.assertEqual(applied.json(), {'id': allocation.pk, 'receipt_id': receipt.pk, 'revision': rev(self.case)})
+            self.assertEqual(allocation.amount, 20)
+            self.assertEqual(cash.open_amount(self.issue), initial - 20)
             self.assertFalse(InvoiceShortPaymentDecision.objects.filter(issue=self.issue).exists())
-            self.assertContains(self.client.get(receipt_url),'Review the remaining balance')
-            self.assertEqual(CashReceipt.objects.get(pk=receipt.pk).payload,receipt.payload)
+            self.assertEqual(Decimal(self.client.get(self.url).json()['remaining_due']), initial - 20)
+            self.assertEqual(Decimal(self.client.get(receipt_url).json()['remaining_cash']), 0)
+            self.assertEqual(CashReceipt.objects.get(pk=receipt.pk).payload, receipt.payload)
             self.assertFalse(CaseUpload.objects.filter(case=self.case).exists())
-            self.assertFalse(public_evidence(self.case.evidence.all()).filter(pk__in=[receipt.evidence_id,lot.evidence_id]).exists())
+            self.assertFalse(public_evidence(self.case.evidence.all()).filter(pk__in=[receipt.evidence_id, lot.evidence_id]).exists())
             self.assertFalse(public_timeline(self.case).filter(action=PROOF).exists())
-            proof_url=reverse('finance_bank_proof',args=[self.case.pk,self.issue.pk,receipt.pk,'report'])
-            downloaded=self.client.get(proof_url)
-            self.assertEqual(downloaded.status_code,200)
+            proof_url = checked['report_url']
+            self.assertEqual(proof_url, receipt_url + '/proof/report')
+            downloaded = self.client.get(proof_url)
+            self.assertEqual(downloaded.status_code, 200)
             self.assertTrue(b''.join(downloaded.streaming_content).startswith(b'%PDF-'))
-            cash.reverse(self.actor,self.case.pk,'allocation',allocation.pk,'Finance',
-                         self.proofs['cash_correction'].pk,'Correct only the synthetic allocation.',rev(self.case))
-            self.assertEqual(cash.open_amount(self.issue),initial)
-            self.assertEqual(cash.cash_remaining(lot),20)
-            self.assertEqual(CashReceipt.objects.get(pk=receipt.pk).payload,receipt.payload)
-            reader=get_user_model().objects.create_user(username='ordinary-finance-reader')
-            for action in ('case.read','finance.read'):
-                Grant.objects.create(case=self.case,user=reader,action=action)
+
+            cash.reverse(self.actor, self.case.pk, 'allocation', allocation.pk, 'Finance',
+                         self.proofs['cash_correction'].pk, 'Correct only the synthetic allocation.', rev(self.case))
+            self.assertEqual(cash.open_amount(self.issue), initial)
+            self.assertEqual(cash.cash_remaining(lot), 20)
+            self.assertEqual(Decimal(self.client.get(self.url).json()['remaining_due']), initial)
+            self.assertEqual(Decimal(self.client.get(receipt_url).json()['remaining_cash']), 20)
+            self.assertEqual(CashReceipt.objects.get(pk=receipt.pk).payload, receipt.payload)
+            reader = get_user_model().objects.create_user(username='ordinary-finance-reader')
+            for action in ('case.read', 'finance.read'):
+                Grant.objects.create(case=self.case, user=reader, action=action)
             self.client.force_login(reader)
-            self.assertNotContains(self.client.get(receipt_url),'reported-bank.pdf')
-            before=private_read.call_count
-            self.assertEqual(self.client.get(proof_url).status_code,403)
-            self.assertEqual(private_read.call_count,before)
+            limited = self.client.get(receipt_url)
+            self.assertEqual(limited.status_code, 200, limited.content)
+            self.assertIsNone(limited.json()['report_url'])
+            self.assertIsNone(limited.json()['verification_url'])
+            self.assertNotIn(b'reported-bank.pdf', limited.content)
+            before = private_read.call_count
+            self.assertEqual(self.client.get(proof_url).status_code, 403)
+            self.assertEqual(private_read.call_count, before)
 
     def test_unknown_amount_and_storage_failure_do_not_create_verified_cash(self):
         initial=cash.open_amount(self.issue)
         with (patch('adapters.case_uploads.put',side_effect=OSError('simulated storage error')) as put,
               patch('adapters.case_uploads.discard_unbound') as discard):
             response=self.report()
-            self.assertContains(response,'Private bank proof storage is unavailable')
+            self.assertEqual(response.status_code, 422, response.content)
+            self.assertIn('Private bank proof storage is unavailable', response.json()['message'])
             discard.assert_called_once_with(put.call_args.args[0])
         self.assertFalse(CashReceipt.objects.filter(case=self.case).exists())
         with patch('adapters.case_uploads.put') as store:
             response=self.report(amount='')
-            self.assertContains(response,'This field is required')
+            self.assertEqual(response.status_code, 422, response.content)
+            self.assertEqual(response.json()['code'], 'invalid_input')
+            self.assertEqual([field['name'] for field in response.json()['fields']], ['amount'])
             store.assert_not_called()
         self.assertFalse(CashReceipt.objects.filter(case=self.case).exists())
         self.assertEqual(cash.open_amount(self.issue),initial)
@@ -279,11 +306,18 @@ class BankReceiptCaptureTests(TestCase):
         scope=reference_values(current)[0]
         policy(self.actor,self.case,SOURCE_POLICY,{**scope,'require_independent_evidence':True})
         with patch('adapters.case_uploads.put',side_effect=self.objects.__setitem__):
-            posted=self.report()
-            self.assertEqual(posted.status_code,302)
-            same=self.verify(posted.url,locator='separate-verification',file=pdf_file('renamed-same-file.pdf'))
-            self.assertContains(same,'different statement reference and independent file')
-            self.assertFalse(CashVerification.objects.filter(receipt__case=self.case).exists())
-            self.assertRedirects(self.verify(posted.url,locator='separate-verification',file=pdf_file('bank-check.pdf',101)),
-                                 posted.url)
-        self.assertEqual(CashVerification.objects.filter(receipt__case=self.case).count(),1)
+            posted = self.report()
+            self.assertEqual(posted.status_code, 201, posted.content)
+            receipt_url = f"{self.url}/{posted.json()['receipt_id']}"
+            self.assertTrue(self.client.get(receipt_url).json()['independent_file_required'])
+            for locator, file in [('separate-verification', pdf_file('renamed-same-file.pdf')),
+                                  ('test-reported-statement', pdf_file('another.pdf', 101))]:
+                with self.subTest(locator=locator):
+                    blocked = self.verify(receipt_url, locator=locator, file=file)
+                    self.assertEqual(blocked.status_code, 422, blocked.content)
+                    self.assertIn('different statement reference and independent file', blocked.json()['message'])
+                    self.assertFalse(CashVerification.objects.filter(receipt__case=self.case).exists())
+            accepted = self.verify(receipt_url, locator='separate-verification', file=pdf_file('bank-check.pdf', 101))
+            self.assertEqual(accepted.status_code, 201, accepted.content)
+        lot = CashVerification.objects.get(receipt__case=self.case)
+        self.assertEqual((accepted.json()['id'], accepted.json()['receipt_id']), (lot.pk, lot.receipt_id))

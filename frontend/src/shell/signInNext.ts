@@ -1,4 +1,5 @@
 import { FRAME_ROUTES } from './destinations';
+import { staffHref } from './staffHref';
 
 const MAX_LENGTH = 2048;
 
@@ -23,6 +24,14 @@ export function safeNext(value: unknown): string | null {
     decoded = decodeURIComponent(value);
   } catch {
     return null;
+  }
+  // Restore only current, exact record destinations. The older W-number
+  // work items still have a dedicated workspace in the staff app.
+  const record = /^\/(?:received-bids|cases|factory|assistant\/.+|work)(?:\/|[?#]|$)/.test(value);
+  const legacyWork = /^\/work\/W-\d+(?:\/(?:history|outcome|decide|respond))?(?:[?#]|$)/.test(value);
+  const olderPage = /^\/(?:setup\/[^/]+\/(?:people|roles)|projects\/[^/]+\/(?:templates|month-end|journey))(?:\/|[?#]|$)/.test(value);
+  if ((record && !legacyWork) || olderPage) {
+    return staffHref(value) ?? null;
   }
   return plainPath(value) && plainPath(decoded) ? value : null;
 }

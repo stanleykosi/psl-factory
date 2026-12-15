@@ -48,7 +48,7 @@ def preview(request, case_id, version_id):
             'current': current, 'audience': version.audience, 'decisions': decisions,
             'template_name': version.template.name, 'template_version': version.template.version, 'sample': case.synthetic,
             'preview': [{'field': section['heading'], 'text': section['text']} for section in version.payload['sections']],
-            'django_url': reverse('design_document_review', args=[case.pk, version.pk])}
+            'django_url': f'/projects/{case.pk}/documents/{version.pk}'}
 
 
 @endpoint(response=obj({'from_version': ID, 'to_version': ID, 'sections': array(obj({
@@ -212,7 +212,7 @@ def replace_template(request, case_id):
         raise Problem(503, 'read_limited', 'Open the template catalogue and try again.') from None
     except OSError:
         raise Problem(503, 'storage_unavailable', 'Check the upload with the same request key before retrying.') from None
-    return {'template_id': version.pk, 'version': version.version, 'django_url': reverse('design_project_tab', args=[case.pk,'templates'])}
+    return {'template_id': version.pk, 'version': version.version, 'django_url': '/setup/templates'}
 
 
 UPLOAD_GRANTS = ('document.read', 'document.template', 'evidence.add')
@@ -302,4 +302,4 @@ def first_template(request, case_id):
     except OSError as exc:
         raise Problem(503, 'storage_unavailable', 'Check the upload with the same request key before retrying.') from exc
     return {'template_id': version.pk, 'version': version.version,
-            'django_url': reverse('design_project_tab', args=[case.pk, 'templates'])}
+            'django_url': '/setup/templates'}

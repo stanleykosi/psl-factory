@@ -1,9 +1,7 @@
 """Staff-facing entry points for the release catalogue. These rows contain no project data."""
 
 from functools import lru_cache
-from urllib.parse import urlencode
 
-from django.urls import reverse
 
 from apps.agents.specialists import routes
 from apps.pmo.rfp_fresh_intake import LINE as RECEIVED_BID
@@ -28,17 +26,22 @@ def definitions():
 
 def entries(available):
     """Reuse exactly the eligible intakes shown by Start work for this reader."""
-    start_url = reverse('factory_create')
     rows = []
     for pid, department, title, line, handoff in definitions():
         guide = trigger_guide(pid) if handoff else None
         rows.append({
             'process': pid, 'department': department, 'title': title, 'line': line,
             'project_handoff': handoff, 'intake_available': bool(line and line in available),
-            'intake_url': start_url + '?' + urlencode({'definition': line}) if line else None,
+            'intake_url': process_url(pid) if line else None,
             'guide': guide,
         })
     return rows
+
+
+def process_url(process, *, tracking=False):
+    agent = 'chidi' if process.startswith('F') else 'tola'
+    target = f'/assistant?agent={agent}&process={process}'
+    return target + '&track=1' if tracking else target
 
 
 def trigger_guide(process):
@@ -46,6 +49,6 @@ def trigger_guide(process):
     return {
         'action': trigger.action,
         'screen': SCREENS[trigger.screen][0],
-        'source_url': reverse('process_destination', args=[process, 'source']),
-        'tracking_url': reverse('process_destination', args=[process, 'track']),
+        'source_url': process_url(process),
+        'tracking_url': process_url(process, tracking=True),
     }

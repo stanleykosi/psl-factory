@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, SimpleTestCase, TestCase
-from django.urls import resolve, reverse
+from django.urls import resolve
 from jsonschema import Draft202012Validator, FormatChecker
 
 from apps.agents import assistant
@@ -45,10 +45,11 @@ class ContractTests(SimpleTestCase):
         weekly, planning = screens['SCR-25'], screens['SCR-42']
         self.assertIn('weekly client update', weekly['journey'])
         self.assertIn('POST /work/{work_id}/reviews', weekly['json'])
-        self.assertNotIn('factory_rfp_answers', weekly['django'])
+        self.assertIn('/work/[id]/decide', weekly['frontend'])
+        self.assertNotIn('GET /work/{work_id}/rfp-answers', weekly['json'])
         self.assertIn('Planning readiness', planning['journey'])
-        self.assertIn('planning', planning['django'])
-        self.assertNotIn('delivery', planning['django'])
+        self.assertIn('GET /projects/{case_id}/planning', planning['json'])
+        self.assertIn('/work/[id]/respond', planning['frontend'])
 
     def test_contract_matches_mounted_routes_and_all_native_start_lines(self):
         from apps.workflows.native_station_contracts import DEFINITION as source_triggered
@@ -210,7 +211,7 @@ class FactoryApiTests(TestCase):
         self.check(self.post(url, payload, client, HTTP_X_CSRFTOKEN=profile['csrf_token']),
                    '/work/{work_id}/background', method='post', status=202)
         self.assertTrue(FactoryProgress.objects.filter(work=self.work, requested_by=self.actor).exists())
-        self.assertContains(client.get(reverse('factory_detail', args=[self.work.pk])), self.work.request['reference'])
+        self.assertEqual(client.get(f'{BASE}/work/{self.work.pk}').json()['reference'], self.work.request['reference'])
         self.assertEqual(self.post(url, {**payload, 'expected_revision': 1.0}, client,
                                    HTTP_X_CSRFTOKEN=profile['csrf_token']).status_code, 422)
 
@@ -272,7 +273,7 @@ class FactoryApiTests(TestCase):
         chooser = self.check(self.client.get(invoice['project_options_url']), '/lines/projects')
         self.assertEqual([row['case_id'] for row in chooser['items']], [str(self.case.pk)])
         self.assertEqual(chooser['items'][0]['case_revision'], rev(self.case))
-        self.assertTrue(chooser['items'][0]['django_url'].startswith(reverse('factory_create')))
+        self.assertEqual(chooser['items'][0]['django_url'], f'/projects/{self.case.pk}')
         self.assertIsNone(chooser['next_page'])
         self.assertFalse(self.client.get(invoice['project_options_url'] + '&q=Unmatched').json()['items'])
         for query in ('', '?line=process-handoff/v1', '?line=pmo-finance/v1&page=0'):
@@ -325,6 +326,7 @@ class FactoryApiTests(TestCase):
             'case_id': str(self.case.pk), 'agent': 'tola', 'idempotency_key': str(uuid4()),
         }), '/assistant/conversations', method='post')
         conversation_url = '/assistant/conversations/' + opened['conversation_id']
+        self.assertEqual(opened['django_url'], '/assistant/' + opened['conversation_id'])
         recent = self.client.get(BASE + '/assistant/conversations')
         self.assertEqual(recent.status_code, 200, recent.content)
         self.assertIn(opened['conversation_id'], str(recent.json()))
@@ -354,7 +356,8 @@ class FactoryApiTests(TestCase):
         self.assertEqual(response['messages'][0]['status'], 'source_changed')
         self.assertIsNone(response['messages'][0]['answer'])
         self.assertEqual(response['messages'][0]['sources'], [])
-        self.assertNotContains(self.client.get(opened['django_url']), 'The source describes the fictional requirement.')
+        turn_url = BASE + '/assistant/turns/' + body['idempotency_key']
+        self.assertNotContains(self.client.get(turn_url), 'The source describes the fictional requirement.')
 
     @patch.dict(os.environ, {'OPENROUTER_MODEL': 'synthetic', 'OPENROUTER_API_KEY': 'synthetic'})
     def test_assistant_draft_version_starts_only_the_exact_reviewed_work(self):
@@ -383,6 +386,9 @@ class FactoryApiTests(TestCase):
         }
         saved = self.check(self.post(draft_url, payload), '/assistant/turns/{turn_id}/draft', method='post')
         self.assertEqual(saved['draft_version'], 1)
+        draft_href = started['django_url'] + '?assistant_turn=' + key
+        self.assertEqual(saved['django_url'], draft_href)
+        self.assertEqual(self.client.get(BASE + url).json()['messages'][0]['draft_url'], draft_href)
         self.assertIsNone(saved['started_work_id'])
         self.assertEqual(self.check(self.client.get(BASE + draft_url), '/assistant/turns/{turn_id}/draft'), saved)
         start_url = '/assistant/turns/' + key + '/start'
@@ -468,4 +474,4 @@ class FactoryApiIntakeTests(TestCase):
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
         self.assertEqual(created.json()['background'], 'held')
         self.assertRegex(work.request['reference'], r'^MTG-\d+$')
-        self.assertContains(self.client.get(reverse('factory_detail', args=[work.pk])), work.request['reference'])
+        self.assertEqual(self.client.get(f'{BASE}/work/{work.pk}').json()['reference'], work.request['reference'])

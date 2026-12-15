@@ -6,3 +6,5 @@ test-results/
 next-env.d.ts
 # written by next dev (node_modules/next/dist/server/lib/generate-agent-files.js)
 AGENTS.md
+# Browser speech model and runtime are materialized during the build.
+/public/voice-en-v1/

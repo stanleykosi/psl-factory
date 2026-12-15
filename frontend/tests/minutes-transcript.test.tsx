@@ -101,6 +101,21 @@ describe('Tola’s suggestions', () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it.each([false, true])('preserves the confirmed time including seconds unless the PM changes it (changed %s)', async (changed) => {
+    const saved = '2026-12-06T15:40:59.123456+01:00';
+    const earlier = { kind: 'status', occurred_at: saved, participant_ids: [], client_attendee_keys: [], summary: 'Confirmed summary', purpose: 'Handover', decisions: ['Keep date.'] };
+    await open({ ...readback(ready, suggested), earlier });
+    const field = screen.getByLabelText('When it was held') as HTMLInputElement;
+    expect(new Date(field.value).toISOString()).toBe('2026-12-06T14:40:00.000Z');
+    const revised = '2026-12-07T12:37';
+    if (changed) fireEvent.change(field, { target: { value: revised } });
+    fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'Clarified summary.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm decisions and actions' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const payload = await posts()[0][0].clone().json();
+    expect(payload.minutes.occurred_at).toBe(changed ? new Date(revised).toISOString() : saved);
+  });
+
   it('can be kept, edited, removed or added to, then confirm sends the PM’s set with a client owner and a PSL owner', async () => {
     await open(readback(ready, suggested));
     fireEvent.change(screen.getByLabelText('Action 1'), { target: { value: 'Send the sandbox accounts and the reporting template.' } });

@@ -215,6 +215,16 @@ def application_health(config, at=None, *, budget=None):
     return source_health(application.source, at, budget=budget)
 
 
+def readable_application(actor, application):
+    """The caller has scoped the target. Check the reader's origin access before revealing its identity or health."""
+    try:
+        authorized(actor, application.source.configuration.case, 'policy.read')
+    except PermissionDenied:
+        return {'configuration_id': application.configuration_id, 'source_id': None, 'status': 'source_access_needed'}
+    return {'configuration_id': application.configuration_id, 'source_id': application.source_id,
+            'status': application_health(application.configuration)}
+
+
 def report(actor, case_id):
     from apps.core.workbench import granted
     case = Case.objects.get(pk=case_id)
@@ -225,8 +235,13 @@ def report(actor, case_id):
         sources.append({'id':source.pk, 'kind':source.kind, 'ref':source.ref, 'revision':source.revision,
             'component':source.configuration.component, 'state':state(source), 'health':source_health(source),
             'binding_paths':source.binding_paths, 'applications':list(source.applications.filter(configuration__case__in=readable).order_by('pk').values_list('configuration_id', flat=True)[:100])})
-    applications = [{'configuration':a.configuration_id, 'source':a.source_id, 'status':application_health(a.configuration)}
-        for a in ScopeApplication.objects.filter(configuration__case=case).select_related('configuration__case', 'source')[:100]]
+    applications = []
+    rows = ScopeApplication.objects.filter(configuration__case=case).select_related(
+        'configuration__case', 'source__configuration__case')
+    for application in rows[:100]:
+        visible = readable_application(actor, application)
+        applications.append({'configuration': visible['configuration_id'], 'source': visible['source_id'],
+                             'status': visible['status']})
     return {'sources':sources, 'applications':applications, 'limit':100, 'automatic_precedence':False}
 
 

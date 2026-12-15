@@ -1,26 +1,16 @@
 """P41 period, native source inventory, substantive client narrative and exact review."""
 import json
-from uuid import uuid4
 from datetime import datetime
-from urllib.parse import urlencode
 from django import forms
-from django.contrib import messages
-from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
-from django.shortcuts import render,redirect
-from django.urls import reverse
-from django.views.decorators.http import require_http_methods
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from apps.core.models import Case,Evidence
-from apps.core.workbench import granted
-from apps.core.presentation import workspace_name
+from apps.core.models import Evidence
 from apps.core.evidence_access import CONFIRMED_CHANGE_SOURCE, public_evidence, forecast_private_query
 from apps.core.services import add_evidence
 from apps.documents.models import Template
 from apps.pmo.reporting import client_citation_ids, client_section_findings
-from . import factory, factory_reporting as reporting, factory_reporting_drafts as drafts
-from .factory_progress_views import StartWithBackground, started
+from . import factory_reporting as reporting, factory_reporting_drafts as drafts
 from .factory_views import ProfileForm
 
 class ReportingProfileForm(ProfileForm):
@@ -210,122 +200,3 @@ class InputsForm(forms.Form):
                 'Human-supplied weekly client narrative',
             ).pk
         return values
-
-class StartForm(StartWithBackground):
-    definition=forms.CharField(initial=reporting.DEFINITION,widget=forms.HiddenInput)
-    key=forms.CharField(max_length=100,widget=forms.HiddenInput)
-    case=forms.ModelChoiceField(queryset=Case.objects.none(),label='Project')
-    reference=forms.CharField(max_length=160,label='Describe this weekly reporting work')
-    revision=forms.IntegerField(min_value=1,widget=forms.HiddenInput)
-    draft_version=forms.IntegerField(min_value=1,required=False,widget=forms.HiddenInput)
-    def __init__(self,actor,*args,case_id=None,partial=False,**kwargs):
-        super().__init__(*args,**kwargs)
-        self.fields['reference'].required = not partial
-        cases=granted(actor,['report.read','factory.start','evidence.add']).filter(kind='project');self.fields['case'].queryset=cases;self.fields['case'].label_from_instance=workspace_name
-        self.selected=cases.filter(pk=case_id).first() if case_id else None
-        if self.selected:self.fields['case'].initial=self.selected;self.fields['revision'].initial=self.selected.revision
-        if not self.is_bound:self.fields['key'].initial='REPORT-'+uuid4().hex
-
-@require_http_methods(['GET','HEAD','POST'])
-def create(request):
-    posted = request.POST if request.method == 'POST' else None
-    case_id = (posted if posted is not None else request.GET).get('case')
-    saving = posted is not None and posted.get('action') == 'save_draft'
-    try:
-        form = StartForm(request.user, posted, case_id=case_id, partial=saving)
-    except (ValidationError, ValueError):
-        form = StartForm(request.user, data={})
-        form.is_valid()
-        form.add_error(None, 'Choose an available project')
-    draft = None
-    inputs = None
-    if form.selected:
-        if posted is None:
-            draft = drafts.current(request.user, form.selected)
-            if draft:
-                form.initial.update({key: draft.values[key] for key in ('key', 'reference', 'background')})
-                form.initial['draft_version'] = draft.pk
-        inputs = InputsForm(form.selected, posted, actor=request.user, restored=draft, partial=saving)
-    if posted is not None and form.is_valid() and inputs and inputs.is_valid():
-        try:
-            with transaction.atomic():
-                data = form.cleaned_data
-                if data['definition'] != reporting.DEFINITION or not data['key'].isascii():
-                    raise ValidationError('Choose the registered weekly client report definition.')
-                if posted.get('action') not in (None, 'start', 'save_draft'):
-                    raise ValidationError('Choose a current weekly report action.')
-                case, draft = drafts.lock_intake(request.user, data['case'].pk, data['revision'], data['draft_version'])
-                if draft and draft.values['key'] != data['key']:
-                    raise ValidationError('Open the current saved draft before continuing.')
-                if saving:
-                    details = {key: data[key] for key in ('key', 'reference', 'background')}
-                    drafts.record(request.user, case, inputs.draft_values(**details), draft)
-                    messages.success(request, 'Your weekly report draft was saved.')
-                    return redirect(reverse('factory_create') + '?' + urlencode({'definition': reporting.DEFINITION, 'case': case.pk}))
-                values = inputs.inputs(request.user, case, require_complete=bool(draft))
-                case.refresh_from_db()
-                work = reporting.start(request.user, case.pk, data['key'], values, data['reference'], case.revision)
-                drafts.mark_submitted(draft, work)
-                return started(request, work, data['background'])
-        except ValidationError as exc:
-            form.add_error(None, reporting.finding(exc))
-    return render(request, 'factory/reporting_start.html', {
-        'form': form, 'inputs_form': inputs, 'case': form.selected, 'draft': draft,
-        'time_zone': timezone.get_current_timezone_name(),
-    })
-
-@require_http_methods(['GET','HEAD','POST'])
-def detail(request,work,focus=None):
-    from .screen_focus import require_action
-    from .factory_views import presentation,permitted
-    data=reporting.source(work,request.user,False)
-    editing=request.GET.get('edit')=='1' and not focus and permitted(request.user,work,'factory.manage') and permitted(request.user,work,'evidence.add')
-    returning = drafts.return_review_id(work) if editing else None
-    draft = drafts.current(request.user, work.case, work, returning) if returning else None
-    saved = None
-    if editing and data['inputs']['content_id']:
-        try:
-            snapshot=reporting.inventory(request.user,work.case,data['inputs'])
-            _,saved=reporting.client_content(work.case,snapshot,data['inputs']['content_id'])
-        except (PermissionDenied,ValidationError):
-            pass
-    correction = request.POST if request.method == 'POST' and request.POST.get('action') in ('correct', 'save_draft') else None
-    reason = correction.get('reason', '') if correction is not None else draft.values['reason'] if draft else ''
-    form = InputsForm(
-        work.case, correction, initial=dict(data['inputs']), actor=request.user, saved_sections=saved,
-        restored=draft, partial=correction is not None and correction.get('action') == 'save_draft',
-    )
-    if request.method=='POST':
-        try:
-            d=request.POST;action=d.get('action');revision=int(d.get('revision','0'));case_revision=int(d.get('case_revision','0'))
-            require_action(work, focus, action)
-            if action=='advance':
-                from .factory_progress import set_progress
-                set_progress(request.user,work.pk,revision,True)
-            elif action in ('correct', 'save_draft'):
-                if not form.is_valid():raise ValidationError('Select exact report period, template and cited client narrative')
-                with transaction.atomic():
-                    case, work, returning, draft = drafts.lock_correction(
-                        request.user, work.pk, revision, case_revision, int(d.get('draft_version') or '0'),
-                    )
-                    if action == 'save_draft':
-                        drafts.record(request.user, case, form.draft_values(reason=reason), draft,
-                                      work=work, return_id=returning)
-                        messages.success(request, 'Your weekly report draft was saved.')
-                        return redirect(reverse('factory_detail', args=[work.pk]) + '?edit=1#report-correction')
-                    values = form.inputs(request.user, case, require_complete=bool(draft))
-                    case.refresh_from_db()
-                    corrected = reporting.correct(request.user, work.pk, revision, case.revision, values, reason)
-                    drafts.mark_submitted(draft, corrected)
-            elif action=='review':reporting.review(request.user,work.pk,revision,case_revision,int(d.get('version','0')),d.get('verdict',''),d.get('note',''))
-            elif action=='cancel':reporting.cancel(request.user,work.pk,revision)
-            elif action=='restart':reporting.restart(request.user,work.pk,revision,case_revision,d.get('reason',''))
-            elif action=='resume':factory.manage(request.user,work.pk,revision,'resume')
-            elif action=='reconcile':reporting.reconcile(request.user,work.pk,revision)
-            elif action=='operate_delivery':reporting.operate(request.user,work.pk,revision,case_revision,int(d.get('job','0')),d.get('operation',''),d.get('reason',''))
-            elif action=='adopt_profile':factory.adopt_profile(request.user,work.pk,revision,int(d.get('configuration','0')),d.get('reason',''))
-            else:raise ValidationError('Choose a current weekly report action')
-            messages.success(request,'Weekly report action recorded. Native review and recipient receipts remain separate.');return redirect(request.get_full_path())
-        except (ValidationError,ValueError) as exc:messages.error(request,str(exc));work.refresh_from_db();work.case.refresh_from_db()
-    row=presentation(request.user,work,include_progress=not focus)
-    return render(request,'factory/reporting_detail.html',{'row':row,'case':work.case,'focus':focus,'inputs_form':form,'editing':editing,'time_zone':timezone.get_current_timezone_name(),'can_configure':permitted(request.user,work,'policy.configure'),'activities':work.activities.order_by('pk'), 'draft':draft, 'returning':returning, 'correction_reason':reason})

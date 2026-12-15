@@ -25,11 +25,11 @@ const alert = (patch: Partial<Alert> = {}): Alert => ({
   detail: 'Tola',
   group: 'update',
   read: false,
-  django_url: '/assistant/7/',
+  django_url: '/assistant/96000000-0000-4000-8000-000000009607/',
   at: '2026-11-23T09:58:00Z',
   agent: 'tola',
   target_kind: 'conversation',
-  api_url: '/api/v1/assistant/conversations/7',
+  api_url: '/api/v1/assistant/conversations/96000000-0000-4000-8000-000000009607',
   ...patch,
 });
 // 10:42 WAT on 23 Nov 2026 (09:42Z).
@@ -69,16 +69,31 @@ describe('meta line and secondary line', () => {
 describe('alertHref (the typed link)', () => {
   const href = (api_url: string | null, django_url = '/accounts/profile/') => alertHref({ api_url, django_url });
 
+  it('keeps an assignment on the same project and ignores a different project in a page hint', () => {
+    const id = '6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f';
+    const other = '96000000-0000-4000-8000-000000009607';
+    const api = '/api/v1/projects/' + id;
+    for (const path of ['/actions', '/documents/81', '/payroll', '/money']) {
+      expect(href(api, '/projects/' + id + path)).toBe('/projects/' + id + path);
+      expect(href(api, '/projects/' + other + path)).toBe('/projects/' + id);
+    }
+    expect(href(api, '/received-bids/' + id)).toBe('/received-bids/' + id);
+    expect(href(api, '/received-bids/' + other)).toBe('/projects/' + id);
+    expect(href(api, '/projects/' + id + '/actions/../money')).toBe('/projects/' + id);
+    expect(href(null, '/finance/payroll/corrections/' + id)).toBe('/finance/payroll/corrections/' + id);
+    expect(href(null, '/assistant?agent=zainab&project=' + id)).toBe('/assistant?agent=zainab&project=' + id);
+  });
+
   it('maps work, project and conversation api_url to the app routes', () => {
-    expect(href('/api/v1/work/abc123')).toBe('/work/abc123');
+    expect(href('/api/v1/work/abc123')).toBeUndefined();
     expect(href('/api/v1/work/4103')).toBe('/work/4103');
     expect(href('/api/v1/projects/6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f')).toBe('/projects/6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f');
-    expect(href('/api/v1/assistant/conversations/7')).toBe('/assistant/7');
+    expect(href('/api/v1/assistant/conversations/96000000-0000-4000-8000-000000009607')).toBe('/assistant/96000000-0000-4000-8000-000000009607');
   });
 
   it('falls back to django_url /work/<id>/ when api_url is null or unrecognised', () => {
-    expect(alertHref({ api_url: null, django_url: '/work/abc123/' })).toBe('/work/abc123');
-    expect(alertHref({ api_url: '/api/v1/clients/9', django_url: '/work/abc123/' })).toBe('/work/abc123');
+    expect(alertHref({ api_url: null, django_url: '/work/4107/' })).toBe('/work/4107');
+    expect(alertHref({ api_url: '/api/v1/clients/9', django_url: '/work/4107/' })).toBe('/work/4107');
   });
 
   it('gives no link for null, absolute, protocol-relative, javascript:, multi-segment, dotted or empty values', () => {
@@ -89,6 +104,9 @@ describe('alertHref (the typed link)', () => {
       '//evil.example/api/v1/work/1',
       '/\\evil.example',
       'javascript:alert(1)',
+      '/api/v1/work/0',
+      '/api/v1/projects/p-1',
+      '/api/v1/assistant/conversations/7',
       '/api/v1/work/',
       '/api/v1/work',
       '/api/v1/work/1/history',
@@ -115,14 +133,25 @@ describe('alertHref (the typed link)', () => {
     for (const value of refused) expect(href(value), String(value)).toBeUndefined();
   });
 
-  it('refuses a django_url that is not exactly /work/<id>/', () => {
-    for (const value of ['/work/abc123', '/work/abc/def/', '/work//', '/work/../', '/work/a.b/', '//work/1/', 'https://x.example/work/1/', '/accounts/login/', '/work/%2e%2e/', '/work/a%2Fb/', '', 'javascript:1']) {
+  it('falls back to specific current pages or historical records, with typed targets first', () => {
+    const id = '00000000-0000-4000-8000-000000000105';
+    expect(href(null, '/work/123')).toBe('/work/123');
+    expect(href(null, '/work/123/decision/?task=9')).toBe('/work/123/decide?task=9');
+    expect(href(null, '/assistant/' + id + '/')).toBe('/assistant/' + id);
+    expect(href('/api/v1/work/3', '/work/123')).toBe('/work/3');
+    expect(href('/api/v1/work/3', '/work/3/decision/?task=8')).toBe('/work/3/decide?task=8');
+    expect(href('/api/v1/work/3', '/work/31/decision/?task=8')).toBe('/work/3');
+    expect(href(null, '/work/123/decision/?task=x')).toBeUndefined();
+  });
+
+  it('refuses an unsupported or unsafe fallback', () => {
+    for (const value of ['/work/abc123', '/work/abc123/', '/work/new/', '/work/abc/def/', '/work//', '/work/../', '/work/a.b/', '//work/1/', 'https://x.example/work/1/', '/accounts/login/', '/work/%2e%2e/', '/work/a%2Fb/', '', 'javascript:1']) {
       expect(alertHref({ api_url: null, django_url: value }), value).toBeUndefined();
     }
   });
 
   it('never returns anything but a single-slash same-origin path', () => {
-    for (const value of ['/api/v1/work/abc', '/api/v1/projects/p-1', '/api/v1/assistant/conversations/3']) {
+    for (const value of ['/api/v1/work/12', '/api/v1/projects/6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f', '/api/v1/assistant/conversations/96000000-0000-4000-8000-000000009607']) {
       expect(alertHref({ api_url: value, django_url: '' })).toMatch(/^\/[^/]/);
     }
   });

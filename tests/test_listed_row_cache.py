@@ -21,11 +21,13 @@ class ListedRowCacheTests(SimpleTestCase):
     def test_remembered_row_carries_the_callers_work(self):
         cache.clear()
         actor = SimpleNamespace(pk=7)
-        plain = SimpleNamespace(pk=3, definition='pmo-minutes/v1', revision=2, updated_at=None)
-        annotated = SimpleNamespace(pk=3, definition='pmo-minutes/v1', revision=2, updated_at=None, assistant_agent='tola')
+        fields = dict(pk=3, definition='pmo-minutes/v1', revision=2, updated_at=None,
+                      case_id=18, case=SimpleNamespace(revision=17), status='waiting')
+        plain = SimpleNamespace(**fields)
+        annotated = SimpleNamespace(**fields, assistant_agent='tola')
         with mock.patch('apps.identity.models.Grant.objects.filter', side_effect=empty), \
                 mock.patch('apps.identity.models.StaffMembership.objects.filter', side_effect=empty), \
-                mock.patch.object(factory_views, 'presentation', side_effect=lambda _a, work: {'work': work, 'state': 'Waiting'}) as built:
+                mock.patch.object(factory_views, 'presentation', side_effect=lambda _a, work, **kw: {'work': work, 'state': 'Waiting'}) as built:
             first = factory_views.listed_presentation(actor, plain)
             second = factory_views.listed_presentation(actor, annotated)
         self.assertEqual(built.call_count, 1)

@@ -211,6 +211,10 @@ class AccountingSuppliedIntakeTests(TestCase):
         self.assertEqual(made.status_code, 201, made.content)
         row = Evidence.objects.get(pk=made.json()['evidence_id'])
         self.assertEqual((row.kind, row.body, row.created_by_id), ('financial_input', text, actor.pk))
+        self.assertNotEqual(made.json()['case_revision'], page['case_revision'])
+        stale = self.client.post(url + '/files', {'case_revision': page['case_revision'], 'upload_id': upload.pk},
+                                 content_type='application/json')
+        self.assertEqual(stale.status_code, 409, stale.content)
         again = self.client.post(url + '/files', {'case_revision': made.json()['case_revision'], 'upload_id': upload.pk},
                                  content_type='application/json')
         self.assertEqual(again.json()['evidence_id'], row.pk)

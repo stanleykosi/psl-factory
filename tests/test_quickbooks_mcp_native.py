@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 from django.test import Client as WebClient, TransactionTestCase, override_settings
-from django.urls import reverse
 from django.core.exceptions import ValidationError, PermissionDenied
 from apps.workflows import readiness, readiness_delivery, quickbooks_mcp as broker
 from apps.core.models import Audit
@@ -159,21 +158,33 @@ class NativeMCPTests(TransactionTestCase):
         with transaction.atomic():
             intent = flow.act(work, {'activity': 'ACT11'}, None, None, None, None, None)['mcp_intent']
 
-        browser = WebClient()
-        browser.force_login(actor)
-        url = reverse('factory_detail', args=[work.pk])
-        self.assertContains(browser.get(url), 'The read is reserved and has yet to start.')
+        # Connection readiness gates a new attempt. The selected reservation
+        # remains readable through its exact work, source and contract checks.
+        pending = broker.factory_read_status(actor, work)
+        self.assertEqual(pending, {'intent': intent, 'status': 'reserved', 'result_evidence_id': None,
+                                   'automatic_retry': False, 'finance_verification': False})
         self.client.call.assert_not_called()
 
-        broker.execute(actor, case.pk, intent)
+        result = broker.execute(actor, case.pk, intent)
         self.entry['enabled'] = False
-        page = browser.get(url)
-        self.assertContains(page, 'A read outcome was recorded.')
-        self.assertNotContains(page, 'SYNTHETIC-NOT-A-CREDENTIAL')
+        held = broker.factory_state(work, self.lineage, reader=actor)
+        self.assertFalse(held['ready'])
+        completed = broker.factory_read_status(actor, work)
+        self.assertEqual(completed, {**pending, 'status': 'completed', 'result_evidence_id': result.pk})
+        self.assertNotIn('SYNTHETIC-NOT-A-CREDENTIAL', json.dumps(completed))
         self.assertFalse(self.lineage.checks.exists())
 
+        browser = WebClient()
+        browser.force_login(actor)
+        panel = browser.get(f'/api/v1/work/{work.pk}/incumbent-reference')
+        self.assertEqual(panel.status_code, 200, panel.content)
+        self.assertEqual(panel.json()['lineage_id'], self.lineage.pk)
+        self.assertIsNone(panel.json()['verified'])
+        self.assertIsNone(panel.json()['check_id'])
+        self.assertNotIn(b'SYNTHETIC-NOT-A-CREDENTIAL', panel.content)
+
         Grant.objects.filter(case=case, user=actor, action='integration.source.read').update(active=False)
-        self.assertNotContains(browser.get(url), 'QuickBooks read status')
+        self.assertIsNone(broker.factory_read_status(actor, work))
         self.assertEqual(self.client.call.call_count, 1)
 
 

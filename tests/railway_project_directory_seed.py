@@ -9,10 +9,10 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
+from apps.core.navigation import project_tab
 from apps.core.services import event
 from apps.identity.actions import ACTIONS
 from apps.identity.models import Grant
@@ -29,8 +29,9 @@ from tests.test_engagement_intake import activate
 
 GUARD = 'PSL_PROJECT_DIRECTORY_WALKTHROUGH'
 TENANT = 'design-project-directory-walkthrough'
-TITLES = {'release': 'SAMPLE project directory planned release', 'review': 'SAMPLE project directory report review',
-          'unprovided': 'SAMPLE project directory unprovided facts'}
+SEARCH = 'SAMPLE project directory'
+TITLES = {'release': f'{SEARCH} planned release', 'review': f'{SEARCH} report review',
+          'unprovided': f'{SEARCH} unprovided facts'}
 CASE_IDS = {name: uuid5(NAMESPACE_URL, f'psl-factory:{TENANT}/{name}') for name in TITLES}
 MARKER = 'sample.project_directory_prepared'
 MANAGER = 'Sample Delivery Manager'
@@ -98,15 +99,15 @@ def prepare_case(viewer, scenario, builder):
     if data['operator'] != viewer.pk:
         raise RuntimeError('Preserve the original Trial scope.')
     return {**data, 'case': str(case.pk), 'title': title,
-            'journey': reverse('design_project', args=[case.pk]), 'preserved': not created}
+            'journey': project_tab(case.pk, 'journey'), 'preserved': not created}
 
 
 def prepare(viewer):
     if not viewer.is_active or viewer.is_staff or viewer.is_superuser:
         raise RuntimeError('Use the active ordinary Trial account.')
-    base = reverse('workspace_overview')
-    return {'path': base + '?' + urlencode({'kind': 'project', 'tenant': TENANT}),
-            'active': base + '?' + urlencode({'kind': 'project', 'tenant': TENANT, 'lifecycle': 'active'}),
+    # The Projects page defaults to Active and its API to All. Specify the same view on both.
+    return {'path': '/projects?' + urlencode({'q': SEARCH, 'status': 'all'}),
+            'active': '/projects?' + urlencode({'q': SEARCH, 'status': 'active'}),
             'release': prepare_case(viewer, 'release', prepare_release),
             'review': prepare_case(viewer, 'review', prepare_review),
             'unprovided': prepare_case(viewer, 'unprovided', prepare_unprovided)}

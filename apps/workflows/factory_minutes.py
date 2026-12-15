@@ -4,12 +4,14 @@ No internal approval chain is invented. Capturing minutes neither completes acti
 nor approves a baseline change. Operational extraction has no synthetic fallback.
 """
 import hashlib,json,re
+from copy import deepcopy
 from datetime import timedelta
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from apps.core.models import Audit,Evidence
+from apps.core.read_observation import is_observing, observed_fact, observed_value, read_observation
 from apps.core.evidence_access import restricted
 from apps.core.services import lock_case,add_evidence,event
 from apps.identity.services import require
@@ -70,10 +72,8 @@ def readable(actor,case):
     active(actor)
     for action in ['case.read','meeting.read']:require(actor,case,action)
 
-def selection(actor,case,data):
-    readable(actor,case);validate(SELECTION,data)
-    if case.kind!='project' or data['publish']!=(data['audience']=='client'):raise ValidationError('Choose internal repository minutes or explicitly requested client publication')
-    e=subject(case,data['evidence_id'],'meeting_notes')
+def _selected_note(case, evidence_id):
+    e=subject(case,evidence_id,'meeting_notes')
     if restricted(e) or not e.body.strip() or len(e.body)>16000:raise ValidationError('Bounded authorized meeting notes required')
     if e.source.startswith(UPLOADED_NOTES):
         pin = Audit.objects.filter(case=case, actor_id=e.created_by_id, action=UPLOADED_NOTES_AUDIT,
@@ -82,12 +82,31 @@ def selection(actor,case,data):
         upload = CaseUpload.objects.filter(case=case, actor_id=e.created_by_id, pk=upload_id).first() if type(upload_id) is int else None
         if not upload or e.source != UPLOADED_NOTES + str(upload.pk) or upload.sha256 != pin.data.get('file_sha256'):
             raise ValidationError('The exact uploaded notes and their source proof are required')
-        readable(e.created_by, case)
-        require(e.created_by, case, 'evidence.add')
+    return e
+
+def _selected_template(case, data):
     t=Template.objects.filter(case=case,pk=data['template_id'],definition__document_type='minutes').first()
     if not t or data['audience'] not in t.definition['audience_fields']:raise ValidationError('Same-project minutes template and supported audience required')
     if data['meeting_version_id'] is not None and not MeetingVersion.objects.filter(pk=data['meeting_version_id'],meeting__case=case).exists():raise ValidationError('Select an existing meeting version from this project')
-    return e,t
+    return t
+
+def _selection_fact(case, key, read):
+    # Commands always read fresh. A caller may modify the returned models, so
+    # keep a private copy within this one read-only observation.
+    if not is_observing():
+        return read()
+    return deepcopy(observed_value(('minutes.selection', case._state.db, case.pk, case.revision, key), read))
+
+def selection(actor,case,data):
+    readable(actor,case);validate(SELECTION,data)
+    if case.kind!='project' or data['publish']!=(data['audience']=='client'):raise ValidationError('Choose internal repository minutes or explicitly requested client publication')
+    # Reader and uploader authority still depend on the current subject scope.
+    e = _selection_fact(case, ('note', data['evidence_id']), lambda: _selected_note(case, data['evidence_id']))
+    if e.source.startswith(UPLOADED_NOTES):
+        readable(e.created_by, case)
+        require(e.created_by, case, 'evidence.add')
+    key = ('template', data['template_id'], data['audience'], data['meeting_version_id'])
+    return e, _selection_fact(case, key, lambda: _selected_template(case, data))
 
 def meeting_intent(case,reference,data):
     m=Meeting.objects.select_related('current').filter(case=case,reference=reference).first()
@@ -98,17 +117,22 @@ def meeting_intent(case,reference,data):
     elif selected is not None:raise ValidationError('Selected meeting version does not match the requested meeting reference')
     return m
 
+@observed_fact
+def _intake_action(e, author_id, sha256):
+    a=Audit.objects.filter(case_id=e.case_id,actor_id=author_id,action__in=['factory.minutes_intake','factory.minutes_source'],data={'evidence_id':e.pk,'sha256':sha256}).first()
+    if not a:raise ValidationError('Exact minutes intake provenance required')
+    return a.action
+
 def source(work,actor=None,current=True):
     actor=actor or work.actor;e=work.source_head
     if not e or e.case_id!=work.case_id or e.kind!=KIND or e.sha256!=hashlib.sha256(e.body.encode()).hexdigest():raise ValidationError('Exact immutable minutes intake required')
     try:data=json.loads(e.body)
     except (TypeError,ValueError):raise ValidationError('Typed minutes source required') from None
     note,template=selection(actor,work.case,data)
-    a=Audit.objects.filter(case=work.case,actor_id=e.created_by_id,action__in=['factory.minutes_intake','factory.minutes_source'],data={'evidence_id':e.pk,'sha256':e.sha256}).first()
-    if not a:raise ValidationError('Exact minutes intake provenance required')
+    action = _intake_action(e, e.created_by_id, e.sha256)
     if current:
         readable(e.created_by,work.case)
-        require(e.created_by,work.case,'factory.start' if a.action=='factory.minutes_intake' else 'factory.manage')
+        require(e.created_by,work.case,'factory.start' if action=='factory.minutes_intake' else 'factory.manage')
     return data,note,template
 
 def capture(actor,case,data,action):
@@ -189,7 +213,11 @@ def extraction(work):
     return AgentRun.objects.filter(pk=observed(work,'extraction'),case=work.case,process_id='P43').first()
 
 def confirmation(work):
-    return Audit.objects.filter(case=work.case,action='factory.minutes_confirmed',data__work=work.pk,data__head=work.source_head_id).order_by('-pk').first()
+    return _confirmation(work, work.source_head_id)
+
+@observed_fact
+def _confirmation(work, head_id):
+    return Audit.objects.filter(case=work.case,action='factory.minutes_confirmed',data__work=work.pk,data__head=head_id).order_by('-pk').first()
 
 def confirmed_meeting(work,actor=None):
     data,_,_=source(work,actor);a=confirmation(work)
@@ -202,6 +230,11 @@ def confirmed_meeting(work,actor=None):
     return m
 
 def document(work):
+    return _document(work, work.source_head_id)
+
+@observed_fact
+def _document(work, _head_id):
+    # Include the exact source head in the fact key used by observed().
     return MinutesReportBinding.objects.select_related('version__document','version__template','meeting__current').filter(version_id=observed(work,'document_version'),meeting__case=work.case).first()
 
 def settled(work):
@@ -554,13 +587,18 @@ def restart(actor,work_id,expected,case_expected,reason):
     if type(expected) is not int or w.revision!=expected or w.status!='cancelled' or not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Refresh settled cancelled work and explain fresh instruction')
     source(w,actor,False);w.status='ready';w.cancel_requested=False;w.finding='';w.revision+=1;w.save();event(actor,w.case,'factory.minutes_restarted',work=w.pk,reason=reason);return w
 
+@read_observation
 def projection(actor,work):
     from .factory import profile
-    source(work,actor,False);n=report(work,actor);options=[];message=n['finding'];changed=False
+    source(work,actor,False);n=None;changed=False
     try:
-        _,v=profile(work,recovery=True);s,latest,missing,stale,tasks,jobs=snapshot(work,v,reader=actor);options,message=eligible(work,v,s,latest,missing,stale,tasks,jobs)
+        _,v=profile(work,recovery=True);s,latest,missing,stale,tasks,jobs=snapshot(work,v,reader=actor)
+        n=s['native']
+        options,message=eligible(work,v,s,latest,missing,stale,tasks,jobs)
         if work.status=='verified':verify(work,actor)
-    except (ValidationError,PermissionDenied) as exc:message=finding(exc);changed=work.status=='verified';options=[]
+    except (ValidationError,PermissionDenied) as exc:
+        if n is None:n=report(work,actor)
+        message=finding(exc);changed=work.status=='verified';options=[]
     review_verdicts = []
     reviewers=[];binding=document(work)
     can_request_review = False

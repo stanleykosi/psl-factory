@@ -4,10 +4,9 @@ import json
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from django.urls import get_resolver, reverse
 
 from apps.core.factory_api.urls import contract
-from apps.workflows.process_directory import definitions
+from apps.workflows.process_directory import definitions, process_url
 
 
 def expand_screen_map():
@@ -16,7 +15,9 @@ def expand_screen_map():
     with (root / mapping['inventory']).open(encoding='utf-8', newline='') as source:
         inventory = list(csv.DictReader(source))
     routes = contract()['paths']
-    known = set(get_resolver().reverse_dict)
+    pages = root / "frontend/src/app"
+    known = {"/" + "/".join(part for part in path.relative_to(pages).parts[:-1] if not part.startswith("("))
+             for path in pages.rglob("page.tsx")} if pages.is_dir() else None
     groups = mapping['screens']
     ids = [row['state_id'] for row in inventory]
     if len(ids) != len(set(ids)) or len(ids) != 262:
@@ -28,9 +29,11 @@ def expand_screen_map():
             method, path = label.split(' ', 1)
             if method.lower() not in routes.get(mapping['api_prefix'] + path, {}):
                 raise CommandError(f'{group} references an unknown API operation: {label}.')
-        for name in entry['django']:
-            if name not in known:
-                raise CommandError(f'{group} references an unknown Django route: {name}.')
+        if not entry.get('frontend'):
+            raise CommandError(f'{group} needs a staff screen.')
+        for name in entry['frontend']:
+            if not name.startswith('/') or (known is not None and name not in known):
+                raise CommandError(f'{group} references an unknown staff screen: {name}.')
     states = [{'state_id': row['state_id'], 'board_paths': row['board_paths'].split('|'), **groups[row['state_id'][:6]]}
               for row in inventory]
     return {'inventory': len(states), 'screen_groups': len(groups), 'states': states}
@@ -54,7 +57,7 @@ def coverage():
         processes.append({
             'process': process, 'department': department, 'title': title, 'start_line': line,
             'intake_api': start,
-            'source_guide': reverse('process_destination', args=[process, 'source']) if automatic else None,
+            'source_guide': process_url(process) if automatic else None,
             'tracking_api': ('/api/v1/projects/{case_id}/department-handoffs?process=' + process if automatic
                              else '/api/v1/work/{work_id}'),
             'execution': 'native_source_event' if automatic else 'start_work',

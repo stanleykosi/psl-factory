@@ -442,7 +442,8 @@ def command(request, case_id, issue_id, *, body):
         native.close_issue_log(*values, body['role'], *proof)
         row = native.Issue.objects.select_related('current').get(case=case, pk=issue_id).current
     else:
-        row = native.reopen_issue(*values, body['role'], *proof, body['next_action'])
+        row = native.reopen_issue(*values, role=body['role'], evidence_id=body['evidence_id'],
+                                  note=body['note'], next_action=body['next_action'], expected=body['case_revision'])
     return record(case, row)
 
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // @ts-expect-error compiled module without type declarations
@@ -22,10 +23,10 @@ async function load(env: Record<string, string> = {}) {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('proxy rewrites', () => {
-  it('forwards exactly the API and the six downloads, with no catch-all', async () => {
+  it('forwards exactly the API and the seven downloads, with no catch-all', async () => {
     const { config, rules } = await load();
     expect(rules.beforeFiles).toEqual([{ source: '/api/v1/:path*', destination: `${API}/api/v1/:path*` }]);
-    expect(rules.afterFiles).toHaveLength(6);
+    expect(rules.afterFiles).toHaveLength(7);
     expect(rules.fallback ?? []).toEqual([]);
     expect('env' in config).toBe(false);
     for (const rule of [...(rules.beforeFiles as []), ...(rules.afterFiles as [])] as { source: string; destination: string }[]) {
@@ -34,7 +35,7 @@ describe('proxy rewrites', () => {
     }
   });
 
-  it('each of the six download rules has exactly this source and destination', async () => {
+  it('each of the seven download rules has exactly this source and destination', async () => {
     const { rules } = await load();
     const U = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
     expect(rules.afterFiles).toEqual([
@@ -44,6 +45,7 @@ describe('proxy rewrites', () => {
       { source: '/work/:work(\\d+)/invoice-proof/:proof(\\d+)', destination: `${API}/work/:work/invoice-proof/:proof/` },
       { source: `/cases/:case(${U})/finance/invoices/:issue(\\d+)/payments/:receipt(\\d+)/proof/:kind([a-z0-9-]+)`, destination: `${API}/cases/:case/finance/invoices/:issue/payments/:receipt/proof/:kind/` },
       { source: `/cases/:case(${U})/finance/reminders/:issue(\\d+)/drafts/:draft(\\d+)/:file_kind([a-z0-9-]+)`, destination: `${API}/cases/:case/finance/reminders/:issue/drafts/:draft/:file_kind/` },
+      { source: `/assistant/turns/:turn(${U})/finance-original`, destination: `${API}/assistant/turns/:turn/finance-original/` },
     ]);
   });
 
@@ -65,9 +67,13 @@ describe('proxy rewrites', () => {
       `/work/12/invoice-proof/12`,
       `/cases/${CASE}/finance/invoices/12/payments/12/proof/bank`,
       `/cases/${CASE}/finance/reminders/12/drafts/12/pdf`,
+      `/assistant/turns/${CASE}/finance-original`,
     ];
     good.forEach((path, i) => expect(matchers[i](path), path).not.toBe(false));
     const bad = [
+      '/assistant/turns/not-a-uuid/finance-original',
+      `/assistant/turns/${CASE}/finance-original/other`,
+      `/assistant/turns/${CASE}/not-an-original`,
       '/cases/not-a-uuid/files/1',
       `/cases/${CASE}/files/abc`,
       `/cases/${CASE}/files/1/extra`,
@@ -103,6 +109,9 @@ describe('the Django embed is gone', () => {
     const root = join(__dirname, '..');
     const removed = new RegExp(['FactoryDesk', 'work_desk_url', 'django_url', 'factory-forms', 'factory-assets', 'NEXT_PUBLIC_FACTORY_ORIGIN'].join('|'));
     const hits = matchingSources(['src', 'tests', 'e2e', 'mock'].map((d) => join(root, d)), removed);
+    // History fixtures must supply the contracted URL key. All other references still fail here.
+    const earlier = join(root, 'tests', 'assistant-earlier.test.tsx');
+    expect(readFileSync(earlier, 'utf8').replaceAll(/\bdjango_url\s*:/g, '')).not.toMatch(removed);
     // The live contract itself and its generated types name these fields (the frame reads `/me` and ignores them); the mock's `/me` fixtures hold the fixed /retired/ value and tests/mock-live-me.test.ts proves their shape; the project list and journey fixtures carry the contract's required django_url, never read (tests/mock-live-projects.test.ts proves their shape). mock/work-live.mjs and mock/issues.mjs serve the live work item, whose required `django_url` field they must carry (F-85, F-111). The document review fixtures carry the contract's required django_url too (F-72, tests/mock-live-document-review.test.ts). The alerts adapter (F-61) reads `django_url` only as the fallback link of an alert with no typed `api_url` (the contract names it on every alert item), and its mock and tests carry the field. The decision desk's typed work fixtures and its mock (decide.test.tsx, live-decide.mjs) carry the same required django_url. The project money and milestones fixtures carry the same field (F-71), as does the Money tab test's signed-SOW source (13 Dec 2026). The clients mock carries the required django_url of a workspace (F-73). The Setup role-change test stubs the role review read, whose contract requires django_url (3 Dec 2026).
     const allowed = [
       'next-config.test.ts',
@@ -158,6 +167,7 @@ describe('the Django embed is gone', () => {
       'closure-live.mjs',
       'assistant-live.mjs',
       'assistant-live.test.tsx',
+      earlier,
       'features/assistant/Thread.tsx',
       'observation-live.mjs',
       'ledger-source-live.mjs',

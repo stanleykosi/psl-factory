@@ -5,7 +5,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
-from django.urls import reverse
 
 from apps.core.presentation import workspace_name
 from apps.core.read_observation import read_observation
@@ -54,7 +53,7 @@ def assigned_alerts(actor):
             continue
         rows.append({'key': digest(['invoice-review-task', task.pk]), 'label': 'Invoice needs your review',
                      'subject': workspace_name(work.case), 'detail': '',
-                     'url': reverse('factory_invoice_decision', args=[work.pk]), 'group': 'action',
+                     'url': f'/work/{work.pk}/decide', 'group': 'action',
                      'at': task.created_at, 'target_kind': 'decision', 'api_url': f'/api/v1/tasks/{task.pk}'})
         if len(rows) == ASSIGNMENT_ALERT_LIMIT:
             break

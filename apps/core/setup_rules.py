@@ -2,7 +2,6 @@
 from typing import NamedTuple
 
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
-from django.urls import reverse
 
 from apps.finance.project_money import STAGES
 from apps.pmo.costing_models import CostingRule
@@ -113,7 +112,9 @@ def _row(label, area, observed, component, *, value=None, details=(), roles=(), 
         'label': label, 'area': area, 'status': status, 'version': observed.revision if present else None,
         'component': component,
         'value': value, 'details': details, 'roles': tuple(roles),
-        'url': reverse(route, args=[case.pk]) if route and status != 'UNAVAILABLE' else None,
+        'url': {'rfp': '/setup/pre-sale', 'costing': '/setup/costing-rule', 'documents': '/setup/templates',
+                'delivery': '/setup/rules/delivery'}.get(route, '/setup/rules/finance')
+               if route and status != 'UNAVAILABLE' else None,
     }
 
 

@@ -1,5 +1,4 @@
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 
 from apps.identity import primary_roles as domain
 from apps.identity import scope_moves, teams
@@ -48,7 +47,7 @@ def catalogue(request, case_id):
         functions = [{'key': key, 'name': name} for key, (name, actions) in domain.FUNCTIONS.items()
                      if actions <= allowed]
     return {'case_id': case.pk, 'roles': domain.catalogue(case), 'can_create': can_create,
-            'functions': functions, 'django_url': reverse('staff_primary_roles', args=[case.pk])}
+            'functions': functions, 'django_url': '/setup/roles'}
 
 
 @endpoint(method='POST', request=obj({
@@ -87,7 +86,7 @@ def review(request, case_id, person_id):
     preview = domain.proposal(prepared, request.GET['role'] or None) if 'role' in request.GET else None
     return {'case_id': case.pk, 'person_id': person.pk, 'person': person.get_full_name() or person.get_username(),
             'current': prepared['current'], 'roles': prepared['roles'], 'preview': preview,
-            'django_url': reverse('staff_primary_role', args=[case.pk, person.pk])}
+            'django_url': f'/setup/staff/{person.pk}'}
 
 
 @endpoint(method='POST', request=obj({
@@ -121,7 +120,7 @@ def preview_scope(request, case_id, person_id):
     return {'person_id':person_id, 'scope':teams.describe_pin(review['scope']), 'fingerprint':review['fingerprint'],
             'removed':[row['action'] for row in review['grants']], 'holds':review['holds'],
             'carried_actions':[{'id':item.pk,'title':item.current.description,'revision':item.current.number} for item in review['items']],
-            'django_url':reverse('staff_scope_move',args=[case.pk,person_id])}
+            'django_url':f'/setup/staff/{person_id}'}
 
 
 @endpoint(method='POST', request=obj({**MOVE_FIELDS,'fingerprint':MOVE_PIN,'operation':UUID,'reason':REASON,

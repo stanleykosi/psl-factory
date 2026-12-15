@@ -1,5 +1,5 @@
 from datetime import timedelta
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 from apps.core.evidence_access import public_evidence

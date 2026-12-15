@@ -1,15 +1,6 @@
 """Typed P40/P42 manual preparation. Recurrence remains the native clock service."""
-import json
 from django import forms
-from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.http import Http404
-from django.shortcuts import render
-from apps.core.views import accessible_case
-from apps.core.services import lock_case, add_evidence
 from apps.core.evidence_access import public_evidence, forecast_private_query
-from apps.identity.services import require
 from apps.identity.models import Grant
 from apps.documents.models import Template
 from .forms import OffsetTimestamp
@@ -57,28 +48,3 @@ class LeadershipReportForm(forms.Form):
         return {'protocol': reports.MODE, 'kind': self.kind, 'sections': {
             key: {'text': d[key], 'coverage': d[key+'_coverage'],
                   'evidence_ids': sorted(e.pk for e in d[key+'_citations'])} for key in reports.THEMES[self.kind]}}
-
-
-@login_required
-def prepare(request, case_id, kind):
-    case = accessible_case(request.user, case_id)
-    require(request.user, case, 'report.read'); require(request.user, case, 'report.draft')
-    if kind not in reports.THEMES:
-        raise Http404('Leadership report type not found')
-    form = LeadershipReportForm(request.user, case, kind, request.POST if request.method == 'POST' else None)
-    binding = None; investigation = None
-    if request.method == 'POST' and form.is_valid():
-        try:
-            with transaction.atomic():
-                d = form.cleaned_data
-                case = lock_case(request.user, case.pk, 'report.draft', d['revision'])
-                body = json.dumps(form.narrative(), sort_keys=True)
-                e = case.evidence.filter(kind=reports.CONTENT, body=body, created_by=request.user, source='Human-supplied leadership narrative').order_by('-pk').first()
-                if not e: e = add_evidence(request.user, case.pk, reports.CONTENT, body, 'Human-supplied leadership narrative')
-                case.refresh_from_db()
-                investigation = reports.investigate(request.user, case, kind, d['start_at'], d['end_at'], d['audience'], form.selections(), e.pk)
-                binding = reports.prepare(request.user, case.pk, kind, d['start_at'], d['end_at'], d['template'].pk,
-                    d['audience'], form.selections(), e.pk, case.revision)
-        except ValidationError as exc: form.add_error(None, exc)
-    return render(request, 'pmo/leadership_report.html', {'case': case, 'form': form, 'kind': kind,
-                  'binding': binding, 'investigation': investigation})

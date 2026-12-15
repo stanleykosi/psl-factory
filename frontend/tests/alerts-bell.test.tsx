@@ -240,7 +240,7 @@ describe('the drawer', () => {
     expect(d.querySelector('.psl-tag')).toBeNull();
     expect(d.textContent).not.toContain('NEW');
     const opens = openLinks();
-    expect(opens.map((a) => a.getAttribute('href'))).toEqual(['/work/4103', '/work/4102', '/work/4105', '/assistant/7', PROJECT]);
+    expect(opens.map((a) => a.getAttribute('href'))).toEqual(['/work/4103', '/work/4102', '/work/4105', '/assistant/96000000-0000-4000-8000-000000009607', PROJECT]);
     expect(opens[0].getAttribute('aria-label')).toBe('Open: Invoice ready for review');
     expect(opens.map((a) => !a.classList.contains('psl-btn--secondary'))).toEqual([true, true, true, false, false]);
     // the row with no link has Mark as read instead of Open
@@ -563,7 +563,7 @@ describe('phone (below 720px)', () => {
     // The shared Tabs move focus with the arrows; choosing is a click or Enter.
     await waitFor(() => expect(document.activeElement).toBe(within(d).getByRole('tab', { name: 'For information' })));
     fireEvent.click(document.activeElement!);
-    expect(openLinks().map((a) => a.getAttribute('href'))).toEqual(['/assistant/7', PROJECT]);
+    expect(openLinks().map((a) => a.getAttribute('href'))).toEqual(['/assistant/96000000-0000-4000-8000-000000009607', PROJECT]);
     fireEvent.click(within(d).getByRole('tab', { name: /^Needs you/ }));
     expect(openLinks()).toHaveLength(3);
     fireEvent.keyDown(dialog()!, { key: 'Escape' });

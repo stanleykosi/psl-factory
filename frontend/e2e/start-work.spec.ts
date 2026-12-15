@@ -59,7 +59,7 @@ for (const [label, viewport, phone] of [
   test.describe(label, () => {
     test.use({ viewport });
 
-    test('the chooser lists live lines with no group heading or "Next:", and unavailable lines link to the full form', async ({ page, context }) => {
+    test('the chooser lists live lines with no group heading or "Next:", without obsolete full-form links', async ({ page, context }) => {
       await openMyWork(page, context);
       await chooserButton(page, phone).click();
       await expect(page.getByRole('dialog', { name: 'Choose a line' })).toBeVisible();

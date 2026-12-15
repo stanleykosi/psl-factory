@@ -30,7 +30,6 @@ STATIONS = {
     'delivery-handover/v1': 'Handover',
     'delivery-closure/v1': 'Closure',
 }
-READ_ACTIONS = ('engagement.read', 'rfp.read', 'finance.read', 'factory.read', 'delivery.planning_decide')
 WORK_LIMIT = 8
 # About 60 reads per project row, and a page holds up to 25 rows (workbench.discover page_size).
 PAGE_QUERIES = 2500
@@ -98,6 +97,50 @@ def _work_rows(scope):
 
 
 COUNTS_CACHE_TTL = 60
+# On these lines verification closes the review. Any post-verification
+# activity (e.g. recording a client's answer) is a separate staff action,
+# never a correction_required flag on the already verified work.
+VERIFIED_WITHOUT_CORRECTIONS = frozenset({
+    'planning/v1', 'engagement/v1', 'commercial/v1', 'pmo-finance/v1',
+})
+
+
+# These queue projections resolve the same decision and exception flags as
+# the full work page. Both readers must see the same current policy and grants.
+SHARED_DECISIONS = frozenset({'delivery-release/v1', 'pmo-weekly-report/v1', 'pmo-minutes/v1'})
+
+
+def _decision_grants(actor, case_ids):
+    from apps.identity.services import counted_grants
+    from apps.identity.factory_access import DEPARTMENT_READS, department_cases
+
+    grants = counted_grants(actor, case_ids)
+    for role, allowed in DEPARTMENT_READS.items():
+        projects = department_cases(actor, role).filter(pk__in=case_ids)
+        grants.update((pk, action) for pk in projects.values_list('pk', flat=True) for action in allowed)
+    return grants
+
+
+def _decision_markers(case_ids):
+    from apps.policy.models import PolicyState
+    from apps.workflows.models import HumanTask
+
+    opened = HumanTask.objects.filter(case_id__in=case_ids, status='open').values('case_id').annotate(
+        total=Count('pk'), latest_id=Max('pk'))
+    policies = PolicyState.objects.filter(configuration__case_id__in=case_ids).values(
+        'configuration__case_id').annotate(latest_id=Max('pk'))
+    return ({row['case_id']: (row['total'], row['latest_id']) for row in opened},
+            {row['configuration__case_id']: row['latest_id'] for row in policies})
+
+
+def briefing_markers(actor, rows):
+    ids = {row.case_id for row in rows if row.definition in SHARED_DECISIONS}
+    if not ids:
+        return {}
+    grants = _decision_grants(actor, ids)
+    tasks, policies = _decision_markers(ids)
+    return {pk: (tasks.get(pk, (0, 0)), policies.get(pk, 0), tuple(sorted(a for c, a in grants if c == pk)))
+            for pk in ids}
 
 
 def _counts_cache_key(actor, case, rows, can_decide_release, task_marker, policy_marker, actor_grants):
@@ -116,18 +159,24 @@ def _counts_cache_key(actor, case, rows, can_decide_release, task_marker, policy
 
 def _counts(actor, rows, can_decide_release, *, case=None, task_marker=(0, 0), policy_marker=0, actor_grants=()):
     from apps.workflows.factory_delivery import subject as release_subject
-    from apps.workflows.factory_views import decision_inbox_row, exception_inbox_row, presentation
+    from apps.workflows.factory_views import decision_inbox_row, exception_inbox_row, listed_presentation, presentation
     from apps.workflows.models import HumanTask
 
     if len(rows) > WORK_LIMIT:
         return None, None
-    key = _counts_cache_key(actor, case, rows, can_decide_release, task_marker, policy_marker, actor_grants) if case is not None else None
+    # Never give an already remembered row a second minute in the totals cache.
+    shared = case is not None and any(w.definition in SHARED_DECISIONS for w in rows)
+    key = None
+    if case is not None and not shared:
+        key = _counts_cache_key(actor, case, rows, can_decide_release, task_marker, policy_marker, actor_grants)
     if key:
         cached = cache.get(key)
         if isinstance(cached, tuple) and len(cached) == 2:
             return cached
     reviews, exceptions = 0, 0
     for work in rows:
+        if work.status == 'verified' and work.definition in VERIFIED_WITHOUT_CORRECTIONS:
+            continue
         if (work.definition == 'delivery-release/v1' and work.status == 'configuration_needed'
                 and not can_decide_release and not work.invoice_id
                 and not HumanTask.objects.filter(case_id=work.case_id, factory_key__startswith=f'factory:{work.pk}:',
@@ -138,7 +187,16 @@ def _counts(actor, rows, can_decide_release, *, case=None, task_marker=(0, 0), p
             exceptions += 1
             continue
         with observation_scope():
-            row = presentation(actor, work)
+            # The release queue already resolves the decision and first hold.
+            # Rendering the full evidence and progress panels here used to
+            # exhaust the count budget before a second line could be checked.
+            if shared and work.definition in SHARED_DECISIONS:
+                marker = (task_marker, policy_marker, tuple(actor_grants))
+                row = listed_presentation(actor, work, decision_marker=marker)
+            elif work.definition == 'delivery-release/v1':
+                row = presentation(actor, work, queue=True, focus='list')
+            else:
+                row = presentation(actor, work)
         if work.status not in ('verified', 'cancelled') and decision_inbox_row(row):
             reviews += 1
         if exception_inbox_row(row, work.status):
@@ -160,13 +218,9 @@ def _inspect(fn, args, query_limit):
 def summaries(actor, cases):
     if not cases:
         return []
-    from apps.identity.services import counted_grants
-    from apps.identity.factory_access import DEPARTMENT_READS, department_cases
     case_ids = [case.pk for case in cases]
-    grants = counted_grants(actor, case_ids, actions=READ_ACTIONS)
-    for role, allowed in DEPARTMENT_READS.items():
-        projects = department_cases(actor, role).filter(pk__in=case_ids)
-        grants.update((pk, action) for pk in projects.values_list('pk', flat=True) for action in allowed & set(READ_ACTIONS))
+    # A review grant may disappear while project read access stays in place.
+    grants = _decision_grants(actor, case_ids)
     visible_work = [case.pk for case in cases if (case.pk, 'factory.read') in grants]
     closed_dates = _closed_dates(cases)
     station = {}
@@ -174,9 +228,6 @@ def summaries(actor, cases):
     task_markers = {}
     policy_markers = {}
     if visible_work:
-        from apps.policy.models import PolicyState
-        from apps.workflows.models import HumanTask
-
         scope = _scope(actor, visible_work)
         latest = scope.filter(definition__in=STATIONS).exclude(status='cancelled').order_by(
             'case_id', '-updated_at', '-pk',
@@ -184,14 +235,7 @@ def summaries(actor, cases):
         station = {case_id: (definition, status) for case_id, definition, status in
                    latest.values_list('case_id', 'definition', 'status')}
         work = _work_rows(scope)
-        for row in HumanTask.objects.filter(case_id__in=visible_work, status='open').values('case_id').annotate(
-            total=Count('pk'), latest_id=Max('pk'),
-        ):
-            task_markers[row['case_id']] = (row['total'], row['latest_id'] or 0)
-        for row in PolicyState.objects.filter(configuration__case_id__in=visible_work).values('configuration__case_id').annotate(
-            latest_id=Max('pk'),
-        ):
-            policy_markers[row['configuration__case_id']] = row['latest_id'] or 0
+        task_markers, policy_markers = _decision_markers(list(work))
     rfp_case_ids = [case.pk for case in cases if (case.pk, 'rfp.read') in grants]
     rfp_managers = _rfp_managers(rfp_case_ids) if rfp_case_ids else {}
     rows = []

@@ -1,12 +1,7 @@
 from uuid import uuid4
 
 from django import forms
-from django.contrib import messages
-from django.core.exceptions import PermissionDenied, ValidationError
-from django.shortcuts import redirect, render
-from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods
 
 from apps.pmo import rfp_fresh_intake, rfp_intake_context
 
@@ -54,30 +49,3 @@ class ReceivedBidForm(forms.Form):
             value['received_at'], value['deadline_status'], value['deadline_at'], value['document'],
             source_context=context, context_attested=value['context_attested'], note=value['note'],
             project_name=value['project_name'])
-
-
-@require_http_methods(['GET', 'HEAD', 'POST'])
-def create(request):
-    from .factory_views import QUEUES
-
-    authorities = list(rfp_fresh_intake.available(request.user).only('pk', 'tenant'))
-    if not authorities:
-        raise PermissionDenied('Current authority to record a bid in a new workspace is required.')
-    bound = request.method == 'POST'
-    form = ReceivedBidForm(authorities, request.POST if bound else None, request.FILES if bound else None)
-    if bound and form.is_valid():
-        try:
-            receipt = form.record(request.user)
-        except ValidationError as exc:
-            form.add_error(None, exc)
-        else:
-            messages.success(request, 'Bid recorded. Review the original document in the bid workspace.')
-            return redirect(f"{reverse('rfp', args=[receipt.rfp.case_id])}?received={receipt.pk}")
-    queue = request.GET.get('queue', 'needs_me')
-    if queue not in QUEUES:
-        queue = 'needs_me'
-    result = render(request, 'factory/fresh_bid_intake.html', {
-        'form': form, 'definition': rfp_fresh_intake.LINE, 'queue': queue, 'q': request.GET.get('q', '').strip()[:120],
-    })
-    result['Cache-Control'] = 'no-store'
-    return result

@@ -1,5 +1,29 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Personal and team assignments in chat
+
+Use Show my assignments or Show team assignments in either department. Active work is filtered by the person’s current role and workspaces before paging. Tola and Chidi can go forward and back through those lists. Open a numbered item to see the full review, record a note and confirm. A change of assignee invalidates the earlier view. The signed-in dashboard retains completed work.
+
+## 15 December 2026 · Working from the assigned queue
+
+Chidi and Tola can open an assignment in the current workspace. The assignee can propose an action, give a note, cancel or explicitly confirm the exact action. A decision shows the evidence and current role. Weekly approvals carry the current source check. Tola also starts an issue or change from quoted email, lists up to five recent active escalations and keeps client decisions and message review separate. These paths use the same services that staff use on the work pages.
+
+## 15 December 2026 · Current priorities and private conversation history
+
+After Finance #377, both staff deployments and their APIs matched the combined release. A Finance conversation now has a live regression check for two pages of earlier messages, personal organisation and sign-out from a second tab. PMO priority reads still check each native decision and exception. Within one read, repeated checks can reuse the active actor and plain case grants. Scope changes, commands and later observations get fresh checks.
+
+## 15 December 2026 · Authorised staff links and exact payment displays
+
+Assignment alerts and work guidance now open the active action list, exact document version, bid, payroll, accounts or Money destination. The signed-in scope still controls each record. A missing reference on an older project is nullable in the API and staff client. Invoice balances use Finance’s exact amount formatting, including a positive amount below one hundredth.
+
+## 15 December 2026 · Bring invoice numbers and month-end checks into chat
+
+Chidi accepts both an earlier work reference and the registered invoice number. Work choices, balances and reminder previews use the issued number when available. Finance visibility and PMO milestone access remain separate. The company template check now overlaps year-to-date journal reads with independent statements and batches monthly activity counts. Ordinary list reads retain their original page sizes.
+
+## 15 December 2026 · Session boundaries and dated report answers
+
+The assistant rechecks the private list and active conversation after a tab resumes. A different sign-in resets the entire workspace. Reviewing a stale question only copies it into an empty composer. An uncertain send checks once and preserves its original request and file identities. Chidi excludes later month-end records from interim explanations and workbooks. Tola and Chidi use the lighter release queue view when counting project decisions.
+
 ## 15 December 2026 · Finance evidence and corrections
 
 ### Invoice and payment comparison
@@ -18,6 +42,46 @@ In the two company reports, a Finance Lead can review a year-to-date sales sheet
 
 The company invoice register can now supply verified project invoices, allocations and corrections to receivables. A five-month cash forecast uses approved outstanding amounts. The payment record, external delivery and recognition of income are distinct decisions. External sources, historic allocations and confirmation of period adjustments are still needed for live reports.
 
+## 15 December 2026 · Private template comparison
+
+Chidi can compare the live company ledger with the registered Finance template for management accounts and business-unit reports. The comparison distinguishes opening and closing account matches, typed monthly statements, mapped postings and missing classifications. Ask for unmatched accounts, monthly sales or open checks using the same reading. The private workbook gives an audit trail for the conversation while leaving Finance inputs and editions unchanged.
+
+## 15 December 2026 · Signed records and reviewed journal sales
+
+Finance Leads can review posted sales, download the private review sheet and submit a checked breakdown for a closed month from Chidi. Ledger schedules, source replacements, completed workbook imports and invoice links identify the signed edition they affect. A signed recheck reads the books. A corrected draft uses the Finance coordinator and needs new approval. PMO readiness can show the first planning hold and open the existing work.
+
+## 15 December 2026 · Personal work, project records and collections
+
+Ask Tola or Chidi for visible projects. Ask Tola for unresolved issues or release readiness. Natural report and project questions go to the available intakes, with the audience and entry point left to the user where necessary. Ask Chidi for unpaid invoices to read the Finance payments register. Ask for overdue customers or suppliers to check the named QuickBooks ageing bands. The latest transaction dates, cash and profit questions read actuals.
+
+## 15 December 2026 · From receivables to issued invoices
+
+A Finance Lead can move from the monthly receivables check to the authorised invoice register in Chidi. A row or a full invoice number opens a preview. Linking the chosen rows and confirming all payments and corrections require separate, dated statements. Return to receivables to recheck the inputs. QuickBooks can compare the number of transactions in two periods and export both counts.
+
+## 15 December 2026 · What makes up a balance
+
+Ask who owes the company or who the company owes, then ask “Show entries and offsets”. Chidi checks the open balance column for each entry against the ageing summary. It distinguishes negative entries and zero net totals. Ask for the previous month after a single monthly reading, or specify a calendar quarter. The separate Finance report templates remain monthly.
+
+## 15 December 2026 · Priorities, corrections and safe continuation
+
+Finance and PMO use the signed-in person’s queue. Delivery lists check both planning prerequisites and the first held condition. The work item and its decisions still use the full evidence. Tola keeps the manager’s confirmed time when minutes are returned for edits. A paused publication with outstanding delivery evidence must reconcile its original operation before continuing. The staff API and agent investigation both check access to the source of a policy.
+
+## 15 December 2026 · Finance briefings and changed delivery evidence
+
+Ask Chidi what to tell the CEO after checking a single month. The briefing labels working figures and QuickBooks separately, describes open inputs and keeps an interim reading separate from a monthly report. Tola can ask the authorised manager for the reason to reassess a verified delivery when its evidence has changed. A second check under lock is required for that exact confirmation.
+
+## 15 December 2026 · Personal history and live work
+
+API 1.126.0 lets staff page through recent, pinned and archived conversations and load the earlier messages of long exchanges. Only the owner can organise a thread. Read access is checked again with each page. The work overview avoids preparing unused delivery detail panels. PMO still sees outstanding client decisions after a statement of work is verified. Finance includes the latest Lagos reporting dates and issue-before-send checks.
+
+## 14 December 2026 · One request for the first question
+
+API 1.125.0 supports an optional agent on the first message. Existing conversations and project-scoped openings retain their original contract. The source guide uses the active report and checked ledger evidence, with a new check if the source changes.
+
+## 14 December 2026 · Staff interface and assisted operations
+
+API 1.124.0 serves Next.js, the signed follow-up inbox, health checks and seven protected downloads. Staff accounts use the JSON session flow in every environment. Chidi checks work, company accounting records, monthly inputs and invoice progress. Tola checks assignments and starts authorised PMO intake. The Finance draft export carries the dates, gaps and available statement schedules. The eligibility and permission checks in the domain services still control what can be executed.
+
 ## 14 December 2026 · Finance and project integration
 
 ### Accounting source connected to report preparation
@@ -29,6 +93,24 @@ Invoice checks use the accepted billing partition. Finance can prepare, approve 
 ### Earlier work on the same day
 
 The accepted usage invoice reached verified internal delivery after Finance Lead review in Railway design. Its payment remains separate. Combined the new project Money tab and billing milestones with the Finance outcomes. New usage checks are tied to the accepted batch and original pricing decisions. API version 1.116.0 includes the visible source review.
+
+## 14 December 2026 · First production assistant rehearsal
+
+Chidi and Tola passed their first production browser rehearsal. The Finance Lead reached a private incomplete workbook from the live company reading. Chidi can revisit a missing service activity with the selected report period and workspace, then request a fresh readiness check. Tola can review the actual proposal and milestones before a project plan is confirmed. The same native role, evidence and delivery checks apply on every route.
+
+## 14 December 2026 · Finance evidence and the assistant
+
+QuickBooks company reads now pair customer and supplier balances with the entries behind them, reuse recent authorised reads, and compare dates with explicit values for both periods. The draft workbook can carry separate profit and loss, balance sheet and cash flow schedules, plus numbered trial balance rows. Each schedule stays separate from PSL figures that still need a Finance classification. An empty company queue can point the Finance Lead at the inputs missing for last month without opening or assigning any work.
+
+The reviewed delivery rules from the Finance branch are integrated. Approval and private draft controls are distinct. A month-end balance must refer to the actual closing date. Historic acknowledgements stay readable. The shared contract is 1.120.0. Deployment and live browser results are recorded separately from the private Railway checks.
+
+## 14 December 2026 · Finance and PMO in chat
+
+The Assistant can open governed Finance and PMO work, explain source-driven steps, find personal decisions, check company figures, prepare the four report families and return private Excel workbooks. Its catalogue preserves the 108 release process IDs. Start choices come from the actor’s current role and records. BaaS stays outside this release.
+
+A live production read verified the Intuit grant, accounting reports and all three attached files. The November trial balance exposed 141 detailed lines with 140 account numbers linked by provider ID. A blank, an unmatched number and zero have different meanings. The company books alone cannot certify the report templates. Readiness calls out missing classifications, approved inputs and checks. A deliberate incomplete draft remains private.
+
+The private Railway browser rehearsal covered a Finance Lead and PMO Lead on desktop and phone. Production browser verification and release reconciliation are tracked separately. See [the presenter walkthrough](docs/runbooks/agent-chat-demo.md).
 
 ## 13 December 2026 · Finance Lead outcomes
 

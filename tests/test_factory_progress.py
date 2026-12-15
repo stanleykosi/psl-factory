@@ -6,7 +6,6 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.db import connection, connections, transaction
 from django.test import TransactionTestCase, override_settings
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.factory_invoices import MockFactoryInvoiceAdapter
@@ -21,25 +20,43 @@ from tests.obligation_helpers import factory_approve_identified
 
 
 class FactoryProgressTests(TransactionTestCase):
-    def test_background_refresh_marks_only_active_or_woken_work_and_preserves_posted_errors(self):
-        data=fixture(missing=True)
-        work,actor=data['work'],data['actor']
-        job=factory_progress.set_progress(actor,work.pk,work.revision,True)
+    def test_background_observations_expose_wake_and_pause_without_invalid_command_effects(self):
+        data = fixture(missing=True)
+        work, actor = data['work'], data['actor']
+        job = factory_progress.set_progress(actor, work.pk, work.revision, True)
         self.client.force_login(actor)
-        url=reverse('factory_detail',args=[work.pk])
-        page=self.client.get(url)
-        self.assertContains(page,'data-work-watch')
-        self.assertContains(page,'work-progress.js')
-        page=self.client.post(url,{'action':'unknown-action','revision':work.revision})
-        self.assertEqual(page.status_code,200)
-        self.assertContains(page,'data-preserve-form="true"')
-        self.assertEqual(self.drain(job),'waiting')
-        self.assertNotContains(self.client.get(url),'data-work-watch')
-        factory_progress.wake_waiting(work.pk)
-        self.assertContains(self.client.get(url),'data-work-watch')
-        work.refresh_from_db()
-        factory_progress.set_progress(actor,work.pk,work.revision,False)
-        self.assertNotContains(self.client.get(url),'data-work-watch')
+        api = f'/api/v1/work/{work.pk}'
+        queued = self.client.get(api).json()
+        self.assertEqual(queued['progress']['status'], 'queued')
+        refused = self.client.post(api + '/actions', {
+            'action': 'unknown-action', 'expected_revision': work.revision,
+        }, content_type='application/json')
+        self.assertEqual(refused.status_code, 422, refused.content)
+        self.assertEqual(refused.json()['code'], 'invalid_input')
+        self.assertIn('action', [field['name'] for field in refused.json()['fields']])
+        unchanged = self.client.get(api).json()
+        self.assertEqual(unchanged['progress'], queued['progress'])
+        self.assertEqual(unchanged['revision'], work.revision)
+        self.assertFalse(work.activities.exists())
+
+        self.assertEqual(self.drain(job), 'waiting')
+        waiting = self.client.get(api).json()
+        self.assertEqual(waiting['progress']['status'], 'waiting')
+        self.assertTrue(job.observation)
+        self.assertGreater(job.available_at, job.updated_at)
+        with patch.object(timezone, 'now', return_value=job.updated_at + timedelta(seconds=1)):
+            factory_progress.wake_waiting(work.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.observation, '')
+        self.assertEqual(job.available_at, job.updated_at)
+        woken = self.client.get(api).json()
+        self.assertNotEqual(woken['progress']['updated_at'], waiting['progress']['updated_at'])
+        paused = self.client.post(api + '/background', {
+            'expected_revision': woken['revision'], 'enabled': False,
+        }, content_type='application/json')
+        self.assertEqual(paused.status_code, 202, paused.content)
+        self.assertEqual(self.client.get(api).json()['progress']['status'], 'paused')
+        self.assertIsNone(factory_progress.run_once(work_id=work.pk))
 
     def drain(self, job):
         for _ in range(20):
@@ -88,21 +105,26 @@ class FactoryProgressTests(TransactionTestCase):
         work, actor = data['work'], data['actor']
         factory.run_until_wait(work.pk)
         self.client.force_login(actor)
-        url = reverse('factory_detail', args=[work.pk])
-        self.assertNotContains(self.client.get(url), 'Issue and send invoice')
+        api = f'/api/v1/work/{work.pk}'
+        before = self.client.get(api).json()
+        self.assertNotIn('release_invoice', before['actions'])
+        self.assertNotIn('invoice_release', before)
         factory_approve_identified(data)
         work.refresh_from_db()
-        self.assertContains(self.client.get(url), 'Issue and send invoice')
-        request = {'action': 'release_invoice', 'revision': work.revision}
+        approved = self.client.get(api).json()
+        self.assertIn('release_invoice', approved['actions'])
+        self.assertEqual(approved['invoice_release']['reference'], work.invoice.reference)
+        self.assertEqual(approved['invoice_release']['amount'], work.invoice.payload['amount'])
+        body = {'action': 'release_invoice', 'expected_revision': approved['revision']}
 
         later = timezone.now() + timedelta(days=2)
         with patch.object(timezone, 'now', return_value=later):
-            self.assertContains(self.client.post(url, request), 'The invoice is not ready to issue.')
+            expired = self.client.post(api + '/actions', body, content_type='application/json')
+            self.assertEqual(expired.status_code, 422, expired.content)
+            self.assertIn('The invoice is not ready to issue.', expired.json()['message'])
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
         self.assertFalse(InvoiceJob.objects.filter(invoice=work.invoice).exists())
 
-        api = f'/api/v1/work/{work.pk}'
-        body = {'action': 'release_invoice', 'expected_revision': work.revision}
         for _ in range(2):
             self.assertEqual(self.client.post(api + '/actions', body, content_type='application/json').status_code, 202)
         job = FactoryProgress.objects.get(work=work)
@@ -118,7 +140,8 @@ class FactoryProgressTests(TransactionTestCase):
         self.assertEqual((receipt['issue_id'], receipt['delivery_id']),
                          (InvoiceIssue.objects.get(invoice=work.invoice).pk,
                           InvoiceDelivery.objects.get(invoice=work.invoice).pk))
-        self.assertNotContains(self.client.get(url), 'Issue and send invoice')
+        self.assertNotIn('release_invoice', result['actions'])
+        self.assertNotIn('invoice_release', result)
 
     def test_api_processing_lease_precedes_exact_invoice_review(self):
         from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
@@ -202,11 +225,17 @@ class FactoryProgressTests(TransactionTestCase):
             self.assertEqual(issue.status, 'unknown')
             self.assertFalse(InvoiceIssue.objects.exists())
             self.client.force_login(actor)
-            url = reverse('factory_invoice_recovery', args=[work.pk])
-            self.assertContains(self.client.get(url), 'Recover the original operation')
-            work.refresh_from_db()
-            self.assertRedirects(self.client.post(url, {'action': 'reconcile', 'revision': work.revision}), url,
-                                 fetch_redirect_response=False)
+            api = f'/api/v1/work/{work.pk}'
+            held = self.client.get(api).json()
+            self.assertEqual(held['state'], 'effect_uncertain')
+            self.assertIn('reconcile', held['actions'])
+            self.assertNotIn('release_invoice', held['actions'])
+            recovered = self.client.post(api + '/actions', {
+                'action': 'reconcile', 'expected_revision': held['revision'],
+            }, content_type='application/json')
+            self.assertEqual(recovered.status_code, 202, recovered.content)
+            self.assertEqual(recovered.json()['work_id'], work.pk)
+            self.assertEqual(InvoiceIssue.objects.get().job_id, issue.pk)
             self.assertEqual(InvoiceIssue.objects.count(), 1)
         self.assertIsNone(factory_progress.run_once())
         self.assertEqual(InvoiceJob.objects.count(), 1)
@@ -215,19 +244,26 @@ class FactoryProgressTests(TransactionTestCase):
         data = fixture()
         work, actor = data['work'], data['actor']
         self.client.force_login(actor)
-        url = reverse('factory_background', args=[work.pk])
-        payload = {'revision': work.revision, 'action': 'continue'}
-        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        api = f'/api/v1/work/{work.pk}'
+        url = api + '/background'
+        payload = {'enabled': True, 'expected_revision': work.revision}
+        started = self.client.post(url, payload, content_type='application/json')
+        self.assertEqual(started.status_code, 202, started.content)
+        self.assertEqual(started.json()['work_id'], work.pk)
         job = work.background_progress
-        factory_progress.set_progress(actor, work.pk, work.revision, False)
+        paused = self.client.post(url, {**payload, 'enabled': False}, content_type='application/json')
+        self.assertEqual(paused.status_code, 202, paused.content)
         self.assertIsNone(factory_progress.run_once())
         factory_progress.set_progress(actor, work.pk, work.revision, True, initial=True)
         job.refresh_from_db()
         self.assertEqual(job.status, 'paused')
-        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        resumed = self.client.post(url, payload, content_type='application/json')
+        self.assertEqual(resumed.status_code, 202, resumed.content)
         Grant.objects.filter(user=actor, case=work.case, action='factory.execute').update(active=False)
         self.assertEqual(self.drain(job), 'held')
-        self.assertEqual(self.client.post(url, payload).status_code, 403)
+        self.assertNotIn('background', self.client.get(api).json()['actions'])
+        blocked = self.client.post(url, payload, content_type='application/json')
+        self.assertEqual(blocked.status_code, 403, blocked.content)
         self.assertFalse(work.activities.exists())
 
     def test_intake_does_not_block_on_work_owned_by_another_transaction(self):

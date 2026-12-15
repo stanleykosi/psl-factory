@@ -4,7 +4,6 @@ from django.db import transaction
 from django.db.models import Count, Exists, F, Func, JSONField, OuterRef, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
@@ -231,7 +230,7 @@ def card(row, actor):
             'role': row.membership.role, 'owner': actor_name(row.membership.user), 'mine': mine,
             'title': title,
             'due': item.current.due_at if item else None, 'state': STATE.get(state, state),
-            'url': reverse('role_work_detail', args=[row.pk]),
+            'url': '/my-work',
             'line': DEFINITIONS[row.work.definition]['title'] if row.work and row.work.definition in DEFINITIONS else None}
 
 
@@ -255,7 +254,7 @@ def workspace_decisions(actor, page):
             continue
         work = item['work']
         focused = 'decision' in SCREENS.get(work.definition,{})
-        url = reverse('factory_invoice_decision' if focused else 'factory_detail',args=[work.pk])
+        url = f'/work/{work.pk}/decide' if focused else f'/work/{work.pk}'
         api_url = f'/api/v1/work/{work.pk}/emergency' if work.definition == 'pmo-emergency/v1' else f'/api/v1/work/{work.pk}'
         rows.append({'work_id':work.pk,'title':item.get('title') or DEFINITIONS[work.definition]['title'],
                      'workspace':workspace_name(work.case),'state':item['state'],'url':url,'api_url':api_url})
@@ -281,7 +280,7 @@ def approval_desks(actor, page):
                     'payment_controls': f'/api/v1/projects/{case.pk}/payment-controls',
                     'emergencies': f'/api/v1/work?queue=decisions&line=pmo-emergency/v1&project={case.pk}',
                 }.get(route)
-                desks.append({'title':title,'workspace':workspace_name(case),'url':reverse(route,args=[case.pk]),
+                desks.append({'title':title,'workspace':workspace_name(case),'url':f'/projects/{case.pk}/money' if route == 'payment_controls' else '/my-work',
                               'api_url':api_url})
     return desks,len(cases)>DESK_PAGE_SIZE
 
@@ -293,7 +292,7 @@ def workspace_positions(actor):
     positions = [{'role': item.role, 'mode': item.mode, 'name': teams.scope_label(item.role, item.mode),
                   'area': teams.FOCUS[item.role][0], 'focus': teams.FOCUS[item.role][1],
                   'workspace': workspace_name(item.case), 'team': item.team.name if item.team else None,
-                  'invite_url': reverse('staff_team_invite',args=[item.case_id,item.team_id]) if item.mode=='lead' else None,
+                  'invite_url': '/setup/your-team' if item.mode=='lead' else None,
                   'manage_url': None}
                  for item in memberships[:50]]
     if len(positions)<50:
@@ -301,18 +300,27 @@ def workspace_positions(actor):
         area, focus = teams.FOCUS['admin']
         positions.extend({'role':'admin','mode':'administrator','name':'Admin','area':area,'focus':focus,
                           'workspace':workspace_name(case),'team':None,'invite_url':None,
-                          'manage_url':reverse('staff_teams',args=[case.pk])} for case in projects)
+                          'manage_url':'/setup/your-team'} for case in projects)
     return positions
 
 
-def dashboard(actor, page, *, positions=None, include_workspace_decisions=True):
+def assignment_page(actor, page, *, active_scope=None, mine=None, size=SIZE):
+    """Narrow the authorised queue before paging. The staff dashboard also shows completed work."""
     from time import monotonic
 
-    if positions is None:
-        positions = workspace_positions(actor)
-    offset = (page - 1) * SIZE
+    if page < 1 or not 1 <= size <= SIZE:
+        raise ValidationError('Choose a valid assignment page.')
+    offset = (page - 1) * size
     query = scoped_rows(actor)
-    rows = list(query.filter(action__isnull=False).order_by('action__current__due_at', '-pk')[offset:offset+SIZE+1])
+    if active_scope is not None:
+        role, case_ids = active_scope
+        query = query.filter(membership__role=role, case_id__in=case_ids)
+    if mine is not None:
+        query = query.filter(membership__user=actor) if mine else query.exclude(membership__user=actor)
+    actions = query.filter(action__isnull=False)
+    if active_scope is not None:
+        actions = actions.exclude(action__current__status__in=('completed', 'cancelled', 'rejected', 'withdrawn'))
+    rows = list(actions.order_by('action__current__due_at', '-pk')[offset:offset+size+1])
     correction_closed = HRHandoffRecord.objects.filter(contract_id=OuterRef('hr_request__contract_id'),
         kind__in=['response','correction_return','correction_reject'],
         payload__request_id=Func(OuterRef('hr_request_id'),function='to_jsonb',output_field=JSONField()))
@@ -321,27 +329,35 @@ def dashboard(actor, page, *, positions=None, include_workspace_decisions=True):
         (Q(hr_request__isnull=False) & ~Exists(correction_closed)) |
         (~Q(factory_kind='') & Q(stafffactoryreviewuse__isnull=True,work__cancel_requested=False) &
          ~Q(work__status__in=['verified','cancelled','followup_needed']))).order_by('-pk')
-    decision_rows = list(pending.filter(membership__user=actor)[offset:offset+SIZE+1])
-    team_decisions = list(pending.exclude(membership__user=actor)[offset:offset+SIZE+1])
+    decision_rows = [] if mine is False else list(pending.filter(membership__user=actor)[offset:offset+size+1])
+    team_decisions = [] if mine is True else list(pending.exclude(membership__user=actor)[offset:offset+size+1])
     decisions = []
     limited = False
     # Verify the actionable decisions as each page is read. Return no private packets in a list.
     try:
         with limit_queries(2500, deadline=monotonic()+8):
-            for row in decision_rows[:SIZE]:
+            for row in decision_rows[:size]:
                 if review_options(actor, row):
                     decisions.append(card(row, actor))
     except ReadLimit:
         limited = True
+    return {'actions': [card(row, actor) for row in rows[:size]], 'decisions': decisions, 'limited': limited,
+            'team_decisions': [card(row, actor) for row in team_decisions[:size]], 'page': page,
+            'has_next': max(len(rows), len(decision_rows), len(team_decisions)) > size}
+
+
+def dashboard(actor, page, *, positions=None, include_workspace_decisions=True):
+    if positions is None:
+        positions = workspace_positions(actor)
+    assigned = assignment_page(actor, page)
     native_rows, native_next, native_limited = (
         workspace_decisions(actor,page) if include_workspace_decisions else ([], False, False)
     )
     desks, desks_next = approval_desks(actor,page)
-    return {'positions': positions[:50], 'actions': [card(row, actor) for row in rows[:SIZE]], 'decisions': decisions,
-            'team_decisions': [card(row, actor) for row in team_decisions[:SIZE]], 'limited': limited or native_limited,
-            'workspace_decisions':native_rows, 'approval_desks':desks,
-            'has_teams': any(item['mode'] == 'lead' for item in positions), 'page': page,
-            'has_next': native_next or desks_next or max(len(rows),len(decision_rows),len(team_decisions)) > SIZE, 'as_of': timezone.now()}
+    return {**assigned, 'positions': positions[:50], 'limited': assigned['limited'] or native_limited,
+            'workspace_decisions': native_rows, 'approval_desks': desks,
+            'has_teams': any(item['mode'] == 'lead' for item in positions),
+            'has_next': native_next or desks_next or assigned['has_next'], 'as_of': timezone.now()}
 
 
 def detail(actor, row):

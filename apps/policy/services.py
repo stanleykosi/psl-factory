@@ -8,6 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 from jsonschema import Draft202012Validator, FormatChecker
 from apps.core.models import Evidence
+from apps.core.read_observation import is_observing, observed_value
 from apps.core.services import lock_case, event
 from apps.identity.services import require
 from .models import Configuration, PolicyState, RegisteredReference
@@ -26,6 +27,17 @@ class PolicyHold(ValidationError):
     def __init__(self, results):
         self.results = results
         super().__init__([f'{r.component}: {r.status} {r.reason}' for r in results])
+
+
+def _observed_list(case_id, values, budget):
+    """Fetch version-one lists together only for unbudgeted, read-only projections."""
+    if (budget is not None or not is_observing() or not 1 < len(values) <= 100
+            or not all(isinstance(ref, str) for ref in values)):
+        return None
+    def read():
+        return {row.ref: row for row in RegisteredReference.objects.filter(
+            case_id=case_id, ref__in=values, version=1)}
+    return observed_value(('policy.registered-list', case_id, tuple(values)), read)
 
 
 def validate_envelope(case, envelope, runtime=False, *, budget=None):
@@ -91,15 +103,19 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
     values = value if isinstance(value, list) else [value]
     storage_rule = envelope['component_id'] == 'D11.template_storage_retention_rules'
     resolved_contents=[]
+    observed = _observed_list(case.pk, values, budget)
     for item in values:
         if isinstance(item, dict):
             ref, version = item['artifact_ref'], item['artifact_version']
         else:
             ref, version = item, 1
-        targets = RegisteredReference.objects.filter(case=case, ref=ref, version=version)
-        if budget is not None:
-            targets = targets.defer('content')
-        target = targets.first()
+        if observed is not None:
+            target = observed.get(ref)
+        else:
+            targets = RegisteredReference.objects.filter(case=case, ref=ref, version=version)
+            if budget is not None:
+                targets = targets.defer('content')
+            target = targets.first()
         if not target:
             raise ValidationError('Registered domain reference is missing')
         if budget is not None:
@@ -310,12 +326,25 @@ def _resolution_candidate(component, case):
     versions = Configuration.objects.filter(case=case, component=component).only(
         'id', 'case_id', 'component', 'revision').order_by('-revision')
     candidate = None
+    if is_observing():
+        from django.db.models import OuterRef, Subquery
+
+        latest = PolicyState.objects.filter(configuration_id=OuterRef('pk')).order_by('-pk').values('state')[:1]
+        versions = versions.annotate(observed_state=Subquery(latest))
     for config in versions.iterator(chunk_size=100):
         # Keep the exhaustive state pass, including failures in older history.
-        state = config.states.order_by('-pk').first().state
+        state = _latest_state(config)
         if state in ['active', 'revoked', 'superseded'] and candidate is None:
             candidate = config
     return candidate
+
+
+def _latest_state(config):
+    if hasattr(config, 'observed_state'):
+        if config.observed_state is None:
+            raise ValidationError('A configuration revision is missing its state.')
+        return config.observed_state
+    return config.states.order_by('-pk').first().state
 
 
 def resolve(component, case, at=None, expected_revision=None, *, budget=None):
@@ -330,7 +359,7 @@ def _resolve(component, case, at=None, expected_revision=None, *, budget=None):
     config = _resolution_candidate(component, case)
     if config is None:
         return Resolution('MISSING', component, reason='No activated component version')
-    state = config.states.order_by('-pk').first().state
+    state = _latest_state(config)
     if state == 'revoked':
         return Resolution('REVOKED', component)
     from .scopes import application_health
@@ -407,6 +436,13 @@ def reference_values(configuration, *, budget=None):
         refs = [(value['artifact_ref'], value['artifact_version'])]
     else:
         refs = [(ref, 1) for ref in ([value] if isinstance(value,str) else value)]
+    if isinstance(value, list):
+        observed = _observed_list(configuration.case_id, value, budget)
+        if observed is not None:
+            from copy import deepcopy
+            if any(ref not in observed for ref in value):
+                raise RegisteredReference.DoesNotExist('A registered reference was not found.')
+            return [deepcopy(observed[ref].content) for ref in value]
     records = RegisteredReference.objects.filter(case_id=configuration.case_id)
     if budget is not None:
         records = records.defer('content')

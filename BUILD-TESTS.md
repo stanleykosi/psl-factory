@@ -1,5 +1,37 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Production report rehearsal and active assignments
+
+With 9f9f896f0 in both environments, the production Chromium rehearsal passed 62 Finance desktop turns, 14 Finance mobile report turns, eight mobile template turns and 16 PMO phone turns. It checked the full PMO priorities and escalation view, cancelled both quoted intake previews and verified the pre-existing release record. Chidi’s median visible desktop answer was 820 ms. Inspected all three listed QuickBooks files. The workbook download checks covered 14 sheets, three statements and explicit missing inputs. The private draft answer appeared in 826 ms on desktop and 560 ms at phone width. Those times exclude the subsequent download. Tola’s first priority turn took 5,360 ms and the project list took 1,570 ms. No live posting, decision or delivery was requested.
+
+Ten Railway PostgreSQL checks passed for assignment paging, team visibility, transfer, completion, dashboard retention and current briefing sources. The two-person browser test on a new empty PostgreSQL database also passed, including opening the exact item from the list, cancelling the first proposal, completing with a revised note and checking it left the active list.
+
+## 15 December 2026 · Role access and confirmed work in chat
+
+Railway PostgreSQL passed 20 queue and cache checks, 67 API checks, 50 role and membership checks, 84 chat checks and seven intake checks in overlapping runs. The final two-person Chromium exercise ran on an empty migrated Railway PostgreSQL database. It covered editing an issue before confirmation, the owner's response, reading back an open issue, denial in the wrong workspace, cancellation and a confirmed assignment completion. Only the test database received those writes. All eight escalation checks passed, including revoked access, a changed note, an explicit decision role, a returned draft and an independent message review.
+
+After the PMO read change in 4b697e3b7, all 11 phone-width Tola turns passed against production with complete priority coverage. The initial priority reply took 5,162 ms including 3,362 ms on the server. The next rehearsal will measure the shared queue reads.
+
+## 15 December 2026 · Live report downloads, session isolation and the PMO read budget
+
+Railway PostgreSQL passed 47 briefing, project directory and operations checks and 25 delivery and meeting checks. The new cases exercise grant revocation, actor deactivation and isolation between people and projects. The previous production build returned a partial PMO queue in two cold browser runs. The live seven-line dataset took longer than its three-second limit. A new rehearsal is required after rollout.
+
+On 27a507c57, signed-in Chromium on Railway passed 62 desktop Finance turns and 14 report and 8 template turns at phone width. Desktop median send-to-visible was 643 ms. The 26-type inventory took 3,681 ms then 439 ms from cache. The template check took 6,269 ms on desktop and 12,400 ms on mobile. The private report download held 14 sheets, three statements and six gaps. Both older-message pages (32 earlier messages) were read-only. Dictation with synthetic English audio was editable twice, with no unexpected network requests. Rename, pin, archive, restore, same-user draft retention and clearing private rows on sign-out from another tab passed. No live work, posting, approval or outbound message was requested. The Railway frontend run passed 6,442 tests, type checking and lint.
+
+## 15 December 2026 · Direct staff destinations and Finance integration
+
+Railway passed all 6,441 frontend tests, type checking and lint on the revised milestone and invoice UI. Then 112 focused alert and destination checks passed alongside type checking and lint. Ten PostgreSQL tests exercised real notification receipts, role changes, preference edits, assignments and scoped searches on the current API. Further Railway groups passed 43 work tests and 46 API, payment and billing tests. One of 34 native cases uncovered a project read error on an older engagement without a reference. Integrated the Finance correction through 9b5e78c19. The two updated contract files and two clients match the Railway outputs for API 1.133.0. GitHub identified a missing cutoff argument in the older ledger freshness test. It now explicitly checks both full-month and interim projections.
+
+## 15 December 2026 · Invoice alignment and dated journal coverage
+
+Railway passed 6,437 frontend cases, TypeScript and lint before the invoice update. The updated Money tests exposed five access and request-error failures on the first Finance revision. The later Finance change adds an explicit invoice visibility field. Railway generated both updated contract files and both TypeScript copies with matching SHA-256 hashes. Real PostgreSQL runs passed 43 Finance, 34 native, 26 API and 15 targeted invoice tests. One earlier work suite still expected the internal alias. The corrected assertion and both lookups passed in the targeted run. The 130-test QuickBooks and reports run includes synthetic HTTP responses for ordered and partial batches, oversized pages, duplicates, dates, non-NGN journals, rate limits and annual timeout. Two assigned staff in a private Chromium rehearsal edited and confirmed an issue with Tola, acknowledged ownership and verified that the issue remained open.
+
+## 15 December 2026 · Private matching and tab safety
+
+Production 81a24f514 passed 60 desktop Finance turns including synthetic voice, 12 mobile Finance report turns, eight mobile comparison turns and 11 phone PMO turns. Chromium verified 26 QuickBooks record types, three attachments, 143 of 149 account matches, 282 reconciled sales lines, a private four-sheet comparison and a separate 14-sheet draft with six missing inputs. The first desktop inventory took 2.22 s and its cached repeat took 0.59 s. The full template check took 10.99 s on desktop and 13.97 s on mobile. No live approval, distribution or accounting write was tested. During API cutover a single health probe saw HTTP 502. The post-deploy route checks passed.
+
+All 369 tests across 49 assistant modules completed on the Railway PostgreSQL service after the terminal connection dropped. The server logs recorded four passing groups of 73, 131, 49 and 116. GitHub’s ten checks passed on 81a24f514. Follow-up Railway runs passed 90 Finance tests, 25 API tests, eight directory and queue tests, 162 component tests and 16 Chromium scenarios using the contract mock. The first full frontend run found three duplicate poll reads under fixtures missing the new session marker. The 281 focused cases then passed with correctly identified fixture sessions. The TypeScript check passed on a separate run with an explicit 4 GB heap. Lint passed.
+
 ## 15 December 2026 · Finance integration evidence
 
 ### Posted numbers, corrected balances and project money
@@ -28,6 +60,58 @@ GitHub PR 375 passed 6,249 frontend tests, the 225 and 35 backend suites and Git
 
 In the design browser, an unchanged signed forecast refused a duplicate draft. The chooser disconnected before an upload was saved. The same Railway intake service accepted a seven-row replacement in the synthetic workspace. A ₦250 rise in January spending reduced all five monthly closing figures by exactly ₦250. The original signed file still matched its publication hash. O01, A03 and A05 returned three new live OpenRouter receipts. The correction started as a separate draft with four passing checks.
 
+## 15 December 2026 · Template comparison and wider chat checks
+
+Railway completed the earlier 275-case PostgreSQL run, then 49 template, sales, recovery and correction cases and 54 workbook, ledger and month-end tests. A focused run of 24 private analysis tests passed. The synthetic workbook checks reopened cells with signed values, blanks and explicit zeroes. Browser-facing endpoints checked that refresh, scope change, loss of consent, a superseded layout and a replaced source cannot disclose the earlier analysis. Follow-ups read the same snapshot without another Intuit call. The checks cover 49 chat modules in CI.
+
+## 15 December 2026 · Production rehearsal and signed source checks
+
+On Railway production 1b6995139, desktop Finance passed 53 turns, phone Finance 12 and phone PMO 11. Chromium verified sign-in, coverage, four report paths, comparisons, named ageing, the private 14-sheet draft with six unknown inputs, PDF, DOCX and XLSX attachments, copy, history and sign-out. Two dictated turns used synthetic speech without outbound audio. A partial inventory withheld nine counts. The next read recovered the missing group and the cached inventory took 360 ms. Three files took 4.81 s. A mobile report check with a Profit and Loss retry took 10.89 s. PMO opened an existing release, verified by its earlier start time. A separate native accounting read matched the template and reconciled the full journal set after an initially unavailable sales schedule. No production report or input was created.
+
+Railway passed type checking, lint, 6,427 frontend tests, 16 browser scenarios and the two-person issue exercise. PostgreSQL passed 86 Finance and API tests on contract 1.130.0 with 378 paths. The subsequent suites passed 53 retry, release and workflow tests, 33 register, correction and sales tests, 19 upload and ledger tests and 54 month-end, generation, correction, approval and register cases. Suites overlap. A prior test expected 403. The newer service returns 409 for a stale source. The revised test also verifies that the submission stays open with no approval.
+
+## 15 December 2026 · Production Finance and PMO, followed by conversational checks
+
+Railway Chromium signed in to e2083a012 on production. All 45 desktop Finance turns, 12 phone Finance turns and six phone PMO turns passed. Verified 26 QuickBooks record types, 3 of 3 files, two-period journal counts, quarter and year follow-ups, exact open balances for one customer across 10 entries and six suppliers across 383 entries, and a return from the invoice register to receivables. The private workbook had 14 sheets, 141 ledger rows, 140 linked account numbers and six unknown inputs. Copy, download, two editable synthetic microphone captures without transcription requests, 15 earlier messages and sign-out passed. First inventory took 2.74 seconds. File inspection took 8.87 seconds before parallelisation. No live invoice, approval or customer communication was initiated. Type checking, lint, all 6,423 frontend tests and 16 assistant browser cases passed. A separate PostgreSQL rehearsal signed in as two PMO staff and verified a confirmed issue and owner acknowledgement without closing it.
+
+Railway PostgreSQL passed 43 line, process and Finance desk cases, 98 source and conversation checks, 36 payment and access checks, 66 cases including native issue registers and posting dates, and 41 final focused checks. Suites overlap. Tests used synthetic accounting responses, real workflow services, isolated parsers and real Excel generation. All 41 chat modules are included in the backend checks.
+
+## 15 December 2026 · Invoice evidence and dated transaction counts
+
+Railway PostgreSQL 16 passed 110 cases across the register, assistant, reports, ledger, history and service activity. The 12 register chat cases check a native draft and workbook against the original synthetic invoice, project isolation, paged coverage, late payments, private evidence, duplicate delivery, revoked roles, changed company home and stale links. Staff admission uses current time. Only the simulated invoice clock is dated for the historical example. Another 63 overlapping report and operations checks passed after adding two dated QuickBooks counts, including unknown and zero cells on refresh. The latter checks use an Intuit transport fixture. The Railway browser rehearsal script passed syntax checking.
+
+## 15 December 2026 · Live coverage and dated QuickBooks checks
+
+Production 27eba35d1 passed 35 desktop Finance turns, 12 mobile Finance turns and six mobile PMO turns on Railway Chromium. Both priority checks were complete. The first QuickBooks inventory took 3.12 seconds and a repeat took 0.36 seconds. All three files were inspected, five comparison pairs displayed and a 14-sheet private draft had six unknown inputs and 140 codes for 141 ledger entries. Dictation used a synthetic microphone and sent no transcription request. Reopening, the five earlier messages, rename, pin, archive, restore and logout passed. The first production PMO check took 2.68 seconds with full coverage. Type checking, lint and 6,421 frontend tests passed. The 12 progress and recovery cases also passed.
+
+Railway PostgreSQL passed 78 Finance, report and register-adjacent tests and 61 chat operation and report tests, with overlap. Source fixtures include negative entries, a zero balance, missing amounts, two matching totals with the wrong names, a revoked grant, a leap year and precise calendar quarter cutoffs.
+
+## 15 December 2026 · Recovery, work queues and browser follow-up
+
+Railway PostgreSQL 16 passed 28 delivery and reassessment cases, 73 report and accounting source cases, 42 chat and minutes confirmation cases, 54 minutes and recovery cases, 17 transcript and PMO control cases and 62 staff API, policy and reporting cases. Some suites overlap. These include revoked source grants, an original delayed receipt with no second send, rework preserving a six-digit fraction in the time and an open-ended policy with independent activation. Browser rehearsals on the private service used an assigned manager and a different owner to verify an issue follow-up, leaving the issue open. The frontend passed 6,419 tests before adding two time cases, then all 12 minutes editor cases in Lagos and Kathmandu. Type checking, lint, system checks and migration drift passed.
+
+On production 61e95b610 the Finance Lead rehearsal retrieved 26 QuickBooks record types after one interrupted attempt, checked the attached files and produced a private 14-sheet workbook. The PMO queue reported partial coverage and the general-advice provider returned an unexpected extra text field. These prompted the subsequent changes. Live business decisions and messages were excluded.
+
+## 15 December 2026 · Rehearsal follow-ups on Railway
+
+PostgreSQL 16 passed 17 delivery cases, including concurrency and changed approvals, three invoice journeys including PDF download and pre-issue date rejection, five cold recoveries and seven application recovery checks. The isolated assistant suite passed three leadership briefing scenarios and four reassessment cases with permissions, stale evidence and replay. The focused frontend run passed 112 checks with lint and type checking. These tests used the real application services with external fixtures. Production rehearsal is a separate check.
+
+## 15 December 2026 · Production observations and history checks
+
+On 95d4fa76d, 6,396 frontend tests and 14 Chromium scenarios passed on Railway alongside lint and type checking. Production Chromium confirmed one request for the first turn, 30 Finance turns on desktop, 12 Finance and six PMO turns on mobile. The QuickBooks inventory took 3.30 s, then 0.43 s from cache. The November workbook had 14 tabs, three statement schedules, six gaps and 141 ledger rows with 140 linked numbers. Simulated audio produced editable text twice with no audio requests. This run did not check a human microphone or authorise a financial action.
+
+The next Railway build passed 51 assistant integration checks, ten PostgreSQL history tests, 14 earlier-message component tests, five targeted PMO checks and 18 native validation tests. The PostgreSQL history cases cover 52 active chats, 26 archived chats, 61 turns, cursor access, permission changes and recovery of archived conversations. Only the independent emergency console retains Django recovery templates.
+
+## 14 December 2026 · Staff routes and first question on Railway
+
+At e8d7a9260 the full frontend run passed 6,386 tests plus lint and type checking. The staff API passed 85 tests. Production Chromium showed the invoice in 2.49 s and its history in 1.95 s after an earlier 10.85 s invoice lookup. Both environments returned JSON 404s for retired pages and the old staff script. On the next change, 49 report and activity tests, 46 assistant tests and two targeted opening checks passed on PostgreSQL. The initial 82 browser component tests passed. Live opening timing and the expanded suite are pending.
+
+## 14 December 2026 · Production assistant rehearsal and removal checks
+
+On Railway, authenticated desktop Chromium on e886f3d71 completed 29 Finance turns and a mobile viewport completed 11 Finance and 6 PMO turns. Inventory covered 26 supported record types in 3.49 s and a repeat in 0.78 s. The file inspection covered all three listed attachments. Excel validation found three statement schedules, six open inputs and 140 numbered rows among 141 ledger entries across a private 14-sheet workbook. Clipboard, history and two editable dictation attempts passed with a simulated microphone. The paid invoice turn took 10.85 s and prompted a read-path change.
+
+Railway PostgreSQL passed 26 API and boundary tests, 39 invoice and accounting integration tests and 48 ported workflow tests. The merged ledger and payroll suite passed 32 tests. Import audit after removing the old handlers found no unresolved application modules. The regenerated map covers 262 states and 108 active IDs. The separate recovery and layout run passed 14 tests. The first full merged frontend run passed 6,384 of 6,386 tests. Fixed a stale billing label assertion and a citation component coupling, then passed 102 tests covering both failures. These are overlapping runs, not a combined test count.
+
 ## 14 December 2026 · Invoice recovery on Railway
 
 ### Connected accounting evidence
@@ -41,6 +125,27 @@ Railway PostgreSQL 16 on ae3e1266c passed 76 tests and the migration check. Its 
 ### Earlier work on the same day
 
 The isolated November usage request produced eight live readings and three route and review pairs. Its original source was only a label. The member received zero private readings and the lead received two at the first stop. The Finance Lead resolved three source checks in the browser against the accepted usage and price records. The invoice for 2,400 requests at ₦2.50 plus ₦450 tax required a unique source reference before approval. The same lead then approved and explicitly requested sending. PostgreSQL confirmed one issue and one internal delivery, each with a receipt. The browser showed the verified work with ₦6,450 outstanding. No external customer was contacted. This run preceded the single scoped usage check.
+
+## 14 December 2026 · First production assistant rehearsal
+
+Production Chromium on Railway exercised 22 Finance turns, 6 PMO turns at phone width, reloading and sign-out. A synthetic English WAV passed two on-device recognition sessions with editable text and no audio upload. Copy succeeded. The incomplete workbook had 14 sheets including three dated QuickBooks statements. Among 141 trial-balance lines 140 carried a linked number. Three attachments were inspected. The first inventory was partial and took 37.8 s. Require all 26 types on subsequent runs. Three parallel groups of read-only Intuit count queries returned all 27 counts including the extra inclusive account count, in 0.85–1.38 s per group. This timing excludes browser and app overhead.
+
+Private Railway passed 6,270 frontend checks, 14 desktop and phone browser scenarios with fixture responses, 59 QuickBooks, report and chat checks, 52 planning and core checks, 21 Finance preparation and billing checks, 28 report-correction and line checks, and 10 emergency, workbook and correction checks. These runs overlap. No actual payments, issues, client deliveries or decisions were initiated in production.
+
+## 14 December 2026 · Finance evidence and the assistant
+
+Railway's private PostgreSQL 16 service passed the 198-test backend group and 35 follow-on checks. The merged invoice and preparation group passed 32 tests. The subsequent 83-test run covered chat operations, balance dates, report generation, chat reports, report editions and preparation. The comparison and schema group passed 23 tests. Groups overlap. Tests use synthetic data and controlled external adapters. The separate live Intuit call checked the production ageing column roles and presence of underlying customer and supplier entries. No client message or accounting write was made.
+
+After integrating the Finance delivery form, Railway passed all 6,268 frontend tests in 298 files plus type checking and lint. The later comparison component passed 161 focused tests with a signed balance and two explicit zero amounts. The shared Table replaced the custom markup flagged by lint. Keep full-build, live sign-in and production latency evidence separate from these checks.
+
+## 14 December 2026 · Initial Railway assistant evidence
+
+The following are separate runs with overlapping coverage. The PostgreSQL suites use real roles, policies, turn persistence and domain services, with external Intuit, mail and model fixtures. The isolated service had no production connector credentials.
+
+- 19 checks passed for signed billing, payment proofs, delivery reconciliation and operational chat. A separate 32-check run covered existing invoice journeys and chat starts.
+- 39 checks passed for legacy assistants, department scope, payroll aggregate access, business units and Finance reports. A further 23 checks passed for ledger export, issue reopening and bounded Intuit file inspection.
+- 154 focused Vitest checks passed. Next.js built on Railway. Desktop and phone Chromium signed in, requested a briefing, changed topics, opened an intake or generated a checklist, reloaded the conversation and signed out. The Finance path verified the clipboard and downloaded an actual Excel ZIP. The offline speech worker transcribed a synthetic microphone, retained typed text and left the draft editable. No unexpected requests were observed during capture.
+- Direct production Intuit GETs confirmed real data independently of the external fixtures. No financial amounts, private names, tokens or signed URLs are recorded here. No customer communications, decisions or bookkeeping writes were performed in this check.
 
 ## 13 December 2026 · Finance outcomes on Railway
 

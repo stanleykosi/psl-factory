@@ -362,6 +362,9 @@ def record_release_request(actor,case_id,dossier_id,external_ref,evidence_id,not
     return record(actor,case,d,'glpi_request',subject(case,evidence_id),{'external_ref':external_ref,'note':note},upstream(d))
 
 
+REQUEST_INPUTS_CHANGED = 'delivery_request_inputs_changed'
+
+
 @observed_fact
 def readiness_inputs(d):
     from .go_live_replies import release_handoff
@@ -370,7 +373,9 @@ def readiness_inputs(d):
     assurance = assert_current_baseline_assurance(d.case)
     request=latest(d,'glpi_request');require(request.actor,d.case,'delivery.release_request');decision_authority(request.actor,d.case,'PM')
     source=upstream(d)
-    if request.snapshot!=source:raise ValidationError('Deployment request prerequisites changed; reconcile the exact source request')
+    if request.snapshot != source:
+        raise ValidationError('Deployment request prerequisites changed; reconcile the exact source request',
+                              code=REQUEST_INPUTS_CHANGED)
     result = {'upstream':source,'request_id':request.pk,'signed_id':baseline_manifest(d.case)['signed_id'],
         'glpi':verified_gates(d,GLPI_GATES,request.data['external_ref']), 'deployment_authorized':False,'financial_controls':'independent'}
     if handoff is not None:result['client_decline_handoff']=handoff

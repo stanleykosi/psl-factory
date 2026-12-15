@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}Inventory review{% endblock %}
+{% block content %}
+  <h1>Inventory review</h1>
+  <p>Archived receipts describe past activity. A missing current receipt means UNKNOWN. Record an independent decision for each unresolved effect. Replacements need separate approvals.</p>
+  <p>Independent criteria · <strong>{{ policy_status }}</strong></p>
+  <details><summary>Reconstitution criteria schema</summary><pre>{{ schema }}</pre></details>
+  {% include 'commands.html' %}
+  <h2>Inventories</h2>
+  {% for p in plans %}
+    <h3><a href="{% url 'reconstitution_report' case.pk p.pk %}">{{ p }}</a></h3>
+    <p>Destination {{ p.payload.destination_ref }} · Activation remains disabled.</p>
+    <ul>
+      {% for e in p.payload.inventory.effects %}
+        <li>{{ e.family }} · Job #{{ e.job_id }} · Archived {{ e.status }}
+          · Historical receipt recorded {{ e.historical_receipt_present }} · Effect key <code>{{ e.effect_key }}</code></li>
+      {% empty %}<li>No archived leased jobs. Independent review is still required.</li>{% endfor %}
+    </ul>
+  {% empty %}<p>No inventories captured.</p>{% endfor %}
+  <h2>Disposition history</h2>
+  <ul>
+    {% for d in dispositions %}
+      <li>{{ d.plan }} · {{ d.effect_key }} · Version {{ d.version }} · {{ d.verdict }}</li>
+    {% empty %}<li>No human dispositions.</li>{% endfor %}
+  </ul>
+  <h2>Independent reviews</h2>
+  <ul>
+    {% for r in reviews %}
+      <li>{{ r.plan }} · {{ r.verdict }} · {{ r.created_at }}</li>
+    {% empty %}<li>No packet reviews.</li>{% endfor %}
+  </ul>
+  <h2>Evidence and publication jobs</h2>
+  <ul>
+    {% for j in jobs %}
+      <li>#{{ j.pk }} · {{ j.kind }} · {{ j.status }} · Attempts {{ j.attempts }}</li>
+    {% empty %}<li>No jobs queued.</li>{% endfor %}
+  </ul>
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}Receipt and destination contracts{% endblock %}
+{% block content %}
+  <h1>Receipt and destination contracts</h1>
+  <p>Verification requires current criteria and a supported protocol. Investigate unknown or conflicting receipts before any retry.</p>
+  <p>Review leaves outbound workers disabled and archived jobs in quarantine.</p>
+  <p>Independent criteria · <strong>{{ policy_status }}</strong></p>
+  <details><summary>Criteria schema</summary><pre>{{ criteria_schema }}</pre></details>
+  <details><summary>Provider contract schema</summary><pre>{{ provider_schema }}</pre></details>
+  <details><summary>Destination contract schema</summary><pre>{{ destination_schema }}</pre></details>
+  {% include 'commands.html' %}
+  <h2>Contract versions</h2>
+  <ul>
+    {% for r in contracts %}
+      <li><a href="{% url 'domain_contract_report' case.pk r.pk %}">{{ r }}</a></li>
+    {% empty %}<li>No contracts captured.</li>{% endfor %}
+  </ul>
+  <h2>Observations</h2>
+  <ul>
+    {% for o in observations %}
+      <li>#{{ o.pk }} · {{ o.contract }} · {{ o.result.classification }} · {{ o.result.outcome }}
+        · {{ o.result.prerequisites }} · {{ o.created_at }}</li>
+    {% empty %}<li>No observations.</li>{% endfor %}
+  </ul>
+  <h2>Independent reviews</h2>
+  <ul>
+    {% for r in reviews %}
+      <li>#{{ r.pk }} · {{ r.contract }} · {% if r.observation_id %}Observation #{{ r.observation_id }}{% else %}Contract{% endif %}
+        · {{ r.verdict }} · {{ r.created_at }}</li>
+    {% empty %}<li>No reviews.</li>{% endfor %}
+  </ul>
+{% endblock %}

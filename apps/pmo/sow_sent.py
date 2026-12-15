@@ -155,8 +155,12 @@ def client_step(actor, work):
     from apps.workflows import factory_commercial
     from . import commercial_stations as stations
     case = work.case
-    revision, version = factory_commercial.proposal(work), factory_commercial.document(work)
-    if revision is None or version is None or stations.closure(case, revision) is not None:
+    revision = factory_commercial.proposal(work)
+    # An already signed proposal can never be at the client-signature station.
+    if revision is None or stations.client_signed(revision):
+        return None
+    version = factory_commercial.document(work)
+    if version is None or stations.closure(case, revision) is not None:
         return None
     if stations.progress(case, stations.line_data(case), revision, version)[1] != 'signs':
         return None

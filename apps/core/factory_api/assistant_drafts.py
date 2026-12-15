@@ -1,13 +1,10 @@
-from urllib.parse import urlencode
-
 from django import forms
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 
 from adapters.commercial_intake import FIELDS as COMMERCIAL_SOURCES
 from apps.agents import assistant, assistant_drafts
 from apps.agents.assistant_models import AssistantTurn
-from apps.agents.assistant_views import owned_conversations
+from apps.agents.assistant_presentation import draft_href, owned_conversations
 from apps.core.read_budget import ReadBudget, limit_queries
 from apps.documents.models import Template
 from apps.documents.template_access import visible_templates
@@ -62,9 +59,7 @@ def draft_data(turn, draft):
     case = turn.conversation.case
     return {'line': turn.next_work, 'case_id': case.pk, 'case_revision': case.revision,
             'draft_version': draft.number if draft else None, 'draft': draft.payload if draft else None,
-            'started_work_id': turn.started_work_id, 'django_url': reverse('factory_create') + '?' + urlencode({
-                'definition': turn.next_work, 'case': case.pk, 'assistant_turn': turn.pk,
-            })}
+            'started_work_id': turn.started_work_id, 'django_url': draft_href(turn)}
 
 
 def draft_values(actor, turn, body):
@@ -80,6 +75,9 @@ def draft_values(actor, turn, body):
         if not submitted['reference']:
             raise Problem(422, 'invalid_input', 'Enter a work reference.')
         return {**submitted, 'case': case}
+    # Bound planning and commercial forms require a definition. Only the authorised
+    # turn can supply it, including when the caller edits a previously saved draft.
+    submitted['definition'] = turn.next_work
     form = FORMS[turn.next_work](actor, submitted, case.pk)
     if not form.is_valid():
         raise Problem(422, 'invalid_input', 'Review the draft and select its current project sources.',

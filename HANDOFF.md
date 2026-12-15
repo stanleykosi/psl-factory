@@ -12,9 +12,73 @@ Finance code through PR 377 is on main. The two Railway environments also ran th
 
 ## 15 December 2026 · Finance from signed postings to reviewed reports
 
+## 15 December 2026 · Present the live Finance and PMO paths
+
+Use docs/runbooks/agent-chat-demo.md. On the presenting laptop, set up dictation before screen sharing. Follow What do I have left to do? with Show my assignments or Show team assignments to separate the queues. The private November draft has unresolved input groups. Keep it labelled incomplete. Use the Railway rehearsal script to repeat both role journeys after a release.
+
+## 15 December 2026 · Check the demo identities after deployment
+
+The previous 11-turn production PMO phone rehearsal now shows the complete queue. Use docs/runbooks/agent-chat-demo.md to repeat the signed-in Finance report and Tola priority checks after deploying the assignment changes. Keep write rehearsals on the disposable Railway database. Finance still needs to resolve the outstanding inputs before a formal report can be reviewed.
+
+## 15 December 2026 · Verify both roles on the merged Finance branch
+
+Production Finance rehearsal passed desktop history, sign-out, dictation and both mobile reporting paths. Check the Tola phone journey for complete coverage after the change to the PMO queue. Keep the two Railway environments on matching sources with separate data. Treat the live company comparison as a private working draft until Finance resolves missing inputs and its controls pass.
+
+## 15 December 2026 · Check the combined staff app on Railway
+
+Compare the active API, worker and staff sources with GitHub before rehearsing. Keep the alert receipt digest stable across the route change. Include an invoice read, project lookup, an earlier cutoff, editable dictation, a private Excel download and a sign-out from another tab. The browser rehearsal should leave real business records untouched.
+
+## 15 December 2026 · Rehearse the combined invoice and reporting release
+
+Use the same Git source for both Railway environments. Verify a real Finance session can read the registered number, compare the previous month with the template, download a private incomplete draft and resume a tab without duplicating a question. Recheck that signing out in a second tab hides the private thread. Production rehearsals use the designated QA accounts with live read-only accounting access. The two-person issue start and acknowledgement belong on the disposable database.
+
+## 15 December 2026 · Current chat integration
+
+Use the same production identities and follow the chat demo guide after each release. Include a prior-month cutoff and a second-tab sign-out. The private template analysis is separate from creating a Finance input or requesting sign-off. Current Queue and Finance grants still apply, even to a downloaded earlier answer. The next integration includes the registered invoice number throughout project balances and reminder conversations.
+
 See [Finance generation](docs/lines/FINANCE-GENERATION.md) for the six Start work choices, the sales worksheet, invoice handoff and corrections. Use the company workspace as Finance Lead for the connected books. The review sits within management accounts and business-unit financials. One accepted sales breakdown feeds both. A later correction needs a separate draft, review and approval. Keep the private input pack and the April comparisons outside the repository.
 
 Before a real close, obtain the source owners’ sales splits, delivery evidence, payroll totals, shared-cost weights, monthly targets, cash adjustments, outside invoices, applications of payments and the dated spending and collections plan. Review account differences against the signed close. The accounting provider cannot decide these classifications. No provider write, client email or real report approval is part of this acceptance.
+
+## 15 December 2026 · Template comparison demo
+
+Ask “Match QuickBooks to the template for last month”, “Which accounts did not match?”, “Show sales by month” and “Which checks need attention?”. The private Excel includes separate account matches, monthly checks and, where fully reconciled, posted sales. This evidence file cannot be imported as a report. For a draft use “Go ahead anyway”. To change a real input, use the separate Finance review with the authorised person’s confirmation.
+
+## 15 December 2026 · Signed rechecks and sales review
+
+Try “Review posted sales for November 2026”. Finance needs a current ledger reading and chart mapping to enter reviewed sales. “Recheck signed sources” opens a proposal for a new observation. “Prepare a corrected draft” needs changed sources and its own confirmation. Keep the demo read-only. Use a private working copy. The real month still needs inputs from Finance and HR.
+
+## 15 December 2026 · Natural prompts for Finance and PMO
+
+Try “How up to date is QuickBooks?”, “Were we profitable last month?” and “Any unpaid invoices?”. Compare the signed oldest balances with the age columns in Excel. On PMO try “Show me our projects”, “How many unresolved issues do I have?” and “Are we ready to go live?”. A report question without an audience offers a choice. Keep the live rehearsal read-only. Recheck new journal and approval controls against the Finance branch before the next deployment.
+
+## 15 December 2026 · Rehearse the invoice register without changing live inputs
+
+Ask Chidi “Check receivables for last month”, then “Show the invoice register”. Check the workspace and month and follow the suggested return to receivables. In a synthetic workspace with checked records, preview chosen rows before using the exact confirmation. Inspect all linked pages before a separate payment coverage decision. For QuickBooks, compare journal entry counts in two months and check the individual records from the suggested period.
+
+## 15 December 2026 · Check the dates and the open balance
+
+After asking Chidi about customer or supplier balances, try “Show entries and offsets”. Open the Balance check sheet and compare with the source detail. Negative entries are not evidence of a payment. Use the month and exact cutoff shown in the reply when planning an independent Finance review.
+
+## 15 December 2026 · Presenting a complete reading
+
+Use docs/runbooks/agent-chat-demo.md. Check coverage on the opening question. If Intuit limits requests, wait at least one minute. A missing statement or source means its value is unknown. Demonstrate the issue workflow with two assigned people on disposable records. In production, stop before committing customer work. Never use Resume or Continue to bypass an unresolved delivery. Reconcile the original receipt.
+
+## 15 December 2026 · Brief leadership and verify the next step
+
+After a monthly QuickBooks summary, try “What should I tell the CEO?” and “Give me the short version”. Check the provisional label, month and gaps. Do not share unreviewed amounts as final. For verified delivery with changed evidence, use “Reassess delivery evidence” with the work number. Only the current manager with the relevant rights can confirm a new review. The chat preserves the earlier record and does not deploy anything.
+
+## 15 December 2026 · Review the source before sharing
+
+Start with the Finance Lead in docs/runbooks/agent-chat-demo.md. Confirm the reporting dates, the open inputs and the missing account number before presenting November’s private draft. A full report still needs the native Finance checks. Try a long conversation, load earlier messages, rename and pin it, then archive and restore it. Archive affects personal history only. Keep the release code aligned across both Railway environments while leaving the books and credentials in their own environment.
+
+## 14 December 2026 · Rehearsing the first question
+
+Use docs/runbooks/agent-chat-demo.md. After selecting management accounts and a month, ask “Where do I get the missing inputs?” before asking for a private draft. Show the inspection date and incomplete label. Verify the first turn has one message request, then reopen the chat. Production and design run the same staff application with separate credentials and records.
+
+## 14 December 2026 · Operations chat and retired staff screens
+
+The staff site uses Next.js in both environments. Use docs/runbooks/agent-chat-demo.md for the Finance and PMO browser rehearsal. An empty invoice list in QuickBooks does not prove that nothing is owed. Verify ageing and ledger evidence independently. A private incomplete draft never becomes an approved report. The control database and config.cold_settings serve only independent disaster recovery. Keep production and design data separate when aligning code.
 
 ## 14 December 2026 · Combined Finance and project work
 
@@ -23,6 +87,20 @@ Start with [Finance generation](docs/lines/FINANCE-GENERATION.md) and [connectio
 The production grant and a private account-code index from the supplied April workbook were checked. No workbook balances or customer records belong in this repository. The monthly income and trial balance reconciled for the inspected closed periods. Some April balances differ from the supplied file. The books alone cannot resolve the customer, service or reporting unit behind an unassigned journal. Use a reviewed customer sales split, team pay, cost weights where shared, budgets, actual cash adjustments, invoice allocations and dated cash plans. Finance must resolve any differing balances and explicitly confirm conflicting classifications. See BUILD-TESTS for the evidence boundary.
 
 For an invoice, review specialist findings against the signed stage or accepted usage. Confirm approval, issue to the register, then send a copy separately. Review the mailbox before retrying an uncertain send. The invoice queue and cash plan consume actual allocations. No customer email or QuickBooks write was used for acceptance.
+
+## 14 December 2026 · First production assistant rehearsal
+
+Use docs/runbooks/agent-chat-demo.md and scripts/test_chat_browser.mjs. A production rehearsal of 26b01b145 verified the Finance and PMO sign-ins, voice sample, reply copy, comparison, downloads and reload. The initial inventory was slow and partial. Subsequent releases must check the inventory completeness assertion, the four readiness paths, work queue response times and both production roles. Never mirror the production database, OAuth state, uploaded records or staff credentials into design.
+
+## 14 December 2026 · Finance evidence and the assistant
+
+The company-wide chat is the Finance Lead path to QuickBooks. For an empty work queue, try “What’s missing?” immediately after the monthly suggestion. For a comparison, check the named periods and switch the chart to its table. For the management workbook, verify the three QuickBooks statement tabs and the trial balance against the same dated observation. Verify that an unsupported PSL cell remains blank. A new signed revision must include the parallel Finance history and production service changes. Keep the databases and connection secrets separate.
+
+## 14 December 2026 · Assistant rehearsal
+
+Use [the Finance and PMO demo guide](docs/runbooks/agent-chat-demo.md). Preserve Finance’s shared 0096 migration and Agents 0026. The API and worker need matching organisation origins and the same real connector configuration within each environment. A connected badge is insufficient proof of a successful dated read. Recheck coverage and the state of any existing report before requesting a new draft.
+
+Production’s QuickBooks connection was live on 14 December. No invoice objects were returned, although the ageing detail returned posted balances. Never describe those as cleared on the strength of an empty invoice query. If the report lacks approved inputs, show the dated company controls and leave unsupported template fields blank. Keep the production sign-in workbook outside the repository and all release packages.
 
 ## 13 December 2026 · Six Finance outcomes and live acceptance
 

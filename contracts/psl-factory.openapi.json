@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.131.0",
+    "version": "1.133.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -5794,6 +5794,10 @@
                         "additionalProperties": false
                       },
                       "maxItems": 50
+                    },
+                    "viewer_scope": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   },
                   "required": [
@@ -95315,12 +95319,26 @@
                               "type": "object",
                               "properties": {
                                 "route": {
-                                  "type": "string",
-                                  "minLength": 1
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 },
                                 "reference": {
-                                  "type": "string",
-                                  "minLength": 1
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 },
                                 "manager": {
                                   "anyOf": [
@@ -150345,11 +150363,269 @@
         }
       }
     },
+    "/api/v1/projects/{case_id}/assistant/business-unit-reports/{report_id}": {
+      "get": {
+        "summary": "Read a current business unit aggregate received by this Finance reader",
+        "operationId": "agents_business_unit_report",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "scope",
+                    "entries"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{case_id}/assistant/shared-bids/{bid_id}/releases/{sharing_id}": {
+      "get": {
+        "summary": "Read a currently shared bid from the reader\u2019s own PMO workspace",
+        "operationId": "agents_shared_bid",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bid_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "sharing_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "scope": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "scope",
+                    "entries"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assistant/conversations": {
       "get": {
-        "summary": "List the current user\u2019s accessible assistant conversations",
+        "summary": "List current or archived conversations with pinned conversations first",
         "operationId": "agents_conversations",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "0"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -150408,6 +150684,28 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "topic": {
+                            "type": "string"
+                          },
+                          "pinned": {
+                            "type": "boolean"
+                          },
+                          "archived": {
+                            "type": "boolean"
+                          },
+                          "can_rename": {
+                            "type": "boolean"
+                          },
+                          "custom_title": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -150427,6 +150725,17 @@
                     "as_of": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "next_before": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -150539,6 +150848,28 @@
                         {
                           "type": "string",
                           "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "topic": {
+                      "type": "string"
+                    },
+                    "pinned": {
+                      "type": "boolean"
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    },
+                    "can_rename": {
+                      "type": "boolean"
+                    },
+                    "custom_title": {
+                      "anyOf": [
+                        {
+                          "type": "string"
                         },
                         {
                           "type": "null"
@@ -150663,6 +150994,26 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "compact",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -150713,6 +151064,28 @@
                         {
                           "type": "string",
                           "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "topic": {
+                      "type": "string"
+                    },
+                    "pinned": {
+                      "type": "boolean"
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    },
+                    "can_rename": {
+                      "type": "boolean"
+                    },
+                    "custom_title": {
+                      "anyOf": [
+                        {
+                          "type": "string"
                         },
                         {
                           "type": "null"
@@ -150835,6 +151208,186 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "transfer_agent": {
+                            "type": "string",
+                            "enum": [
+                              "tola",
+                              "chidi",
+                              "zainab"
+                            ]
+                          },
+                          "result": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "type": "string"
+                                  },
+                                  "as_of": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "refresh": {
+                                    "type": "boolean"
+                                  },
+                                  "metrics": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "value": {
+                                          "type": "string"
+                                        },
+                                        "detail": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "label",
+                                        "value",
+                                        "detail"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "links": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "url": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "download": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "label",
+                                        "url",
+                                        "download"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "suggestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "upload_case_id": {
+                                    "type": "string"
+                                  },
+                                  "comparison": {
+                                    "type": "object",
+                                    "properties": {
+                                      "current": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "previous": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "rows": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "label": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "current": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "previous": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "change": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "current_bar": {
+                                              "type": "integer",
+                                              "minimum": -1000,
+                                              "maximum": 1000
+                                            },
+                                            "previous_bar": {
+                                              "type": "integer",
+                                              "minimum": -1000,
+                                              "maximum": 1000
+                                            }
+                                          },
+                                          "required": [
+                                            "label",
+                                            "current",
+                                            "previous",
+                                            "change",
+                                            "current_bar",
+                                            "previous_bar"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        "maxItems": 5
+                                      }
+                                    },
+                                    "required": [
+                                      "current",
+                                      "previous",
+                                      "rows"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "title",
+                                  "status",
+                                  "as_of",
+                                  "refresh",
+                                  "metrics",
+                                  "links",
+                                  "suggestions"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "file_upload_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "maxItems": 3,
+                            "uniqueItems": true
                           }
                         },
                         "required": [
@@ -150854,6 +151407,17 @@
                         "additionalProperties": false
                       },
                       "maxItems": 30
+                    },
+                    "earlier_before": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "available_sources": {
                       "type": "array",
@@ -150887,6 +151451,12 @@
                         "type": "string",
                         "minLength": 1
                       }
+                    },
+                    "greeting": {
+                      "type": "string"
+                    },
+                    "questions_only": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -150949,7 +151519,7 @@
     },
     "/api/v1/assistant/conversations/{conversation_id}/messages": {
       "post": {
-        "summary": "Queue an assistant question with currently authorised evidence",
+        "summary": "Ask an assistant, optionally opening the department conversation on the first question",
         "operationId": "agents_message",
         "parameters": [
           {
@@ -150986,6 +151556,409 @@
                     "status": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "message": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "question": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "status": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "answer": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "django_url": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "label",
+                                  "django_url"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "started_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "finished_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "image_upload_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "maxItems": 3
+                            },
+                            "started_work_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "draft_url": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "transfer_url": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "transfer_agent": {
+                              "type": "string",
+                              "enum": [
+                                "tola",
+                                "chidi",
+                                "zainab"
+                              ]
+                            },
+                            "result": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "status": {
+                                      "type": "string"
+                                    },
+                                    "as_of": {
+                                      "type": "string",
+                                      "format": "date-time"
+                                    },
+                                    "refresh": {
+                                      "type": "boolean"
+                                    },
+                                    "metrics": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "value": {
+                                            "type": "string"
+                                          },
+                                          "detail": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "label",
+                                          "value",
+                                          "detail"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "links": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "url": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "download": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "label",
+                                          "url",
+                                          "download"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "suggestions": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "upload_case_id": {
+                                      "type": "string"
+                                    },
+                                    "comparison": {
+                                      "type": "object",
+                                      "properties": {
+                                        "current": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "previous": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "rows": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "label": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "current": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "previous": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "change": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              },
+                                              "current_bar": {
+                                                "type": "integer",
+                                                "minimum": -1000,
+                                                "maximum": 1000
+                                              },
+                                              "previous_bar": {
+                                                "type": "integer",
+                                                "minimum": -1000,
+                                                "maximum": 1000
+                                              }
+                                            },
+                                            "required": [
+                                              "label",
+                                              "current",
+                                              "previous",
+                                              "change",
+                                              "current_bar",
+                                              "previous_bar"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "maxItems": 5
+                                        }
+                                      },
+                                      "required": [
+                                        "current",
+                                        "previous",
+                                        "rows"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "title",
+                                    "status",
+                                    "as_of",
+                                    "refresh",
+                                    "metrics",
+                                    "links",
+                                    "suggestions"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "file_upload_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9223372036854775807
+                              },
+                              "maxItems": 3,
+                              "uniqueItems": true
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "question",
+                            "status",
+                            "answer",
+                            "sources",
+                            "at",
+                            "started_at",
+                            "finished_at",
+                            "image_upload_ids",
+                            "started_work_id",
+                            "draft_url",
+                            "transfer_url"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "conversation": {
+                      "type": "object",
+                      "properties": {
+                        "conversation_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "case_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "scope": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "department"
+                          ]
+                        },
+                        "agent": {
+                          "type": "string",
+                          "enum": [
+                            "tola",
+                            "chidi",
+                            "zainab"
+                          ]
+                        },
+                        "updated_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "django_url": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "last_status": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "topic": {
+                          "type": "string"
+                        },
+                        "pinned": {
+                          "type": "boolean"
+                        },
+                        "archived": {
+                          "type": "boolean"
+                        },
+                        "can_rename": {
+                          "type": "boolean"
+                        },
+                        "custom_title": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "conversation_id",
+                        "case_id",
+                        "scope",
+                        "agent",
+                        "updated_at",
+                        "django_url",
+                        "title",
+                        "last_status"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -151076,6 +152049,24 @@
                       "maximum": 9223372036854775807
                     },
                     "maxItems": 3
+                  },
+                  "file_upload_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "maxItems": 3,
+                    "uniqueItems": true
+                  },
+                  "open_with": {
+                    "type": "string",
+                    "enum": [
+                      "tola",
+                      "chidi",
+                      "zainab"
+                    ]
                   }
                 },
                 "required": [
@@ -151083,6 +152074,710 @@
                   "idempotency_key"
                 ],
                 "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/conversations/{conversation_id}/organize": {
+      "post": {
+        "summary": "Organize your own conversations without changing messages or underlying work",
+        "operationId": "agents_organize_conversation",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "conversation_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "case_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "scope": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "department"
+                      ]
+                    },
+                    "agent": {
+                      "type": "string",
+                      "enum": [
+                        "tola",
+                        "chidi",
+                        "zainab"
+                      ]
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "django_url": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "last_status": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "topic": {
+                      "type": "string"
+                    },
+                    "pinned": {
+                      "type": "boolean"
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    },
+                    "can_rename": {
+                      "type": "boolean"
+                    },
+                    "custom_title": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "conversation_id",
+                    "case_id",
+                    "scope",
+                    "agent",
+                    "updated_at",
+                    "django_url",
+                    "title",
+                    "last_status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "rename",
+                      "pin",
+                      "unpin",
+                      "archive",
+                      "restore"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 88
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/turns/{turn_id}": {
+      "get": {
+        "summary": "Read one private chat answer and the current state of its requested work",
+        "operationId": "agents_chat_turn",
+        "parameters": [
+          {
+            "name": "turn_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "question": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "status": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "answer": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "django_url": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "django_url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "started_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "finished_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "image_upload_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "maxItems": 3
+                    },
+                    "started_work_id": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "draft_url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "transfer_url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "transfer_agent": {
+                      "type": "string",
+                      "enum": [
+                        "tola",
+                        "chidi",
+                        "zainab"
+                      ]
+                    },
+                    "result": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "as_of": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "refresh": {
+                              "type": "boolean"
+                            },
+                            "metrics": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "value": {
+                                    "type": "string"
+                                  },
+                                  "detail": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "label",
+                                  "value",
+                                  "detail"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "links": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "download": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "label",
+                                  "url",
+                                  "download"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "suggestions": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "upload_case_id": {
+                              "type": "string"
+                            },
+                            "comparison": {
+                              "type": "object",
+                              "properties": {
+                                "current": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "previous": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "rows": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "current": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "previous": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "change": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "current_bar": {
+                                        "type": "integer",
+                                        "minimum": -1000,
+                                        "maximum": 1000
+                                      },
+                                      "previous_bar": {
+                                        "type": "integer",
+                                        "minimum": -1000,
+                                        "maximum": 1000
+                                      }
+                                    },
+                                    "required": [
+                                      "label",
+                                      "current",
+                                      "previous",
+                                      "change",
+                                      "current_bar",
+                                      "previous_bar"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maxItems": 5
+                                }
+                              },
+                              "required": [
+                                "current",
+                                "previous",
+                                "rows"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "title",
+                            "status",
+                            "as_of",
+                            "refresh",
+                            "metrics",
+                            "links",
+                            "suggestions"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "file_upload_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775807
+                      },
+                      "maxItems": 3,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "question",
+                    "status",
+                    "answer",
+                    "sources",
+                    "at",
+                    "started_at",
+                    "finished_at",
+                    "image_upload_ids",
+                    "started_work_id",
+                    "draft_url",
+                    "transfer_url"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/turns/{turn_id}/download": {
+      "get": {
+        "summary": "Download the exact Finance workbook after rechecking the conversation, source and version",
+        "operationId": "agents_chat_download",
+        "parameters": [
+          {
+            "name": "turn_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/turns/{turn_id}/invoice.pdf": {
+      "get": {
+        "summary": "Download the issued invoice PDF for this exact private Finance conversation",
+        "operationId": "agents_chat_invoice_pdf",
+        "parameters": [
+          {
+            "name": "turn_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
@@ -151161,6 +152856,28 @@
                         {
                           "type": "string",
                           "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "topic": {
+                      "type": "string"
+                    },
+                    "pinned": {
+                      "type": "boolean"
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    },
+                    "can_rename": {
+                      "type": "boolean"
+                    },
+                    "custom_title": {
+                      "anyOf": [
+                        {
+                          "type": "string"
                         },
                         {
                           "type": "null"

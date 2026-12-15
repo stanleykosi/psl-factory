@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChecklist, AGENTS, ChatMessage, Composer, DraftCard, Link, SourceTag } from '@/components';
@@ -150,7 +150,7 @@ describe('Composer', () => {
   function setup(props: Partial<Parameters<typeof Composer>[0]> = {}) {
     const onSend = vi.fn();
     const onChange = vi.fn();
-    const view = render(<Composer agentName="Tola" value="Draft a SOW" onChange={onChange} onSend={onSend} canSend heldMic placeholder="Ask Tola…" {...props} />);
+    const view = render(<Composer agentName="Tola" value="Draft a SOW" onChange={onChange} onSend={onSend} canSend dictation placeholder="Ask Tola…" {...props} />);
     return { onSend, onChange, ...view };
   }
 
@@ -225,28 +225,26 @@ describe('Composer', () => {
     expect(onRemoveImage).toHaveBeenCalledWith('b');
   });
 
-  it('the held microphone is focusable and disabled in words, has no handler, and sends or changes nothing', () => {
+  it('focuses the message and gives device instructions when local speech is unavailable', async () => {
+    vi.stubGlobal('isSecureContext', false);
     const { onSend, onChange } = setup();
-    const mic = screen.getByRole('button', { name: 'Speak your request' });
-    expect(mic.getAttribute('aria-disabled')).toBe('true');
-    expect(mic.hasAttribute('disabled')).toBe(false);
-    mic.focus();
-    expect(document.activeElement).toBe(mic);
+    const mic = screen.getByRole('button', { name: 'Dictate message' });
+    await waitFor(() => expect(mic.hasAttribute('disabled')).toBe(false));
     fireEvent.click(mic);
-    fireEvent.keyDown(mic, { key: 'Enter' });
-    fireEvent.keyDown(mic, { key: ' ' });
+    expect(await screen.findByText(/Your device’s privacy settings apply/)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
     expect(onSend).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox')).toHaveProperty('value', 'Draft a SOW');
   });
 
-  it('offers no attach button; the microphone is not drawn on a phone or when not held', () => {
-    const wide = setup({ heldMic: false });
+  it('offers the microphone on a phone and hides it for conversations with restricted questions', () => {
+    const wide = setup({ dictation: false });
     expect(screen.queryByRole('button', { name: /attach|file/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Speak your request' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dictate message' })).toBeNull();
     wide.unmount();
     phone();
     setup();
-    expect(screen.queryByRole('button', { name: 'Speak your request' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Dictate message' })).toBeTruthy();
   });
 });

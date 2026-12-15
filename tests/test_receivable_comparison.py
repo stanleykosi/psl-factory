@@ -3,7 +3,7 @@ from copy import deepcopy
 from decimal import Decimal
 
 from django.test import SimpleTestCase
-from adapters import quickbooks_movements as movements, quickbooks_reports as qb
+from adapters import quickbooks_close, quickbooks_movements as movements, quickbooks_reports as qb
 from apps.finance import ledger_schedules, report_ledger
 from apps.finance.report_models import ReportLedgerReading
 from . import test_finance_report_ledger as reports
@@ -57,7 +57,7 @@ class MovementChecks(SimpleTestCase):
     def test_clues_require_complete_balanced_journals_and_matching_signed_debt_postings(self):
         chart, entries = sample_journals()
         groups = []
-        counts, _ = movements.close.profile_entries(entries,chart,groups=groups)
+        counts, _ = quickbooks_close.journal_profile(entries,chart,groups=groups)
         self.assertEqual(counts['lines'],6)
         source = {'306':[movements.mark('example',day,parts[0][-1]) for day,parts in groups]}
         clues = movements.journal_clues('example',groups,source)
@@ -76,7 +76,7 @@ class MovementChecks(SimpleTestCase):
         entries['private-bank']['Line'][1]['Amount']='401'
         groups = []
         with self.assertRaises(qb.Unavailable):
-            movements.close.profile_entries(entries,chart,groups=groups)
+            quickbooks_close.journal_profile(entries,chart,groups=groups)
         self.assertEqual(groups,[])
 
     def test_only_an_unexplained_control_on_the_selected_account_gives_a_pointer(self):
@@ -149,7 +149,7 @@ class DebtComparison(reports.LedgerReportCase):
         if with_journals:
             chart, journals = sample_journals()
             groups = []
-            movements.close.profile_entries(journals,chart,groups=groups)
+            quickbooks_close.journal_profile(journals,chart,groups=groups)
             data['movement_clues']=movements.journal_clues(self.tag,groups,data['movement_marks'])
         if unknown:
             del data['movement_marks']['306']

@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.factory_invoices import MockFactoryInvoiceAdapter
@@ -99,8 +98,8 @@ def delegated_station(work, *, preserved):
     task = HumanTask.objects.filter(case=work.case, kind='factory_review', status='open').order_by('-pk').first()
     return {'work': work.pk, 'case': str(work.case_id), 'invoice': work.invoice_id,
             'task': task.pk if task else None, 'preserved': preserved,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'delegation_path': reverse('design_delegation', args=[work.case_id])}
+            'decision_path': f'/api/v1/tasks/{task.pk}' if task else None,
+            'delegation_path': f'/api/v1/setup/{work.case_id}/delegations'}
 
 
 @transaction.atomic
@@ -144,7 +143,7 @@ def prepare_recovery():
         raise RuntimeError('The original synthetic witness is unavailable. Preserve the reservation for inspection.')
     return {'work': work.pk, 'case': str(work.case_id), 'invoice': work.invoice_id, 'job': job.pk,
             'operation_key': job.operation_key, 'preserved': lease is None,
-            'path': reverse('factory_invoice_recovery', args=[work.pk])}
+            'path': f'/api/v1/work/{work.pk}'}
 
 
 def reveal_original_receipt(work_id):
@@ -171,7 +170,7 @@ def reveal_original_receipt(work_id):
         raise RuntimeError('The exact original lookup has not settled. Check for an active lease before trying again.')
     receipt = InvoiceIssue.objects.get(invoice=work.invoice, job=job)
     return {'work': work.pk, 'job': job.pk, 'operation_key': job.operation_key, 'original_receipt': receipt.pk,
-            'path': reverse('factory_invoice_recovery', args=[work.pk])}
+            'path': f'/api/v1/work/{work.pk}'}
 
 
 def run():

@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block content %}
+  <h1>Independent recovery control plane</h1>
+  <p>Choose a recovery case. Archived accounts, permissions and decisions grant no authority here.</p>
+  <ul>
+    {% for case in cases %}
+      <li><a href="{% url 'cold_recovery' case.pk %}">{{ case.title }}</a>{% if case.synthetic %} · Synthetic case{% endif %}</li>
+    {% empty %}
+      <li>No authorised recovery cases.</li>
+    {% endfor %}
+  </ul>
+{% endblock %}

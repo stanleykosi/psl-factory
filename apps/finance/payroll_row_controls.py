@@ -2,24 +2,19 @@
 from copy import deepcopy
 
 from django import forms
-from django.contrib import messages
-from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied,ValidationError
+from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.shortcuts import render,redirect
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods
 
 from adapters.forecast import obj
 from apps.core.models import Evidence
 from apps.core.services import lock_case,event
-from apps.core.views import accessible_case
 from apps.documents.contracts import validate
 from apps.identity.services import require
 from apps.policy.impact import configuration
 from apps.policy.models import Configuration
 from apps.policy.payroll_drafts import draft_payroll_policy
-from apps.policy.payroll_validators import ACCESS,MERGE,schema_for
+from apps.policy.payroll_validators import ACCESS, MERGE
 from apps.policy.services import active_component,reference_values
 
 HANDLING=[('', 'Not decided'),('reject_export','Reject the whole export'),
@@ -80,29 +75,6 @@ def draft(actor,case_id,expected,command,evidence_id):
     return results
 
 
-def saved_versions(actor,case,prepared):
-    result=[]
-    for component,head,current,title in [(ACCESS,prepared['access_head'],prepared['access'].pk,'Source row checks'),
-                                         (MERGE,prepared['merge_head'],prepared['merge'].pk,'Source combination')]:
-        if head==current:continue
-        try:row=configuration(actor,case.pk,head)
-        except (PermissionDenied,ValidationError):
-            result.append({'title':title,'access_held':True});continue
-        state=row.states.order_by('-pk').first().state
-        item={'title':title,'revision':row.revision,'state':state.capitalize(),'choices':[]}
-        try:
-            content=reference_values(row)[0];validate(schema_for(component,content)[1],content)
-            if component==ACCESS:
-                item['choices']=[('Conflicting rows',dict(HANDLING).get(content.get('row_handling') or '','Needs review')),
-                                 ('Currency source',dict(CURRENCY).get(content.get('currency_mode') or '','Needs review'))]
-            else:
-                item['choices']=[('Duplicate rows',{None:'Not decided','reject':'Reject the source',
-                                  'hold_conflicting_rows':'Hold affected rows'}[content['duplicate_within_source']])]
-        except (ValidationError,KeyError,TypeError):item['needs_review']=True
-        result.append(item)
-    return result
-
-
 class RowControlsForm(forms.Form):
     revision=forms.IntegerField(min_value=1,widget=forms.HiddenInput)
     access_id=forms.IntegerField(min_value=1,widget=forms.HiddenInput)
@@ -131,25 +103,3 @@ class RowControlsForm(forms.Form):
     def command(self):
         return {key:self.cleaned_data[key] or None for key in ['access_id','merge_id','access_head','merge_head','row_handling','currency_mode']}|{
             'headers':{key:self.cleaned_data[name] for key,name in self.headers}}
-
-
-@login_required
-@require_http_methods(['GET','HEAD','POST'])
-def settings(request,case_id):
-    case=accessible_case(request.user,case_id)
-    for action in ['policy.read','policy.configure']:require(request.user,case,action)
-    prepared=None;held=None;form=None
-    try:prepared=prepare(request.user,case)
-    except (PermissionDenied,ValidationError):held='Current source and combination rules are needed before drafting these changes.'
-    if prepared:form=RowControlsForm(case,prepared,request.POST if request.method=='POST' else None)
-    if request.method=='POST' and form and form.is_valid():
-        try:
-            if set(request.POST)-set(form.fields)-{'csrfmiddlewaretoken'}:raise ValidationError('Use the displayed source-control review.')
-            draft(request.user,case.pk,form.cleaned_data['revision'],form.command(),form.cleaned_data['evidence'].pk)
-        except (ValidationError,PermissionDenied):form.add_error(None,'Current source controls or authority changed. Review and try again.')
-        else:
-            messages.success(request,'Source and combination drafts saved. Review, validate and activate them separately.')
-            return redirect('payroll_row_controls',case_id=case.pk)
-    versions=saved_versions(request.user,case,prepared) if prepared else []
-    response=render(request,'finance/payroll_row_controls.html',{'case':case,'form':form,'held':held,'prepared':prepared,'versions':versions})
-    response['Cache-Control']='no-store';return response

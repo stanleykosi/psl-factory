@@ -6,6 +6,17 @@ from apps.policy.services import resolve,reference_values
 from apps.policy.factory_routing_validators import COMPONENT,OWNERS,principal
 
 def binding(work):
+    from copy import deepcopy
+    from apps.core.read_observation import is_observing, observed_value
+
+    if not is_observing():
+        return _binding(work)
+    # The binding is a function of this case only. Keep a caller's local
+    # presentation edits separate from another card in the same observation.
+    return deepcopy(observed_value(('invoice.binding', work.case.pk), lambda: _binding(work)))
+
+
+def _binding(work):
     result=resolve(COMPONENT,work.case)
     config=result.configuration
     value=reference_values(config)[0] if result.status=='ACTIVE' else None

@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from apps.agents.assistant_models import AssistantTurn
 from apps.core.design_views import discoverable_work
-from apps.core.presentation import handoff_work_name, workspace_name
+from apps.core.presentation import handoff_work_name, readable, workspace_name
 from apps.core.workbench import granted
 from apps.identity.services import active_case_grants
 from apps.pmo import rfp_assignment_queue as bid_assignment_queue
@@ -163,7 +163,7 @@ def summary(row):
             if work.status == 'verified' and not row.get('readiness_changed') else None,
         'queue_output_url': None, 'exception_code': None, 'exception_next_step': None,
         'exception_started_at': None, 'action_kind': None, 'station': None, 'agent': None,
-        'django_url': reverse('factory_detail', args=[work.pk]), 'api_url': f'/api/v1/work/{work.pk}',
+        'django_url': f'/work/{work.pk}', 'api_url': f'/api/v1/work/{work.pk}',
     }
 
 
@@ -386,7 +386,6 @@ def observed_work(actor, work_id):
         # visible() rechecks this exact source, actor and current native receipt.
         # The worker's execution permissions belong to the department service.
         from .handoffs import item
-        from apps.core.templatetags.studio_ui import readable
 
         return work, {'work': work, 'title': item(work)['title'], 'state': readable(work.status)}, {'handoff': True}
     try:
@@ -432,8 +431,7 @@ RECONCILE_LINES = {
     'planning/v1': factory_planning.reconcile,
 }
 FOCUS_ROUTES = {
-    'decision': 'factory_invoice_decision', 'recovery': 'factory_invoice_recovery',
-    'response': 'factory_work_response',
+    'decision': '/decide', 'recovery': '', 'response': '/respond',
 }
 STATION_PANELS = {
     'engagement/v1': ('engagement',),
@@ -568,11 +566,13 @@ def detail(request, work_id):
     actions = []
     from apps.workflows.factory_execution import can_control
 
-    if can_control(request.user, work) and work.status not in factory.TERMINAL and not work.cancel_requested:
+    progress = getattr(work, 'background_progress', None)
+    may_pause = (work.status == 'waiting_effect' and not work.cancel_requested
+                 and progress and progress.status in factory_progress.ACTIVE)
+    if (factory_progress.can_continue(work) or may_pause) and can_control(request.user, work):
         actions.append('background')
     if work.definition in RECONCILE_LINES and row.get('can_reconcile'):
         actions.append('reconcile')
-    progress = getattr(work, 'background_progress', None)
     if row.get('can_release_invoice'):
         actions.append('release_invoice')
     elif (work.definition == FINANCE_INVOICE and row.get('can_advance') and not row['jobs']
@@ -586,7 +586,7 @@ def detail(request, work_id):
     control = []
     if row.get('can_cancel'):
         control.append('cancel')
-    if (row.get('can_manage') and work.status not in ('verified', 'cancelled', 'followup_needed')
+    if (row.get('can_manage') and work.status not in ('verified', 'cancelled', 'followup_needed', 'waiting_effect')
             and not work.cancel_requested and not (work.lease_until and work.lease_until > timezone.now())):
         control.append('resume')
     if row.get('adoption'):
@@ -625,7 +625,7 @@ def detail(request, work_id):
         'information': [{'task_id': task.pk, 'url': f'/api/v1/work/{work.pk}/information/{task.pk}'}
                         for task in row.get('tasks', []) if work.definition == FINANCE_INVOICE
                         and task.kind in ('factory_information', 'factory_governance')],
-        'screens': [{'key': key, 'django_url': reverse(FOCUS_ROUTES[key], args=[work.pk])}
+        'screens': [{'key': key, 'django_url': f'/work/{work.pk}{FOCUS_ROUTES[key]}'}
                     for key in SCREENS.get(work.definition, {})],
         'progress': {'status': progress.status, 'updated_at': progress.updated_at} if progress else None,
         **({'current_activity': activity} if activity else {}),
@@ -667,7 +667,6 @@ def history(request, work_id):
     items = []
     next_before = None
     if not (protected.get('recipient_only') or protected.get('handoff')):
-        from apps.core.templatetags.studio_ui import readable
         from apps.workflows.models import TaskEvent
 
         if kind == 'worker':

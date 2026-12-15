@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
-import os, subprocess, sys, json
+import os, subprocess, sys
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError, PermissionDenied
@@ -233,23 +233,100 @@ class MinutesReportingTests(TestCase):
         item.refresh_from_db();self.assertEqual(item.current.due_at,original);self.assertEqual(item.states.count(),1)
 
     def test_clock_configuration_ui_saves_draft_not_authority(self):
-        self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/meetings/'
-        response=self.client.post(url,{'action':'clock_draft','revision':rev(self.case),'component':'D04.clock_anchor_pause_rules',
-            'value':json.dumps({'pause_behavior':'no_extension'}),'evidence':self.owner.pk,'effective_from':timezone.now().isoformat()})
-        self.assertEqual(response.status_code,302);self.assertEqual(resolve('D04.clock_anchor_pause_rules',self.case).status,'MISSING')
+        from apps.policy.clock_drafts import SCHEMAS
+        from .helpers import envelope
+
+        component = 'D04.clock_anchor_pause_rules'
+        url = f'/api/v1/setup/{self.case.pk}/policy-configurations'
+        preparer = get_user_model().objects.create_user('clock-preparer')
+        for action in ('case.read', 'policy.read', 'policy.configure'):
+            Grant.objects.create(case=self.case, user=preparer, action=action)
+        self.client.force_login(preparer)
+
+        # Clock rules use the versioned owner reference and configuration endpoints.
+        registered = self.client.post(url + '/references', {
+            'case_revision': rev(self.case), 'ref': 'clock:meeting-pause', 'schema_ref': SCHEMAS[component],
+            'content': {'pause_behavior': 'no_extension'}, 'evidence_id': self.owner.pk,
+        }, content_type='application/json')
+        self.assertEqual(registered.status_code, 201, registered.content)
+        ref = registered.json()
+        value = {'artifact_ref': ref['ref'], 'artifact_version': ref['version'],
+                 'schema_ref': ref['schema_ref'], 'sha256': ref['sha256']}
+        policy = envelope(self.case, component, value, self.owner)
+        for field, bad_date in (('effective_from', None), ('effective_until', '2026-12-01T09:00:00'),
+                                ('effective_until', 0)):
+            invalid = self.client.post(url, {
+                'case_revision': rev(self.case), 'envelope': {**policy, field: bad_date},
+            }, content_type='application/json')
+            self.assertEqual(invalid.status_code, 422)
+            self.assertIn('envelope.' + field, [f['name'] for f in invalid.json()['fields']])
+        self.assertIsNone(policy['effective_until'])
+        saved = self.client.post(url, {
+            'case_revision': rev(self.case), 'envelope': policy,
+        }, content_type='application/json')
+        self.assertEqual(saved.status_code, 201, saved.content)
+        draft = saved.json()
+        self.assertEqual((draft['component'], draft['state']), (component, 'draft'))
+        self.assertEqual(resolve(component, self.case).status, 'MISSING')
+
+        def review(row, state):
+            return self.client.post(f"{url}/{draft['id']}/review", {
+                'case_revision': rev(self.case), 'state_id': row['state_id'], 'transition': state,
+            }, content_type='application/json')
+
+        checked = review(draft, 'validated')
+        self.assertEqual(checked.status_code, 200, checked.content)
+        self.assertEqual(checked.json()['state'], 'validated')
+        self.assertEqual(review(checked.json(), 'active').status_code, 403)
+        self.assertEqual(resolve(component, self.case).status, 'MISSING')
+        self.client.force_login(self.actor)
+        self.assertEqual(review(draft, 'active').status_code, 409)
+        activated = review(checked.json(), 'active')
+        self.assertEqual(activated.status_code, 200, activated.content)
+        active = resolve(component, self.case)
+        self.assertEqual((active.status, active.configuration.pk), ('ACTIVE', draft['id']))
+        self.assertEqual(active.configuration.envelope['value'], value)
 
     def test_actual_staff_meeting_action_minutes_path(self):
-        self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/meetings/'
-        for kind in ['meeting_notes','change_request']:
-            captured=self.client.post(f'/cases/{self.case.pk}/',{'action':'evidence','revision':rev(self.case),'kind':kind,'body':'Source capture through staff UI','source':'synthetic:staff-capture'})
-            self.assertEqual(captured.status_code,302)
-        response=self.client.post(url,{'action':'new_action','revision':rev(self.case),'reference':'UI-001','description':'Follow up',
-            'meeting':self.meeting.meeting_id,'owner':self.actor.pk,'due_at':'2026-10-23T17:00:00+01:00','evidence':self.notes.pk,'reason':'Meeting commitment'})
-        self.assertEqual(response.status_code,302)
-        self.assertEqual(self.client.post(url,{'action':'minutes','revision':rev(self.case),'meeting':self.meeting.meeting_id,'template':self.minutes.pk,'audience':'client'}).status_code,302)
-        response=self.client.get(url)
-        self.assertContains(response,'UI-001');self.assertContains(response,'id="minutes_template"');self.assertContains(response,'id="report_template"')
-        self.assertEqual(MinutesReportBinding.objects.count(),1)
+        self.client.force_login(self.actor)
+        project = f'/api/v1/projects/{self.case.pk}'
+        # Standalone evidence and a direct minutes draft use the same native services as the factory.
+        notes = add_evidence(self.actor, self.case.pk, 'meeting_notes', 'Follow up on delivery.',
+                             'synthetic:staff-capture', rev(self.case))
+        change = add_evidence(self.actor, self.case.pk, 'change_request', 'Proposed delivery change.',
+                              'synthetic:staff-capture', rev(self.case))
+        options = self.client.get(project + '/meetings/options')
+        self.assertEqual(options.status_code, 200, options.content)
+        choices = options.json()
+        self.assertIn(self.actor.pk, {row['id'] for row in choices['owners']})
+        self.assertTrue({notes.pk, change.pk} <= {row['id'] for row in choices['proofs']})
+        body = {'revision': choices['revision'], 'reference': 'UI-001', 'description': 'Follow up',
+                'meeting_id': self.meeting.meeting_id, 'owner_id': self.actor.pk, 'due_at': '2026-10-23T17:00:00+01:00',
+                'evidence_id': notes.pk, 'change_evidence_id': change.pk, 'reason': 'Meeting commitment'}
+        created = self.client.post(project + '/actions/create', body, content_type='application/json')
+        self.assertEqual(created.status_code, 201, created.content)
+        action = created.json()
+        detail = self.client.get(f"{project}/meetings/{self.meeting.meeting_id}")
+        self.assertEqual(detail.status_code, 200, detail.content)
+        linked, = detail.json()['actions']
+        self.assertEqual((linked['id'], linked['reference'], linked['current']['owner']['id']),
+                         (action['id'], 'UI-001', self.actor.pk))
+        self.assertEqual(datetime.fromisoformat(linked['current']['deadline'].replace('Z', '+00:00')),
+                         datetime.fromisoformat(body['due_at']))
+
+        catalogue = self.client.get(project + '/templates')
+        self.assertEqual(catalogue.status_code, 200, catalogue.content)
+        templates = {row['id']: row['document_type'] for row in catalogue.json()['items']}
+        self.assertEqual(templates[self.minutes.pk], 'minutes')
+        self.assertEqual(templates[self.report_template.pk], 'status_report')
+        draft = draft_minutes(self.actor, self.case.pk, self.meeting.meeting_id, self.minutes.pk, 'client',
+                              detail.json()['revision'])
+        self.assertEqual(MinutesReportBinding.objects.count(), 1)
+        self.assertEqual(draft.manifest['actions'], [[action['id'], action['current']['id']]])
+        self.assertEqual(draft.version.audience, 'client')
+        self.assertIn('UI-001', str(draft.version.payload))
+        self.assertFalse(draft.version.reviews.exists())
+        self.assertFalse(PublicationJob.objects.exists())
 
     def test_agents_only_suggest_cited_work_and_cannot_assign_or_change_scope(self):
         run=suggest_commitments(self.actor,self.case.pk,self.notes.pk,rev(self.case));self.assertTrue(run.result['human_confirmation_required'])
@@ -273,7 +350,15 @@ class MinutesReportingTests(TestCase):
         other=Case.objects.create(title='Other',tenant='other',kind='project')
         with self.assertRaises(PermissionDenied):record_meeting(self.actor,other.pk,'X','status',timezone.now(),'X','X',[],[],self.notes.pk,1)
         admin=get_user_model().objects.create_superuser('new-admin','admin@example.test','test-only')
-        self.client.force_login(admin);self.assertEqual(self.client.get(f'/cases/{self.case.pk}/meetings/').status_code,404)
+        url = f'/api/v1/projects/{self.case.pk}/meetings'
+        self.client.force_login(self.actor)
+        allowed = self.client.get(url)
+        self.assertEqual(allowed.status_code, 200, allowed.content)
+        self.assertIn(self.meeting.pk, {row['version_id'] for row in allowed.json()['items']})
+        self.client.force_login(admin)
+        denied = self.client.get(url)
+        self.assertEqual(denied.status_code, 404, denied.content)
+        self.assertEqual(denied.json()['code'], 'not_found')
 
 
 class ReportingProcessTests(TransactionTestCase):

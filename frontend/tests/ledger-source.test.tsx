@@ -233,6 +233,10 @@ describe('four states from data (AC 1, 8)', () => {
     // Public legal notices and Intuit landing pages must identify the provider by name.
     const providerPages = ['app/legal', 'app/integrations/quickbooks', 'features/public-pages',
       'features/setup/accounting-connection'].map((dir) => join(src, dir) + sep);
+    // Chidi names the provider in the greeting, starter and result heading.
+    // All three files still have to keep ledger fixtures out of their UI text.
+    const chatProviderLabels = new Set(['AssistantHome.tsx', 'AnswerTools.tsx', 'labels.ts']
+      .map((name) => join(src, 'features/assistant', name)));
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -247,10 +251,10 @@ describe('four states from data (AC 1, 8)', () => {
     walk(src);
     for (const file of files) {
       const text = readFileSync(file, 'utf8');
-      for (const board of ['CHIDI INVESTIGATING', 'RECORD WHAT YOU FOUND', 'JE-7741', 'NO PREDECESSOR', 'Ledger reviewer', 're-check reopens', 'CHECK HELD']) {
+      for (const board of ['CHIDI INVESTIGATING', 'RECORD WHAT YOU FOUND', 'JE-7741', 'QuickBooks journal', 'QUICKBOOKS · REALM PSL-NG', 'NO PREDECESSOR', 'Ledger reviewer', 're-check reopens', 'CHECK HELD']) {
         expect(text, file).not.toContain(board);
       }
-      if (!providerPages.some((dir) => file.startsWith(dir))) expect(text, file).not.toContain('QuickBooks');
+      if (!providerPages.some((dir) => file.startsWith(dir)) && !chatProviderLabels.has(file)) expect(text, file).not.toContain('QuickBooks');
     }
   });
 });

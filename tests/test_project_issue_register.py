@@ -7,7 +7,6 @@ from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.services import add_evidence
@@ -34,8 +33,14 @@ class ProjectIssueRegisterTests(TestCase):
                                     for action in ('case.read', 'issue.read')])
 
     def setUp(self):
-        self.url = reverse('design_project_tab', args=[self.case.pk, 'registers'])
+        self.url = f'/api/v1/projects/{self.case.pk}/registers'
         self.client.force_login(self.reader)
+
+    def issues(self, **query):
+        response = self.client.get(self.url, query)
+        self.assertEqual(response.status_code, 200, response.content)
+        [section] = [row for row in response.json()['sections'] if row['key'] == 'issues']
+        return section
 
     def log(self, reference, title, severity=None):
         return log_issue(self.actor, self.case.pk, reference, title, 'Delivery', self.actor.pk,
@@ -67,22 +72,22 @@ class ProjectIssueRegisterTests(TestCase):
             'New state is separate from the original opening date', rev(self.case))
 
         with patch.object(timezone, 'now', return_value=known.created_at + timedelta(days=2)):
-            page = self.client.get(self.url)
-        self.assertContains(page, '<td data-label="Severity">High</td>', html=True)
-        self.assertContains(page, '<td data-label="Age">2 days</td>', html=True)
-        self.assertContains(page, '<td data-label="Age">—</td>', html=True)
-        self.assertContains(page, '<td data-label="Severity">Unknown</td>', html=True)
-        self.assertContains(page, team['label'])
-        self.assertContains(page, f'Coordinator {self.actor.username}')
-        self.assertContains(page, reverse('issues', args=[self.case.pk]) + f'#issue-{known.issue_id}')
-        filtered = self.client.get(self.url, {'q': 'REGISTER', 'severity': 'High', 'owner': self.actor.pk, 'state': 'Open'})
-        self.assertContains(filtered, 'Sample open issue')
-        self.assertNotContains(filtered, 'Sample team issue')
-        listing = f'/api/v1/projects/{self.case.pk}/registers'
-        response = self.client.get(listing, {'q': 'REGISTER', 'severity': 'High', 'owner': self.actor.pk, 'state': 'Open'})
-        self.assertEqual(response.status_code, 200, response.content)
-        [record] = [item for section in response.json()['sections'] for item in section['items']]
-        self.assertEqual((record['record_id'], record['severity']), (known.issue_id, 'High'))
+            rows = {item['record_id']: item for item in self.issues()['items']}
+        opened = rows[known.issue_id]
+        self.assertEqual((opened['severity'], opened['age_days'], opened['owner']), ('High', 2, self.actor.username))
+        [closed] = [row for row in rows.values() if row['state_code'] == 'Closed']
+        self.assertIsNone(closed['age_days'])
+        assigned = rows[external.issue_id]
+        self.assertIsNone(assigned['severity'])
+        self.assertEqual(assigned['owner'], team['label'])
+        # Team ownership stays separate from the person recording progress.
+        detail = self.client.get(assigned['api_url']).json()
+        self.assertEqual(detail['issue']['owner_id'], self.actor.pk)
+        self.assertEqual(detail['team']['mode'], 'team')
+        self.assertEqual(detail['team']['label'], team['label'])
+        [record] = self.issues(q='REGISTER', severity='High', owner=self.actor.pk, state='Open')['items']
+        self.assertEqual((record['record_id'], record['detail']), (known.issue_id, 'Sample open issue'))
+        self.assertEqual(record['api_url'], f'/api/v1/projects/{self.case.pk}/issues/{known.issue_id}')
         linked = self.client.get(record['api_url']).json()
         self.assertEqual(linked['issue']['id'], known.issue_id)
         self.assertEqual(linked['issue']['status'], 'Open')
@@ -106,34 +111,37 @@ class ProjectIssueRegisterTests(TestCase):
         self.assertTrue(state_public(nullable.current))
         self.assertEqual(set(public_current_issues(self.case).values_list('pk', flat=True)), {visible.issue_id, nullable.pk})
 
-        page = self.client.get(self.url)
-        self.assertContains(page, 'Visible issue')
-        self.assertNotContains(page, 'HIDDEN-')
-        self.assertNotContains(page, hidden_owner.username)
-        self.assertContains(page, '<caption>2 issues</caption>', html=True)
-        form = page.context['filter_form']
-        self.assertNotIn('Critical', dict(form.fields['severity'].choices))
-        self.assertNotIn('Resolved', dict(form.fields['state'].choices))
-        self.assertNotIn(str(hidden_owner.pk), dict(form.fields['owner'].choices))
-        self.assertContains(self.client.get(self.url, {'q': 'HIDDEN-'}), 'No records match this search.')
-        self.assertContains(self.client.get(self.url, {'owner': hidden_owner.pk}), 'Select a valid choice')
+        page = self.issues()
+        self.assertEqual(page['total'], 2)
+        self.assertEqual({item['record_id'] for item in page['items']}, {visible.issue_id, nullable.pk})
+        self.assertNotIn('HIDDEN-', json.dumps(page))
+        self.assertNotIn(hidden_owner.username, json.dumps(page))
+        self.assertEqual(self.issues(q='HIDDEN-')['total'], 0)
+        # Even the set of accepted filter choices cannot disclose a private row.
+        for filters in ({'owner': hidden_owner.pk}, {'severity': 'Critical'}, {'state': 'Resolved'}):
+            with self.subTest(filters=filters):
+                rejected = self.client.get(self.url, filters)
+                self.assertEqual(rejected.status_code, 422, rejected.content)
+                self.assertEqual(rejected.json()['code'], 'invalid_filter')
 
     def test_issue_page_has_bounded_metadata_queries_and_stays_scoped(self):
         original = self.log('REGISTER-LOAD-1', 'Small public issue', 'Medium')
         with CaptureQueriesContext(connection) as small:
-            self.assertContains(self.client.get(self.url), 'Small public issue')
+            self.assertEqual(self.issues()['items'][0]['detail'], 'Small public issue')
 
         for index in range(2, 32):
             self.legacy(f'REGISTER-LOAD-{index}', severity='Medium', status='Open')
         with CaptureQueriesContext(connection) as full:
-            first = self.client.get(self.url)
-            self.assertContains(first, 'Showing 1–25 of 31')
-            self.assertNotContains(first, 'Small public issue')
+            first = self.issues()
+            self.assertEqual((first['page'], first['total'], len(first['items']), first['has_more']), (1, 31, 25, True))
+            self.assertNotIn(original.issue_id, {item['record_id'] for item in first['items']})
         self.assertLessEqual(len(full), len(small))
         for row in full:
             self.assertNotIn('"pmo_issuestate"."note"', row['sql'])
             self.assertNotIn('"core_evidence"."body"', row['sql'])
-        second = self.client.get(self.url, {'issues-page': '2'})
-        self.assertContains(second, reverse('issues', args=[self.case.pk]) + f'#issue-{original.issue_id}')
+        second = self.issues(page=2)
+        self.assertEqual((second['page'], second['total'], len(second['items']), second['has_more']), (2, 31, 6, False))
+        self.assertEqual(second['items'][-1]['record_id'], original.issue_id)
+        self.assertEqual(len({item['record_id'] for item in first['items'] + second['items']}), 31)
         Grant.objects.filter(case=self.case, user=self.reader, action='issue.read').update(active=False)
         self.assertEqual(self.client.get(self.url).status_code, 404)

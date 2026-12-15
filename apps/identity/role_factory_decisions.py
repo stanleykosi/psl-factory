@@ -361,8 +361,25 @@ def options(actor, row):
 
                 document_target(work,row.factory_subject)
                 packet = document_options(actor,row,exact_factory=True)
-                if packet:
-                    packet['token'] = digest({'document':packet['token'],'work_revision':work.revision,'assignment':row.factory_pin})
+                if not packet:
+                    return None
+                bound = {'document':packet['token'],'work_revision':work.revision,'assignment':row.factory_pin}
+                if work.definition == 'pmo-weekly-report/v1' and 'approve' in packet['verdicts']:
+                    from apps.agents.weekly_draft_checks import for_review
+
+                    # Keep warnings in the review packet, outside the client document.
+                    # The posted token must bind exactly what the reviewer was shown.
+                    checks = for_review(work, packet['task'].version, actor)
+                    if checks:
+                        packet['source_check'] = checks['token']
+                        explanation = '\n'.join(checks['details']) or 'Review the current draft against the project sources before you approve it.'
+                        packet['sections'].append({'heading': 'Source checks for approval', 'text': explanation})
+                        bound['weekly'] = (checks['token'], explanation)
+                    if not packet.get('source_check'):
+                        packet['verdicts'].remove('approve')
+                        if not packet['verdicts']:
+                            return None
+                packet['token'] = digest(bound)
                 return packet
             if kind in ('invoice','accounting'):
                 current = current_task(actor,row)
@@ -386,6 +403,10 @@ def options(actor, row):
                 verdicts,role,pin = current
                 task,version = None,None
                 sections = [{'heading':'Review subject','text':DEFINITIONS[work.definition]['title']}]
+                if kind == 'escalation':
+                    from apps.agents.chat_line_escalations import assignment_sections
+
+                    sections.extend(assignment_sections(actor, row))
                 if kind=='planning':
                     proof = get_object_or_404(public_evidence(Evidence.objects.filter(case=row.case)),pk=row.decision_evidence_id)
                     sections.append({'heading':'Selected decision evidence','text':proof.body[:4000]})
@@ -403,7 +424,8 @@ def options(actor, row):
     if not verdicts:
         return None
     return {'title':LABELS[kind],'sections':sections,'role':role,'version':version,'verdicts':verdicts,'task':task,'pin':pin,
-        'token':digest({'assignment':row.pk,'case':row.case.revision,'work':work.revision,'pin':pin,'verdicts':verdicts})}
+        'token':digest({'assignment':row.pk,'case':row.case.revision,'work':work.revision,'pin':pin,'verdicts':verdicts,
+                        'sections':sections,'role':role})}
 
 
 def perform(actor,row,packet,verdict,note,expected):
@@ -421,7 +443,8 @@ def perform(actor,row,packet,verdict,note,expected):
             decision = decide(actor,task.pk,task.revision,verdict,proof.pk,note)
         elif kind=='document':
             _, handlers = document_handlers()
-            context = {'scoped':True} if work.definition=='pmo-weekly-report/v1' else {}
+            context = ({'scoped': True, 'source_check': packet.get('source_check')}
+                       if work.definition == 'pmo-weekly-report/v1' else {})
             decision = handlers[work.definition](actor,work.pk,work.revision,expected,row.factory_subject,verdict,note,**context)
             StaffReviewUse.objects.create(assignment=row,review=decision)
         elif kind=='planning':

@@ -1,5 +1,29 @@
 # Build decisions
 
+## 15 December 2026 · Apply the assignment scope before paging
+
+A list of all staff assignments can have completed work or another department occupying the first page. Use one native queue for the staff dashboard and chat. Apply the narrower scope and active statuses before selecting the chat page. Retain the service’s decision checks and limit on queries. A list never supplies authority to act.
+
+## 15 December 2026 · Bind each confirmation to the evidence shown
+
+Recheck the person, workspace, task, role, source sections and revisions when the person confirms. A changed review, an expired grant or a transfer cancels the old proposal. Quoted email supplies only editable text. Reuse minute-long queue summaries only for matching actor, project, grant, task, work and policy state. The detailed review and command still read the current records.
+
+## 15 December 2026 · Keep permission reuse inside one read
+
+Reuse only plain grants for the same actor and case in a read-only observation. Subject-bound checks, department roles, named readers, managed projects and assigned preparers retain their existing per-action checks. Keep query and line bounds, with a visible warning whenever coverage is partial. Do not keep a cross-request cache of work permissions.
+
+## 15 December 2026 · Preserve alert history through the page retirement
+
+Earlier assignment receipts identify the entire former projection. Recreate the legacy value only inside its digest so a changed page address cannot make an old alert unread. Limit detailed staff links to validated paths for the same project as the typed target. Keep project and invoice identifiers separate. Preserve the Finance service’s full decimal precision for posted balances.
+
+## 15 December 2026 · Keep financial reads complete when reducing latency
+
+Use at most three independent QuickBooks reads at once. A company check counts dated transactions and undated lists in a single correlated request. Validate the counted journal window in bounded pages of up to 250 entries. An oversized page may be reread at 100 from its original offset. Leave unavailable amounts unknown, preserve validated monthly evidence if the annual sales projection is unavailable and respect provider retry and access refusals. Keep the issued number as the display reference and permit the internal alias only for authorised lookup.
+
+## 15 December 2026 · Revalidate identity and time boundaries
+
+Use an opaque, per-sign-in marker in the typed profile. A display name can belong to two people. Mask dialogs and conversation content during the check. A changed session cannot inherit a previous person’s draft. Keep user decisions explicit when the prior request may have reached the server. For a mid-month cutoff only matching dated observations can support amounts. Reading an existing edition is a separate action. Listing projects uses the same decision predicates and grants as the queue.
+
 ## 15 December 2026 · One sales source and a signed predecessor
 
 ### Two different questions about receivables
@@ -22,6 +46,46 @@ Postings supply dated amounts. Delivery evidence, chargeable activity and Financ
 
 Keep the approved workbook and its publication hash. Refreshing a signed report reads the books without a new model task or approval. A request for a corrected draft identifies the approved predecessor and checks the current Finance Lead again before committing work. New evidence needs a new human decision.
 
+## 15 December 2026 · Use the private analysis as evidence
+
+Keep the native timed accounting cache scoped to the current organisation, actor, role and consent generation. Preserve an encrypted point-in-time reading for each private analysis. Verify the conversation, grant, reference layout, input versions and reading fingerprint before serving any download. A match is based on a unique chart number. It cannot classify a posting or start an approval. Offer the sales review only for the same saved Finance reading.
+
+## 15 December 2026 · Separate the observation, input confirmation and correction
+
+Chidi requires a Finance Lead’s typed confirmation of the exact period and edition before updating signed sources. Recheck rights and current inputs under the case lock. A signed recheck needs a fresh complete ledger reading and audit event between request and completion. A corrected draft needs a verified predecessor and new edition. Neither grants approval. Cap temporary transport recovery at one retry of a fixed read. Denied, throttled and ambiguous reads stay unknown. Record error categories without accounting payloads.
+
+## 15 December 2026 · Match each question to the service that knows the answer
+
+Open project issues use visible current issue states. An owner follow-up alone never establishes resolution or closure. The project list shares the status query and display rules of Projects, intersected with the conversation scope. Payment questions use the native Finance allocations. Overdue QuickBooks questions use supplied ageing bands. A transaction date cannot certify synchronisation or reconciliation. Reserve attachment bytes in source order before overlapping at most three downloads and two isolated parsers per process.
+
+## 15 December 2026 · Invoice selection and payment evidence
+
+Chidi calls the same Finance register as the reporting screen. Only a current Finance Lead can link a verified selection. Each queued command checks the exact period, workspace, source grants, selected issues and current input versions again before saving. The model cannot issue one of these commands. Reviewing all linked invoices is independent of stating that the payments and corrections are complete. Neither a QuickBooks count nor a net balance is evidence of completeness.
+
+## 15 December 2026 · Compare equivalent periods and amounts
+
+A relative follow-up uses the previous reading as its anchor. Last month stays relative to the Lagos calendar. Chidi requests dates when an accounting period is unclear and never invents fiscal boundaries. The ageing calculation requires matching date, currency, basis and displayed names. It uses the signed open balances, excludes subtotals and leaves missing evidence unresolved. A matching total establishes arithmetic agreement only.
+
+## 15 December 2026 · Bounded reads and exact corrections
+
+Use one short jittered retry only when every result of an eligible read failed through a temporary transport error. Never retry a throttled, unauthorised or partially successful batch automatically. Reuse minutes facts within a single read only. Do not cache a permission decision across commands. Round-trip the original time with the offset and full precision when the manager edits other fields. A blank end date is permitted only by a schema allowing null.
+
+## 15 December 2026 · Reuse the month and recheck the evidence
+
+One dated QuickBooks reading can select a Finance month. Never carry accounting amounts into a classified report as approved inputs. A revoked reading or a date range across months cannot choose that month. Reassessment can reopen verified work only for a demonstrated evidence change, with current management authority, the original work revision, a reason and exact confirmation. Distinguish changed release prerequisites with a native validation code. An access denial alone cannot justify reassessment.
+
+## 15 December 2026 · Reading history without repeating actions
+
+A personal archive or pin cannot close a case, advance a job or change the last exchange time. Loading a prior page must never reactivate a decision or upload. Recheck the current user, role and source on every request. Omit private HR questions, images and custom titles from the view limited to a received payroll report. Keep exact delivery controls on the work detail. Use a lighter list only when its work status and outstanding human decision agree with the detailed view.
+
+## 14 December 2026 · Chat retries and source evidence
+
+Open a department thread and reserve the first message in one transaction with separate keys. After an uncertain response, read the original thread before offering a retry. A pending confirmation from an older thread cannot become a first question. Show the relevant month and ledger coverage for each missing input. Leave financial decisions with the assigned person.
+
+## 14 December 2026 · Staff and emergency access
+
+Keep the 108 current process bindings and all 14 deferred BaaS IDs. A staff page URL has no authority. Resolve evidence against the logged-in person, their project or company scope and the current shared release before displaying it. Preserve the public API field names for existing consumers. The disaster recovery runbook still uses a separate web process, so only config.cold_settings loads its forms and templates. The staff app cannot enable hosted Django pages through an environment switch.
+
 ## 14 December 2026 · Usage invoice evidence
 
 ### A ledger is a control and a reviewed source
@@ -35,6 +99,26 @@ The accountable Finance Lead can decide checked Finance work. Issue assigns a re
 ### Earlier work on the same day
 
 Use a single price check for each new usage preparation. Do not send the original multi-customer usage file. The coordinator and the three assigned specialists can read the accepted partition under the invoice_usage_check purpose only. In a real project the model, process F29, roles A03, A05 and A07, and purpose must be explicitly allowed. Preserve the signed project route, ordinary Finance review and separate delivery confirmation. No extra source review for a PMO milestone.
+
+## 14 December 2026 · First production assistant rehearsal
+
+Intuit inventory uses fixed SELECT count queries only, in groups of nine correlated by response ID. Contact with Intuit and token renewal stay outside the conversation lock. Fully cached readings still verify current membership, organisation, connection generation and packet integrity. An unavailable result remains unknown. Each saved report handoff passes only the minimum workspace, report kind, period, cutoff and matching input identity. Returning from a recorded activity checks the report anew.
+
+Retain Finance Lead rights on their own staff workspace. On another project its invoice actions require the named Finance project assignment and existing grant. Presenting an approved invoice and authorising release are separate steps.
+
+## 14 December 2026 · Finance evidence and the assistant
+
+Authorise the company read again before serving the result or a workbook. An inventory result can supply the exact same count or first file page for 120 seconds in the same actor and grant scope. A refresh still requires a new read. Compare only amounts with one unambiguous counterpart in the same source, currency and basis. The server calculates changes and signed bar positions. A missing amount cannot supply either bar.
+
+Finance calls for a closing balance at month end. Do not add rows from different closing dates together. Preserve an accepted historical edition while requiring corrected evidence before that balance can support new preparation. A conversational request to approve a dated preview must never select a different saved edition implicitly. A client PDF, a delivery to the internal register and a confirmed external send are three distinct facts.
+
+## 14 December 2026 · Chat authority, readings and voice
+
+Use native actions and typed reads for chat. A model may select a bounded question or propose intake text. It cannot supply consent, invent an assignee, bypass a stage, infer a missing amount or set an approval policy. A command uses the signed-in actor and current record checks. Earlier proposals cannot be replayed as fresh consent.
+
+QuickBooks company reads require a Finance Lead on the correct home and tenant with a current grant. Separate encrypted projections expire after two minutes. Saved dated answers and workbooks require current role and grant checks on access. Temporary attachment addresses stay in the Intuit adapter. Bounded document readers return topic markers, year references and coverage. They never supply a transaction or an instruction to the model.
+
+Use the configured provider for supported writing and scoped questions. Handle common requests directly and keep chat workers warm. Dictation is local to the browser, with explicit consent before downloading a pinned English fallback. The user reviews text and sends it separately. Keep production and design on the same code with separate data, grants and endpoints.
 
 ## 13 December 2026 · Finance Lead authority
 

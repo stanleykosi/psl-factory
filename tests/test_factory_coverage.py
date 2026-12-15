@@ -5,6 +5,9 @@ from django.conf import settings
 from django.test import SimpleTestCase,RequestFactory,override_settings
 from django.template.loader import render_to_string
 
+from apps.core.context import recovery_templates
+
+
 class FactoryCoverageTests(SimpleTestCase):
     def test_original_process_fields_and_all_release_deferred_bindings_are_retained(self):
         read=lambda p:json.loads((settings.BASE_DIR/p).read_text(encoding='utf-8'))
@@ -26,8 +29,11 @@ class FactoryCoverageTests(SimpleTestCase):
             self.assertEqual(len(current['factory_consolidation'][key]),count)
         self.assertFalse(current['factory_consolidation']['full_product_complete'])
 
-    @override_settings(ROOT_URLCONF='config.cold_urls')
-    def test_shared_shell_keeps_recovery_plane_separate_without_adding_operational_routes(self):
+    @override_settings(
+        ROOT_URLCONF='config.cold_urls',
+        TEMPLATES=recovery_templates(settings.BASE_DIR / 'config' / 'recovery' / 'templates'),
+    )
+    def test_recovery_shell_has_no_operational_routes(self):
         request=RequestFactory().get('/');request.user=SimpleNamespace(is_authenticated=True,is_superuser=False,username='synthetic-recovery',get_short_name=lambda:'')
         case=SimpleNamespace(title='Isolated control workspace',synthetic=True)
         html=render_to_string('base.html',{'user':request.user,'case':case},request=request)

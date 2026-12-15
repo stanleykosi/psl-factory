@@ -7,7 +7,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, close_old_connections, transaction, connection
 from django.test import TestCase, TransactionTestCase, Client
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Case, Evidence, Audit
 from apps.core.services import add_evidence
@@ -226,21 +225,86 @@ class PolicyScopeTests(TestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():ScopeApplication.objects.create(configuration=src.configuration,source=src,bindings=[],actor=self.a)
 
     def test_ui_csrf_authority_errors_and_bounded_agent(self):
-        client=Client(enforce_csrf_checks=True);client.force_login(self.a)
-        url=reverse('policy_scopes',args=[self.s.pk]);response=client.get(url)
-        self.assertContains(response,'Explicit policy scopes')
-        self.assertEqual(client.post(url,{'action':'create'}).status_code,403)
-        cfg=save_draft(self.a,self.s.pk,envelope(self.s,COMPONENT,'UTC',self.se));transition(self.a,cfg.pk,'validated')
-        token=client.cookies['csrftoken'].value
-        self.assertEqual(client.post(url,{'action':'create','configuration':cfg.pk,'kind':'organization','ref':self.s.tenant,'binding_paths':'[]','csrfmiddlewaretoken':token}).status_code,302)
-        src=ScopeVersion.objects.get()
-        for action in ['validated','active']:
-            self.assertEqual(client.post(url,{'action':action,'source':src.pk,'csrfmiddlewaretoken':token}).status_code,302)
-        self.assertEqual(client.post(reverse('policy_scopes',args=[self.t.pk]),{'action':'apply','source':src.pk,'decision':self.te.pk,'bindings':'[]','csrfmiddlewaretoken':token}).status_code,302)
-        report=investigate(self.a,self.t.pk);self.assertEqual(report['effect_tools'],[])
-        self.assertEqual(len(report['evidence']['applications']),1)
-        Grant.objects.filter(user=self.a,case=self.s,action='policy.read').update(active=False)
-        self.assertEqual(client.get(url).status_code,403)
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.a)
+        origin = f'/api/v1/setup/{self.s.pk}/policy-scopes'
+        target = f'/api/v1/setup/{self.t.pk}/policy-scopes'
+        initial = client.get(origin)
+        self.assertEqual(initial.status_code, 200, initial.content)
+        self.assertTrue(initial.json()['can_configure'])
+        self.assertTrue(initial.json()['can_activate'])
+        self.assertEqual(initial.json()['sources'], [])
+        cfg = save_draft(self.a, self.s.pk, envelope(self.s, COMPONENT, 'UTC', self.se))
+        transition(self.a, cfg.pk, 'validated')
+        create = {'action': 'create', 'configuration_id': cfg.pk, 'kind': 'organization',
+                  'ref': self.s.tenant, 'binding_paths': []}
+        csrf = client.get('/api/v1/session').json()['csrf_token']
+        missing = client.post(origin, create, content_type='application/json')
+        self.assertEqual((missing.status_code, missing.json()['code']), (403, 'csrf_failed'))
+        self.assertFalse(ScopeVersion.objects.exists())
+
+        def post(url, body, status=201):
+            response = client.post(url, body, content_type='application/json', HTTP_X_CSRFTOKEN=csrf)
+            self.assertEqual(response.status_code, status, response.content)
+            return response.json()
+
+        source = post(origin, create)
+        self.assertEqual(source['state'], 'draft')
+        request = {'action': 'transition', 'source_id': source['id']}
+        self.assertEqual(post(origin, request | {'state': 'validated'})['state'], 'validated')
+        activation = Grant.objects.filter(user=self.a, case=self.s, action='policy.activate')
+        activation.update(active=False)
+        self.assertFalse(client.get(origin).json()['can_activate'])
+        self.assertEqual(post(origin, request | {'state': 'active'}, 403)['code'], 'forbidden')
+        self.assertEqual(scopes.state(ScopeVersion.objects.get(pk=source['id'])), 'validated')
+        activation.update(active=True)
+        self.assertEqual(post(origin, request | {'state': 'active'})['state'], 'active')
+        applied = post(target, {'action': 'apply', 'source_id': source['id'],
+                                'evidence_id': self.te.pk, 'bindings': []})
+        self.assertEqual(applied['state'], 'draft')
+
+        before = Audit.objects.count()
+        report = investigate(self.a, self.t.pk)
+        self.assertEqual(report['effect_tools'], [])
+        self.assertFalse(report['owner_values_inferred'])
+        self.assertFalse(report['evidence']['automatic_precedence'])
+        self.assertEqual(report['evidence']['limit'], 100)
+        self.assertEqual(report['evidence']['applications'], [
+            {'configuration': applied['id'], 'source': source['id'], 'status': 'ACTIVE'}])
+        self.assertEqual(Audit.objects.count(), before)
+        self.assertEqual(resolve(COMPONENT, self.t).status, 'MISSING')
+        Grant.objects.filter(user=self.a, case=self.s, action='policy.read').update(active=False)
+        denied = client.get(origin)
+        self.assertEqual((denied.status_code, denied.json()['code']), (403, 'forbidden'))
+        with self.assertRaises(PermissionDenied):
+            investigate(self.a, self.s.pk)
+        held = investigate(self.a, self.t.pk)
+        self.assertEqual(held['evidence']['applications'], [
+            {'configuration': applied['id'], 'source': None, 'status': 'source_access_needed'}])
+        self.assertEqual(held['held_applications'], held['evidence']['applications'])
+
+    def test_report_and_api_check_reader_access_separately_from_application_authority(self):
+        source, local = self.applied()
+        reader = get_user_model().objects.create_user('scope-reader')
+        for case in (self.s, self.t):
+            for action in ('case.read', 'policy.read'):
+                Grant.objects.create(case=case, user=reader, action=action)
+        self.client.force_login(reader)
+        url = f'/api/v1/setup/{self.t.pk}/policy-scopes'
+        grant = Grant.objects.filter(user=reader, case=self.s, action='policy.read')
+        for allowed in (True, False, True):
+            grant.update(active=allowed)
+            expected = source.pk if allowed else None
+            status = 'ACTIVE' if allowed else 'source_access_needed'
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()['applications'], [
+                {'configuration_id': local.pk, 'source_id': expected, 'status': status}])
+            report = investigate(reader, self.t.pk)
+            self.assertEqual(report['evidence']['applications'], [
+                {'configuration': local.pk, 'source': expected, 'status': status}])
+            self.assertEqual(report['held_applications'], [] if allowed else report['evidence']['applications'])
+            self.assertEqual(resolve(COMPONENT, self.t).status, 'ACTIVE')
 
     def test_archived_scope_history_cannot_restore_authority(self):
         src,cfg=self.applied()

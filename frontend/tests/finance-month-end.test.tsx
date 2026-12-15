@@ -92,7 +92,9 @@ describe('model', () => {
   });
 
   it('taskHref links only a path on this site', () => {
-    expect(taskHref('/projects/abc')).toBe('/projects/abc');
+    expect(taskHref('/work/81/')).toBe('/work/81');
+    expect(taskHref('/projects/abc')).toBeUndefined();
+    expect(taskHref('/factory/new/')).toBeUndefined();
     for (const bad of ['https://x.example', '//x.example', '/\\x.example', 'javascript:alert(1)', 'projects/abc', '']) expect(taskHref(bad)).toBeUndefined();
   });
 

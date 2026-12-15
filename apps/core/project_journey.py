@@ -5,7 +5,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.http import Http404
-from django.urls import reverse
+from .navigation import project_tab
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
@@ -32,8 +32,7 @@ TABS = (
 
 
 def tabs(case, grants):
-    return [{'key': key, 'title': title, 'url': reverse('design_project' if key == 'journey' else 'design_project_tab',
-                                                       args=[case.pk] if key == 'journey' else [case.pk, key])}
+    return [{'key': key, 'title': title, 'url': project_tab(case.pk, key)}
             for key, title, permissions in TABS if not permissions or permissions.intersection(grants)]
 
 
@@ -219,12 +218,12 @@ def sections(actor, case, tab, grants, query='', pages=None, selected=None):
     def section(title, action, route, records, present):
         page_key = route + '-page'
         window = Paginator(records, 25).get_page(pages.get(page_key) if pages else None)
-        result={'title': title, 'action': action, 'url': reverse(route, args=[case.pk]), 'page': window, 'page_key': page_key,
+        result={'title': title, 'action': action, 'url': project_tab(case.pk, tab), 'page': window, 'page_key': page_key,
                 'items': [{**present(record), 'record_id': record.pk} for record in window]}
         group = {'case': 'milestone', 'issues': 'issue', 'escalations': 'escalation', 'changes': 'change',
                  'emergencies': 'emergency', 'rfp': 'bid'}.get(route)
         if project_reader and group:
-            result['url'] = reverse('department_records', args=['tola', case.pk]) + '?group=' + group
+            result['url'] = project_tab(case.pk, tab) + '?group=' + group
             for item, record in zip(result['items'], window):
                 item['url'] = result['url'] + f'&id={record.pk}'
         if pages is not None:
@@ -284,9 +283,7 @@ def sections(actor, case, tab, grants, query='', pages=None, selected=None):
                  if a.meeting_id and a.meeting.current and a.origin_visible and not scoped else None,
              'detail': (a.current.owner.get_full_name() or a.current.owner.username) if a.current.owner else f'{a.current.client_owner} (client)' if a.current.client_owner else 'Owner needed',
              'due': a.current.due_at, 'show_due': True, 'assignment_id': a.role_assignment if scoped and not project_reader else None,
-             'url': (reverse('department_records', args=['tola', case.pk]) + f'?group=action&id={a.pk}') if project_reader else
-             reverse('role_work_detail', args=[a.role_assignment]) if scoped else
-             reverse('design_project_action', args=[case.pk, a.pk])})
+             'url': '/my-work' if scoped and not project_reader else f'/projects/{case.pk}/actions?action={a.pk}'})
         active = ~Q(current__status__in=['completed', 'cancelled'])
         paused = Q(current__status='paused', current__clock_meta__pause_behavior='extend_elapsed')
         result['counts'] = actions.aggregate(
@@ -294,16 +291,16 @@ def sections(actor, case, tab, grants, query='', pages=None, selected=None):
             unassigned=Count('pk', distinct=True, filter=active & Q(current__owner__isnull=True, current__client_owner='')),
             total=Count('pk', distinct=True))
         if project_reader:
-            result.update(action='Project action records', url=reverse('department_records', args=['tola', case.pk]) + '?group=action')
+            result.update(action='Project action records', url=project_tab(case.pk, 'actions'))
         elif scoped:
-            result.update(action='Open team assignments', url=reverse('home') + '#assignments')
+            result.update(action='Open team assignments', url='/my-work')
         return [result]
     if tab == 'registers':
         result = []
         if 'issue.read' in grants:
             issues = apply(public_current_issues(case)).filter(
                 Q(reference__icontains=query) | Q(current__title__icontains=query)).order_by('-pk')
-            as_of, register_url = timezone.now(), reverse('issues', args=[case.pk])
+            as_of, register_url = timezone.now(), project_tab(case.pk, 'registers')
             result.append(section('Issues', 'Open issues', 'issues', issue_register_metadata(issues, case),
                 lambda issue: issue_register_row(issue, as_of, register_url)))
             decision = EscalationDecision.objects.filter(request=OuterRef('pk')).order_by('-pk').values('verdict')[:1]

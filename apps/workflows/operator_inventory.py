@@ -7,17 +7,17 @@ from apps.identity.models import Grant
 from apps.core.evidence_access import public_evidence
 
 ROUTES={
- 'financefollowup':('workflows.FinanceFollowupDispatch','packet__mapping__plan__case','finance.read','reconstitution.native_finance.transport','native-finance'),
- 'handoff':('workflows.Outbox','case','workflow.read','workflow.operate','case'),
- 'publication':('documents.PublicationJob','publication__version__document__case','document.read','document.operate','documents'),
- 'invoice':('finance.InvoiceJob','invoice__case','finance.read','finance.invoice.operate','finance/settlement'),
- 'engineering':('baas.CorrectiveJob','request__case','baas.read','baas.corrective.operate','baas/reconciliation'),
- 'partner':('baas.PartnerFinanceJob','report__record__case','partner.read','partner.finance.operate','partners'),
- 'approval':('pmo.ApprovalRouteJob','request__case','approval.read','approval.operate','approvals'),
- 'supportresponse':('baas.SupportResponseJob','packet__case','support.response.read','support.response.operate','support/responses'),
- 'supportchannel':('baas.SupportChannelCheck','claim__case','support.channel.read','support.channel.operate','support/channels'),
- 'ledgerdata':('agents.EvidenceExtraction','projection__case','ledger.agent.read','agent.data.operate','finance/ledger/agents'),
- 'protection':('workflows.RecoveryJob','plan__case','ops.read','ops.operate','operations')}
+ 'financefollowup':('workflows.FinanceFollowupDispatch','packet__mapping__plan__case','finance.read','reconstitution.native_finance.transport','/money'),
+ 'handoff':('workflows.Outbox','case','workflow.read','workflow.operate',''),
+ 'publication':('documents.PublicationJob','publication__version__document__case','document.read','document.operate','/documents'),
+ 'invoice':('finance.InvoiceJob','invoice__case','finance.read','finance.invoice.operate','/money'),
+ 'engineering':('baas.CorrectiveJob','request__case','baas.read','baas.corrective.operate',''),
+ 'partner':('baas.PartnerFinanceJob','report__record__case','partner.read','partner.finance.operate',''),
+ 'approval':('pmo.ApprovalRouteJob','request__case','approval.read','approval.operate',''),
+ 'supportresponse':('baas.SupportResponseJob','packet__case','support.response.read','support.response.operate',''),
+ 'supportchannel':('baas.SupportChannelCheck','claim__case','support.channel.read','support.channel.operate',''),
+ 'ledgerdata':('agents.EvidenceExtraction','projection__case','ledger.agent.read','agent.data.operate','/accounts'),
+ 'protection':('workflows.RecoveryJob','plan__case','ops.read','ops.operate','')}
 SAFE_KINDS=['requirements','engineering_estimate','security_estimate','plan','costing','sow','signature','completion']
 
 PRIVATE_FAMILY='supportresponse'
@@ -71,7 +71,7 @@ def job_access(a,c,family,j):
 
 def jobs(a,c,limit=500,include_private=True):
     rows=[];omitted=[];grants={'case.read'}
-    for family,(label,path,read,action,url) in ROUTES.items():
+    for family,(label,path,read,action,tab) in ROUTES.items():
         if family in PRIVATE_FAMILIES and (not include_private or family!='ledgerdata' and c.kind!='support'):continue
         if family=='ledgerdata' and not source_query(c,family).exists():continue
         try:family_access(a,c,family)
@@ -90,10 +90,7 @@ def jobs(a,c,limit=500,include_private=True):
             except PermissionDenied:
                 if family not in omitted:omitted.append(family)
                 continue
-            source_url=f'/cases/{c.pk}/'+('' if url=='case' else url+'/')
-            if family=='publication':
-                from apps.finance.accepted_documents import binding
-                if binding(j.publication.version):source_url=f'/cases/{c.pk}/finance/accepted-documents/'
+            source_url = f'/projects/{c.pk}{tab}' if c.kind == 'project' else '/my-work'
             rows.append({'family':family,'id':j.pk,'status':j.status,'fence':j.fence,'attempts':j.attempts,'lease_until':j.lease_until.isoformat() if j.status=='leased' and j.lease_until else None,'lease_expired':bool(j.status=='leased' and j.lease_until and j.lease_until<=timezone.now()),'source_url':source_url})
             if len(rows)>limit:raise ValidationError('Inventory budget exceeded; narrow the scoped case inventory')
     return rows,omitted,sorted(grants)
@@ -135,7 +132,7 @@ def readable_manifest(a,c,m):
 
 def recover_source(a,c,family,pk,operation,reason):
     if family not in ROUTES:raise ValidationError('Reviewed workflow family required')
-    label,path,read,action,url=ROUTES[family];family_access(a,c,family);require(a,c,action)
+    label,path,read,action,_=ROUTES[family];family_access(a,c,family);require(a,c,action)
     j=source_query(c,family).filter(pk=pk).first()
     if not j:raise ValidationError('Exact case job required')
     job_access(a,c,family,j)

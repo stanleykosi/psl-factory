@@ -6,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.core.signing import Signer
 from django.db import transaction
 from django.db.models import Q
-from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
@@ -73,7 +72,7 @@ def recovery_token(row):
 
 
 def recovery_path(row):
-    return f'{reverse("factory_recovery_token")}#{recovery_token(row)}'
+    return f'/accounts/recovery/link#{recovery_token(row)}'
 
 
 def valid_reset(row, actor):
@@ -123,7 +122,7 @@ def message(row, actor):
         if not any(item['key'] == row.source and item['unread'] for item in alerts.items(actor)):
             return None
         subject = 'You have an alert in PSL Factory'
-        body = f'Sign in to review your alerts.\n\n{runtime.origin}{reverse("design_alerts")}'
+        body = f'Sign in to review your alerts.\n\n{runtime.origin}/notifications'
     return {'channel': row.channel, 'destination': route[0], 'subject': subject, 'body': body}
 
 

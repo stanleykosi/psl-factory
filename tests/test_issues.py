@@ -102,25 +102,54 @@ class IssueTests(TestCase):
         with self.assertRaises(PolicyHold):reopen_issue(self.a,self.c.pk,s.issue_id,s.pk,'PM',self.fix.pk,'New evidence','Investigate again',rev(self.c))
         artifact(self.a,self.c,'D05.decision_action_matrix','schema:psl/decision-actions/v1',{'rules':[{'role':'PM','actions':['reopen']}]},self.e['policy_decision'])
         self.client.force_login(self.a)
-        response=self.client.post(f'/cases/{self.c.pk}/issues/',{'action':'reopen','revision':rev(self.c),'issue':s.issue_id,'state':s.pk,'role':'PM','evidence':self.fix.pk,'note':'New evidence','next_action':'Investigate again'})
-        self.assertEqual(response.status_code,302)
-        fresh=Issue.objects.get(pk=s.issue_id).current
+        response = self.client.post(f'/api/v1/projects/{self.c.pk}/issues/{s.issue_id}', {
+            'action': 'reopen', 'case_revision': rev(self.c), 'state_id': s.pk, 'role': 'PM',
+            'evidence_id': self.fix.pk, 'note': 'New evidence', 'next_action': 'Investigate again',
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        fresh = Issue.objects.get(pk=s.issue_id).current
+        self.assertEqual(response.json(), {
+            'issue_id': s.issue_id, 'state_id': fresh.pk, 'case_revision': rev(self.c),
+        })
         self.assertEqual(fresh.status,'Open');self.assertIsNone(fresh.fix_id);self.assertIsNone(fresh.acknowledged_at)
         self.assertEqual(IssueClosureEntry.objects.count(),2)
         self.assertEqual(IssueState.objects.get(pk=s.pk).status,'Closed')
 
-    def test_actual_staff_forms_and_record_access(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/issues/'
-        response=self.client.post(url,{'action':'log','revision':rev(self.c),'reference':'ISS-UI','title':'Visible issue','kind':'Delivery','owner':self.a.pk,
-            'next_action':'Investigate dependency','evidence':self.fix.pk,'note':'Staff source capture','severity':'High','external_links':'[]'})
-        self.assertEqual(response.status_code,302)
-        self.assertContains(self.client.get(url),'Visible issue')
-        state=Issue.objects.get().current
-        self.assertEqual(self.client.post(url,{'action':'work','revision':rev(self.c),'issue':state.issue_id,'state':state.pk,'operation':'acknowledge',
-            'evidence':self.fix.pk,'note':'Owner acknowledges'}).status_code,302)
-        self.assertIsNotNone(Issue.objects.get().current.acknowledged_at)
-        admin=get_user_model().objects.create_superuser('admin','admin@example.test','test-only')
-        self.client.force_login(admin);self.assertEqual(self.client.get(url).status_code,404)
+    def test_staff_can_record_and_acknowledge_only_accessible_issues(self):
+        self.client.force_login(self.a)
+        url = f'/api/v1/projects/{self.c.pk}/issues'
+        logged = self.client.post(url, {
+            'case_revision': rev(self.c), 'title': 'Visible issue', 'kind': 'Delivery', 'owner_id': self.a.pk,
+            'next_action': 'Investigate dependency', 'evidence_id': self.fix.pk, 'note': 'Staff source capture',
+            'severity': 'High', 'external_links': [],
+        }, content_type='application/json')
+        self.assertEqual(logged.status_code, 201, logged.content)
+        issue = Issue.objects.get(case=self.c)
+        result = logged.json()
+        self.assertEqual((result['issue_id'], result['state_id'], result['reference']),
+                         (issue.pk, issue.current_id, issue.reference))
+        [listed] = self.client.get(url).json()['issues']
+        self.assertEqual((listed['id'], listed['title']), (issue.pk, 'Visible issue'))
+        self.assertEqual(listed['follow_up'], result['follow_up'])
+        exact = f'{url}/{issue.pk}'
+        response = self.client.post(exact, {
+            'action': 'update', 'case_revision': result['case_revision'], 'state_id': result['state_id'],
+            'operation': 'acknowledge', 'evidence_id': self.fix.pk, 'note': 'Owner acknowledges',
+            'next_action': None, 'owner_id': None, 'severity': None, 'fix_id': None, 'root_cause_id': None,
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        issue.refresh_from_db()
+        self.assertNotEqual(issue.current_id, result['state_id'])
+        self.assertEqual(response.json()['state_id'], issue.current_id)
+        self.assertIsNotNone(issue.current.acknowledged_at)
+        record = self.client.get(exact).json()['issue']
+        self.assertEqual(record['state_id'], issue.current_id)
+        self.assertIsNotNone(record['acknowledged_at'])
+
+        admin = get_user_model().objects.create_superuser('admin', 'admin@example.test', 'test-only')
+        self.client.force_login(admin)
+        for path in (url, exact):
+            self.assertEqual(self.client.get(path).status_code, 404)
 
     def test_issues_and_change_history_invalidate_local_reporting_snapshots(self):
         template=register_template(self.a,self.c.pk,'Issue report',{'document_type':'status_report','required_fields':['executive_summary','status'],
