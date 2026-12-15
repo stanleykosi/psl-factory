@@ -1,5 +1,29 @@
 # Build progress log
 
+## 15 December 2026 · Make the full active assignment queue reachable
+
+Reused the dashboard assignment reader for scoped personal and team pages. The assistant no longer loads unrelated approval desk links just to check assignments. Added Next assignments and Previous assignments, plus a current-access check on history. Extended Chromium checks for both department leads.
+
+## 15 December 2026 · Connect staff assignments and client escalations to chat
+
+Moved the remaining role guard, admission and assigned-work checks in this release from retired staff pages to the signed-in API and native services. Reused the PMO queue summaries for weekly reports, releases and minutes. Corrected historical project membership handling, the closure authority fallback and the missing weekly source check. Extended the private two-person rehearsal through a separate assignment.
+
+## 15 December 2026 · Check long conversations and investigate incomplete PMO priorities
+
+The browser now pages back to the beginning even when more than 30 older messages remain. Traced the cold workload to weekly reports, releases and minutes. Bounded the combined PMO read at eight seconds and removed repeated actor and plain grant lookups from a single read. Signed-in workspace access replaces the former staff profile URL in the account restoration check.
+
+## 15 December 2026 · Remove obsolete destinations from assignment and job guidance
+
+Audited runtime URL references, including alert payloads outside the main navigation. Migrated the associated page tests to the project, notification and preferences APIs. Corrected the HR assistant’s project link. Incorporated the latest Finance invoice events, missing-reference fix and exact payment amounts in the combined release.
+
+## 15 December 2026 · Integrate the invoice register and reduce QuickBooks round trips
+
+Integrated the Finance changes through dc8bf2e16. Retained the project Money link in the staff app and the signed-in profile marker on contract 1.132.0. Added independent Railway checks for the generated clients, invoice aliases, previously missing inputs, monthly movement and posted income. Included the directory API and QuickBooks boundary tests in the backend workflow.
+
+## 15 December 2026 · Rehearse the private comparison and protect repeat visits
+
+Combined Finance through 47f352f96. Rechecked a November reading in the production browser, reopened the private Excel evidence and compared its row counts to Chidi’s answer. Ported the project directory walkthrough from the retired page to live endpoints. Removed work that could not affect project review counts. Added a session check, explicit stale-message review, request deadlines, earlier-cutoff guards and a read-only calculation shortcut for account and month questions.
+
 ## 15 December 2026 · Sales and invoice handoffs
 
 ### Follow one invoice across the Factory
@@ -14,9 +38,43 @@ Linked issued invoices across the company to receivables with project access, an
 
 Added signed sales from balanced journal entries, a complete monthly comparison, a private review workbook, carry-forward of unchanged splits and a single shared input. Kept descriptions optional and out of the saved sales rows. Updated the live contract, client types and handoff. Separated reading the books after approval from preparing a replacement. An approved version stays immutable.
 
-## 14 December 2026 · Accepted usage and signed project billing
+## 15 December 2026 · Reconcile a private ledger read against the registered management template
 
-### Finance close, sales attribution and invoice handoff
+Reused the Finance close reader, layout index, sales reconciliation and statement controls for an on-demand analysis in Chidi. Wired the period through from report readiness and unavailable sales review, added an Excel evidence download, and kept question follow-ups bound to the original reading. Extended the production browser test to reconcile the row counts with the downloaded file.
+
+## 15 December 2026 · Integrate signed Finance controls and reduce repeated lookups
+
+Integrated Finance’s journal and recheck service through 0fa91e73a. Matched both API contracts and generated TypeScript copies. Added signed corrections, reviewed sales, protected uploads, read-only preview of an existing release and direct navigation to another PMO menu. Verify linked work by process and start time. Added safe counters for failed accounting reads. All 47 chat suites are included in GitHub checks.
+
+## 15 December 2026 · Make ordinary questions reach native controls
+
+Added direct readings for project status, unresolved issues, allocated balances, accounting recency, bottom-line results and signed overdue buckets. Added natural PMO introductions, safe paging and coverage checks. Removed serial waits between independent attachment reads. Added regression checks for restricted records, partial allocations and stale turns.
+
+## 15 December 2026 · Receivables conversation and accounting comparisons
+
+Integrated the invoice register from #374 with the assistant on API 1.128.0, kept every issued row tied to the original evidence and added both register suites to Finance CI. Added safe refresh after a changed list and return to the monthly report. QuickBooks volume comparisons use one fixed count request per period and show both periods on screen and in Excel. Added read-only browser checks and dated examples to the rehearsal guide.
+
+## 15 December 2026 · Chidi checks the dates and signed entries
+
+Added follow-up periods, calendar quarters and exact date ranges to QuickBooks reads. Chidi checks both the overall ageing balance and the detail grouped by displayed name. The private workbook recomputes the same check from the original reports. The browser exercise now reads the calculated rows back from the downloaded file.
+
+## 15 December 2026 · One reading per work item and receipt recovery
+
+The production rehearsal exposed a PMO briefing that exceeded its time limit, a brief QuickBooks interruption and an OpenRouter reply with an extra text note. Reused the native signed-response check. Simplified queue reads for delivery and minutes. Added a single retry for eligible reads and validated plain-text qualifications on general advice. Moved the related minutes, delayed receipt and policy tests to active APIs and native records.
+
+## 15 December 2026 · Review before dispatch
+
+Integrated Finance through 9938395ac. The recorded delivery date check now runs during delivery reservation. PDF download works independently. Ported delivery checks from retired Django pages to current work, intake, decision and recovery services. Added the leadership briefing, a short version and confirmed reassessment to the same chat flow.
+
+## 15 December 2026 · Finance and PMO rehearsal
+
+Verified the production books, source guide and incomplete workbook on 95d4fa76d. Added history controls, older read-only exchanges and access checks for restricted payroll conversations. Updated recovery checks for Linux PostgreSQL and staff API access. Integrated the Finance changes through 5ee4cb699. The staff server has no fallback renderer. The separate emergency console remains operational.
+
+## 14 December 2026 · First question and missing records
+
+Combined a department chat opening and its first question in one authenticated request. A Finance user can ask where to obtain each missing record for the selected template and period. The follow-up keeps the checked inputs available for an incomplete draft.
+
+## 14 December 2026 · Finance close, sales attribution and invoice handoff
 
 Connected the existing Intuit grant to Finance preparation, separate from invoice lookup and assistant questions. Added period checks, private workbook matching, signed account reviews, rebinding after changed sources, monthly sales comparisons and reconciliation to the reported financial position and historical cash. Relevant source changes wake the waiting run. The review drawer shows the next missing source without another Start work entry.
 
@@ -26,12 +84,9 @@ Aligned the project billing and usage workflows with the invoice approval, issue
 
 Combined the signed billing records, payment states and project Money tab with the six Finance outcomes. Kept the automatic path from a PMO milestone to the Finance queue. A new usage preparation can supply one checked set of quantities, prices and totals to its specialists under a separate model permission. The Finance Lead resolves exceptions within the same invoice. Existing requests retain their original intake identity.
 
-## 13 December 2026 · Connected Finance review
+## 14 December 2026 · One staff interface, protected evidence and Finance chat
 
-Restored live provider access in both environments, repeated four-report generation and tightened validation of the specialist source list on resume. Added a private invoice source review for missing or inconsistent evidence. Recording a decision wakes the original work and leaves billing and delivery decisions outstanding.
-
-Consolidated thirteen choices into six for the Finance Lead. Connected the coordinator and source checks to report generation and the review queue. Linked service charges and completed PMO milestones to Finance invoices. Exposed scoped approval, sending, proof, verification and allocation. Corrected the stale summary, obsolete payment link, sign-out refresh and historical workflow labels found during the walkthrough. Added a reproducible synthetic month in scripts/finance_month_example.py and [expected results](docs/lines/FINANCE-GENERATION.md).
-
+Integrated the Finance invoice issue and delivery revisions, approval refresh, and cash flow and financial position checks. Removed the retired staff URL set, page switch, templates, scripts and unused handlers. The current screen map identifies the Next.js page for each group. Business-unit and shared-bid citations resolve through the authorised recipient’s API. Kept the independent recovery console on its own settings and database.
 
 ## 14 Dec 2026 — The invoice page as three stations: Prepare, Send, Paid (API 1.116.0)
 
@@ -52,6 +107,30 @@ Production: the Finance Lead's "Prepare an invoice" (Signing, work 15) stopped a
 - Identity migration 0025 gives current Finance Leads the actions and wakes work she runs on such a project that is blocked on a current permission stop for one of them, which she now holds: set ready, its held background request waiting again, a `factory.permission_restored` audit, and a printed line per grant and wake. The factory does not retry blocked work by itself when grants change (a held background request stays held), hence the wake. Nothing else is woken.
 - Tests: `tests/test_finance_lead_invoice_permissions.py` (role only, no grant by hand: Signing → past ACT03 to a draft → approved → PSL-INV-<year>-0001 → sent by hand → part payment → the rest → Paid; PMO and Finance members refused; nothing on a project whose Who does what names someone else; a later project gets them; losing the role takes them away. Migration: production's stop reproduced, grants stored, only that work woken, it runs on to 0001, her own void and replacement 0002).
 - Found, not changed (shared code): a Who does what version put in force after a project's signed baseline makes milestone completion refuse ("Signature recorder authority changed", `pmo/signatures.validate_packet_policy`), and after costing the costing check refuses; role sync puts a new version on every project whenever a lead joins or leaves.
+
+## 14 December 2026 · First production assistant rehearsal
+
+Reconciled the role-based invoice grant migration on main with Finance through 00d8d6d35 and the additional role test in 33ea6729e. Compared the generated API and both TypeScript handoffs to the Railway output. Added account inventory batching, in-request cached readings, activity review from reports, payment reminder controls, real PMO plan details, manual issue follow-up and receipt recovery. Snapshot tests cover signed and usage invoicing, handoffs and refusal after access changes.
+
+## 14 December 2026 · Accepted usage and signed project billing
+
+Combined the signed billing records, payment states and project Money tab with the six Finance outcomes. Kept the automatic path from a PMO milestone to the Finance queue. A new usage preparation can supply one checked set of quantities, prices and totals to its specialists under a separate model permission. The Finance Lead resolves exceptions within the same invoice. Existing requests retain their original intake identity.
+
+## 14 December 2026 · Finance evidence and the assistant
+
+Integrated the Finance delivery and tax review changes through 1d6eba675. Preserved the single-use email reservation and case revision on the chat route in addition to the shared recipient and document check. Connected separate accounting schedules, missing account-number checks, period comparisons and reviewed Finance control dates. Matched the API schema in contracts and the Next handoff using the Railway generator. The first three design services reached a successful deployment on 16cdb3343 and the worker passed its migration check. That deployment predates this combined increment.
+
+## 14 December 2026 · Operational assistant
+
+Joined the invoice settings and report preparation histories using the shared Finance 0096 migration. Added the nullable Agents 0026 turn state and short-lived encrypted accounting cache. Connected the assistant to native department queues, verified accounting reads, the report coordinator, invoice services and PMO stations. Kept calculations, approvals and effects in their existing services.
+
+Rehearsed with synthetic staff in a private Railway service. Fixed two failures discovered in Chromium, a missing speech-service binding and a new work request that stayed attached to a prior report. Added explicit English speech setup, editable dictation, a per-turn status endpoint, source checks on downloads and a step-by-step browser rehearsal with a synthetic microphone.
+
+## 13 December 2026 · Connected Finance review
+
+Restored live provider access in both environments, repeated four-report generation and tightened validation of the specialist source list on resume. Added a private invoice source review for missing or inconsistent evidence. Recording a decision wakes the original work and leaves billing and delivery decisions outstanding.
+
+Consolidated thirteen choices into six for the Finance Lead. Connected the coordinator and source checks to report generation and the review queue. Linked service charges and completed PMO milestones to Finance invoices. Exposed scoped approval, sending, proof, verification and allocation. Corrected the stale summary, obsolete payment link, sign-out refresh and historical workflow labels found during the walkthrough. Added a reproducible synthetic month in scripts/finance_month_example.py and [expected results](docs/lines/FINANCE-GENERATION.md).
 
 ## 14 Dec 2026 — PSL's invoice rules as versioned settings (`apply_psl_invoice_rules`)
 

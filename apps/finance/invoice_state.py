@@ -234,7 +234,7 @@ def alerts(actor):
             at = row['handoff'].received_at if row['handoff'] else coverage.created_at
             rows.append({'key': digest(['invoice-ready', coverage.pk, row['position']]), 'label': 'Invoice ready to prepare',
                          'subject': workspace_name(case), 'detail': ready_text(row, value['currency']),
-                         'url': reverse('design_project', args=[case.pk]), 'group': 'action', 'at': at, 'target_kind': 'invoice_ready',
+                         'url': f'/projects/{case.pk}/money', 'group': 'action', 'at': at, 'target_kind': 'invoice_ready',
                          'api_url': f'/api/v1/projects/{case.pk}'})
     issued = Invoice.objects.filter(case__in=cases.values('pk'), invoiceissue__isnull=False, due_date__lt=today)
     sent = invoice_numbers.with_register(issued).select_related('case', 'preparation__coverage').order_by('-pk')[:ALERT_LIMIT * 2]
@@ -251,7 +251,7 @@ def alerts(actor):
         rows.append({'key': digest(['invoice-overdue', invoice.invoiceissue.pk]), 'label': 'Invoice overdue',
                      'subject': workspace_name(invoice.case),
                      'detail': f'{reference(invoice)} for {client} is {_days(current_state["days_overdue"])} overdue',
-                     'url': reverse('design_project', args=[invoice.case_id]), 'group': 'action', 'at': invoice.invoiceissue.created_at,
+                     'url': f'/finance/invoices/{invoice.case_id}/{invoice.pk}', 'group': 'action', 'at': invoice.invoiceissue.created_at,
                      'target_kind': 'invoice_overdue', 'api_url': f'/api/v1/projects/{invoice.case_id}'})
         if len(rows) >= ALERT_LIMIT * 2:
             break

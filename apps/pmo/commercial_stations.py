@@ -343,6 +343,10 @@ def changes_asked(revision, version):
     return None
 
 
+def client_signed(revision):
+    return revision is not None and revision.responses.filter(kind='signed').exists()
+
+
 def progress(case, data, revision, version):
     """The stations in order, each 'done', 'current' or 'todo', and the current key (None: all done).
 
@@ -362,7 +366,7 @@ def progress(case, data, revision, version):
         'bid': bid_state(case) == 'won',
         'sow': version is not None and asked is None,
         'review': version is not None and asked is None and _reviewed(case, version),
-        'signs': revision is not None and revision.responses.filter(kind='signed').exists(),
+        'signs': client_signed(revision),
     }
     keys = [(k, label) for k, label in STATIONS if k != 'bid' or bid_state(case) != 'none']
     current, rows = None, []

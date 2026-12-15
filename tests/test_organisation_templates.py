@@ -103,7 +103,7 @@ class OrganisationTemplatesTests(TestCase):
         self.start()
         lead = self.join('pmo-lead', 'lead', 'kemi')
         stranger = get_user_model().objects.create_user('outside-organisation')
-        with override_settings(ROOT_URLCONF='config.urls', PSL_DJANGO_UI=False):
+        with override_settings(ROOT_URLCONF='config.urls'):
             previous = Template.objects.get(case=self.home)
             response = self.replace(self.home, previous)
             self.assertEqual(response.status_code, 200, response.content)
@@ -117,6 +117,11 @@ class OrganisationTemplatesTests(TestCase):
                     result = self.client.get(download)
                     self.assertEqual(result.status_code, 200)
                     self.assertEqual(b''.join(result.streaming_content), PDF)
+                with patch('apps.documents.template_catalog.read', side_effect=OSError('private object')):
+                    unavailable = self.client.get(download)
+                    self.assertEqual(unavailable.status_code, 503)
+                    self.assertEqual(unavailable.json()['code'], 'file_unavailable')
+                    self.assertNotIn(b'private object', unavailable.content)
             self.client.force_login(stranger)
             self.assertEqual(self.client.get(download).status_code, 404)
             self.client.logout()

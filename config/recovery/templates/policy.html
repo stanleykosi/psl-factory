@@ -1,0 +1,83 @@
+{% extends 'base.html' %}
+{% load recovery_forms %}
+{% block title %}Policy history{% endblock %}
+{% block content %}
+  <h1>Recovery policy and history</h1>
+  <p>Each component activates independently. Missing criteria hold the actions that depend on them. Saving a draft grants no authority.</p>
+  <h2>References and drafts</h2>
+  <details{% if reference_form.is_bound %} open{% endif %}>
+    <summary>Register an immutable policy reference</summary>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="reference">
+      {{ reference_form|recovery_fields:"reference" }}
+      <button type="submit">Register reference</button>
+    </form>
+  </details>
+  <details{% if form.is_bound %} open{% endif %}>
+    <summary>Draft a configuration version</summary>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="draft">
+      {{ form|recovery_fields:"draft" }}
+      <button type="submit">Save new draft version</button>
+    </form>
+  </details>
+  <details{% if role_form.is_bound %} open{% endif %}>
+    <summary>Draft role assignments</summary>
+    <p>Use nominated user IDs and the required eligibility window. Eligibility preserves independent decision controls.</p>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="roles_draft">
+      {{ role_form|recovery_fields:"roles_draft" }}
+      <button type="submit">Save role assignment draft</button>
+    </form>
+    <details><summary>Role assignment schemas</summary><pre>{{ role_schemas }}</pre></details>
+  </details>
+  <details{% if delegation_form.is_bound %} open{% endif %}>
+    <summary>Draft scoped delegations</summary>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="delegations_draft">
+      {{ delegation_form|recovery_fields:"delegations_draft" }}
+      <button type="submit">Save delegation draft</button>
+    </form>
+    <details><summary>Delegation schemas</summary><pre>{{ delegation_schemas }}</pre></details>
+  </details>
+  <h2>Registered references</h2>
+  {% for r in references %}
+    <details>
+      <summary>{{ r.ref }} · Version {{ r.version }}</summary>
+      <p>{{ r.schema_ref }} · SHA-256 {{ r.sha256 }}</p>
+      <pre>{{ r.content }}</pre>
+    </details>
+  {% empty %}<p>No references registered.</p>{% endfor %}
+  <h2>Version history</h2>
+  {% for c in configs %}
+    <details>
+      <summary>#{{ c.pk }} {{ c.component }} · Revision {{ c.revision }} · {{ c.current_state }}</summary>
+      <pre>{{ c.envelope }}</pre>
+      {% if c.current_state == 'draft' or c.current_state == 'validated' or c.current_state == 'active' %}
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="configuration" value="{{ c.pk }}">
+          {% if c.current_state == 'draft' %}
+            <button type="submit" name="action" value="validated">Validate draft</button>
+          {% elif c.current_state == 'validated' %}
+            <button type="submit" name="action" value="active">Activate validated version</button>
+          {% elif c.current_state == 'active' %}
+            <button type="submit" name="action" value="revoked">Revoke active version</button>
+          {% endif %}
+        </form>
+      {% endif %}
+    </details>
+  {% empty %}<p>No configured values.</p>{% endfor %}
+  <h2>Component status and schemas</h2>
+  {% for c in components %}
+    <details>
+      <summary>{{ c.id }} · {{ c.status }}</summary>
+      <p>{{ c.reason }}</p>
+      <pre>{{ c.schema }}</pre>
+    </details>
+  {% endfor %}
+{% endblock %}

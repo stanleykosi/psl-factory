@@ -127,8 +127,22 @@ class ExecutionSettingsTests(TestCase):
     def test_reassigning_the_pm_changes_the_resolver_at_the_next_run_without_changing_the_bound_settings(self):
         self.command('--apply')
         self.post(self.camala)
+        from apps.core.read_observation import observation_scope
+        from apps.policy.role_assignments import COMPONENT
+        from apps.policy.services import reference_values, resolve
+
+        with observation_scope():
+            original = settings_.holder(self.project, 'PM')
+            assignment = resolve(COMPONENT, self.project).configuration
+            rows = reference_values(assignment)
+            rows[0]['user_id'] = -99
+            with self.assertNumQueries(0):
+                self.assertEqual(settings_.holder(self.project, 'PM'), original)
+                self.assertNotEqual(reference_values(assignment)[0]['user_id'], -99)
         kofi = get_user_model().objects.create_user('kofi@acme.example', first_name='Kofi')
         role_sync.name_pm(self.pat, self.project, kofi, {'intake': self.bid.pk, 'assignment_evidence': None})
+        with observation_scope():
+            self.assertEqual(settings_.holder(self.project, 'PM'), kofi.pk)
         _, value = factory.profile(self.work(), recovery=True)
         self.assertEqual((value['information_resolver_id'], value['executor_id']), (kofi.pk, kofi.pk))
         # A Who does what edit that keeps only Camala makes her the PM again.

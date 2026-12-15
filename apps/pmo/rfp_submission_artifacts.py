@@ -3,18 +3,15 @@
 from hashlib import sha256
 from io import BytesIO
 
-from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
-from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_safe
 
 from adapters import rfp_pdf
 from apps.core.evidence_access import public_evidence
 from apps.core.services import event
 from apps.documents.contracts import digest
-from apps.identity.services import require, visible_cases
+from apps.identity.services import require
 
 from .models import RFPSubmissionArtifact
 
@@ -96,14 +93,6 @@ def panel(actor, case, version):
     return {'file': artifact, 'version': version.pk, 'requirements': bool(requirements(pack)),
             'findings': [message for _, message in checks],
             'checks': [{'code': code, 'message': message} for code, message in checks]}
-
-
-@login_required
-@require_safe
-@never_cache
-def open_pdf(request, case_id, version_id):
-    case = get_object_or_404(visible_cases(request.user), pk=case_id)
-    return pdf_response(request.user, case, version_id)
 
 
 def pdf_response(actor, case, version_id, *, as_attachment=False):

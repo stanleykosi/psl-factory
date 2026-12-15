@@ -3,7 +3,7 @@ from uuid import uuid4
 from django import forms
 from django.utils import timezone
 
-from apps.core.templatetags.studio_ui import role_name
+from apps.core.presentation import role_name
 from apps.core.evidence_access import public_evidence
 from apps.policy.document_validators import ROLES
 

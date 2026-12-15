@@ -19,7 +19,7 @@ def identity(root):
             _CACHE[key]=val
             return val
     files={}
-    for directory in ['apps','adapters','config','legacy_ui','contracts']:
+    for directory in ['apps','adapters','config','contracts']:
         for path in sorted((root/directory).rglob('*')):
             if path==root/'contracts/implementation-coverage.json':continue
             if path.is_file() and path.suffix in ['.py','.json','.html']:

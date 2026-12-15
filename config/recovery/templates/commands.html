@@ -1,0 +1,12 @@
+{% load recovery_forms %}
+<h2>Actions</h2>
+{% for action, label, form in commands %}
+  <details{% if form.is_bound %} open{% endif %}>
+    <summary>{{ label }}</summary>
+    <form method="post">
+      {% csrf_token %}
+      {{ form|recovery_fields:action }}
+      <button type="submit">{{ label }}</button>
+    </form>
+  </details>
+{% endfor %}

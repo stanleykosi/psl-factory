@@ -5,25 +5,27 @@ import { formatDayTime } from '@/components';
 import type { AgentName, ConversationRow } from './types';
 
 export const HOME_ABILITY: Record<AgentName, string> = {
-  tola: 'I draft plans, SOWs, status reports and minutes, chase sign-offs, and explain where any project stands.',
-  chidi: 'I draft invoices from completed milestones, answer questions about a project’s money, and explain what is holding a payment.',
+  tola: 'I can check project progress, start a task or draft a client update.',
+  chidi: 'I can check QuickBooks, explain a balance or put a report together for you.',
   zainab: 'I match staff records for payroll, prepare HR summaries and answer HR questions, and I keep private details private.',
 };
 
 export const PLACEHOLDER: Record<AgentName, string> = {
-  tola: 'Ask Tola to draft a SOW, plan or report, or ask about a project…',
-  chidi: 'Ask Chidi to draft an invoice, or ask about a project’s billing…',
+  tola: 'Message Tola…',
+  chidi: 'Message Chidi…',
   zainab: 'Ask Zainab about staff matching or payroll preparation…',
 };
 
 export function hello(agent: AgentName, firstName: string): string {
-  if (agent === 'tola') return `Hi ${firstName}, I’m Tola. What should we get moving?`;
-  if (agent === 'chidi') return 'Hi, I’m Chidi. What do you need from Finance?';
-  return 'Hi, I’m Zainab. How can I help with people and payroll?';
+  // An email or account handle can be the only display name on a new account.
+  const welcome = /^\p{L}[\p{L}\p{M}'’-]{0,31}$/u.test(firstName) ? 'Hi ' + firstName + '. ' : '';
+  if (agent === 'tola') return welcome + 'What should we move forward?';
+  if (agent === 'chidi') return welcome + 'What do you need from Finance?';
+  return welcome + 'How can I help with people and payroll?';
 }
 
-export const LIST_NOTE = 'Agents use only records you can see. Everything they create is a draft that goes through the usual review.';
-export const CANNOT_NOTE = 'Agents draft, read and explain. They cannot approve, send, pay or change a record.';
+export const LIST_NOTE = 'Your agent can only see records you can access.';
+export const CANNOT_NOTE = 'Check the details before you confirm an action.';
 export const TEXT_LIMIT = 4000;
 export const MAX_SOURCES = 5;
 export const MAX_IMAGES = 3;
@@ -33,8 +35,9 @@ export const NO_CONVERSATIONS = 'No conversations yet.';
 export const NO_QUESTIONS = 'No questions yet';
 export const NOT_FOUND = 'We could not find that conversation.';
 export const RESTRICTED = 'You can’t open this conversation.';
-export const REFRESH_FAILED = 'Couldn’t refresh. Retrying.';
+export const REFRESH_FAILED = 'Couldn’t refresh this answer. Check your connection.';
 export const SENDING = 'Sending…';
+export const CHECKING_DELIVERY = 'Checking whether your message arrived…';
 export const NOT_PROVIDED = 'Not provided';
 export const SETUP_MISSING = 'The assistant isn’t set up yet.';
 export const SETUP_MISSING_DETAIL = 'Ask an admin to finish setting it up. Your question is still in the box.';

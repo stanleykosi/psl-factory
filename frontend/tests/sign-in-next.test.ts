@@ -29,6 +29,13 @@ describe('safeNext: only a page of this app, never another place', () => {
     '/projects/..',
     '/api/v1/me',
     '/api',
+    '/received-bids',
+    '/received-bids/not-a-uuid',
+    '/received-bids/6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f/extra',
+    '/received-bids/6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f?next=/admin',
+    '/assistant/7',
+    '/work/new/',
+    '/work/31/invoice-proof/3',
     '/accounts/login/',
     '/accounts/recovery/link/',
     '/getting-started/',
@@ -58,6 +65,14 @@ describe('safeNext: only a page of this app, never another place', () => {
       expect(safeNext(value)).toBe(value);
     },
   );
+
+  it('restores the exact received bid, decision or conversation after sign-in', () => {
+    expect(safeNext('/received-bids/6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f')).toBe('/received-bids/6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f');
+    expect(safeNext('/cases/6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f/rfp/')).toBe('/received-bids/6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f');
+    expect(safeNext('/work/12/decision/?task=9')).toBe('/work/12/decide?task=9');
+    expect(safeNext('/factory/processes/F07/track/')).toBe('/assistant?agent=chidi&process=F07&track=1');
+    expect(safeNext('/assistant/96000000-0000-4000-8000-000000009607/')).toBe('/assistant/96000000-0000-4000-8000-000000009607');
+  });
 
   it('accepts a value of exactly 2048 characters and rejects one more', () => {
     const exact = `/my-work?q=${'a'.repeat(2048 - '/my-work?q='.length)}`;

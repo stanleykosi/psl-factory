@@ -11,7 +11,6 @@ from uuid import uuid4
 
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters import case_uploads, openrouter
@@ -586,7 +585,7 @@ def sources_for(actor, cases, definitions, *, work_id=None, review=False):
                 + str(row.source.version)
                 + ". "
                 + " ".join(f"Line {n}: {lines[n]}" for n in row.citation_lines)[:1600],
-                "url": reverse("specialist_report", args=[row.work_id, row.pk]),
+                "url": f"/work/{row.work_id}",
                 "record": {"field": "specialist_excerpt", "pk": row.pk},
             }
         )
@@ -624,7 +623,7 @@ def outcome_sources(actor, cases, definitions):
                 "label": routes()[station.process]["original_title"],
                 "fact": f"The receiving department recorded a verified receipt for this work on {receipt.created_at.isoformat()}.",
                 "record": {"field": "native_station_receipt", "pk": receipt.pk},
-                "url": reverse("factory_detail", args=[work.pk]),
+                "url": f"/work/{work.pk}",
             })
     attempts = (
         FactoryAttempt.objects.filter(activity__work__in=allowed, activity__kind="ACT13", phase="observed")
@@ -658,7 +657,7 @@ def outcome_sources(actor, cases, definitions):
                 "label": f"Verified outcome · work {work.pk}",
                 "fact": f"Work {work.pk} recorded {description} on {attempt.created_at.isoformat()}.",
                 "record": {"field": "factory_outcome", "pk": attempt.pk},
-                "url": reverse("factory_detail", args=[work.pk]),
+                "url": f"/work/{work.pk}",
             }
         )
         if len(result) == 6:
@@ -697,6 +696,6 @@ def hr_outcome_sources(actor, cases):
                 "label": f"Finance acknowledgement of your HR disclosure #{contract.pk}",
                 "fact": f"Finance acknowledged the authorised read-only HR handoff on {receipt.created_at.isoformat()}.",
                 "record": {"field": "native_station_receipt", "pk": receipt.pk},
-                "url": reverse("hrfinance", args=[work.case_id]),
+                "url": f"/projects/{work.case_id}/payroll",
             })
     return result

@@ -6177,6 +6177,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{case_id}/assistant/business-unit-reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a current business unit aggregate received by this Finance reader */
+        get: operations["agents_business_unit_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/assistant/shared-bids/{bid_id}/releases/{sharing_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a currently shared bid from the reader’s own PMO workspace */
+        get: operations["agents_shared_bid"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assistant/conversations": {
         parameters: {
             query?: never;
@@ -6184,7 +6218,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the current user’s accessible assistant conversations */
+        /** List current or archived conversations with pinned conversations first */
         get: operations["agents_conversations"];
         put?: never;
         /** Open an assistant conversation across all your projects, or for one project */
@@ -6221,8 +6255,76 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Queue an assistant question with currently authorised evidence */
+        /** Ask an assistant, optionally opening the department conversation on the first question */
         post: operations["agents_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/conversations/{conversation_id}/organize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Organize your own conversations without changing messages or underlying work */
+        post: operations["agents_organize_conversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/turns/{turn_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one private chat answer and the current state of its requested work */
+        get: operations["agents_chat_turn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/turns/{turn_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the exact Finance workbook after rechecking the conversation, source and version */
+        get: operations["agents_chat_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/turns/{turn_id}/invoice.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the issued invoice PDF for this exact private Finance conversation */
+        get: operations["agents_chat_invoice_pdf"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8432,6 +8534,7 @@ export interface operations {
                             invite_url: string | null;
                             manage_url: string | null;
                         }[];
+                        viewer_scope?: string;
                     };
                 };
             };
@@ -32476,8 +32579,8 @@ export interface operations {
                                 } | null;
                             } | null;
                             engagement: {
-                                route: string;
-                                reference: string;
+                                route: string | null;
+                                reference: string | null;
                                 manager: string | null;
                             } | null;
                         };
@@ -45360,9 +45463,109 @@ export interface operations {
             };
         };
     };
-    agents_conversations: {
+    agents_business_unit_report: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        title: string;
+                        scope: string;
+                        entries: {
+                            label: string;
+                            value: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_shared_bid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                bid_id: number;
+                sharing_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        title: string;
+                        scope: string;
+                        entries: {
+                            label: string;
+                            value: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_conversations: {
+        parameters: {
+            query?: {
+                before?: string;
+                archived?: "1" | "0";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -45390,9 +45593,15 @@ export interface operations {
                             django_url: string;
                             title: string;
                             last_status: string | null;
+                            topic?: string;
+                            pinned?: boolean;
+                            archived?: boolean;
+                            can_rename?: boolean;
+                            custom_title?: string | null;
                         }[];
                         /** Format: date-time */
                         as_of: string;
+                        next_before?: string | null;
                     };
                 };
             };
@@ -45460,6 +45669,11 @@ export interface operations {
                         django_url: string;
                         title: string;
                         last_status: string | null;
+                        topic?: string;
+                        pinned?: boolean;
+                        archived?: boolean;
+                        can_rename?: boolean;
+                        custom_title?: string | null;
                     };
                 };
             };
@@ -45488,7 +45702,10 @@ export interface operations {
     };
     agents_conversation: {
         parameters: {
-            query?: never;
+            query?: {
+                compact?: "1";
+                before?: string;
+            };
             header?: never;
             path: {
                 conversation_id: string;
@@ -45517,6 +45734,11 @@ export interface operations {
                         django_url: string;
                         title: string;
                         last_status: string | null;
+                        topic?: string;
+                        pinned?: boolean;
+                        archived?: boolean;
+                        can_rename?: boolean;
+                        custom_title?: string | null;
                         messages: {
                             /** Format: uuid */
                             id: string;
@@ -45535,13 +45757,51 @@ export interface operations {
                             started_work_id: number | null;
                             draft_url: string | null;
                             transfer_url: string | null;
+                            /** @enum {string} */
+                            transfer_agent?: "tola" | "chidi" | "zainab";
+                            result?: {
+                                kind: string;
+                                title: string;
+                                status: string;
+                                /** Format: date-time */
+                                as_of: string;
+                                refresh: boolean;
+                                metrics: {
+                                    label: string;
+                                    value: string;
+                                    detail: string;
+                                }[];
+                                links: {
+                                    label: string;
+                                    url: string;
+                                    download: boolean;
+                                }[];
+                                suggestions: string[];
+                                upload_case_id?: string;
+                                comparison?: {
+                                    current: string;
+                                    previous: string;
+                                    rows: {
+                                        label: string;
+                                        current: string;
+                                        previous: string;
+                                        change: string;
+                                        current_bar: number;
+                                        previous_bar: number;
+                                    }[];
+                                };
+                            } | null;
+                            file_upload_ids?: number[];
                         }[];
+                        earlier_before?: string | null;
                         available_sources: {
                             key: string;
                             label: string;
                             django_url: string;
                         }[];
                         question_options: string[];
+                        greeting?: string;
+                        questions_only?: boolean;
                     };
                 };
             };
@@ -45584,6 +45844,9 @@ export interface operations {
                     idempotency_key: string;
                     source_keys?: string[];
                     image_upload_ids?: number[];
+                    file_upload_ids?: number[];
+                    /** @enum {string} */
+                    open_with?: "tola" | "chidi" | "zainab";
                 };
             };
         };
@@ -45598,6 +45861,80 @@ export interface operations {
                         /** Format: uuid */
                         message_id: string;
                         status: string;
+                        message?: {
+                            /** Format: uuid */
+                            id: string;
+                            question: string;
+                            status: string;
+                            answer: string | null;
+                            sources: {
+                                label: string;
+                                django_url: string;
+                            }[];
+                            /** Format: date-time */
+                            at: string;
+                            started_at: string | null;
+                            finished_at: string | null;
+                            image_upload_ids: number[];
+                            started_work_id: number | null;
+                            draft_url: string | null;
+                            transfer_url: string | null;
+                            /** @enum {string} */
+                            transfer_agent?: "tola" | "chidi" | "zainab";
+                            result?: {
+                                kind: string;
+                                title: string;
+                                status: string;
+                                /** Format: date-time */
+                                as_of: string;
+                                refresh: boolean;
+                                metrics: {
+                                    label: string;
+                                    value: string;
+                                    detail: string;
+                                }[];
+                                links: {
+                                    label: string;
+                                    url: string;
+                                    download: boolean;
+                                }[];
+                                suggestions: string[];
+                                upload_case_id?: string;
+                                comparison?: {
+                                    current: string;
+                                    previous: string;
+                                    rows: {
+                                        label: string;
+                                        current: string;
+                                        previous: string;
+                                        change: string;
+                                        current_bar: number;
+                                        previous_bar: number;
+                                    }[];
+                                };
+                            } | null;
+                            file_upload_ids?: number[];
+                        } | null;
+                        conversation?: {
+                            /** Format: uuid */
+                            conversation_id: string;
+                            /** Format: uuid */
+                            case_id: string;
+                            /** @enum {string} */
+                            scope: "project" | "department";
+                            /** @enum {string} */
+                            agent: "tola" | "chidi" | "zainab";
+                            /** Format: date-time */
+                            updated_at: string;
+                            django_url: string;
+                            title: string;
+                            last_status: string | null;
+                            topic?: string;
+                            pinned?: boolean;
+                            archived?: boolean;
+                            can_rename?: boolean;
+                            custom_title?: string | null;
+                        };
                     };
                 };
             };
@@ -45611,6 +45948,251 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_organize_conversation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "rename" | "pin" | "unpin" | "archive" | "restore";
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        conversation_id: string;
+                        /** Format: uuid */
+                        case_id: string;
+                        /** @enum {string} */
+                        scope: "project" | "department";
+                        /** @enum {string} */
+                        agent: "tola" | "chidi" | "zainab";
+                        /** Format: date-time */
+                        updated_at: string;
+                        django_url: string;
+                        title: string;
+                        last_status: string | null;
+                        topic?: string;
+                        pinned?: boolean;
+                        archived?: boolean;
+                        can_rename?: boolean;
+                        custom_title?: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_chat_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        question: string;
+                        status: string;
+                        answer: string | null;
+                        sources: {
+                            label: string;
+                            django_url: string;
+                        }[];
+                        /** Format: date-time */
+                        at: string;
+                        started_at: string | null;
+                        finished_at: string | null;
+                        image_upload_ids: number[];
+                        started_work_id: number | null;
+                        draft_url: string | null;
+                        transfer_url: string | null;
+                        /** @enum {string} */
+                        transfer_agent?: "tola" | "chidi" | "zainab";
+                        result?: {
+                            kind: string;
+                            title: string;
+                            status: string;
+                            /** Format: date-time */
+                            as_of: string;
+                            refresh: boolean;
+                            metrics: {
+                                label: string;
+                                value: string;
+                                detail: string;
+                            }[];
+                            links: {
+                                label: string;
+                                url: string;
+                                download: boolean;
+                            }[];
+                            suggestions: string[];
+                            upload_case_id?: string;
+                            comparison?: {
+                                current: string;
+                                previous: string;
+                                rows: {
+                                    label: string;
+                                    current: string;
+                                    previous: string;
+                                    change: string;
+                                    current_bar: number;
+                                    previous_bar: number;
+                                }[];
+                            };
+                        } | null;
+                        file_upload_ids?: number[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_chat_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agents_chat_invoice_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */
@@ -45664,6 +46246,11 @@ export interface operations {
                         django_url: string;
                         title: string;
                         last_status: string | null;
+                        topic?: string;
+                        pinned?: boolean;
+                        archived?: boolean;
+                        can_rename?: boolean;
+                        custom_title?: string | null;
                     };
                 };
             };

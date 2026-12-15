@@ -3,7 +3,6 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.agents import assistant
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
@@ -16,6 +15,21 @@ from tests.helpers import rev
 
 @patch.dict('os.environ', {'OPENROUTER_MODEL': 'synthetic', 'OPENROUTER_API_KEY': 'synthetic'})
 class AssistantBusinessUnitAggregateTests(TestCase):
+    def open_thread(self, case, key):
+        response = self.client.post('/api/v1/assistant/conversations', {
+            'case_id': str(case.pk), 'agent': 'chidi', 'idempotency_key': str(key),
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['django_url'], f'/assistant/{key}')
+        return f'/api/v1/assistant/conversations/{key}'
+
+    def ask(self, path, question):
+        response = self.client.post(path + '/messages', {
+            'text': question['question'], 'source_keys': question.get('focus', []),
+            'idempotency_key': str(question['key']),
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 202, response.content)
+
     def test_only_current_received_aggregate_reaches_the_finance_assistant(self):
         data = bu_helpers.fixture()
         case, recipient, publisher = data['case'], data['manager'], data['preparer']
@@ -28,14 +42,14 @@ class AssistantBusinessUnitAggregateTests(TestCase):
         bu.receive(recipient, case.pk, report.pk, rev(case))
         self.client.force_login(recipient)
         key = uuid4()
-        path = reverse('assistant_thread', args=[key])
-        self.assertRedirects(self.client.post(reverse('assistant_start', args=['chidi']),
-                                              {'workspace': case.pk, 'key': key}), path)
+        path = self.open_thread(case, key)
         conversation = AssistantConversation.objects.get(pk=key)
         sources, next_work = assistant.tool_context(conversation)
         self.assertEqual([s['label'] for s in sources], ['Workspace', f'Reviewed business unit report {report.pk}'])
         self.assertFalse(next_work)
-        self.assertEqual(sources[1]['url'], reverse('bu_inspect', args=[case.pk, 'report', report.pk]))
+        href = f'/api/v1/projects/{case.pk}/assistant/business-unit-reports/{report.pk}'
+        self.assertEqual(sources[1]['url'], href)
+        self.assertContains(self.client.get(href), f'{currency} 250.00')
         self.assertIn(f'{currency} 250.00', sources[1]['fact'])
         self.assertIn(f'BU-A: {currency} 220.00', sources[1]['fact'])
         for private in ('E900', 'E002', 'staff_counts', 'weights'):
@@ -44,7 +58,7 @@ class AssistantBusinessUnitAggregateTests(TestCase):
         focus = [digest(sources[1])]
         answer = f'The reviewed business units have {currency} 250.00 allocated.'
         question = {'key': uuid4(), 'question': 'What is the total in the received report?', 'focus': focus}
-        self.assertRedirects(self.client.post(path, question), path)
+        self.ask(path, question)
         with patch('adapters.openrouter.answer', return_value={
             'answer': answer, 'citations': ['S1'], 'next_work': '',
         }) as model:
@@ -54,17 +68,19 @@ class AssistantBusinessUnitAggregateTests(TestCase):
                              [(sources[1]['label'], sources[1]['fact'])])
             self.assertEqual(model.call_args.args[4], [])
         self.assertContains(self.client.get(path), answer)
+        self.assertEqual(self.client.get(path).json()['messages'][0]['sources'][0]['django_url'], href)
 
         waiting = dict(question, key=uuid4(), question='Confirm the current total.')
-        self.assertRedirects(self.client.post(path, waiting), path)
+        self.ask(path, waiting)
         Grant.objects.filter(user=publisher, case=case, action='bu.publish').update(active=False)
         with patch('adapters.openrouter.answer') as model:
             self.assertTrue(assistant.worker_once())
             model.assert_not_called()
         self.assertEqual(AssistantTurn.objects.get(pk=waiting['key']).status, 'held')
         self.assertNotContains(self.client.get(path), answer)
+        self.assertEqual(self.client.get(href).status_code, 404)
         unfocused = {'key': uuid4(), 'question': 'What can I see now?'}
-        self.assertRedirects(self.client.post(path, unfocused), path)
+        self.ask(path, unfocused)
         with patch('adapters.openrouter.answer') as model:
             self.assertTrue(assistant.worker_once())
             model.assert_not_called()
@@ -93,9 +109,7 @@ class AssistantBusinessUnitAggregateTests(TestCase):
 
         self.client.force_login(recipient)
         key = uuid4()
-        path = reverse('assistant_thread', args=[key])
-        self.assertRedirects(self.client.post(reverse('assistant_start', args=['chidi']),
-                                              {'workspace': case.pk, 'key': key}), path)
+        path = self.open_thread(case, key)
         conversation = AssistantConversation.objects.get(pk=key)
         with CaptureQueriesContext(connection) as queries:
             sources, next_work = assistant.tool_context(conversation)
@@ -106,17 +120,23 @@ class AssistantBusinessUnitAggregateTests(TestCase):
             self.assertNotIn('"finance_handoff"', query['sql'])
 
         aggregate = sources[1]
-        self.assertEqual(aggregate['url'], reverse('bu_inspect', args=[case.pk, 'report', report.pk]))
+        self.assertEqual(aggregate['url'], f'/api/v1/projects/{case.pk}/assistant/business-unit-reports/{report.pk}')
         readback = self.client.get(aggregate['url'])
         self.assertContains(readback, 'BU-A')
         self.assertContains(readback, '100.00')
         for private in event_ids:
             self.assertNotContains(readback, private)
-        self.assertEqual(self.client.get(reverse('bu_inspect', args=[case.pk, 'work', work.pk])).status_code, 403)
+        self.assertEqual(set(readback.json()), {'title', 'scope', 'entries'})
+        self.assertNotContains(readback, 'source_work')
+        self.assertNotContains(readback, 'DIRECT-A')
+        self.assertEqual(self.client.post(aggregate['url']).status_code, 405)
+        self.client.force_login(data['preparer'])
+        self.assertEqual(self.client.get(aggregate['url']).status_code, 404)
+        self.client.force_login(recipient)
 
         request = {'key': uuid4(), 'question': 'What was allocated in the received transaction report?',
                    'focus': [digest(aggregate)]}
-        self.assertRedirects(self.client.post(path, request), path)
+        self.ask(path, request)
         answer = f'The reviewed business unit report allocated {currency} 100.00 to BU-A.'
         with patch('adapters.openrouter.answer', return_value={'answer': answer, 'citations': ['S1'], 'next_work': ''}) as model:
             self.assertTrue(assistant.worker_once())

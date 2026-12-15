@@ -101,7 +101,9 @@ def context(work, actor, grants, confirmation, data, binding):
     last = Audit.objects.filter(case=work.case, action='factory.minutes_confirmed', data__work=work.pk).order_by('-pk').first()
     if meeting and meeting.current_id and not confirmation and last:
         v = meeting.current
-        earlier = {'kind': v.kind, 'occurred_at': v.occurred_at, 'purpose': v.purpose, 'summary': v.summary,
+        # The correction form returns an unchanged timestamp verbatim. Django's default
+        # datetime encoder would truncate the original microseconds to milliseconds.
+        earlier = {'kind': v.kind, 'occurred_at': v.occurred_at.isoformat(), 'purpose': v.purpose, 'summary': v.summary,
                    'participant_ids': list(v.participant_ids), 'client_attendee_keys': [c['key'] for c in v.client_attendees],
                    'decisions': [row['text'] for row in v.decisions]}
     stage = ('complete' if work.status == 'verified' else 'confirmation' if not confirmation else 'draft' if binding is None else 'publication')

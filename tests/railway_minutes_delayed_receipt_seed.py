@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from adapters.publications import InternalPublicationAdapter
 from apps.core.models import Audit, Case, Evidence
@@ -135,7 +134,7 @@ def prepare():
         raise RuntimeError('The sample must retain one unknown accepted effect with no visible receipt.')
     return {'work': work.pk, 'case': str(case.pk), 'job': job.pk, 'publication': job.publication_id,
             'version': job.publication.version_id, 'operation': job.publication.operation_key,
-            'path': reverse('factory_invoice_recovery', args=[work.pk]), 'preserved': not created}
+            'path': f'/work/{work.pk}', 'preserved': not created}
 
 
 def reveal(work_id):

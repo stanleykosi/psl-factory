@@ -8,6 +8,7 @@ for a person whose role does not give them the review on that project.
 from apps.core.services import event
 
 from .models import Grant
+from .team_models import StaffMembership
 
 ACTION = 'document.review_controlled'
 
@@ -18,6 +19,10 @@ def store_review_grant(case, actor):
 
 def store_grant(case, actor, action):
     """Store the grant the person's role already gives on this project, once. Nothing is stored where the role does not give it."""
+    # These workspaces verify the exact decision through StaffFactoryReviewUse.
+    # Even a revoked membership precludes creating or reviving a project grant.
+    if StaffMembership.objects.filter(case=case, user=actor).exists():
+        return False
     held = Grant.objects.filter(case=case, user=actor, action=action).first()
     if held is not None and held.active:
         return False

@@ -1,7 +1,6 @@
 """Department receipts and source reviews for authenticated clients."""
 from django.http import Http404
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 
 from apps.agents import specialist_coordination, specialist_packets
 from apps.agents.specialists import routes
@@ -23,7 +22,7 @@ def item(work):
     process = work.native_station.process
     return {"work_id": work.pk, "project_id": work.case_id, "process": process,
             "title": routes()[process]["original_title"], "status": work.status,
-            "django_url": reverse("factory_detail", args=[work.pk])}
+            "django_url": f"/work/{work.pk}"}
 
 
 @endpoint(response=obj({"items": array(ITEM, limit=20), "next_before": nullable(ID)}),
@@ -52,9 +51,9 @@ def detail(request, work_id):
     if result:
         review = {"packet_id": result["packet"], "digest": result["digest"], "readings": [
             {"specialist": row["role"], "assessment": row["assessment"],
-             "report_url": reverse("specialist_report", args=[work.pk,row["task"]])}
+             "report_url": f"/work/{work.pk}#source-{row['task']}"}
             for row in result["contributions"] if row["status"] == "ready"
-        ], "findings": [{"report_url": reverse("specialist_report", args=[work.pk, row["report"]]),
+        ], "findings": [{"report_url": f"/work/{work.pk}#source-{row['report']}",
                          "line": row["line"], "issue": row["issue"]} for row in result["coordinator_findings"]]}
     snapshot = finance_acknowledgement(request.user, work)
     retry = specialist_coordination.retry_candidate(work) if can_control(request.user, work) else None

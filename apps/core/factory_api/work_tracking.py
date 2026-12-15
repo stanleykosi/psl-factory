@@ -11,7 +11,7 @@ from django.utils import timezone
 from apps.agents.models import AgentRun
 from apps.core.evidence_access import public_agent_runs
 from apps.core.services import add_evidence, lock_case
-from apps.core.templatetags.studio_ui import readable
+from apps.core.presentation import readable
 from apps.documents.models import PublicationReceipt
 from apps.documents.controlled import validate_review
 from apps.finance.models import InvoiceDelivery, InvoiceReview

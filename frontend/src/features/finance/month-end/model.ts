@@ -3,6 +3,8 @@
 // or picks a month. Money is read from the decimal string (never a float) and unknown stays Unknown, never 0 (INV-UNKNOWN).
 import { formatAmount, formatClock, groupDigits, STATE_TAGS, type TagTone } from '@/components';
 
+import { staffHref } from '@/shell/staffHref';
+
 import type { MonthEnd, MonthEndCash, MonthEndWork } from './types';
 
 export const UNKNOWN = 'Unknown';
@@ -128,5 +130,4 @@ export function taskTag(task: Pick<MonthEndWork, 'state' | 'label'>): { text: st
   return { text: task.label, tone: STATE_TONE[task.state]?.tone ?? 'neutral' };
 }
 
-/** The returned url when it is an app or Django path (starts with one "/"); otherwise the title is not a link. */
-export const taskHref = (url: string): string | undefined => (/^\/(?![/\\])/.test(url) ? url : undefined);
+export const taskHref = staffHref;

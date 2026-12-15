@@ -84,7 +84,7 @@ def record(request):
         raise Problem(422, 'invalid_input', 'Check the bid details.', fields=fields)
     receipt = form.record(request.user)
     return {'receipt_id': receipt.pk, 'case_id': receipt.rfp.case_id,
-            'django_url': f"{reverse('rfp', args=[receipt.rfp.case_id])}?received={receipt.pk}"}
+            'django_url': f"/received-bids/{receipt.rfp.case_id}?received={receipt.pk}"}
 
 
 READ_ROW = obj({'value': TEXT, 'quote': TEXT})

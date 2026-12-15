@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { badgeState, CANT_TEXT, CHANGED_TEXT, HELD_TEXT, internalHref, isWorking, messageState, turnIdOf } from '@/features/assistant/model';
+import { badgeState, CANT_TEXT, CHANGED_TEXT, fileHref, handoff, HELD_TEXT, internalHref, isWorking, messageState, workspaceHref } from '@/features/assistant/model';
 import { watWords } from '@/features/assistant/labels';
 
 describe('badgeState (list status badge)', () => {
@@ -81,13 +81,77 @@ describe('internalHref (a source is a link only for a known same-origin path)', 
   ])('%j is never a link', (url) => expect(internalHref(url as string)).toBeUndefined());
 });
 
-describe('turnIdOf', () => {
+describe('structured result links', () => {
+  const key = 'a0000000-0000-4000-8000-000000009605';
+  const api = '/api/v1/assistant/turns/' + key + '/download';
+  it('permits only exact PMO work outputs and current bid attachment routes', () => {
+    const original = '/cases/' + key + '/rfp/intake/17/attachment';
+    const template = '/api/v1/projects/' + key + '/issues/template';
+    const work = '/api/v1/work/42/';
+    for (const path of [original, template, work + 'sow/pdf', work + 'emergency/report.pdf', work + 'bid-submission/pdf/8']) {
+      expect(fileHref(path, key)).toBe(path);
+      expect(fileHref(path + '?token=1', key)).toBeUndefined();
+      expect(fileHref(path + '/extra', key)).toBeUndefined();
+      expect(fileHref('https://foreign.example' + path, key)).toBeUndefined();
+      expect(workspaceHref(path)).toBeUndefined();
+    }
+    expect(fileHref(original + '/', key)).toBe(original);
+    for (const path of [
+      original.replace(key, 'not-a-uuid'), template.replace(key, 'not-a-uuid'), original.replace('/17/', '/0/'),
+      work + 'bid-submission/pdf/0', work + 'bid-submission/pdf/abc', work + 'sow/send',
+      work + 'emergency/reportXpdf', '/api/v1/work/0/sow/pdf', template.replace('template', 'import'),
+    ]) expect(fileHref(path, key)).toBeUndefined();
+  });
+  it('permits only an approved route and the workbook for this turn', () => {
+    expect(workspaceHref('/work/31/')).toBe('/work/31');
+    expect(workspaceHref('/finance/reports?case=' + key)).toBe('/finance/reports?case=' + key);
+    expect(workspaceHref('/projects/' + key + '/money')).toBe('/projects/' + key + '/money');
+    expect(workspaceHref('/received-bids/' + key)).toBe('/received-bids/' + key);
+    expect(workspaceHref('/finance/reports?case=' + key + '&period=2026-11&prepare=1')).toContain('prepare=1');
+    expect(fileHref(api, key)).toBe(api);
+    const invoice = api.replace('/download', '/invoice.pdf');
+    expect(fileHref(invoice, key)).toBe(invoice);
+    expect(fileHref(invoice, key.replace('605', '606'))).toBeUndefined();
+    const payment = '/finance/payments/' + key + '/invoices/27/';
+    expect(workspaceHref(payment + 'reminder')).toBe(payment + 'reminder');
+    expect(workspaceHref(payment + 'record')).toBe(payment + 'record');
+    expect(workspaceHref(payment + 'release')).toBeUndefined();
+    expect(workspaceHref(payment + 'reminder/extra')).toBeUndefined();
+    expect(workspaceHref(payment.replace(key, 'invalid') + 'reminder')).toBeUndefined();
+    expect(workspaceHref(payment.replace('/27/', '/0/') + 'reminder')).toBeUndefined();
+    expect(workspaceHref(payment + 'reminder?redirect=elsewhere')).toBeUndefined();
+    const original = '/assistant/turns/' + key + '/finance-original';
+    expect(fileHref(original, key)).toBe(original);
+    expect(fileHref(original, key.replace('605', '606'))).toBeUndefined();
+    expect(fileHref(original + '?case=1', key)).toBeUndefined();
+    expect(workspaceHref(original)).toBeUndefined();
+    const proof = '/api/v1/projects/' + key + '/invoices/4/payments/7/proof/';
+    expect(fileHref(proof + 'verification', key)).toBe(proof + 'verification');
+    expect(fileHref(proof + 'other', key)).toBeUndefined();
+    expect(fileHref(api, key.replace('605', '606'))).toBeUndefined();
+    expect(fileHref(api + '?share=true', key)).toBeUndefined();
+  });
+  it.each([
+    '/finance', '/finance/foo', '/received-bids', '/work/new', '/projects/not-a-project', '/work/28/unsupported',
+    '//bad.example', 'javascript:alert(1)', '/api/v1/me', 'https://bad.example/finance',
+    '/finance/../admin', '/finance/%2e%2e/admin', '/finance/%2f%2fbad.example',
+    '/finance?next=/admin', '/work?jump=%2F%2Fbad.example', '/work?jump=%252F%252Fbad.example', '/admin',
+  ])('rejects %s as both an action and a download', (url) => {
+    expect(workspaceHref(url)).toBeUndefined();
+    expect(fileHref(url, key)).toBeUndefined();
+  });
+});
+
+describe('assistant handoff metadata', () => {
   const id = 'a0000000-0000-4000-8000-000000009605';
-  it('is the message id, or the one the draft link names', () => {
-    expect(turnIdOf({ id, draft_url: null, transfer_url: null })).toBe(id);
-    const other = 'b0000000-0000-4000-8000-000000009605';
-    expect(turnIdOf({ id, draft_url: `/work/new/?definition=planning&assistant_turn=${other}`, transfer_url: null })).toBe(other);
-    expect(turnIdOf({ id, draft_url: '/work/new/?assistant_turn=not-a-uuid', transfer_url: null })).toBe(id);
+  const other = 'b0000000-0000-4000-8000-000000009605';
+  const target = (transfer_url: string | null) => handoff({ id, transfer_url });
+  it('offers only a transfer for the exact current turn or opens an existing conversation', () => {
+    expect(target('/api/v1/assistant/turns/' + id + '/transfer')).toBe('offer');
+    expect(target('/assistant/' + other + '/')).toBe('/assistant/' + other);
+    for (const path of [null, '/api/v1/assistant/turns/' + other + '/transfer', '/assistant/not-a-uuid', '/assistant/' + id + '?next=x', '//example.com/assistant/' + id]) {
+      expect(target(path)).toBeUndefined();
+    }
   });
 });
 

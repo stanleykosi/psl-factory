@@ -6,6 +6,7 @@ import os
 import sys
 import subprocess
 from pathlib import Path
+from shutil import which
 from datetime import timedelta
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
@@ -38,6 +39,17 @@ from tests.helpers import setup_case, activate
 check = SimpleTestCase()
 v = {}
 stage = None
+
+
+def postgres_bin():
+    # The Windows test bundle is optional on Linux. Keep the installed command
+    # directory intact for distributions that dispatch through pg_wrapper.
+    supplied = Path(v['pg_bin'])
+    if supplied == settings.BASE_DIR / '.runtime/pgsql/bin' and not supplied.is_dir():
+        executable = which('pg_dump')
+        if executable:
+            return str(Path(executable).absolute().parent)
+    return str(supplied)
 
 
 def source():
@@ -173,7 +185,7 @@ def source():
     settings.APPLICATION_RECOVERY = {'sources':{'old-source':{'database':v['source'],'archives':str(r/'archives'),'attachments':str(r/'attachments'),'revision':'synthetic-v1'}},
         'targets':{'old-target':{'database':'test_psl_recovery_unused_'+uuid4().hex[:8],'attachments':str(r/'old-target-files'),'revision':'synthetic-v1'}},
         'keys':{'synthetic-key':base64.b64decode(v['key'])},'principals':[a.pk,b.pk],
-        'build_ref':'synthetic-reviewed-build','pg_bin':v['pg_bin']}
+        'build_ref':'synthetic-reviewed-build','pg_bin':postgres_bin()}
     e = add_evidence(a,c.pk,'policy_decision','Synthetic archive policy evidence, no real appointment','synthetic:cold-source')
     from tests.helpers import envelope
     from apps.policy.services import save_draft, resolve
@@ -214,9 +226,9 @@ def source():
         'case_id':str(c.pk),'classification':'synthetic','families':[],'secret_env':'PSL_PILOT_ARCHIVE_WEB',
         'storage_revision':'fixture-v1','retention_revision':'fixture-v1','monitoring_revision':'fixture-v1'}}
     with override_settings(PILOT_RUNTIME_IDENTITIES=profile),patch.dict(os.environ,{'PSL_PILOT_ARCHIVE_WEB':'explicit-synthetic-archive-web-key-material-00001'}):
-        client=Client(enforce_csrf_checks=True);client.force_login(a)
-        url=reverse('pilot_binding',args=[c.pk,native_binding.pk]);check.assertEqual(client.get(url).status_code,200)
-        check.assertEqual(client.post(url,{'command':'observe_web','csrfmiddlewaretoken':client.cookies['csrftoken'].value}).status_code,302)
+        receipt = pilot_bindings.emit(a, c.pk, native_binding.pk, 'web')
+        check.assertEqual(receipt.binding_id, native_binding.pk)
+        check.assertTrue(receipt.signature)
     pilot.capture(a,c.pk,pilot_contract.pk)
     attachment = original.attach(a,c.pk,'old-source','Synthetic cold recovery attachment',b'cold-source-file-bytes')
     values = dict(source_ref='old-source',target_ref='old-target',key_ref='synthetic-key',operator_id=a.pk,operator_role='PM',reviewer_id=b.pk,reviewer_role='PMO',attachment_ids=[attachment.pk],max_archive_bytes=33554432,max_attachment_bytes=1048576,max_seconds=30,lease_seconds=180,max_attempts=2,retention_days=7,authorization_valid_seconds=3600,archive_valid_seconds=3600,allow_synthetic=True)
@@ -238,7 +250,7 @@ def runtime():
             'operation_key':v['archive']['operation_key'],'sha256':v['archive']['sha256'],'revision':'synthetic-v1'}},
         'targets':{'isolated-target':{'database':v.get('target','test_psl_recovery_unused'),
             'attachments':v.get('target_files',str(root/'old-target-files')),'revision':'synthetic-v1'}},
-        'keys':{'synthetic-key':base64.b64decode(v['key'])},'build_ref':'synthetic-reviewed-build','pg_bin':v['pg_bin']}
+        'keys':{'synthetic-key':base64.b64decode(v['key'])},'build_ref':'synthetic-reviewed-build','pg_bin':postgres_bin()}
 
 
 def fixture():

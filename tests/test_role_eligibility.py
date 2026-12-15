@@ -2,20 +2,17 @@
 import json
 from copy import deepcopy
 from datetime import timedelta
-from pathlib import Path
 from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection
 from django.test import TestCase,Client
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
 from apps.policy import role_assignments as rules
 from apps.policy.services import role_policy,transition,resolve
-from apps.policy.models import Configuration
 from apps.pmo.services import decide,sign_baseline
 from apps.pmo.models import Decision,Baseline
 from adapters.role_assignments import LocalRoleAssignmentsAdapter
@@ -106,23 +103,51 @@ class RoleEligibilityTests(TestCase):
         with self.assertRaises(ValidationError):role_policy(a,c,'PM')
         self.assertEqual(Decision.objects.count(),4)
 
-    def test_csrf_typed_ui_drafts_only_and_agent_rechecks_current_scope(self):
-        f=fixture(False);a,c=f['actor'],f['case'];client=Client(enforce_csrf_checks=True);client.force_login(a)
-        url=reverse('policy',args=[c.pk]);self.assertContains(client.get(url),'Role assignments and explicit eligibility')
-        self.assertEqual(client.post(url,{}).status_code,403)
-        explicit=deepcopy(f['assignments'])
-        for row in explicit[:2]:row['eligibility']=deepcopy(f['window'])
-        result=client.post(url,{'action':'roles_draft','assignments':json.dumps(explicit),'evidence':f['e']['policy_decision'].pk,'effective_from':(timezone.now()-timedelta(seconds=1)).isoformat(),'csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-        self.assertEqual(result.status_code,302);p=Configuration.objects.filter(case=c,component=rules.COMPONENT).latest('pk')
-        self.assertEqual(p.states.latest('pk').state,'draft');self.assertEqual(resolve(rules.COMPONENT,c).configuration.pk,f['policy'].pk)
-        for action in ['validated','active']:
-            self.assertEqual(client.post(url,{'action':action,'configuration':p.pk,'csrfmiddlewaretoken':client.cookies['csrftoken'].value}).status_code,302)
-        self.assertEqual(role_policy(a,c,'PM').pk,p.pk)
-        report_url=reverse('role_eligibility_guidance',args=[c.pk]);self.assertContains(client.get(report_url),'explicit_current')
-        Grant.objects.filter(user=a,case=c,action='policy.read').update(active=False)
-        self.assertEqual(client.get(report_url).status_code,403)
-        for pk in [c.pk,setup_case(username='foreign-eligibility')[1].pk]:
-            with self.assertRaises(PermissionDenied):LocalRoleAssignmentsAdapter().read(a,pk)
+    def test_csrf_appointment_api_drafts_only_and_agent_rechecks_current_scope(self):
+        f = fixture(False)
+        a, c = f['actor'], f['case']
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(a)
+        token = client.get('/api/v1/me').json()['csrf_token']
+        setup = f'/api/v1/setup/{c.pk}'
+        url = setup + '/decision-appointments'
+        opened = client.get(url)
+        self.assertEqual(opened.status_code, 200, opened.content)
+        self.assertTrue(opened.json()['can_draft'])
+        self.assertEqual(opened.json()['active_id'], f['policy'].pk)
+        explicit = deepcopy(f['assignments'])
+        for row in explicit[:2]:
+            row['eligibility'] = deepcopy(f['window'])
+        draft = {
+            'case_revision': opened.json()['case_revision'], 'latest_id': opened.json()['latest_id'],
+            'assignments': explicit, 'evidence_id': f['e']['policy_decision'].pk,
+            'effective_from': (timezone.now() - timedelta(seconds=1)).isoformat(),
+        }
+        rejected = client.post(url, draft, content_type='application/json')
+        self.assertEqual((rejected.status_code, rejected.json()['code']), (403, 'csrf_failed'))
+        result = client.post(url, draft, content_type='application/json', HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(result.status_code, 201, result.content)
+        version = result.json()
+        self.assertEqual(version['state'], 'draft')
+        self.assertEqual(resolve(rules.COMPONENT, c).configuration.pk, f['policy'].pk)
+        review = f"{setup}/policy-configurations/{version['id']}/review"
+        for action in ('validated', 'active'):
+            step = client.post(review, {
+                'case_revision': rev(c), 'state_id': version['state_id'], 'transition': action,
+            }, content_type='application/json', HTTP_X_CSRFTOKEN=token)
+            self.assertEqual(step.status_code, 200, step.content)
+            version = step.json()
+            self.assertEqual(version['state'], action)
+        self.assertEqual(role_policy(a, c, 'PM').pk, version['id'])
+        report = client.get(url).json()
+        self.assertEqual(report['active_id'], version['id'])
+        self.assertEqual([r['eligibility'] for r in report['appointments'] if r['user_id'] == a.pk], ['explicit_current'])
+        self.assertEqual(investigate(a, c.pk)['held_bundles'], [])
+        Grant.objects.filter(user=a, case=c, action='policy.read').update(active=False)
+        self.assertEqual(client.get(url).status_code, 403)
+        for pk in (c.pk, setup_case(username='foreign-eligibility')[1].pk):
+            with self.assertRaises(PermissionDenied):
+                investigate(a, pk)
 
     def test_scoped_bundle_adoption_requires_origin_access_and_never_installs_action_grants(self):
         from apps.policy import scopes

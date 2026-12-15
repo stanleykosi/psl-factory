@@ -4,6 +4,7 @@
 // merged across currencies or bases.
 import { formatAmount, formatDayMonth, groupDigits, UNKNOWN } from '@/components';
 import { plural } from '@/features/response/labels';
+import { invoiceDocumentHref, staffHref, UUID } from '@/shell/staffHref';
 
 import type { InvoiceList, InvoiceQuery, InvoiceRow, InvoiceTotal } from './types';
 
@@ -115,25 +116,43 @@ export const STATUS_TONE: Record<InvoiceRow['status'], string> = {
   unknown: 'neutral',
 };
 
-const RETIRED_DJANGO_PATH = /^\/(?:cases\/[^/]+\/(?:(?:finance\/)?settlement|payments|finance\/invoices)(?:\/|$)|factory\/)/;
-
-/** A returned link when it is a live path on this site (never a retired Django page); otherwise the action is not offered. */
-export const linkOf = (url: string | null | undefined): string | undefined =>
-  typeof url === 'string' && /^\/(?![/\\])/.test(url) && !RETIRED_DJANGO_PATH.test(url) ? url : undefined;
-
-/** The invoice's project/records link: keeps live paths and maps retired Django settlement links to the Next.js project workspace. */
-export function recordsLink(row: Pick<InvoiceRow, 'records_url' | 'case_id' | 'record_payment_url' | 'issue_id'>): string | undefined {
-  if (typeof row.records_url === 'string' && /^\/cases\/[^/]+\/(?:finance\/)?settlement(?:\/|$)/.test(row.records_url) && typeof row.case_id === 'string' && /^[\w-]+$/.test(row.case_id)) {
-    if (Number.isInteger(row.issue_id) && row.record_payment_url === `${PAYMENTS_PATH}/${row.case_id}/invoices/${row.issue_id}/record`) return row.record_payment_url;
-    return `/projects/${row.case_id}`;
-  }
-  return linkOf(row.records_url);
+/** Only private reminder PDFs use this download link. The proxy restores the trailing slash. */
+export function linkOf(url: string | null | undefined): string | undefined {
+  const match = /^\/cases\/([^/]+)\/finance\/reminders\/([1-9]\d*)\/drafts\/([1-9]\d*)\/(?:pdf|attachment)\/?$/.exec(url ?? '');
+  if (match && UUID.test(match[1])) return '/cases/' + match[1] + '/finance/reminders/' + match[2] + '/drafts/' + match[3] + '/pdf';
 }
 
-/** The reminder page for a row (F-100). Built from the row's ids, never by parsing `reminder_url`; a row the API gives no reminder for has none. */
-export function reminderLink(row: Pick<InvoiceRow, 'reminder_url' | 'case_id' | 'issue_id'>): string | undefined {
-  if (row.reminder_url === null || row.reminder_url === undefined || typeof row.case_id !== 'string' || row.case_id === '' || !Number.isInteger(row.issue_id)) return undefined;
-  return `${PAYMENTS_PATH}/${row.case_id}/invoices/${row.issue_id}/reminder`;
+type PaymentTarget = Pick<InvoiceRow, 'case_id' | 'issue_id'>;
+
+function paymentScreen(row: PaymentTarget, screen: 'record' | 'reminder'): string | undefined {
+  if (!UUID.test(row.case_id) || !row.issue_id || !/^[1-9]\d{0,9}$/.test(String(row.issue_id))) return;
+  return PAYMENTS_PATH + '/' + row.case_id + '/invoices/' + row.issue_id + '/' + screen;
+}
+
+/** Both authorised actions open the same scoped record. Old rows carry short links. */
+export function paymentLink(row: PaymentTarget, url: string | null | undefined): string | undefined {
+  const path = paymentScreen(row, 'record');
+  if (!path || !url) return;
+  if (staffHref(url) === path || url === '/finance/review/' + row.issue_id || url === '/finance/record/' + row.issue_id) return path;
+}
+
+export function recordsLink(row: Pick<InvoiceRow, 'records_url' | 'case_id' | 'invoice_id' | 'record_payment_url' | 'issue_id'>): string | undefined {
+  const href = staffHref(row.records_url);
+  if (!href || !UUID.test(row.case_id)) return;
+  const project = '/projects/' + row.case_id;
+  if (href === project || href === invoiceDocumentHref(row.case_id, row.invoice_id)) return href;
+  if (href === project + '/money') {
+    if (row.records_url.startsWith('/cases/')) return paymentLink(row, row.record_payment_url) ?? href;
+    return href;
+  }
+  if (href === project + '/money#invoice-' + row.invoice_id) return href;
+  if (href === paymentScreen(row, 'record')) return href;
+}
+
+export function reminderLink(row: Pick<InvoiceRow, 'reminder_url' | 'case_id' | 'invoice_id' | 'issue_id'>): string | undefined {
+  const path = paymentScreen(row, 'reminder');
+  if (!path || !row.reminder_url) return;
+  if (staffHref(row.reminder_url) === path || row.reminder_url === '/work/new?invoice=' + row.invoice_id) return path;
 }
 
 export const NOT_AVAILABLE = 'Not available to you for this invoice';

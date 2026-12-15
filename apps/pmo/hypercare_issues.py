@@ -4,7 +4,6 @@ from collections import defaultdict
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import F
-from django.urls import reverse
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Audit, Evidence
@@ -123,6 +122,6 @@ def project_issue_clearance(actor, dossier):
     except PermissionDenied:
         return {'status': 'unknown', 'blockers': []}
     summary, blockers = issue_clearance(dossier, criterion)
-    path = reverse('issues', args=[dossier.case_id])
+    path = f'/projects/{dossier.case_id}/registers'
     return {'status': summary['status'], 'blockers': [
         {'reference': row['reference'], 'severity': row['severity'], 'url': f"{path}#issue-{row['id']}"} for row in blockers]}

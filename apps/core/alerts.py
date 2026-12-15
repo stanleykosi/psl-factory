@@ -1,10 +1,9 @@
 """Current alert projection and durable personal read state."""
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.urls import reverse
 
 from apps.agents.assistant_models import AssistantTurn
-from apps.agents.assistant_views import owned_conversations
+from apps.agents.assistant_presentation import owned_conversations
 from apps.documents.contracts import digest
 from apps.workflows.factory_views import visible, work_grant_scope
 from apps.workflows.models import FactoryProgress
@@ -12,6 +11,21 @@ from apps.workflows.models import FactoryProgress
 from .alert_models import AlertPreference, AlertRead
 from .presentation import workspace_name
 from .workbench import work
+
+
+def assignment_key(item):
+    """Keep historical read receipts valid. These paths are only input to the original digest."""
+    names = {
+        'assigned_action': 'meetings', 'owned_support': 'support', 'eligible_document_review': 'documents',
+        'eligible_summary_review': 'support/summaries', 'assigned_rfp': 'rfp', 'received_department_request': 'approvals',
+    }
+    kind = item['kind']
+    if kind in names or kind == 'payroll_hr_question':
+        suffix = (f"finance/payroll/questions/?question={item['record_id']}" if kind == 'payroll_hr_question'
+                  else names[kind] + '/')
+        snapshot = dict(item, url=f"/cases/{item['case_id']}/{suffix}")
+        return digest(['assignment', snapshot])
+    return digest(['assignment', item])
 
 
 def items(actor):
@@ -43,17 +57,18 @@ def items(actor):
         # Incumbent or fixed-charge settlement applies a further domain check.
         if item['kind'] == 'initiated_finance_intent':
             continue
-        rows.append({'key': digest(['assignment', item]), 'label': item['label'],
+        rows.append({'key': assignment_key(item), 'label': item['label'],
                      'subject': workspace_name(item), 'detail': item['reference'],
                      'url': item['url'], 'group': 'action',
-                     'target_kind': item['kind'], 'api_url': f"/api/v1/projects/{item['case_id']}"})
+                     'target_kind': item['kind'],
+                     'api_url': None if item['url'] == '/my-work' else f"/api/v1/projects/{item['case_id']}"})
     turns = AssistantTurn.objects.filter(conversation__in=owned_conversations(actor), status='answered').select_related(
         'conversation__case',
     ).defer('question', 'answer', 'sources').order_by('-created_at', '-pk')[:20]
     for turn in turns:
         rows.append({'key': digest(['answer', str(turn.pk)]), 'label': 'Assistant reply',
                      'subject': workspace_name(turn.conversation.case), 'detail': turn.conversation.persona.title(),
-                     'url': reverse('assistant_thread', args=[turn.conversation_id]), 'group': 'update',
+                     'url': f'/assistant/{turn.conversation_id}', 'group': 'update',
                      'at': turn.finished_at, 'agent': turn.conversation.persona, 'target_kind': 'conversation',
                      'api_url': f'/api/v1/assistant/conversations/{turn.conversation_id}'})
     works = work_grant_scope(actor).exclude(definition__in=['finance-payroll/v1', 'finance-bu/v1'])
@@ -66,7 +81,7 @@ def items(actor):
     for job in jobs:
         rows.append({'key': digest(['held', job.pk, job.updated_at.isoformat()]), 'label': 'Background work needs attention',
                      'subject': workspace_name(job.work.case), 'detail': '',
-                     'url': reverse('factory_detail', args=[job.work_id]), 'group': 'action',
+                     'url': f'/work/{job.work_id}', 'group': 'action',
                      'at': job.updated_at, 'target_kind': 'work', 'api_url': f'/api/v1/work/{job.work_id}'})
     seen = set(AlertRead.objects.filter(actor=actor, key__in=[row['key'] for row in rows]).values_list('key', flat=True))
     for row in rows:

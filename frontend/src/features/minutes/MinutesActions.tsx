@@ -35,6 +35,7 @@ import {
   instant,
   kept,
   KINDS,
+  meetingMinute,
   minutesSections,
   NOTES_TOO_OLD,
   NOTE_LIMIT,
@@ -130,7 +131,8 @@ function MinutesPage({ readback, ctx, commands, reload, onAccessLost, attendance
   const opening = openingRows(readback);
   const [people, setPeople] = useState<People | null>(null);
   const [kind, setKind] = useState(earlier?.kind ?? 'status');
-  const [when, setWhen] = useState(tola.held_at ?? '');
+  const confirmedMinute = earlier ? meetingMinute(earlier.occurred_at) : '';
+  const [when, setWhen] = useState(earlier ? confirmedMinute : (tola.held_at ?? ''));
   const [purpose, setPurpose] = useState(earlier?.purpose ?? tola.purpose ?? '');
   const [summary, setSummary] = useState(earlier?.summary ?? tola.summary ?? '');
   const { present, setPresent, clientPresent, setClientPresent } = attendance;
@@ -177,7 +179,8 @@ function MinutesPage({ readback, ctx, commands, reload, onAccessLost, attendance
     void send.run(confirm, {
       minutes: {
         kind,
-        occurred_at: instant(when),
+        // The control cannot represent seconds or an offset. Preserve both on an unrelated edit.
+        occurred_at: earlier && when === confirmedMinute ? earlier.occurred_at : instant(when),
         purpose: purpose.trim(),
         summary: summary.trim(),
         participant_ids: present,

@@ -144,18 +144,39 @@ def chart_of_accounts(company, token):
     return data
 
 
-def journal_profile(company, token, first, last, count, chart, *, sales=None):
-    """Summarise references and debit/credit movement. Never infer a customer from a memo."""
-    require(count <= CAPACITY, 'capacity')
+def journal_entries(company, token, first, last, count, *, annual=False):
+    """Accept the full counted window once. Never combine incomplete or repeated pages."""
+    require(type(count) is int and 0 <= count <= CAPACITY, 'capacity')
     entries = {}
-    for page in range(1, count + 1, qb.PAGE_SIZE):
-        raw = qb._query(company, token, 'JournalEntry', count=False, start=first, end=last, offset=page)
+    large = annual and count > qb.PAGE_SIZE
+    while len(entries) < count:
+        try:
+            raw = qb._query(company, token, 'JournalEntry', count=False, start=first, end=last,
+                            offset=len(entries) + 1, journal_page=large)
+        except qb.Unavailable as exc:
+            # Keep the original response bound, even for unusually large journals.
+            if not large or str(exc) != 'too_large':
+                raise
+            large = False
+            continue
+        require(len(raw) == min(qb.JOURNAL_PAGE_SIZE if large else qb.PAGE_SIZE, count - len(entries)), 'partial')
         for item in raw:
             key = item['Id']
             require(key and key not in entries and first <= qb.iso(item['TxnDate']) <= last, 'partial')
             require(item.get('CurrencyRef', {}).get('value', 'NGN') == 'NGN', 'wrong_currency')
             entries[key] = item
     require(len(entries) == count, 'partial')
+    return entries
+
+
+def year_entries(company, token, through):
+    first, last = through.replace(month=1, day=1).isoformat(), through.isoformat()
+    count = qb.count(company, token, 'JournalEntry', first, last)
+    return journal_entries(company, token, first, last, count, annual=True)
+
+
+def journal_profile(entries, chart, *, sales=None):
+    """Summarise references and debit/credit movement. Never infer a customer from a memo."""
     coverage = Counter(lines=0, customer=0, classified=0)
     movements = defaultdict(lambda: [0, Decimal(0), Decimal(0)])
     for entry in entries.values():
@@ -187,14 +208,14 @@ def journal_profile(company, token, first, last, count, chart, *, sales=None):
                             for key, (count, dr, cr) in movements.items()}
 
 
-def sales_schedule(company, token, through, chart, months, *, descriptions=False):
+def sales_schedule(company, token, through, chart, months, *, descriptions=False, entries=None):
     """Separate optional projection. Missing journals never invalidate the core ledger."""
     with localcontext() as context:
         context.prec = 48
-        first, last = through.replace(month=1, day=1).isoformat(), through.isoformat()
-        count = qb.count(company, token, 'JournalEntry', first, last)
+        if entries is None:
+            entries = year_entries(company, token, through)
         sales = Sales(descriptions=descriptions)
-        journal_profile(company, token, first, last, count, chart, sales=sales)
+        journal_profile(entries, chart, sales=sales)
         return sales.reconcile(chart,months,through), sales.notes
 
 
@@ -282,6 +303,28 @@ def controls(reports, chart, closing, previous):
     return dict(values={k:string(v) for k,v in data.items()}, checks=checks)
 
 
+def company_counts(company, token, optional, start, end):
+    """One correlated read for activity in the month and the undated list counts."""
+    dates = (start.isoformat(), end.isoformat())
+    try:
+        counts = qb.batch_counts(company, token, list(optional), transaction_dates=dates)
+    except qb.Unavailable as exc:
+        if str(exc) not in ('unexpected_reply', 'too_large'):
+            raise
+        counts = {}
+    issues = {}
+    for name, dated in optional.items():
+        if name in counts:
+            continue
+        try:
+            counts[name] = qb.count(company, token, name, *(dates if dated else ()))
+        except qb.Unavailable as exc:
+            if str(exc) in ('reconnect', 'not_permitted', 'rate_limit', 'retry_after'):
+                raise
+            issues[name] = str(exc)
+    return counts, issues
+
+
 def collect(company, token, period, lane, today):
     """One reporting cut. A partial month must never be described as a month end."""
     require(lane in ('company', 'receivables', 'forecast'))
@@ -297,6 +340,10 @@ def collect(company, token, period, lane, today):
         'chart': lambda: chart_of_accounts(company, token),
         'closing': lambda: statement(company, token, 'TrialBalance', start, through),
     }
+    if lane == 'company':
+        # Read-only, independent of the chart. Reconcile below only when both
+        # the complete journal set and matching signed amounts are available.
+        jobs['year'] = lambda: year_entries(company, token, through)
     if lane != 'forecast':
         jobs['opening'] = lambda: statement(company, token, 'TrialBalance', opening.replace(month=1, day=1), opening)
     if lane == 'company':
@@ -310,16 +357,38 @@ def collect(company, token, period, lane, today):
         optional.update(Invoice=True, Payment=True, CreditMemo=True)
     if lane == 'forecast':
         optional.update(Bill=True, BillPayment=True, Payment=True)
-    for entity, dated in optional.items():
-        args = (month.isoformat(), through.isoformat()) if dated else ()
-        jobs[entity] = lambda entity=entity, args=args: qb.count(company, token, entity, *args)
+    if lane == 'company':
+        jobs['company_counts'] = lambda: company_counts(company, token, optional, month, through)
+    else:
+        for entity, dated in optional.items():
+            args = (month.isoformat(), through.isoformat()) if dated else ()
+            jobs[entity] = lambda entity=entity, args=args: qb.count(company, token, entity, *args)
     if lane == 'receivables':
         jobs['ageRows'] = lambda: age(company, token, through.isoformat())
     counts, issues, result = {}, {}, {}
+    annual = None
     with ThreadPoolExecutor(max_workers=3) as pool:
         reads = {key: pool.submit(task) for key, task in jobs.items()}
         for key, read in reads.items():
-            if key in optional or key in ('ageRows', 'balance', 'cash'):
+            if key == 'year':
+                try:
+                    annual = read.result()
+                except qb.Unavailable as exc:
+                    if str(exc) in ('reconnect', 'not_permitted', 'rate_limit', 'retry_after'):
+                        raise
+                    issues['sales'] = 'unavailable'
+                except (KeyError, IndexError, TypeError, ValueError, ArithmeticError, AttributeError):
+                    issues['sales'] = 'unavailable'
+            elif key == 'company_counts':
+                try:
+                    activity, missing = read.result()
+                    counts.update(activity)
+                    issues.update(missing)
+                except qb.Unavailable as exc:
+                    if str(exc) in ('reconnect', 'not_permitted', 'rate_limit', 'retry_after'):
+                        raise
+                    issues.update(dict.fromkeys(optional, str(exc)))
+            elif key in optional or key in ('ageRows', 'balance', 'cash'):
                 try:
                     (result if key in ('balance', 'cash') else counts)[key] = read.result()
                 except qb.Unavailable as exc:
@@ -337,8 +406,8 @@ def collect(company, token, period, lane, today):
     movements = {}
     if counts.get('JournalEntry') and lane != 'forecast':
         try:
-            coverage, movements = journal_profile(company, token, month.isoformat(), through.isoformat(),
-                                                 counts['JournalEntry'], chart)
+            entries = journal_entries(company, token, month.isoformat(), through.isoformat(), counts['JournalEntry'])
+            coverage, movements = journal_profile(entries, chart)
             counts.update(coverage)
         except qb.Unavailable as exc:
             if str(exc) in ('reconnect', 'not_permitted', 'rate_limit'):
@@ -362,7 +431,8 @@ def collect(company, token, period, lane, today):
                       complete=through == end and end < today, accounts=items, counts=counts, issues=issues)
     if lane == 'company':
         try:
-            result_set['sales'], _ = sales_schedule(company, token, through, chart, months)
+            if annual is not None:
+                result_set['sales'], _ = sales_schedule(company, token, through, chart, months, entries=annual)
         except qb.Unavailable as exc:
             if str(exc) in ('reconnect','not_permitted','rate_limit'):
                 raise

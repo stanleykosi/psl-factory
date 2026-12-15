@@ -37,3 +37,15 @@ def handoff_work_name(definition, reference, case):
     if definition == 'delivery-release/v1' and isinstance(reference, str) and HANDOFF_REFERENCE.fullmatch(reference):
         return f'Delivery · {workspace_name(case)}'
     return None
+
+
+def role_name(value):
+    return {'PM': 'Project manager', 'PMO': 'Project management',
+            'PMO Lead': 'Project management lead', 'Head of PMO': 'Head of project management',
+            'CEO': 'Chief executive', 'CTO': 'Chief technology officer',
+            'HR': 'Human resources', 'QA': 'Quality assurance',
+            'BaaS': 'Banking as a service'}.get(value, value)
+
+
+def readable(value):
+    return str(value or '').replace('_', ' ').replace('.', ' · ').strip().capitalize()

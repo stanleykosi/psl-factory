@@ -1,0 +1,40 @@
+.history,
+.turn,
+.top {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.history {
+  overflow-anchor: none;
+  gap: var(--space-6);
+}
+
+.turn {
+  gap: var(--space-3);
+}
+
+.top,
+.recent {
+  color: var(--ink-muted);
+  font-size: var(--text-hint-size);
+  align-items: center;
+  text-align: center;
+}
+
+.top {
+  gap: var(--space-2);
+}
+
+.recent {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.recent::before,
+.recent::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--rule-soft);
+}

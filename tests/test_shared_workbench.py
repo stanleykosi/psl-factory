@@ -2,7 +2,6 @@ from datetime import timedelta
 from django.test import TransactionTestCase,Client
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
-from django.urls import reverse,resolve as url_resolve
 from django.utils import timezone
 from apps.core.models import Case,Audit
 from apps.core import workbench as d
@@ -27,9 +26,14 @@ class SharedWorkbenchTests(TransactionTestCase):
         self.assertFalse(d.discover(a,q="%' OR 1=1 --")['cases']);self.assertFalse(d.discover(a,tenant='hidden-tenant')['cases'])
         self.assertTrue(all(r.kind=='support' and r.tenant=='tenant-two' for r in d.discover(a,tenant='tenant-two',kind='support')['cases']))
         self.assertEqual(d.discover(a,q=str(c.pk))['cases'][0].pk,c.pk)
-        client=Client();client.force_login(a);response=client.get(reverse('workspace_overview'),{'q':'Visible'})
-        self.assertContains(response,'&lt;script&gt;');self.assertNotContains(response,'<script>alert(1)</script>');self.assertEqual(response['Cache-Control'],'no-store')
-        self.assertContains(client.get(reverse('workspace_overview'),{'cursor':'x'*4097}),'This page link is invalid')
+        client=Client()
+        client.force_login(a)
+        response=client.get('/api/v1/projects',{'q':'Visible'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'].split(';')[0], 'application/json')
+        self.assertEqual(response.json()['items'][0]['title'], c.title)
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertEqual(client.get('/api/v1/projects',{'cursor':'x'*4097}).status_code, 422)
         Grant.objects.filter(case=c,user=a,action='case.read').update(active=False);self.assertFalse(d.discover(a,q='Visible')['cases'])
         get_user_model().objects.filter(pk=a.pk).update(is_active=False)
         with self.assertRaises(PermissionDenied):d.discover(a)
@@ -62,21 +66,33 @@ class SharedWorkbenchTests(TransactionTestCase):
         self.assertEqual(len([r for r in value['rows'] if r['kind']=='assigned_action']),1)
         self.assertTrue(any(r['kind']=='eligible_document_review' and r['record_id']==task.pk for r in value['rows']))
         self.assertTrue(all(r['synthetic'] for r in value['rows']))
-        client=Client();client.force_login(a);response=client.get(reverse('work_inbox'))
-        self.assertContains(response,'Assigned action');self.assertContains(response,'Sample data');self.assertNotContains(response,'Synthetic demonstration')
-        for row in value['rows']:url_resolve(row['url'])
+        from apps.core.alert_models import AlertRead
+        from apps.documents.contracts import digest
+        client=Client()
+        client.force_login(a)
+        earlier=digest(['assignment', dict(action, url=f'/cases/{c.pk}/meetings/')])
+        AlertRead.objects.create(actor=a, key=earlier)
+        response=client.get('/api/v1/notifications')
+        self.assertEqual(response.status_code, 200)
+        links={row['target_kind']:row for row in response.json()['items']}
+        self.assertTrue(links['assigned_action']['read'])
+        self.assertEqual(links['assigned_action']['id'], earlier)
+        self.assertEqual(links['assigned_action']['django_url'],f'/projects/{c.pk}/actions')
+        self.assertEqual(links['eligible_document_review']['django_url'],f'/projects/{c.pk}/documents/{task.version_id}')
+        self.assertNotContains(response, '/cases/')
         review_version(a,c.pk,binding.version_id,'approve','Actual current PMO quality review',rev(c))
         self.assertFalse(any(r['kind']=='eligible_document_review' for r in d.work(a)['rows']))
         change_action(a,c.pk,item.pk,'complete',notes.pk,'Actual owned action completed',rev(c),item.current.number)
         self.assertFalse(any(r['kind']=='assigned_action' for r in d.work(a)['rows']))
-        client=Client();client.force_login(a);self.assertContains(client.get(reverse('work_inbox')),'My work')
+        updated = client.get('/api/v1/notifications').json()['items']
+        self.assertFalse(any(row['id'] == earlier for row in updated))
 
     def test_support_ownership_uses_latest_event_and_closed_cases_disappear(self):
         from tests.support_helpers import fixture,ready
         from apps.baas import support
         f=fixture('work-support');a,b,c=f['actor'],f['reviewer'],f['case'];ready(f)
         rows=d.work(a)['rows'];self.assertTrue(any(r['kind']=='owned_support' and r['case_id']==str(c.pk) for r in rows))
-        for row in rows:url_resolve(row['url'])
+        self.assertEqual(next(r['url'] for r in rows if r['kind']=='owned_support'), '/my-work')
         support.transition(a,c.pk,'investigate',b.pk,f['e']['support_transition'].pk,timezone.now().isoformat())
         self.assertFalse(any(r['kind']=='owned_support' for r in d.work(a)['rows']))
         self.assertTrue(any(r['kind']=='owned_support' for r in d.work(b)['rows']))

@@ -15,6 +15,7 @@ const downloads = [
   `/work/:work(\\d+)/invoice-proof/:proof(\\d+)`,
   `/cases/:case(${uuid})/finance/invoices/:issue(\\d+)/payments/:receipt(\\d+)/proof/:kind([a-z0-9-]+)`,
   `/cases/:case(${uuid})/finance/reminders/:issue(\\d+)/drafts/:draft(\\d+)/:file_kind([a-z0-9-]+)`,
+  `/assistant/turns/:turn(${uuid})/finance-original`,
 ];
 
 const securityHeaders = [

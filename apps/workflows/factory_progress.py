@@ -68,12 +68,16 @@ def set_progress(actor, work_id, expected, enabled, *, initial=False):
     return _enrol(actor, work, enabled, initial=initial)
 
 
+def can_continue(work):
+    return not work.cancel_requested and work.status not in factory.TERMINAL | {'waiting_effect'}
+
+
 def _enrol(actor, work, enabled, *, initial=False):
     """Caller owns the locked work and has checked the specific requested action."""
     job = FactoryProgress.objects.select_for_update().filter(work=work).first()
     if initial and job:
         return job
-    if enabled and (work.cancel_requested or work.status in factory.TERMINAL | {'waiting_effect'}):
+    if enabled and not can_continue(work):
         raise ValidationError('Use the work item’s follow-up or recovery action before asking it to continue.')
     if job and ((enabled and job.status in ACTIVE) or (not enabled and job.status == 'paused')):
         return job
@@ -160,7 +164,7 @@ def claim(work_id=None):
 def inspect(work):
     if work.status in {'verified', 'cancelled', 'followup_needed'}:
         return 'finished'
-    if work.cancel_requested or work.status in factory.TERMINAL | {'waiting_effect'}:
+    if not can_continue(work):
         return 'held'
     if work.lease_until and work.lease_until > timezone.now():
         return 'busy'

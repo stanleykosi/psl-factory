@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -139,8 +138,7 @@ def prepare(invitation_id, user_id, *, hosted=False):
             raise RuntimeError('The originally prepared reader and independent reviewer must be preserved.')
     work = guarded_work(case, marker, reader, reviewer)
     return {'case': str(case.pk), **marker.data, 'preserved': not created,
-            'path': reverse('factory_detail', args=[work.pk]),
-            'decision': reverse('factory_invoice_decision', args=[work.pk]),
+            'path': f'/api/v1/work/{work.pk}',
             'invoice': work.invoice_id, 'step': STEP}
 
 
@@ -170,7 +168,8 @@ def observe(invitation_id, user_id, work_id, *, hosted=False):
             or task.claimed_by_id is not None or InvoiceReview.objects.filter(invoice=work.invoice).exists()
             or InvoiceJob.objects.filter(invoice__case=case).exists()):
         raise RuntimeError('Preserve the separate unclaimed Finance decision and unsent native draft.')
-    return {'work': work.pk, 'step': STEP, 'attempt': attempt.pk, 'invoice': work.invoice_id, 'review_task': task.pk}
+    return {'work': work.pk, 'step': STEP, 'attempt': attempt.pk, 'invoice': work.invoice_id,
+            'review_task': task.pk, 'decision': f'/api/v1/tasks/{task.pk}'}
 
 
 def run(action, work_id=None):

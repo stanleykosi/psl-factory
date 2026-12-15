@@ -289,6 +289,12 @@ def holder(case, role):
 
     Several project managers (a reassigned bid keeps the earlier row): the one the latest assignment named.
     """
+    from apps.core.read_observation import observed_value
+
+    return observed_value(('execution.holder', case.pk, role), lambda: _current_holder(case, role))
+
+
+def _current_holder(case, role):
     from .role_assignments import COMPONENT, eligibility
     from .role_sync import PM_NAMED
     from .services import reference_values, resolve

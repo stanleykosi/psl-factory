@@ -12,7 +12,6 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.identity import intake, scope_moves, teams
@@ -177,14 +176,23 @@ class LinesByRoleTests(TestCase):
         self.client.force_login(self.people['kemi'])
         self.assertEqual(set(self.client.get('/api/v1/me').json()['startable_lines']), LEAD - {BID})
 
-    def test_the_django_chooser_shows_only_the_role_lines(self):
-        self.client.force_login(self.people['cto'])
-        page = self.client.get(reverse('factory_intake'))
-        self.assertContains(page, 'Request a change')
-        self.assertNotContains(page, 'Invoice preparation and delivery')
-        self.assertContains(page, 'You only see lines your roles let you start. Ask your Lead if one is missing.')
+    def test_chooser_intersects_role_lines_with_current_project_access(self):
+        self.assertIn('pmo-change/v1', startable_lines(self.people['cto']))
+        self.assertNotIn('pmo-finance/v1', startable_lines(self.people['cto']))
+        self.assertEqual(self.lines('cto'), set())
+        self.assertEqual(self.client.get('/api/v1/me').json()['startable_lines'], [])
 
-    def test_a_start_outside_the_role_is_refused_on_the_api_and_django_paths(self):
+        self.client.force_login(self.people['kemi'])
+        items = {row['key']: row for row in self.client.get('/api/v1/lines').json()['items']}
+        change = items['pmo-change/v1']
+        self.assertEqual(change['title'], 'Request a change')
+        self.assertEqual(change['submit_url'], '/api/v1/work')
+        projects = self.client.get(change['project_options_url'])
+        self.assertEqual(projects.status_code, 200, projects.content)
+        self.assertTrue(projects.json()['items'])
+        self.assertNotIn('pmo-change/v1', self.lines('ada'))
+
+    def test_a_start_outside_the_role_is_refused_on_the_api_and_by_the_work_record(self):
         from apps.core.services import add_evidence
         evidence = add_evidence(self.admin, self.case.pk, 'engagement_source', 'Synthetic client request', 'brief')
         self.client.force_login(self.people['cto'])
@@ -197,19 +205,15 @@ class LinesByRoleTests(TestCase):
         self.assertEqual(refused.json()['message'], LINE_REFUSAL)
         projects = self.client.get('/api/v1/lines/projects', {'line': 'engagement/v1'})
         self.assertEqual((projects.status_code, projects.json()['code']), (403, 'line_not_in_role'))
-        page = self.client.get(reverse('factory_create'), {'definition': 'engagement/v1', 'case': self.case.pk})
-        self.assertContains(page, LINE_REFUSAL, status_code=403)
-        posted = self.client.post(reverse('factory_create'), {
-            'definition': 'engagement/v1', 'case': self.case.pk, 'key': 'cto-engagement-django', 'route': 'B',
-            'evidence': evidence.pk, 'reference': 'CTO-ENGAGEMENT-DJANGO', 'revision': rev(self.case)})
-        self.assertContains(posted, LINE_REFUSAL, status_code=403)
         # The work record itself refuses too, whatever path creates it.
         with self.assertRaises(LineNotInRole):
             FactoryWork.objects.create(case=self.case, actor=self.people['ada'], key='ada-issues', definition='pmo-issues/v1',
                                        request={}, request_hash='0' * 64, business_key='ada-issues')
         self.assertFalse(FactoryWork.objects.filter(actor=self.people['cto']).exists())
-        # The same person can start a line of their own role (the CTO's release-side lines are offered and open).
-        self.assertEqual(self.client.get(reverse('factory_create'), {'definition': 'pmo-change/v1'}).status_code, 200)
+        # The role permits this type of work, even with no matching project grants yet.
+        allowed = self.client.get('/api/v1/lines/projects', {'line': 'pmo-change/v1'})
+        self.assertEqual(allowed.status_code, 200, allowed.content)
+        self.assertEqual(allowed.json()['items'], [])
 
     def test_the_finance_lead_no_longer_starts_the_leadership_report(self):
         self.client.force_login(self.people['ada'])

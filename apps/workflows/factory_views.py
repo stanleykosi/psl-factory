@@ -1,35 +1,23 @@
-from apps.pmo.go_live_attestations import parse_attestation
 from apps.pmo import rfp_fresh_intake
 from uuid import uuid4
 from urllib.parse import urlencode
 from django import forms
-from django.contrib import messages
-from django.contrib.auth.decorators import login_required
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError,PermissionDenied
-from django.db import transaction
-from django.http import Http404
-from django.shortcuts import render,redirect,get_object_or_404
 from django.utils import timezone
 from django.db.models import OuterRef, Q, Subquery
-from django.views.decorators.http import require_http_methods, require_safe
-from django.urls import reverse
-from django.utils.dateparse import parse_datetime
 from apps.identity.models import Grant
-from apps.core.models import Evidence,Case,Audit
+from apps.core.models import Evidence, Case
 from apps.core.read_observation import observed_value, read_observation
 from apps.core.evidence_access import public_evidence
-from apps.core.templatetags.studio_ui import readable
-from apps.core.presentation import workspace_name
+from apps.core.presentation import readable, workspace_name
 from apps.core.workbench import granted,active
-from apps.finance.models import BillingCoverage,Handoff,InvoiceJob,InvoiceIssue,InvoiceDelivery
+from apps.finance.models import BillingCoverage, Handoff, InvoiceJob, InvoiceDelivery
 from apps.policy.factory_validators import COMPONENT
-from apps.policy.operator_drafts import draft_operator_policy
-from apps.policy.services import active_component,reference_values,transition,resolve
-from apps.policy.models import Configuration
+from apps.policy.services import active_component, reference_values, resolve
 from .models import FactoryWork,HumanTask
 from . import factory as d
-from .factory_progress_views import StartWithBackground, start_work, started
+from .factory_progress_views import StartWithBackground
 from .factory_definitions import DEFINITIONS,definition
 
 QUEUES={'needs_me':'Needs my attention','waiting':'Waiting on others','mine':'Started by me','active':'Active work','decisions':'Decisions','exceptions':'Exceptions','unassigned':'Unassigned','verified':'Verified outcomes'}
@@ -130,35 +118,6 @@ def intake_options(actor):
         allowed.add(rfp_fresh_intake.LINE)
     return [option for option in intake_catalogue() if option['definition'] in allowed]
 
-
-@login_required
-@require_safe
-def intake(request):
-    queue=request.GET.get('queue','needs_me')
-    if queue not in QUEUES:queue='needs_me'
-    from apps.agents.assistant import cases_for
-    from .factory_change_intake import pending_intakes
-    options = intake_options(request.user)
-    q = request.GET.get('q','').strip()[:120]
-    selected = request.GET.get('entry') == 'default' and len(options) == 1
-    if selected:
-        response = redirect(reverse('factory_create') + '?' + urlencode({'definition': options[0]['definition'], 'queue': queue, 'q': q}))
-        response['Cache-Control'] = 'no-store'
-        return response
-    from apps.identity.factory_access import startable_lines
-    groups = {department: [] for department in DEPARTMENTS}
-    available = {option['definition'] for option in options}
-    # D-217: only the lines the person's base roles let them start are shown at all.
-    lines = startable_lines(request.user)
-    from apps.identity.factory_access import REMOVED_LINES
-    for option in intake_catalogue():
-        if option['definition'] not in REMOVED_LINES and (lines is None or option['definition'] in lines):
-            groups[option['department']].append({**option, 'available': option['definition'] in available})
-    from .process_directory import entries
-    from apps.identity.factory_access import project_cases
-    response=render(request,'factory/intake.html',{'options':options,'has_projects':project_cases(request.user).exists(),'groups':groups,'processes':entries(available),'change_intakes':pending_intakes(request.user),'queue':queue,'q':q,
-        'can_ask_tola': cases_for(request.user, 'tola').exists()})
-    response['Cache-Control']='no-store';return response
 
 def work_grant_scope(actor, *, include_native=False):
     """Grant-level discovery scope. Protected native records may narrow it further."""
@@ -287,14 +246,14 @@ def permitted(actor,work,action):
     except PermissionDenied:return False
 
 @read_observation
-def presentation(actor,work,*,focus=None,include_progress=False):
+def presentation(actor,work,*,focus=None,include_progress=False,queue=False):
     from apps.agents.factory_coordinator import decorate
     from .factory_preparers import decorate as preparation
-    return decorate(actor,work,preparation(actor,work,_presentation(actor,work,focus=focus,include_progress=include_progress)))
+    return decorate(actor,work,preparation(actor,work,_presentation(actor,work,focus=focus,include_progress=include_progress,queue=queue)))
 
 LIST_ROW_SECONDS=60
 
-def listed_presentation(actor,work):
+def listed_presentation(actor,work,*,decision_marker=None):
     """presentation() for a queue or count row, remembered for a minute (reads only; the work page stays uncached).
 
     My work and its counts present up to 50 rows per poll, about a second each. The key holds the reader, the work
@@ -305,21 +264,24 @@ def listed_presentation(actor,work):
     from apps.identity.models import Grant, StaffMembership
     # The reader's access is the same for every row of one read, so a list or count asks for it once.
     access=observed_value(('listed-access',actor.pk),lambda:[
-        list(Grant.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk',flat=True)),
-        list(StaffMembership.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','mode','role'))])
-    # A weekly report can need review as soon as a project record changes, even if the work itself was untouched.
-    source_revision = str(work.case.revision) if work.definition == 'pmo-weekly-report/v1' else ''
+        list(Grant.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','case_id','action')),
+        list(StaffMembership.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','case_id','team_id','mode','role'))])
+    # A new delivery source, issue fix or report can change the decision before
+    # the worker next updates its own revision.
+    release = work.definition == 'delivery-release/v1'
+    uses_project_sources = release or work.definition in ('pmo-weekly-report/v1', 'pmo-minutes/v1')
+    source_revision = repr((work.case_id, work.case.revision, work.status, decision_marker)) if uses_project_sources else ''
     key='work-row:'+hashlib.sha256('|'.join([str(actor.pk),str(work.pk),str(work.revision),source_revision,
         work.updated_at.isoformat() if work.updated_at else '',repr(access)]).encode()).hexdigest()
     row=cache.get(key)
     if row is None:
-        row=presentation(actor,work)
+        row=presentation(actor,work,queue=True,focus='list' if release else None)
         cache.set(key,row,LIST_ROW_SECONDS)
     # The remembered row carries the work as it was first read; callers rely on their own instance (queue
     # annotations such as assistant_agent, has_attempt and last_verification_at), so hand back this one.
     return settled({**row,'work':work} if 'work' in row else row)
 
-def _presentation(actor,work,*,focus=None,include_progress=False):
+def _presentation(actor,work,*,focus=None,include_progress=False,queue=False):
     if work.definition=='pmo-issues/v1':
         from .factory_issue_views import presentation as issue_presentation
         return issue_presentation(actor,work)
@@ -519,7 +481,7 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
             if turn:row.update(needs_me=True,next_action=turn,client_step=turn,owner=actor.get_full_name() or actor.username,department_wait=True)
     if work.definition=='delivery-release/v1':
         from .factory_delivery import projection
-        row['delivery']=projection(actor,work)
+        row['delivery']=projection(actor,work,include_panels=not queue,listed=queue and focus=='list')
         # 10 Dec 2026 (L13 stations): whether the release is recorded, and whether this reader may prepare or record it
         from apps.pmo import delivery as delivery_records
         from apps.identity.factory_access import project_actions
@@ -909,26 +871,6 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
     row['execution_owner_needed']=execution_owner is None and not work.cancel_requested and work.status not in ['verified','cancelled','followup_needed']
     return row
 
-@login_required
-def index(request):
-    from apps.identity import role_work
-    from apps.identity.role_work_views import page_number
-
-    # Retain legacy filtered workspace links while making the root a work-first surface.
-    if any(k in request.GET for k in ['kind','area','tenant']):
-        from apps.core.workbench_views import home
-        return home(request)
-    context = queue_context(request.user, request.GET)
-    positions = role_work.workspace_positions(request.user)
-    context['role_heading'] = ' · '.join(dict.fromkeys(position['name'] for position in positions))
-    context['workspace_positions'] = positions
-    if (positions or context['queue'] == 'decisions') and context['queue'] in ('needs_me', 'decisions') and not (
-            context['q'] or context['line']):
-        context['assignments'] = role_work.dashboard(request.user, page_number(request.GET.get('assignments_page')),
-                                                    positions=positions, include_workspace_decisions=False)
-    response=render(request,'factory/queue.html',context)
-    response['Cache-Control']='no-store';return response
-
 
 WAITING_STATUSES = ['waiting', 'waiting_effect', 'preparer_needed']
 
@@ -1000,47 +942,6 @@ def queue_context(actor, values, *, scope=None, page_size=8, empty_page_lookahea
         'line_title':DEFINITIONS[line]['title'] if line else '', 'as_of':timezone.now(),
         'evaluated':evaluated,'limited':bool(deferred),'sample_mode':bool(items) and all(r['work'].case.synthetic for r in items)}
 
-def assistant_origin(request, form, envelope):
-    turn_id = request.GET.get('assistant_turn')
-    if request.method != 'GET' or not turn_id:
-        return None
-    from apps.agents.assistant import cited_record, work_intent
-    from apps.agents.assistant_drafts import FIELDS, latest
-
-    try:
-        turn = work_intent(request.user, turn_id, envelope, request.GET.get('case'))
-    except ValidationError as exc:
-        messages.error(request, exc.messages[0])
-        return redirect('design_agents')
-    if turn.started_work_id:
-        return redirect('factory_detail', work_id=turn.started_work_id)
-    form.initial.update({'assistant_turn': turn.pk, 'key': str(turn.pk)})
-    draft = latest(turn)
-    if draft:
-        form.initial.update(draft.payload)
-        form.initial['draft_version'] = draft.number
-    field = FIELDS[envelope][0]
-    pk = cited_record(turn, field)
-    if pk is not None and form.fields[field].queryset.filter(pk=pk).exists():
-        form.initial[field] = pk
-    return None
-
-
-@transaction.atomic
-def submit_start(request, form_values, envelope, start_native):
-    from apps.agents import assistant_drafts
-
-    if request.POST.get('action') == 'save_draft':
-        assistant_drafts.save(request.user, envelope, form_values)
-        return redirect(reverse('factory_create') + '?' + urlencode({
-            'definition': envelope, 'case': form_values['case'].pk, 'assistant_turn': form_values['assistant_turn'],
-        }))
-    if form_values['assistant_turn']:
-        work = assistant_drafts.start(request.user, envelope, form_values, start_native)
-    else:
-        work = start_native()
-    return started(request, work, form_values['background'])
-
 
 class StartForm(StartWithBackground):
     key=forms.CharField(widget=forms.HiddenInput,max_length=100)
@@ -1101,415 +1002,6 @@ def start_invoice(actor, values):
     return d.start(actor,case_id,key,values['coverage'].pk,values['handoff'].pk,reference,revision)
 
 
-@login_required
-def create(request):
-    envelope=request.POST.get('definition',request.GET.get('definition','pmo-finance/v1'))
-    from apps.identity.factory_access import ALL_LINES, LINE_REFUSAL, REMOVED_LINES, may_start
-    if envelope in REMOVED_LINES:
-        return render(request,'factory/line_refused.html',{'message':REMOVED_LINES[envelope]},status=403)
-    if envelope in ALL_LINES and not may_start(request.user, envelope):
-        # D-217: the same base-role rule as the Start work list and the API, before any project or source is read.
-        return render(request,'factory/line_refused.html',{'message':LINE_REFUSAL},status=403)
-    if envelope == rfp_fresh_intake.LINE:
-        from .factory_fresh_bid_views import create as log_bid
-        return log_bid(request)
-    if envelope not in {line for line, _, _, _ in INTAKES}:raise Http404
-    if envelope=='rfp-response/v1':
-        from .factory_rfp_views import create as create_rfp
-        return create_rfp(request)
-    if envelope=='finance-accounts/v1':
-        from .factory_accounting_views import create as create_accounting
-        return create_accounting(request)
-    if envelope=='pmo-issues/v1':
-        from .factory_issue_views import create
-        return create(request)
-    if envelope=='pmo-minutes/v1':
-        from .factory_minutes_views import create
-        return create(request)
-    if envelope=='finance-ledger/v1':
-        from .factory_ledger_views import create
-        return create(request)
-    if envelope=='finance-schedules/v1':
-        from .factory_schedules_views import create
-        return create(request)
-    if envelope=='finance-ppe/v1':
-        from .factory_ppe_views import create
-        return create(request)
-    if envelope=='pmo-leadership-report/v1':
-        from .factory_leadership_views import ReportingProfileForm
-        form_class=ReportingProfileForm
-    if envelope=='pmo-weekly-report/v1':
-        from .factory_reporting_views import ReportingProfileForm
-        form_class=ReportingProfileForm
-    elif envelope=='finance-forecast/v1':
-        from .factory_forecast_views import create as create_forecast
-        return create_forecast(request)
-    if envelope=='finance-bu/v1':
-        from .factory_bu_views import create as create_bu
-        return create_bu(request)
-    if envelope=='finance-payroll/v1':
-        from .factory_payroll_views import create as create_payroll
-        return create_payroll(request)
-    if envelope=='pmo-escalation/v1':
-        from .factory_escalation_views import create
-        return create(request)
-    if envelope=='pmo-emergency/v1':
-        from .factory_emergency_views import create as create_emergency
-        return create_emergency(request)
-    if envelope=='pmo-change/v1':
-        from .factory_change_views import create as create_change
-        return create_change(request)
-    if envelope=='delivery-go-live/v1':
-        from .factory_go_live_views import create as create_go_live
-        return create_go_live(request)
-    if envelope=='delivery-closure/v1':
-        from .factory_closure_views import create as create_closure
-        return create_closure(request)
-    if envelope=='delivery-handover/v1':
-        from .factory_handover_views import create as create_handover
-        return create_handover(request)
-    if envelope=='delivery-archive/v1':
-        from .factory_archive_views import create as create_archive
-        return create_archive(request)
-    if envelope=='delivery-hypercare/v1':return create_delivery(request,envelope)
-    if envelope=='delivery-release/v1':return create_delivery(request)
-    if envelope=='commercial/v1':return create_commercial(request)
-    if envelope=='engagement/v1':
-        from .factory_engagement_views import create
-        return create(request)
-    if envelope=='pmo-leadership-report/v1':
-        from .factory_leadership_views import create
-        return create(request)
-    if envelope=='pmo-weekly-report/v1':
-        from .factory_reporting_views import create
-        return create(request)
-    if envelope=='planning/v1':return create_planning(request)
-    case_id=request.POST.get('case') if request.method=='POST' else request.GET.get('case')
-    try:form=StartForm(request.user,request.POST if request.method=='POST' else None,case_id)
-    except (ValueError,ValidationError):
-        form=StartForm(request.user,data={});form.is_valid();form.add_error(None,'Choose an available workspace.')
-    if request.method=='POST' and form.is_valid():
-        v=form.cleaned_data
-        try:
-            return submit_start(request, v, envelope, lambda: start_invoice(request.user, v))
-        except ValidationError as exc:form.add_error(None,str(exc))
-    response = assistant_origin(request, form, envelope)
-    if response is not None:
-        return response
-    return render(request,'factory/start.html',{'form':form,'available_cases':granted(request.user,['finance.read','factory.start']).filter(kind='project')})
-
-@login_required
-@require_http_methods(['GET','HEAD','POST'])
-def detail(request,work_id,focus=None):
-    from apps.core.read_observation import observation_scope
-
-    if request.method in ['GET', 'HEAD']:
-        with observation_scope():
-            return _detail(request, work_id, focus)
-    return _detail(request, work_id, focus)
-
-
-def _detail(request,work_id,focus=None):
-    from .screen_focus import SCREENS, require_action
-
-    work=visible(request.user,work_id=work_id).first()
-    if work is None:
-        if request.method in ('GET','HEAD'):
-            from apps.identity.work_access_views import unavailable
-            return unavailable(request,work_id)
-        raise Http404
-    if focus and focus not in SCREENS.get(work.definition, {}):
-        raise Http404
-    if work.definition=='process-handoff/v1':
-        from .native_station_views import detail
-        return detail(request,work)
-    if work.definition=='engagement/v1':
-        from .factory_engagement_views import detail as engagement_detail
-        return engagement_detail(request,work)
-    if work.definition=='rfp-response/v1':
-        from .factory_rfp_views import detail as rfp_detail
-        return rfp_detail(request,work,focus)
-    if work.definition=='finance-accounts/v1':
-        from .factory_accounting_views import detail as accounting_detail
-        return accounting_detail(request,work,focus)
-    if work.definition=='pmo-issues/v1':
-        from .factory_issue_views import detail
-        return detail(request,work)
-    if work.definition=='pmo-minutes/v1':
-        from .factory_minutes_views import detail
-        return detail(request,work,focus)
-    if work.definition=='finance-ledger/v1':
-        from .factory_ledger_views import detail
-        return detail(request,work,focus)
-    if work.definition=='finance-schedules/v1':
-        from .factory_schedules_views import detail
-        return detail(request,work,focus)
-    if work.definition=='finance-ppe/v1':
-        from .factory_ppe_views import detail
-        return detail(request,work,focus)
-    if work.definition=='finance-forecast/v1':
-        from .factory_forecast_views import detail as forecast_detail
-        return forecast_detail(request,work,focus)
-    if work.definition=='finance-bu/v1':
-        from .factory_bu_views import detail as bu_detail
-        return bu_detail(request,work,focus)
-    if work.definition=='finance-payroll/v1':
-        from .factory_payroll_views import detail as payroll_detail
-        return payroll_detail(request,work,focus)
-    if work.definition=='pmo-escalation/v1':
-        from .factory_escalation_views import detail
-        return detail(request,work,focus)
-    if work.definition=='pmo-leadership-report/v1':
-        from .factory_leadership_views import detail
-        return detail(request,work,focus)
-    if work.definition=='pmo-weekly-report/v1':
-        from .factory_reporting_views import detail
-        return detail(request,work,focus)
-    if work.definition=='pmo-emergency/v1':
-        from .factory_emergency_views import detail as emergency_detail
-        return emergency_detail(request,work,focus)
-    if work.definition=='pmo-change/v1':
-        from .factory_change_views import detail as change_detail
-        return change_detail(request,work)
-    if work.definition=='delivery-go-live/v1':
-        from .factory_go_live_views import detail as go_live_detail
-        return go_live_detail(request,work,focus)
-    if work.definition=='delivery-closure/v1':
-        from .factory_closure_views import detail as closure_detail
-        return closure_detail(request,work,focus)
-    if work.definition=='delivery-handover/v1':
-        from .factory_handover_views import detail as handover_detail
-        return handover_detail(request,work,focus)
-    if work.definition=='delivery-archive/v1':
-        from .factory_archive_views import detail as archive_detail
-        return archive_detail(request,work)
-    params=work_queue_params(request.GET,work=work)
-    return_queue,q=params['queue'],params['q']
-    if request.method=='POST':
-        try:
-            operation=request.POST.get('action');revision=int(request.POST.get('revision','0'))
-            require_action(work, focus, operation)
-            if operation=='observe_department' and work.definition!='planning/v1' or operation=='reassess' and work.definition not in ['planning/v1','commercial/v1','delivery-release/v1','delivery-hypercare/v1']:raise ValidationError('Choose an action available for this work')
-            if operation=='replace_preparation':
-                from .factory_invoice_intake import replace
-                from datetime import date
-                due=date.fromisoformat(request.POST['due_date']) if request.POST.get('due_date') else None
-                replace(request.user,work.pk,int(request.POST.get('preparation','0')),request.POST.get('reference',''),due,revision,request.POST.get('reason',''))
-            elif operation=='advance':
-                if work.definition in {'delivery-release/v1','delivery-hypercare/v1'}:
-                    from .factory_progress import set_progress
-                    set_progress(request.user,work.pk,revision,True)
-                    messages.success(request,'Release follow-up will continue in the background.' if
-                                     work.definition=='delivery-hypercare/v1' else 'Release work will continue in the background.')
-                    return redirect(request.get_full_path())
-                d.advance(request.user,work.pk,revision)
-            elif operation=='release_invoice':
-                from .factory_progress import queue_invoice_release
-                queue_invoice_release(request.user,work.pk,revision)
-                messages.success(request,'Invoice issuance and delivery queued. Check for the original receipts.')
-                return redirect(request.get_full_path())
-            elif operation=='invoice_comment':
-                from .factory_invoice_review import comment
-                comment(request.user,work.pk,int(request.POST.get('task','0')),
-                        int(request.POST.get('task_revision','0')),request.POST.get('comment',''))
-                messages.success(request,'Comment recorded for this invoice review.')
-                return redirect(request.get_full_path())
-            elif operation=='invoice_milestone_proof':
-                if work.definition!='pmo-finance/v1':raise ValidationError('Use the exact invoice evidence request')
-                from .factory_invoice_information_views import supply
-                supply(request,work)
-                messages.success(request,'Private milestone proof recorded. It does not approve the invoice.')
-                return redirect(request.get_full_path())
-            elif operation=='reassess':
-                if work.definition=='delivery-hypercare/v1':
-                    from .factory_hypercare import reassess
-                elif work.definition=='delivery-release/v1':
-                    from .factory_delivery import reassess
-                elif work.definition=='commercial/v1':
-                    from .factory_commercial import reassess
-                else:
-                    from .factory_planning import reassess
-                reassess(request.user,work.pk,revision,request.POST.get('reason',''))
-            elif operation=='observe_department':
-                from .factory_planning import observe_department
-                observe_department(request.user,work.pk,revision,int(request.POST.get('request','0')),int(request.POST.get('receipt','0')),int(request.POST.get('evidence','0')))
-            elif operation in ['department_input','department_effort_review','department_input_rules']:
-                if work.definition!='planning/v1':raise ValidationError('Planning work required.')
-                from .factory_planning import department_action
-                department_action(request.user,work.pk,revision,int(request.POST.get('case_revision','0')),operation,request.POST)
-            elif operation=='commercial_decision':
-                if work.definition!='commercial/v1':raise ValidationError('Commercial work required')
-                from .factory_commercial import decide
-                decide(request.user,work.pk,revision,request.POST.get('kind'),request.POST.get('target'),request.POST.get('verdict'),int(request.POST.get('evidence','0')),request.POST.get('note',''))
-            elif operation=='delivery_decision':
-                if work.definition!='delivery-release/v1':raise ValidationError('Delivery work required')
-                from .factory_delivery import decide
-                decide(request.user,work.pk,revision,request.POST.get('verdict'),int(request.POST.get('evidence','0')),request.POST.get('note',''),int(request.POST.get('case_revision','0')),request.POST.get('packet',''),
-                       issue_id=int(request.POST['blocking_issue']) if request.POST.get('blocking_issue') else None)
-            elif operation=='delivery_workaround':
-                if work.definition!='delivery-release/v1':raise ValidationError('Delivery work required')
-                from .factory_delivery import link_client_workaround
-
-                fields = {'return_id', 'issue_state_id', 'response_id', 'review_id'}
-                expected_fields = fields | {'action', 'revision', 'case_revision', 'note'}
-                if set(request.POST) - expected_fields - {'csrfmiddlewaretoken'} or any(
-                        len(request.POST.getlist(key)) != 1 for key in expected_fields):
-                    raise ValidationError('Choose the exact current return, issue and reviewed client response.')
-                link_client_workaround(request.user, work.pk, revision, int(request.POST['case_revision']),
-                                       **{key: int(request.POST[key]) for key in fields}, note=request.POST['note'])
-                messages.success(request, 'Client workaround linked for a fresh Planning decision.')
-                return redirect(request.get_full_path())
-            elif operation=='hypercare_observation':
-                if work.definition!='delivery-hypercare/v1':raise ValidationError('Release follow-up work required')
-                from .factory_hypercare import observe
-                kind=request.POST.get('kind')
-                if kind=='release':
-                    data={'readiness':int(request.POST['readiness']) if request.POST.get('readiness') else None,
-                        'released_at':request.POST.get('released_at',''),'reference':request.POST.get('reference',''),
-                        'evidence':int(request.POST.get('evidence','0')),'note':request.POST.get('note',''),
-                        'deployment_environment':request.POST.get('deployment_environment'),
-                        'private_log':int(request.POST['private_log']) if request.POST.get('private_log') else None}
-                elif kind=='acceptance':data={'receipt':int(request.POST.get('receipt','0')),'pm_signature':int(request.POST.get('pm_signature','0')),
-                    'client_signature':int(request.POST.get('client_signature','0')),'attestation':parse_attestation(request.POST.get('attestation','')),'packet':request.POST.get('packet',''),'note':request.POST.get('note','')}
-                else:raise ValidationError('Choose an actual release or go-live acceptance observation')
-                observe(request.user,work.pk,revision,int(request.POST.get('case_revision','0')),kind,data)
-            elif operation=='stability_source':
-                if work.definition!='delivery-hypercare/v1':raise ValidationError('Release follow-up work required')
-                from .factory_hypercare import record_stability
-                record_stability(request.user,work.pk,revision,int(request.POST.get('case_revision','0')),request.POST)
-            elif operation=='reconcile':d.reconcile(request.user,work.pk,revision)
-            elif operation=='stop_invoice_draft':
-                from .factory_invoice_cancellation import DraftStop, DraftStopForm
-                form = DraftStopForm(request.POST)
-                if not form.is_valid():raise ValidationError('Enter a reason of up to 2,000 characters and review the recorded invoice selection.')
-                d.manage(request.user, work.pk, revision, 'cancel', draft_stop=DraftStop(**form.cleaned_data))
-            elif operation in ['resume','cancel']:d.manage(request.user,work.pk,revision,operation)
-            elif operation=='adopt_profile':d.adopt_profile(request.user,work.pk,revision,int(request.POST.get('configuration','0')),request.POST.get('reason',''))
-            elif operation=='release_claim':
-                t=get_object_or_404(HumanTask,case=work.case,pk=request.POST.get('task'),factory_key__startswith=f'factory:{work.pk}:')
-                d.release_task_claim(request.user,t.pk,int(request.POST.get('task_revision','0')),request.POST.get('reason',''))
-            elif operation=='claim':
-                t=get_object_or_404(HumanTask,case=work.case,pk=request.POST.get('task'),factory_key__startswith=f'factory:{work.pk}:')
-                d.claim_task(request.user,t.pk,int(request.POST.get('task_revision','0')))
-            elif operation=='decide':
-                t=get_object_or_404(HumanTask,case=work.case,pk=request.POST.get('task'),factory_key__startswith=f'factory:{work.pk}:')
-                d.decide(request.user,t.pk,int(request.POST.get('task_revision','0')),request.POST.get('verdict'),int(request.POST.get('evidence','0')),request.POST.get('reason',''))
-            elif operation=='responsibility_recheck':
-                from .factory_routing import recheck
-                t=get_object_or_404(HumanTask,case=work.case,pk=request.POST.get('task'),factory_key__startswith=f'factory:{work.pk}:')
-                recheck(request.user,t.pk,int(request.POST.get('task_revision','0')),request.POST.get('reason',''))
-            elif operation=='information':
-                t=get_object_or_404(HumanTask,case=work.case,pk=request.POST.get('task'),factory_key__startswith=f'factory:{work.pk}:')
-                d.provide_information(request.user,t.pk,int(request.POST.get('task_revision','0')),int(request.POST.get('case_revision','0')),request.POST.get('kind'),request.POST.get('body',''),request.POST.get('source',''))
-            else:raise ValidationError('Choose a current available action')
-            messages.success(request,'Action recorded. Check the current work and receipt status.')
-            return redirect(request.get_full_path())
-        except (ValidationError,ValueError) as exc:
-            messages.error(request,' '.join(exc.messages) if isinstance(exc,ValidationError) else 'Review the current recorded references.')
-        work=get_object_or_404(visible(request.user, candidates=[work_id]),pk=work_id)
-    row=presentation(request.user,work)
-    if work.definition == 'pmo-finance/v1' and work.invoice_id:
-        from .factory_invoice_cancellation import eligible, existing_issue, readback
-        row['invoice_draft_stop'] = readback(request.user, work)
-        if row['invoice_draft_stop']:
-            row['next_action'] = 'Inspect the cancelled draft and recorded reason'
-            selected = row['invoice_draft_stop']['existing_invoice']
-            if selected and request.GET.get('existing_invoice') == str(selected.pk):
-                row['show_existing_invoice'] = True
-        elif row['can_cancel'] and focus != 'decision' and eligible(request.user, work, jobs=row['jobs']):
-            row['can_stop_invoice_draft'] = True
-            try:
-                issue = existing_issue(request.user, work)
-                row['invoice_stop_alternative'] = issue.invoice if issue else None
-            except (PermissionDenied, ValidationError):
-                pass
-    if work.definition == 'pmo-finance/v1' and focus in (None, 'decision'):
-        from .factory_invoice_review import annotate_comments, context
-        from .factory_invoice_information_views import decorate
-        row['invoice_context'] = None if row.get('invoice_draft_stop') else context(request.user, row)
-        decorate(request.user,row)
-        if focus == 'decision' and row['invoice_context']:
-            annotate_comments(row)
-            if request.method == 'POST' and request.POST.get('action') == 'invoice_comment':
-                row['comment_task'] = request.POST.get('task')
-                row['comment_draft'] = request.POST.get('comment', '')[:2000]
-    if focus is None and row.get('can_release_invoice'):
-        row.update(advance_label='Issue invoice', advance_action='release_invoice')
-    elif work.definition == 'pmo-finance/v1' and focus is None and row['can_advance'] and not row['jobs']:
-        from .factory_progress import ACTIVE, invoice_release_ready
-        from .models import FactoryProgress
-        if not FactoryProgress.objects.filter(work=work, status__in=ACTIVE).exists():
-            try:
-                if invoice_release_ready(work):
-                    row.update(advance_label='Issue invoice', advance_action='release_invoice',
-                               state='Approved; ready to send')
-            except (ValidationError, PermissionDenied):
-                pass
-    if work.definition=='delivery-hypercare/v1' and request.method=='POST' and request.POST.get('action')=='stability_source':
-        from .stability_forms import observation_forms
-        row['hypercare']['observation_forms']=observation_forms(request.user,work,request.POST)
-    from apps.agents.factory_catalogue import CATALOGUE
-    activities=[] if focus else list(work.activities.prefetch_related('attempts').order_by('pk'))
-    for activity in activities:
-        activity.title=CATALOGUE[activity.kind].title
-        for attempt in activity.attempts.all():
-            if work.definition=='delivery-hypercare/v1':
-                from .factory_hypercare import attempt_projection
-                attempt.display_result=attempt_projection(attempt)
-            elif work.definition=='delivery-release/v1':
-                from .factory_delivery import attempt_projection
-                attempt.display_result=attempt_projection(attempt)
-            elif work.definition=='planning/v1':
-                from .factory_planning import attempt_projection
-                attempt.display_result=attempt_projection(attempt)
-            elif work.definition=='commercial/v1':
-                from .factory_commercial import attempt_projection
-                attempt.display_result=attempt_projection(attempt)
-            attempt.summary='Activity started with current source references.' if attempt.phase=='started' else 'The activity could not continue.' if attempt.phase=='failed' else 'A native result or next activity was recorded.'
-            if attempt.result.get('verified'):
-                attempt.summary={'planning/v1':'The current planning artifact and internal delivery handoff match.',
-                    'commercial/v1':'Declared costing, the reviewed client version and its recipient receipts match.',
-                    'delivery-release/v1':'Native release-evidence readiness matches the current delivery prerequisites.',
-                    'delivery-hypercare/v1':'Current observations meet the configured stability criteria; closure and financial release remain separate.'}.get(work.definition,'Native invoice and delivery receipts match the expected output.')
-            elif attempt.result.get('dispatch_job'):attempt.summary='Processing was requested from the native invoice worker. Inspect receipts for the observed result.'
-            elif attempt.result.get('waiting')=='approval':attempt.summary='The exact publication packet is waiting for an eligible Finance decision.'
-            elif attempt.result.get('waiting')=='input':attempt.summary='A native information task records the missing source and configured resolver.'
-    proofs=public_evidence(Evidence.objects.filter(case=work.case,kind='invoice_review'))
-    job_ids=[j.pk for j in row['jobs']]
-    history=Audit.objects.filter(case=work.case,action__startswith='invoice.effect_',data__job__in=job_ids).order_by('pk')
-    if job_ids and work.definition == 'pmo-finance/v1':
-        from apps.finance.models import InvoiceDelivery, InvoiceIssue
-        receipts = {job_id: receipt_id for model in (InvoiceIssue, InvoiceDelivery)
-                    for job_id, receipt_id in model.objects.filter(invoice__case=work.case, job_id__in=job_ids)
-                    .values_list('job_id', 'pk')}
-        for job in row['jobs']:
-            job.receipt_id = receipts.get(job.pk)
-            job.needs_lookup = d.uncertain_job(job)
-    if work.definition=='planning/v1':
-        from apps.pmo import planning
-        row['planning']=planning.report(request.user,work.case_id)
-        row['packet']=work.source_head
-        try:planning.read(work.case,work.source_head,'packet','coordinate')
-        except (ValidationError,PermissionDenied):row['packet']=None
-        row['current_packet']=planning.latest(work.case,'packet')
-        from apps.pmo.planning_input_forms import panels as department_panels
-        row['department_panels']=department_panels(request.user,work.case,work.source_head,
-            row['planning'].get('department_inputs') if row['planning'].get('packet_id')==work.source_head_id else None,
-            request.POST,request.POST.get('action'))
-        from .factory_planning import owner_panels, readiness_progress
-        row['owner_panels']=owner_panels(request.user,work)
-        row['planning_progress']=readiness_progress(request.user,work,row['planning'])
-        from apps.pmo.models import DeliverySource
-        row['handoff']=DeliverySource.objects.filter(dossier__case=work.case,kind='scope_baseline',evidence_id=row['planning'].get('readiness_id')).first() if row['planning'].get('readiness_id') else None
-        row['can_read_routing_setup'] = work.status == 'owner_needed' and permitted(request.user, work, 'policy.read')
-    if work.definition == 'delivery-hypercare/v1':
-        from apps.pmo.delivery import release_observations
-        dossier_id = row['hypercare']['dossier'].pk
-        row['hypercare']['release_observation'] = release_observations(work.case, [dossier_id], request.user).get(dossier_id)
-    template='factory/hypercare_detail.html' if work.definition=='delivery-hypercare/v1' else 'factory/delivery_detail.html' if work.definition=='delivery-release/v1' else 'factory/commercial_detail.html' if work.definition=='commercial/v1' else 'factory/planning_detail.html' if work.definition=='planning/v1' else 'factory/detail.html'
-    response=render(request,template,{'case':work.case,'row':row,'activities':activities,'review_evidence':proofs,'effect_history':history,'can_configure':permitted(request.user,work,'policy.configure'),'queue':return_queue,'q':q,'as_of':timezone.now(),'focus':focus})
-    response['Cache-Control']='no-store';return response
-
 def responsibility_names(case,value,cache=None):
     """Nominations are readable facts, never authority; do not expose foreign accounts."""
     from apps.policy.factory_routing_validators import principal
@@ -1531,134 +1023,6 @@ def responsibility_names(case,value,cache=None):
         rows.append({'label':label,**fact})
     return rows
 
-def responsibility_context(request,case):
-    """Only authorised native work and bounded filters can become return navigation."""
-    query_key=request.GET.get('work','')
-    work_key=request.POST.get('work',query_key) if request.method=='POST' else query_key
-    if request.method=='POST' and query_key and work_key!=query_key:raise Http404
-    work=None
-    if work_key:
-        if not work_key.isascii() or not work_key.isdecimal() or len(work_key)>19 or not 1<=int(work_key)<=2**63-1:raise Http404
-        work=get_object_or_404(visible(request.user, candidates=[int(work_key)]),pk=int(work_key),case=case,definition='pmo-finance/v1')
-    values = {key: request.POST.get(key, request.GET.get(key, '')) for key in ('queue', 'q', 'line')}
-    params = work_queue_params(values, work=work)
-    suffix = '?' + urlencode({'work': work.pk, **params}) if work else ''
-    return {'selected_work': work, **params, 'configuration_url': request.path + suffix,
-            'return_url': reverse('factory_detail', args=[work.pk]) + '?' + urlencode(params) if work else None}
-
-class ResponsibilityForm(forms.Form):
-    availability_mode=forms.ChoiceField(required=False,label='Check reviewer availability?',choices=[('', 'Not decided'),
-        ('not_applied','Do not apply availability windows'),('current_window_required','Require a confirmed available window')],
-        help_text='When required, missing or unconfirmed periods hold only the affected decision. An absent reviewer needs an already authorised substitute.')
-    authority_mode=forms.ChoiceField(required=False,label='Who may review invoices?',choices=[('', 'Not decided'),
-        ('direct_only','Assigned Finance reviewers'),('direct_or_configured_delegate','Assigned Finance reviewers or configured delegates')],
-        help_text='Delegates still need current authority for this project, decision, amount, currency and dates. An unknown choice holds only the dependent review.')
-    process_owner_id=forms.ModelChoiceField(queryset=get_user_model().objects.none(),required=False,label='Invoice process owner')
-    activity_owner_id=forms.ModelChoiceField(queryset=get_user_model().objects.none(),required=False,label='Review routing owner')
-    policy_owner_id=forms.ModelChoiceField(queryset=get_user_model().objects.none(),required=False,label='Review policy owner')
-    governance_resolver_id=forms.ModelChoiceField(queryset=get_user_model().objects.none(),required=False,label='Responsibility resolver')
-    evidence=forms.ModelChoiceField(queryset=Evidence.objects.none(),label='Recorded configuration decision')
-    def __init__(self,case,*args,**kwargs):
-        super().__init__(*args,**kwargs)
-        from apps.policy.factory_routing_validators import principal,OWNERS
-        users=list(get_user_model().objects.filter(is_active=True,grant__case=case,grant__active=True,grant__action='factory.read').distinct())
-        for name in (*OWNERS,'governance_resolver_id'):
-            ids=[u.pk for u in users if principal(case,u.pk,name=='governance_resolver_id')]
-            self.fields[name].queryset=get_user_model().objects.filter(pk__in=ids).order_by('username')
-            self.fields[name].label_from_instance=lambda user:user.get_full_name() or user.username
-            self.fields[name].help_text='Leave blank when unknown. Selection does not grant permission to approve invoices.'
-        self.fields['evidence'].queryset=Evidence.objects.filter(case=case,kind='policy_decision')
-
-@login_required
-def responsibility_configuration(request,case_id):
-    from apps.core.views import accessible_case
-    from apps.policy.factory_routing_validators import COMPONENT as responsibility,OWNERS,METHOD_V2,METHOD_V3
-    from apps.policy.availability_forms import ReviewerAvailabilityForm
-    from apps.policy.reviewer_availability import draft_record as draft_availability
-    from apps.policy.reviewer_availability_validators import COMPONENT as AVAILABILITY
-    from apps.policy.impact import configuration as readable_configuration
-    from apps.policy.role_forms import InvoiceDelegationForm
-    from apps.policy.role_assignments import draft_invoice_delegation
-    case=accessible_case(request.user,case_id);d.access(request.user,case,'policy.configure')
-    context=responsibility_context(request,case)
-    binding=resolve(responsibility,case)
-    current_value=reference_values(binding.configuration)[0] if binding.status=='ACTIVE' else None
-    form=ResponsibilityForm(case,request.POST if request.method=='POST' and request.POST.get('action')=='draft' else None)
-    if not form.is_bound and current_value:form.initial['authority_mode']=current_value.get('authority_mode','direct_only')
-    if not form.is_bound and current_value:form.initial['availability_mode']=current_value.get('availability_mode','not_applied')
-    delegate_form=InvoiceDelegationForm(request.user,case,request.POST if request.method=='POST' and request.POST.get('action')=='invoice_delegation_draft' else None,prefix='invoice_delegate')
-    availability_form=ReviewerAvailabilityForm(request.user,case,request.POST if request.method=='POST' and request.POST.get('action')=='availability_draft' else None,prefix='reviewer_availability')
-    if request.method=='POST':
-        try:
-            if request.POST.get('action')=='draft' and form.is_valid():
-                value={name:form.cleaned_data[name].pk if form.cleaned_data[name] else None for name in (*OWNERS,'governance_resolver_id')}
-                method=(METHOD_V3 if 'availability_mode' in request.POST or current_value and current_value['method']==METHOD_V3 else
-                    current_value['method'] if 'authority_mode' not in request.POST and current_value else METHOD_V2)
-                value.update(definition='pmo-finance/v1',process_id='F30',activity='ACT10',method=method)
-                if method in [METHOD_V2,METHOD_V3]:value['authority_mode']=(current_value.get('authority_mode','direct_only') if 'authority_mode' not in request.POST and current_value else form.cleaned_data['authority_mode'] or None)
-                if method==METHOD_V3:value['availability_mode']=(current_value.get('availability_mode') if 'availability_mode' not in request.POST and current_value else form.cleaned_data['availability_mode'] or None)
-                draft_operator_policy(request.user,case.pk,responsibility,value,form.cleaned_data['evidence'].pk,timezone.now())
-                messages.success(request,'Responsibility draft saved for validation.');return redirect(context['configuration_url'])
-            elif request.POST.get('action')=='invoice_delegation_draft' and delegate_form.is_valid():
-                data=delegate_form.cleaned_data
-                draft_invoice_delegation(request.user,case.pk,delegate_form.record(),data['evidence'].pk,data['effective_from'],data['source_configuration'],data['replacement'] or None)
-                messages.success(request,'Invoice delegation draft saved. Review it before activation.');return redirect(context['configuration_url'])
-            elif request.POST.get('action')=='delegation_transition':
-                if not delegate_form.source_available:raise PermissionDenied('Current delegation source access required')
-                config=get_object_or_404(Configuration,case=case,component='D05.delegation_rules',pk=int(request.POST.get('configuration','0')))
-                readable_configuration(request.user,case.pk,config.pk)
-                transition(request.user,config.pk,request.POST.get('state'));return redirect(context['configuration_url'])
-            elif request.POST.get('action')=='availability_draft' and availability_form.is_valid():
-                data=availability_form.cleaned_data
-                draft_availability(request.user,case.pk,availability_form.record(),data['evidence'].pk,data['effective_from'],data['source_configuration'],data['replacement'] or None)
-                messages.success(request,'Availability draft saved for validation.');return redirect(context['configuration_url'])
-            elif request.POST.get('action')=='availability_transition':
-                if not availability_form.source_available:raise PermissionDenied('Current availability source access required')
-                config=get_object_or_404(Configuration,case=case,component=AVAILABILITY,pk=int(request.POST.get('configuration','0')))
-                readable_configuration(request.user,case.pk,config.pk)
-                transition(request.user,config.pk,request.POST.get('state'));return redirect(context['configuration_url'])
-            elif request.POST.get('action')=='transition':
-                config=get_object_or_404(Configuration,case=case,component=responsibility,pk=int(request.POST.get('configuration','0')))
-                transition(request.user,config.pk,request.POST.get('state'));return redirect(context['configuration_url'])
-        except (ValidationError,ValueError) as exc:
-            (delegate_form if request.POST.get('action')=='invoice_delegation_draft' else
-                availability_form if request.POST.get('action')=='availability_draft' else form).add_error(None,str(exc))
-    configs=list(Configuration.objects.filter(case=case,component=responsibility).prefetch_related('states').order_by('-pk'))
-    names_cache={}
-    can_activate=Grant.objects.filter(case=case,user=request.user,active=True,action='policy.activate').exists()
-    for config in configs:
-        state=max(config.states.all(),key=lambda s:s.pk,default=None);current=state.state if state else 'unknown'
-        config.current_status=current.capitalize()
-        config.can_validate=current=='draft';config.can_activate=can_activate and current=='validated';config.can_revoke=can_activate and current=='active'
-        try:config.settings_value=reference_values(config)[0] if config.envelope.get('value') is not None else None
-        except (ValidationError,KeyError,TypeError):config.settings_value=None
-        config.nominees=responsibility_names(case,config.settings_value,names_cache)
-        config.effective_at=parse_datetime(config.envelope.get('effective_from',''))
-    mode_label=lambda value:('Not decided' if value is None or value.get('authority_mode','direct_only') is None else
-        'Assigned Finance reviewers or configured delegates' if value.get('authority_mode')=='direct_or_configured_delegate' else 'Assigned Finance reviewers')
-    delegation_versions=[]
-    if delegate_form.source_available:
-        for config in Configuration.objects.filter(case=case,component='D05.delegation_rules').prefetch_related('states').order_by('-pk')[:20]:
-            try:readable_configuration(request.user,case.pk,config.pk)
-            except PermissionDenied:continue
-            state=max(config.states.all(),key=lambda s:s.pk,default=None);current=state.state if state else 'unknown'
-            config.current_status=current.capitalize();config.can_validate=current=='draft';config.can_activate=can_activate and current=='validated';config.can_revoke=can_activate and current=='active'
-            delegation_versions.append(config)
-    availability_versions=[]
-    if availability_form.source_available:
-        for config in Configuration.objects.filter(case=case,component=AVAILABILITY).prefetch_related('states').order_by('-pk')[:20]:
-            try:readable_configuration(request.user,case.pk,config.pk)
-            except PermissionDenied:continue
-            state=max(config.states.all(),key=lambda s:s.pk,default=None);current=state.state if state else 'unknown'
-            config.current_status=current.capitalize();config.can_validate=current=='draft';config.can_activate=can_activate and current=='validated';config.can_revoke=can_activate and current=='active'
-            availability_versions.append(config)
-    availability_label=('Not decided' if current_value is None or current_value.get('availability_mode','not_applied') is None else
-        'Confirmed available window required' if current_value.get('availability_mode')=='current_window_required' else 'Availability windows not applied')
-    context.update(case=case,form=form,configurations=configs,current_names=responsibility_names(case,current_value,names_cache),
-        current_configured=binding.status=='ACTIVE',current_authority_mode=mode_label(current_value),invoice_delegation_form=delegate_form,
-        delegation_versions=delegation_versions,reviewer_availability_form=availability_form,availability_versions=availability_versions,
-        current_availability_mode=availability_label,as_of=timezone.now())
-    response=render(request,'factory/responsibility.html',context);response['Cache-Control']='no-store';return response
 
 class ProfileForm(forms.Form):
     provider=forms.ChoiceField(required=False,label='Coordinator selection',choices=[('','Not decided'),('synthetic_factory_v1','Isolated test coordinator'),('governed_factory_v1','Configured coordinator')])
@@ -1691,95 +1055,6 @@ class ProfileForm(forms.Form):
         if value=='synthetic_factory_v1' and not self.case.synthetic:raise forms.ValidationError('Synthetic factory provider cannot activate for operational data')
         return value
 
-@login_required
-def configuration(request,case_id):
-    from apps.core.views import accessible_case
-    envelope=request.POST.get('definition',request.GET.get('definition','pmo-finance/v1'))
-    if envelope not in DEFINITIONS:raise Http404
-    spec=definition(envelope);component=spec['component']
-    case=accessible_case(request.user,case_id);d.access(request.user,case,'policy.configure',envelope)
-    form_class=ProfileForm
-    if envelope=='pmo-issues/v1':
-        class IssueProfileForm(ProfileForm):
-            reference_max_age_seconds=forms.IntegerField(required=False,min_value=1,max_value=31536000,label='Source observation maximum age in seconds (blank means unknown)',help_text='Use an explicit source-owner threshold only. No default freshness or SLA is inferred.')
-        form_class=IssueProfileForm
-    if envelope=='pmo-minutes/v1':
-        from .factory_minutes_views import MinutesProfileForm
-        form_class=MinutesProfileForm
-    elif envelope=='pmo-leadership-report/v1':
-        from .factory_leadership_views import ReportingProfileForm
-        form_class=ReportingProfileForm
-    elif envelope=='pmo-weekly-report/v1':
-        from .factory_reporting_views import ReportingProfileForm
-        form_class=ReportingProfileForm
-    elif envelope=='finance-forecast/v1':
-        from .factory_forecast_views import ForecastProfileForm
-        form_class=ForecastProfileForm
-    elif envelope=='finance-accounts/v1':
-        from .factory_accounting_views import AccountingProfileForm
-        form_class=AccountingProfileForm
-    elif envelope=='rfp-response/v1':
-        from .factory_rfp_views import RFPProfileForm
-        form_class=RFPProfileForm
-    form=form_class(case,request.POST if request.method=='POST' else None,definition=envelope)
-    if envelope in ['pmo-issues/v1','finance-ledger/v1','finance-bu/v1','engagement/v1','pmo-minutes/v1','pmo-escalation/v1','finance-schedules/v1','finance-ppe/v1','finance-payroll/v1','pmo-emergency/v1','pmo-change/v1','planning/v1','commercial/v1','delivery-release/v1','delivery-hypercare/v1','delivery-archive/v1','delivery-handover/v1','delivery-closure/v1','delivery-go-live/v1']:
-        for name in (['executor_id','information_resolver_id'] if envelope in ['pmo-issues/v1','finance-ledger/v1','finance-bu/v1','engagement/v1','finance-schedules/v1','finance-ppe/v1','finance-payroll/v1','planning/v1','delivery-release/v1','delivery-hypercare/v1'] else ['information_resolver_id']):
-            form.fields[name].widget=forms.HiddenInput();form.fields[name].disabled=True
-    if envelope in ['pmo-minutes/v1','pmo-escalation/v1','pmo-emergency/v1','pmo-change/v1','commercial/v1','delivery-handover/v1','delivery-go-live/v1']:
-        form.fields['executor_id'].label='Controlled document publisher'
-        form.fields['executor_id'].queryset=form.fields['executor_id'].queryset.filter(grant__case=case,grant__active=True,grant__action='document.publish').distinct()
-        if envelope in ['pmo-escalation/v1','pmo-emergency/v1','pmo-change/v1','delivery-handover/v1','delivery-go-live/v1']:
-            for action in ['case.read','issue.read' if envelope=='pmo-escalation/v1' else 'emergency.read' if envelope=='pmo-emergency/v1' else 'change.read' if envelope=='pmo-change/v1' else 'delivery.read']:
-                form.fields['executor_id'].queryset=form.fields['executor_id'].queryset.filter(grant__case=case,grant__active=True,grant__action=action).distinct()
-    if envelope in ['delivery-archive/v1','delivery-closure/v1']:
-        form.fields['executor_id'].label='Closure finaliser' if envelope=='delivery-closure/v1' else 'Archive operator'
-        for action in ['case.read','delivery.read','delivery.manage']:
-            form.fields['executor_id'].queryset=form.fields['executor_id'].queryset.filter(grant__case=case,grant__active=True,grant__action=action).distinct()
-    if request.method=='POST' and request.POST.get('action')=='draft' and form.is_valid():
-        value=dict(form.cleaned_data);proof=value.pop('evidence')
-        value['required_evidence_kinds']=[v.strip() for v in value['required_evidence_kinds'].split(',') if v.strip()]
-        for name in ['information_resolver_id','executor_id']+(['preparer_id'] if envelope in ['pmo-escalation/v1','pmo-weekly-report/v1','pmo-leadership-report/v1','finance-forecast/v1','delivery-go-live/v1','pmo-change/v1','pmo-emergency/v1'] else []):value[name]=value[name].pk if value[name] else None
-        if envelope=='finance-accounts/v1':
-            value['template_id']=value['template_id'].pk if value['template_id'] else None
-            for name in ['allocation_mode','audience','bu_metrics']:value[name]=value[name] or None
-            statement_contract=value.pop('statement_contract_id')
-            if 'statement_contract_id' in request.POST:
-                value['statement_contract_id']=statement_contract.pk if statement_contract else None
-        if envelope=='rfp-response/v1':
-            value['template_id']=value['template_id'].pk if value['template_id'] else None
-            value['route_key']=value['route_key'] or None
-        selected=value.pop('provider') or None
-        if 'provider' not in request.POST:selected='synthetic_factory_v1' if case.synthetic else None
-        value.update(definition=envelope,review_role=None if envelope in ['pmo-issues/v1','finance-ledger/v1','finance-bu/v1','engagement/v1','pmo-minutes/v1','pmo-escalation/v1','pmo-weekly-report/v1','pmo-leadership-report/v1','finance-schedules/v1','finance-ppe/v1','finance-forecast/v1','finance-payroll/v1','pmo-emergency/v1','pmo-change/v1','rfp-response/v1','planning/v1','commercial/v1','delivery-release/v1','delivery-hypercare/v1','delivery-archive/v1','delivery-handover/v1','delivery-closure/v1','delivery-go-live/v1'] else 'Finance',provider=selected)
-        try:
-            draft_operator_policy(request.user,case.pk,component,value,proof.pk,timezone.now());messages.success(request,'Draft saved. Validate it before activation.');return redirect(request.path+'?definition='+envelope)
-        except ValidationError as exc:form.add_error(None,str(exc))
-    elif request.method=='POST' and request.POST.get('action')=='transition':
-        try:pk=int(request.POST.get('configuration','0'))
-        except ValueError:messages.error(request,'Choose an available configuration version.');return redirect(request.path)
-        config=get_object_or_404(Configuration,case=case,component=component,pk=pk)
-        from apps.policy.models import ScopeApplication
-        from apps.policy.scopes import authorized as source_authorized
-        application=ScopeApplication.objects.select_related('source__configuration__case').filter(configuration=config).first()
-        if application:source_authorized(request.user,application.source.configuration.case,'policy.read')
-        try:transition(request.user,config.pk,request.POST.get('state'));return redirect(request.path+'?definition='+envelope)
-        except ValidationError as exc:messages.error(request,str(exc))
-    configs=list(Configuration.objects.filter(case=case,component=component).prefetch_related('states').order_by('-pk'))
-    can_activate=Grant.objects.filter(case=case,user=request.user,active=True,action='policy.activate').exists()
-    readable_configs=[]
-    from apps.policy.models import ScopeApplication
-    from apps.policy.scopes import authorized as source_authorized
-    for config in configs:
-        application=ScopeApplication.objects.select_related('source__configuration__case').filter(configuration=config).first()
-        if application:
-            try:source_authorized(request.user,application.source.configuration.case,'policy.read')
-            except PermissionDenied:continue
-        readable_configs.append(config)
-        current=max(config.states.all(),key=lambda s:s.pk).state
-        config.can_validate=current=='draft';config.can_activate=can_activate and current=='validated';config.can_revoke=can_activate and current=='active'
-        try:config.settings_value=reference_values(config)[0]
-        except (ValidationError,KeyError):config.settings_value=None
-    response=render(request,'factory/configuration.html',{'case':case,'form':form,'configurations':readable_configs,'definition':envelope,'definition_title':spec['title']});response['Cache-Control']='no-store';return response
 
 class PlanningStartForm(StartWithBackground):
     definition=forms.CharField(initial='planning/v1',widget=forms.HiddenInput)
@@ -1801,21 +1076,6 @@ class PlanningStartForm(StartWithBackground):
             self.fields['packet'].queryset=Evidence.objects.filter(pk=packet.pk) if packet else Evidence.objects.none()
             self.fields['packet'].label_from_instance=lambda e:'Planning packet, version '+str(e.version)
 
-def create_planning(request):
-    from .factory_planning import start
-    case_id=request.POST.get('case') if request.method=='POST' else request.GET.get('case')
-    try:form=PlanningStartForm(request.user,request.POST if request.method=='POST' else None,case_id)
-    except (ValueError,ValidationError):
-        form=PlanningStartForm(request.user,data={});form.is_valid();form.add_error(None,'Choose an available project.')
-    if request.method=='POST' and form.is_valid():
-        v=form.cleaned_data
-        try:
-            return submit_start(request, v, 'planning/v1', lambda: start(request.user,v['case'].pk,v['key'],v['packet'].pk,v['reference'],v['revision']))
-        except ValidationError as exc:form.add_error(None,str(exc))
-    response = assistant_origin(request, form, 'planning/v1')
-    if response is not None:
-        return response
-    return render(request,'factory/planning_start.html',{'form':form,'available_cases':granted(request.user,['planning.read','factory.start']).filter(kind='project')})
 
 class CommercialStartForm(StartWithBackground):
     definition=forms.CharField(initial='commercial/v1',widget=forms.HiddenInput)
@@ -1880,61 +1140,3 @@ def start_commercial(actor, values):
     if values['assistant_turn'] and work.request != {'intake': head.pk, 'reference': values['reference']}:
         raise ValidationError('Commercial work already exists with different inputs. Open it to record a correction.')
     return work
-
-
-def create_commercial(request):
-    case_id=request.POST.get('case') if request.method=='POST' else request.GET.get('case')
-    try:form=CommercialStartForm(request.user,request.POST if request.method=='POST' else None,case_id)
-    except (ValueError,ValidationError):
-        form=CommercialStartForm(request.user,data={});form.is_valid();form.add_error(None,'Choose an available project.')
-    if request.method=='POST' and form.is_valid():
-        v=form.cleaned_data
-        try:
-            return submit_start(request, v, 'commercial/v1', lambda: start_commercial(request.user, v))
-        except ValidationError as exc:form.add_error(None,'; '.join(exc.messages))
-    response = assistant_origin(request, form, 'commercial/v1')
-    if response is not None:
-        return response
-    return render(request,'factory/commercial_start.html',{'form':form,'available_cases':granted(request.user,['factory.start','commercial.prepare','costing.read','costing.source.read']).filter(kind='project')})
-
-
-class DeliveryStartForm(StartWithBackground):
-    definition=forms.CharField(initial='delivery-release/v1',widget=forms.HiddenInput)
-    key=forms.CharField(max_length=100,widget=forms.HiddenInput)
-    case=forms.ModelChoiceField(queryset=Case.objects.none(),label='Project')
-    dossier=forms.ModelChoiceField(queryset=Case.objects.none(),label='Delivery candidate')
-    reference=forms.CharField(max_length=100,label='Delivery work reference')
-    revision=forms.IntegerField(min_value=1,widget=forms.HiddenInput)
-    def __init__(self,actor,data=None,case_id=None):
-        from apps.pmo.models import DeliveryDossier
-        super().__init__(data=data,initial={'key':uuid4().hex})
-        cases=granted(actor,['factory.start','delivery.read','evidence.add']).filter(kind='project')
-        self.fields['case'].queryset=cases;self.fields['case'].label_from_instance=workspace_name
-        selected=cases.filter(pk=case_id).first() if case_id else None
-        self.fields['dossier'].queryset=DeliveryDossier.objects.filter(case=selected).select_related('candidate') if selected else DeliveryDossier.objects.none()
-        self.fields['dossier'].label_from_instance=lambda row:row.candidate.reference
-        if selected:self.fields['case'].initial=selected;self.fields['revision'].initial=selected.revision
-
-def create_delivery(request,envelope='delivery-release/v1'):
-    if envelope=='delivery-hypercare/v1':
-        from .factory_hypercare import start
-    else:
-        from .factory_delivery import start
-    case_id=request.POST.get('case') if request.method=='POST' else request.GET.get('case')
-    try:form=DeliveryStartForm(request.user,request.POST if request.method=='POST' else None,case_id)
-    except (ValueError,ValidationError):
-        form=DeliveryStartForm(request.user,data={});form.is_valid();form.add_error(None,'Choose an available project.')
-    form.fields['definition'].initial=envelope
-    if request.method=='GET' and request.GET.get('dossier'):
-        try:
-            if form.fields['dossier'].queryset.filter(pk=request.GET['dossier']).exists():form.fields['dossier'].initial=request.GET['dossier']
-        except (ValueError,ValidationError):messages.error(request,'Choose an available delivery candidate.')
-    if request.method=='POST' and form.is_valid():
-        v=form.cleaned_data
-        try:
-            return start_work(request, lambda: start(request.user, v['case'].pk, v['key'], v['dossier'].pk,
-                              v['reference'], v['revision']), v['background'])
-        except ValidationError as exc:form.add_error(None,str(exc))
-    return render(request,'factory/delivery_start.html',{'form':form,'definition':envelope,
-        'intake_title':'Start release follow-up' if envelope=='delivery-hypercare/v1' else 'Start delivery work',
-        'available_cases':granted(request.user,['factory.start','delivery.read','evidence.add']).filter(kind='project')})

@@ -553,7 +553,7 @@ def approve(request, work_id, *, body):
             factory.decide(actor, task.pk, task.revision, 'approve', proof.pk, 'Approved on the invoice page.')
         except PermissionDenied:
             raise Problem(403, 'forbidden', 'Only the Finance Lead named for this project approves invoices.') from None
-    # the factory carries on by itself: it issues the invoice with its PSL-INV number and files it (background work)
+    # A role-managed approval waits for a separate release. Other policies may allow automatic internal filing.
     from apps.workflows import factory_progress
 
     work.refresh_from_db()

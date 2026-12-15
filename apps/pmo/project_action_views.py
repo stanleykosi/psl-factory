@@ -1,19 +1,12 @@
 """Exact project action ownership and completion through the native meeting service."""
 from django import forms
-from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
-from django.core.paginator import Paginator
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods
+from django.shortcuts import get_object_or_404
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
 from apps.identity.services import active_case_grants, require, visible_cases
 
-from .meetings import action_timing, change_action
 from .models import ActionItem
 
 
@@ -72,42 +65,3 @@ def action_options(actor, case, state):
         if state.status in {'open', 'in_progress'}:
             choices.append(('complete', 'Complete action'))
     return choices, 'action.manage' in grants, not closed and state.owner_id is not None
-
-
-@login_required
-@require_http_methods(['GET', 'HEAD', 'POST'])
-@never_cache
-def show(request, case_id, item_id):
-    actor = request.user
-    case, item = load_action(actor, case_id, item_id)
-    state = item.current
-    choices, manages, has_open_owner = action_options(actor, case, state)
-    posted = request.POST if request.method == 'POST' else None
-    changing_owner = posted is not None and posted.get('operation') == 'reassign'
-    if changing_owner and not manages:
-        require(actor, case, 'action.manage')
-    form = ActionForm(case, state, choices, posted if not changing_owner else None) if choices else None
-    reassign_form = None
-    if manages and has_open_owner:
-        reassign_form = ActionForm(case, state, [('reassign', 'Change owner')],
-                                   posted if changing_owner else None, owner_only=True)
-        if not changing_owner and not reassign_form.fields['owner'].queryset.exists():
-            reassign_form = None
-    submitted = reassign_form if changing_owner else form
-    if changing_owner and submitted is None:
-        messages.error(request, 'The action changed. Review its current owner and status.')
-    if submitted is not None and submitted.is_bound and submitted.is_valid():
-        values = submitted.cleaned_data
-        owner = values.get('owner')
-        try:
-            change_action(actor, case.pk, item.pk, values['operation'], values['evidence'].pk, values['reason'],
-                          values['revision'], values['action_revision'], owner.pk if owner else None, values.get('due_at'))
-        except ValidationError as exc:
-            submitted.add_error(None, exc)
-        else:
-            messages.success(request, 'Project action updated.')
-            return redirect('design_project_action', case.pk, item.pk)
-    history = Paginator(item.states.select_related('owner','actor').order_by('-number'),20).get_page(request.GET.get('page'))
-    return render(request, 'design/project_action.html', {'case': case, 'item': item, 'state': state, 'form': form,
-                                                         'reassign_form': reassign_form, 'timing': action_timing(state),
-                                                         'history': history})

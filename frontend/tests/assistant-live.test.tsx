@@ -6,19 +6,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import type { Me } from '@/api/types';
+import { READ_TIMEOUT_MS, SEND_TIMEOUT_MS } from '@/features/assistant/api';
 import { AssistantContext } from '@/features/assistant/AssistantContext';
+import { AssistantHome } from '@/features/assistant/AssistantHome';
 import { ConversationList } from '@/features/assistant/ConversationList';
 import { DraftPanel } from '@/features/assistant/DraftPanel';
+import { hello } from '@/features/assistant/labels';
 import { NewConversation } from '@/features/assistant/NewConversation';
 import { ThreadPage } from '@/features/assistant/ThreadPage';
+import type { Conversation } from '@/features/assistant/types';
 import { useConversationList } from '@/features/assistant/useConversationList';
 // @ts-expect-error plain ESM module without type declarations
 import { assistantLive, assistantLiveLog, resetAssistantLive } from '../mock/assistant-live.mjs';
 import { useNodeUploads } from './assistant-bridge';
 
-const nav = vi.hoisted(() => ({ push: vi.fn() }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), search: '' }));
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/assistant', useRouter: () => ({ replace: vi.fn(), push: nav.push, prefetch: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/assistant', useRouter: () => ({ replace: vi.fn(), push: nav.push, prefetch: vi.fn() }), useSearchParams: () => new URLSearchParams(nav.search) }));
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const id = (n: number) => `96000000-0000-4000-8000-0000000096${String(n).padStart(2, '0')}`;
@@ -27,7 +31,7 @@ const caseOf = (n: number) => `00000000-0000-4000-8000-0000000096${String(n).pad
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 let scenario: string | undefined;
-let override: ((request: Request, url: URL) => Response | Promise<Response> | undefined) | undefined;
+let override: ((request: Request, url: URL) => Response | Promise<Response | undefined> | undefined) | undefined;
 let gate: Promise<void> | null = null;
 let fetchStub: ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>>;
 const writes = () => fetchStub.mock.calls.filter(([r]) => r.method === 'POST');
@@ -38,6 +42,9 @@ const sent = async (path?: RegExp) =>
       .map(async ([r]) => ({ path: new URL(r.url).pathname, body: r.headers.get('content-type')?.includes('json') ? (JSON.parse(await r.clone().text()) as Record<string, unknown>) : {} })),
   );
 const reads = (path: RegExp) => fetchStub.mock.calls.filter(([r]) => r.method === 'GET' && path.test(new URL(r.url).pathname));
+const fakes = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+// An unresponsive transport can even ignore the browser's cancellation signal.
+const stall = () => new Promise<Response>(() => {});
 
 beforeEach(() => {
   resetAssistantLive();
@@ -45,6 +52,7 @@ beforeEach(() => {
   override = undefined;
   gate = null;
   nav.push.mockClear();
+  nav.search = '';
   setCsrfToken('t');
   fetchStub = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
@@ -68,8 +76,12 @@ afterEach(() => {
 
 const AGENTS: Me['assistant_agents'] = ['tola', 'chidi', 'zainab'];
 const refresh = vi.fn(async () => undefined);
+const emptyList = () => ({
+  state: { status: 'ready' as const, items: [], asOf: '2026-11-26T09:00:00Z' }, refresh, retry: vi.fn(),
+  history: { archived: false, select: vi.fn(), more: vi.fn(), organize: vi.fn() },
+});
 function thread(conversationId: string, agents = AGENTS) {
-  const list = { state: { status: 'ready' as const, items: [], asOf: '2026-11-26T09:00:00Z' }, refresh, retry: vi.fn() };
+  const list = emptyList();
   return render(
     <AssistantContext.Provider value={{ me: {} as Me, agents, list, openNew: vi.fn(), showList: vi.fn() }}>
       <ThreadPage id={conversationId} />
@@ -112,6 +124,34 @@ describe('the list (AC1, AC2, AC3)', () => {
     expect(odd.textContent).not.toMatch(/No questions yet/);
   });
 
+  it('filters even a short history by agent, title, topic and team without fetching or opening a chat', () => {
+    const state = { ...listState([]), items: [
+      { ...row(1, 'answered'), title: 'Ọjọ Foods', topic: 'September accounts', agent: 'chidi' as const },
+      row(2, null),
+    ] };
+    render(<ConversationList state={state} onRetry={vi.fn()} pathname="/assistant" />);
+    const field = screen.getByRole('searchbox', { name: 'Find a conversation' });
+    const find = (value: string) => fireEvent.change(field, { target: { value } });
+    find('CHIDI   accounts ojo');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByRole('link').textContent).toContain('September accounts');
+    expect(screen.getByText('1 match')).toBeTruthy();
+    find('PMO');
+    expect(screen.getByRole('link').textContent).toContain('Title 2');
+    find('unrelated');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('No matching conversations.')).toBeTruthy();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it('the empty history rail does not repeat the action already provided by its parent', () => {
+    render(<ConversationList state={listState([])} onRetry={vi.fn()} pathname="/assistant" />);
+    expect(screen.getByText('No conversations yet.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New conversation' })).toBeNull();
+  });
+
   it('an empty list shows the empty state with New conversation; a body without items is a load error with Retry', async () => {
     const onNew = vi.fn();
     const { unmount } = render(<ConversationList state={listState([])} onRetry={vi.fn()} pathname="/assistant" onNew={onNew} />);
@@ -126,6 +166,213 @@ describe('the list (AC1, AC2, AC3)', () => {
     render(<ConversationList state={result.current.state} onRetry={vi.fn()} pathname="/assistant" onNew={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.queryByText('No conversations yet.')).toBeNull();
+  });
+});
+
+describe('personal conversation history', () => {
+  const base = '/api/v1/assistant/conversations';
+  const endpoint = (n: number) => base + '/' + id(n);
+  const option = (n: number) => within(document.querySelector<HTMLElement>('.as-entry[data-conversation="' + id(n) + '"]')!)
+    .getByRole('button', { name: /^Options for/ });
+  const tab = (name: 'Recent' | 'Archived') => screen.getByRole('radio', { name });
+  const menu = (name: string) => screen.getByRole('menuitem', { name });
+  const action = (n: number, name: string) => {
+    fireEvent.click(option(n));
+    fireEvent.click(menu(name));
+  };
+  function History({ current }: { current?: string }) {
+    const list = useConversationList();
+    return (
+      <AssistantContext.Provider value={{ me: {} as Me, agents: AGENTS, list, openNew: vi.fn(), showList: vi.fn() }}>
+        <ConversationList state={list.state} currentId={current} history={list.history} onRetry={list.retry} pathname="/assistant" />
+        {current && <ThreadPage id={current} />}
+      </AssistantContext.Provider>
+    );
+  }
+  async function openHistory(current?: string) {
+    render(<History current={current} />);
+    await screen.findByRole('link', { name: /Ojo Foods weekly report/ });
+  }
+
+  it('anchors keyboard actions to their own row and restores focus after dismissing a rename', async () => {
+    await openHistory();
+    const button = option(1);
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(menu('Rename'));
+    fireEvent.keyDown(menu('Rename'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(menu('Pin'));
+    fireEvent.keyDown(menu('Pin'), { key: 'Escape' });
+    expect(document.activeElement).toBe(button);
+    action(1, 'Rename');
+    const name = screen.getByRole('textbox', { name: 'Conversation name' });
+    expect(document.activeElement).toBe(name);
+    fireEvent.keyDown(name, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(button);
+    expect(writes()).toHaveLength(0);
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('renames only the selected chat and its open heading, limits length and resets with a blank name', async () => {
+    await openHistory(id(1));
+    await screen.findByRole('heading', { name: 'Ojo Foods weekly report' });
+    action(1, 'Rename');
+    const name = screen.getByRole('textbox', { name: 'Conversation name' });
+    const save = screen.getByRole('button', { name: 'Save name' }) as HTMLButtonElement;
+    fireEvent.change(name, { target: { value: 'x'.repeat(89) } });
+    expect(save.disabled).toBe(true);
+    expect(writes()).toHaveLength(0);
+    fireEvent.change(name, { target: { value: '  Ọjọ    <plan>  ' } });
+    fireEvent.click(save);
+    await screen.findByRole('heading', { name: 'Ọjọ <plan>' });
+    expect(screen.getByRole('link', { name: /Ọjọ <plan>/ }).getAttribute('href')).toBe('/assistant/' + id(1));
+    expect(document.querySelector('plan')).toBeNull();
+    expect(await sent()).toEqual([{ path: endpoint(1) + '/organize', body: { action: 'rename', name: 'Ọjọ <plan>' } }]);
+    expect(writes()[0][0].headers.get('X-CSRFToken')).toBe('t');
+    fireEvent.click(tab('Archived'));
+    await screen.findByText('No archived conversations.');
+    expect(screen.getByRole('heading', { name: 'Ọjọ <plan>' })).toBeTruthy();
+    fireEvent.click(tab('Recent'));
+    await screen.findByRole('link', { name: /Ọjọ <plan>/ });
+    const filter = screen.getByRole('searchbox', { name: 'Find a conversation' });
+    fireEvent.change(filter, { target: { value: 'ojo <plan>' } });
+    expect(screen.getByText('1 match')).toBeTruthy();
+    fireEvent.keyDown(filter, { key: 'Escape' });
+    action(1, 'Rename');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Conversation name' }), { target: { value: '  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    await screen.findByRole('heading', { name: 'Ojo Foods weekly report' });
+    expect((await sent())[1].body).toEqual({ action: 'rename', name: '' });
+    expect(screen.getByText('The report is drafted and waiting for the PMO review.')).toBeTruthy();
+  });
+
+  it('keeps server pin order, clears the pin on archive and restores the same conversation with its work', async () => {
+    await openHistory();
+    const top = () => screen.getAllByRole('link')[0].getAttribute('href');
+    action(8, 'Pin');
+    await waitFor(() => expect(top()).toBe('/assistant/' + id(8)));
+    expect(screen.getByText('Pinned')).toBeTruthy();
+    action(8, 'Unpin');
+    await waitFor(() => expect(top()).toBe('/assistant/' + id(1)));
+    action(8, 'Pin');
+    await screen.findByText('Pinned');
+    action(8, 'Archive');
+    await screen.findByText(/Moved to Archived/);
+    expect(screen.queryByRole('link', { name: /Started planning/ })).toBeNull();
+    fireEvent.click(tab('Archived'));
+    await screen.findByRole('link', { name: /Started planning/ });
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.queryByText('Pinned')).toBeNull();
+    expect(new URL(reads(/conversations$/).at(-1)![0].url).searchParams.get('archived')).toBe('1');
+    fireEvent.click(option(8));
+    expect(screen.queryByRole('menuitem', { name: 'Pin' })).toBeNull();
+    fireEvent.click(menu('Restore'));
+    await screen.findByText('No archived conversations.');
+    fireEvent.click(tab('Recent'));
+    await screen.findByRole('link', { name: /Started planning/ });
+    expect(screen.queryByText('Pinned')).toBeNull();
+    const details = assistantLive({ method: 'get', url: new URL('http://x' + endpoint(8)), persona: 'pm' })[1];
+    expect(details.messages[0].started_work_id).toBe(9601);
+    expect((await sent()).map((entry) => entry.body.action)).toEqual(['pin', 'unpin', 'pin', 'archive', 'restore']);
+  });
+
+  it('lets a person reply in an archived chat without silently restoring it', async () => {
+    await openHistory(id(1));
+    await screen.findByText('The report is drafted and waiting for the PMO review.');
+    action(1, 'Archive');
+    await screen.findByText(/Moved to Archived/);
+    fireEvent.click(tab('Archived'));
+    await screen.findByRole('link', { name: /Ojo Foods weekly report/ });
+    type('Follow up on this report');
+    send();
+    await screen.findByText('Working on it');
+    const detail = assistantLive({ method: 'get', url: new URL('http://x' + endpoint(1)), persona: 'pm' })[1];
+    expect(detail.archived).toBe(true);
+    expect(detail.messages.at(-1).question).toBe('Follow up on this report');
+    expect(tab('Archived').getAttribute('aria-checked')).toBe('true');
+    expect((await sent()).map((entry) => entry.path)).toEqual([endpoint(1) + '/organize', endpoint(1) + '/messages']);
+  });
+
+  it('checks a lost acknowledgement once, distinguishes an unwritten change and never replays it', async () => {
+    await openHistory();
+    scenario = 'wdrop';
+    action(1, 'Pin');
+    await screen.findByText('Pinned');
+    scenario = 'wdrop0';
+    action(1, 'Unpin');
+    await screen.findByText(/couldn’t confirm the change/);
+    expect(screen.getByText('Pinned')).toBeTruthy();
+    expect(writes()).toHaveLength(2);
+    const lookups = reads(/conversations\/[^/]+$/);
+    expect(lookups).toHaveLength(2);
+    for (const [request] of lookups) expect(request.url).toContain(endpoint(1) + '?compact=1');
+  });
+
+  it('uses the exact cursor, retains the filter on failure and searches newly loaded conversations', async () => {
+    // 16 additional owner-authorised conversations put two beyond the first 25.
+    for (let n = 40; n < 56; n += 1) {
+      const result = assistantLive({
+        method: 'post', url: new URL('http://x' + endpoint(n) + '/messages'), persona: 'pm', csrfOk: true,
+        rawBytes: Buffer.from(JSON.stringify({ text: 'Brief ' + n, open_with: 'chidi', idempotency_key: turn(n) })),
+      });
+      expect(result[0]).toBe(202);
+    }
+    await openHistory();
+    expect(screen.getAllByRole('link')).toHaveLength(25);
+    const filter = screen.getByRole('searchbox', { name: 'Find a conversation' });
+    fireEvent.change(filter, { target: { value: 'brief 40' } });
+    expect(screen.getByText('No matching conversations.')).toBeTruthy();
+    override = (_, url) => url.searchParams.has('before') ? json(503, {}) : undefined;
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Couldn’t load more conversations.');
+    expect((filter as HTMLInputElement).value).toBe('brief 40');
+    override = undefined;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const added = await screen.findByRole('link', { name: /Brief 40/ });
+    expect(document.activeElement).toBe(added);
+    expect(screen.getByText('1 match')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    const requests = reads(/conversations$/).map(([r]) => new URL(r.url).searchParams.get('before'));
+    expect(requests).toEqual([null, id(42), id(42)]);
+    fireEvent.keyDown(filter, { key: 'Escape' });
+    expect(screen.getAllByRole('link')).toHaveLength(27);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('ignores an older view still in flight and clears private items if sign-in expires', async () => {
+    await openHistory();
+    let finish!: (response: Response) => void;
+    const slow = new Promise<Response>((resolve) => (finish = resolve));
+    override = (_, url) => url.searchParams.get('archived') === '1' ? slow : undefined;
+    fireEvent.click(tab('Archived'));
+    await waitFor(() => expect(reads(/conversations$/)).toHaveLength(2));
+    const pending = reads(/conversations$/)[1][0];
+    fireEvent.click(tab('Recent'));
+    await screen.findByRole('link', { name: /Ojo Foods weekly report/ });
+    expect(pending.signal.aborted).toBe(true);
+    finish(json(200, { items: [], as_of: '2026-11-26T10:00:00Z' }));
+    scenario = '401';
+    action(1, 'Pin');
+    await screen.findByRole('link', { name: 'Sign in' });
+    expect(screen.queryByText('Ojo Foods weekly report')).toBeNull();
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('omits restricted names and does not claim success on a denied change', async () => {
+    override = (request, url) => {
+      if (url.pathname !== base || request.method !== 'GET') return;
+      const page = assistantLive({ method: 'get', url, persona: 'pm' })[1];
+      page.items[0].can_rename = false;
+      return json(200, page);
+    };
+    await openHistory();
+    fireEvent.click(option(1));
+    expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull();
+    scenario = 'w403';
+    fireEvent.click(menu('Archive'));
+    await screen.findByText('This conversation is no longer available to change.');
+    expect(screen.getByRole('link', { name: /Ojo Foods weekly report/ })).toBeTruthy();
+    expect(writes()).toHaveLength(1);
   });
 });
 
@@ -197,13 +444,16 @@ describe('reading a thread', () => {
     thread(id(9));
     expect(await screen.findByText('Working on it')).toBeTruthy();
     expect(screen.getByText('Waiting to start. Asked at 26 Nov 10:00 WAT')).toBeTruthy();
+    expect(document.querySelector('.as-agent--working .cmp-chat__avatar')).toBeTruthy();
     cleanup();
     thread(id(2));
     expect(await screen.findByText('Started 26 Nov 10:00 WAT')).toBeTruthy();
+    expect(document.querySelector('.as__pose[data-activity="working"] img')?.getAttribute('src')).toBe('/agents/chidi-working.png');
     cleanup();
     thread(id(1));
     expect(await screen.findByText('The report is drafted and waiting for the PMO review.')).toBeTruthy();
     expect(screen.getByText('Answered 26 Nov 10:00 WAT')).toBeTruthy();
+    expect(document.querySelector('.as-agent--working, .as-agent--waiting')).toBeNull();
     expect(screen.getByText('2 images attached')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/9651|9652/);
   });
@@ -212,20 +462,25 @@ describe('reading a thread', () => {
     thread(id(4));
     expect(await screen.findByText('I couldn’t complete this. Try again, or check that you still have access to this project.')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/internal text/);
+    expect(document.querySelector('.as-agent--cant .cmp-chat__cannot')).toBeTruthy();
+    expect(document.querySelector('.as-agent--working, .as-agent--waiting')).toBeNull();
     expect(screen.getByRole('button', { name: 'Ask a different question' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ask a different question' }));
     expect(document.activeElement).toBe(box());
     cleanup();
     thread(id(7));
-    expect(await screen.findByText('The records changed since I answered. Ask again for a current answer.')).toBeTruthy();
+    expect(await screen.findByText(/The records changed since I answered.*Replies apply to the latest request/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ask a different question' })).toBeNull();
-    // Ask again sends the same question once more, with a new key and no sources; the composer stays as it was.
     type('half-typed words');
-    fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    const [again] = await sent(/messages$/);
-    expect(again.body).toEqual({ text: 'Summarise the plan.', idempotency_key: expect.stringMatching(KEY), source_keys: [], image_upload_ids: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Return to draft' }));
     expect(box().value).toBe('half-typed words');
+    expect(document.activeElement).toBe(box());
+    type('');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose sources' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Return to draft' }));
+    expect(box().value).toBe('');
+    expect(writes()).toHaveLength(0);
     cleanup();
     override = (_r, url) => {
       if (url.pathname !== `/api/v1/assistant/conversations/${id(1)}`) return undefined;
@@ -276,32 +531,56 @@ describe('reading a thread', () => {
 describe('polling (AC8)', () => {
   const stubConversation = (replies: (call: number) => Response) => {
     let call = 0;
-    override = (_r, url) => (url.pathname === `/api/v1/assistant/conversations/${id(2)}` ? replies(++call) : undefined);
+    override = async (_r, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(2))) return replies(++call);
+      if (url.pathname.endsWith('/turns/' + turn(2))) {
+        const response = replies(++call);
+        return response.ok ? json(200, (await response.json()).messages[0]) : response;
+      }
+    };
   };
   const detail = (status: string) => json(200, { ...assistantLive({ method: 'get', url: new URL(`http://x/api/v1/assistant/conversations/${id(11)}`), persona: 'pm' })[1], conversation_id: id(2), agent: 'chidi', messages: [{ id: turn(2), question: 'Q?', status, answer: status === 'answered' ? 'Done.' : null, sources: [], at: '2026-11-26T09:00:00Z', started_at: null, finished_at: null, image_upload_ids: [], started_work_id: null, draft_url: null, transfer_url: null }] });
-  const conversationReads = () => reads(/conversations\/[^/]+$/).length;
-  const fakes = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+  const conversationReads = () => reads(/(conversations|turns)\/[^/]+$/).length;
 
-  it('reads at 3 s five times, then every 10 s, and stops when the answer arrives', async () => {
+  it('polls only the active message within a second, then stops when the answer arrives', async () => {
     fakes();
-    stubConversation((call) => detail(call < 8 ? 'running' : 'answered'));
+    stubConversation((call) => detail(call < 4 ? 'running' : 'answered'));
     thread(id(2));
     await screen.findByText('Working on it');
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(conversationReads()).toBe(1);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(reads(/turns\/[^/]+$/).length).toBeGreaterThanOrEqual(1);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(conversationReads()).toBe(2);
-    await vi.advanceTimersByTimeAsync(12_000);
-    expect(conversationReads()).toBe(6);
-    await vi.advanceTimersByTimeAsync(5_500);
-    expect(conversationReads()).toBe(6);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(conversationReads()).toBe(7);
-    await vi.advanceTimersByTimeAsync(13_000);
-    expect(conversationReads()).toBe(8);
     await screen.findByText('Done.');
+    expect(reads(/conversations\/[^/]+$/)).toHaveLength(1);
+    expect(reads(/turns\/[^/]+$/)).toHaveLength(3);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(conversationReads()).toBe(8);
+    expect(conversationReads()).toBe(4);
+  });
+
+  it('releases a stalled turn read, reports the interruption and recovers on the slower poll without another write', async () => {
+    fakes();
+    let firstPoll = true;
+    override = async (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(2))) return detail('running');
+      if (!url.pathname.endsWith('/turns/' + turn(2))) return;
+      if (firstPoll) {
+        firstPoll = false;
+        return stall();
+      }
+      return json(200, (await detail('answered').json()).messages[0]);
+    };
+    thread(id(2));
+    await screen.findByText('Working on it');
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + 800);
+    await screen.findByText('Couldn’t refresh this answer. Check your connection.');
+    expect(reads(/turns\//)).toHaveLength(1);
+    expect(reads(/turns\//)[0][0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(3100);
+    await screen.findByText('Done.');
+    expect(screen.queryByText(/Couldn’t refresh this answer/)).toBeNull();
+    expect(reads(/conversations\//)).toHaveLength(1);
+    expect(reads(/turns\//)).toHaveLength(2);
+    expect(writes()).toHaveLength(0);
   });
 
   it('waits while the tab is hidden and reads when it is visible again', async () => {
@@ -398,6 +677,7 @@ describe('asking (AC6, AC11, AC12)', () => {
     expect(box().value).toBe('What is the status of this project?');
     expect(await sent(/messages$/)).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Choose sources' }));
+    await screen.findByRole('checkbox', { name: 'Workspace' });
     const labels = ['Workspace', 'Weekly report', 'Milestone handoff', 'Current planning packet', 'Commercial requirements'];
     for (const label of labels) fireEvent.click(screen.getByRole('checkbox', { name: label }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Meeting notes' }));
@@ -437,6 +717,20 @@ describe('asking (AC6, AC11, AC12)', () => {
     expect(second.body.idempotency_key).toBe(first.body.idempotency_key);
     expect(assistantLiveLog().filter((e: { op: string }) => e.op === 'ask')).toHaveLength(1);
   }, 15_000);
+
+  it('treats an acknowledgement for another message as uncertain and keeps the existing thread draft', async () => {
+    thread(id(11));
+    await screen.findByRole('textbox', { name: /Message/ });
+    override = (_request, url) => url.pathname.endsWith('/messages')
+      ? json(202, { message_id: turn(2), status: 'answered', message: { id: turn(2), answer: 'Unrelated answer' } }) : undefined;
+    type('Show my priorities');
+    send();
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(box().value).toBe('Show my priorities');
+    expect(screen.queryByText('Unrelated answer')).toBeNull();
+    expect(writes()).toHaveLength(1);
+    expect(reads(/conversations\//)).toHaveLength(2);
+  });
 
   it('the assistant not being set up reads plainly, not as an error, and keeps the question', async () => {
     thread(id(11));
@@ -512,6 +806,37 @@ describe('images (AC13, AC14)', () => {
     expect((await sent(/messages$/))[0].body.image_upload_ids).toEqual([9651, 9652]);
   });
 
+  it('keeps the text, sources, uploaded file and message key for one explicit retry after a send timeout', async () => {
+    const make = await useNodeUploads();
+    thread(id(7));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose sources' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Workspace' }));
+    attach([make('plan.png')]);
+    type('Check this plan.');
+    const button = screen.getByRole('button', { name: 'Send' });
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBeNull());
+    const initial = reads(/conversations\//).length;
+    fakes();
+    override = (_request, url) => url.pathname.endsWith('/messages') ? stall() : undefined;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS + 100);
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(reads(/conversations\//)).toHaveLength(initial + 1);
+    expect(await sent(/messages$/)).toHaveLength(1);
+    expect(box().value).toBe('Check this plan.');
+    expect(screen.getByRole('button', { name: 'Remove plan.png' })).toBeTruthy();
+    override = undefined;
+    send();
+    await screen.findByText('Working on it');
+    const attempts = await sent(/messages$/);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0].body).toEqual({ text: 'Check this plan.', idempotency_key: expect.stringMatching(KEY),
+      source_keys: ['k'.repeat(63) + 'a'], image_upload_ids: [9651] });
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(uploads()).toHaveLength(1);
+  });
+
   it('a 415 shows the server’s message on that chip, does not count, and its id is not sent', async () => {
     const make = await useNodeUploads();
     thread(id(1));
@@ -549,8 +874,31 @@ describe('images (AC13, AC14)', () => {
 });
 
 describe('passing to another agent (AC20)', () => {
-  it('offers only the other agents the person may use and goes to the returned conversation', async () => {
+  it('opens a completed handoff at the linked message without starting another transfer', async () => {
+    override = (_request, url) => {
+      if (!url.pathname.endsWith('/conversations/' + id(6))) return;
+      const original = assistantLive({ method: 'get', url, persona: 'pm' })[1];
+      const message = { ...original.messages[0], transfer_url: '/assistant/' + id(3) + '/' };
+      return json(200, { ...original, messages: [message, { ...message, id: turn(7), transfer_url: null }] });
+    };
+    nav.search = 'assistant_turn=' + turn(6);
     thread(id(6), ['tola', 'chidi']);
+    const existing = await screen.findByRole('link', { name: 'Open the transferred conversation' });
+    expect(existing.getAttribute('href')).toBe('/assistant/' + id(3));
+    expect(document.activeElement?.id).toBe('as-turn-' + turn(6));
+    expect(screen.queryByRole('button', { name: /Pass to/ })).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('offers no transfer without an authorised target', async () => {
+    thread(id(6), ['tola', 'zainab']);
+    await screen.findByText('Invoices are prepared by Chidi.');
+    expect(screen.queryByRole('button', { name: /Pass to/ })).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('offers only the exact named agent and goes to the returned conversation', async () => {
+    thread(id(6), ['tola', 'chidi', 'zainab']);
     await screen.findByText('Invoices are prepared by Chidi.');
     expect(screen.queryByRole('button', { name: 'Pass to Tola' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Pass to Zainab' })).toBeNull();
@@ -716,5 +1064,727 @@ describe('the feature talks only to the live operations (AC21)', () => {
       }
     })();
     expect(found).toBe('');
+  });
+});
+
+describe('actionable chat', () => {
+  function home(agent: 'chidi' | 'tola', handoff?: (data?: Conversation) => void) {
+    const list = emptyList();
+    render(
+      <AssistantContext.Provider value={{ me: { name: 'Ayo Adele', destinations: [] } as unknown as Me, agents: [agent], list, handoff, openNew: vi.fn(), showList: vi.fn() }}>
+        <AssistantHome />
+      </AssistantContext.Provider>,
+    );
+  }
+  const detail = () => assistantLive({ method: 'get', url: new URL('http://x/api/v1/assistant/conversations/' + id(1)), persona: 'pm' })[1];
+  const first = () => detail().messages[0];
+  const report = (key: string) => ({
+    kind: 'reports', title: 'November workbook', status: 'Draft', refresh: false, as_of: '2026-11-26T09:00:00Z',
+    metrics: [{ label: 'Cash received', value: '₦1,200', detail: 'Matched' }, { label: 'October costs', value: 'Unknown', detail: 'Needs evidence' }],
+    links: [
+      { label: 'Download Excel', url: '/api/v1/assistant/turns/' + key + '/download', download: true },
+      { label: 'Open Finance', url: '/finance/reports', download: false },
+      { label: 'External', url: '//invalid.example', download: false },
+      { label: 'Another download', url: '/api/v1/assistant/turns/' + turn(3) + '/download', download: true },
+    ],
+    suggestions: ['Generate with gaps'],
+  });
+
+  it('greets people by name, without using email addresses or technical usernames', () => {
+    expect(hello('chidi', 'Ọlá')).toMatch(/^Hi Ọlá/);
+    expect(hello('chidi', 'user@example.com')).toBe('What do you need from Finance?');
+    expect(hello('tola', 'tola_demo')).toBe('What should we move forward?');
+  });
+
+  it('copies a stale confirmation for review without replaying it against the current proposal', async () => {
+    const previous = { ...first(), status: 'source_changed', question: 'Yes', answer: null, sources: [] };
+    const current = { ...first(), id: turn(2), question: 'Prepare another report', answer: 'Proceed with these gaps?',
+      result: { ...report(turn(2)), status: 'Your confirmation', links: [] } };
+    override = (_request, url) => url.pathname.endsWith('/conversations/' + id(1))
+      ? json(200, { ...detail(), messages: [previous, current] }) : undefined;
+    thread(id(1));
+    await screen.findByText('Your confirmation');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit before sending' }));
+    expect(box().value).toBe('Yes');
+    expect(document.activeElement).toBe(box());
+    expect(writes()).toHaveLength(0);
+    type('Which records are missing?');
+    send();
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const [reviewed] = await sent(/messages$/);
+    expect(reviewed.body).toEqual({ text: 'Which records are missing?', idempotency_key: expect.stringMatching(KEY), source_keys: [], image_upload_ids: [] });
+  });
+
+  it('navigates earlier questions without sending them again or disturbing the draft', async () => {
+    override = (_r, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: Array.from({ length: 7 }, (_, index) => ({
+          ...first(), id: turn(index + 1), question: 'Question ' + (index + 1),
+        })),
+      });
+    };
+    thread(id(1));
+    const jumps = await screen.findByRole('navigation', { name: 'In this chat' });
+    expect(within(jumps).getAllByRole('button')).toHaveLength(5);
+    type('Keep this draft');
+    fireEvent.click(within(jumps).getByRole('button', { name: /Question 3/ }));
+    expect(document.activeElement?.id).toBe('as-turn-' + turn(3));
+    expect(box().value).toBe('Keep this draft');
+    expect(writes()).toHaveLength(0);
+  });
+
+  it.each([
+    ['chidi', 'agent=chidi&process=F01', 'Explain F01'],
+    ['tola', 'agent=tola&process=P63&track=1', 'Track P63'],
+    ['chidi', 'agent=tola&process=P01', ''],
+    ['chidi', 'agent=chidi&process=F46', ''],
+    ['tola', 'agent=tola&process=P01%20send%20invoice', ''],
+  ] as const)('opens the %s guide as an editable question only, using %s', (agent, query, expected) => {
+    nav.search = query;
+    home(agent);
+    expect(box().value).toBe(expected);
+    type('A different question');
+    expect(box().value).toBe('A different question');
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('greets the person and makes an action editable before the first Send creates a thread', async () => {
+    home('chidi');
+    expect(await screen.findByRole('heading', { name: /Hi Ayo.*Finance/ })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Talk to' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Prepare a report/ }));
+    expect(box().value).toBe('Generate a report for me');
+    expect(writes()).toHaveLength(0);
+    type('Generate a report for last month');
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    const submit = screen.getByRole('button', { name: 'Send' });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    release();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const calls = await sent();
+    expect(calls).toHaveLength(1);
+    const opening = calls[0].path.split('/').at(-2);
+    expect(opening).toMatch(KEY);
+    expect(calls[0].path).toBe('/api/v1/assistant/conversations/' + opening + '/messages');
+    expect(nav.push).toHaveBeenCalledWith('/assistant/' + opening);
+    expect(calls[0].body).toEqual({
+      open_with: 'chidi', text: 'Generate a report for last month',
+      idempotency_key: expect.stringMatching(KEY), source_keys: [], image_upload_ids: [],
+    });
+    expect(calls[0].body.idempotency_key).not.toBe(opening);
+    expect(writes()[0][0].headers.get('X-CSRFToken')).toBe('t');
+    expect(reads(/conversations/)).toHaveLength(0);
+  });
+
+  it('recovers the exact first message by one compact read after a committed write loses its response', async () => {
+    const handoff = vi.fn<(data?: Conversation) => void>();
+    home('tola', handoff);
+    scenario = 'wdrop';
+    type('Where is my project?');
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const [write] = await sent();
+    const opening = write.path.split('/').at(-2);
+    expect(writes()).toHaveLength(1);
+    const lookups = reads(/conversations\//);
+    expect(lookups).toHaveLength(1);
+    const read = new URL(lookups[0][0].url);
+    expect(read.pathname).toBe('/api/v1/assistant/conversations/' + opening);
+    expect(read.searchParams.get('compact')).toBe('1');
+    expect(nav.push).toHaveBeenCalledWith('/assistant/' + opening);
+    expect(handoff.mock.calls[0][0]).toMatchObject({
+      conversation_id: opening, agent: 'tola', scope: 'department',
+      messages: [{ id: write.body.idempotency_key, question: 'Where is my project?', status: 'running' }],
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(['wdrop0', 'wdrop'])('after %s an explicit retry keeps both IDs when the read cannot confirm delivery', async (failure) => {
+    home('chidi');
+    scenario = failure;
+    if (failure === 'wdrop') {
+      override = (request) => request.method === 'GET' ? json(503, { code: 'unavailable', message: 'Offline' }) : undefined;
+    }
+    fireEvent.click(await screen.findByRole('button', { name: /My priorities.*Ask/ }));
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(box().value).toBe('What do I have left to do?');
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(writes()).toHaveLength(1);
+    expect(reads(/conversations\//)).toHaveLength(1);
+    scenario = undefined;
+    override = undefined;
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const calls = await sent();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
+    expect(assistantLiveLog().map((entry: { op: string }) => entry.op)).toEqual(['create', 'ask']);
+  });
+
+  it('times out a stalled opening and its compact check, then reuses both IDs only when Send is pressed again', async () => {
+    fakes();
+    home('chidi');
+    override = stall;
+    type('Which reports are ready?');
+    send();
+    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS + 100);
+    await screen.findByText('Checking whether your message arrived…');
+    expect(screen.queryByText(/Sending your question/)).toBeNull();
+    expect(nav.push).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0][0].signal.aborted).toBe(true);
+    const checks = reads(/conversations\//);
+    expect(checks).toHaveLength(1);
+    expect(checks[0][0].signal.aborted).toBe(true);
+    expect(new URL(checks[0][0].url).searchParams.get('compact')).toBe('1');
+    expect(box().value).toBe('Which reports are ready?');
+    expect(nav.push).not.toHaveBeenCalled();
+    override = undefined;
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const calls = await sent();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
+  });
+
+  it('uses a new opening and message key when the question changes after an uncertain write', async () => {
+    home('chidi');
+    scenario = 'wdrop';
+    override = (request) => request.method === 'GET' ? json(503, {}) : undefined;
+    type('Prepare the report');
+    send();
+    await screen.findByText(/couldn’t confirm it was sent/);
+    scenario = undefined;
+    override = undefined;
+    type('Show my priorities');
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const [original, changed] = await sent();
+    expect(changed.path).not.toBe(original.path);
+    expect(changed.body.idempotency_key).not.toBe(original.body.idempotency_key);
+    expect(changed.body).toMatchObject({ text: 'Show my priorities', open_with: 'chidi' });
+    expect(nav.push).toHaveBeenCalledWith('/assistant/' + changed.path.split('/').at(-2));
+  });
+
+  it('keeps a refused first question editable and creates no empty conversation', async () => {
+    home('chidi');
+    scenario = 'd403';
+    type('Check QuickBooks');
+    send();
+    await screen.findByText('You can’t use this assistant here.');
+    expect(box().value).toBe('Check QuickBooks');
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(assistantLiveLog()).toEqual([]);
+    expect(writes()).toHaveLength(1);
+    expect(reads(/conversations/)).toHaveLength(0);
+  });
+
+  it('shows sign-in if the session expires during the recovery read and never retries the write', async () => {
+    home('tola');
+    scenario = 'wdrop';
+    override = (request) => request.method === 'GET' ? json(401, { code: 'not_signed_in', message: 'Sign in' }) : undefined;
+    type('Where is the report?');
+    send();
+    await screen.findByRole('link', { name: 'Sign in' });
+    expect(writes()).toHaveLength(1);
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('hands an immediate Finance answer and its report to the new thread without a hydration read', async () => {
+    const handoff = vi.fn<(data?: Conversation) => void>();
+    home('chidi', handoff);
+    override = async (request, url) => {
+      if (!url.pathname.endsWith('/messages')) return;
+      const { text, idempotency_key: key } = await request.clone().json();
+      const conversation_id = url.pathname.split('/').at(-2);
+      const conversation = {
+        conversation_id, agent: 'chidi', scope: 'department', case_id: caseOf(2),
+        django_url: '/assistant/' + conversation_id, title: 'All your projects',
+        updated_at: '2026-11-26T09:00:00Z', last_status: 'answered',
+      };
+      const message = { ...first(), id: key, question: text, answer: 'Your workbook is ready.', result: report(key) };
+      return json(202, { message_id: key, status: 'answered', message, conversation });
+    };
+    type('Open my latest workbook');
+    send();
+    await waitFor(() => expect(handoff).toHaveBeenCalledTimes(1));
+    const [write] = await sent();
+    expect(handoff.mock.calls[0][0]).toMatchObject({
+      conversation_id: write.path.split('/').at(-2), last_status: 'answered',
+      messages: [{ id: write.body.idempotency_key, answer: 'Your workbook is ready.', result: { title: 'November workbook' } }],
+    });
+    expect(writes()).toHaveLength(1);
+    expect(reads(/assistant/)).toHaveLength(0);
+  });
+
+  it('will not hand off an opening for another agent or trust its immediate answer', async () => {
+    const handoff = vi.fn<(data?: Conversation) => void>();
+    home('chidi', handoff);
+    override = async (request, url) => {
+      if (!url.pathname.endsWith('/messages')) return;
+      const body = await request.clone().json();
+      return json(202, {
+        conversation: { ...detail(), conversation_id: url.pathname.split('/').at(-2), agent: 'tola', scope: 'department' },
+        message_id: body.idempotency_key, status: 'answered', message: { ...first(), id: body.idempotency_key },
+      });
+    };
+    type('Show my priorities');
+    send();
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(handoff).not.toHaveBeenCalled();
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(box().value).toBe('Show my priorities');
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('hands the server response to the new page without a second conversation read', async () => {
+    const handoff = vi.fn<(data?: Conversation) => void>();
+    home('chidi', handoff);
+    type('What can you see in QuickBooks?');
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const initial = handoff.mock.calls[0][0]!;
+    expect(initial.messages[0].question).toBe('What can you see in QuickBooks?');
+    cleanup();
+    const list = emptyList();
+    render(
+      <AssistantContext.Provider value={{ me: {} as Me, agents: ['chidi'], list, openNew: vi.fn(), showList: vi.fn(), first: initial, handoff }}>
+        <ThreadPage id={initial.conversation_id} />
+      </AssistantContext.Provider>,
+    );
+    expect(screen.getByText('Working on it')).toBeTruthy();
+    expect(handoff).toHaveBeenLastCalledWith();
+    expect(reads(/conversations\/[^/]+$/)).toHaveLength(0);
+    await screen.findByText('Here is what the records show for this project.', undefined, { timeout: 5000 });
+    expect(reads(/turns\//)).toHaveLength(2);
+    type('Show the breakdown');
+    send();
+    await screen.findByText('Working on it');
+    const [opened, resumed] = await sent();
+    expect(resumed.path).toBe(opened.path);
+    expect(resumed.body).not.toHaveProperty('open_with');
+    expect(resumed.body.idempotency_key).not.toBe(opened.body.idempotency_key);
+  }, 10000);
+
+  it('offers a fresh topic with the same agent without creating a record on view', async () => {
+    thread(id(1));
+    const link = await screen.findByRole('link', { name: 'New topic' });
+    expect(link.getAttribute('href')).toBe('/assistant?agent=tola');
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('keeps a restricted payroll review on its approved questions, including an empty menu', async () => {
+    const question = 'What are the approved totals in my received staff-cost report?';
+    let options: string[] = [];
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), agent: 'zainab', questions_only: true, question_options: options, messages: [],
+      });
+    };
+    const initial = thread(id(1));
+    await screen.findByText('There are no approved questions for this payroll report.');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Dictate|Attach|Send/ })).toBeNull();
+    initial.unmount();
+    options = [question];
+    thread(id(1));
+    const choice = await screen.findByRole('button', { name: question });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Dictate|Attach/ })).toBeNull();
+    fireEvent.click(choice);
+    expect(choice.getAttribute('aria-pressed')).toBe('true');
+    expect(writes()).toHaveLength(0);
+    send();
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect((await sent())[0].body).toMatchObject({ text: question, source_keys: [], image_upload_ids: [] });
+  });
+
+  it('reports server-named tool activity while keeping results private until answered', async () => {
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: [{ ...first(), status: 'running', result: { ...report(turn(1)), title: 'Reading QuickBooks', status: 'In progress' } }],
+      });
+    };
+    thread(id(1));
+    expect(await screen.findByText(/Reading QuickBooks.*In progress/)).toBeTruthy();
+    expect(screen.queryByText('Download Excel')).toBeNull();
+    expect(screen.queryByText('Cash received')).toBeNull();
+    expect(screen.queryByText('Generate with gaps')).toBeNull();
+    expect(screen.queryByText('The report is drafted and waiting for the PMO review.')).toBeNull();
+  });
+
+  it('sends a clearly labelled one-click read request from the PMO home', async () => {
+    home('tola');
+    const starter = await screen.findByRole('button', { name: /Available work.*Ask/ });
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(starter);
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    expect(writes()).toHaveLength(1);
+    expect((await sent(/\/messages$/))[0].body).toMatchObject({ text: 'What can I start?', open_with: 'tola' });
+  });
+
+  it('renders an immediate answer without rereading the thread and keeps untrusted text inert', async () => {
+    override = async (request, url) => {
+      if (!url.pathname.endsWith('/messages')) return;
+      const body = await request.clone().json();
+      const message = {
+        ...first(), id: body.idempotency_key, question: body.text, result: report(body.idempotency_key),
+        answer: '**Needs review**\n- Confirm cash\n- Check costs\n\n| Month | Total |\n| --- | ---: |\n| Dec | ₦400 |\n\n<script>donothing()</script>',
+      };
+      return json(202, { message_id: message.id, status: 'answered', message });
+    };
+    thread(id(1));
+    await screen.findByRole('textbox');
+    type('Check the latest report');
+    send();
+    expect((await screen.findByText('Needs review')).tagName).toBe('STRONG');
+    expect(screen.getByText('Check costs').tagName).toBe('LI');
+    const grid = screen.getByRole('region', { name: 'November workbook · Table 1' });
+    expect(grid.tabIndex).toBe(0);
+    expect(within(grid).getByRole('columnheader', { name: 'Total' }).getAttribute('scope')).toBe('col');
+    expect(within(grid).getByRole('cell', { name: '₦400' }).classList.contains('num')).toBe(true);
+    expect(screen.getByText('<script>donothing()</script>')).toBeTruthy();
+    expect(document.querySelector('.as-answer script')).toBeNull();
+    expect(screen.getByText('Unknown')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Finance' }).getAttribute('href')).toBe('/finance/reports');
+    expect(screen.queryByText('External')).toBeNull();
+    expect(screen.queryByText('Another download')).toBeNull();
+    expect(reads(/conversations\/[^/]+$/)).toHaveLength(1);
+    expect(new URL(reads(/conversations\/[^/]+$/)[0][0].url).searchParams.get('compact')).toBe('1');
+    expect(reads(/turns\//)).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with gaps' }));
+    expect(box().value).toBe('Generate with gaps');
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('compares signed amounts on a shared zero for each pair and offers an accessible table without another read', async () => {
+    const pair = {
+      current: 'November 2026', previous: 'October 2026', rows: [
+        { label: 'Net income', current: '−₦8.00', previous: '₦16.00', change: '−₦24.00', current_bar: -500, previous_bar: 1000 },
+        { label: 'Book cash', current: '₦0.00', previous: '₦0.00', change: 'Unchanged', current_bar: 0, previous_bar: 0 },
+      ],
+    };
+    const result = { ...report(turn(1)), kind: 'books', title: 'Financial overview', comparison: pair };
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result }] });
+    };
+    thread(id(1));
+    const chart = await screen.findByRole('figure');
+    const bars = chart.querySelectorAll<HTMLElement>('.as-measure__axis > span');
+    expect(Array.from(bars).map(s => [s.style.left, s.style.width])).toEqual([
+      ['25%', '25%'], ['50%', '50%'], ['0%', '0%'], ['0%', '0%'],
+    ]);
+    const readsBefore = reads(/conversations/).length;
+    fireEvent.click(within(chart).getByRole('button', { name: 'Show as table' }));
+    const table = within(chart).getByRole('table');
+    expect(within(table).getAllByRole('columnheader').map(s => s.textContent)).toEqual(['Measure', 'November 2026', 'October 2026', 'Change']);
+    expect(within(table).getByText('−₦24.00')).toBeTruthy();
+    fireEvent.click(within(chart).getByRole('button', { name: 'Show bars' }));
+    expect(within(chart).getByText('Unchanged')).toBeTruthy();
+    expect(reads(/conversations/)).toHaveLength(readsBefore);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('copies the report with its evidence and downloads only a protected workbook on request', async () => {
+    await useNodeUploads();
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    const oldClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    let expired = false;
+    try {
+      override = (_request, url) => {
+        if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result: report(turn(1)) }] });
+        if (url.pathname.endsWith('/download')) return expired ? json(403, {}) : new Response(new Uint8Array([80, 75, 3, 4]), {
+          headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="approved.xlsx"' },
+        });
+      };
+      thread(id(1));
+      const reportCard = await screen.findByRole('region', { name: 'November workbook' });
+      expect(within(reportCard).getByRole('button', { name: 'Download Excel' })).toBeTruthy();
+      fireEvent.click(within(reportCard).getByRole('button', { name: 'Copy report' }));
+      await screen.findByText('Copied');
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('October costs — Unknown — Needs evidence'));
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Weekly report'));
+      expect(reads(/\/download$/)).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Download Excel' }));
+      await waitFor(() => expect(saved).toEqual(['approved.xlsx']));
+      await screen.findByText('Download started');
+      const request = reads(/\/download$/)[0][0];
+      expect(new URL(request.url).pathname).toBe('/api/v1/assistant/turns/' + turn(1) + '/download');
+      expect(request.cache).toBe('no-store');
+      expect(request.credentials).toBe('same-origin');
+      expired = true;
+      fireEvent.click(await screen.findByRole('button', { name: 'Download Excel' }));
+      await screen.findByText(/couldn’t download this version/);
+      expect(screen.queryByText('Download started')).toBeNull();
+      expect(saved).toHaveLength(1);
+    } finally {
+      click.mockRestore();
+      if (oldClipboard) Object.defineProperty(navigator, 'clipboard', oldClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('saves a private original only as an exact attachment, never inline or from another turn', async () => {
+    await useNodeUploads();
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    const original = (id: string) => '/assistant/turns/' + id + '/finance-original';
+    let disposition = 'attachment; filename="PSL-Finance-original-9.pdf"';
+    try {
+      override = (_request, url) => {
+        if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result: {
+          ...report(turn(1)), kind: 'lines', title: 'Finance original', links: [
+            { label: 'Download original', url: original(turn(1)), download: true },
+            { label: 'Other file', url: original(turn(2)), download: true },
+          ],
+        } }] });
+        if (url.pathname === original(turn(1))) return new Response(new Uint8Array([37, 80, 68, 70, 45]), {
+          headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': disposition },
+        });
+      };
+      thread(id(1));
+      const button = await screen.findByRole('button', { name: 'Download original' });
+      expect(screen.queryByText('Other file')).toBeNull();
+      expect(reads(/\/finance-original$/)).toHaveLength(0);
+      fireEvent.click(button);
+      await waitFor(() => expect(saved).toEqual(['PSL-Finance-original-9.pdf']));
+      const request = reads(/\/finance-original$/)[0][0];
+      expect(request.cache).toBe('no-store');
+      expect(request.credentials).toBe('same-origin');
+      expect(request.redirect).toBe('error');
+      disposition = 'inline; filename="PSL-Finance-original-9.pdf"';
+      fireEvent.click(button);
+      await screen.findByText(/couldn’t download this version/);
+      expect(saved).toHaveLength(1);
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it.each([
+    ['bid', '/api/v1/work/17/bid-submission/pdf/82', 'application/pdf', [37, 80, 68, 70, 45], 'bid.pdf'],
+    ['scope', '/api/v1/work/18/sow/pdf', 'application/pdf', [37, 80, 68, 70, 45], 'scope.pdf'],
+    ['emergency', '/api/v1/work/19/emergency/report.pdf', 'application/pdf', [37, 80, 68, 70, 45], 'emergency.pdf'],
+    ['tracker', '/api/v1/projects/' + id(1) + '/issues/template', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      [80, 75, 3, 4], 'tracker.xlsx'],
+    ['original PDF', '/cases/' + id(1) + '/rfp/intake/77/attachment/', 'application/octet-stream',
+      [37, 80, 68, 70, 45], 'PSL-received-bid.pdf'],
+    ['original Word', '/cases/' + id(1) + '/rfp/intake/78/attachment/', 'application/octet-stream',
+      [80, 75, 3, 4], 'PSL-received-bid.docx'],
+  ] as const)('downloads the protected %s only when the expected file bytes are returned', async (name, path, type, bytes, expected) => {
+    await useNodeUploads();
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    let invalid = false;
+    try {
+      override = (_request, url) => {
+        if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result: {
+          ...report(turn(1)), kind: 'lines', title: 'Project output',
+          links: [{ label: 'Download ' + name, url: path, download: true }],
+        } }] });
+        if (url.pathname === path.replace(/\/$/, '')) return new Response(new Uint8Array(invalid ? [1, 2, 3] : bytes), {
+          headers: { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="' + (type === 'application/octet-stream' ? 'private.docx' : expected) + '"' },
+        });
+      };
+      thread(id(1));
+      const button = await screen.findByRole('button', { name: 'Download ' + name });
+      fireEvent.click(button);
+      await waitFor(() => expect(saved).toEqual([expected]));
+      invalid = true;
+      fireEvent.click(button);
+      await screen.findByText(/couldn’t download this version/);
+      expect(saved).toHaveLength(1);
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it('uses a waiting pose for a server-requested decision without suggesting approval', async () => {
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: [{ ...first(), answer: 'Review the selected details.',
+          result: { ...report(turn(1)), status: 'Check before I proceed', links: [] } }],
+      });
+    };
+    thread(id(1));
+    await screen.findByText('Check before I proceed');
+    expect(document.querySelector('.as-agent--waiting .psl-tag--person')).toBeTruthy();
+    expect(document.querySelector('.as__pose img')?.getAttribute('src')).toBe('/agents/tola-waiting.png');
+    expect(document.querySelector('.psl-tag--done, .as-agent--working')).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('checks only an older report on request and cannot reopen a prior confirmation or displace a newer reply', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    const waiting = { ...report(turn(1)), status: 'Preparing', refresh: true, links: [], suggestions: ['Confirm old action'] };
+    const newer = { ...first(), id: turn(2), question: 'Advice please', answer: 'Use shorter payment terms.',
+      result: { ...waiting, kind: 'guidance', status: 'No company records used', title: 'General guidance',
+        metrics: [], refresh: false, suggestions: ['Make it shorter'] } };
+    const prior = { ...first(), id: turn(1), result: waiting };
+    let ready = false;
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [prior, newer] });
+      if (url.pathname.endsWith('/turns/' + turn(1))) return json(200, ready ? { ...prior, result: report(turn(1)) } : prior);
+    };
+    thread(id(1));
+    const check = await screen.findByRole('button', { name: 'Check progress' });
+    expect(screen.getByText('No company records used')).toBeTruthy();
+    expect(screen.queryByText('Confirm old action')).toBeNull();
+    type('Keep this draft');
+    fireEvent.click(check);
+    fireEvent.click(check);
+    await screen.findByText(/Checked at/);
+    await vi.advanceTimersByTimeAsync(13000);
+    expect(reads(/turns\//)).toHaveLength(1);
+    ready = true;
+    fireEvent.click(check);
+    await screen.findByRole('button', { name: 'Download Excel' });
+    expect(screen.queryByRole('button', { name: 'Check progress' })).toBeNull();
+    expect(screen.queryByText('Generate with gaps')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Make it shorter' })).toBeTruthy();
+    expect(screen.getByText('Use shorter payment terms.')).toBeTruthy();
+    expect(box().value).toBe('Keep this draft');
+    expect(reads(/turns\//)).toHaveLength(2);
+    expect(reads(/conversations\/[^/]+$/)).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('monitors a running report, then stops as soon as the latest edition is available', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, { ...detail(), messages: [{ ...first(), result: { ...report(turn(1)), refresh: true, status: 'In preparation', links: [] } }] });
+      if (url.pathname.endsWith('/turns/' + turn(1))) return json(200, { ...first(), result: report(turn(1)) });
+    };
+    thread(id(1));
+    await screen.findByText('In preparation');
+    expect(screen.queryByText('Download Excel')).toBeNull();
+    await vi.advanceTimersByTimeAsync(3200);
+    await screen.findByRole('button', { name: 'Download Excel' });
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(reads(/turns\//)).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it.each([
+    ['chidi', 'business-unit-reports/81', 'Unit allocation', 'NGN 0'],
+    ['tola', 'shared-bids/74/releases/4', 'Published bid', '<b>Shared terms</b>\nhttps://foreign.example'],
+  ] as const)('opens %s evidence on demand, denies a stale re-open and never renders source markup', async (agent, suffix, label, value) => {
+    const url = '/api/v1/projects/' + caseOf(1) + '/assistant/' + suffix;
+    let visible = true;
+    override = (request, target) => {
+      if (target.pathname.endsWith('/conversations/' + id(1))) {
+        return json(200, { ...detail(), agent, messages: [{ ...first(), sources: [{ label, django_url: url }] }] });
+      }
+      if (target.pathname === url && request.method === 'GET') {
+        return visible ? json(200, { title: label, scope: 'Current release only', entries: [{ label: 'Approved entry', value }], secret: 'Private field' })
+          : json(404, { code: 'not_found', message: 'Private detail' });
+      }
+    };
+    thread(id(1));
+    const action = await screen.findByRole('button', { name: 'View source · ' + label });
+    expect(reads(/assistant\/(?:business-unit-reports|shared-bids)\//)).toHaveLength(0);
+    fireEvent.click(action);
+    await screen.findByText('Current release only');
+    const region = screen.getByRole('region', { name: label });
+    expect(region.textContent).toContain(value);
+    expect(region.querySelector('a, b, script')).toBeNull();
+    expect(region.textContent).not.toContain('Private field');
+    expect(reads(/assistant\/(?:business-unit-reports|shared-bids)\//)[0][0].cache).toBe('no-store');
+    fireEvent.click(screen.getByRole('button', { name: 'Close source · ' + label }));
+    expect(screen.queryByText('Current release only')).toBeNull();
+    visible = false;
+    fireEvent.click(screen.getByRole('button', { name: 'View source · ' + label }));
+    await screen.findByText(/I couldn’t open this source/);
+    expect(screen.queryByText('Approved entry')).toBeNull();
+    expect(screen.queryByText('Private detail')).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('shows no action for malformed, cross-project, wrong-agent or unsupported evidence metadata', async () => {
+    const root = '/api/v1/projects/' + caseOf(1) + '/assistant/';
+    const share = root + 'shared-bids/74/releases/9';
+    const sources = [share.replace(caseOf(1), caseOf(2)), share + '?next=/my-work', share + '/edit', share.replace('/74/', '/0/'),
+      root + 'business-unit-reports/83', root + 'other/4'].map((django_url, i) => ({ label: 'Source ' + i, django_url }));
+    override = (_r, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: [{ ...first(), sources }],
+      });
+    };
+    thread(id(1));
+    fireEvent.click(await screen.findByText('View 6 sources'));
+    expect(await screen.findByText('Source 0')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /View source ·/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Source \d/ })).toBeNull();
+    expect(reads(/projects\/.+\/assistant\//)).toHaveLength(0);
+  });
+
+  it('shows a plain explanation when a department bid no longer has readable text', async () => {
+    const url = '/api/v1/projects/' + caseOf(2) + '/assistant/shared-bids/31/releases/7';
+    override = (_request, target) => {
+      if (target.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), scope: 'department', messages: [{ ...first(), sources: [{ label: 'Bid', django_url: url }] }],
+      });
+      if (target.pathname === url) return json(200, { title: 'Shared bid', scope: 'Current release', entries: [] });
+    };
+    thread(id(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'View source · Bid' }));
+    expect(await screen.findByText('There’s no readable text in this release.')).toBeTruthy();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('offers a follow-up with Chidi until a document is selected and after it is removed', async () => {
+    const make = await useNodeUploads();
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), agent: 'chidi', messages: [{ ...first(), result: { ...report(turn(1)), upload_case_id: caseOf(5) } }],
+      });
+    };
+    thread(id(1));
+    await screen.findByRole('button', { name: 'Attach documents' });
+    expect(box().placeholder).toBe('Reply to Chidi…');
+    fireEvent.change(document.querySelector('input[data-cmp-attach]')!, { target: { files: [make('ledger.pdf', 'application/pdf')] } });
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Uploading ledger.pdf' })).toBeNull());
+    expect(box().placeholder).toBe('Add a note about the files…');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove ledger.pdf' }));
+    expect(box().placeholder).toBe('Reply to Chidi…');
+    expect(await sent(/\/messages$/)).toHaveLength(0);
+  });
+
+  it('sends only document IDs from the exact server-selected case, bounded by number and size', async () => {
+    const make = await useNodeUploads();
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), messages: [{ ...first(), result: { ...report(turn(1)), upload_case_id: caseOf(5) } }],
+      });
+    };
+    thread(id(1));
+    await screen.findByRole('button', { name: 'Attach documents' });
+    const choose = (files: File[]) => fireEvent.change(document.querySelector('input[data-cmp-attach]')!, { target: { files } });
+    expect(screen.queryByRole('button', { name: 'Choose sources' })).toBeNull();
+    choose([make('photo.png', 'image/png')]);
+    expect(screen.getByText(/Choose a document in the requested format/)).toBeTruthy();
+    expect(box().placeholder).toBe('Reply to Tola…');
+    expect(writes()).toHaveLength(0);
+    choose([make('huge.pdf', 'application/pdf', 5 * 1024 * 1024 + 1)]);
+    expect(screen.getByText(/Documents can be up to 5 MB/)).toBeTruthy();
+    expect(writes()).toHaveLength(0);
+    choose([1, 2, 3, 4].map((n) => make('minutes' + n + '.pdf', 'application/pdf')));
+    expect(screen.getByText('Up to 3 documents')).toBeTruthy();
+    type('Use these files');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('aria-disabled')).toBe(false));
+    send();
+    await waitFor(() => expect(writes()).toHaveLength(4));
+    expect((await sent(/\/files$/)).map((entry) => entry.path)).toEqual(Array(3).fill('/api/v1/cases/' + caseOf(5) + '/files'));
+    const body = (await sent(/\/messages$/))[0].body;
+    expect(body.image_upload_ids).toEqual([]);
+    expect((body.file_upload_ids as number[]).sort()).toEqual([9651, 9652, 9653]);
+    expect(JSON.stringify(body)).not.toContain('.pdf');
   });
 });

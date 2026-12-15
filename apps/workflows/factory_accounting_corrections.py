@@ -2,7 +2,6 @@
 from urllib.parse import urlencode
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit
@@ -28,9 +27,7 @@ def predecessor(work):
 
 
 def url(work):
-    return reverse('factory_create') + '?' + urlencode({
-        'definition': accounting.DEFINITION, 'case': work.case_id, 'correction': work.pk,
-    })
+    return f'/work/{work.pk}'
 
 
 def selection(actor, work):

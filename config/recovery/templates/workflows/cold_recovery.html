@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Recovery requests{% endblock %}
+{% block content %}
+  <h1>Recovery requests</h1>
+  <p>Use a separately provisioned empty target and the supplied references. Keep keys and passwords out of these forms.</p>
+  <p>Recovery leaves sign-in and outbound work disabled on the recovered target. Do not start the regular application there.</p>
+  <p>Independent criteria · <strong>{{ policy_status }}</strong></p>
+  <details><summary>Recovery criteria schema</summary><pre>{{ value_schema }}</pre></details>
+  {% include 'commands.html' %}
+  <h2>Sealed requests</h2>
+  <ul>
+    {% for p in plans %}
+      <li><a href="{% url 'cold_recovery_report' case.pk p.pk %}">{{ p }}</a> · Archive SHA-256 {{ p.payload.archive_sha256 }}</li>
+    {% empty %}<li>No requests captured.</li>{% endfor %}
+  </ul>
+  <h2>Recovery jobs</h2>
+  <ul>
+    {% for j in jobs %}
+      <li>#{{ j.pk }} · {{ j.status }} · Attempts {{ j.attempts }}</li>
+    {% empty %}<li>No jobs queued.</li>{% endfor %}
+  </ul>
+{% endblock %}

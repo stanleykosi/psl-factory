@@ -12,7 +12,6 @@ from unittest.mock import patch
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import close_old_connections, connection, connections
 from django.test import TransactionTestCase, override_settings
-from django.urls import reverse
 
 from adapters import case_uploads, openrouter
 from adapters.factory_invoices import MockFactoryInvoiceAdapter
@@ -21,7 +20,7 @@ from apps.agents.specialist_models import SpecialistPacket, SpecialistReading
 from apps.finance.models import Invoice, InvoiceDelivery, InvoiceIssue
 from apps.identity.models import Grant
 from apps.workflows import factory_progress
-from apps.workflows.models import FactoryAttempt, FactoryProgress
+from apps.workflows.models import FactoryAttempt
 from tests.factory_helpers import approve, fixture
 from tests.obligation_helpers import identified
 
@@ -141,21 +140,9 @@ class LoopSetup:
         data = fixture(tokens_per_call=650, username="specialist-source-preparer")
         self.actor, self.work = data["actor"], data["work"]
         self.client.force_login(self.actor)
-        data["case"].refresh_from_db()
-        request = {
-            "case": data["case"].pk,
-            "key": self.work.key,
-            "revision": data["case"].revision,
-            "reference": self.work.request["reference"],
-            "handoff": data["handoff"].pk,
-            "coverage": data["coverage"].pk,
-        }
-        self.assertRedirects(
-            self.client.post(reverse("factory_create"), request),
-            reverse("factory_detail", args=[self.work.pk]),
-            fetch_redirect_response=False,
-        )
-        self.job = FactoryProgress.objects.get(work=self.work)
+        # The fixture creates the native invoice work. Queue that exact item
+        # through the same progress service used by POST /api/v1/work.
+        self.job = factory_progress.set_progress(self.actor, self.work.pk, self.work.revision, True, initial=True)
         return data
 
     def reach_wait(self):
@@ -169,18 +156,14 @@ class LoopSetup:
     def resolve(self, packet):
         state = packets.inspect(packet, self.actor)
         self.assertEqual(state["state"], "review")
-        url = reverse("resolve_source_findings", args=[self.work.pk, packet.pk])
-        self.assertRedirects(
-            self.client.post(
-                url,
-                {
-                    "digest": state["digest"],
-                    "reason": "I checked the synthetic source against the milestone. Finance must review the invoice.",
-                },
-            ),
-            reverse("factory_detail", args=[self.work.pk]),
-            fetch_redirect_response=False,
-        )
+        api = f"/api/v1/work/{self.work.pk}/invoice-source-review"
+        response = self.client.post(api, {
+            "packet_id": packet.pk,
+            "digest": state["digest"],
+            "reason": "I checked the synthetic source against the milestone. Finance must review the invoice.",
+        }, content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json(), {"work_id": self.work.pk, "packet_id": packet.pk})
         packet.refresh_from_db()
         self.assertEqual(packet.reviewer, self.actor)
 
@@ -294,10 +277,13 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
         self.verify_outcome(data)
         self.assertEqual(self.provider.call_count, SpecialistReading.objects.count())
         first = packet.members.order_by("pk").first()
-        link = reverse("specialist_report", args=[self.work.pk, first.pk])
-        self.assertEqual(hashlib.sha256(self.client.get(link).content).hexdigest(), first.sha256)
+        # The reading remains available only while its exact source and
+        # project permissions are current, including after workflow completion.
+        memory.current(first, self.actor)
+        self.assertEqual(hashlib.sha256(case_uploads.read(first)).hexdigest(), first.sha256)
         Grant.objects.filter(case=self.work.case, user=self.actor, action="agent.extract").update(active=False)
-        self.assertEqual(self.client.get(link).status_code, 404)
+        with self.assertRaises(PermissionDenied):
+            memory.current(first, self.actor)
 
     @patch.dict(os.environ, PSL_OPENROUTER_COORDINATION="1")
     def test_invoice_has_one_exact_scoped_retry_without_approving_or_losing_source_focus(self):
@@ -345,10 +331,11 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
         self.assertEqual(self.reach_wait(), "waiting")
         with self.assertRaises(ValidationError):
             packets.acknowledge(self.actor, self.work.pk, packet.pk, "stale", "review")
-        page = self.client.get(reverse("factory_detail", args=[self.work.pk]))
-        self.assertContains(page, "Resolve source findings")
         api = f"/api/v1/work/{self.work.pk}/invoice-source-review"
-        review = self.client.get(api).json()["review"]
+        response = self.client.get(api)
+        self.assertEqual(response.status_code, 200, response.content)
+        review = response.json()["review"]
+        self.assertIsNotNone(review)
         self.assertEqual(review["packet_id"], packet.pk)
         self.assertEqual(len(review["reports"]), 2)
         self.assertTrue(any("Two source dates conflict" in row["text"] for row in review["reports"]))

@@ -6,7 +6,8 @@ This only prepares the files. No credentials or working tree files are read.
 param(
     [Parameter(Mandatory)]
     [ValidatePattern('^[0-9a-f]{9,40}$')]
-    [string] $Revision
+    [string] $Revision,
+    [switch] $ArchiveOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,11 +23,17 @@ function Export-FactoryArchive {
     $archive = Join-Path $target "$Service.tar"
     git archive --format=tar "--prefix=$Service/" -o $archive $commit -- @Sources
     if ($LASTEXITCODE -ne 0) { throw "Could not archive $Service" }
-    tar -xf $archive -C $target
+    if ($ArchiveOnly) {
+        # Compact Railway uploads use the archive directly and derive their image from the same Dockerfile.
+        $dockerfile = if ($Service -eq 'worker') { 'worker/deploy/worker/Dockerfile' } else { 'api/Dockerfile' }
+        tar -xf $archive -C $target $dockerfile
+    } else {
+        tar -xf $archive -C $target
+    }
     if ($LASTEXITCODE -ne 0) { throw "Could not extract $Service" }
 }
 
-$server = @('apps', 'adapters', 'config', 'contracts', 'fixtures', 'reference', 'legacy_ui',
+$server = @('apps', 'adapters', 'config', 'contracts', 'fixtures', 'reference',
             'manage.py', 'SOURCE-MANIFEST.json', 'requirements.lock', 'requirements.deploy.txt',
             'scripts/railway-worker.sh')
 Export-FactoryArchive -Service 'worker' -Sources ($server + 'deploy/worker/Dockerfile')
@@ -40,6 +47,8 @@ Export-FactoryArchive -Service 'api' -Sources ($server + 'Dockerfile')
 $client = Join-Path $target 'frontend.tar'
 git archive --format=tar -o $client $commit -- frontend
 if ($LASTEXITCODE -ne 0) { throw 'Could not archive frontend' }
-tar -xf $client -C $target
-if ($LASTEXITCODE -ne 0) { throw 'Could not extract frontend' }
+if (-not $ArchiveOnly) {
+    tar -xf $client -C $target
+    if ($LASTEXITCODE -ne 0) { throw 'Could not extract frontend' }
+}
 Write-Output "Packaged API, worker and frontend for $commit in $target"

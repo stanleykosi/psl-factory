@@ -8,14 +8,13 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.test import TestCase,TransactionTestCase,Client
 from django.db import transaction,DatabaseError,close_old_connections
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Audit
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
 from apps.policy import role_assignments as nominations,pilot,pilot_bindings as bindings
 from apps.policy.services import transition,decision_authority,role_policy,resolve
-from apps.policy.models import Configuration,PilotBinding
+from apps.policy.models import PilotBinding
 from apps.documents import controlled
 from apps.documents.models import ControlledReview,Publication
 from apps.pmo.models import Decision
@@ -107,25 +106,54 @@ class RoleGuardTests(TestCase):
             self.assertEqual(p.states.latest('pk').state,'draft')
             self.assertEqual(resolve('D05.delegation_rules',f['c']).configuration.pk,f['delegation'].pk)
 
-    def test_typed_delegation_ui_drafts_without_activation_and_boolean_false_binding_is_valid(self):
-        f=fixture(own_role=True);a,b,c=f['a'],f['b'],f['c'];client=Client(enforce_csrf_checks=True);client.force_login(a)
-        url=reverse('policy',args=[c.pk]);self.assertContains(client.get(url),'Open delegations and add a draft')
-        self.assertEqual(client.post(url,{}).status_code,403)
-        value=deepcopy(f['value']);value['delegate_eligibility']={'roles':f['config']['delegate_combined_roles'],
-            'valid_from':(timezone.now()-timedelta(minutes=1)).isoformat(),'valid_until':(timezone.now()+timedelta(minutes=10)).isoformat()}
-        response=client.post(url,{'action':'delegations_draft','delegations':json.dumps([value]),'evidence':f['e']['policy_decision'].pk,
-            'effective_from':timezone.now().isoformat(),'csrfmiddlewaretoken':client.cookies['csrftoken'].value})
-        self.assertEqual(response.status_code,302);draft=Configuration.objects.filter(case=c,component='D05.delegation_rules').latest('pk')
-        self.assertEqual(draft.states.latest('pk').state,'draft');self.assertEqual(resolve('D05.delegation_rules',c).configuration.pk,f['delegation'].pk)
-        p=selection(a,c);p['operations']=['role.decision.evaluate'];p['participants'].append({'user_id':b.pk,'actions':['case.read']})
-        selected=pilot.configure(a,c.pk,p);url=reverse('pilot_bindings',args=[c.pk,selected.pk]);self.assertContains(client.get(url),'Evaluate explicit scoped delegation')
-        example=json.loads((settings.BASE_DIR/'fixtures/pilot-bindings.json').read_text());d=example['deployment'];technical=pilot_preflight.technical()
-        response=client.post(url,dict(operation='role.decision.evaluate',participant=b.pk,expected_revision=rev(c),role='Finance',decision_action='approve',
-            deployment_ref=d['ref'],revision=d['revision'],web_key_ref=d['web_key_ref'],worker_key_ref=d['worker_key_ref'],families=d['families'],freshness_seconds=d['freshness_seconds'],
-            csrfmiddlewaretoken=client.cookies['csrftoken'].value,**{key:technical[key] for key in ['source_identity','schema_identity','database_identity']}))
-        self.assertEqual(response.status_code,302);binding=PilotBinding.objects.get()
-        self.assertIs(binding.payload['guards'][0]['arguments']['delegated'],False)
-        self.assertEqual(bindings.report(a,c,selected)['native_guards'][0]['state'],'READY_AT_OBSERVATION')
+    def test_delegation_draft_requires_configuration_access_and_does_not_activate(self):
+        f = fixture(own_role=True)
+        a, b, c = f['a'], f['b'], f['c']
+        value = deepcopy(f['value'])
+        value['delegate_eligibility'] = {
+            'roles': f['config']['delegate_combined_roles'],
+            'valid_from': (timezone.now() - timedelta(minutes=1)).isoformat(),
+            'valid_until': (timezone.now() + timedelta(minutes=10)).isoformat(),
+        }
+        args = (c.pk, [value], f['e']['policy_decision'].pk, timezone.now())
+        with self.assertRaises(PermissionDenied):
+            nominations.draft_delegations(b, *args)
+        draft = nominations.draft_delegations(a, *args)
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(a)
+        url = f'/api/v1/setup/{c.pk}/policy-configurations'
+        versions = client.get(url, {'component': 'D05.delegation_rules'})
+        self.assertEqual(versions.status_code, 200, versions.content)
+        item = versions.json()['items'][0]
+        self.assertEqual((item['id'], item['state'], item['actions']), (draft.pk, 'draft', ['validated']))
+        attempt = client.post(f'{url}/{draft.pk}/review', {
+            'case_revision': rev(c), 'state_id': item['state_id'], 'transition': 'validated',
+        }, content_type='application/json')
+        self.assertEqual((attempt.status_code, attempt.json()['code']), (403, 'csrf_failed'))
+        self.assertEqual(draft.states.latest('pk').state, 'draft')
+        self.assertEqual(resolve('D05.delegation_rules', c).configuration.pk, f['delegation'].pk)
+        self.assertEqual(check(f, b, delegated=True)['state'], 'HELD')
+
+    def test_direct_finance_binding_preserves_explicit_boolean_false(self):
+        f = fixture(own_role=True)
+        a, b, c = f['a'], f['b'], f['c']
+        plan = selection(a, c)
+        plan['operations'] = ['role.decision.evaluate']
+        plan['participants'].append({'user_id': b.pk, 'actions': ['case.read']})
+        selected = pilot.configure(a, c.pk, plan)
+        example = json.loads((settings.BASE_DIR / 'fixtures/pilot-bindings.json').read_text())
+        technical = pilot_preflight.technical()
+        expected = {key: technical[key] for key in ('source_identity', 'schema_identity', 'database_identity')}
+        binding = bindings.configure(a, c.pk, selected.pk, {
+            'format': 'psl.pilot-bindings/v1',
+            'guards': [{'operation': 'role.decision.evaluate', 'user_id': b.pk, 'arguments': {
+                'expected_revision': rev(c), 'role': 'Finance', 'decision_action': 'approve', 'delegated': False,
+            }}],
+            'deployment': dict(example['deployment'], expected=expected),
+        })
+        binding.refresh_from_db()
+        self.assertIs(binding.payload['guards'][0]['arguments']['delegated'], False)
+        self.assertEqual(bindings.report(a, c, selected)['native_guards'][0]['state'], 'READY_AT_OBSERVATION')
 
     def test_nonapprove_variants_use_only_current_explicit_action_matrix(self):
         from tests.document_helpers import artifact

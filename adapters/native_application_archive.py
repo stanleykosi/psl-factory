@@ -145,12 +145,35 @@ def inventory(db, sanitized=False):
 
 
 def canonical_definition(value):
-    # pg_dump/reparse distributes varchar[] -> text[] casts over literal arrays.
-    # Normalize only unbounded varchar casts on simple code-owned status literals.
-    # Never strip predicates, lengths, collations, functions or arbitrary casts.
+    """Keep the original migration fingerprints across PostgreSQL dump/restore."""
+    if not isinstance(value, str):
+        return value
+
+    # pg_dump flattens the first pair of AND predicates on the bid PDF. Only
+    # this exact constraint is equivalent. Preserve every bound and digest check.
+    size = "(size >= 1) AND (size <= 1048576)"
+    proof = ("(size = octet_length(content)) AND (SUBSTRING(content FROM 1 FOR 5) = "
+             "decode('255044462d'::text, 'hex'::text)) AND ((sha256)::text = encode(sha256(content), 'hex'::text))")
+    if value == f'CHECK (({size} AND {proof}))':
+        return f'CHECK ((({size}) AND {proof}))'
+
+    # pg_dump can distribute a varchar[] -> text[] cast over literal arrays.
+    # Existing lower-case status codes already use the distributed fingerprint.
+    # Keep the original grouped form for mixed-case department and role codes.
+    # Never strip lengths, collations, functions or arbitrary casts.
+    code = r"'[a-zA-Z_][a-zA-Z0-9_]*(?:-[a-zA-Z0-9_]+)*'::character varying"
+    cast = r'\(' + code + r'\)::text'
+
+    def preserve_codes(match):
+        items = match.group(1)
+        if re.search('[A-Z-]', items):
+            return '(ARRAY[' + ', '.join(item.removeprefix('(').removesuffix(')::text') for item in items.split(', ')) + '])::text[]'
+        return match.group(0)
+
+    value = re.sub(r'ARRAY\[(' + cast + r'(?:, ' + cast + r')*)\]', preserve_codes, value)
     literal = r"'[a-z_][a-z0-9_]*'::character varying"
     pattern = r'\(ARRAY\[(' + literal + r'(?:, ' + literal + r')*)\]\)::text\[\]'
-    return re.sub(pattern, lambda m: 'ARRAY[' + ', '.join('(' + x + ')::text' for x in m.group(1).split(', ')) + ']', value) if isinstance(value, str) else value
+    return re.sub(pattern, lambda m: 'ARRAY[' + ', '.join('(' + x + ')::text' for x in m.group(1).split(', ')) + ']', value)
 
 
 def sequence_inventory(db):

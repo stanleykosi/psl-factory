@@ -7,7 +7,7 @@ import NextLink from 'next/link';
 import { Icon } from './Icon';
 import { cx } from './internal';
 
-export type SourceTagProps = { label: string; href?: string; restricted?: false; className?: string } | { restricted: true; className?: string; label?: never; href?: never };
+export type SourceTagProps = { label: string; href?: string; prefetch?: boolean; restricted?: false; className?: string } | { restricted: true; className?: string; label?: never; href?: never };
 
 export function SourceTag(props: SourceTagProps) {
   if (props.restricted) {
@@ -29,7 +29,7 @@ export function SourceTag(props: SourceTagProps) {
     );
   }
   return (
-    <NextLink href={href} className={cx('cmp-source cmp-source--link', className)}>
+    <NextLink href={href} prefetch={props.prefetch} className={cx('cmp-source cmp-source--link', className)}>
       <span className="cmp-source__box">{label}</span>
     </NextLink>
   );

@@ -1,23 +1,28 @@
-"""Presentation boundaries do not add routes or authority to the recovery plane."""
-from urllib.parse import urlencode
+"""Template helpers for the independent recovery application."""
 
-from django.conf import settings
-from django.urls import reverse
+from django import template
 
-def interface(request):
-    control_plane = settings.ROOT_URLCONF == 'config.cold_urls'
-    nav = {'control_plane': control_plane}
-    if control_plane or not request.user.is_authenticated:
-        return nav
-    from apps.workflows.factory_views import QUEUES
+register = template.Library()
 
-    url = reverse('factory_intake')
-    context = {}
-    if request.resolver_match and request.resolver_match.url_name == 'home':
-        if request.GET.get('queue') in QUEUES:
-            context['queue'] = request.GET['queue']
-        if request.GET.get('q', '').strip():
-            context['q'] = request.GET['q'].strip()[:120]
-    nav['start_work_url'] = url + '?' + urlencode({'entry': 'default', **context})
-    nav['choose_work_url'] = url + ('?' + urlencode(context) if context else '')
-    return nav
+
+def recovery_templates(directory):
+    """Use only the explicitly supplied recovery directory and form helpers."""
+    return [{
+        'BACKEND': 'django.template.backends.django.DjangoTemplates',
+        'DIRS': [directory],
+        'APP_DIRS': False,
+        'OPTIONS': {
+            'context_processors': [
+                'django.contrib.auth.context_processors.auth',
+                'django.contrib.messages.context_processors.messages',
+            ],
+            'libraries': {'recovery_forms': __name__},
+        },
+    }]
+
+
+@register.filter
+def recovery_fields(form, action):
+    """Separate label targets across commands without prefixing POST field names."""
+    form.auto_id = f'recovery-{action}-%s'
+    return form.as_p()

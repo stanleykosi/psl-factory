@@ -1,7 +1,7 @@
-// F-66: the assistant in the live shapes of contract 1.24.0: GET/POST /assistant/conversations, GET /assistant/conversations/{id},
+// F-66: the assistant in the live contract: GET/POST /assistant/conversations, GET /assistant/conversations/{id},
 // POST …/messages (202), POST /assistant/turns/{turn}/transfer, GET/POST …/draft, GET …/draft-options, POST …/start, the intake-sources
 // read for the invoice draft, and POST /cases/{case}/files for a case the mock knows (an image for a question). Ids 9600 to 9699 only
-// (upload ids 9650 up, started work ids 9601 up); conversation and message ids are UUIDs ending 96nn. Sample data, no business rules; a
+// (upload ids 9650 up, started work ids 9601 up); seeded IDs end in 96nn. First sends keep both client UUIDs. Sample data, no business rules; a
 // question is never answered by a model here: a queued message becomes running on the next read and answered on the one after.
 // Conversations: 9601 answered (sources, an image), 9602 running, 9603 none yet, 9604 held, 9605 drafted (planning), 9606 transferable,
 // 9607 source changed, 9608 already started (work 9601), 9609 queued, 9610 drafted (invoice, intake sources), 9611 empty with question options.
@@ -13,7 +13,7 @@ const CASE = (n) => `00000000-0000-4000-8000-0000000096${String(n).padStart(2, '
 const NOW = '2026-11-26T09:00:00Z';
 const SHA = 'a'.repeat(64);
 
-export const ASSISTANT_LIVE_PATH = /^\/api\/v1\/assistant\/(conversations(?:\/([^/]+)(\/messages)?)?|turns\/([^/]+)\/(transfer|draft|draft-options|start))$/;
+export const ASSISTANT_LIVE_PATH = /^\/api\/v1\/assistant\/(conversations(?:\/([^/]+)(\/(?:messages|organize))?)?|turns\/([^/]+)(?:\/(transfer|draft|draft-options|start))?)$/;
 export const ASSISTANT_FILES_PATH = /^\/api\/v1\/cases\/([0-9a-f-]{36})\/files$/;
 export const ASSISTANT_INTAKE_PATH = /^\/api\/v1\/projects\/([0-9a-f-]{36})\/intake-sources$/;
 
@@ -44,7 +44,7 @@ const seed = () => [
   conversation(3, 'tola', 'Lagos rollout plan', []),
   conversation(4, 'tola', 'Bid cost question', [turn(4, { question: 'What did we bill Ojo Foods?', status: 'held', answer: 'internal text that is never shown', sources: [], finished_at: null })]),
   conversation(5, 'tola', 'Plan the next sprint', [turn(5, { question: 'Draft the planning work for this sprint.', answer: 'I drafted the planning work from the current packet. Check it and start it when you are ready.', draft_url: draftUrl(5) })]),
-  conversation(6, 'tola', 'Invoice question for Chidi', [turn(6, { question: 'Who prepares the invoice?', answer: 'Invoices are prepared by Chidi.', transfer_url: `/assistant/${UUID(3)}/` })]),
+  conversation(6, 'tola', 'Invoice question for Chidi', [turn(6, { question: 'Who prepares the invoice?', answer: 'Invoices are prepared by Chidi.', transfer_agent: 'chidi', transfer_url: `/api/v1/assistant/turns/${TURN(6)}/transfer` })]),
   conversation(7, 'tola', 'Changed sources', [turn(7, { question: 'Summarise the plan.', status: 'source_changed', answer: null, sources: [], finished_at: null })]),
   conversation(8, 'tola', 'Started planning', [turn(8, { question: 'Start the planning work.', answer: 'The planning work is started.', started_work_id: 9601 })]),
   conversation(9, 'tola', 'Waiting question', [turn(9, { question: 'Anything new?', status: 'queued', answer: null, sources: [], started_at: null, finished_at: null })]),
@@ -54,14 +54,54 @@ const seed = () => [
 
 let state;
 export function resetAssistantLive() {
-  state = { conversations: seed(), keys: new Map(), reads: new Map(), drafts: new Map(), uploads: 0, log: [] };
+  state = { conversations: seed(), keys: new Map(), requests: new Map(), pinOrder: 0, reads: new Map(), drafts: new Map(), uploads: 0, log: [] };
 }
 resetAssistantLive();
 
 export const assistantLiveLog = () => state.log;
 
 const lastStatus = (c) => (c.messages.length === 0 ? null : c.messages[c.messages.length - 1].status);
-const row = (c) => ({ conversation_id: c.conversation_id, case_id: c.case_id, scope: c.scope, agent: c.agent, updated_at: c.updated_at, django_url: c.django_url, title: c.title, last_status: lastStatus(c) });
+const row = (c) => ({
+  conversation_id: c.conversation_id, case_id: c.case_id, scope: c.scope, agent: c.agent, updated_at: c.updated_at,
+  django_url: c.django_url, title: c.title, last_status: lastStatus(c),
+  pinned: !!c.pinOrder, archived: !!c.archived, can_rename: c.can_rename !== false,
+  custom_title: c.custom_title ?? null, topic: c.custom_title || c.topic || '',
+});
+
+function historyPage(url) {
+  const archived = url.searchParams.get('archived') === '1';
+  const before = url.searchParams.get('before');
+  const order = state.conversations.filter((c) => !!c.archived === archived)
+    .sort((a, b) => (b.pinOrder ?? 0) - (a.pinOrder ?? 0)
+      || b.updated_at.localeCompare(a.updated_at) || b.conversation_id.localeCompare(a.conversation_id));
+  const start = before ? order.findIndex((c) => c.conversation_id === before) + 1 : 0;
+  if (before && !start) return [404, BODIES[404]];
+  const items = order.slice(start, start + 25).map(row);
+  const next_before = order.length > start + items.length ? items.at(-1).conversation_id : null;
+  return [200, { items, as_of: NOW, next_before }];
+}
+
+function organizeHistory(c, body, scenario) {
+  if (!c) return [404, BODIES[404]];
+  if (WRITE[scenario]) return [WRITE[scenario], BODIES[WRITE[scenario]]];
+  if (scenario === 'wdrop0') return ['drop'];
+  const { action, name } = body ?? {};
+  if ((action === 'rename') !== (name !== undefined)) return [422, BODIES[422]];
+  if (action === 'rename') {
+    if (c.can_rename === false) return [403, BODIES[403]];
+    if (typeof name !== 'string' || [...name].length > 88 || name.includes('\0')) return [422, BODIES[422]];
+    c.custom_title = name.trim().replace(/\s+/g, ' ') || null;
+  } else if (action === 'pin' && !c.archived) {
+    if (!c.pinOrder) c.pinOrder = ++state.pinOrder;
+  } else if (action === 'unpin') c.pinOrder = 0;
+  else if (action === 'archive') {
+    c.archived = true;
+    c.pinOrder = 0;
+  } else if (action === 'restore') c.archived = false;
+  else return [422, BODIES[422]];
+  state.log.push({ op: 'organize', conversation: c.conversation_id, action });
+  return scenario === 'wdrop' ? ['drop'] : [200, row(c)];
+}
 const byId = (id) => state.conversations.find((c) => c.conversation_id === id);
 const turnOwner = (turnId) => state.conversations.find((c) => c.messages.some((m) => m.id === turnId));
 export const assistantKnowsCase = (caseId) => state?.conversations.some((c) => c.case_id === caseId) ?? false;
@@ -73,6 +113,57 @@ const bodyOf = (rawBytes) => {
     return null;
   }
 };
+
+// Simulate one atomic opening. Validate before adding any conversation, and
+// replay the original message even while it is still queued or running.
+function sendMessage(id, body, scenario) {
+  const opening = body?.open_with !== undefined;
+  let c = byId(id);
+  if (!c && !opening) return [404, BODIES[404]];
+  if (!body || typeof body.text !== 'string' || !body.idempotency_key) return [422, BODIES[422]];
+  const key = body.idempotency_key;
+  if (opening) {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuid.test(id) || !uuid.test(key) || id === key || !['tola', 'chidi', 'zainab'].includes(body.open_with)
+      || 'scope' in body || 'case_id' in body) return [422, BODIES[422]];
+    if (scenario === 'd403') return [403, BODIES[403]];
+    if (c && (c.scope !== 'department' || c.agent !== body.open_with || (c.messages.length && c.messages[0].id !== key))) return [409, BODIES[409]];
+  }
+  if (scenario === 'unset') return [422, NO_MODEL];
+  if (WRITE[scenario]) return [WRITE[scenario], BODIES[WRITE[scenario]]];
+  const question = body.text.trim();
+  if (!question) return [422, { code: 'invalid_input', message: 'Enter a message.' }];
+  const sources = body.source_keys ?? [];
+  const images = body.image_upload_ids ?? [];
+  const files = body.file_upload_ids ?? [];
+  const signature = JSON.stringify([id, question, sources, images, files]);
+  const existing = turnOwner(key);
+  if (existing && state.requests.get(key) !== signature) return [409, BODIES[409]];
+  if (!existing && c?.messages.some((m) => m.status === 'queued' || m.status === 'running')) {
+    return [422, { code: 'invalid_input', message: 'Wait for the current answer before sending another question.' }];
+  }
+  if (scenario === 'wdrop0') return ['drop'];
+  if (!c) {
+    c = conversation(0, body.open_with, 'All your projects', [], {
+      conversation_id: id, scope: 'department', django_url: '/assistant/' + id, updated_at: NOW,
+    });
+    state.conversations.push(c);
+    state.keys.set(id, c);
+    state.log.push({ op: 'create', scope: c.scope, case: c.case_id });
+  }
+  if (!existing) {
+    if (c.messages.length === 0) c.topic = question.replace(/\s+/g, ' ').slice(0, 88);
+    c.messages.push({ id: key, question, status: 'queued', answer: null, sources: [], at: NOW,
+      started_at: null, finished_at: null, image_upload_ids: images, file_upload_ids: files,
+      started_work_id: null, draft_url: null, transfer_url: null, live: true });
+    state.requests.set(key, signature);
+    state.log.push({ op: 'ask', conversation: id, key, sources, images });
+  }
+  if (scenario === 'wdrop') return ['drop'];
+  const message = publicMessage(c.messages.find((item) => item.id === key));
+  return [202, { message_id: key, status: message.status, message,
+    ...(opening ? { conversation: { ...row(c), topic: question.replace(/\s+/g, ' ').slice(0, 88) } } : {}) }];
+}
 
 /** A queued message runs on the next read of its conversation and answers on the one after. */
 function advance(c) {
@@ -160,10 +251,18 @@ export function assistantLive({ method, url, scenario, csrfOk, persona, rawBytes
   const found = ASSISTANT_LIVE_PATH.exec(url.pathname);
   if (persona === 'none') return [404, BODIES[404]];
   const [, , id, messages, turnId, part] = found;
+  if (turnId && !part) {
+    const owner = turnOwner(turnId);
+    if (!owner || scenario === 'r404') return [404, BODIES[404]];
+    if (scenario === 'r403') return [403, BODIES[403]];
+    if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
+    advance(owner);
+    return [200, publicMessage(owner.messages.find((message) => message.id === turnId))];
+  }
   if (turnId && part === 'transfer') return method === 'post' ? transferLive({ turnId, scenario, csrfOk, rawBytes }) : [405, { code: 'method_not_allowed', message: 'Read only.' }];
   if (turnId) return drafts(method, turnId, part, url, scenario, csrfOk, rawBytes);
   if (id === undefined) {
-    if (method === 'get') return [200, { items: [...state.conversations].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 25).map(row), as_of: NOW }];
+    if (method === 'get') return historyPage(url);
     if (!csrfOk) return [403, CSRF_FAILED];
     const body = bodyOf(rawBytes);
     // 4 Dec 2026 (API 1.48.0): case_id is optional; without it the conversation covers all the person's projects.
@@ -182,29 +281,26 @@ export function assistantLive({ method, url, scenario, csrfOk, persona, rawBytes
     if (scenario === 'wdrop') return ['drop'];
     return [200, row(made)];
   }
-  const c = byId(id);
-  if (scenario === 'r404' || !c) return [404, BODIES[404]];
-  if (scenario === 'r403' && method === 'get') return [403, BODIES[403]];
   if (messages) {
     if (method !== 'post') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
     if (!csrfOk) return [403, CSRF_FAILED];
-    const body = bodyOf(rawBytes);
-    if (!body || typeof body.text !== 'string' || !body.idempotency_key) return [422, BODIES[422]];
-    if (scenario === 'unset') return [422, NO_MODEL];
-    if (WRITE[scenario]) return [WRITE[scenario], BODIES[WRITE[scenario]]];
-    if (body.text.trim() === '') return [422, { code: 'invalid_input', message: 'Enter a message.' }];
-    if (c.messages.some((m) => m.status === 'queued' || m.status === 'running')) return [422, { code: 'invalid_input', message: 'Wait for the current answer before sending another question.' }];
-    if (scenario === 'wdrop0') return ['drop'];
-    if (!c.messages.some((m) => m.id === body.idempotency_key)) {
-      c.messages.push({ id: body.idempotency_key, question: body.text, status: 'queued', answer: null, sources: [], at: NOW, started_at: null, finished_at: null, image_upload_ids: body.image_upload_ids ?? [], started_work_id: null, draft_url: null, transfer_url: null, live: true });
-      state.log.push({ op: 'ask', conversation: id, key: body.idempotency_key, sources: body.source_keys ?? [], images: body.image_upload_ids ?? [] });
-    }
-    if (scenario === 'wdrop') return ['drop'];
-    return [202, { message_id: body.idempotency_key, status: 'queued' }];
+    if (messages === '/organize') return organizeHistory(byId(id), bodyOf(rawBytes), scenario);
+    return sendMessage(id, bodyOf(rawBytes), scenario);
   }
+  const c = byId(id);
+  if (scenario === 'r404' || !c) return [404, BODIES[404]];
+  if (scenario === 'r403' && method === 'get') return [403, BODIES[403]];
   if (method !== 'get') return [405, { code: 'method_not_allowed', message: 'Read only.' }];
-  advance(c);
-  return [200, detail(c)];
+  const before = url.searchParams.get('before');
+  const end = before ? c.messages.findIndex((m) => m.id === before) : c.messages.length;
+  if (end < 0) return [404, BODIES[404]];
+  if (!before) advance(c);
+  const start = Math.max(0, end - 30);
+  const page = detail(c);
+  page.messages = page.messages.slice(start, end);
+  page.earlier_before = start ? page.messages[0].id : null;
+  if (url.searchParams.get('compact') === '1') page.available_sources = [];
+  return [200, page];
 }
 
 /** POST /assistant/turns/{turn}/transfer: its target is a fresh conversation row. */

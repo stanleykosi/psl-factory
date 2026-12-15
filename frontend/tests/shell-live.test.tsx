@@ -10,6 +10,7 @@ import { hasDestination } from '@/shell/destinations';
 import { DestinationPage } from '@/shell/DestinationPage';
 import { MyWorkPage } from '@/features/my-work/MyWorkPage';
 import { ProjectsPage } from '@/features/projects/ProjectsPage';
+import { ThreadPage } from '@/features/assistant/ThreadPage';
 import { AssistantFrame } from '@/features/assistant/AssistantFrame';
 import { SetupGate } from '@/features/setup/SetupFrame';
 
@@ -65,6 +66,97 @@ function renderShell(pathname = '/my-work', page = <p>page body</p>) {
   return render(<AppShell>{page}</AppShell>);
 }
 const ready = () => screen.findByText('page body');
+
+describe('private assistant state across tabs', () => {
+  const route = '/api/v1/assistant/conversations';
+  const id = '96000000-0000-4000-8000-000000009611';
+  const thread = route + '/' + id;
+  const row = (title: string) => ({
+    title, conversation_id: id, agent: 'tola', scope: 'department', case_id: '00000000-0000-4000-8000-000000009611',
+    updated_at: '2026-11-26T09:00:00Z', last_status: null, can_rename: true, archived: false,
+  });
+  function prepare(scope: string, title: string) {
+    routes['/api/v1/me'] = () => json(200, me({ viewer_scope: scope }));
+    routes[route] = () => json(200, { items: [row(title)], as_of: row(title).updated_at, next_before: null });
+    routes[thread] = () => json(200, { ...row(title), messages: [], available_sources: [], question_options: [] });
+  }
+  async function writeDraft() {
+    prepare('A', 'First private conversation');
+    renderShell('/assistant/' + id, <AssistantFrame><ThreadPage id={id} /></AssistantFrame>);
+    await screen.findByRole('heading', { name: 'First private conversation' });
+    const input = document.querySelector('textarea')!;
+    fireEvent.change(input, { target: { value: 'Unsaved personal draft' } });
+    expect(screen.getByDisplayValue('Unsaved personal draft')).toBe(input);
+    return input;
+  }
+  function resume() {
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  }
+
+  it('checks both the thread and its history while keeping my unsent draft', async () => {
+    const input = await writeDraft();
+    prepare('A', 'Updated personal title');
+    resume();
+    await screen.findByRole('heading', { name: 'Updated personal title' });
+    expect(calls(route)).toHaveLength(2);
+    expect(calls(thread)).toHaveLength(2);
+    expect(screen.getByDisplayValue('Unsaved personal draft')).toBe(input);
+    expect(screen.queryByText('First private conversation')).toBeNull();
+    expect(fetchStub.mock.calls.every(([req]) => req.method === 'GET')).toBe(true);
+  });
+
+  it('removes the previous user’s draft even if the display name and role are identical', async () => {
+    const input = await writeDraft();
+    prepare('B', 'Other session');
+    resume();
+    await screen.findByRole('heading', { name: 'Other session' });
+    expect(input.isConnected).toBe(false);
+    expect(screen.queryByDisplayValue('Unsaved personal draft')).toBeNull();
+    expect(screen.queryByText('First private conversation')).toBeNull();
+  });
+
+  it('removes an idle conversation on loss of project access', async () => {
+    const input = await writeDraft();
+    routes[route] = () => json(200, { items: [], as_of: '2026-11-26T09:01:00Z' });
+    routes[thread] = () => json(403, { code: 'forbidden', message: 'Project unavailable' });
+    resume();
+    await waitFor(() => expect(input.isConnected).toBe(false));
+    expect(screen.queryByText('First private conversation')).toBeNull();
+    expect(screen.queryByDisplayValue('Unsaved personal draft')).toBeNull();
+  });
+
+  it('keeps private panels covered on a failed check and requires a current session to resume', async () => {
+    const input = await writeDraft();
+    routes['/api/v1/me'] = () => json(503, { code: 'unavailable', message: 'Offline' });
+    resume();
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(document.body.classList.contains('shell-check-session')).toBe(true);
+    prepare('A', 'Back online');
+    fireEvent.click(retry);
+    await screen.findByRole('heading', { name: 'Back online' });
+    expect(screen.getByDisplayValue('Unsaved personal draft')).toBe(input);
+    expect(document.body.classList.contains('shell-check-session')).toBe(false);
+    routes['/api/v1/me'] = () => json(401, { code: 'unauthenticated', message: 'Sign in' });
+    resume();
+    await waitFor(() => expect(input.isConnected).toBe(false));
+    expect(screen.queryByText('Back online')).toBeNull();
+    expect(document.body.classList.contains('shell-check-session')).toBe(false);
+  });
+
+  it('ignores an older successful session read when a later check denied access', async () => {
+    const input = await writeDraft();
+    let release!: (response: Response) => void;
+    routes['/api/v1/me'] = () => new Promise<Response>((resolve) => { release = resolve; });
+    resume();
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    routes['/api/v1/me'] = () => json(403, { code: 'forbidden', message: 'Access withdrawn' });
+    resume();
+    await waitFor(() => expect(input.isConnected).toBe(false));
+    await act(async () => { release(json(200, me({ viewer_scope: 'A' }))); });
+    expect(screen.queryByText('First private conversation')).toBeNull();
+    expect(calls(thread)).toHaveLength(1);
+  });
+});
 
 describe('the frame on live /me', () => {
   it('draws five links in order, no Clients link, Projects current on /clients, Start work, and never /retired/', async () => {

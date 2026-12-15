@@ -35,7 +35,7 @@ import {
   dataDate,
   figureText,
   filterLabel,
-  linkOf,
+  paymentLink,
   monthName,
   NOT_AVAILABLE,
   overdueText,
@@ -112,8 +112,8 @@ function Reference({ row }: { row: InvoiceRow }) {
 /** Recording and checking share one scoped screen. Its next action depends on the selected receipt. */
 function Actions({ row }: { row: InvoiceRow }) {
   const reasonId = `payments-why-${row.invoice_id}`;
-  const record = linkOf(row.record_payment_url);
-  const review = linkOf(row.review_payment_url);
+  const record = paymentLink(row, row.record_payment_url);
+  const review = paymentLink(row, row.review_payment_url);
   const history = review ?? record;
   if (row.status === 'paid' && history) {
     return <span className="payments__actions"><a href={history}>View payment history</a></span>;

@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 if os.getenv('RAILWAY_ENVIRONMENT_NAME') not in (None, 'design-acceptance'):
     raise SystemExit('Use the Railway design environment for this check.')
-os.environ.update(DJANGO_SETTINGS_MODULE='config.settings', PSL_ENV='development', PSL_DJANGO_UI='1')
+os.environ.update(DJANGO_SETTINGS_MODULE='config.settings', PSL_ENV='development')
 os.environ.pop('RAILWAY_PUBLIC_DOMAIN', None)
 live = (os.getenv('RAILWAY_ENVIRONMENT_NAME') == 'design-acceptance'
         and os.getenv('RAILWAY_SERVICE_NAME') == 'psl-design-worker' and os.getenv('PSL_RUN_LIVE_RELIABILITY') == '1')

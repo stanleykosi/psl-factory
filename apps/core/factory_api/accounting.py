@@ -150,6 +150,11 @@ def extract_file(request, case_id, *, body):
         raise ValidationError('Upload the CSV as UTF-8 text.') from None
     if not text.strip() or len(text) > 100000:
         raise ValidationError('Use a nonempty CSV with at most 100,000 characters.')
+    # Recheck the chosen revision after object storage returns, including on reuse.
+    # A prior upload cannot silently refresh a stale approval of the current context.
+    case = lock_case(actor, case.pk, 'finance.read', body['case_revision'])
+    require(actor, case, 'case.read')
+    intake.authority(actor, case)
     source = f'psl:accounting-intake-file/{actor.pk}/{upload.pk}'
     row = case.evidence.filter(kind='financial_input', source=source, sha256=hashlib.sha256(text.encode()).hexdigest(),
                                 created_by=actor).only('pk').first()

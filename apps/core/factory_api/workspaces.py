@@ -3,8 +3,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
-from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.utils.dateparse import parse_datetime
 
 from apps.agents.assistant import PERSONAS, cases_for
@@ -51,10 +51,10 @@ def project_for(actor, case_id):
 @endpoint(response=obj({
     'name': TEXT, 'work_desk_url': TEXT, 'destinations': array(DESTINATION), 'startable_lines': array(TEXT),
     'csrf_token': TEXT, 'assistant_agents': array(choice(*PERSONAS)), 'positions': array(POSITION, limit=50),
-}), summary='Bootstrap the same-origin Django session')
+    'viewer_scope': TEXT,
+}, optional=('viewer_scope',)), summary='Bootstrap the same-origin Django session')
 @read_observation
 def me(request):
-    from django.conf import settings
     from apps.core import client_directory
     from apps.identity.role_work import workspace_positions
     from .intake import menu_lines, report_choices
@@ -64,29 +64,33 @@ def me(request):
     positions = workspace_positions(actor)
     personas = [name for name in PERSONAS if cases_for(actor, name).exists()]
     destinations = (
-        ('my_work', 'My work', 'home', '/my-work', True),
-        ('projects', 'Projects', 'workspace_overview', '/projects', project_cases(actor).exists()),
-        ('overview', 'Overview', 'design_overview', '/overview', True),
-        ('setup', 'Setup', 'design_setup', '/setup',
+        ('my_work', 'My work', '/my-work', True),
+        ('projects', 'Projects', '/projects', project_cases(actor).exists()),
+        ('overview', 'Overview', '/overview', True),
+        ('setup', 'Setup', '/setup',
          any(position['role'] == 'admin' or position['mode'] == 'lead' for position in positions) or workbench.granted(actor, ['policy.read']).exists()),
-        ('clients', 'Clients', 'design_clients', '/clients',
+        ('clients', 'Clients', '/clients',
          client_directory.active_links(client_directory.visible_links(actor)).exists()),
-        ('assistant', 'Assistant', 'design_agents', '/assistant', True),
+        ('assistant', 'Assistant', '/assistant', True),
     )
     if any(p['role'] == 'finance-lead' for p in positions):
-        destinations += (('finance_reports','Finance','home','/finance/reports',True),)
+        destinations += (('finance_reports','Finance','/finance/reports',True),)
     if any(p['role']=='ceo' or p['role']=='admin' and p['mode'] in ('lead','administrator') for p in positions):
-        destinations += (('revenue','Revenue','home','/finance/revenue',True),)
+        destinations += (('revenue','Revenue','/finance/revenue',True),)
     return {
         'name': actor.get_full_name() or actor.get_username(),
-        'work_desk_url': reverse('connected_factory_work') if settings.PSL_DJANGO_UI else '/my-work',
+        'work_desk_url': '/my-work',
         'destinations': [{'key': key, 'title': label, 'url': url, 'available': available,
-                          'django_url': reverse(route) + ('?kind=project' if key == 'projects' else '')
-                          if settings.PSL_DJANGO_UI else url}
-                         for key, label, route, url, available in destinations],
+                          'django_url': url}
+                         for key, label, url, available in destinations],
         'startable_lines': [line['definition'] for line in menu_lines(intake_options(actor),reports)] + [
             'finance-report-'+r['kind']+'/v1' for r in reports] + (['finance-payments/v1'] if reports else []),
         'csrf_token': get_token(request), 'assistant_agents': personas,
+        # A UI lifetime marker only. Never accepted as a credential or an
+        # authority. Another sign-in, including the same user, starts fresh.
+        'viewer_scope': salted_hmac(
+            'psl.viewer-scope.v1', f'{actor.pk}:{request.session.session_key or ""}', algorithm='sha256',
+        ).hexdigest(),
         # A person placed in several workspaces for one position (the PMO Lead on each escalation) shows it once.
         'positions': list({position['name']: position for position in reversed(positions)}.values())[::-1],
     }
@@ -113,7 +117,7 @@ def projects(request):
         {**workspace(row['case']), 'manager': row['manager'], 'lifecycle': row['lifecycle'],
          'phase': row['phase'], 'reviews': row['reviews'], 'exceptions': row['exceptions'],
          'next_milestone': row['milestone'],
-         'django_url': reverse('design_project', args=[row['case'].pk])} for row in value['project_rows']
+         'django_url': f"/projects/{row['case'].pk}"} for row in value['project_rows']
     ], 'next_cursor': value['next_cursor'], 'as_of': timezone.now(), 'totals': value['totals']}
 
 
@@ -127,7 +131,7 @@ JOURNEY_FACTS = obj({'total': COUNTS, 'waiting': COUNTS, 'stopped': COUNTS,
     'finance': nullable(obj({'stages': nullable(COUNTS), 'delivered': nullable(COUNTS),
         'next': nullable(TEXT), 'limited': BOOLEAN, 'can_read_invoices': BOOLEAN, 'billing': invoice_states.STAGES,
         'record': nullable(invoice_states.RECORD)}, optional=('billing', 'record', 'can_read_invoices'))),
-    'engagement': nullable(obj({'route': TEXT, 'reference': TEXT, 'manager': nullable(TEXT)}))})
+    'engagement': nullable(obj({'route': nullable(TEXT), 'reference': nullable(TEXT), 'manager': nullable(TEXT)}))})
 
 
 @endpoint(response=obj({
@@ -150,7 +154,7 @@ def project(request, case_id):
     return {**workspace(case), 'engineering_access': 'delivery.progress.read' in grants or can_link(request.user, case), 'tabs': [
         {'key': tab['key'], 'title': tab['title'], 'django_url': tab['url'],
          'api_url': prefix if tab['key'] == 'journey' else f"{prefix}/{tab['key']}"} for tab in project_journey.tabs(case, grants)
-    ], 'items': [{**row, 'django_url': reverse('factory_detail', args=[row['id']]), 'api_url': f"/api/v1/work/{row['id']}"}
+    ], 'items': [{**row, 'django_url': f"/work/{row['id']}", 'api_url': f"/api/v1/work/{row['id']}"}
                   for row in journey['items']], 'page': page.number,
         'next_page': page.next_page_number() if page.has_next() else None, 'as_of': journey['as_of'],
         'facts': {**{key: journey[key] for key in ('total', 'waiting', 'stopped')},
@@ -300,7 +304,7 @@ def money(request, case_id):
          'state': invoice_states.payload(row['state']) if row.get('state') else None}
         for row in rows
     ], 'limited': value.get('limited', False) or value.get('change_links_limited', False), 'as_of': timezone.now(),
-        'finance_url': reverse('finance_settlement', args=[case.pk])}
+        'finance_url': f'/projects/{case.pk}/money'}
 
 
 def invoice_document(row):
@@ -403,7 +407,7 @@ def client(request, case_id):
         contacts.extend(map(contact, rows))
     if not permitted:
         raise Http404
-    return {**workspace(case), 'contacts': contacts, 'django_url': reverse('design_client_project', args=[case.pk])}
+    return {**workspace(case), 'contacts': contacts, 'django_url': f'/projects/{case.pk}'}
 
 
 @endpoint(method='POST', request=obj({
@@ -497,4 +501,4 @@ def delegations(request, case_id):
                       'reason': reason,
                       'status': 'expired' if now >= end else 'scheduled' if now < start else 'current_window'})
     return {'items': items, 'as_of': now, 'configuration_id': configuration.pk if configuration else None,
-            'django_url': reverse('design_delegation', args=[case.pk])}
+            'django_url': '/setup/delegation'}
