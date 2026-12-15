@@ -17,6 +17,14 @@ After **Who owes us in QuickBooks?** or **Who do we owe?**, ask **Show entries a
 
 For a dated conversation, ask **How much did we make last month?**, **And the month before?**, then **Same month last year**. Read the month shown with each answer. **QuickBooks cash flow last calendar quarter** uses calendar boundaries. Supply the dates for a fiscal period. Company report templates use their own monthly periods and controls.
 
+To compare transaction volumes, ask **Compare QuickBooks journal entries in November and October 2026**. The answer shows two counts by date. Use a suggested month to see the records. A count says how many entries QuickBooks returned. It cannot tell you the value of cash received.
+
+## From a receivables check to issued invoices
+
+As Finance Lead, ask **Check receivables for last month**, then **Show the invoice register**. Check the reporting month shown on the answer. For company invoices, use department chat. A project chat can only use its own project. Ask **Older invoices** for the next page or **Check receivables for November 2026** to return to that month. Those are read-only questions.
+
+When working on an actual report, select only the ready invoices you checked. For example, **Select rows 1 and 3** opens a preview. Use the dated confirmation shown on that preview only to link those specific invoices. Ask **Review payment coverage** and inspect the linked amounts, receipts and corrections on every page. Only the Finance Lead who verified completeness should give the second dated confirmation. Keep the separate input when there are payments or adjustments to add. A blank list is insufficient evidence for a zero balance.
+
 ## A short PMO handoff
 
 [Open Tola](https://psl-factory.up.railway.app/assistant?agent=tola) as an authorised PMO user. Ask **What can I start?**, **Show all PMO processes**, then **Log an issue**. Tola asks for a project or the outstanding fields. Say **Cancel** to discard an unfinished intake. Ask **Start a weekly client report** to see the project and reporting week selection. In an approved rehearsal workspace, provide the requested facts, review the proposed action, confirm that precise step and follow the resulting work number. If verified delivery evidence has changed, the project’s authorised manager can ask **Reassess delivery evidence** with the work number. Review the changes, give a reason and confirm the specific request. A new assessment cannot authorise deployment. A PMO milestone can hand billing to Finance. Payment and receipt evidence remain separate.

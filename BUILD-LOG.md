@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Receivables conversation and accounting comparisons
+
+Integrated the invoice register from #374 with the assistant on API 1.128.0, kept every issued row tied to the original evidence and added both register suites to Finance CI. Added safe refresh after a changed list and return to the monthly report. QuickBooks volume comparisons use one fixed count request per period and show both periods on screen and in Excel. Added read-only browser checks and dated examples to the rehearsal guide.
+
 ## 15 December 2026 · Chidi checks the dates and signed entries
 
 Added follow-up periods, calendar quarters and exact date ranges to QuickBooks reads. Chidi checks both the overall ageing balance and the detail grouped by displayed name. The private workbook recomputes the same check from the original reports. The browser exercise now reads the calculated rows back from the downloaded file.

@@ -214,7 +214,8 @@ def month_words(q, today, anchor='', cutoff=''):
     """Resolve month-only turns. 'Last month' stays relative to today, 'before that' uses the last reading."""
     if not has(RELATIVE_MONTH, q):
         return q
-    if anchor and has(MONTH + r'|20\d\d(?:[-/]\d{1,2})?|today|this month|last month|month to date|mtd', q):
+    other_dates = re.sub(r'\b(?:' + RELATIVE_MONTH + r')\b', '', q)
+    if anchor and has(MONTH + r'|20\d\d(?:[-/]\d{1,2})?|today|this month|last month|month to date|mtd', other_dates):
         anchor, cutoff = '', ''
     reference = date.fromisoformat(anchor + '-01') if anchor else today
 

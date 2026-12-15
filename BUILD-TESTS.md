@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Invoice evidence and dated transaction counts
+
+Railway PostgreSQL 16 passed 110 cases across the register, assistant, reports, ledger, history and service activity. The 12 register chat cases check a native draft and workbook against the original synthetic invoice, project isolation, paged coverage, late payments, private evidence, duplicate delivery, revoked roles, changed company home and stale links. Staff admission uses current time. Only the simulated invoice clock is dated for the historical example. Another 63 overlapping report and operations checks passed after adding two dated QuickBooks counts, including unknown and zero cells on refresh. The latter checks use an Intuit transport fixture. The Railway browser rehearsal script passed syntax checking.
+
 ## 15 December 2026 · Live coverage and dated QuickBooks checks
 
 Production 27eba35d1 passed 35 desktop Finance turns, 12 mobile Finance turns and six mobile PMO turns on Railway Chromium. Both priority checks were complete. The first QuickBooks inventory took 3.12 seconds and a repeat took 0.36 seconds. All three files were inspected, five comparison pairs displayed and a 14-sheet private draft had six unknown inputs and 140 codes for 141 ledger entries. Dictation used a synthetic microphone and sent no transcription request. Reopening, the five earlier messages, rename, pin, archive, restore and logout passed. The first production PMO check took 2.68 seconds with full coverage. Type checking, lint and 6,421 frontend tests passed. The 12 progress and recovery cases also passed.

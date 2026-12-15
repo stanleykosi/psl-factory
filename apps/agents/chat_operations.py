@@ -20,6 +20,7 @@ from .chat_types import Reply
 
 PROGRESS = {
     'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
+    'register': 'Checking issued invoices',
     'books': 'Reading QuickBooks', 'lines': 'Checking the current step',
     'reports': 'Checking report inputs', 'briefing': 'Checking your work', 'guidance': 'Thinking it through',
 }
@@ -27,6 +28,9 @@ CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, 
 
 
 def _tool(name):
+    if name == 'register':
+        from . import chat_report_register
+        return chat_report_register
     if name == 'accounting':
         from . import chat_accounting
         return chat_accounting
@@ -79,7 +83,11 @@ def _route(conversation, question, active, state, files):
     if files:
         return active if active in ('reports', 'lines', 'accounting') else ''
     if conversation.persona == 'chidi':
-        from . import chat_report_ledger, chat_service_activity
+        from . import chat_report_ledger, chat_report_register, chat_service_activity
+        if chat_report_register.matches(conversation, question, state if active == 'register' else {}):
+            return 'register'
+        if active == 'register' and _register_return(question):
+            return 'reports'
         if chat_reports.language.briefing(question, state if active == 'reports' else {}):
             return 'reports'
         if active == 'reports' and chat_reports.sources_guide.matches(question, state):
@@ -173,12 +181,34 @@ def _report_recheck(question, state):
             question.casefold().strip().rstrip('.!?') == 'check report inputs again')
 
 
+def _register_return(question):
+    if re.search(r'\b(?:quick\s*books?|qbo)\b', question, re.I):
+        return False
+    return re.match(r'^(?:please )?(?:check|recheck|show|review) (?:the )?(?:accounts? )?receivables?\b',
+                    question.strip(), re.I)
+
+
 def _report_handoff(conversation, prior, name, question):
-    """Carry only a verified period and scope between the two native Finance tools."""
+    """Carry only a verified period and scope between the native Finance tools."""
     if conversation.persona != 'chidi':
         return {}
     source = prior.get('tool')
     before = prior.get('state') or {}
+    if source == 'reports' and name == 'register':
+        from .chat_report_book import interim
+        if (before.get('kind') != 'receivables' or not before.get('period') or not before.get('case_id')
+                or before.get('stage') not in ('gaps', 'preview', 'ready', 'waiting', 'edition')
+                or interim('receivables', before.get('cutoff'))):
+            return {}
+        if not _tool(source).current(conversation, before):
+            raise ValidationError('Recheck receivables before choosing invoices.')
+        return {k: before[k] for k in ('case_id', 'period')}
+    if source == 'register' and name == 'reports' and _register_return(question):
+        if before.get('case_id') and before.get('period'):
+            if not _tool(source).current(conversation, before):
+                raise ValidationError('Check the current invoice list before returning to receivables.')
+            return dict(kind='receivables', period=before['period'], case_id=before['case_id'])
+        return {}
     if source == 'books' and name == 'reports':
         from .chat_report_intents import briefing
         if not (before.get('pin') and before.get('reports') and briefing(question, {})):
@@ -225,6 +255,9 @@ def _state(conversation, last, name, files, question=''):
         _file_scope(conversation, prior, files)
         state['attachments'] = files
     if state and name != 'briefing' and not _tool(name).current(conversation, prior.get('state') or {}):
+        # A fresh, read-only register opening must not reuse a stale month, row selection or scope.
+        if name == 'register' and not files and _tool(name).matches(conversation, question):
+            return {}
         # A changed source cannot validate an old command, even if the actor says "confirm".
         raise ValidationError('The source or your access changed. Ask for a fresh reading before continuing.')
     return state
@@ -281,7 +314,7 @@ def reserve(conversation, key, question, files):
             raise
         state = None
     defer = state is not None and (name in ('books', 'guidance') or files or (
-        name in ('lines', 'reports', 'accounting') and engine.needs_worker(conversation, follow_up or question, state)))
+        name in ('lines', 'reports', 'accounting', 'register') and engine.needs_worker(conversation, follow_up or question, state)))
     operation = dict(tool=name, files=files, prior=str(last.pk) if last and (active == name or follow_up or state) else '')
     if follow_up:
         operation['briefing_check'] = True
@@ -376,7 +409,7 @@ def public_result(turn):
     if turn.status in ('queued', 'running') and op.get('tool') in PROGRESS:
         name = op['tool']
         return Reply('', title=PROGRESS[name], status=PROGRESS[name]).display(
-            'lines' if name == 'accounting' else name, turn.created_at.isoformat())
+            'lines' if name == 'accounting' else 'reports' if name == 'register' else name, turn.created_at.isoformat())
     return None
 
 

@@ -564,6 +564,14 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         suggestions.append(PREVIEW if data else 'Prepare the checklist anyway')
     if activity_prompt:
         suggestions.append(activity_prompt)
+    if (kind == 'receivables' and not interim and request.get('action') != 'brief'
+            and ((conversation.scope == 'department') == (str(case.pk) == _home(conversation)))):
+        from apps.finance import report_register
+        if (revenue.finance_cases(conversation.actor, True).filter(pk=case.pk).exists()
+                and report_register.issues(conversation.actor, case, month).exists()):
+            lines.append('The PSL register has issued invoices for this period. Review the list before linking '
+                         'individual invoices. Payment coverage is a separate check.')
+            suggestions.append('Show the invoice register')
     ledger_prompt = ledger_review.preflight(conversation, case, run, cutoff)
     if ledger_prompt:
         suggestions.append(ledger_prompt)

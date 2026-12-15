@@ -200,6 +200,8 @@ class ReadContractTests(SimpleTestCase):
         checks = {
             'and the month before': [('2026-10-01', '2026-10-31')],
             'how about the previous month': [('2026-10-01', '2026-10-31')],
+            'same period last month': [('2026-10-01', '2026-10-31')],
+            'compare this month with the previous month': [('2026-12-01', '2026-12-15'), ('2026-11-01', '2026-11-15')],
             'two months ago': [('2026-10-01', '2026-10-31')],
             'the month before last': [('2026-10-01', '2026-10-31')],
             'compare with the same period last year': [('2026-11-01', '2026-11-30'), ('2025-11-01', '2025-11-30')],
@@ -558,6 +560,52 @@ class OperationTests(TestCase):
         self.assertFalse(any('2026-07' in item for item in result['result']['suggestions']))
         self.assertFalse(ReportAction.objects.exists())
         self.assertFalse(ReportPreparation.objects.exists())
+
+    @patch.object(books, '_day', return_value=date(2026, 12, 15))
+    def test_dated_counts_use_both_windows_refresh_exactly_and_never_turn_missing_into_zero(self, _):
+        self.connected()
+        missing = False
+        def external(company, token, endpoint, params):
+            sql = params.get('query', '')
+            if sql.startswith('select count(*) from JournalEntry') and '2026-10-01' in sql:
+                if missing:
+                    raise qb.Unavailable('unexpected_reply')
+                return {'QueryResponse': {'totalCount': 0}}
+            return accounting(company, token, endpoint, params)
+        self.transport.side_effect = external
+        first = self.complete(self.ask('Compare QuickBooks journal entries in November and October 2026'))
+        self.assertIn('43 more records', first['answer'])
+        self.assertNotIn('₦', first['answer'])
+        chart = first['result']['comparison']
+        self.assertEqual((chart['current'], chart['previous']), ('November 2026', 'October 2026'))
+        self.assertEqual(chart['rows'][0]['change'], '+43')
+        self.assertEqual(chart['rows'][0]['previous_bar'], 0)
+        self.assertEqual({call.args[3]['query'] for call in self.transport.call_args_list}, {
+            f"select count(*) from JournalEntry where TxnDate >= '2026-{m}-01' and TxnDate <= '2026-{m}-{d}'"
+            for m, d in [('10', '31'), ('11', '30')]})
+        book = Book(self.client.get(first['result']['links'][0]['url']).content)
+        self.assertEqual((book.value('QuickBooks', 'D5'), book.value('QuickBooks', 'D6')), (43, 0))
+        self.assertEqual(book.value('QuickBooks', 'C6'), '2026-10-31')
+        missing = True
+        reread = self.complete(self.ask('Refresh'))
+        self.assertIn('October 2026 · Unknown', reread['answer'])
+        self.assertNotIn('comparison', reread['result'])
+        partial = Book(self.client.get(reread['result']['links'][0]['url']).content)
+        self.assertIsNone(partial.value('QuickBooks', 'D6'))
+        detail = self.complete(self.ask(first['result']['suggestions'][0]))
+        self.assertIn('November 2026', detail['answer'])
+        self.assertEqual(detail['result']['title'], 'Journal entries')
+        self.assertIn('2026-11-17', detail['answer'])
+
+    def test_current_directory_cannot_stand_in_for_a_historical_comparison(self):
+        self.connected()
+        clarification = self.complete(self.ask('Compare QuickBooks suppliers in November and October 2026'))
+        self.assertIn('current suppliers list', clarification['answer'])
+        self.assertNotIn('comparison', clarification['result'])
+        self.transport.assert_not_called()
+        current = self.complete(self.ask(clarification['result']['suggestions'][0]))
+        self.assertIn('Company list', current['answer'])
+        self.assertEqual(current['result']['title'], 'Suppliers')
 
     def test_summary_comparison_and_blank_are_not_zero(self):
         self.connected()

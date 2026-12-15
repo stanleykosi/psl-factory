@@ -67,13 +67,14 @@ ENTITY_TERMS = [
     ('Attachable', r'attachments?|files?|documents?|workbooks?|pdfs?'),
     ('JournalEntry', r'journals?|journal entries'), ('PurchaseOrder', r'purchase orders?'),
     ('Purchase', r'purchases?'), ('Deposit', r'deposits?'), ('Transfer', r'transfers?'),
-    ('BillPayment', r'bill payments?'), ('Payment', r'payments?'), ('Invoice', r'invoices?'),
+    ('PaymentMethod', r'payment methods?'), ('BillPayment', r'bill payments?'),
+    ('Payment', r'payments?'), ('Invoice', r'invoices?'),
     ('CreditMemo', r'credit (?:memos?|notes?)'), ('SalesReceipt', r'sales receipts?'),
     ('RefundReceipt', r'refunds?'), ('Bill', r'bills?'), ('Estimate', r'estimates?'),
     ('Account', r'chart of accounts|accounts?|account codes?'), ('Class', r'classes|class'),
     ('Department', r'departments?'), ('Budget', r'budgets?'), ('Customer', r'customers?|clients?'),
     ('Vendor', r'suppliers?|vendors?'), ('Item', r'items?|products?|services?'),
-    ('TaxRate', r'tax rates?'), ('TaxCode', r'tax codes?'), ('PaymentMethod', r'payment methods?'),
+    ('TaxRate', r'tax rates?'), ('TaxCode', r'tax codes?'),
     ('VendorCredit', r'(?:vendor|supplier) credits?'), ('Term', r'payment terms?'),
 ]
 INSPECT = r'inspect|open|read|scan|summari[sz]\w*|what.s (?:in|inside)|inside|contents?|what do .+ (?:say|contain)'
@@ -252,6 +253,8 @@ def matches(conversation, question, previous=None):
         return True
     if previous and previous.get('view') == 'Attachable' and has(INSPECT, q):
         return True
+    if previous and q == 'show the current list':
+        return True
     if previous and (has(TOP + '|' + ADVICE + '|' + book_periods.WHEN + '|' + REFRESH + '|' + book_periods.COMPARE +
                          r'|next page|more|excel|export|download|what about|drill down|which|how much|repeat|again|what else', q)
                      or any(has(phrase, q) for _, phrase in REPORT_TERMS + ENTITY_TERMS)):
@@ -285,6 +288,8 @@ def _kind(q, previous, hint):
     if names:
         return names[0]
     if any(previous.get('view') in pair for pair in AGEING) and has(balances.FOLLOW_UP, q):
+        return previous['view']
+    if previous.get('view') and has(book_periods.COMPARE, q) and has('how did (?:that|this|it)', q):
         return previous['view']
     if has(OVERVIEW, q):
         return 'summary'
@@ -452,7 +457,41 @@ def _inspect_files(conversation, key, previous, q, fresh, cache_only):
     return _reply(result, key, state, 'Inside the attachments', lines, metrics, suggestions)
 
 
+def _record_counts(conversation, key, entity, periods, fresh, cache_only):
+    """Both counts use Intuit's transaction dates, never a sum of the first page."""
+    title = qb.TRANSACTIONS[entity]
+    labels = [_label(*span) for span in periods]
+    requests = {label: ('count', entity, *span) for label, span in zip(labels, periods)}
+    result = _snapshot(conversation, requests, fresh, cache_only)
+    if isinstance(result, Reply):
+        return result
+    counts = [result['data'].get(label) for label in labels]
+    metrics, lines, chart = [], [], {}
+    for label, count in zip(labels, counts):
+        shown = f'{count:,}' if count is not None else 'Unknown'
+        lines.append(f'{label} · {shown}')
+        metrics.append(metric(label, shown, title))
+    if None not in counts:
+        difference = counts[0] - counts[1]
+        change = (f'{abs(difference):,} {"more" if difference > 0 else "fewer"}'
+                  if difference else 'the same number of')
+        lines.insert(0, f'{title} · QuickBooks shows {change} records in {labels[0]} compared with {labels[1]}.')
+        chart = _comparison(labels, [(title, difference, None, *counts)])
+    else:
+        lines.insert(0, f'{title} · I need both counts to measure a change.')
+    lines.append('This compares numbers of transactions by date. It does not measure money received or spent.')
+    suggestions = [f'List QuickBooks {title.lower()} from {a} to {b}' for a, b in periods]
+    state = dict(view=entity, start=periods[0][0], end=periods[0][1], windows=periods, dated_counts=counts)
+    return _reply(result, key, state, title, lines, metrics, suggestions, comparison=chart)
+
+
 def _listing(conversation, key, entity, periods, previous, q, fresh, cache_only):
+    if len(periods) == 2:
+        if entity not in qb.TRANSACTIONS or has('all time|all dates|ever|on file', q):
+            return Reply(f'I can show the current {qb.ENTITIES[entity].lower()} list or compare two dated '
+                         'transaction counts. Which would help?', state={'view': entity},
+                         suggestions=['Show the current list', 'Compare QuickBooks journal entries this month and last month'])
+        return _record_counts(conversation, key, entity, periods, fresh, cache_only)
     start, end = periods[0]
     if entity not in qb.TRANSACTIONS or has('all time|all dates|ever|on file', q) or (
             not has(book_periods.WHEN + '|recent', q) and
@@ -486,6 +525,8 @@ def _listing(conversation, key, entity, periods, previous, q, fresh, cache_only)
                                for i, row in enumerate(rows[:8], offset)))
         if len(rows) > 8 or offset > 1:
             lines.append(f'Excel includes records {offset:,}–{offset+len(rows)-1:,} in this view.')
+    if entity not in qb.TRANSACTIONS and has(book_periods.WHEN, q):
+        lines.append('QuickBooks supplies a current company list here. No transaction date filter applies.')
     if entity == 'Attachable':
         lines.append('These are file details from QuickBooks. A file’s presence does not verify its contents or reporting period.')
     if entity in ('Invoice', 'Payment') and n == 0:
@@ -530,8 +571,10 @@ def _comparison(titles, changes):
         extent = max(abs(current), abs(prior))
         def bar(n):
             return round(1000 * n / extent) if extent else 0
-        rows.append(dict(label=label, current=_money(current, currency), previous=_money(prior, currency),
-                         change=('+' if change > 0 else '') + _money(change, currency) if change else 'Unchanged',
+        def display(n):
+            return _money(n, currency) if currency is not None else f'{n:,}'
+        rows.append(dict(label=label, current=display(current), previous=display(prior),
+                         change=('+' if change > 0 else '') + display(change) if change else 'Unchanged',
                          current_bar=bar(current), previous_bar=bar(prior)))
     return dict(current=titles[0], previous=titles[1], rows=rows)
 
@@ -778,7 +821,7 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
     if has(ADVICE, q) and lists and lists[0]:
         lines.insert(0, _review_steps(view, {f['label']: f for f in lists[0]}, bool(result['errors'])))
     status_title = qb.REPORTS.get(view, 'Financial overview')
-    state = dict(view=view, start=start, end=end, reports=details)
+    state = dict(view=view, start=start, end=end, reports=details, windows=periods)
     suggestions = ['Compare with the previous month', 'Show my biggest expenses', 'Generate management accounts for ' + start[:7]]
     if ageing:
         suggestions = ['QuickBooks payables detail', 'Compare with the previous month', 'Show QuickBooks cash flow']
@@ -827,7 +870,11 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
     if view == 'Attachable' and has(INSPECT, q) and not has('list|file names|filenames|details only', q):
         return _inspect_files(conversation, key, previous, q, fresh, cache_only)
     try:
-        periods = _bounds(q, previous)
+        if (fresh and previous.get('view') == view and previous.get('windows')
+                and not has(book_periods.WHEN + '|' + book_periods.COMPARE + '|all dates|all time|latest|now', q)):
+            periods = previous['windows']
+        else:
+            periods = _bounds(q, previous)
     except ValueError:
         return Reply('Which dates should I check? Give me a month or an exact range, such as “from 2026-10-05 to 2026-10-18”. '
                      'For a fiscal period, use its actual start and end dates.',
@@ -848,8 +895,12 @@ def download(conversation, state):
     layout.row(sheet, 2, ['Read on', state['as_of'], 'Figures are not an approved PSL report.'])
     layout.row(sheet, 3, ['Coverage', 'Blank cells mean unknown. No amounts have been inferred.'])
     start, end = state.get('start'), state.get('end')
-    if start:
+    if start and 'dated_counts' not in state:
         layout.row(sheet, 4, ['Period', start, end])
+    if 'dated_counts' in state:
+        layout.row(sheet, 4, ['Record type', 'From', 'Through', 'Transaction count'], True)
+        for i, ((a, b), n) in enumerate(zip(state['windows'], state['dated_counts']), 5):
+            layout.row(sheet, i, [qb.TRANSACTIONS[state['view']], a, b, n])
     if 'counts' in state:
         layout.row(sheet, 5, ['Record type', 'Count', 'Coverage'], True)
         for i, (name, n) in enumerate(state['counts'].items(), 6):

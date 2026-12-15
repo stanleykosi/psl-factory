@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · From receivables to issued invoices
+
+A Finance Lead can move from the monthly receivables check to the authorised invoice register in Chidi. A row or a full invoice number opens a preview. Linking the chosen rows and confirming all payments and corrections require separate, dated statements. Return to receivables to recheck the inputs. QuickBooks can compare the number of transactions in two periods and export both counts.
+
 ## 15 December 2026 · What makes up a balance
 
 Ask who owes the company or who the company owes, then ask “Show entries and offsets”. Chidi checks the open balance column for each entry against the ageing summary. It distinguishes negative entries and zero net totals. Ask for the previous month after a single monthly reading, or specify a calendar quarter. The separate Finance report templates remain monthly.

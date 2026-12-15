@@ -139,6 +139,7 @@ jobs:
               tests.test_chat_finance_desk tests.test_chat_finance_readings
               tests.test_chat_accounting tests.test_report_balance_dates tests.test_quickbooks_online
               tests.test_assistant_open_conversation
+              tests.test_chat_report_register tests.test_finance_register
           - group: Workflows
             suites: >-
               tests.test_chat_processes tests.test_chat_lines tests.test_chat_line_stations

@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Invoice selection and payment evidence
+
+Chidi calls the same Finance register as the reporting screen. Only a current Finance Lead can link a verified selection. Each queued command checks the exact period, workspace, source grants, selected issues and current input versions again before saving. The model cannot issue one of these commands. Reviewing all linked invoices is independent of stating that the payments and corrections are complete. Neither a QuickBooks count nor a net balance is evidence of completeness.
+
 ## 15 December 2026 · Compare equivalent periods and amounts
 
 A relative follow-up uses the previous reading as its anchor. Last month stays relative to the Lagos calendar. Chidi requests dates when an accounting period is unclear and never invents fiscal boundaries. The ageing calculation requires matching date, currency, basis and displayed names. It uses the signed open balances, excludes subtotals and leaves missing evidence unresolved. A matching total establishes arithmetic agreement only.

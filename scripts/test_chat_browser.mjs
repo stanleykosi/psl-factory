@@ -343,6 +343,13 @@ try {
         await ask('fiscal clarification','Show QuickBooks cash flow for the last fiscal quarter',/which dates/i,'books');
         const range=await ask('calendar quarter','Last calendar quarter',/calendar quarter/i,'books');
         assert(range.answer.includes('QuickBooks'));
+        const journals=await ask('two transaction counts',
+          'Compare QuickBooks journal entries for '+lastMonth+' and '+monthsBack(2),
+          /numbers of transactions by date/i,'books');
+        const counts=journals.reply.result.comparison;
+        assert(counts.current===lastMonth && counts.previous===monthsBack(2));
+        assert.equal(counts.rows[0].label,'Journal entries');
+        assert(/^\d[\d,]*$/.test(counts.rows[0].current) && /^\d[\d,]*$/.test(counts.rows[0].previous));
       }
       const now=await ask('current','How are we doing in QuickBooks this month?',/income|expenses/i,'books');
       assert(now.reply.result.metrics.length>=2);
@@ -407,6 +414,17 @@ try {
           assert(/QuickBooks/i.test(result.answer));
         }
       }
+    }
+    if(live && running('register')) {
+      const due=await ask('receivables','Check receivables for last month',/receivables|ageing/i,'reports');
+      assert(due.answer.includes(lastMonth) && !due.reply.started_work_id);
+      const issued=await ask('issued invoices','Show the invoice register',/issued (through|invoices)/i,'reports');
+      assert(issued.answer.includes(lastMonth) && !issued.reply.started_work_id);
+      assert.equal(issued.reply.result.status,'Issued invoices');
+      const back=issued.reply.result.suggestions.find(s=>s.startsWith('Check receivables for '));
+      assert(back && back.includes(lastMonth));
+      const again=await ask('back to report',back,/receivables|ageing/i,'reports');
+      assert(again.answer.includes(lastMonth) && !again.reply.started_work_id);
     }
     if(running('spot','selfcheck')) {
       await ask('available work','What can I start?',/work|start|role/i,'lines');
