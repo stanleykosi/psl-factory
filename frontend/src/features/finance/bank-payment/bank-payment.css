@@ -3,7 +3,6 @@
 .bank-payment__facts { flex-wrap: wrap; justify-content: space-between; }
 .bank-payment__grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--space-4); }
 .bank-payment__stack fieldset.bank-payment__stack { margin: 0; padding: 0; border: none; }
-.bank-payment__stack input[type="file"] { max-width: 100%; height: auto; }
 .bank-payment__stack .psl-btn { white-space: normal; height: auto; min-height: var(--control-md); }
 @media (max-width: 719.98px) {
   .bank-payment__back { display: none; }

@@ -332,7 +332,9 @@ describe('action links follow the API (AC 11)', () => {
     await open();
     const row = rowOf('INV-0398');
     expect(row.queryByRole('link', { name: /reminder|Record|Review/ })).toBeNull();
-    expect(row.getAllByText(/Open the reminder|Record a payment|Review the payment/).every((el) => el.getAttribute('aria-disabled') === 'true')).toBe(true);
+    const off = row.getAllByRole('button', { name: /Open the reminder|Record a payment|Review the payment/ });
+    expect(off).toHaveLength(3);
+    expect(off.every((el) => (el as HTMLButtonElement).disabled)).toBe(true);
   });
 
   it('opens no payment form and sends nothing but reads', async () => {
@@ -362,9 +364,9 @@ describe('action links follow the API (AC 11)', () => {
     await open();
     const first = rowOf('INV-0398');
     expect(first.queryAllByRole('link')).toHaveLength(0);
-    const record = first.getByText('Record a payment');
-    expect(record.getAttribute('aria-disabled')).toBe('true');
-    expect(first.getByText('Not available to you for this invoice').id).toBe(record.getAttribute('aria-describedby'));
+    const record = first.getByRole('button', { name: 'Record a payment' }) as HTMLButtonElement;
+    expect(record.disabled).toBe(true);
+    expect(document.getElementById(record.getAttribute('aria-describedby')!)?.textContent).toBe('Not available to you for this invoice');
   });
 
   it('keeps the one scoped review link when recording is unavailable', async () => {
@@ -488,7 +490,7 @@ describe('empty, search and failure (AC 13)', () => {
   it('a persona without finance gets the no-access card and no invoice data', async () => {
     persona = 'pm';
     await open();
-    expect(screen.getByText('NO ACCESS')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'You can’t open this page' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Review and send invoices' })).toBeNull();
     expect(screen.queryByText('INV-0398')).toBeNull();
   });
