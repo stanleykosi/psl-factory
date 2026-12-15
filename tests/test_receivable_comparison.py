@@ -33,7 +33,63 @@ def detail():
     return data
 
 
+def sample_journals():
+    chart = {
+        '306': {'type':'Other Current Asset'}, '109': {'type':'Income'},
+        '204': {'type':'Other Current Liability'}, '101': {'type':'Bank'}, '408': {'type':'Expense'},
+    }
+
+    def entry(day, *lines):
+        return dict(TxnDate=day, PrivateNote='Never copy a journal description', Line=[
+            dict(Amount=str(abs(n)), DetailType='JournalEntryLineDetail',
+                 JournalEntryLineDetail=dict(AccountRef={'value':key}, PostingType='Debit' if n>0 else 'Credit'))
+            for key, n in lines
+        ])
+
+    entries = {
+        'private-sale': entry('2026-01-03', ('306',1080), ('109',-1050), ('204',-30)),
+        'private-bank': entry('2026-01-08', ('306',-430), ('101',400), ('408',30)),
+    }
+    return chart, entries
+
+
 class MovementChecks(SimpleTestCase):
+    def test_clues_require_complete_balanced_journals_and_matching_signed_debt_postings(self):
+        chart, entries = sample_journals()
+        groups = []
+        counts, _ = movements.close.profile_entries(entries,chart,groups=groups)
+        self.assertEqual(counts['lines'],6)
+        source = {'306':[movements.mark('example',day,parts[0][-1]) for day,parts in groups]}
+        clues = movements.journal_clues('example',groups,source)
+        self.assertEqual(len(clues),2)
+        self.assertIn(movements.mark('example','2026-01-03',Decimal('1050')),
+                      [tag for clue in clues for tag in clue['income']])
+        self.assertIn(movements.mark('example','2026-01-08',Decimal('-400')),
+                      [tag for clue in clues for tag in clue['bank']])
+        self.assertNotIn('2026-',str(clues))
+        self.assertNotIn('private-',str(clues))
+        self.assertNotIn('description',str(clues))
+        self.assertEqual(movements.journal_clues('different',groups,source),[])
+        self.assertEqual(movements.journal_clues('example',groups,{'306':source['306'][:1]}),[])
+        self.assertEqual(movements.journal_clues('example',groups+groups,source),[])
+        self.assertEqual(movements.journal_clues('example',list(reversed(groups)),source),clues)
+        entries['private-bank']['Line'][1]['Amount']='401'
+        groups = []
+        with self.assertRaises(qb.Unavailable):
+            movements.close.profile_entries(entries,chart,groups=groups)
+        self.assertEqual(groups,[])
+
+    def test_only_an_unexplained_control_on_the_selected_account_gives_a_pointer(self):
+        from apps.finance.receivable_comparison import _pointers
+        from collections import Counter
+
+        data = {'movement_clues': [
+            dict(controls=[['other','x']], income=['outside'], bank=[]),
+            dict(controls=[['chosen','y']], income=['already matched'], bank=[]),
+            dict(controls=[['chosen','z']], income=[], bank=['look here']),
+        ]}
+        self.assertEqual(_pointers(data, {'chosen'}, Counter(y=1)), (set(), {'look here'}))
+
     def test_signed_amount_and_day_are_scoped_and_do_not_expose_names(self):
         data=detail()
         raw=statement(section('306','0',[
@@ -83,13 +139,18 @@ class MovementChecks(SimpleTestCase):
 class DebtComparison(reports.LedgerReportCase):
     """Exercise the same scoped HTTP actions a lead and member use."""
 
-    def movements(self, entries, *, initial='0', unknown=False):
+    def movements(self, entries, *, initial='0', unknown=False, with_journals=False):
         data=detail()
         data['accounts'][0]['opening']=initial
         # Exclude a different account even when it carries the same amount and date.
         data['accounts'].append(reports.account('999','Other Current Asset','1050.00','0'))
         raw=statement(section('306',initial,entries),section('999','0',[('2026-01-03','1050','1050')]))
         data['movement_marks']=movements.extract(raw,data,self.tag)
+        if with_journals:
+            chart, journals = sample_journals()
+            groups = []
+            movements.close.profile_entries(journals,chart,groups=groups)
+            data['movement_clues']=movements.journal_clues(self.tag,groups,data['movement_marks'])
         if unknown:
             del data['movement_marks']['306']
         reading=ReportLedgerReading.objects.create(case=self.case, actor=self.lead,period=data['period'],
@@ -153,6 +214,30 @@ class DebtComparison(reports.LedgerReportCase):
         self.assertEqual(book.label('GL','H7'),'Check date or batch')
         self.assertEqual(book.value('Book comparison','B7'),2)
         self.assertEqual(book.value('Book comparison','B8'),2)
+
+    def test_income_and_bank_leads_neither_pay_a_bill_nor_count_as_matches(self):
+        self.bills()
+        reading=self.movements([('2026-01-03','1080','1080'), ('2026-01-08','-430','650'),
+            ('2026-01-10','30','680'),('2026-01-13','-20','660'),('2026-01-14','-10','650')],
+            with_journals=True)
+        self.select()
+        self.client.force_login(self.member)
+        row=self.generate('receivables')
+        url=self.base+'/edition/'+str(row['id'])+'/explain'
+        text=self.post(url,question='What is missing?').json()['answer']
+        self.assertIn('GL row 4 for income lines',text)
+        self.assertIn('GL row 5 for bank entries',text)
+        self.assertIn('2 unmatched in the schedule and 2 in the books',text)
+        self.assertNotIn(reading.payload['movement_clues'][0]['controls'][0][1],str(row)+text)
+        self.assertNotIn('private-sale',text)
+        book=self.review(row)
+        self.assertEqual(book.value('Open invoices','H2'),650)
+        self.assertEqual(book.label('GL','H4'),'Check sales entry')
+        self.assertEqual(book.label('GL','H5'),'Check bank entry')
+        self.assertEqual(book.value('Book comparison','B4'),3)
+        self.assertEqual(book.value('Book comparison','B6'),2)
+        self.assertEqual(book.value('Book comparison','B9'),1)
+        self.assertEqual(book.value('Book comparison','B10'),1)
 
     def test_one_unknown_control_withholds_entire_comparison_and_details_stay_private(self):
         self.bills()

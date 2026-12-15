@@ -10,6 +10,16 @@ from .ledger_schedules import identity
 SHEET = 'Book comparison'
 
 
+def _pointers(data, selected, counts):
+    """A pointer needs a selected debt line with no schedule entry of its own."""
+    income, bank = set(), set()
+    for group in data.get('movement_clues', ()):
+        if any(key in selected and not counts[tag] for key, tag in group['controls']):
+            income.update(group['income'])
+            bank.update(group['bank'])
+    return income, bank
+
+
 def _analyse(run, link, ledger, complete):
     data = link.reading.payload
     keys = {item['ref'] for item in link.selection}
@@ -30,15 +40,25 @@ def _analyse(run, link, ledger, complete):
 
     counts = Counter(schedule.values())
     unique = 0
-    repeated, absent = [], []
+    income, bank = _pointers(data, set(ids), counts)
+    repeated, absent, sales_rows, bank_rows, untraced = [], [], [], [], []
     run.layout.set('GL', 'H1', 'Book comparison')
     for n in range(4, len(ledger) + 4):
         tag = schedule.get(n)
         if tag is None:
             label = 'Opening or earlier'
         elif not posted[tag]:
-            label = 'Check date or batch'
             absent.append(n)
+            if tag in income:
+                sales_rows.append(n)
+            if tag in bank:
+                bank_rows.append(n)
+            if tag in income or tag in bank:
+                label = 'Check sales and bank' if tag in income and tag in bank else (
+                    'Check sales entry' if tag in income else 'Check bank entry')
+            else:
+                label = 'Check date or batch'
+                untraced.append(n)
         elif posted[tag] == counts[tag] == 1:
             label = 'Possible match'
             unique += 1
@@ -59,13 +79,26 @@ def _analyse(run, link, ledger, complete):
         ('Schedule excess', short, 'Extra occurrences in the schedule, including repeats.'),
         ('Book excess', extra, 'Extra occurrences in the books, including repeats.'),
     ]
+    if sales_rows or bank_rows:
+        lines.extend([
+            ('Sales leads', len(sales_rows), 'Included in No candidate. Check the invoice against the income line.'),
+            ('Bank leads', len(bank_rows), 'Included in No candidate. Check the receipt and deductions.'),
+        ])
     run.layout.row(SHEET, 1, ['Movement check', 'Count', 'What to check'], True)
     for n, values in enumerate(lines, 2):
         run.layout.row(SHEET, n, values)
     notes = [f'For {run.period}, the customer schedule lists {len(schedule)} entries and the books list {book_count}.',
              f'Possible one-to-one matches total {unique}. After counting repeats, there are '
              f'{short} unmatched in the schedule and {extra} in the books.']
-    for numbers, reason in [(absent, 'different dates or combined entries'), (repeated, 'repeated amounts')]:
+    if sales_rows or bank_rows:
+        notes.append('Some unmatched amounts appear on the other side of a journal containing a debt entry. '
+                     'These are leads only. A journal can cover several customers.')
+    for numbers, reason in [
+        (sales_rows, 'income lines and invoice breakdowns'),
+        (bank_rows, 'bank entries and deductions'),
+        (untraced, 'different dates or combined entries'),
+        (repeated, 'repeated amounts'),
+    ]:
         if numbers:
             rows = ', '.join(str(n) for n in numbers[:6])
             suffix = ' and '+str(len(numbers)-6)+' more' if len(numbers)>6 else ''

@@ -120,9 +120,10 @@ def obtain(job):
             return
         token = conn.access_token(job.case,cfg,str(row.generation))
         company = (cfg['environment'], cfg['realm'])
-        result = adapter.capture(company,token,job.period,lane,today)
-        if lane == 'receivables' and result['complete']:
-            result['movement_marks'] = quickbooks_movements.read(company, token, tag, result)
+        if lane == 'receivables':
+            result = quickbooks_movements.capture(company, token, tag, job.period, today)
+        else:
+            result = adapter.capture(company, token, job.period, lane, today)
     except (qb.Unavailable, ValidationError) as exc:
         reason = str(exc) if isinstance(exc,qb.Unavailable) else 'reconnect'
         result = {'error':reason if reason in ERRORS else 'unavailable'}

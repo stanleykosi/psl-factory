@@ -3,7 +3,7 @@
 A mark represents a date and signed naira amount within a single Finance grant.
 Its only purpose is comparison. It cannot identify a bill, customer or receipt.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from calendar import monthrange
 from datetime import date
 import hmac
@@ -88,6 +88,54 @@ def extract(raw, data, scope):
             # Incomplete detail in one account cannot validate any of its lines.
             continue
     return result
+
+
+def journal_clues(scope, groups, verified):
+    """Keep pointers to the opposite side of a journal, never an inferred allocation.
+
+    A journal may contain many unrelated sales and deposits. Keep each group
+    separate and check every control posting against the independent ledger.
+    """
+    if not verified or sum(len(parts) for _, parts in groups) > qb.MAX_ROWS:
+        return []
+    observed = defaultdict(Counter)
+    pending = []
+    for day, parts in groups:
+        for positive in (True, False):
+            controls = []
+            income, bank = set(), set()
+            for key, category, signed in parts:
+                if (signed > 0) == positive:
+                    if key in verified:
+                        tag = mark(scope, day, signed)
+                        controls.append((key, tag))
+                        observed[key][tag] += 1
+                elif category in ('Income', 'Bank'):
+                    target = income if category == 'Income' else bank
+                    target.add(mark(scope, day, -signed))
+            if controls and (income or bank):
+                pending.append((controls, income, bank))
+    eligible = {key for key, counts in observed.items() if counts <= Counter(verified[key])}
+    result = []
+    for controls, income, bank in pending:
+        links = sorted([key, tag] for key, tag in controls if key in eligible)
+        if links:
+            result.append(dict(controls=links, income=sorted(income), bank=sorted(bank)))
+    # Reordering journals or their descriptions must not invalidate evidence.
+    return sorted(result, key=lambda row: (row['controls'], row['income'], row['bank']))
+
+
+def capture(company, token, scope, period, today):
+    """Collect the ledger and reuse balanced journal lines from the same read."""
+    groups = []
+    data = close.capture(company, token, period, 'receivables', today, groups=groups)
+    if data['complete']:
+        verified = read(company, token, scope, data)
+        data['movement_marks'] = verified
+        clues = journal_clues(scope, groups, verified)
+        if clues:
+            data['movement_clues'] = clues
+    return data
 
 
 def read(company, token, scope, data):
