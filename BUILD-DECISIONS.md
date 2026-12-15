@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · GitHub check time
 
+Eligibility requires added numbered migrations without modifications to earlier migrations or settings and lock inputs. Use the exact previous digest only. Compare both installation paths after backup and restore because PostgreSQL renders equivalent casts and boolean expressions differently after restoration. Keep constraints, indexes, triggers, functions, migration identities, content types and permissions in the comparison. Save only the fresh database before tests.
+
 Cache only the empty migrated database before any tests. Keep the fast synthetic password hasher scoped to the GitHub test runner. Child management commands and production retain normal settings. Only narrow documentation pushes with a successful parent can skip a suite.
 
 ## 17 December 2026 · Automated main updates

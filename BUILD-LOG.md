@@ -6,7 +6,13 @@ An asset with no in-service date now has no depreciation charge until a date is 
 
 ## 17 December 2026 · GitHub check time
 
+Moved migration replay off the workflow test path for newly added migration files. Rebalanced the existing test selections across 16 groups, freeing a runner for independent database verification. Integrated PR 401 and retained its new Finance selection.
+
 Rebalanced GitHub checks across 17 Django groups and three frontend jobs. Kept the 181 backend selections, both frontend test shards, migration drift and production checks.
+
+## 15 December 2026 · Business units as a fixed Setup setting
+
+PSL Group's business units are now a versioned, audited organisation setting an administrator edits in a new Setup tab, Business units. It is seeded with SaaS connected to the PM line (the Overview's pm-projects source). The Business-unit report's revenue station shows SaaS invoiced and received for the month from the factory's own invoices and payments, with Why? naming them. A unit with no connected line says Not connected yet and carries no figure. The unit count shows PSL to confirm until the setting is saved, and the shared-cost split stays PSL to confirm. The ledger's Business units station uses the same list. The native BU catalogue and the revenue map are unchanged.
 
 ## 17 December 2026 · Automated main updates
 

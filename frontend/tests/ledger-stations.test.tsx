@@ -94,6 +94,28 @@ describe('the ledger line’s Check a transaction station', () => {
     expect(posts()[1].path).toBe('/api/v1/work/8102/incumbent-reference/observations');
   });
 
+  it('when QuickBooks was read there is no upload and no proof is asked for; when it was not, the upload shows with the reason', async () => {
+    page(8102, 'observe', { proof_required: false, amount: { value: '2350000.00', currency: 'NGN', at: '2026-12-02T11:00:00Z' } });
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.queryByText('Attach a PNG or PDF of what you saw.')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Found' }));
+    await waitFor(() => expect(button('Confirm what I saw').disabled).toBe(false));
+    fireEvent.click(button('Confirm what I saw'));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    cleanup();
+    page(8102, 'observe', { proof_required: true });
+    expect(document.querySelector('input[type="file"]')).not.toBeNull();
+    expect(screen.getByText('QuickBooks couldn’t be read, so attach a screenshot or PDF of the record.')).toBeTruthy();
+  });
+
+  it('the reviewer sees what backed the check: the QuickBooks read or the proof file', () => {
+    page(8103, 'review', { observation_basis: { kind: 'quickbooks_read', read_at: '2026-12-02T11:00:00Z', amount: '2350000.00', currency: 'NGN' } });
+    expect(screen.getByText(/^QuickBooks read · .*₦2,350,000 · from QuickBooks$/)).toBeTruthy();
+    cleanup();
+    page(8103, 'review', { observation_basis: { kind: 'proof_file', read_at: null, amount: null, currency: null }, has_attachment: true });
+    expect(screen.getByText('A proof file the person attached')).toBeTruthy();
+  });
+
   it('while Chidi has not captured the reference it is the working state, with no button', () => {
     page(8101, 'observe', { lineage_id: null });
     expect(screen.getByText('Chidi is reading the reference')).toBeTruthy();

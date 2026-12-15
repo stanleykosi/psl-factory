@@ -1,8 +1,8 @@
 {
   "ci_speed_20261217": {
     "completed": "Full warm benchmark passed with unchanged test selections in 7m30s against 38m19s.",
-    "current": "Use the same checks on main and feature work. Keep cold and warm measurements separate.",
-    "next": "Review slow test timings after workflow changes and migration cache invalidation."
+    "current": "Finance migration 0101 replay passed in 6m40s including the independent clean installation. Preserve the additional business unit tests from PR 401.",
+    "next": "Record queue time separately. Keep clean fallback for cache misses and incompatible migration edits."
   },
   "main_sync_20261217": {
     "completed": "Six Railway GitHub triggers follow main with Wait for CI. Windows task handles local checkout only.",

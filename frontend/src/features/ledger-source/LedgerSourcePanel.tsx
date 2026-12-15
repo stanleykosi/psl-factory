@@ -79,7 +79,7 @@ export function useLedgerWrites({ readback, ctx, commands, reload, onAccessLost 
   }, [readback, accepted]);
   useToastWhen(done);
 
-  async function recordObservation(state: State, file: File) {
+  async function recordObservation(state: State, file: File | null) {
     if (!observe || working.current || send.busy) return;
     working.current = true;
     setStarting(true);

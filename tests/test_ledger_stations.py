@@ -13,18 +13,21 @@ from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
 
 from adapters import quickbooks_online as adapter
 from apps.finance import ledger_stations as domain, quickbooks_read
+from apps.finance.business_unit_models import BusinessUnitSetting
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
-from apps.workflows import factory, factory_ledger as flow
+from apps.core.models import Audit
+from apps.finance.models import LedgerCheck
+from apps.workflows import factory, factory_ledger as flow, factory_ledger_observation_proof as proof
 from apps.workflows.line_stations import LINES
 
-from .finance_analysis_helpers import policy as finance_policy
 from .helpers import rev
 from .ledger_factory_provisional import install
 from .ledger_helpers import evidence, fixture, review, verify
@@ -128,9 +131,8 @@ class LedgerStationTests(TestCase):
         return response.json()
 
     def units_configured(self):
-        f = self.f
-        finance_policy(f['actor'], f['case'], 'D10.report_category_effective_dates',
-                       [{'key': b, 'name': b, 'entity': 'synthetic-company', 'from_period': '2026-09', 'to_period': '2026-12'} for b in ('Studio', 'Product')], f['e'])
+        case = self.f['case']
+        BusinessUnitSetting.objects.create(tenant=case.tenant, synthetic=case.synthetic, version=1, units=[{'name': b, 'line': None} for b in ('Studio', 'Product')])
 
     def add_tb(self, text=TB, status=201):
         return self.act(self.prepare, {'action': 'add_trial_balance', 'filename': 'tb.csv', 'csv': text, 'company': 'psl-group', 'period': '2026-11'}, status)
@@ -234,13 +236,14 @@ class LedgerStationTests(TestCase):
         with self.assertRaises(ValidationError):
             domain.read_transactions('Supplier,Amount\nA,\n')
 
-    def test_the_unit_list_is_pscl_to_confirm_until_it_is_set(self):
+    def test_the_unit_list_is_saas_until_an_administrator_sets_others(self):
         self.finish_check()
         self.add_tb()
         self.act(self.prepare, {'action': 'accept'})
         self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.csv', 'csv': TRANSACTIONS})
-        self.assertIsNone(self.read(self.prepare)['units']['unit_list'])
-        self.act(self.prepare, {'action': 'send_units', 'choices': {}, 'row_units': {}}, 422)
+        # nothing saved yet: the business-unit setting's default, SaaS; a unit named in the file that is not on the list is not placed
+        self.assertEqual(self.read(self.prepare)['units']['unit_list'], ['SaaS'])
+        self.act(self.prepare, {'action': 'send_units', 'choices': {}, 'row_units': {}})
 
     def test_who_may_do_what_is_decided_on_the_server(self):
         self.finish_check()
@@ -317,7 +320,7 @@ class LedgerStationTests(TestCase):
 
     # --- the unit list belongs to the work's entity, not to the typed company ----------------------------------------------------
 
-    def test_the_unit_list_follows_the_works_entity_not_the_company_text(self):
+    def test_the_unit_list_follows_the_setting_not_the_company_text(self):
         self.finish_check()
         self.units_configured()
         self.act(self.prepare, {'action': 'add_trial_balance', 'filename': 'tb.csv', 'csv': TB, 'company': 'PSL Group Ltd (as typed)', 'period': '2026-11'})
@@ -325,16 +328,15 @@ class LedgerStationTests(TestCase):
         self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.csv', 'csv': TRANSACTIONS})
         self.assertEqual(self.read(self.prepare)['units']['unit_list'], ['Studio', 'Product'])
 
-    def test_no_unit_list_for_the_entity_is_said_plainly(self):
+    def test_the_newest_saved_unit_list_is_the_one_in_force(self):
         self.finish_check()
-        finance_policy(self.f['actor'], self.f['case'], 'D10.report_category_effective_dates',
-                       [{'key': 'Studio', 'name': 'Studio', 'entity': 'another-company', 'from_period': '2026-09', 'to_period': '2026-12'}], self.f['e'])
+        self.units_configured()
+        case = self.f['case']
+        BusinessUnitSetting.objects.create(tenant=case.tenant, synthetic=case.synthetic, version=2, units=[{'name': 'Studio', 'line': None}])
         self.add_tb()
         self.act(self.prepare, {'action': 'accept'})
         self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.csv', 'csv': TRANSACTIONS})
-        self.assertIsNone(self.read(self.prepare)['units']['unit_list'])
-        body = self.act(self.prepare, {'action': 'send_units', 'choices': {}, 'row_units': {}}, 422)
-        self.assertIn('PSL to confirm the business units', json.dumps(body))
+        self.assertEqual(self.read(self.prepare)['units']['unit_list'], ['Studio'])
 
     # --- the check page: who supplied it, what changed, the finance lead -------------------------------------------------------
 
@@ -398,3 +400,56 @@ class LedgerStationTests(TestCase):
         amount = self.check(self.prepare)['amount']
         self.assertEqual((amount['value'], amount['currency']), ('2350000.00', 'NGN'))
         self.assertEqual(adapter.total({'TotalAmt': True}), {})                    # a flag is not a number
+
+    # --- the check asks for no proof file when QuickBooks was read for this exact reference; the server decides (15 Dec 2026) ---------
+
+    INVOICE = {'Invoice': {'Id': '42', 'SyncToken': '0', 'TxnDate': '2026-11-07', 'TotalAmt': 2350000.0, 'CurrencyRef': {'value': 'NGN'}}}
+    PNG = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x04\x00\x00\x00\xb5\x1c\x0c\x02\x00\x00\x00\x0bIDATx\xdacd`\x00\x00\x00\x06\x00\x02'
+           b'0\x81\xd0/\x00\x00\x00\x00IEND\xaeB`\x82')
+
+    def confirm(self, file=None, extra=None):
+        lineage = flow.lineage(self.work)
+        value = {k: lineage.payload[k] for k in ('provider', 'realm', 'entity', 'source_reference', 'target_reference', 'transaction_date',
+                                                'accounting_period', 'treatment_evidence_id')}
+        value.update(state='found', observed_at=(timezone.now() - timedelta(seconds=1)).isoformat(), incumbent_version='sync-1')
+        saved = evidence(self.f, 'quickbooks_verification', value)
+        self.client.force_login(self.prepare)
+        self.work.refresh_from_db()
+        self.work.case.refresh_from_db(fields=['revision'])
+        body = {'expected_revision': self.work.revision, 'case_revision': self.work.case.revision, 'lineage_id': lineage.pk,
+                'evidence_id': saved.pk, 'outcome': 'found', **(extra or {})}
+        if file:
+            body['file'] = SimpleUploadedFile('seen.png', file, content_type='image/png')
+        return self.client.post(f'/api/v1/work/{self.work.pk}/incumbent-reference/observations', body)
+
+    def test_a_read_of_quickbooks_means_no_proof_file_and_the_reviewer_sees_the_read(self):
+        self.assertTrue(self.check(self.prepare)['proof_required'])
+        self.observe(self.INVOICE)
+        page = self.check(self.prepare)
+        self.assertFalse(page['proof_required'])
+        self.assertEqual(self.confirm().status_code, 201)
+        self.assertFalse(Audit.objects.filter(action=proof.ATTACHED).exists())
+        seen = self.check(self.reviewer)
+        self.assertFalse(seen['has_attachment'])
+        basis = seen['observation_basis']
+        self.assertEqual((basis['kind'], basis['amount'], basis['currency'], basis['read_at']),
+                         ('quickbooks_read', '2350000.00', 'NGN', page['amount']['at']))
+
+    def test_without_a_usable_read_the_proof_file_is_still_required_and_a_client_cannot_skip_it(self):
+        for reply, link in ((None, None), (self.INVOICE, 'stale_or_access_changed')):
+            if reply:
+                self.observe(reply, link=link)
+            refused = self.confirm()
+            self.assertEqual(refused.status_code, 422, refused.content)
+            self.assertIn('attach one PNG or PDF', refused.json()['message'])
+            claimed = self.confirm(extra={'quickbooks_read': 'true', 'proof_required': 'false', 'basis': 'quickbooks_read'})
+            self.assertEqual(claimed.status_code, 422)
+            self.assertFalse(LedgerCheck.objects.exists())
+        self.observe({'Invoice': {**self.INVOICE['Invoice'], 'Id': '43'}}, target='43')      # a read of another record is not this one
+        self.assertEqual(self.confirm().status_code, 422)
+        with patch('adapters.case_uploads.put'):
+            done = self.confirm(self.PNG)
+        self.assertEqual(done.status_code, 201, done.content)
+        basis = self.check(self.reviewer)['observation_basis']
+        self.assertEqual((basis['kind'], basis['read_at']), ('proof_file', None))
+        self.assertTrue(self.check(self.reviewer)['has_attachment'])

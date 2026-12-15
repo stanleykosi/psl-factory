@@ -2,6 +2,10 @@
 
 ## 17 December 2026 · GitHub check time
 
+Business unit migration 0102 on 99ba642, GitHub backend run 50064027594. All 18 jobs passed including 182 test selections from PR 401. The clean install and upgraded schema, migration history, content types and permissions matched. Database setup took 7–13 seconds per test group. Elapsed time was 12m28s with concurrent runs. The last group started 6m37s after dispatch. The independent verification job took 6m47s. No production data was used.
+
+Replay of Finance migration 0101 from 3463a13be with the application files of 613065ed2. The first comparison exposed PostgreSQL dump normalization differences. After restoring both databases for comparison, GitHub run 50062386203 passed in 6m40s including a clean install, upgrade and all 181 backend selections. Each test group prepared its database in 7–13s. Frontend run 50062401064 passed in 3m34s. The original run took 38m19s and the previous cold Finance release took 19m10s including queueing. Runner availability varies.
+
 GitHub backend run 50038311744 took 38m19s. The first benchmark caught a minutes subprocess inheriting test-only settings. After isolating the runner, warm backend run 50044938567 passed in 7m30s (80.4% shorter), frontend 50044947326 in 3m07s. The original 181 backend selections matched exactly. Cold-cache times differ. All six Railway services were independently verified against baaf50801 after automatic deployment.
 
 ## 17 December 2026 · Automated main updates
