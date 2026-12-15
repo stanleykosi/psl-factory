@@ -2,6 +2,10 @@
 
 ## 17 December 2026 · GitHub check time
 
+Reduced runner demand and rebalanced long Finance and PMO checks. Retried the exact workbook bytes in the duplicate-upload test after a ZIP timestamp changed its digest. Batched synthetic reviewer grants without reactivating revoked grants. Kept the original coverage baseline while excluding historical screenshots, mascot originals and large preservation snapshots from runner downloads.
+
+Moved migration replay off the workflow test path for newly added migration files. Rebalanced the existing test selections across 16 groups, freeing a runner for independent database verification. Integrated PR 401 and retained its new Finance selection.
+
 Rebalanced GitHub checks across 17 Django groups and three frontend jobs. Kept the 181 backend selections, both frontend test shards, migration drift and production checks.
 
 ## 15 December 2026 · Business units as a fixed Setup setting

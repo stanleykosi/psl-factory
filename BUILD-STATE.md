@@ -2,7 +2,7 @@
 
 ## 17 December 2026 · GitHub check time
 
-GitHub checks use independent PostgreSQL clones and restore an empty database keyed by migration files, settings and dependency inputs. Cold runs rebuild it. The application and the Railway build remain unchanged.
+Each full check uses nine backend jobs and one frontend job after scope discovery. The upgrade group checks a clean install against the upgraded parent in separate databases alongside workflow tests. A missing baseline triggers clean installs. This only changes CI and synthetic fixtures.
 
 ## 17 December 2026 · Automated main updates
 

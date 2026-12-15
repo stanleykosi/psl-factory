@@ -2,6 +2,14 @@
 
 ## 17 December 2026 · GitHub check time
 
+Final overlapping migration 0102 replays. Backend 50075487191 and 50075615010 passed in 8m55s and 8m56s including queue time. Both logs confirm matching clean and upgraded databases. All 182 selectors preserved. Frontend 50075607542 and 50075703747 passed in 6m42s and 5m17s. Last backend jobs started within 37s and 44s of workflow creation. The slower full run saved 76.7% against 38m19s and missed the 7m39s target by 77s.
+
+Concurrent migration 0102 replays against ca09252a6, GitHub Actions. Backend 50071872433 and 50071874979 passed in 9m16s and 8m38s, including migration verification and all 182 test selections. Frontend 50071883042 and 50071884346 passed in 8m17s and 8m22s. All 20 test jobs started within 50 seconds. Earlier run 50069798399 exposed a time-dependent XLSX digest mismatch. The retry now uses one byte stream for two uploads.
+
+Business unit migration 0102 on 99ba642, GitHub backend run 50064027594. All 18 jobs passed including 182 test selections from PR 401. The clean install and upgraded schema, migration history, content types and permissions matched. Database setup took 7–13 seconds per test group. Elapsed time was 12m28s with concurrent runs. The last group started 6m37s after dispatch. The independent verification job took 6m47s. No production data was used.
+
+Replay of Finance migration 0101 from 3463a13be with the application files of 613065ed2. The first comparison exposed PostgreSQL dump normalization differences. After restoring both databases for comparison, GitHub run 50062386203 passed in 6m40s including a clean install, upgrade and all 181 backend selections. Each test group prepared its database in 7–13s. Frontend run 50062401064 passed in 3m34s. The original run took 38m19s and the previous cold Finance release took 19m10s including queueing. Runner availability varies.
+
 GitHub backend run 50038311744 took 38m19s. The first benchmark caught a minutes subprocess inheriting test-only settings. After isolating the runner, warm backend run 50044938567 passed in 7m30s (80.4% shorter), frontend 50044947326 in 3m07s. The original 181 backend selections matched exactly. Cold-cache times differ. All six Railway services were independently verified against baaf50801 after automatic deployment.
 
 ## 17 December 2026 · Automated main updates
