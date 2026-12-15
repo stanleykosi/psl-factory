@@ -26,7 +26,8 @@
   "chat_read_latency_20261215": {
     "implemented": "Resolve the staff routes once per HTTP process. After a template check, use a current, complete encrypted reading for a repeated comparison or a private draft. Keep the worker for all provider requests.",
     "evidence": "See BUILD-TESTS.md for scope, expiry, recovery and real browser checks.",
-    "next": "Measure the full live journey separately from cached follow-ups. A provider delay must never turn an unknown balance into zero or an incomplete draft into a signed report."
+    "mixed_readings": "Show the oldest time and reused input count in chat and the private workbook when QuickBooks rechecks only part of the request. The browser test explicitly refreshes its first summary before timing a repeat.",
+    "next": "Monitor uncached report latency separately from follow-ups. Unknown balances stay unknown and Finance retains the close and approval decisions."
   },
   "finance_chat_questions_20261215": {
     "implemented": "Chidi checks unstarted signed billing stages, overdue invoices, confirmed reminders, client receipts by period, applied cash, numbered invoice PDFs, ledger references and declared trial balance coverage. Tola reuses repeated grants only inside the current project read.",
