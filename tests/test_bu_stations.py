@@ -11,6 +11,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
+from apps.finance.business_unit_models import BusinessUnitSetting
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
@@ -70,6 +71,21 @@ class BUStationTests(TestCase):
         stations, _ = LINES['finance-bu/v1']
         self.assertEqual([s.key for s in stations], KEYS)
         self.assertEqual([s.panel for s in stations], ['bu-stations'] * 8)
+
+    def test_the_page_carries_the_business_units_with_saas_connected_and_the_rest_unsplit(self):
+        self.start()
+        self.settle()
+        units = self.read(self.f['preparer'])['business_units']
+        self.assertEqual((units['confirmed'], units['count'], units['connected'], units['shared_split']), (False, 1, 1, None))
+        self.assertEqual([(u['name'], u['connected']) for u in units['units']], [('SaaS', True)])
+        # an administrator's second unit with no line has no figure at all
+        case = self.f['case']
+        BusinessUnitSetting.objects.create(tenant=case.tenant, synthetic=case.synthetic, version=1,
+                                           units=[{'name': 'SaaS', 'line': 'pm-projects'}, {'name': 'Studio', 'line': None}])
+        units = self.read(self.f['preparer'])['business_units']
+        self.assertEqual((units['confirmed'], units['count'], units['connected']), (True, 2, 1))
+        studio = units['units'][1]
+        self.assertEqual((studio['name'], studio['connected'], studio['revenue'], studio['staff_cost']), ('Studio', False, None, None))
 
     def test_a_run_from_the_source_to_the_recipients_receipt(self):
         f = self.f

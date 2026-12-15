@@ -318,19 +318,12 @@ def reviews_units(actor, case):
 
 
 def unit_list(work, trial_file):
-    """The business units PSL has configured for the entity this work is about (the captured ledger source's own entity, not the
-    company text typed with the file) and the trial balance's month, or None (PSL to confirm the business units)."""
-    from apps.workflows import factory_ledger
-    from . import bu
+    """The business units PSL Group has set in Setup (the same list the Business-unit report uses), or None until there is a trial
+    balance to place the month's transactions against."""
+    from . import business_units
     if trial_file is None:
         return None
-    try:
-        lineage = factory_ledger.lineage(work)
-        if lineage is None:
-            return None
-        return bu.catalog(work.case, {'entity': lineage.payload['entity'], 'period': trial_file.payload['period']})[1]
-    except (ValidationError, PermissionDenied, KeyError):
-        return None
+    return business_units.names(work.case)
 
 
 def units_state(work):

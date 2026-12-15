@@ -18,13 +18,13 @@ from django.utils import timezone
 
 from adapters import quickbooks_online as adapter
 from apps.finance import ledger_stations as domain, quickbooks_read
+from apps.finance.business_unit_models import BusinessUnitSetting
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
 from apps.workflows import factory, factory_ledger as flow
 from apps.workflows.line_stations import LINES
 
-from .finance_analysis_helpers import policy as finance_policy
 from .helpers import rev
 from .ledger_factory_provisional import install
 from .ledger_helpers import evidence, fixture, review, verify
@@ -128,9 +128,8 @@ class LedgerStationTests(TestCase):
         return response.json()
 
     def units_configured(self):
-        f = self.f
-        finance_policy(f['actor'], f['case'], 'D10.report_category_effective_dates',
-                       [{'key': b, 'name': b, 'entity': 'synthetic-company', 'from_period': '2026-09', 'to_period': '2026-12'} for b in ('Studio', 'Product')], f['e'])
+        case = self.f['case']
+        BusinessUnitSetting.objects.create(tenant=case.tenant, synthetic=case.synthetic, version=1, units=[{'name': b, 'line': None} for b in ('Studio', 'Product')])
 
     def add_tb(self, text=TB, status=201):
         return self.act(self.prepare, {'action': 'add_trial_balance', 'filename': 'tb.csv', 'csv': text, 'company': 'psl-group', 'period': '2026-11'}, status)
@@ -234,13 +233,14 @@ class LedgerStationTests(TestCase):
         with self.assertRaises(ValidationError):
             domain.read_transactions('Supplier,Amount\nA,\n')
 
-    def test_the_unit_list_is_pscl_to_confirm_until_it_is_set(self):
+    def test_the_unit_list_is_saas_until_an_administrator_sets_others(self):
         self.finish_check()
         self.add_tb()
         self.act(self.prepare, {'action': 'accept'})
         self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.csv', 'csv': TRANSACTIONS})
-        self.assertIsNone(self.read(self.prepare)['units']['unit_list'])
-        self.act(self.prepare, {'action': 'send_units', 'choices': {}, 'row_units': {}}, 422)
+        # nothing saved yet: the business-unit setting's default, SaaS; a unit named in the file that is not on the list is not placed
+        self.assertEqual(self.read(self.prepare)['units']['unit_list'], ['SaaS'])
+        self.act(self.prepare, {'action': 'send_units', 'choices': {}, 'row_units': {}})
 
     def test_who_may_do_what_is_decided_on_the_server(self):
         self.finish_check()
@@ -317,7 +317,7 @@ class LedgerStationTests(TestCase):
 
     # --- the unit list belongs to the work's entity, not to the typed company ----------------------------------------------------
 
-    def test_the_unit_list_follows_the_works_entity_not_the_company_text(self):
+    def test_the_unit_list_follows_the_setting_not_the_company_text(self):
         self.finish_check()
         self.units_configured()
         self.act(self.prepare, {'action': 'add_trial_balance', 'filename': 'tb.csv', 'csv': TB, 'company': 'PSL Group Ltd (as typed)', 'period': '2026-11'})
@@ -325,16 +325,15 @@ class LedgerStationTests(TestCase):
         self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.csv', 'csv': TRANSACTIONS})
         self.assertEqual(self.read(self.prepare)['units']['unit_list'], ['Studio', 'Product'])
 
-    def test_no_unit_list_for_the_entity_is_said_plainly(self):
+    def test_the_newest_saved_unit_list_is_the_one_in_force(self):
         self.finish_check()
-        finance_policy(self.f['actor'], self.f['case'], 'D10.report_category_effective_dates',
-                       [{'key': 'Studio', 'name': 'Studio', 'entity': 'another-company', 'from_period': '2026-09', 'to_period': '2026-12'}], self.f['e'])
+        self.units_configured()
+        case = self.f['case']
+        BusinessUnitSetting.objects.create(tenant=case.tenant, synthetic=case.synthetic, version=2, units=[{'name': 'Studio', 'line': None}])
         self.add_tb()
         self.act(self.prepare, {'action': 'accept'})
         self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.csv', 'csv': TRANSACTIONS})
-        self.assertIsNone(self.read(self.prepare)['units']['unit_list'])
-        body = self.act(self.prepare, {'action': 'send_units', 'choices': {}, 'row_units': {}}, 422)
-        self.assertIn('PSL to confirm the business units', json.dumps(body))
+        self.assertEqual(self.read(self.prepare)['units']['unit_list'], ['Studio'])
 
     # --- the check page: who supplied it, what changed, the finance lead -------------------------------------------------------
 

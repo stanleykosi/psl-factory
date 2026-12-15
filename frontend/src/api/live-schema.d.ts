@@ -5931,6 +5931,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/{case_id}/business-units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read PSL Group’s business units and the revenue lines they connect to */
+        get: operations["business_unit_setup_business_units"];
+        put?: never;
+        /** Save PSL Group’s business units as the next version (administrators only) */
+        post: operations["business_unit_setup_save_business_units"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/{case_id}/decision-proofs": {
         parameters: {
             query?: never;
@@ -28988,6 +29006,40 @@ export interface operations {
                         } | null;
                         chidi_is: string | null;
                         waiting: string | null;
+                        business_units: {
+                            confirmed: boolean;
+                            count: number;
+                            connected: number;
+                            period: string;
+                            units: {
+                                name: string;
+                                line_title: string | null;
+                                connected: boolean;
+                                revenue: {
+                                    line: string;
+                                    projects: number;
+                                    first: string;
+                                    last: string;
+                                    invoiced: string | null;
+                                    received: string | null;
+                                    invoices: {
+                                        reference: string;
+                                        amount: string;
+                                        day: string;
+                                    }[];
+                                    payments: {
+                                        reference: string;
+                                        amount: string;
+                                        day: string;
+                                    }[];
+                                    left_out: number;
+                                    other_currency: number;
+                                    limited: boolean;
+                                } | null;
+                                staff_cost: string | null;
+                            }[];
+                            shared_split: string | null;
+                        } | null;
                     };
                 };
             };
@@ -44280,6 +44332,155 @@ export interface operations {
             405: components["responses"]["Http405"];
             409: components["responses"]["Http409"];
             422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    business_unit_setup_business_units: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        organisation: string;
+                        version: number | null;
+                        confirmed: boolean;
+                        units: {
+                            name: string;
+                            line: ("pm-projects" | "baas" | "subscriptions") | null;
+                            line_title: string | null;
+                            connected: boolean;
+                        }[];
+                        lines: {
+                            /** @enum {string} */
+                            key: "pm-projects" | "baas" | "subscriptions";
+                            title: string;
+                            connected: boolean;
+                        }[];
+                        set_by: string | null;
+                        set_at: string | null;
+                        can_edit: boolean;
+                        max_units: number;
+                        history: {
+                            version: number;
+                            set_by: string | null;
+                            /** Format: date-time */
+                            set_at: string;
+                            units: string[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    business_unit_setup_save_business_units: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number | null;
+                    units: {
+                        name: string;
+                        line: ("pm-projects" | "baas" | "subscriptions") | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        organisation: string;
+                        version: number | null;
+                        confirmed: boolean;
+                        units: {
+                            name: string;
+                            line: ("pm-projects" | "baas" | "subscriptions") | null;
+                            line_title: string | null;
+                            connected: boolean;
+                        }[];
+                        lines: {
+                            /** @enum {string} */
+                            key: "pm-projects" | "baas" | "subscriptions";
+                            title: string;
+                            connected: boolean;
+                        }[];
+                        set_by: string | null;
+                        set_at: string | null;
+                        can_edit: boolean;
+                        max_units: number;
+                        history: {
+                            version: number;
+                            set_by: string | null;
+                            /** Format: date-time */
+                            set_at: string;
+                            units: string[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */

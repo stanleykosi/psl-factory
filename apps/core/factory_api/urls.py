@@ -22,7 +22,7 @@ from . import (
     validation_intake, visibility_settings, weekly_reports, work, work_access, work_information, work_proofs,
     work_tracking, workspaces,
 )
-from . import execution_settings, jira, commercial_decisions, finance_reviews, preparers, project_rates, proposal_discount, sow, staff_records
+from . import business_unit_setup, execution_settings, jira, commercial_decisions, finance_reviews, preparers, project_rates, proposal_discount, sow, staff_records
 from .http import ID, TEXT, UUID, array, error, missing, nullable, obj
 from .refusal_codes import START_REFUSAL_CODES
 
@@ -372,6 +372,7 @@ ROUTES = (
     ('setup/<uuid:case_id>/costing-workbook/check', costing_setup.check_workbook),
     ('setup/<uuid:case_id>/pre-sale-decisions', presale_setup.presale_decisions, presale_setup.presale_command),
     ('setup/<uuid:case_id>/execution-settings', execution_settings.execution_settings_view),
+    ('setup/<uuid:case_id>/business-units', business_unit_setup.business_units, business_unit_setup.save_business_units),
     ('setup/<uuid:case_id>/decision-proofs', setup.decision_proof),
     ('setup/<uuid:case_id>/decision-appointments', policy_reviews.appointments, policy_reviews.draft_appointments),
     ('setup/<uuid:case_id>/policy-configurations', policy_reviews.versions, visibility_settings.draft_envelope),
