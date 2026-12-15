@@ -114,7 +114,7 @@ class DebtComparison(reports.LedgerReportCase):
         result=self.generate('receivables')
         control=next(f for f in result['figures'] if f['key']=='ledger')
         self.assertEqual(control['amount'],'650.00')
-        self.assertIn('5 have a single candidate',control['trace'][0])
+        self.assertIn('Possible one-to-one matches total 5.',control['trace'][0])
         self.assertNotIn('Private account',str(result))
         self.assertNotIn(read.payload['movement_marks']['306'][0],str(result))
         url=self.base+'/edition/'+str(result['id'])
@@ -137,7 +137,15 @@ class DebtComparison(reports.LedgerReportCase):
         self.client.force_login(self.member)
         result=self.generate('receivables')
         control=next(f for f in result['figures'] if f['key']=='ledger')
-        self.assertIn('2 involve repeated amounts',control['trace'][0])
+        self.assertIn('GL rows 5, 6 for repeated amounts',control['trace'][0])
+        self.assertIn('GL row 7 for different dates or combined entries',control['trace'][0])
+        url=self.base+'/edition/'+str(result['id'])+'/explain'
+        answer=self.post(url,question='Which bill references are missing?').json()['answer']
+        self.assertIn('Verify the bill references separately.',answer)
+        self.assertNotIn('All listed checks pass',answer)
+        summary=self.post(url,question='Report summary').json()['answer']
+        self.assertIn('GL rows 5, 6 for repeated amounts',summary)
+        self.assertEqual(summary.count('cannot prove which bill was paid'),1)
         self.assertIn('2 unmatched in the schedule and 2 in the books',control['trace'][0])
         book=self.review(result)
         self.assertEqual(book.label('GL','H4'),'Opening or earlier')

@@ -64,9 +64,9 @@ def reply(view,question,key=''):
     failed = [c for c in view['checks'] if not c['passed']]
     comparison = None
     if (view['kind']=='receivables' and not key and 'Book comparison' in view.get('sheets', ())
-            and re.search(r'miss|need|gap|discrep|differ|reconcil|compar|match|movement|repeat|problem|wrong|why',q)):
+            and re.search(r'summar|overview|explain|miss|need|gap|discrep|differ|reconcil|compar|match|movement|repeat|problem|wrong|why',q)):
         control = next((f for f in rows if f['key']=='ledger'), None)
-        if control and control['source'].startswith('SUMMARY!') and control['trace']:
+        if control and control['basis']=='generated' and control['source'].startswith('SUMMARY!') and control['trace']:
             comparison = control['trace'][0]
             text.append(control['source']+' · '+comparison)
     if not key and re.search(r'miss|need|gap|discrep|explain|differ|reconcile|wrong|problem|why',q):
@@ -80,7 +80,8 @@ def reply(view,question,key=''):
         if unresolved:
             text.extend(dict.fromkeys(f"{f['section']} — {f['gap']}" for f in unresolved[:8]))
         if not unresolved and not failed:
-            text.append('All listed checks pass for the records in this version.')
+            text.append('The balance checks agree. Verify the bill references separately.' if comparison else
+                        'All listed checks pass for the records in this version.')
         if failed or unresolved:
             return '\n'.join(text)[:3900]
     for f in selected:

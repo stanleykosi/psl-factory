@@ -3,7 +3,6 @@
 No candidate, including an exact one-to-one amount, changes a payment or an approval.
 """
 from collections import Counter
-from decimal import Decimal
 
 from adapters.quickbooks_movements import mark
 from .ledger_schedules import identity
@@ -30,7 +29,8 @@ def _analyse(run, link, ledger, complete):
             schedule[number] = mark(link.reading.grant, row['date'], amount)
 
     counts = Counter(schedule.values())
-    unique = repeated = absent = 0
+    unique = 0
+    repeated, absent = [], []
     run.layout.set('GL', 'H1', 'Book comparison')
     for n in range(4, len(ledger) + 4):
         tag = schedule.get(n)
@@ -38,13 +38,13 @@ def _analyse(run, link, ledger, complete):
             label = 'Opening or earlier'
         elif not posted[tag]:
             label = 'Check date or batch'
-            absent += 1
+            absent.append(n)
         elif posted[tag] == counts[tag] == 1:
             label = 'Possible match'
             unique += 1
         else:
             label = 'Repeated amount'
-            repeated += 1
+            repeated.append(n)
         run.layout.set('GL', 'H'+str(n), label)
 
     extra = sum((posted - counts).values())
@@ -54,19 +54,24 @@ def _analyse(run, link, ledger, complete):
         ('Schedule entries', len(schedule), 'This month only. Opening debts are excluded.'),
         ('Book entries', book_count, 'Only the accounts selected by Finance.'),
         ('Possible matches', unique, 'One entry on each side for this date and signed amount.'),
-        ('Repeated amounts', repeated, 'Check references. Do not assume which bill was paid.'),
-        ('No candidate', absent, 'Check dates, combined entries and corrections on the GL sheet.'),
+        ('Repeated amounts', len(repeated), 'Check references. Do not assume which bill was paid.'),
+        ('No candidate', len(absent), 'Check dates, combined entries and corrections on the GL sheet.'),
         ('Schedule excess', short, 'Extra occurrences in the schedule, including repeats.'),
         ('Book excess', extra, 'Extra occurrences in the books, including repeats.'),
     ]
     run.layout.row(SHEET, 1, ['Movement check', 'Count', 'What to check'], True)
     for n, values in enumerate(lines, 2):
         run.layout.row(SHEET, n, values)
-    return (f'Of {len(schedule)} entries in the customer schedule for {run.period}, '
-            f'{unique} have a single candidate, {repeated} involve repeated amounts and {absent} have no match. '
-            f'The books have {book_count} entries. Counting repeats on both sides leaves '
-            f'{short} unmatched in the schedule and {extra} in the books. '
-            'See column H on GL. A matching date and amount cannot prove which bill was paid.')
+    notes = [f'For {run.period}, the customer schedule lists {len(schedule)} entries and the books list {book_count}.',
+             f'Possible one-to-one matches total {unique}. After counting repeats, there are '
+             f'{short} unmatched in the schedule and {extra} in the books.']
+    for numbers, reason in [(absent, 'different dates or combined entries'), (repeated, 'repeated amounts')]:
+        if numbers:
+            rows = ', '.join(str(n) for n in numbers[:6])
+            suffix = ' and '+str(len(numbers)-6)+' more' if len(numbers)>6 else ''
+            notes.append(f"Check GL row{'s' if len(numbers)>1 else ''} {rows}{suffix} for {reason}.")
+    notes.append('See column H on GL. A matching date and amount cannot prove which bill was paid.')
+    return ' '.join(notes)
 
 
 def compare(run, ledger, complete):
