@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Keep financial reads complete when reducing latency
+
+Use at most three independent QuickBooks reads at once. A company check counts dated transactions and undated lists in a single correlated request. Validate the counted journal window in bounded pages of up to 250 entries. An oversized page may be reread at 100 from its original offset. Leave unavailable amounts unknown, preserve validated monthly evidence if the annual sales projection is unavailable and respect provider retry and access refusals. Keep the issued number as the display reference and permit the internal alias only for authorised lookup.
+
 ## 15 December 2026 · Revalidate identity and time boundaries
 
 Use an opaque, per-sign-in marker in the typed profile. A display name can belong to two people. Mask dialogs and conversation content during the check. A changed session cannot inherit a previous person’s draft. Keep user decisions explicit when the prior request may have reached the server. For a mid-month cutoff only matching dated observations can support amounts. Reading an existing edition is a separate action. Listing projects uses the same decision predicates and grants as the queue.

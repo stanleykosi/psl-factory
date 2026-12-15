@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Integrate the invoice register and reduce QuickBooks round trips
+
+Integrated the Finance changes through dc8bf2e16. Retained the project Money link in the staff app and the signed-in profile marker on contract 1.132.0. Added independent Railway checks for the generated clients, invoice aliases, previously missing inputs, monthly movement and posted income. Included the directory API and QuickBooks boundary tests in the backend workflow.
+
 ## 15 December 2026 · Rehearse the private comparison and protect repeat visits
 
 Combined Finance through 47f352f96. Rechecked a November reading in the production browser, reopened the private Excel evidence and compared its row counts to Chidi’s answer. Ported the project directory walkthrough from the retired page to live endpoints. Removed work that could not affect project review counts. Added a session check, explicit stale-message review, request deadlines, earlier-cutoff guards and a read-only calculation shortcut for account and month questions.

@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Invoice alignment and dated journal coverage
+
+Railway passed 6,437 frontend cases, TypeScript and lint before the invoice update. The updated Money tests exposed five access and request-error failures on the first Finance revision. The later Finance change adds an explicit invoice visibility field. Railway generated both updated contract files and both TypeScript copies with matching SHA-256 hashes. Real PostgreSQL runs passed 43 Finance, 34 native, 26 API and 15 targeted invoice tests. One earlier work suite still expected the internal alias. The corrected assertion and both lookups passed in the targeted run. The 130-test QuickBooks and reports run includes synthetic HTTP responses for ordered and partial batches, oversized pages, duplicates, dates, non-NGN journals, rate limits and annual timeout. Two assigned staff in a private Chromium rehearsal edited and confirmed an issue with Tola, acknowledged ownership and verified that the issue remained open.
+
 ## 15 December 2026 · Private matching and tab safety
 
 Production 81a24f514 passed 60 desktop Finance turns including synthetic voice, 12 mobile Finance report turns, eight mobile comparison turns and 11 phone PMO turns. Chromium verified 26 QuickBooks record types, three attachments, 143 of 149 account matches, 282 reconciled sales lines, a private four-sheet comparison and a separate 14-sheet draft with six missing inputs. The first desktop inventory took 2.22 s and its cached repeat took 0.59 s. The full template check took 10.99 s on desktop and 13.97 s on mobile. No live approval, distribution or accounting write was tested. During API cutover a single health probe saw HTTP 502. The post-deploy route checks passed.

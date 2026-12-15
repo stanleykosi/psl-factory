@@ -156,9 +156,10 @@ def _select(f):
     f.state.pop('option_invoices', None)
     f.case = issue.invoice.case
     f.state.update(case_id=str(f.case.pk), issue_id=issue.pk)
-    f.title = 'Payment reminder · ' + (issue.number.number if hasattr(issue, 'number') else issue.invoice.reference)
+    number = issue.number.number if hasattr(issue, 'number') else issue.invoice.reference
+    f.title = 'Payment reminder · ' + number
     f.links = [link('Open payment reminder', f'/finance/payments/{f.case.pk}/invoices/{issue.pk}/reminder')]
-    f.facts.extend([('Invoice', issue.invoice.reference), ('Project', workspace_name(f.case))])
+    f.facts.extend([('Invoice', number), ('Project', workspace_name(f.case))])
     return issue
 
 

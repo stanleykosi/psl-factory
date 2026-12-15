@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Bring invoice numbers and month-end checks into chat
+
+Chidi accepts both an earlier work reference and the registered invoice number. Work choices, balances and reminder previews use the issued number when available. Finance visibility and PMO milestone access remain separate. The company template check now overlaps year-to-date journal reads with independent statements and batches monthly activity counts. Ordinary list reads retain their original page sizes.
+
 ## 15 December 2026 · Session boundaries and dated report answers
 
 The assistant rechecks the private list and active conversation after a tab resumes. A different sign-in resets the entire workspace. Reviewing a stale question only copies it into an empty composer. An uncertain send checks once and preserves its original request and file identities. Chidi excludes later month-end records from interim explanations and workbooks. Tola and Chidi use the lighter release queue view when counting project decisions.

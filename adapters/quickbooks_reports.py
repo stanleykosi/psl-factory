@@ -37,6 +37,8 @@ ENTITIES = {**LISTS, **TRANSACTIONS}
 MAX_BYTES = 8 * 1024 * 1024
 MAX_ROWS = 2500
 PAGE_SIZE = 100
+# The year-to-date journal is internal. Interactive lists retain the ordinary page size.
+JOURNAL_PAGE_SIZE = 250
 
 
 class Unavailable(Exception):
@@ -150,13 +152,24 @@ COUNT_QUERIES['all_accounts'] = 'select count(*) from Account where Active in (t
 COUNT_BATCH = 9
 
 
-def batch_counts(company, access, names, *, issues=None):
+def batch_counts(company, access, names, *, issues=None, transaction_dates=None):
     """Return a verified count per correlated response. Omitted counts remain unknown."""
     if (not 1 <= len(names) <= COUNT_BATCH or any(type(key) is not str or key not in COUNT_QUERIES for key in names)
             or len(set(names)) != len(names)):
         raise ValueError('Choose a supported group of counts.')
+    condition = ''
+    if transaction_dates is not None:
+        if not isinstance(transaction_dates, tuple) or len(transaction_dates) != 2:
+            raise ValueError('Choose two calendar dates.')
+        first, last = map(iso, transaction_dates)
+        if first > last:
+            raise ValueError('Choose a transaction date range.')
+        condition = f" where TxnDate >= '{first}' and TxnDate <= '{last}'"
     ids = {'c' + str(index): key for index, key in enumerate(names)}
-    body = {'BatchItemRequest': [{'bId': tag, 'Query': COUNT_QUERIES[key]} for tag, key in ids.items()]}
+    body = {'BatchItemRequest': [
+        {'bId': tag, 'Query': COUNT_QUERIES[key] + (condition if key in TRANSACTIONS else '')}
+        for tag, key in ids.items()
+    ]}
     req = Request(_company_url(company, access) + 'batch?minorversion=75',
                   data=json.dumps(body, separators=(',', ':')).encode(), method='POST',
                   headers={'Authorization': 'Bearer ' + access, 'Content-Type': 'application/json',
@@ -182,10 +195,15 @@ def batch_counts(company, access, names, *, issues=None):
     return results
 
 
-def _query(company, access, entity, *, count, start='', end='', offset=1, include_inactive=False, chart=False):
+def _query(company, access, entity, *, count, start='', end='', offset=1, include_inactive=False, chart=False,
+           journal_page=False):
     if entity not in ENTITIES or type(offset) is not int or not 1 <= offset <= 100001:
         raise ValueError('Choose a supported QuickBooks record and page.')
     limit = 1000 if chart and entity == 'Account' else PAGE_SIZE
+    if journal_page:
+        if entity != 'JournalEntry' or count or not start or not end:
+            raise ValueError('Journal pages need a transaction window.')
+        limit = JOURNAL_PAGE_SIZE
     sql = ('select count(*) from ' if count else 'select * from ') + entity
     if include_inactive:
         if entity not in {'Account', 'Customer', 'Vendor', 'Item', 'Class', 'Department'}:

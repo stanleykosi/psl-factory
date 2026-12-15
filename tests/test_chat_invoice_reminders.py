@@ -54,6 +54,17 @@ class ReminderChat(TestCase):
         self.assertTrue(lines.current(room, reply.state), reply.answer)
         return reply
 
+    def test_reminder_accepts_the_work_alias_and_presents_the_registered_number(self):
+        number = self.issue.number.number
+        self.assertNotEqual(number, self.ref)
+        for entry in (self.ref, number):
+            proposal = ask(self.room, f'Draft payment reminder {entry}; subject: Follow up; message: Please check.')
+            proposal = ask(self.room, 'No attachment', proposal)
+            self.assertEqual(proposal.state.get('asking'), 'confirm', proposal.answer)
+            self.assertIn(number, proposal.answer)
+            self.assertNotIn(self.ref, proposal.answer)
+        self.assertFalse(PaymentReminderDraft.objects.exists())
+
     def draft(self, *, pdf=False):
         prompt = ask(self.room, f'Draft payment reminder {self.ref}; subject: October statement; message: Please check the invoice.')
         self.assertEqual(prompt.upload_case_id, str(self.case.pk), prompt.answer)

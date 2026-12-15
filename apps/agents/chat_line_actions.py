@@ -2,13 +2,14 @@
 import re
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils.dateparse import parse_datetime
 
 from apps.core.design_views import discoverable_work
 from apps.core.factory_api import work, work_tracking
 from apps.core.presentation import workspace_name
 from apps.core.workbench import granted
+from apps.finance import invoice_numbers
 from apps.identity.services import require
 
 from .chat_line_inputs import BID, INVOICE, ISSUE, LEADERSHIP, WEEKLY, catalogue
@@ -311,6 +312,12 @@ def scope(conversation, line=''):
     lines = set(catalogue(conversation.persona)) - {BID}
     if conversation.persona == 'tola':
         lines.add(RFP)
+    elif conversation.persona == 'chidi' and line in (None, '', INVOICE):
+        # Work discovery alone does not grant access to a registered invoice.
+        # The history check uses the same filter as the original choice list.
+        financial = granted(conversation.actor, ['finance.read'])
+        rows = rows.filter(Q(invoice__isnull=True) | Q(
+            case__in=financial, invoice__case_id=F('case_id'), invoice__preparation__case_id=F('case_id')))
     return rows.filter(definition__in=lines)
 
 
@@ -408,6 +415,9 @@ def select(f):
     if not pk:
         f.title = 'Follow work'
         queryset = scope(f.conversation, line)
+        billing = f.conversation.persona == 'chidi' and line in (None, '', INVOICE)
+        if billing:
+            queryset = queryset.select_related('invoice__invoiceissue__number')
         if line:
             queryset = queryset.filter(definition=line)
         term = f.state.get('search', '')
@@ -415,8 +425,11 @@ def select(f):
             term = f.text.strip()[:120]
             f.state['search'] = term
         if term:
-            narrowed = queryset.filter(Q(case__title__icontains=term) | Q(request__reference__icontains=term)
-                                       | Q(invoice__reference__icontains=term))
+            names = Q(case__title__icontains=term) | (~Q(definition=INVOICE) & Q(request__reference__icontains=term))
+            if billing:
+                names |= Q(request__reference__icontains=term) | Q(invoice__reference__icontains=term)
+                names |= Q(invoice__invoiceissue__number__number__icontains=term)
+            narrowed = queryset.filter(names)
             if narrowed.exists():
                 queryset = narrowed
                 if f.waiting != 'work':
@@ -425,11 +438,12 @@ def select(f):
                 f.raw['work'] = term
         rows = []
         for row in queryset.order_by('-updated_at', '-pk')[:120]:
-            reference = row.request.get('reference') or ''
-            invoice = row.invoice.reference if row.invoice_id else ''
+            reference = (row.request.get('reference') or '') if billing or row.definition != INVOICE else ''
+            invoice = invoice_numbers.reference(row.invoice) if billing and row.invoice_id else ''
+            alias = row.invoice.reference if billing and row.invoice_id else ''
             ref = invoice or reference
             label = f'{title(row)} · {ref} · #{row.pk}' if ref else f'{title(row)} · #{row.pk}'
-            rows.append((row.pk, label, row.case.title, reference, invoice, f'work {row.pk}'))
+            rows.append((row.pk, label, row.case.title, reference, invoice, alias, f'work {row.pk}'))
         if not rows and line == RFP:
             f.reply('I couldn’t find an existing bid response in this scope. Check the received file and team inputs '
                     'before preparing a response. I haven’t opened a new bid.', 'Bid response needed',
@@ -438,7 +452,7 @@ def select(f):
             raise Unavailable('I couldn’t find matching work in these projects. Try another project or ask “What can I start?”')
         if f.waiting != 'work' and not term:
             query = ' ' + normal(f.text) + ' '
-            named = [r for r in rows if any(x and len(normal(x)) >= 3 and ' '+normal(x)+' ' in query for x in r[2:5])]
+            named = [r for r in rows if any(x and len(normal(x)) >= 3 and ' '+normal(x)+' ' in query for x in r[2:6])]
             if len(named) == 1:
                 f.raw['work'] = named[0][1]
         f.state['option_works'] = [r[0] for r in rows]

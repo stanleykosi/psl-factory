@@ -30,7 +30,8 @@ class InvoiceSummary(roles.FinanceLeadInvoiceLine, TransactionTestCase):
         invoices = [item for item in items if item['kind'] == 'invoice']
         if outstanding:
             self.assertEqual(len(invoices), 1)
-            self.assertIn(row.invoice.reference, invoices[0]['text'])
+            self.assertIn(row.invoice.invoiceissue.number.number, invoices[0]['text'])
+            self.assertNotIn(row.invoice.reference, invoices[0]['text'])
         else:
             self.assertEqual(invoices, [])
 
@@ -44,6 +45,10 @@ class InvoiceSummary(roles.FinanceLeadInvoiceLine, TransactionTestCase):
         initial = ask(room, 'Review my invoices')
         self.assertEqual(initial.state.get('invoice_target'), [row.invoice_id, issue.pk], initial.answer)
         self.assertIn('Record invoice payment', initial.suggestions)
+        for name in (row.invoice.reference, issue.number.number):
+            chosen = ask(room, f'Review my invoices; project: {name}')
+            self.assertEqual(chosen.work_id, row.pk, chosen.answer)
+            self.assertIn(issue.number.number, chosen.answer)
         self.assert_briefing(room, row, outstanding=True)
         today = timezone.localdate()
         invoice_sends.record_sent(lead, case.pk, issue.pk, 'by_hand', 'Client finance office', today)

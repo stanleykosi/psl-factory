@@ -36,7 +36,10 @@ class PaymentsInChat(TestCase):
         invoice = self.issue.invoice
         before = CashAllocation.objects.count()
         opened = self.ask(chat, 'Any unpaid invoices?')
-        self.assertIn(invoice.reference, opened.answer)
+        number = self.issue.number.number
+        self.assertNotEqual(number, invoice.reference)
+        self.assertIn(number, opened.answer)
+        self.assertNotIn(invoice.reference, opened.answer)
         self.assertIn(f'{invoice.currency} {invoice.amount:,.2f} outstanding', opened.answer)
         self.assertTrue(chat_operations.verified(opened))
         self.assertEqual(CashAllocation.objects.count(), before)
@@ -55,6 +58,7 @@ class PaymentsInChat(TestCase):
         for chat in (self.room(self.lead, 'project'), self.room(self.member)):
             result = self.ask(chat, 'Which invoices are still outstanding?')
             self.assertNotIn(self.issue.invoice.reference, result.answer)
+            self.assertNotIn(self.issue.number.number, result.answer)
             self.assertNotIn(self.coverage.customer, result.answer)
             self.assertNotIn('0.00', result.answer)
 
