@@ -66,7 +66,7 @@ jobs:
           - group: Finance outputs and project integration
             suites: >-
               tests.test_report_editions tests.test_finance_generation
-              tests.test_finance_report_ledger tests.test_receivable_comparison
+              tests.test_finance_report_ledger tests.test_business_units tests.test_receivable_comparison
               tests.test_finance_invoice_panels tests.test_invoice_document_api
               tests.test_finance_preparation tests.test_finance_service_links
               tests.test_specialist_reliability.SpecialistEvidenceTests tests.test_specialist_coordination.CoordinatorBoundaries

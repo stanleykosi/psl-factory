@@ -209,3 +209,22 @@ class RevenueTests(TestCase):
         self.assertEqual(Decimal(figures['invoiced']['value']), documents['invoiced'])
         self.assertEqual(documents['invoiced'], issue.invoice.amount)
         self.assertEqual(Decimal(figures['received']['value']), documents['received'])
+
+
+class SeedTests(TestCase):
+    def test_the_migration_seeds_saas_on_the_pm_line_for_each_existing_organisation(self):
+        from importlib import import_module
+
+        from django.apps import apps
+
+        from apps.core.models import Case
+
+        Case.objects.create(tenant='seed-one', title='A', kind='project', synthetic=True)
+        Case.objects.create(tenant='seed-one', title='B', kind='project', synthetic=True)
+        Case.objects.create(tenant='seed-two', title='C', kind='project', synthetic=False)
+        import_module('apps.finance.migrations.0102_business_units').seed(apps, None)
+        rows = BusinessUnitSetting.objects.order_by('tenant')
+        self.assertEqual([(r.tenant, r.synthetic, r.version, r.units, r.actor_id) for r in rows],
+                         [('seed-one', True, 1, [SAAS], None), ('seed-two', False, 1, [SAAS], None)])
+        case = Case.objects.get(title='C')
+        self.assertEqual((domain.current(case)['version'], domain.current(case)['set_by'], domain.names(case)), (1, None, ['SaaS']))
