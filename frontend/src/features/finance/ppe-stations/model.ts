@@ -5,7 +5,7 @@
 import type { LiveAssets } from '@/api/types';
 import type { paths } from '@/api/live-schema';
 import { assetsCommands, reviewForms } from '@/features/fixed-assets/assetsModel';
-import { type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
+import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
 
 import { recordCommand } from '../line-stations/record';
 
@@ -16,6 +16,7 @@ export type PpeStation = 'register' | 'review_register' | 'prepare' | 'review' |
 export const STATIONS: PpeStation[] = ['register', 'review_register', 'prepare', 'review', 'verify'];
 
 export const RECORD = 'ppe.record';
+export const NOTE = 'ppe.note';
 export const TEXT = {
   noVersion: 'We don’t have this item’s current version yet. Reload and try again.',
   notInvestigated: 'Chidi has not finished reading the register.',
@@ -36,6 +37,20 @@ export function stationOf(st: PpeRead): PpeStation {
 export function ppeCommands(r: Readback, ctx: LineContext): CommandDescriptor[] {
   const out: CommandDescriptor[] = [];
   if (r.st.can_record && r.st.sent === null) out.push(recordCommand(RECORD, 'Send the register for review', 'register', ctx.workId, r.st));
+  // a schedule held for want of an accounting note: choosing one is a correction of the line's own selection
+  if (r.st.correction) {
+    out.push(
+      makeCommand({
+        id: NOTE,
+        label: 'Use this accounting note',
+        url: `/api/v1/work/${ctx.workId}/corrections`,
+        tokens: { expected_revision: r.st.expected_revision, case_revision: r.st.case_revision },
+        action: null,
+        fixed: { line: 'finance-ppe/v1' },
+        successStatuses: [200],
+      }),
+    );
+  }
   return [...out, ...(r.assets ? assetsCommands(r.assets, ctx) : [])];
 }
 

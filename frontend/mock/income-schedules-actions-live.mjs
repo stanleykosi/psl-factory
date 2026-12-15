@@ -24,7 +24,7 @@ const CSRF_FAILED = { code: 'csrf_failed', message: 'Your session check failed. 
 const EVIDENCE = [{ id: 61, version: 1, kind: 'document' }, { id: 62, version: 2, kind: 'note' }];
 const row = (key, relationship, amount, state = 'not_assessed', evidence = null) => ({ key, relationship, amount, unit: 'NGN', source_accounts: ['4100'], evidence_id: 61, duplicate_state: state, duplicate_resolution_evidence_id: evidence, adjustment_lines: [] });
 const income = (rows) => ({ entity: 'kora-logistics', period: '2026-09', currency: 'NGN', report_line: 'service_income', source_unit: 'NGN', target_unit: 'NGN', rows });
-const RESULT = { status: 'ready', findings: [], adjusted_total: null, parent_amount: null, additive_total: '600000.00', reclassification_total: null, target_unit: 'NGN', coverage: null, complete_inventory: null, missing_required: [], included_schedules: [] };
+const RESULT = { status: 'ready', findings: [], held: [], adjusted_total: null, parent_amount: null, additive_total: '600000.00', reclassification_total: null, target_unit: 'NGN', coverage: null, complete_inventory: null, missing_required: [], included_schedules: [] };
 
 const schedule = (patch) => ({
   expected_revision: 7,

@@ -22134,6 +22134,7 @@ export interface operations {
                             /** @enum {string} */
                             status: "ready" | "held";
                             findings: string[];
+                            held: string[];
                             adjusted_total: string | null;
                             parent_amount: string | null;
                             additive_total: string | null;
@@ -22360,6 +22361,15 @@ export interface operations {
                         reviewers: string[];
                         can_record: boolean;
                         can_review: boolean;
+                        hold: string | null;
+                        correction: {
+                            register_id: number;
+                            prior_id: number | null;
+                            notes: {
+                                id: number;
+                                label: string;
+                            }[];
+                        } | null;
                     };
                 };
             };
@@ -22418,6 +22428,7 @@ export interface operations {
                         };
                         workbook: string | null;
                         coverage: string | null;
+                        holds: string[];
                         schedules: {
                             key: string;
                             purpose: string;

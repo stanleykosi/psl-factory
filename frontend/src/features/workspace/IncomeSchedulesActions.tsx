@@ -25,8 +25,8 @@ const RELATIONSHIPS = [
   { value: 'additive', label: 'Additive' },
 ] as const;
 const TREATMENTS = [
-  { value: 'already_represented', label: 'Already in the accounts' },
-  { value: 'separately_justified', label: 'Separately justified' },
+  { value: 'already_represented', label: 'Merge it: already in the accounts' },
+  { value: 'separately_justified', label: 'Keep it: a separate item' },
 ] as const;
 const KINDS = [
   { value: 'additive', label: 'Additive' },

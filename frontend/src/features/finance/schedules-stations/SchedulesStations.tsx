@@ -13,6 +13,7 @@ import { Button, Select, Tag, TextArea, useIsPhone, useToastWhen } from '@/compo
 import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
+import { IncomeSchedulesActions } from '@/features/workspace/IncomeSchedulesActions';
 import { offeredVerdicts, VERDICTS } from '@/features/workspace/incomeSchedulesAdapter';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
@@ -69,7 +70,10 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
   return (
     <ReceiptProblem.Provider value={problem}>
       <div className="wr-actions fls">
-        {station === 'inventory' && (
+        {st.kind === 'income' && !['review', 'verify', 'export'].includes(station) && (
+          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
+        )}
+        {st.kind === 'inventory' && station === 'inventory' && (
           <StationLayout
             id="station-inventory"
             label="Inventory"
@@ -125,7 +129,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
             }
           />
         )}
-        {station === 'ask' && (
+        {st.kind === 'inventory' && station === 'ask' && (
           <StationLayout
             id="station-ask"
             label="Ask the owners"
@@ -173,7 +177,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
             }
           />
         )}
-        {station === 'wait' && (
+        {st.kind === 'inventory' && station === 'wait' && (
           <StationLayout
             id="station-wait"
             label="Waiting for evidence"
@@ -249,6 +253,41 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
 
 type Send = ReturnType<typeof useWorkCommand>;
 
+/** The income schedule: why it is held in plain words, its rows, and the writes the schedule page offers (settle duplicates, correct a returned row). */
+function IncomeStation({ st, phone, reference, toConfirm, actions }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode }) {
+  const held = st.holds.length > 0;
+  return (
+    <StationLayout
+      id="station-income"
+      label="Schedule"
+      title={plain('The income schedule')}
+      badge={<Tag tone={held ? 'waiting' : 'neutral'}>{held ? 'HELD' : 'IN PROGRESS'}</Tag>}
+      work={
+        <>
+          {st.holds.map((h) => (
+            <Fact key={h} tone="held" lead={<strong>{h}</strong>} mark="!" />
+          ))}
+          <ColHead title="Rows" note={`${st.schedules.length} · from the schedule`} />
+          {st.schedules.map((row) => (
+            <FieldRow key={row.key} label={row.key} bare>
+              <RowText label={row.key}>
+                <strong>{row.purpose}</strong>
+                {row.needs.length > 0 && <span className="fls-aside"> · {row.needs.join(' ')}</span>}
+              </RowText>
+            </FieldRow>
+          ))}
+          {actions}
+        </>
+      }
+      receipt={
+        <Receipt title="The income schedule" lines={lines(['Rows', st.schedules.length], ['Held for', st.holds.length === 0 ? 'Nothing' : plural(st.holds.length, 'reason', 'reasons')])} card={phone} note="Nothing is added to the accounts from this page." reference={reference}>
+          <ToConfirm items={toConfirm} />
+        </Receipt>
+      }
+    />
+  );
+}
+
 /** The review, the verified state and the export: the existing schedule review's decision (evidence and a note for every verdict), drawn in the station layout. */
 function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send, byId }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; r: Readback; station: SchedStation; act: (id: string, label: string, kind: PrimaryAction['kind'], held: string | null, onClick: () => void) => PrimaryAction | undefined; send: Send; byId: (id: string) => LineActionsProps<Readback>['commands'][number] | undefined }) {
   const [evidence, setEvidence] = useState('');
@@ -282,7 +321,7 @@ function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send,
           {st.schedules.map((s) => (
             <FieldRow key={s.key} label={s.key} bare>
               <RowText label={s.key}>
-                <strong>{s.owner ?? UNKNOWN}</strong> <span className="fls-aside">{s.needs.length > 0 ? `Still needs: ${s.needs.join(', ')}` : 'Nothing missing'}</span>
+                {st.kind === 'inventory' ? <strong>{s.owner ?? UNKNOWN}</strong> : <strong>{s.purpose}</strong>} <span className="fls-aside">{s.needs.length > 0 ? `Still needs: ${s.needs.join(', ')}` : 'Nothing missing'}</span>
               </RowText>
             </FieldRow>
           ))}

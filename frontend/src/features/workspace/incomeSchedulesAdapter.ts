@@ -114,7 +114,7 @@ export function scheduleSections(s: LiveSchedule): Section[] {
         { id: 'reclass', label: 'Reclassification total', value: amountText(res.reclassification_total, unit) },
       ],
     });
-    if (res.findings.length > 0) out.push({ key: 'findings', kind: 'text', title: 'Findings', items: lines('findings', res.findings.map(codeText)) });
+    if (res.findings.length > 0) out.push({ key: 'findings', kind: 'text', title: 'Why it is held', items: lines('findings', res.held.length > 0 ? res.held : res.findings.map(codeText)) });
     if (res.missing_required.length > 0) out.push({ key: 'missing', kind: 'text', title: 'Still needed', items: lines('missing', res.missing_required.map(codeText)) });
   }
 

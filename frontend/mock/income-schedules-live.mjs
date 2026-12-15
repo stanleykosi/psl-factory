@@ -27,7 +27,7 @@ const ROWS = [
   { key: 'row-12', relationship: 'reclassification', amount: '250000.50', unit: 'NGN', source_accounts: ['4300'], evidence_id: 61, duplicate_state: 'separately_justified', duplicate_resolution_evidence_id: 62, adjustment_lines: [] },
 ];
 const INCOME = { entity: 'kora-logistics', period: '2026-09', currency: 'NGN', report_line: 'service_income', source_unit: 'NGN', target_unit: 'NGN', rows: ROWS };
-const READY = { status: 'ready', findings: [], adjusted_total: '1750000.50', parent_amount: '1750000.50', additive_total: null, reclassification_total: '250000.50', target_unit: 'NGN', coverage: null, complete_inventory: null, missing_required: [], included_schedules: [] };
+const READY = { status: 'ready', findings: [], held: [], adjusted_total: '1750000.50', parent_amount: '1750000.50', additive_total: null, reclassification_total: '250000.50', target_unit: 'NGN', coverage: null, complete_inventory: null, missing_required: [], included_schedules: [] };
 
 const schedule = (patch) => ({
   expected_revision: 5,
@@ -55,7 +55,7 @@ const START = {
     stage: 'The schedule is held.',
     finding: 'A required part is missing and one row may repeat another.',
     duplicates: ['row-7'],
-    result: { ...READY, status: 'held', findings: ['rows_unassessed'], missing_required: ['report_line'], adjusted_total: null, parent_amount: null, reclassification_total: null },
+    result: { ...READY, status: 'held', findings: ['rows_unassessed'], held: ['Rows unassessed'], missing_required: ['report_line'], adjusted_total: null, parent_amount: null, reclassification_total: null },
   }),
   4203: schedule({ stage: 'The schedule is ready for review.', finding: 'The rows add up to the parent amount.', review_id: 41, review_verdicts: ['approve', 'return', 'reject'], result: READY }),
   4204: schedule({ stage: 'The schedule was returned.', finding: 'One row needs its relationship corrected.', returned: { review_id: 40, rows: [{ key: 'row-12', relationship: 'disaggregation' }] }, result: READY }),

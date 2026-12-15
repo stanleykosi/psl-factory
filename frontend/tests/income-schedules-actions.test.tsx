@@ -219,8 +219,8 @@ describe('settle duplicates (8410)', () => {
   });
   it('the gate asks for every treatment, the evidence and a reason, then sends the decisions in row order', async () => {
     await settleUp();
-    fireEvent.click(radio('Already in the accounts', 0));
-    fireEvent.click(radio('Separately justified', 1));
+    fireEvent.click(radio('Merge it: already in the accounts', 0));
+    fireEvent.click(radio('Keep it: a separate item', 1));
     expect(screen.getAllByText('Choose the evidence this rests on.').length).toBeGreaterThan(0);
     pick(/Evidence/, /^note/);
     expect(screen.getAllByText('Add a reason.').length).toBeGreaterThan(0);
@@ -235,8 +235,8 @@ describe('settle duplicates (8410)', () => {
   });
   it('a reason over 2000 characters is stopped before any request', async () => {
     await settleUp();
-    fireEvent.click(radio('Already in the accounts', 0));
-    fireEvent.click(radio('Already in the accounts', 1));
+    fireEvent.click(radio('Merge it: already in the accounts', 0));
+    fireEvent.click(radio('Merge it: already in the accounts', 1));
     pick(/Evidence/, /^document/);
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'x'.repeat(2001) } });
     expect(btn('Save and prepare again')!.disabled).toBe(true);
@@ -246,8 +246,8 @@ describe('settle duplicates (8410)', () => {
   it('a 409 keeps the choices, evidence and reason and drops a choice for a row that is gone, saying so', async () => {
     scenario = 'w409';
     await settleUp();
-    fireEvent.click(radio('Already in the accounts', 0));
-    fireEvent.click(radio('Separately justified', 1));
+    fireEvent.click(radio('Merge it: already in the accounts', 0));
+    fireEvent.click(radio('Keep it: a separate item', 1));
     pick(/Evidence/, /^document/);
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'keep me' } });
     fireEvent.click(btn('Save and prepare again')!);
