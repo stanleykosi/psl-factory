@@ -31,6 +31,7 @@ export const TEXT = {
   recorded: 'Observation recorded.',
   decided: 'Your decision was recorded.',
   proofLink: 'Proof attached',
+  proofWhy: 'QuickBooks couldn’t be read, so attach a screenshot or PDF of the record.',
 } as const;
 
 /** The four answers, in the order the form offers them. */
@@ -130,7 +131,7 @@ export const emptyObserve = (): ObserveForm => ({ state: '', file: null });
 export function observeHeld(r: Readback, form: ObserveForm): string | null {
   if (r.lineage_id === null) return TEXT.noLineage;
   if (form.state === '') return TEXT.needChoice;
-  if (form.file === null) return TEXT.needProof;
+  if (form.file === null && r.proof_required) return TEXT.needProof;
   return null;
 }
 

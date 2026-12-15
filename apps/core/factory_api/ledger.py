@@ -50,6 +50,9 @@ VERIFIED = obj({'lineage_id': ID, 'source': domain.SOURCE, 'check_id': ID, 'revi
     'verified': nullable(VERIFIED),
     'supplied': obj({'by': TEXT, 'at': DATETIME}),
     'amount': nullable(obj({'value': TEXT, 'currency': nullable(TEXT), 'at': DATETIME})),
+    'proof_required': BOOLEAN,
+    'observation_basis': nullable(obj({'kind': choice('quickbooks_read', 'proof_file'), 'read_at': nullable(DATETIME),
+                                       'amount': nullable(TEXT), 'currency': nullable(TEXT)})),
     'changed': nullable(array(obj({'field': TEXT, 'was': TEXT, 'now': TEXT}), limit=20)),
     'finance_lead': nullable(TEXT)}),
     summary='Read the exact private incumbent source, duplicate status, observation and verified original reference')
@@ -73,6 +76,8 @@ def detail(request, work_id):
         options = []
         verified = None
         attachment = None
+        basis = None
+        amount = facts.amount(work.case, lineage)
         active = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
         if check and not conflict:
             if active and not rejected and not reopened and actor.pk not in (lineage.actor_id, check.actor_id):
@@ -92,6 +97,11 @@ def detail(request, work_id):
                 attachment = proof_storage.attachment_for(actor, work, check)
             except (PermissionDenied, ValidationError):
                 pass
+            saved = proof_storage.basis_for(work, check)
+            if saved:
+                basis = {key: saved.get(key) for key in ('read_at', 'amount', 'currency')} | {'kind': saved['basis']}
+            elif attachment is not None:
+                basis = {'kind': proof_storage.FILE, 'read_at': None, 'amount': None, 'currency': None}
             if work.status == 'verified' and not panel['readiness_changed']:
                 verified = domain.report(actor, work.case_id, lineage.pk)
         can_observe = active and lineage is not None and conflict is None and 'ledger.verify' in grants
@@ -100,7 +110,7 @@ def detail(request, work_id):
             'data__reason', flat=True).first() if rejected else None
         lead = available_actor(work)
         return {'expected_revision': work.revision, 'case_revision': work.case.revision,
-                'supplied': facts.supplied(evidence), 'amount': facts.amount(work.case, lineage), 'changed': facts.changes(lineage),
+                'supplied': facts.supplied(evidence), 'amount': amount, 'proof_required': amount is None, 'observation_basis': basis, 'changed': facts.changes(lineage),
                 'finance_lead': facts.name(lead) if lead is not None and finance_lead_membership(lead, work.case) else None,
                 'stage': 'duplicate' if conflict else 'rejected' if rejected else 'recheck_open' if reopened else panel['native']['stage'],
                 'finding': panel['finding'], 'source_id': evidence.pk, 'source': source,
@@ -146,17 +156,17 @@ class ObservationForm(forms.Form):
     lineage_id = forms.IntegerField(min_value=1, max_value=ID['maximum'])
     evidence_id = forms.IntegerField(min_value=1, max_value=ID['maximum'])
     outcome = forms.ChoiceField(choices=[(value, value) for value in OUTCOME['enum']])
-    file = forms.FileField()
+    file = forms.FileField(required=False)
 
 
 @endpoint(method='POST', multipart=True, request=obj({**VERSIONS, 'lineage_id': ID, 'evidence_id': ID,
-    'outcome': OUTCOME, 'file': BINARY}), response=RESPONSE, status=201,
-    summary='Record the exact incumbent observation and its private PNG or PDF proof')
+    'outcome': OUTCOME, 'file': BINARY}, optional=('file',)), response=RESPONSE, status=201,
+    summary='Record the exact incumbent observation; its private PNG or PDF proof is required unless QuickBooks was read for this reference')
 def observe_file(request, work_id):
     work = require_line(request.user, work_id, native.DEFINITION)
     form = ObservationForm(request.POST, request.FILES)
     if not form.is_valid():
-        raise ValidationError('Supply a current exact observation and one private proof file.')
+        raise ValidationError('Supply a current exact observation and, when asked, one private proof file.')
     values = form.cleaned_data
     row = proof_storage.record(request.user, work.pk, values['expected_revision'], values['case_revision'],
                                values['lineage_id'], values['evidence_id'], values['outcome'], values['file'])

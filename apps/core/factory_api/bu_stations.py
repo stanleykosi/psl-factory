@@ -8,11 +8,15 @@ Chart and commentary, the report's own review and Scope change have no native re
 else agrees to a reporting change, profit before tax) is returned as `null` and drawn as "PSL to confirm": never 0, never a guess.
 The totals are the native aggregate: a reader without private BU access gets no figure at all.
 """
+import calendar
+from datetime import date, timedelta
+from decimal import Decimal
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils import timezone
 
 from apps.core.services import add_evidence
-from apps.finance import bu as domain
+from apps.finance import bu as domain, business_units
 from apps.finance.bu_models import BUReceipt, BUReview
 from apps.identity.services import can
 from apps.policy.bu_validators import DISCLOSE
@@ -33,12 +37,19 @@ SAVES = BU_SAVED
 
 UNIT = obj({'unit': TEXT, 'amount': AMOUNT})
 RESULT = obj({'id': ID, 'kind': choice('event', 'staff'), 'status': choice('held', 'complete'), 'held': array(TEXT, limit=40),
-              'units': array(UNIT, limit=100), 'source_total': AMOUNT, 'allocated_total': AMOUNT, 'company_only': AMOUNT,
+              'units': array(UNIT, limit=100), 'your_call': array(UNIT, limit=100), 'source_total': AMOUNT, 'allocated_total': AMOUNT, 'company_only': AMOUNT,
               'residual': AMOUNT, 'conserved': BOOLEAN, 'company_total': AMOUNT, 'difference': AMOUNT,
               'currency': nullable(TEXT), 'period': nullable(TEXT)})
 SUBJECT = obj({'id': ID, 'kind': TEXT, 'purpose': TEXT})
 REVIEW = obj({'purpose': TEXT, 'verdict': TEXT, 'by': TEXT, 'at': DATETIME})
 RECIPIENT = obj({'name': TEXT, 'received': BOOLEAN, 'received_at': nullable(DATETIME)})
+INVOICE = obj({'reference': TEXT, 'amount': TEXT, 'day': TEXT})
+REVENUE = obj({'line': TEXT, 'projects': COUNT, 'first': TEXT, 'last': TEXT, 'invoiced': AMOUNT, 'received': AMOUNT,
+               'invoices': array(INVOICE, limit=1500), 'payments': array(INVOICE, limit=1500), 'left_out': COUNT,
+               'other_currency': COUNT, 'limited': BOOLEAN})
+BUSINESS_UNIT = obj({'name': TEXT, 'line_title': nullable(TEXT), 'connected': BOOLEAN, 'revenue': nullable(REVENUE), 'staff_cost': AMOUNT})
+BUSINESS_UNITS = obj({'confirmed': BOOLEAN, 'count': COUNT, 'connected': COUNT, 'period': TEXT, 'units': array(BUSINESS_UNIT, limit=business_units.MAX_UNITS),
+                      'shared_split': nullable(TEXT)})
 SAVED = obj({'by': TEXT, 'at': DATETIME, 'values': {'type': 'object'}})
 PUBLISH = obj({'can_publish': BOOLEAN, 'published': BOOLEAN, 'publication_id': nullable(ID), 'recipients': array(RECIPIENT, limit=40),
                'reviewed_by': nullable(TEXT), 'reviewed_at': nullable(DATETIME), 'can_receive': BOOLEAN, 'received': BOOLEAN})
@@ -50,7 +61,7 @@ READ = obj({
     'currency': nullable(TEXT), 'result': nullable(RESULT), 'subjects': array(SUBJECT, limit=60),
     'sources': obj({'count': COUNT, 'reviewed': COUNT}), 'reviews': array(REVIEW, limit=40), 'publish': nullable(PUBLISH),
     'saved': obj({key: nullable(SAVED) for key in SAVES}), 'returned': nullable(obj({'by': TEXT, 'at': DATETIME, 'note': nullable(TEXT)})),
-    'chidi_is': nullable(TEXT), 'waiting': nullable(TEXT),
+    'chidi_is': nullable(TEXT), 'waiting': nullable(TEXT), 'business_units': nullable(BUSINESS_UNITS),
 })
 
 
@@ -74,6 +85,25 @@ def _units(result):
     return [{'unit': unit, 'amount': _amount(amount)} for unit, amount in (result.payload.get('by_bu') or {}).items()]
 
 
+def _one_list(case, native):
+    """The native totals on the Business units setting's list: one row per setting unit, a native name matched to it ignoring case and
+    spacing (rows naming the same unit are added; any unknown one makes it unknown). A native name that is no unit in the setting is
+    not shown as a second unit: it comes back separately as Chidi's "your call" item. Nothing is dropped or invented."""
+    key = lambda name: ' '.join(name.split()).casefold()
+    names = business_units.names(case)
+    rows = {key(n): [] for n in names}
+    your_call = []
+    for unit in native:
+        (rows[key(unit['unit'])] if key(unit['unit']) in rows else your_call).append(unit)
+    units = []
+    for name in names:
+        found = rows[key(name)]
+        amounts = [u['amount'] for u in found]
+        total = None if not found or any(a is None for a in amounts) else str(sum(Decimal(a) for a in amounts))
+        units.append({'unit': name, 'amount': total})
+    return units, your_call
+
+
 def _result(actor, work, selected):
     """The native result for a reader who may see private BU figures; None for any other reader."""
     try:
@@ -88,11 +118,41 @@ def _result(actor, work, selected):
     diff = domain.private_comparison_difference(value.get('source_total'), comparison.get('company_total'),
                                                 bool(row.metadata.get('comparison')) and comparison.get('reference') == row.metadata.get('comparison'))
     scope = row.metadata.get('scope') or {}
+    units, your_call = _one_list(work.case, _units(row))
     return {'id': row.pk, 'kind': row.kind, 'status': row.metadata['status'], 'held': list(row.metadata.get('codes') or [])[:40],
-            'units': _units(row), 'source_total': _amount(value.get('source_total')), 'allocated_total': _amount(value.get('allocated_total')),
+            'units': units, 'your_call': your_call, 'source_total': _amount(value.get('source_total')), 'allocated_total': _amount(value.get('allocated_total')),
             'company_only': _amount(value.get('company_only')), 'residual': _amount(value.get('residual')),
             'conserved': bool(value.get('conserved')), 'company_total': _amount(comparison.get('company_total')),
             'difference': diff.get('difference'), 'currency': scope.get('currency'), 'period': scope.get('period')}
+
+
+def _month(period):
+    """(first day, last day) of the report's month; before a result names one, the last whole calendar month (an engineering proposal)."""
+    if period:
+        year, month = map(int, period.split('-'))
+    else:
+        before = timezone.localdate().replace(day=1) - timedelta(days=1)
+        year, month = before.year, before.month
+    return date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
+
+
+def _business_units(actor, work, result):
+    """PSL Group's business units (the Setup setting) with, for each connected one, what the factory's own records issued and received
+    in the report's month, and its staff cost when the reviewed staff totals carry a unit of that name. A unit with no connected
+    line carries no figure at all: never 0. The shared-cost split has no rule yet, so it is always PSL to confirm."""
+    first, last = _month(result['period'] if result else None)
+    now = business_units.current(work.case)
+    lines = {row['key']: row for row in business_units.lines()}
+    staff = {u['unit'].casefold(): u['amount'] for u in result['units']} if result else {}
+    units = []
+    for unit in now['units']:
+        line = lines.get(unit['line'])
+        connected = bool(line and line['connected'])
+        units.append({'name': unit['name'], 'line_title': line['title'] if line else None, 'connected': connected,
+                      'revenue': business_units.revenue(actor, unit, first, last) if connected else None,
+                      'staff_cost': staff.get(unit['name'].casefold()) if connected else None})
+    return {'confirmed': now['version'] is not None, 'count': len(units), 'connected': sum(u['connected'] for u in units),
+            'period': first.strftime('%Y-%m'), 'units': units, 'shared_split': None}
 
 
 def _subjects(actor, work, panel):
@@ -153,13 +213,14 @@ def read(request, work_id):
                       'can_publish': bool(panel.get('can_publish')), 'finance_lead': finance_lead(actor, work.case), 'can_see_figures': False},
            'stage': row.get('bu_stage'), 'finding': panel.get('finding') or None, 'mode': (panel.get('inputs') or {}).get('mode'),
            'period': None, 'currency': None, 'result': None, 'subjects': [], 'sources': {'count': 0, 'reviewed': 0}, 'reviews': [],
-           'publish': None, 'saved': _saved(work), 'returned': None, 'chidi_is': None, 'waiting': None}
+           'publish': None, 'saved': _saved(work), 'returned': None, 'chidi_is': None, 'waiting': None,
+           'business_units': None}
     if panel.get('recipient_only'):
         report = native.publication(work)
         received = BUReceipt.objects.filter(report=report, actor=actor).exists() if report else False
         units = [{'unit': unit, 'amount': _amount(amount)} for unit, amount in (panel.get('totals') or {}).items()]
         out.update(view='recipient', period=panel.get('period'), currency=panel.get('currency'),
-                   result={'id': report.pk if report else 1, 'kind': 'staff', 'status': 'complete', 'held': [], 'units': units,
+                   result={'id': report.pk if report else 1, 'kind': 'staff', 'status': 'complete', 'held': [], 'units': units, 'your_call': [],
                            'source_total': None, 'allocated_total': None, 'company_only': None, 'residual': None, 'conserved': True,
                            'company_total': None, 'difference': None, 'currency': panel.get('currency'), 'period': panel.get('period')},
                    publish={'can_publish': False, 'published': True, 'publication_id': report.pk if report else None, 'recipients': [],
@@ -174,6 +235,7 @@ def read(request, work_id):
     if result is not None:
         out.update(result=result, period=result['period'], currency=result['currency'])
         out['viewer']['can_see_figures'] = True
+    out['business_units'] = _business_units(actor, work, result)
     out['publish'] = _publish(actor, work, panel, result)
     out['chidi_is'] = 'calculating the totals from the approved sources' if stage == 'calculate' else None
     out['waiting'] = {'source_review': 'the BU reviewer to approve the sources', 'result_review': 'the BU reviewer to review the totals',
