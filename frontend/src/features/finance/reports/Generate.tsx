@@ -74,7 +74,8 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
   const first = missing.find(item=>item.source===job?.priority[0]) ?? missing[0];
   const automatic = watch && !['failed','returned','idle'].includes(job?.state??'');
   const busy = job?.state==='running' || job?.state==='queued';
-  const accountsFor = (s:Source) => data.books?.schedules?.find(r=>r.source===s.source);
+  const postedSales = data.books?.state==='ready' && !!data.books.sales_review?.count;
+  const accountsFor = (s:Source) => (s.source==='sales' && postedSales) || data.books?.schedules?.some(r=>r.source===s.source);
   const suggestion = data.books?.guidance?.find(r=>r.source===first?.source)?.message;
   const register = kind==='receivables' && data.register;
   const fromRegister = register && (first?.source==='bills' || first?.source==='settlements');
@@ -138,12 +139,16 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
         disabled={working || !!file} onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>
         <strong>{s.title}</strong>
         <span>{s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version
+          : s.source==='sales' && postedSales ? 'Review posted sales or add a file'
           : accountsFor(s) ? 'Review the books or add a file' :
             register && (s.source==='bills' || s.source==='settlements') ? 'Use the register or add a file' : 'File needed'}</span>
-        {s.gaps.length ? <small>{s.gaps[0]}</small> : <small>Received</small>}
+        {s.gaps.length ? <small>{s.gaps[0]}</small> : s.status==='received' && <small>Received</small>}
       </Button>)}</div>
     {source && <div className="fr-source-form">
       <h3>{source.title}</h3>
+      {postedSales && source.source==='sales' &&
+        <p>To match journal entries, use <strong>Sales by customer and unit</strong> in Connected books above.
+          Only use this form for a separate, complete sales file. It replaces the breakdown for both reports.</p>}
       {register && source.source==='bills' && source.version>0 &&
         <p>A new file replaces this list. Add any issued invoices again after replacing it.</p>}
       <p>{source.help?.split(' Codes — ')[0]}</p>

@@ -183,6 +183,8 @@ def act(actor,case_id,edition_id,body):
     action = body['action']
     if view['pin']!=body['pin'] or not view['current']:
         raise ValidationError('STALE_VERSION: The figures changed. Read the current report.')
+    if view['stale'] and action in ('submitted','approved','support'):
+        raise ValidationError('STALE_VERSION: The source records changed. Reopen the current report and check the figures.')
     if action not in view['allowed']:
         raise PermissionDenied()
     note = body['note'].strip()

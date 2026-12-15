@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
-from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register
+from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register, ledger_sales
 from apps.core.services import event
 from apps.finance.report_calculations import TITLES
 from .http import BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
@@ -67,7 +67,9 @@ LEDGER_ROW = obj(dict(ref=TEXT,name=TEXT,number=STR,category=TEXT,opening=AMOUNT
 SCHEDULE = obj(dict(source=LEDGER_SOURCE,title=TEXT,guidance=TEXT,accepted=BOOLEAN))
 POSTED_SALE = obj(dict(title=TEXT,code=choice(*report_inputs.SALES),notes=ID,template=nullable(ID),
                        posted=AMOUNT,earned=AMOUNT,difference=AMOUNT))
-LEDGER_DETAIL = dict(through=DATE,observed=DATETIME,reading=ID,pin=TEXT,complete=BOOLEAN,has_layout=BOOLEAN,
+SALE_REVIEW = obj(dict(count=COUNT,carried=COUNT,pin=TEXT,message=TEXT,accepted=BOOLEAN,
+                       products=array(TEXT),units=array(TEXT)))
+LEDGER_DETAIL = dict(sales_review=SALE_REVIEW,through=DATE,observed=DATETIME,reading=ID,pin=TEXT,complete=BOOLEAN,has_layout=BOOLEAN,
                      summaries=array(TEXT),rows=array(LEDGER_ROW,limit=1000),income_lines=array(POSTED_SALE,limit=6),
                      amounts=array(obj(dict(month=MONTH,sales=AMOUNT,profit=AMOUNT)),limit=12),
                      schedules=array(SCHEDULE),guidance=array(obj(dict(source=TEXT,message=TEXT))))
@@ -91,6 +93,30 @@ def reference_layout(request,case_id):
     case = get_object_or_404(revenue.finance_cases(request.user,True),pk=case_id)
     row = report_ledger.import_template(request.user,case,request.FILES['file'])
     return dict(id=row.pk,sha256=row.sha256)
+
+
+SALES_REPORT = dict(kind=choice('accounts','units'),period=MONTH)
+
+
+@endpoint(method='POST',request=obj(dict(pin=TEXT,descriptions=BOOLEAN)),path_parameters=SALES_REPORT,
+          response={'type':'string','format':'binary'},media_type=XLSX,
+          summary='Download a private sales review sheet with optional freshly checked journal descriptions')
+def sales_sheet(request,case_id,period,kind,*,body):
+    raw = ledger_sales.download(request.user,case_id,period,kind,body)
+    result = HttpResponse(raw,content_type=XLSX)
+    result['Content-Disposition'] = f'attachment; filename="sales-review-{period}.xlsx"'
+    result['Cache-Control'] = 'private, no-store'
+    return result
+
+
+@endpoint(method='POST',multipart=True,path_parameters=SALES_REPORT,
+          request=obj(dict(file={'type':'string','format':'binary'},pin=TEXT,prior=PRIOR,
+                           note=NOTE,coverage={'type':'string','const':'all-postings-reviewed'})),
+          response=obj(dict(id=ID,version=ID,sha256=TEXT)),status=201,
+          summary='Confirm a complete sales split against each exact posting as Finance Lead')
+def sales_review(request,case_id,period,kind):
+    batch = ledger_sales.accept(request.user,case_id,period,kind,request.FILES['file'],request.POST)
+    return dict(id=batch.pk,version=batch.version,sha256=batch.sha256)
 
 
 REGISTER_PIN = {**TEXT,'pattern':'^[a-f0-9]{64}$'}

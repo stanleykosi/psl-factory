@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button, Checkbox, FileUpload, Select, Table, TextField } from '@/components';
 import { confirmBooks, installLayout, errorText, naira, type Books, type LedgerApproval, type Kind, type Source } from './service';
+import { SalesReview } from './SalesReview';
 import './ledger.css';
 
 type Account = NonNullable<Books['rows']>[number];
@@ -148,6 +149,7 @@ export function LedgerPanel(props:Props) {
   const [visited,setVisited]=useState<string[]>([]);
   const income=books.rows?.filter(r=>!r.source) ?? [];
   const ready=books.state==='ready';
+  const sales=inputs.find(row=>row.source==='sales');
   return <div className="fr-books">
     <header>
       <div><h3>Connected books</h3>{books.observed && <small>Checked {new Date(books.observed).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} · Lagos</small>}</div>
@@ -191,6 +193,9 @@ export function LedgerPanel(props:Props) {
         </details>}
       </details>
       {(kind==='accounts'||kind==='units') && !books.has_layout && <Reference {...props} />}
+      {(kind==='accounts'||kind==='units') && sales && books.sales_review &&
+        <SalesReview key={books.sales_review.pin} scope={props.scope} period={props.period} kind={kind} source={sales}
+          review={books.sales_review} disabled={disabled||checking} saved={props.saved} complete={!!books.complete} />}
       {books.schedules?.map(s=>{
         const input=inputs.find(i=>i.source===s.source);
         if (!input) return null;
