@@ -3,10 +3,12 @@
 Only fixed read operations cross the adapter. A cache hit still needs the current role,
 company and consent generation. Project or employee details never enter an LLM prompt.
 """
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import json
 from random import uniform
+from threading import Event
 from time import sleep
 
 from cryptography.fernet import InvalidToken
@@ -21,6 +23,17 @@ from apps.identity.factory_access import finance_lead_membership
 from . import intuit_connection as connection
 
 TTL = 120
+_STATUSES = frozenset({
+    'configuration', 'currency_missing', 'file_access', 'file_changed', 'not_permitted', 'period_mismatch',
+    'rate_limit', 'reconnect', 'retry_after', 'timeout', 'too_large', 'transient', 'unavailable',
+    'unexpected_reply', 'unsupported',
+})
+_TEMPORARY_BATCH = frozenset({'http_500', 'temporary_dns'})
+_PAUSE_RETRIES = frozenset({'rate_limit', 'retry_after', 'reconnect', 'not_permitted'})
+_DIAGNOSTICS = _STATUSES | _TEMPORARY_BATCH | {
+    'batch_correlation', 'batch_fault', 'conflicting_count', 'invalid_batch', 'invalid_count',
+    'invalid_json', 'missing_count', 'provider_fault',
+}
 
 
 def authority(conversation):
@@ -60,6 +73,20 @@ def current(conversation, pin):
     return bool(pin) and expected == pin
 
 
+def _failure(exc):
+    status = str(exc)
+    packet = {'error': status if status in _STATUSES else 'unavailable'}
+    if exc.reason != status:
+        packet['reason'] = exc.reason if exc.reason in _DIAGNOSTICS else 'other'
+    return packet
+
+
+def _codes(packets):
+    """Count affected reads only, without fields, queries or provider details."""
+    codes = (item.get('reason', item['error']) for item in packets.values() if 'error' in item)
+    return Counter(code if code in _DIAGNOSTICS else 'other' for code in codes)
+
+
 def _request(company, token, request):
     kind, *arguments = request
     try:
@@ -80,32 +107,46 @@ def _request(company, token, request):
             return {'data': qb.records(company, token, 'Account', offset=arguments[0], include_inactive=True)}
         raise ValueError('Unknown accounting read.')
     except qb.Unavailable as exc:
-        return {'error': str(exc)}
+        return _failure(exc)
 
 
 def _count_group(company, token, names):
+    issues = {}
     try:
-        valid = qb.batch_counts(company, token, names)
+        valid = qb.batch_counts(company, token, names, issues=issues)
     except qb.Unavailable as exc:
-        return {key: {'error': str(exc)} for key in names}
-    return {key: {'data': valid[key]} if key in valid else {'error': 'unexpected_reply'} for key in names}
+        return {key: _failure(exc) for key in names}
+    return {key: {'data': valid[key]} if key in valid else
+            {'error': 'unexpected_reply', 'reason': issues.get(key, 'missing_count')} for key in names}
 
 
-def _read_group(company, token, names, single):
+def _read_group(company, token, names, single, *, retry_errors=None, pause=None):
     """One retry of a fixed, read-only operation after a transient transport failure."""
     def attempt():
         if single is not None:
-            return {names[0]: _request(company, token, single)}
-        return _count_group(company, token, names)
+            packets = {names[0]: _request(company, token, single)}
+        else:
+            packets = _count_group(company, token, names)
+        if pause is not None and any(packet.get('error') in _PAUSE_RETRIES for packet in packets.values()):
+            pause.set()
+        return packets
+
+    def temporary(packet):
+        return packet.get('error') in ('transient', 'timeout') or (
+            single is None and packet.get('error') == 'unavailable' and packet.get('reason') in _TEMPORARY_BATCH)
 
     result = attempt()
     # A partially returned batch has independent answers. Never repeat successes or guess a missing count.
-    retry = ((single is None or single[0] != 'files') and result and
-             all(packet.get('error') in ('transient', 'timeout') for packet in result.values()))
-    if retry:
-        sleep(uniform(0.15, 0.35))
-        result = attempt()
-    return result, bool(retry)
+    if ((single is not None and single[0] == 'files') or not result or len(result) != len(names)
+            or not all(temporary(packet) for packet in result.values()) or (pause is not None and pause.is_set())):
+        return result, False
+    sleep(uniform(0.15, 0.35))
+    # A peer read may have reported a hold during backoff. Never wait for other requests here.
+    if pause is not None and pause.is_set():
+        return result, False
+    if retry_errors is not None:
+        retry_errors.update(_codes(result))
+    return attempt(), True
 
 
 def _groups(missing, requests):
@@ -152,16 +193,22 @@ def observe(conversation, requests, *, fresh=False, cache_only=False):
         # the provider or audit an incomplete attempt on that connection.
         raise ReadRequired
     retried = []
+    retry_errors = Counter()
     if missing:
         token = connection.access_token(home, config, str(grant.generation))
         company = config['environment'], config['realm']
+        pause = Event()
         with ThreadPoolExecutor(max_workers=4) as pool:
-            tasks = [pool.submit(_read_group, company, token, names, single)
-                     for names, single in _groups(missing, requests)]
-            for task in tasks:
+            tasks = []
+            for names, single in _groups(missing, requests):
+                codes = Counter()
+                task = pool.submit(_read_group, company, token, names, single, retry_errors=codes, pause=pause)
+                tasks.append((task, codes))
+            for task, codes in tasks:
                 packets, repeated = task.result()
                 if repeated:
                     retried.extend(packets)
+                    retry_errors.update(codes)
                 for name, packet in packets.items():
                     results[name] = dict(packet, key=keys[name], at=timezone.now().isoformat())
     if access(conversation)[3] != pin:
@@ -179,7 +226,8 @@ def observe(conversation, requests, *, fresh=False, cache_only=False):
         AssistantBookCache.objects.filter(expires_at__lte=now).delete()
     event(conversation.actor, home, 'finance.quickbooks_chat_read', conversation=str(conversation.pk),
           operations=[list(req) for req in requests.values()], refreshed=len(missing),
-          retried=retried, unavailable=[name for name, item in results.items() if 'error' in item])
+          retried=retried, unavailable=[name for name, item in results.items() if 'error' in item],
+          retry_errors=dict(retry_errors), error_counts=dict(_codes(results)))
     return dict(pin=pin, as_of=min(packet['at'] for packet in results.values()),
                 cached=len(results) - len(missing), sample=config['environment'] == 'sandbox',
                 data={name: results[name]['data'] for name in requests if 'data' in results[name]},

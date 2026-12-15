@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Integrate signed Finance controls and reduce repeated lookups
+
+Integrated Finance’s journal and recheck service through 0fa91e73a. Matched both API contracts and generated TypeScript copies. Added signed corrections, reviewed sales, protected uploads, read-only preview of an existing release and direct navigation to another PMO menu. Verify linked work by process and start time. Added safe counters for failed accounting reads. All 47 chat suites are included in GitHub checks.
+
 ## 15 December 2026 · Make ordinary questions reach native controls
 
 Added direct readings for project status, unresolved issues, allocated balances, accounting recency, bottom-line results and signed overdue buckets. Added natural PMO introductions, safe paging and coverage checks. Removed serial waits between independent attachment reads. Added regression checks for restricted records, partial allocations and stale turns.

@@ -32,6 +32,14 @@ As Finance Lead, ask **Check receivables for last month**, then **Show the invoi
 
 When working on an actual report, select only the ready invoices you checked. For example, **Select rows 1 and 3** opens a preview. Use the dated confirmation shown on that preview only to link those specific invoices. Ask **Review payment coverage** and inspect the linked amounts, receipts and corrections on every page. Only the Finance Lead who verified completeness should give the second dated confirmation. Keep the separate input when there are payments or adjustments to add. A blank list is insufficient evidence for a zero balance.
 
+## Posted sales and signed corrections
+
+**Review posted sales for November 2026** opens the Finance worksheet if an authorised, reconciled ledger reading is on file. If it is missing, review the inputs and ask for **Refresh ledger proposals**. The next prompt explains the effect before any coordinated work starts. Use the private analysis for a read-only demo.
+
+Only the person who has checked every line should upload a completed sales review sheet, supply the review note and use the dated confirmation. Keep every credit and reversal, and split only the amount on the original posting. Customer, product, unit and date earned need Finance evidence. Posted income may already represent the same sale as an operational fee. Do not add them together.
+
+For an approved month, **Recheck signed sources** requests a new observation after confirmation. If the observation fails, the original signature cannot establish a successful read. **Prepare a corrected draft** is a separate request after records change. The previous signed copy stays in history. A new version needs submission and fresh approval. Keep these decisions out of a live rehearsal.
+
 ## A short PMO handoff
 
 [Open Tola](https://psl-factory.up.railway.app/assistant?agent=tola) as an authorised PMO user. Ask **What can I start?**, **Show all PMO processes**, then **Log an issue**. Tola asks for a project or the outstanding fields. Say **Cancel** to discard an unfinished intake. Ask **Start a weekly client report** to see the project and reporting week selection. In an approved rehearsal workspace, provide the requested facts, review the proposed action, confirm that precise step and follow the resulting work number. If verified delivery evidence has changed, the project’s authorised manager can ask **Reassess delivery evidence** with the work number. Review the changes, give a reason and confirm the specific request. A new assessment cannot authorise deployment. A PMO milestone can hand billing to Finance. Payment and receipt evidence remain separate.

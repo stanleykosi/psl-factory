@@ -95,7 +95,10 @@ class ReportBalanceDateTests(TestCase):
         self.assertTrue(view['stale'])
         self.assertNotIn('approved', view['allowed'])
         refused = self.post(url, action='approved', pin=view['pin'], note='Attempt to approve the stale version')
-        self.assertEqual(refused.status_code, 403)
+        # An authorised reviewer with an outdated source gets a version conflict.
+        self.assertEqual(refused.status_code, 409)
+        self.assertEqual(reports.status(row), 'submitted')
+        self.assertFalse(ReportAction.objects.filter(edition=row, action='approved').exists())
         self.assertEqual(self.post(url, action='returned', pin=view['pin'], note='Use month-end balances').status_code, 200)
         self.client.force_login(self.member)
         self.supply('control', '2026-01-31,L1,120,500\n2026-01-31,L2,121,150', prior=prior.pk)

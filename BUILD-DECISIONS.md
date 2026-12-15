@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Separate the observation, input confirmation and correction
+
+Chidi requires a Finance Lead’s typed confirmation of the exact period and edition before updating signed sources. Recheck rights and current inputs under the case lock. A signed recheck needs a fresh complete ledger reading and audit event between request and completion. A corrected draft needs a verified predecessor and new edition. Neither grants approval. Cap temporary transport recovery at one retry of a fixed read. Denied, throttled and ambiguous reads stay unknown. Record error categories without accounting payloads.
+
 ## 15 December 2026 · Match each question to the service that knows the answer
 
 Open project issues use visible current issue states. An owner follow-up alone never establishes resolution or closure. The project list shares the status query and display rules of Projects, intersected with the conversation scope. Payment questions use the native Finance allocations. Overdue QuickBooks questions use supplied ageing bands. A transaction date cannot certify synchronisation or reconciliation. Reserve attachment bytes in source order before overlapping at most three downloads and two isolated parsers per process.

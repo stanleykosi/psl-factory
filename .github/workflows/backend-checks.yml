@@ -141,7 +141,11 @@ jobs:
               tests.test_assistant_open_conversation
               tests.test_chat_report_register tests.test_finance_register
               tests.test_chat_files tests.test_chat_overdue tests.test_chat_questions tests.test_chat_payments
-              tests.test_chat_issue_overview
+              tests.test_chat_issue_overview tests.test_chat_count_recovery
+          - group: Signed reports and sales
+            suites: >-
+              tests.test_ledger_sales tests.test_chat_ledger_sales tests.test_chat_ledger_corrections
+              tests.test_chat_report_corrections tests.test_chat_upload_corrections
           - group: Workflows
             suites: >-
               tests.test_chat_processes tests.test_chat_lines tests.test_chat_line_stations
@@ -152,7 +156,7 @@ jobs:
               tests.test_chat_line_recovery tests.test_chat_line_support
               tests.test_chat_line_bid_intake tests.test_chat_line_bid_answers tests.test_chat_line_bid_prices
               tests.test_chat_line_bid_delivery tests.test_chat_line_bid_reader tests.test_chat_line_notes
-              tests.test_chat_line_pmo_requests
+              tests.test_chat_line_pmo_requests tests.test_chat_release_preview
           - group: Evidence and project controls
             suites: >-
               tests.test_chat_service_activity tests.test_chat_invoice_reminders tests.test_chat_report_ledger tests.test_chat_ledger_freshness

@@ -17,6 +17,7 @@ from apps.finance.report_models import ReportAction, ReportEdition, ReportInput,
 from apps.policy.organisation_rules import current_set
 
 from . import chat_report_analysis as analysis, chat_report_book as workbook, chat_report_intents as language
+from . import chat_report_corrections as corrections
 from . import chat_report_history as history, chat_report_ledger as ledger_review, chat_report_uploads as uploads
 from . import chat_report_sources as sources_guide, report_answers
 from .chat_report_intents import has, month_label, references_books, text
@@ -40,7 +41,8 @@ def matches(conversation, question, previous=None):
     previous = previous or {}
     if conversation.persona != 'chidi':
         return False
-    if (previous.get('attachments') or sources_guide.matches(question, previous) or ledger_review.matches(question, previous)
+    if (previous.get('attachments') or corrections.command(question, previous)
+            or sources_guide.matches(question, previous) or ledger_review.matches(question, previous)
             or history.matches(question, previous) or language.matches(question, previous)):
         return True
     if not previous and language.legacy_input(question):
@@ -67,7 +69,7 @@ def needs_worker(conversation, question, previous, *, hint=None):
     previous = previous or {}
     if previous.get('attachments'):
         return True
-    if sources_guide.matches(question, previous):
+    if corrections.command(question, previous) or sources_guide.matches(question, previous):
         return False
     if ledger_review.matches(question, previous):
         return ledger_review.needs_worker(question, previous)
@@ -352,6 +354,8 @@ def current(conversation, state):
                 return False
         if state.get('case_id'):
             case = _workspace(conversation, state['case_id'])
+            if state.get('stage') in (corrections.PROMPT, corrections.PENDING):
+                return corrections.current(conversation, case, state)
             if state.get('stage') == history.ACTION:
                 return history.current(conversation, case, state)
             if state.get('guide_pin'):
@@ -361,9 +365,11 @@ def current(conversation, state):
                     return False
             if state.get('stage') == 'ledger':
                 target = (str(case.pk), state.get('ledger_pin'), state.get('step') == 'saved',
-                          state.get('batch'), state.get('reading'), state.get('grant'))
+                          state.get('batch'), state.get('reading'), state.get('grant'),
+                          state.get('corrects'), state.get('version'))
                 return _cached(conversation, ('ledger', target), lambda: ledger_review.current(conversation, case, state))
-            if state.get('stage') in ('coverage', 'workbook_offer'):
+            if (state.get('stage') in ('coverage', 'workbook_offer')
+                    or state.get('stage') == 'uploaded' and state.get('corrects')):
                 if not uploads.current(conversation.actor, case, state):
                     return False
             if state.get('input_pin'):
@@ -640,6 +646,9 @@ def _progress_reply(conversation, case, request, key, progress, *, refreshing=Fa
 
 def refresh(conversation, state):
     """No provider work or writes while polling. Follow the original workspace, kind and period."""
+    if state.get('stage') == corrections.PENDING and current(conversation, state):
+        case = _workspace(conversation, state['case_id'])
+        return corrections.refresh(conversation, case, state)
     if state.get('stage') != 'watch' or not current(conversation, state):
         return None
     case = _workspace(conversation, state['case_id'])
@@ -771,6 +780,8 @@ def _edition(case, request, key, view, question='', previous=None, *, refreshing
             if action in view['allowed']:
                 suggest.append(DECISIONS[action])
         suggest.extend(['Compare with the previous month', 'Explain this figure'])
+    if view['state'] == 'approved':
+        suggest.extend([corrections.RECHECK, corrections.DRAFT])
     links.append(link('View report', _url(state, view['id'])))
     return Reply('\n\n'.join(lines), state=state, title=title, status=status, metrics=metrics,
                  links=links, sources=[_source(state, view['id'])], suggestions=list(dict.fromkeys(suggest))[:4],
@@ -1023,7 +1034,13 @@ def handle(conversation, question, previous, key, *, hint=None):
     actor = conversation.actor
     if not _cases(conversation).filter(pk=conversation.case_id).exists():
         raise PermissionDenied
-    if previous.get('stage') == 'watch':
+    if previous.get('stage') == corrections.PENDING and text(question) in (
+            'check report status', 'status', 'check status', 'any update', 'is it ready'):
+        if not current(conversation, previous):
+            return _changed()
+        case = _workspace(conversation, previous['case_id'])
+        return corrections.refresh(conversation, case, dict(previous, key=str(key)), polling=False)
+    if previous.get('stage') in ('watch', corrections.PENDING):
         # The read-only polling endpoint shows the result without rewriting the original turn.
         updated = refresh(conversation, previous)
         if updated and not updated.refresh:
@@ -1039,8 +1056,13 @@ def handle(conversation, question, previous, key, *, hint=None):
         return _upload(conversation, previous, question, key)
     if sources_guide.matches(question, previous):
         return sources_guide.guide(conversation, previous, key)
+    change = corrections.command(question, previous) if not hint else ''
     ledger_command = ledger_review.matches(question, previous)
-    if ledger_command:
+    if change:
+        if previous.get('stage') == corrections.PROMPT and has('confirm|proceed|yes|go ahead|do it|ok|okay', q):
+            request = _context(previous, key)
+        request['action'] = action = change
+    elif ledger_command:
         scope = {k: previous[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if previous.get(k)}
         request = language.intent(question, scope) if ledger_review.START.match(q) else scope
         request['action'] = action = ledger_review.command(question)
@@ -1129,6 +1151,8 @@ def handle(conversation, question, previous, key, *, hint=None):
         return target
     case = target
     request['case_id'] = str(case.pk)
+    if change:
+        return corrections.handle(conversation, case, request, previous, question, key)
     if action == history.ACTION:
         if request.get('day_explicit') and workbook.interim(kind, request.get('cutoff')):
             return Reply('Signed copies cover a full calendar month. Choose the month of the original approval.',

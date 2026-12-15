@@ -10,7 +10,7 @@ from django.http import Http404
 
 from apps.core.presentation import workspace_name
 from apps.documents.contracts import digest
-from apps.finance import report_invoices, report_register, revenue
+from apps.finance import report_invoices, report_register, reports, revenue
 from apps.finance.report_calculations import money
 from apps.identity.factory_access import finance_lead_membership
 from apps.policy.organisation_rules import current_set
@@ -51,12 +51,14 @@ def matches(conversation, question, previous=None):
                 or re.fullmatch(language.CANCEL, q))
 
 
-def _attestation(stage, period):
+def _attestation(stage, period, version=None):
     label = month_label(period)
     if stage == 'preview':
-        return f'I checked the {label} invoice list. Link these invoices'
-    return (f'I checked the {label} list. All payments and corrections are recorded here. '
-            'I have no separate adjustments to add.')
+        phrase = f'I checked the {label} invoice list. Link these invoices'
+    else:
+        phrase = (f'I checked the {label} list. All payments and corrections are recorded here. '
+                  'I have no separate adjustments to add.')
+    return phrase + f' For correction of receivables v{version}.' if version else phrase
 
 
 def needs_worker(conversation, question, previous):
@@ -66,7 +68,7 @@ def needs_worker(conversation, question, previous):
         return False
     if stage == 'coverage' and not previous.get('last_page'):
         return False
-    phrase = _attestation(stage, previous['period'])
+    phrase = _attestation(stage, previous['period'], previous.get('version'))
     return ' '.join(question.split()).casefold().removesuffix('.') == phrase.casefold().removesuffix('.')
 
 
@@ -119,14 +121,17 @@ class _Reading:
     before: str
     page: dict
     resolved: tuple
+    edition: dict
 
     def state(self, stage, selected=(), offset=0):
         state = dict(stage=stage, case_id=str(self.case.pk), period=self.period, before=self.before,
                      selected=list(selected), offset=offset)
+        if self.edition.get('state') == 'approved':
+            state.update(corrects=str(self.edition['id']), version=self.edition['version'])
         if stage == 'coverage':
             state['last_page'] = offset + report_register.PAGE >= self.page['linked']
         resolved = self.resolved if stage in ('coverage', 'confirmed') else ()
-        state['pin'] = digest([self.scope, state, report_register.PAGE, self.page, resolved])
+        state['pin'] = digest([self.scope, state, report_register.PAGE, self.page, resolved, self.edition])
         return state
 
 
@@ -146,7 +151,12 @@ def _read(actor, scope, period, before='', *, coverage=False):
     rules = current_set(case.tenant, case.synthetic)
     if (rules.pk if rules else None) != rules_id:
         raise PermissionDenied
-    return _Reading(case, pin, period, before, page, resolved)
+    edition = {}
+    signed = reports.active(case, period).get('receivables')
+    if signed and reports.status(signed) in ('submitted', 'approved'):
+        view = reports.read(actor, signed)
+        edition = {k: view[k] for k in ('id', 'state', 'version', 'pin', 'stale')}
+    return _Reading(case, pin, period, before, page, resolved, edition)
 
 
 def _validated(conversation, scope, state):
@@ -236,6 +246,9 @@ def _reply(live, state, body, status, suggestions):
     label = month_label(live.period)
     workspace = _clean(workspace_name(live.case)) + (' · Sample' if live.case.synthetic else '')
     url = f'/finance/reports?case={live.case.pk}&period={live.period}&generate=receivables'
+    if state.get('corrects'):
+        body += (f"\n\nReceivables v{state['version']} is signed. Any updates to these records will need "
+                 'a separate draft and fresh approval.')
     return Reply(body, state=state, kind='reports', title=f'Invoice register · {label}', status=status,
                  metrics=[metric('Receivables', label, workspace), metric('Linked invoices', live.page['linked'])],
                  suggestions=suggestions, links=[link('Open receivables', url)])
@@ -250,12 +263,15 @@ def _page(live, note='', stage='page'):
     lines, suggestions = [], []
     if note:
         lines.append(note)
+    held = live.edition.get('state') == 'submitted'
+    if held:
+        lines.append('Receivables is under review. Return the submitted version before updating this list.')
     if page['items']:
         lines.append(f"Issued through {month_label(live.period)} · Lagos dates. These are invoice amounts "
                      "before payments and corrections.")
         lines.extend(_line(i, row) for i, row in enumerate(page['items'], 1))
         ready = [i for i, row in enumerate(page['items'], 1) if row['state'] == 'ready']
-        if ready:
+        if ready and not held:
             lines.append(f'Choose ready rows on this page, for example “Select row {ready[0]}”, '
                          'or use the full PSL-INV number. I’ll show your choices before linking.')
             suggestions.append(f'Select row {ready[0]}')
@@ -267,7 +283,7 @@ def _page(live, note='', stage='page'):
     elif not page['can_confirm']:
         lines.append('Keep the separate payments file for other bills and adjustments. '
                      'I can’t confirm payment coverage from this register.')
-    elif page['linked']:
+    elif page['linked'] and not held:
         lines.append('Payment coverage is still open. Review it only after linking all the invoices you need.')
         suggestions.insert(0, REVIEW)
     if page['before']:
@@ -275,6 +291,8 @@ def _page(live, note='', stage='page'):
     if live.before:
         suggestions.append(LATEST)
     suggestions.insert(1, _return(live))
+    if page['confirmed'] and live.edition.get('state') == 'approved':
+        suggestions.insert(0, 'Prepare a corrected draft')
     return _reply(live, live.state(stage), '\n\n'.join(lines),
                   {'linked': 'Invoices linked', 'confirmed': 'Coverage confirmed'}.get(stage, 'Issued invoices'),
                   suggestions)
@@ -286,7 +304,7 @@ def _preview(live, selected):
     lines.append('Applied payments and approved corrections follow each invoice. I’ll keep other bills and '
                  'opening balances. A waiting preparation can resume under your access.')
     lines.append('This links only the invoices shown above. Payment coverage for the new list is separate.')
-    confirm = _attestation('preview', live.period)
+    confirm = _attestation('preview', live.period, live.edition.get('version'))
     lines.append(f'After checking the list, say “{confirm}”.')
     return _reply(live, live.state('preview', selected), '\n\n'.join(lines), 'Check your selection',
                   [confirm, LATEST, 'Cancel'])
@@ -321,7 +339,7 @@ def _coverage(live, offset):
         action = MORE
         lines.append('Review the remaining invoices before confirming coverage.')
     else:
-        action = _attestation('coverage', live.period)
+        action = _attestation('coverage', live.period, live.edition.get('version'))
         lines.append('A missing payment entry does not establish that nothing was paid. Only if you checked '
                      f'the entire list and have nothing else to include, say “{action}”')
     return _reply(live, live.state('coverage', offset=offset), '\n\n'.join(lines),
@@ -340,6 +358,8 @@ def _attach(conversation, live, previous):
     elif not items or len(items) != len(previous['selected']):
         raise ValidationError('Select the exact invoices.')
     body = dict(items=items, prior=page['prior'], payments=page['payments'], checked=True, all_recorded=coverage)
+    reports.correction_target(conversation.actor, live.case, live.period, 'receivables',
+                              previous.get('corrects'), editing=True)
     result = report_register.attach(conversation.actor, live.case.pk, live.period, body)
     scope = _scope(conversation)
     if scope[1] != live.scope:
@@ -398,6 +418,8 @@ def _handle(conversation, question, previous):
             return _page(_read(conversation.actor, scope, live.period, str(live.page['before'])))
         if stage not in ('preview', 'coverage'):
             return _page(live, 'There are no older invoices in this register.')
+    if live.edition.get('state') == 'submitted':
+        return _page(live)
     if stage in ('preview', 'coverage') and SELECT.match(q):
         return _page(live, 'I cleared the previous review. Select from the current rows below.')
     if stage == 'preview':
@@ -407,9 +429,9 @@ def _handle(conversation, question, previous):
         if q == text(MORE) and offset + report_register.PAGE < live.page['linked']:
             offset += report_register.PAGE
         return _coverage(live, offset)
-    if stage == 'confirmed' and q == text(_attestation('coverage', live.period)):
+    if stage == 'confirmed' and q == text(_attestation('coverage', live.period, live.edition.get('version'))):
         return _page(live, 'Your coverage confirmation is already on file. I made no changes.', 'confirmed')
-    if stage == 'linked' and q == text(_attestation('preview', live.period)):
+    if stage == 'linked' and q == text(_attestation('preview', live.period, live.edition.get('version'))):
         return _page(live, 'Your last selection is already linked. I made no changes.', 'linked')
     if q == text(REVIEW):
         return _coverage(_read(conversation.actor, scope, live.period, live.before, coverage=True), 0)

@@ -99,6 +99,21 @@ def identify(conversation, q):
     return ''
 
 
+def independent_menu(conversation, question, previous):
+    """An explicit new PMO menu needs no evidence, permissions or inputs from a prior work item."""
+    if (conversation.persona != 'tola' or previous.get('attachments') or
+            previous.get('asking') not in (None, 'line') and not (
+                previous.get('asking') == 'work' and previous.get('readiness_question'))):
+        return False
+    q = normal(question)
+    return bool(pmo_menu(q) or re.fullmatch(BROWSE, q))
+
+
+READINESS_QUESTION = re.compile(
+    r'(?:are we|is (?:this|the project|this project|it)) ready (?:to go live|for (?:go live|release))|'
+    r'can we go live|(?:check|show|review) (?:our |the )?go live readiness')
+
+
 def pmo_followup(conversation, question, previous):
     if conversation.persona != 'tola' or previous.get('asking') not in (None, 'line'):
         return question
@@ -106,8 +121,7 @@ def pmo_followup(conversation, question, previous):
     # details intact. A readiness question reads the gates, never acceptance.
     command = command_text(question)
     q = normal(command)
-    if re.fullmatch(r'(?:are we|is (?:this|the project|this project|it)) ready (?:to go live|for (?:go live|release))|'
-                    r'can we go live|(?:check|show|review) (?:our |the )?go live readiness', q):
+    if READINESS_QUESTION.fullmatch(q):
         return 'Show release checks' + question[len(command):]
     if re.fullmatch(r'(?:(?:i|we) (?:have|have got|need to report)|(?:i|we) ve got|report) '
                     r'(?:an? )?(?:client |customer )?(?:issue|problem|bug|defect)(?: to report)?', q):
@@ -287,6 +301,7 @@ def seed(flow, line, hint):
 
 
 def route(conversation, question, previous, key, hint):
+    readiness = conversation.persona == 'tola' and READINESS_QUESTION.fullmatch(normal(command_text(question)))
     question = pmo_followup(conversation, question, previous)
     if previous.get('asking') in (None, 'work', 'project', 'line', 'recheck'):
         question = numbered(conversation, question)
@@ -318,6 +333,8 @@ def route(conversation, question, previous, key, hint):
             seed(flow, line, hint)
         if mode in ('status', 'action'):
             actions.plan(flow, previous, hint)
+            if readiness and flow.state.get('line') == RELEASE and flow.state.get('action') == 'preview':
+                flow.state['readiness_question'] = True
         if mode == 'service_activity':
             activity.plan(flow, previous)
         if mode == 'billing':

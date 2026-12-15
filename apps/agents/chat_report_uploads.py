@@ -1,4 +1,5 @@
 """Preview and confirm classified report extracts without exposing rows to a model."""
+import hashlib
 import re
 from pathlib import PurePath
 
@@ -9,10 +10,12 @@ from django.db import transaction
 from adapters import case_uploads
 from apps.core.presentation import workspace_name
 from apps.core.services import event
+from apps.documents.contracts import digest
 from apps.finance import generation, report_inputs, reports, revenue
 from apps.finance.report_books import Book
 from apps.finance.report_calculations import TITLES, calculate
 from apps.finance.report_layout import Layout
+from apps.identity.factory_access import department_memberships, finance_lead_membership
 from apps.identity.services import require
 
 from .chat_report_book import NEXT, headlines
@@ -205,6 +208,131 @@ def _prior(current, source):
     return str(current[source].pk) if source in current else '0'
 
 
+CHANGED = 'The source, report version or authority changed. Check the latest records before replacing them.'
+SHARED = frozenset(('sales', 'costs', 'pay'))
+CORRECTED_DRAFT = 'Prepare a corrected draft'
+
+
+def _target(state):
+    return state['upload_guard']['editions'].get(state['kind'], {})
+
+
+def _guard(actor, case, state):
+    """Bind the private files and their effect on the current report and its shared inputs."""
+    if state.get('case_id') != str(case.pk) or not actor.is_active:
+        raise PermissionDenied
+    lead = finance_lead_membership(actor, case)
+    local = department_memberships(actor, 'finance-lead').filter(case=case).values_list('pk', flat=True).first()
+    if not (lead or local):
+        raise PermissionDenied
+    kind, period = state['kind'], state['period']
+    workbook = state['stage'] == 'workbook_offer'
+    items = state.get('imports') or state.get('saved_inputs', [])
+    shared = workbook or any(item['source'] in SHARED for item in items)
+    affected = ('accounts', 'units') if shared and kind in ('accounts', 'units') else (kind,)
+    active = reports.active(case, period)
+    editions = {}
+    for name in affected:
+        row = active.get(name)
+        if not row:
+            continue
+        # Native read checks access to all protected projects behind a signed copy.
+        view = reports.read(actor, row, rows=active)
+        entry = {k: view[k] for k in ('id', 'version', 'state', 'pin', 'stale')}
+        entry['decision'] = max((a.pk for a in row.actions.all()), default=0)
+        if view['state'] == 'approved':
+            # Even a previously outdated edition can acquire another new input during review.
+            entry['sources'] = generation.Run(case, period, name, actor).pin
+        editions[name] = entry
+    seal = digest(['chat/upload/2', actor.pk, local, lead, str(case.pk), workspace_name(case), period, kind,
+                   state['stage'], state.get('workbook') if workbook else items, editions])
+    return dict(editions=editions, seal=seal)
+
+
+def _phrase(state):
+    workbook = state['stage'] == 'workbook_offer'
+    prompt = IMPORT if workbook else ATTEST
+    target = _target(state)
+    if target.get('state') == 'approved':
+        purpose = ' as a new draft correcting ' if workbook else ' for correction of '
+        prompt += purpose + f"{month_label(state['period'])} {TITLES[state['kind']].lower()} v{target['version']}"
+    return prompt
+
+
+def _confirmed(state, question):
+    # Preserve the original unsigned prompts. A question about correcting a signed copy is not consent.
+    phrase = _phrase(state)
+    if _target(state).get('state') == 'approved':
+        return ' '.join(question.split()).casefold().removesuffix('.') == phrase.casefold()
+    return text(question) == text(phrase)
+
+
+def _impacts(state):
+    editions = state['upload_guard']['editions']
+    if not editions:
+        return []
+    active = ', '.join(f"{TITLES[k]} v{v['version']} ({v['state']})" for k, v in editions.items())
+    lines = ['Current reports · ' + active + '.']
+    if any(v['state'] == 'approved' for v in editions.values()):
+        lines.append('Signed copies remain unchanged. Any new draft needs its own review and approval.')
+    return lines
+
+
+def _same_sources(actor, case, state):
+    if state['stage'] == 'uploaded':
+        before = report_inputs.current(case, state['period'])
+        return bool(state.get('saved_inputs') and all(
+            _prior(before, item['source']) == item['id'] for item in state['saved_inputs']))
+    uploads = files(actor, case, state['attachments'])
+    if state['stage'] == 'workbook_offer':
+        info = state['workbook']
+        return len(uploads) == 1 and uploads[0].pk == info['id'] and uploads[0].sha256 == info['sha']
+    before = report_inputs.current(case, state['period'])
+    return len(uploads) == len(state['imports']) and all(
+        item.pk == detail['id'] and item.sha256 == detail['sha'] and _prior(before, detail['source']) == detail['prior']
+        for item, detail in zip(uploads, state['imports']))
+
+
+def current(actor, case, state):
+    # Never silently upgrade an older, unbound preview into correction authority.
+    if not state.get('upload_guard') or not _same_sources(actor, case, state):
+        return False
+    if state['upload_guard'] != _guard(actor, case, state):
+        return False
+    if state['stage'] == 'uploaded':
+        target = _target(state)
+        return (target.get('state') == 'approved' and str(target['id']) == state.get('corrects')
+                and target['version'] == state.get('version'))
+    return True
+
+
+@transaction.atomic
+def _locked(actor, case, state, *, preview):
+    """Preview under the case lock. At receipt the caller retains the lock through the native write."""
+    case = revenue.finance_cases(actor).select_for_update().filter(pk=case.pk).first()
+    if not case:
+        raise PermissionDenied
+    if preview:
+        if not _same_sources(actor, case, state):
+            raise ValidationError(CHANGED)
+        state['upload_guard'] = _guard(actor, case, state)
+    elif not current(actor, case, state):
+        raise ValidationError(CHANGED)
+    target = _target(state)
+    corrects = str(target['id']) if target.get('state') == 'approved' else None
+    prior = reports.correction_target(actor, case, state['period'], state['kind'], corrects, editing=True)
+    if (prior.pk if prior else None) != target.get('id'):
+        raise ValidationError(CHANGED)
+    return prior, corrects
+
+
+def _raw(upload):
+    raw = case_uploads.read(upload)
+    if len(raw) != upload.size or hashlib.sha256(raw).hexdigest() != upload.sha256:
+        raise ValidationError('The uploaded file changed. Attach the current version.')
+    return raw
+
+
 def _describe(state, case):
     lines = [f"{workspace_name(case)} · {TITLES[state['kind']]} · {month_label(state['period'])}"]
     for detail in state['imports']:
@@ -214,66 +342,64 @@ def _describe(state, case):
             replace = 'already current'
         lines.append(f"• {report_inputs.SPECS[detail['source']][0]} · {detail['name']} · "
                      f"{detail['rows']} rows · {replace}\n  Periods covered · {months}")
-    if any(d['source'] in ('sales', 'costs', 'pay') for d in state['imports']):
+    if any(d['source'] in SHARED for d in state['imports']):
         lines.append('Management accounts and business-unit financials share these records.')
     if any(d['version'] and not d['same'] for d in state['imports']):
         lines.append('A replacement supersedes the entire prior extract. Reports using it may need a fresh review.')
+    lines.extend(_impacts(state))
+    phrase = _phrase(state)
     lines.append('Do these extracts cover all entries and corrections for the periods listed? '
-                 f'Reply “{ATTEST}” to save the versions above, or “Cancel” to leave them unchanged.')
+                 f'Reply “{phrase}” to save the versions above, or “Cancel” to leave them unchanged.')
     return Reply('\n\n'.join(lines), state=state, title='Check file coverage', status='Your confirmation',
-                 suggestions=[ATTEST, 'Cancel'])
-
-
-def current(actor, case, state):
-    uploads = files(actor, case, state['attachments'])
-    if state['stage'] == 'workbook_offer':
-        info = state['workbook']
-        return (len(uploads) == 1 and uploads[0].pk == info['id'] and uploads[0].sha256 == info['sha']
-                and _existing(actor, case, state)[0] == info['prior'])
-    before = report_inputs.current(case, state['period'])
-    return len(uploads) == len(state['imports']) and all(
-        item.pk == detail['id'] and item.sha256 == detail['sha'] and _prior(before, detail['source']) == detail['prior']
-        for item, detail in zip(uploads, state['imports']))
+                 suggestions=[phrase, 'Cancel'])
 
 
 def receive(actor, case, state, previous, question):
     ids = previous['attachments']
     uploads = files(actor, case, ids)
     kind, period = state['kind'], state['period']
-    if previous.get('stage') in ('workbook', 'workbook_offer') or 'workbook' in text(question):
+    if previous.get('stage') in ('workbook', 'workbook_offer') or (
+            previous.get('stage') != 'coverage' and 'workbook' in text(question)):
         return _workbook(actor, case, state, uploads, previous, question)
     if previous.get('stage') == 'coverage' and [x['id'] for x in previous['imports']] == list(ids):
-        state.update(stage='coverage', attachments=ids, imports=previous['imports'])
+        state.update(stage='coverage', attachments=ids, imports=previous['imports'],
+                     upload_guard=previous.get('upload_guard'))
         if not current(actor, case, state):
-            raise ValidationError('Another version arrived. Check the latest records before replacing them.')
-        if text(question) != text(ATTEST):
+            raise ValidationError(CHANGED)
+        if not _confirmed(state, question):
             return _describe(state, case)
-        # Read protected bytes before acquiring the case lock. The service verifies each content hash.
-        raw = [case_uploads.read(item) for item in uploads]
+        raw = [_raw(item) for item in uploads]
         with transaction.atomic():
-            if not revenue.finance_cases(actor).select_for_update().filter(pk=case.pk).first():
-                raise PermissionDenied
-            if not current(actor, case, state):
-                raise ValidationError('Another version arrived. Check the latest records before replacing them.')
-            versions = []
+            prior, corrects = _locked(actor, case, state, preview=False)
+            versions, saved = [], []
             for info, data in zip(state['imports'], raw):
                 row = report_inputs.replace(actor, case.pk, period, info['source'],
                                             SimpleUploadedFile(info['name'], data), info['prior'])
                 versions.append({'source': row.source, 'version': row.version, 'upload': info['id'], 'sha256': row.sha256})
+                saved.append(dict(source=row.source, id=str(row.pk)))
             event(actor, case, 'finance.report_input_coverage_confirmed', period=period, kind=kind,
-                  versions=versions, coverage='complete-for-listed-periods', turn=state['key'])
-        state.pop('imports')
-        state.pop('attachments')
-        state['stage'] = 'uploaded'
+                  versions=versions, coverage='complete-for-listed-periods', turn=state['key'],
+                  corrects=corrects, review=state['upload_guard']['seal'])
+            for key in ('imports', 'attachments', 'upload_guard'):
+                state.pop(key)
+            state['stage'] = 'uploaded'
+            if corrects:
+                state.update(corrects=corrects, version=prior.version, saved_inputs=saved)
+                state['upload_guard'] = _guard(actor, case, state)
         names = ', '.join(f"{report_inputs.SPECS[v['source']][0]} v{v['version']}" for v in versions)
-        return Reply(f"{workspace_name(case)} · {month_label(period)}\n\nSaved {names}. "
-                     'I’ll use these versions on the next check. Any waiting preparation will resume automatically.',
+        next_step = 'Generate it'
+        message = 'I’ll use these versions on the next check. Any waiting preparation will resume automatically.'
+        if corrects:
+            next_step = CORRECTED_DRAFT
+            message = (f'Signed {TITLES[kind].lower()} v{prior.version} remains unchanged. '
+                       'Request a corrected draft separately when you are ready.')
+        return Reply(f"{workspace_name(case)} · {month_label(period)}\n\nSaved {names}. " + message,
                      state=state, title=TITLES[kind], status='Inputs saved', upload_case_id=str(case.pk),
-                     suggestions=['Check report inputs again', 'Generate it'])
+                     suggestions=[next_step, 'Check report inputs again'] if corrects else ['Check report inputs again', next_step])
     before = report_inputs.current(case, period)
     details = []
     for upload in uploads:
-        raw = case_uploads.read(upload)
+        raw = _raw(upload)
         selected = (previous.get('selected_source') or named(kind, question)) if len(ids) == 1 else ''
         source, rows = _inspect(kind, period, upload, raw, selected)
         if any(d['source'] == source for d in details):
@@ -288,27 +414,22 @@ def receive(actor, case, state, previous, question):
                             months=months, rows=len(rows), prior=_prior(before, source),
                             version=prior.version if prior else 0, same=bool(prior and prior.sha256 == upload.sha256)))
     state.update(stage='coverage', attachments=ids, imports=details)
+    _locked(actor, case, state, preview=True)
     return _describe(state, case)
-
-
-def _existing(actor, case, state):
-    row = reports.active(case, state['period']).get(state['kind'])
-    if not row:
-        return {'id': 0}, None
-    view = reports.read(actor, row)
-    return {key: view[key] for key in ('id', 'version', 'state', 'pin', 'stale')}, row
 
 
 def _workbook_preview(case, state):
     info = state['workbook']
-    prior = info['prior']
+    prior = _target(state)
     target = (f"This would supersede v{prior['version']} ({prior['state']}) and preserve its history."
-              if prior['id'] else 'This would be the first version.')
+              if prior else 'This would be the first version.')
+    phrase = _phrase(state)
     lines = [f"{workspace_name(case)} · {TITLES[state['kind']]} · {month_label(state['period'])}",
              f"{info['name']} · {info['checks']} checks need attention · {info['missing']} unsupported figures.",
-             target, f'Reply “{IMPORT}” to save this file as a draft. Submission and approval remain separate.']
+             target, *_impacts(state),
+             f'Reply “{phrase}” to save this file as a draft. Submission and approval remain separate.']
     return Reply('\n\n'.join(lines), state=state, title='Check the workbook', status='Your confirmation',
-                 metrics=info['metrics'], suggestions=[IMPORT, 'Cancel'])
+                 metrics=info['metrics'], suggestions=[phrase, 'Cancel'])
 
 
 def _workbook(actor, case, state, uploads, previous, question):
@@ -319,38 +440,35 @@ def _workbook(actor, case, state, uploads, previous, question):
     state.update(stage='workbook_offer', attachments=[upload.pk])
     kind, period = state['kind'], state['period']
     if previous.get('stage') == 'workbook_offer' and previous['workbook']['id'] == upload.pk:
-        state['workbook'] = previous['workbook']
-        changed = 'This source or the saved report changed. Check the latest version before replacing it.'
+        state.update(workbook=previous['workbook'], upload_guard=previous.get('upload_guard'))
         if not current(actor, case, state):
-            raise ValidationError(changed)
-        if text(question) != text(IMPORT):
+            raise ValidationError(CHANGED)
+        if not _confirmed(state, question):
             return _workbook_preview(case, state)
-        raw = case_uploads.read(upload)
+        raw = _raw(upload)
         with transaction.atomic():
-            if not revenue.finance_cases(actor).select_for_update().filter(pk=case.pk).first():
-                raise PermissionDenied
-            if not current(actor, case, state):
-                raise ValidationError(changed)
-            prior = state['workbook']['prior']['id']
+            old, corrects = _locked(actor, case, state, preview=False)
+            prior = old.pk if old else 0
             row = reports.upload(actor, case.pk, SimpleUploadedFile(upload.name, raw), period, kind, str(prior))
+            if row.sha256 != upload.sha256 or reports.status(row) != 'draft' or row.pk == prior:
+                raise ValidationError(CHANGED)
             event(actor, case, 'finance.report_workbook_confirmed', period=period, kind=kind, prior=prior,
-                  edition=row.pk, upload=upload.pk, turn=state['key'])
+                  edition=row.pk, upload=upload.pk, turn=state['key'], corrects=corrects,
+                  review=state['upload_guard']['seal'])
             return row
-    prior, old = _existing(actor, case, state)
-    if old:
-        if prior['state'] != 'returned' and old.sha256 == upload.sha256:
-            return old
-        if prior['state'] == 'submitted':
-            raise ValidationError('Return the submitted version before changing its source.')
-        if old.actor_id != actor.pk and not revenue.finance_cases(actor, True).filter(pk=case.pk).exists():
-            raise PermissionDenied
-    raw = case_uploads.read(upload)
+    raw = _raw(upload)
     if {'Draft and coverage', 'Inputs and checks', 'QuickBooks observations'}.intersection(Book(raw).paths):
         raise ValidationError('An incomplete chat draft cannot be imported as a completed workbook.')
     result = calculate(raw, kind, period)
     metrics = [metric(label, display(f['amount']), f['source']) for label, f in headlines(kind, result['figures'])
                if f['amount'] is not None][:3]
-    state['workbook'] = dict(id=upload.pk, name=upload.name, sha=upload.sha256, prior=prior, metrics=metrics,
+    state['workbook'] = dict(id=upload.pk, name=upload.name, sha=upload.sha256, metrics=metrics,
                              checks=sum(not c['passed'] for c in result['checks']),
                              missing=sum(bool(f['gap']) or f['amount'] is None for f in result['figures']))
+    old, _ = _locked(actor, case, state, preview=True)
+    if old:
+        if reports.status(old) != 'returned' and old.sha256 == upload.sha256:
+            return old
+        if old.actor_id != actor.pk and not revenue.finance_cases(actor, True).filter(pk=case.pk).exists():
+            raise PermissionDenied
     return _workbook_preview(case, state)

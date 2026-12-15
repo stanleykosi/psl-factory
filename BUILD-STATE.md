@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Signed records and reviewed journal sales
+
+Finance Leads can review posted sales, download the private review sheet and submit a checked breakdown for a closed month from Chidi. Ledger schedules, source replacements, completed workbook imports and invoice links identify the signed edition they affect. A signed recheck reads the books. A corrected draft uses the Finance coordinator and needs new approval. PMO readiness can show the first planning hold and open the existing work.
+
 ## 15 December 2026 · Personal work, project records and collections
 
 Ask Tola or Chidi for visible projects. Ask Tola for unresolved issues or release readiness. Natural report and project questions go to the available intakes, with the audience and entry point left to the user where necessary. Ask Chidi for unpaid invoices to read the Finance payments register. Ask for overdue customers or suppliers to check the named QuickBooks ageing bands. The latest transaction dates, cash and profit questions read actuals.

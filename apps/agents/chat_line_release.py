@@ -15,7 +15,7 @@ from apps.documents.contracts import digest
 from apps.identity.models import Grant
 from apps.identity.services import can, require
 from apps.pmo import approvals, delivery as domain, gates
-from apps.pmo.models import DeliverySource, GateRecord, MeetingVersion
+from apps.pmo.models import DeliveryRecord, DeliverySource, GateRecord, MeetingVersion
 from apps.policy.services import decision_authority
 from apps.workflows import factory, factory_delivery as workflow
 from apps.workflows.models import FactoryWork
@@ -216,9 +216,34 @@ def reassess(f, row):
                     suggestions=['Show release checks'])
 
 
+def planning_hold(f, row):
+    """Answer a readiness question at the first known hold. Full gate reviews stay separate."""
+    if row.status != 'waiting' or row.cancel_requested:
+        return None
+    panel = f.read(delivery.planning_exit, row.pk)
+    checks = {item['name']: item['status'] for item in panel['checklist']}
+    # Use only the authorised checklist, never an exception message or hidden source.
+    # Additional checks indicate an intake or baseline problem. For those, or
+    # any prior readiness/actual release, keep the full historical view.
+    if (checks.keys() == {'planning_sources', 'planning_decision'} and 'held' in checks.values()
+            and not DeliveryRecord.objects.filter(dossier__case=row.case, dossier_id=row.request['dossier'],
+                                                  kind__in=('release_ready', 'release_outcome')).exists()):
+        blocker = 'planning_sources' if checks['planning_sources'] == 'held' else 'planning_decision'
+        title, next_step = workflow.STATIONS[blocker]
+        return show(f, f'I can’t confirm go-live readiness yet. {title} is on hold. '
+                    f'{next_step}\nI stopped at this check. Choose “Show release checks” to see the later gates.',
+                    status='Release checks', suggestions=['Show planning exit', 'Show release checks'])
+    # A full-register reply pins its own authorised source, not this preliminary check.
+    f.state['reads'].pop()
+
+
 def apply(f, action, row):
     if action == 'reassess_release':
         return reassess(f, row)
+    if action == 'preview' and f.state.pop('readiness_question', False):
+        hold = planning_hold(f, row)
+        if hold:
+            return hold
     pk = f.state['work_id']
     panel = f.read(delivery.release_register, pk)
     dossier = domain.dossier_for(f.case, panel['dossier_id'], current=False)

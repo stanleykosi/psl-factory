@@ -93,6 +93,9 @@ def guide(conversation, previous, key):
     links = [link('Check inputs', reports._url(state))]
     suggestions = [f"Upload {missing[0]['title']}"]
     if notes:
+        if (notes.view.get('sales_review', {}).get('count') and notes.view.get('complete')
+                and any(item['source'] == 'sales' for item in missing)):
+            suggestions.insert(0, 'Review posted sales')
         suggestions.append(ledger.OPEN)
     if state['stage'] == 'preview':
         links.insert(0, reports._file(state, 'Download working copy'))

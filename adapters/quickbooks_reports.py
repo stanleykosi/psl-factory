@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from http.client import HTTPException, IncompleteRead
 import json
 import re
+from socket import EAI_AGAIN, gaierror
 from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -40,6 +41,10 @@ PAGE_SIZE = 100
 
 class Unavailable(Exception):
     """Only a safe status code may leave this adapter."""
+
+    def __init__(self, status='unavailable', *, reason=None):
+        super().__init__(status)
+        self.reason = reason or status
 
 
 def clean(value, limit=160):
@@ -81,9 +86,15 @@ def _get(company, access, endpoint, params):
     return _json_response(request)
 
 
+def _retry_after(headers):
+    return any(key.lower() == 'retry-after' for key in headers or {})
+
+
 def _json_response(request):
+    deferred = False
     try:
         with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=8) as response:
+            deferred = _retry_after(response.headers)
             if response.status != 200 or response.headers.get_content_type() != 'application/json':
                 raise Unavailable('unexpected_reply')
             blob = bytearray()
@@ -91,25 +102,38 @@ def _json_response(request):
             while len(blob) <= MAX_BYTES:
                 chunk = response.read1(65536)
                 if monotonic() >= deadline:
-                    raise Unavailable('timeout')
+                    raise Unavailable('retry_after' if deferred else 'timeout')
                 if not chunk:
                     break
                 blob.extend(chunk)
             if len(blob) > MAX_BYTES:
                 raise Unavailable('too_large')
-            payload = json.loads(blob.decode('utf-8'), parse_float=Decimal, parse_constant=invalid_constant,
-                                 object_pairs_hook=pairs)
-            if not isinstance(payload, dict) or 'Fault' in payload:
+            try:
+                payload = json.loads(blob.decode('utf-8'), parse_float=Decimal, parse_constant=invalid_constant,
+                                     object_pairs_hook=pairs)
+            except (InvalidOperation, ValueError, OverflowError, RecursionError):
+                raise Unavailable('unexpected_reply', reason='invalid_json') from None
+            if not isinstance(payload, dict):
                 raise Unavailable('unexpected_reply')
+            if 'Fault' in payload:
+                raise Unavailable('unexpected_reply', reason='provider_fault')
             return payload
     except HTTPError as error:
         error.close()
         code = {401: 'reconnect', 403: 'not_permitted', 429: 'rate_limit', 400: 'unsupported'}.get(error.code)
-        if error.code in (408, 502, 503, 504) and not (error.headers and error.headers.get('Retry-After')):
+        if code in (None, 'unsupported') and _retry_after(error.headers):
+            code = 'retry_after'
+        elif error.code in (408, 502, 503, 504):
             code = 'transient'
+        elif error.code == 500:
+            raise Unavailable('unavailable', reason='http_500') from None
         raise Unavailable(code or 'unavailable') from None
-    except (URLError, TimeoutError, ConnectionError, IncompleteRead) as error:
+    except (URLError, TimeoutError, ConnectionError, IncompleteRead, gaierror) as error:
+        if deferred:
+            raise Unavailable('retry_after') from None
         reason = error.reason if isinstance(error, URLError) else error
+        if isinstance(reason, gaierror) and reason.errno == EAI_AGAIN:
+            raise Unavailable('unavailable', reason='temporary_dns') from None
         if isinstance(reason, TimeoutError):
             raise Unavailable('timeout') from None
         if isinstance(reason, (ConnectionError, IncompleteRead)):
@@ -126,7 +150,7 @@ COUNT_QUERIES['all_accounts'] = 'select count(*) from Account where Active in (t
 COUNT_BATCH = 9
 
 
-def batch_counts(company, access, names):
+def batch_counts(company, access, names, *, issues=None):
     """Return a verified count per correlated response. Omitted counts remain unknown."""
     if (not 1 <= len(names) <= COUNT_BATCH or any(type(key) is not str or key not in COUNT_QUERIES for key in names)
             or len(set(names)) != len(names)):
@@ -139,17 +163,22 @@ def batch_counts(company, access, names):
                            'Accept': 'application/json'})
     rows = _json_response(req).get('BatchItemResponse')
     if not isinstance(rows, list) or len(rows) > len(names):
-        raise Unavailable('unexpected_reply')
+        raise Unavailable('unexpected_reply', reason='invalid_batch')
     results, seen = {}, set()
     for row in rows:
         tag = row.get('bId') if isinstance(row, dict) else None
         if not isinstance(tag, str) or tag not in ids or tag in seen:
-            raise Unavailable('unexpected_reply')
+            raise Unavailable('unexpected_reply', reason='batch_correlation')
         seen.add(tag)
         response = row.get('QueryResponse')
         total = response.get('totalCount') if isinstance(response, dict) else None
         if 'Fault' not in row and type(total) is int and total >= 0:
             results[ids[tag]] = total
+        elif issues is not None:
+            if 'Fault' in row:
+                issues[ids[tag]] = 'conflicting_count' if 'QueryResponse' in row else 'batch_fault'
+            else:
+                issues[ids[tag]] = 'invalid_count'
     return results
 
 

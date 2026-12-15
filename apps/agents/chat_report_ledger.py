@@ -33,6 +33,10 @@ CONFIRM_READ = 'Confirm ledger refresh'
 PREVIEW = 'Preview ledger input'
 CONFIRM = 'Confirm ledger input'
 RECHECK = 'Check report inputs again'
+SIGNED_RECHECK = 'Recheck signed sources'
+CORRECTED_DRAFT = 'Prepare a corrected draft'
+POSTED_SALES = 'Review posted sales'
+CORRECTION = 'Confirm ledger correction for v'
 CLEAR = 'Clear ledger choices'
 SUGGESTED = 'Use suggested mappings'
 PAGE = 6
@@ -67,13 +71,29 @@ EDIT = re.compile(
     r'show (?:(?:codes|options) for )?row \d{1,4}$|(?:reset|clear) selections$|use previous selection$)')
 
 
+def _confirmation(state):
+    return CORRECTION + str(state['version']) if state.get('corrects') else CONFIRM
+
+
+def _confirms(question, state):
+    if state.get('stage') != 'ledger' or state.get('step') != 'confirm':
+        return False
+    if state.get('corrects'):
+        return bool(state.get('version') and
+                    ' '.join(question.split()).casefold().removesuffix('.') == _confirmation(state).casefold())
+    return text(question) == text(CONFIRM)
+
+
 def matches(question, previous=None):
     """Route specific schedule requests without intercepting ordinary ledger lookups."""
     q = text(question)
     if START.match(q) and re.search(r'\b(?:proposals?|schedules?|inputs?)\b', q):
         return True
-    if (previous or {}).get('stage') != 'ledger' or q == text(RECHECK):
+    if (previous or {}).get('stage') != 'ledger' or q in (
+            text(RECHECK), text(SIGNED_RECHECK), text(CORRECTED_DRAFT), text(POSTED_SALES)):
         return False
+    if q.startswith(text(CORRECTION)):
+        return True
     if DOWNLOAD.fullmatch(q) or EDIT.match(q) or q.isdigit() and previous.get('step') == 'menu':
         return True
     if q in (text(OPEN), text(REFRESH), text(CONFIRM_READ), text(PREVIEW), text(CONFIRM), text(CLEAR),
@@ -98,8 +118,7 @@ def matches(question, previous=None):
 
 
 def needs_worker(question, previous):
-    return bool(previous.get('stage') == 'ledger' and previous.get('step') == 'confirm'
-                and text(question) == text(CONFIRM))
+    return _confirms(question, previous)
 
 
 def available():
@@ -130,7 +149,13 @@ def preflight(conversation, case, run, cutoff):
         return ''
     if report_ledger.usable(access[2], access[1]):
         return OPEN if not interim(run.kind, cutoff) or access[2].payload['through'] == cutoff else ''
-    return '' if interim(run.kind, cutoff) else REFRESH
+    if interim(run.kind, cutoff):
+        return ''
+    edition = reports.active(case, run.period).get(run.kind)
+    status = reports.status(edition) if edition else None
+    if status in ('submitted', 'approved'):
+        return OPEN if status == 'approved' else ''
+    return REFRESH
 
 
 @dataclass
@@ -140,6 +165,21 @@ class Snapshot:
     reading: object
     editions: dict
     pin: str
+    signed: dict
+    layout: object
+
+
+def _approval(actor, rows, kind):
+    """Only the current, accessible signed edition can be a correction target."""
+    row = rows.get(kind)
+    if row and reports.status(row) == 'approved':
+        view = reports.read(actor, row, rows=rows)  # Checks access to each underlying invoice project.
+        return dict(corrects=str(row.pk), version=row.version, pin=view['pin'], stale=view['stale'])
+    return {}
+
+
+def _target(state):
+    return {k: state[k] for k in ('corrects', 'version') if k in state}
 
 
 def _snapshot(conversation, case, state):
@@ -151,7 +191,7 @@ def _snapshot(conversation, case, state):
             or (conversation.case.tenant, conversation.case.synthetic) != (case.tenant, case.synthetic)
             or not revenue.finance_cases(actor, True).filter(pk=case.pk).exists()):
         raise PermissionDenied
-    _, _, grant = report_ledger.grant(actor, case)
+    cfg, _, grant = report_ledger.grant(actor, case)
     active = generation.active_inputs(case, period, kind)
     view = report_ledger.present(actor, case, period, kind, active)
     if not view:
@@ -161,17 +201,23 @@ def _snapshot(conversation, case, state):
             not report_ledger.usable(reading, grant) or view['reading'] != reading.pk):
         raise ValidationError('The accounting read changed during review.')
     kinds = ('accounts', 'units') if kind in ('accounts', 'units') else (kind,)
-    editions = {k: [r.pk, r.version, reports.status(r)] for k, r in reports.active(case, period).items() if k in kinds}
+    rows = reports.active(case, period)
+    editions = {k: [r.pk, r.version, reports.status(r)] for k, r in rows.items() if k in kinds}
+    approval = _approval(actor, rows, kind)
+    layout = report_ledger.layout_for(case, cfg) if view.get('has_layout') and kind == 'accounts' else None
     inputs = {k: b.pk if b else None for k, b in active.items()}
     signature = digest(['chat/ledger/1', str(conversation.pk), actor.pk, str(case.pk), workspace_name(case),
                         period, kind, state.get('cutoff', ''), grant, view.get('pin'), view['state'],
                         reading.pk if reading else None, inputs, editions])
-    return Snapshot(view, active, reading, editions, signature)
+    if approval:
+        signature = digest([signature, approval])
+    return Snapshot(view, active, reading, editions, signature, _target(approval), layout)
 
 
 def _validated(conversation, case, state):
     snapshot = _snapshot(conversation, case, state)
-    if state.get('ledger_pin') != snapshot.pin:
+    if state.get('ledger_pin') != snapshot.pin or (
+            state.get('stage') == 'ledger' and _target(state) != snapshot.signed):
         raise ValidationError('The schedule changed.')
     return snapshot
 
@@ -183,6 +229,11 @@ def current(conversation, case, state):
         if state.get('step') == 'saved':
             from apps.finance import report_ledger
             _, _, grant = report_ledger.grant(conversation.actor, case)
+            if _target(state):
+                approval = _approval(conversation.actor, reports.active(case, state['period']), state['kind'])
+                # The saved input can itself make the approved source stale.
+                if _target(state) != _target(approval):
+                    return False
             batch = report_inputs.current(case, state['period']).get(state['source'])
             return bool(batch and batch.pk == state['batch'] and grant == state['grant']
                         and report_models.ReportLedgerSource.objects.filter(
@@ -241,8 +292,19 @@ def _menu(state, case, snapshot):
         lines.append(f"{i}. {label} · {count} accounts. {status}\n{item['guidance']}")
         if count:
             suggestions.append('Review ' + label.lower())
+    sales = view.get('sales_review')
+    whole = not interim(state['kind'], state.get('cutoff'))
+    if whole and view['complete'] and sales and sales['count'] > 0:
+        lines.append(sales['message'])
+        suggestions.append(POSTED_SALES)
+    if state.get('corrects'):
+        lines.append(f"Signed v{state['version']} stays unchanged. A corrected schedule is a separate input.")
+        if whole:
+            suggestions.append(SIGNED_RECHECK)
+    elif snapshot.editions.get(state['kind'], [None])[-1] != 'submitted':
+        suggestions.append(REFRESH)
     lines.append('Open a schedule to check the individual accounts. No Finance input has changed.')
-    return _message(state, case, '\n\n'.join(lines), 'Ledger proposals', [*suggestions, REFRESH, RECHECK])
+    return _message(state, case, '\n\n'.join(lines), 'Ledger proposals', [*suggestions, RECHECK])
 
 
 def _money(value):
@@ -360,15 +422,15 @@ def _page(state, case, snapshot, *, message='', details=None):
     schedules = snapshot.view['schedules']
     prompt = next(row['guidance'] for row in schedules if row['source'] == source)
     choices = _changes(state)
-    locked = (not snapshot.view['complete'] or interim(state['kind'], state.get('cutoff'))
-              or snapshot.editions.get(state['kind'], [None])[-1] in ('approved', 'submitted'))
+    submitted = snapshot.editions.get(state['kind'], [None])[-1] == 'submitted'
+    locked = not snapshot.view['complete'] or interim(state['kind'], state.get('cutoff')) or submitted
     state['step'] = 'inspect' if locked else 'edit'
     state.pop('note', None)
     state.pop('confirmation', None)
     lines = [s for s in (message, prompt, f"Ledger amounts through {snapshot.view['through']} · NGN, accrual basis.") if s]
     if not rows:
-        return _message(state, case, 'No eligible accounts in this reading. Supply a checked extract or refresh.',
-                        'No eligible accounts', [OPEN, RECHECK, REFRESH])
+        return _message(state, case, 'No eligible accounts in this reading. Check the other report inputs.',
+                        'No eligible accounts', [OPEN, RECHECK])
     start = max(0, min(state.get('page', 0), (len(rows) - 1) // PAGE)) * PAGE
     state['page'] = start // PAGE
     suggestions = []
@@ -379,8 +441,12 @@ def _page(state, case, snapshot, *, message='', details=None):
             lines.append('Available codes · ' + ', '.join(row['options']))
     else:
         lines.extend(_row_text(row, n, state, choices) for n, row in enumerate(rows[start:start+PAGE], start + 1))
+    if snapshot.signed and not locked:
+        lines.append(f"You're reviewing a correction to the source for signed v{state['version']}. "
+                     'The signed workbook and approval stay unchanged.')
     if locked:
-        lines.append('This view is read-only. Use a complete month and resolve any open or approved review before changing an input.')
+        lines.append('This report is under review. Return it before changing an input.' if submitted else
+                     'This view is read-only. Review a complete month before changing an input.')
     elif source in ('control', 'banks'):
         lines.append('Choose exact balances, for example “Include rows 1, 3” or “Exclude row 1”. '
                      'Only selected accounts will be used.')
@@ -412,14 +478,16 @@ def _input(snapshot, state):
     from apps.finance import ledger_schedules as schedules
     if interim(state['kind'], state.get('cutoff')):
         raise ValidationError('Review the full period before using the ledger as a source.')
-    if snapshot.editions.get(state['kind'], [None])[-1] in ('submitted', 'approved'):
-        raise ValidationError('Finance is reviewing or has approved this version. You cannot change its inputs here.')
+    if snapshot.editions.get(state['kind'], [None])[-1] == 'submitted' or _target(state) != snapshot.signed:
+        raise ValidationError('Reopen the current report before changing its inputs.')
     source = state['source']
-    raw, selected = schedules.materialise(snapshot.reading, source, state.get('selection', []))
+    raw, selected = schedules.materialise(snapshot.reading, source, state.get('selection', []), layout=snapshot.layout)
     rows = report_inputs.parse(source, state['period'], SimpleUploadedFile(source + '.csv', raw), raw)
     batch = snapshot.active.get(source)
     data = dict(source=source, selection=state['selection'], note=state.get('note', ''), confirmed=True,
                 prior=str(batch.pk if batch else 0), pin=snapshot.view['pin'])
+    if snapshot.signed:
+        data['corrects'] = snapshot.signed['corrects']
     signature = digest([state['ledger_pin'], data, hashlib.sha256(raw).hexdigest(), selected])
     return data, rows, signature, selected
 
@@ -455,6 +523,9 @@ def _preview(state, case, snapshot):
                if source == 'costs' or kind == state['kind']]
     if impacts:
         lines.append('Existing reports affected · ' + ', '.join(impacts) + '. Their sources may need a fresh review.')
+    if snapshot.signed:
+        lines.append(f"Signed report v{state['version']} and its approval stay unchanged. "
+                     "Any corrected draft will need separate submission and approval.")
     choices = _changes(state)
     selected = [(i, row) for i, row in enumerate(available, 1) if row['ref'] in choices]
     lines.extend(_row_text(row, i, state, choices) for i, row in selected[:PAGE])
@@ -466,8 +537,9 @@ def _preview(state, case, snapshot):
         lines.append('What note or supporting reference should I record for this review?')
         return _message(state, case, '\n\n'.join(lines), 'Review note needed', ['Show selections', 'Cancel'])
     state.update(step='confirm', confirmation=signature)
-    lines.extend(['Review note · ' + data['note'], f'Reply “{CONFIRM}” to save or “Cancel” to leave the input unchanged.'])
-    return _message(state, case, '\n\n'.join(lines), 'Your confirmation', [CONFIRM, 'Change review note', 'Cancel'])
+    phrase = _confirmation(state)
+    lines.extend(['Review note · ' + data['note'], f'Reply “{phrase}” to save or “Cancel” to leave the input unchanged.'])
+    return _message(state, case, '\n\n'.join(lines), 'Your confirmation', [phrase, 'Change review note', 'Cancel'])
 
 
 def _changed(state):
@@ -495,11 +567,16 @@ def _accept(conversation, case, state):
             or batch.actor_id != actor.pk or batch.records != records or batch.source != state['source']):
         raise ValidationError('The saved source did not match the proposed input.')
     saved = {name: state[name] for name in ('stage', 'kind', 'period', 'case_id', 'source', 'key', 'reading')}
-    saved.update(step='saved', batch=batch.pk, grant=snapshot.reading.grant)
+    saved.update(step='saved', batch=batch.pk, grant=snapshot.reading.grant, **snapshot.signed)
+    next_steps = [RECHECK, 'Check report status', OPEN]
+    message = 'Check the remaining inputs and reconciliations before report review.'
+    if snapshot.signed:
+        next_steps.insert(0, CORRECTED_DRAFT)
+        message = (f"Signed report v{saved['version']} and its approval remain unchanged. "
+                   "A corrected draft needs its own review.")
     return _message(saved, case, f"Finance saved {LABELS[batch.source].lower()} v{batch.version} with "
                     f"{len(records):,} records from the reading through {snapshot.view['through']}. "
-                    "QuickBooks is unchanged. Check the remaining inputs and reconciliations before report review.",
-                    'Ledger input saved', [RECHECK, 'Check report status', OPEN])
+                    "QuickBooks is unchanged. " + message, 'Ledger input saved', next_steps)
 
 
 def _edit_page(state, case, snapshot, q, question):
@@ -512,7 +589,8 @@ def _edit_page(state, case, snapshot, q, question):
             copy += ' The Proposed input tab shows the exact Finance rows.'
         if step == 'note':
             copy += ' Add a short review note or reference when you are ready.'
-        suggestions = {'note': ['Show selections', 'Cancel'], 'confirm': [CONFIRM, 'Change review note', 'Cancel'],
+        suggestions = {'note': ['Show selections', 'Cancel'],
+                       'confirm': [_confirmation(state), 'Change review note', 'Cancel'],
                        'inspect': [OPEN, RECHECK]}.get(step, [PREVIEW, OPEN])
         return _message(state, case, copy, 'Ledger review sheet', suggestions)
     details = re.fullmatch(r'show (?:(?:options|codes) for )?row (\d{1,4})', q)
@@ -523,7 +601,8 @@ def _edit_page(state, case, snapshot, q, question):
         return _page(state, case, snapshot)
     if step == 'inspect' or not rows:
         return _page(state, case, snapshot)
-    if q in ('yes', 'go ahead', 'confirm', 'proceed', text(CONFIRM)) and step in ('note', 'confirm'):
+    if step in ('note', 'confirm') and (
+            q in ('yes', 'go ahead', 'confirm', 'proceed', text(CONFIRM)) or q.startswith(text(CORRECTION))):
         return _preview(state, case, snapshot)
     if q in ('show selections', 'show ledger options', 'show available codes', 'check again'):
         return _page(state, case, snapshot)
@@ -564,16 +643,32 @@ def handle(conversation, case, request, question, previous, key):
         state = {k: request[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if request.get(k)}
         state.update(stage='ledger', key=str(key))
     try:
-        if continuing and q == text(CONFIRM) and state.get('step') == 'confirm':
+        if continuing and _confirms(question, state):
             return _accept(conversation, case, state)
         snapshot = _validated(conversation, case, state) if continuing else _snapshot(conversation, case, state)
-        state['ledger_pin'] = snapshot.pin
+        state.update(ledger_pin=snapshot.pin, **snapshot.signed)
         view = snapshot.view
+        refresh = request['action'] == 'ledger_refresh' or state.get('step') == 'refresh'
+        if refresh or q == text(CONFIRM_READ) or view['state'] != 'ready':
+            if snapshot.signed or snapshot.editions.get(state['kind'], [None])[-1] == 'submitted':
+                state.update(step='pending')
+                state.pop('confirmation', None)
+                state.pop('note', None)
+                if snapshot.signed:
+                    whole = not interim(state['kind'], state.get('cutoff'))
+                    copy = (f"Report v{state['version']} is signed. No refresh has started. "
+                            "A separate source recheck leaves the signed workbook and its approval intact.")
+                    if not whole:
+                        copy += ' Open the full month for that check.'
+                    return _message(state, case, copy, 'Signed report',
+                                    [SIGNED_RECHECK, RECHECK] if whole else [RECHECK])
+                return _message(state, case, 'This report is under review. Return it before refreshing its inputs.',
+                                'Read only', [RECHECK])
         if continuing and state.get('step') == 'refresh' and q == text(CONFIRM_READ):
             from .chat_reports import _progress_reply
             progress = preparation.request_run(conversation.actor, case.pk, state['period'], state['kind'], refresh_books=True)
             return _progress_reply(conversation, case, request, key, progress)
-        if request['action'] == 'ledger_refresh' or state.get('step') == 'refresh':
+        if refresh:
             if interim(state['kind'], state.get('cutoff')):
                 return _message(state, case, 'The requested date is an interim cutoff. Use the report preview '
                                 'or choose a closed month for this ledger check.', 'Interim period', [RECHECK])

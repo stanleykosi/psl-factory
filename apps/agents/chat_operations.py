@@ -20,7 +20,7 @@ from .chat_types import Reply
 
 PROGRESS = {
     'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
-    'register': 'Checking issued invoices',
+    'register': 'Checking issued invoices', 'ledger_sales': 'Checking posted sales',
     'books': 'Reading QuickBooks', 'lines': 'Checking the current step',
     'reports': 'Checking report inputs', 'briefing': 'Checking your work', 'guidance': 'Thinking it through',
 }
@@ -28,6 +28,9 @@ CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, 
 
 
 def _tool(name):
+    if name == 'ledger_sales':
+        from . import chat_ledger_sales
+        return chat_ledger_sales
     if name == 'register':
         from . import chat_report_register
         return chat_report_register
@@ -81,9 +84,15 @@ def _route(conversation, question, active, state, files):
     from . import chat_briefing, chat_books, chat_guidance, chat_lines, chat_processes, chat_reports
     q = question.casefold().strip()
     if files:
-        return active if active in ('reports', 'lines', 'accounting') else ''
+        return active if active in ('reports', 'lines', 'accounting', 'ledger_sales') else ''
     if conversation.persona == 'chidi':
-        from . import chat_report_ledger, chat_report_register, chat_service_activity
+        from . import chat_ledger_sales, chat_report_ledger, chat_report_register, chat_service_activity
+        if chat_reports.corrections.command(question, state if active == 'reports' else {}):
+            return 'reports'
+        if active == 'ledger_sales' and _sales_return(question):
+            return 'reports'
+        if chat_ledger_sales.matches(conversation, question, state if active == 'ledger_sales' else {}):
+            return 'ledger_sales'
         if chat_report_register.matches(conversation, question, state if active == 'register' else {}):
             return 'register'
         if active == 'register' and _register_return(question):
@@ -187,10 +196,19 @@ def _report_recheck(question, state):
 
 
 def _register_return(question):
+    if question.casefold().strip().rstrip('.!?') == 'prepare a corrected draft':
+        return True
     if re.search(r'\b(?:quick\s*books?|qbo)\b', question, re.I):
         return False
     return re.match(r'^(?:please )?(?:check|recheck|show|review) (?:the )?(?:accounts? )?receivables?\b',
                     question.strip(), re.I)
+
+
+def _sales_return(question):
+    from .chat_report_intents import text
+    from .chat_report_ledger import OPEN, RECHECK, REFRESH
+    return text(question) in (text(OPEN), text(RECHECK), text(REFRESH), 'prepare a corrected draft',
+                              'recheck signed sources')
 
 
 def _report_handoff(conversation, prior, name, question):
@@ -199,6 +217,18 @@ def _report_handoff(conversation, prior, name, question):
         return {}
     source = prior.get('tool')
     before = prior.get('state') or {}
+    if (source == 'reports' and name == 'ledger_sales'
+            or source == 'ledger_sales' and name == 'reports' and _sales_return(question)):
+        from .chat_report_book import interim
+        if (before.get('kind') not in ('accounts', 'units') or not before.get('period') or not before.get('case_id')
+                or interim(before['kind'], before.get('cutoff'))):
+            return {}
+        if source == 'reports' and before.get('stage') not in (
+                'gaps', 'preview', 'ready', 'waiting', 'edition', 'ledger'):
+            return {}
+        if not _tool(source).current(conversation, before):
+            raise ValidationError('The sales records changed. Check the latest reading first.')
+        return {k: before[k] for k in ('case_id', 'period', 'kind')}
     if source == 'reports' and name == 'register':
         from .chat_report_book import interim
         if (before.get('kind') != 'receivables' or not before.get('period') or not before.get('case_id')
@@ -250,6 +280,9 @@ def _report_handoff(conversation, prior, name, question):
 
 def _state(conversation, last, name, files, question=''):
     prior = (last.operation or {}) if last and last.status == 'answered' else {}
+    if (not files and name == prior.get('tool') == 'lines'
+            and _tool(name).independent_menu(conversation, question, prior.get('state') or {})):
+        return {}
     if not files and name != prior.get('tool'):
         return _report_handoff(conversation, prior, name, question)
     if name != prior.get('tool'):
@@ -260,8 +293,11 @@ def _state(conversation, last, name, files, question=''):
         _file_scope(conversation, prior, files)
         state['attachments'] = files
     if state and name != 'briefing' and not _tool(name).current(conversation, prior.get('state') or {}):
-        # A fresh, read-only register opening must not reuse a stale month, row selection or scope.
-        if name == 'register' and not files and _tool(name).matches(conversation, question):
+        # Reopen from the new request, without reusing a stale month, selection or scope.
+        if name in ('register', 'ledger_sales') and not files and _tool(name).matches(conversation, question):
+            return {}
+        if name == 'reports' and not files and _tool(name).corrections.command(question, {}):
+            # Only a new read-only proposal. It must choose scope again and cannot reuse a confirmation.
             return {}
         # A changed source cannot validate an old command, even if the actor says "confirm".
         raise ValidationError('The source or your access changed. Ask for a fresh reading before continuing.')
@@ -319,7 +355,8 @@ def reserve(conversation, key, question, files):
             raise
         state = None
     defer = state is not None and (name in ('books', 'guidance') or files or (
-        name in ('lines', 'reports', 'accounting', 'register') and engine.needs_worker(conversation, follow_up or question, state)))
+        name in ('lines', 'reports', 'accounting', 'register', 'ledger_sales')
+        and engine.needs_worker(conversation, follow_up or question, state)))
     operation = dict(tool=name, files=files, prior=str(last.pk) if last and (active == name or follow_up or state) else '')
     if follow_up:
         operation['briefing_check'] = True
@@ -414,7 +451,8 @@ def public_result(turn):
     if turn.status in ('queued', 'running') and op.get('tool') in PROGRESS:
         name = op['tool']
         return Reply('', title=PROGRESS[name], status=PROGRESS[name]).display(
-            'lines' if name == 'accounting' else 'reports' if name == 'register' else name, turn.created_at.isoformat())
+            'lines' if name == 'accounting' else 'reports' if name in ('register', 'ledger_sales') else name,
+            turn.created_at.isoformat())
     return None
 
 
@@ -431,7 +469,7 @@ def download(turn, *, invoice=False):
             raise Http404
         from . import chat_line_billing
         return chat_line_billing.download(turn.conversation, state)
-    if name not in ('books', 'reports'):
+    if name not in ('books', 'reports', 'ledger_sales'):
         raise Http404
     return _tool(name).download(turn.conversation, state)
 

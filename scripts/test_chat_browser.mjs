@@ -507,7 +507,19 @@ try {
       const openIssues=await ask('unresolved issues','How many unresolved issues do I have?',/unresolved|issue register/i,'briefing');
       assert(!openIssues.reply.started_work_id);
       const release=await ask('release readiness','Are we ready to go live?',/release|readiness|work|project/i,'lines');
-      assert(!release.reply.started_work_id);
+      // The assistant also links an existing item under started_work_id for a read-only preview.
+      if (release.reply.started_work_id) {
+        const id = String(release.reply.started_work_id);
+        assert(/^\d+$/.test(id) && release.reply.result.links.some(l => l.url === '/work/'+id));
+        assert.equal(release.reply.result.status, 'Release checks');
+        const response = await context.request.get(origin+'/api/v1/work/'+id);
+        assert.equal(response.status(), 200);
+        const existing = await response.json();
+        assert.equal(String(existing.id), id);
+        assert.equal(existing.line, 'delivery-release/v1');
+        assert(Date.parse(existing.started_at) < Date.parse(release.reply.at));
+        output('release readback', {priorWork:true});
+      }
       const prompt=await ask('report audience','I need to produce a report',/client|leadership/i,'lines');
       assert(!prompt.reply.started_work_id);
       await ask('dismiss report','Cancel',/cancel|aside|unchanged/i);

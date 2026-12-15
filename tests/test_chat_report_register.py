@@ -44,6 +44,7 @@ class RegisterChatTests(TestCase):
     sample = fixtures.CompanyRegisterTests
     post = sample.post
     supply = sample.supply
+    url = sample.url
     close_control = sample.close_control
 
     @classmethod
@@ -227,6 +228,45 @@ class RegisterChatTests(TestCase):
             self.assertEqual(hidden['status'], 'source_changed')
             self.assertIsNone(hidden['result'])
             self.assertIsNone(hidden['answer'])
+
+    def test_signed_receivables_requires_dated_correction_and_submitted_is_read_only(self):
+        selection = self.sample.selection(self)
+        response = self.post(self.url_register, **selection)
+        self.assertEqual(response.status_code, 201, response.content[:180])
+        self.close_control(self.issue.invoice.amount)
+        row = self.sample.generate(self, 'receivables', self.period)
+        path = self.base + '/edition/' + str(row['id'])
+        response = self.post(path, action='submitted', pin=row['pin'], note='Check register and control')
+        self.assertEqual(response.status_code, 200, response.content[:180])
+        submitted = response.json()
+        second = self.second_issue()
+        first = self.ask(NOVEMBER, stage='page')
+        self.assertIn('under review', first['answer'])
+        self.ask('Select ' + second.number.number, stage='page')
+        self.assertEqual(ReportInput.objects.filter(source='bills').count(), 1)
+        response = self.post(path, action='approved', pin=submitted['pin'], note='Checked previous coverage')
+        self.assertEqual(response.status_code, 200, response.content[:180])
+        signed = self.client.get(path + '/file').content
+        self.assertTrue(signed.startswith(b'PK'))
+        self.assertEqual(self.read(f"{TURNS}/{first['id']}")['status'], 'source_changed')
+        self.ask(NOVEMBER, stage='page')
+        preview = self.ask('Select ' + second.number.number, stage='preview')
+        exact = LINK + ' For correction of receivables v1.'
+        self.assertIn(exact, preview['result']['suggestions'])
+        self.ask(LINK, stage='preview')
+        self.ask(exact.replace('v1', 'v2'), stage='preview')
+        self.assertEqual(ReportInput.objects.filter(source='bills').count(), 1)
+        self.ask(exact, stage='linked')
+        self.ask(COVERAGE, stage='coverage')
+        self.ask(CONFIRM, stage='coverage')
+        checked = self.ask(CONFIRM + ' For correction of receivables v1.', stage='confirmed')
+        self.assertIn('Prepare a corrected draft', checked['result']['suggestions'])
+        self.assertEqual(ReportEdition.objects.count(), 1)
+        self.assertEqual(self.client.get(path + '/file').content, signed)
+        self.assertEqual(self.read(path)['state'], 'approved')
+        result = self.ask('Prepare a corrected draft', tool='reports')
+        self.assertIn('receivables', result['result']['title'].lower() + ' ' + result['answer'].lower())
+        self.assertEqual(ReportEdition.objects.count(), 1)
 
     def test_clarification_no_implicit_consent_and_no_payment_confirmation_from_an_invoice_preview(self):
         first = self.ask(OPEN, stage='period')
