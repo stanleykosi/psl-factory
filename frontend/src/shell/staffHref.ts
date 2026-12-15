@@ -17,6 +17,8 @@ function current(path: string): boolean {
   if (/^\/setup\/staff\/[1-9]\d*$/.test(path)) return true;
   const project = /^\/projects\/([^/]+)(?:\/(?:delivery|milestones|documents|money|registers|actions|accounts|engineering|payroll|retrospective|documents\/[1-9]\d*|payroll\/reports\/[1-9]\d*|milestones\/complete))?$/.exec(path);
   if (project) return UUID.test(project[1]) || /^P-\d{4}$/.test(project[1]);
+  const corrections = /^\/finance\/payroll\/corrections\/([^/]+)$/.exec(path);
+  if (corrections) return UUID.test(corrections[1]);
   const payment = /^\/finance\/payments\/([^/]+)\/invoices\/[1-9]\d{0,9}\/(?:record|reminder)$/.exec(path);
   if (payment) return UUID.test(payment[1]);
   const invoice = /^\/finance\/invoices\/([^/]+)\/[1-9]\d*$/.exec(path);

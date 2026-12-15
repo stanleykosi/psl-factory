@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Preserve alert history through the page retirement
+
+Earlier assignment receipts identify the entire former projection. Recreate the legacy value only inside its digest so a changed page address cannot make an old alert unread. Limit detailed staff links to validated paths for the same project as the typed target. Keep project and invoice identifiers separate. Preserve the Finance service’s full decimal precision for posted balances.
+
 ## 15 December 2026 · Keep financial reads complete when reducing latency
 
 Use at most three independent QuickBooks reads at once. A company check counts dated transactions and undated lists in a single correlated request. Validate the counted journal window in bounded pages of up to 250 entries. An oversized page may be reread at 100 from its original offset. Leave unavailable amounts unknown, preserve validated monthly evidence if the annual sales projection is unavailable and respect provider retry and access refusals. Keep the issued number as the display reference and permit the internal alias only for authorised lookup.

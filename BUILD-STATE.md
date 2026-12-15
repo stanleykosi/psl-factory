@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Authorised staff links and exact payment displays
+
+Assignment alerts and work guidance now open the active action list, exact document version, bid, payroll, accounts or Money destination. The signed-in scope still controls each record. A missing reference on an older project is nullable in the API and staff client. Invoice balances use Finance’s exact amount formatting, including a positive amount below one hundredth.
+
 ## 15 December 2026 · Bring invoice numbers and month-end checks into chat
 
 Chidi accepts both an earlier work reference and the registered invoice number. Work choices, balances and reminder previews use the issued number when available. Finance visibility and PMO milestone access remain separate. The company template check now overlaps year-to-date journal reads with independent statements and batches monthly activity counts. Ordinary list reads retain their original page sizes.

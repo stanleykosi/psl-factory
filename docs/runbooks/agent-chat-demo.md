@@ -24,7 +24,7 @@ To compare transaction volumes, ask **Compare QuickBooks journal entries in Nove
 - **How up to date is QuickBooks?** shows the latest transaction dates returned for journals, deposits, purchases, invoices, customer payments and bills. Confirm bank-feed completeness and reconciliation separately.
 - **How much cash do we have right now?** checks closing cash. Confirm restrictions and the actual bank position before a spending decision. **Were we profitable last month?** reads the dated net income figure.
 - **Which customers are overdue this month?** uses the QuickBooks ageing bands. Follow with **Who is over 90 days late?** or **Which suppliers are over 90 days late?** Check **Overdue by name** in Excel. Credits, explicit zeros and blank age groups stay distinct.
-- **Any unpaid invoices?** checks PSL’s own payments. An amount paid requires an allocation. A missing due date or ageing rule leaves the age unverified. Actions such as recording a payment or contacting a customer have separate controls.
+- **Any unpaid invoices?** checks PSL’s own payments. Read out the registered number on the invoice. Chidi can search using the earlier work reference as well. An internal issue and a confirmed client send are distinct. An amount paid requires an allocation. A missing due date or ageing rule leaves the age unverified. Actions such as recording a payment or contacting a customer have separate controls.
 
 ## From a receivables check to issued invoices
 
@@ -41,6 +41,7 @@ Open **Download template check**. The first sheet lists coverage. **Account matc
 - **Which accounts did not match?** identifies missing and duplicate numbers or a missing reference row.
 - **Show sales by month** gives the monthly figures from this reading. A blank stays unknown.
 - **Which checks need attention?** returns the remaining controls and required source records.
+- **Go ahead anyway** after the match requests a separate private report draft with the missing inputs labelled. Download the analysis first if you want to show the account matches.
 - **Refresh the template match** asks for a fresh read. Earlier downloads remain tied to their original reading and permissions.
 
 The private analysis changes no QuickBooks entry, Finance input or approval. It is evidence for discussion. Use the separate review sheet below when Finance is ready to classify postings.

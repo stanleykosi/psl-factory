@@ -1,5 +1,9 @@
 ## 15 December 2026 · Finance from signed postings to reviewed reports
 
+## 15 December 2026 · Check the combined staff app on Railway
+
+Compare the active API, worker and staff sources with GitHub before rehearsing. Keep the alert receipt digest stable across the route change. Include an invoice read, project lookup, an earlier cutoff, editable dictation, a private Excel download and a sign-out from another tab. The browser rehearsal should leave real business records untouched.
+
 ## 15 December 2026 · Rehearse the combined invoice and reporting release
 
 Use the same Git source for both Railway environments. Verify a real Finance session can read the registered number, compare the previous month with the template, download a private incomplete draft and resume a tab without duplicating a question. Recheck that signing out in a second tab hides the private thread. Production rehearsals use the designated QA accounts with live read-only accounting access. The two-person issue start and acknowledgement belong on the disposable database.

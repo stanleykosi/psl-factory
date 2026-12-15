@@ -62,6 +62,16 @@ class PaymentsInChat(TestCase):
             self.assertNotIn(self.coverage.customer, result.answer)
             self.assertNotIn('0.00', result.answer)
 
+    def test_registered_balances_remain_exact_without_exponents_or_rounding_to_zero(self):
+        from decimal import Decimal
+        from apps.agents.chat_types import money
+
+        self.assertEqual(money('NGN', None), 'Awaiting reconciliation')
+        self.assertEqual(money('NGN', Decimal('0E-8')), 'NGN 0.00')
+        self.assertEqual(money('NGN', Decimal('0.00000001')), 'NGN 0.00000001')
+        self.assertEqual(money('NGN', '-3100.10000000'), 'NGN -3,100.10')
+        self.assertEqual(money('NGN', '2741994.01200'), 'NGN 2,741,994.012')
+
     def test_billing_and_quickbooks_commands_stay_separate(self):
         room = self.room(self.lead)
         for q in ('Which invoices are overdue?', 'Do we have unpaid invoices?', 'Any part-paid invoices?'):

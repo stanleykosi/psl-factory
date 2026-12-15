@@ -127,6 +127,7 @@ jobs:
               tests.test_assistant_payroll_aggregate tests.test_assistant_payroll_aggregate_walkthrough
               tests.test_chat_briefing_queue
               tests.test_project_directory tests.test_project_directory_seed
+              tests.test_design_alerts tests.test_shared_workbench
               tests.test_chat_delivery_reassessment tests.test_factory_delivery
               tests.test_delivery_queue_reads tests.test_minutes_queue_reads
           - group: Meeting corrections and recovery

@@ -69,6 +69,21 @@ describe('meta line and secondary line', () => {
 describe('alertHref (the typed link)', () => {
   const href = (api_url: string | null, django_url = '/accounts/profile/') => alertHref({ api_url, django_url });
 
+  it('keeps an assignment on the same project and ignores a different project in a page hint', () => {
+    const id = '6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f';
+    const other = '96000000-0000-4000-8000-000000009607';
+    const api = '/api/v1/projects/' + id;
+    for (const path of ['/actions', '/documents/81', '/payroll', '/money']) {
+      expect(href(api, '/projects/' + id + path)).toBe('/projects/' + id + path);
+      expect(href(api, '/projects/' + other + path)).toBe('/projects/' + id);
+    }
+    expect(href(api, '/received-bids/' + id)).toBe('/received-bids/' + id);
+    expect(href(api, '/received-bids/' + other)).toBe('/projects/' + id);
+    expect(href(api, '/projects/' + id + '/actions/../money')).toBe('/projects/' + id);
+    expect(href(null, '/finance/payroll/corrections/' + id)).toBe('/finance/payroll/corrections/' + id);
+    expect(href(null, '/assistant?agent=zainab&project=' + id)).toBe('/assistant?agent=zainab&project=' + id);
+  });
+
   it('maps work, project and conversation api_url to the app routes', () => {
     expect(href('/api/v1/work/abc123')).toBeUndefined();
     expect(href('/api/v1/work/4103')).toBe('/work/4103');

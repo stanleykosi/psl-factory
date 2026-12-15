@@ -131,7 +131,7 @@ JOURNEY_FACTS = obj({'total': COUNTS, 'waiting': COUNTS, 'stopped': COUNTS,
     'finance': nullable(obj({'stages': nullable(COUNTS), 'delivered': nullable(COUNTS),
         'next': nullable(TEXT), 'limited': BOOLEAN, 'can_read_invoices': BOOLEAN, 'billing': invoice_states.STAGES,
         'record': nullable(invoice_states.RECORD)}, optional=('billing', 'record', 'can_read_invoices'))),
-    'engagement': nullable(obj({'route': TEXT, 'reference': TEXT, 'manager': nullable(TEXT)}))})
+    'engagement': nullable(obj({'route': nullable(TEXT), 'reference': nullable(TEXT), 'manager': nullable(TEXT)}))})
 
 
 @endpoint(response=obj({

@@ -30,5 +30,5 @@ def destinations(actor, case):
     if cases_for(actor, 'zainab').filter(pk=case.pk).exists():
         result.append({'key': 'assistant', 'title': 'Zainab, HR assistant',
                        'description': 'Ask a question about the HR records available to you in this project.',
-                       'django_url': f'/assistant?agent=zainab&workspace={case.pk}'})
+                       'django_url': f'/assistant?agent=zainab&project={case.pk}'})
     return result

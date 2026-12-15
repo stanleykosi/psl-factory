@@ -42,6 +42,8 @@ export function alertHref(alert: Pick<Alert, 'api_url' | 'django_url'>): string 
     const [, kind, id] = target;
     const resource = staffHref('/' + (kind === 'assistant/conversations' ? 'assistant' : kind) + '/' + id);
     if (resource) {
+      // Keep the specific action only when the project and validated path agree.
+      if (kind === 'projects' && (page?.startsWith(resource + '/') || page === '/received-bids/' + id)) return page;
       // Preserve a more specific task on this exact work item.
       if (kind === 'work' && (page?.startsWith(resource + '/decide?task=') || page?.startsWith(resource + '/respond?task='))) return page;
       return resource;

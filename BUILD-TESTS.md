@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Direct staff destinations and Finance integration
+
+Railway passed all 6,441 frontend tests, type checking and lint on the revised milestone and invoice UI. Then 112 focused alert and destination checks passed alongside type checking and lint. Ten PostgreSQL tests exercised real notification receipts, role changes, preference edits, assignments and scoped searches on the current API. Further Railway groups passed 43 work tests and 46 API, payment and billing tests. One of 34 native cases uncovered a project read error on an older engagement without a reference. Integrated the Finance correction through 9b5e78c19. The two updated contract files and two clients match the Railway outputs for API 1.133.0. GitHub identified a missing cutoff argument in the older ledger freshness test. It now explicitly checks both full-month and interim projections.
+
 ## 15 December 2026 · Invoice alignment and dated journal coverage
 
 Railway passed 6,437 frontend cases, TypeScript and lint before the invoice update. The updated Money tests exposed five access and request-error failures on the first Finance revision. The later Finance change adds an explicit invoice visibility field. Railway generated both updated contract files and both TypeScript copies with matching SHA-256 hashes. Real PostgreSQL runs passed 43 Finance, 34 native, 26 API and 15 targeted invoice tests. One earlier work suite still expected the internal alias. The corrected assertion and both lookups passed in the targeted run. The 130-test QuickBooks and reports run includes synthetic HTTP responses for ordered and partial batches, oversized pages, duplicates, dates, non-NGN journals, rate limits and annual timeout. Two assigned staff in a private Chromium rehearsal edited and confirmed an issue with Tola, acknowledged ownership and verified that the issue remained open.

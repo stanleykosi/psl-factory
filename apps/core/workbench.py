@@ -119,9 +119,9 @@ def discover(actor,q='',tenant='',kind='',cursor=None,page_size=25,area='',lifec
         result['project_rows'] = summaries(actor, rows)
     return result
 
-def _row(kind,case,pk,reference,status,path,**extra):
+def _row(kind,case,pk,reference,status,url,**extra):
     labels={'assigned_action':'Assigned action','owned_support':'Recorded Support ownership','eligible_document_review':'Available document review','initiated_finance_intent':'Your financial intent','eligible_summary_review':'Available complaint summary review','received_department_request':'Received department request','assigned_rfp':'Assigned RFP coordination'}
-    return {'kind':kind,'label':labels[kind],'case_id':str(case.pk),'case_title':case.title,'synthetic':case.synthetic,'record_id':pk,'reference':reference,'status':status,'display_status':status.replace('_',' '),'url':f'/cases/{case.pk}/{path}/',**extra}
+    return {'kind':kind,'label':labels[kind],'case_id':str(case.pk),'case_title':case.title,'synthetic':case.synthetic,'record_id':pk,'reference':reference,'status':status,'display_status':status.replace('_',' '),'url':url if case.kind == 'project' else '/my-work',**extra}
 
 @transaction.atomic
 def work(actor,limit=25):
@@ -131,7 +131,7 @@ def work(actor,limit=25):
     from apps.pmo.models import ActionItem
     actions=ActionItem.objects.filter(case_id__in=granted(actor,['meeting.read','action.own']).values('pk'),current__owner=actor).exclude(current__status__in=['completed','cancelled']).select_related('case','current').order_by('current__due_at','pk')
     for item in actions[:limit]:
-        rows.append(_row('assigned_action',item.case,item.pk,item.reference,item.current.status,'meetings',description=item.current.description,recorded_due_at=item.current.due_at.isoformat() if item.current.due_at else None,deadline_basis=item.current.due_basis))
+        rows.append(_row('assigned_action',item.case,item.pk,item.reference,item.current.status,f'/projects/{item.case_id}/actions',description=item.current.description,recorded_due_at=item.current.due_at.isoformat() if item.current.due_at else None,deadline_basis=item.current.due_basis))
     from apps.baas.support_models import SupportEvent
     eligible=granted(actor,['support.read','support.own']).filter(kind='support').annotate(latest=Subquery(SupportEvent.objects.filter(case_id=OuterRef('pk')).order_by('-version').values('pk')[:1]))
     owned=SupportEvent.objects.filter(pk__in=eligible.values('latest'),owner=actor).exclude(action__in=['resolve','cancel','merge']).select_related('case').order_by('-pk')
@@ -143,7 +143,7 @@ def work(actor,limit=25):
             support.snapshot(event.case);_,flow=support.config(event.case,FLOW)
             if support.meaning(flow,event.state) in ['resolved','cancelled','merged']:continue
         except (ValidationError,PermissionDenied):finding='workflow_requires_reconciliation'
-        rows.append(_row('owned_support',event.case,event.pk,'Support case',event.state,'support',finding=finding))
+        rows.append(_row('owned_support',event.case,event.pk,'Support case',event.state,'/my-work',finding=finding))
     from apps.workflows.models import HumanTask
     from apps.documents.controlled import current_version
     tasks=HumanTask.objects.filter(status='open',case_id__in=granted(actor,['document.read','document.review_controlled']).values('pk'),version__document__current_id=F('version_id')).exclude(version__template__definition__document_type__in=['accepted_finance_metadata','finance_report']).select_related('case','version__template','version__document').order_by('-pk')
@@ -154,11 +154,11 @@ def work(actor,limit=25):
             try:decision_authority(actor,task.case,'PMO Lead')
             except PermissionDenied:decision_authority(actor,task.case,'PMO Lead',delegated=True)
         except (ValidationError,PermissionDenied):continue
-        rows.append(_row('eligible_document_review',task.case,task.pk,'Document version #'+str(task.version_id),'open','documents'));count+=1
+        rows.append(_row('eligible_document_review',task.case,task.pk,'Document version #'+str(task.version_id),'open',f'/projects/{task.case_id}/documents/{task.version_id}'));count+=1
         if count>=limit:break
     from apps.finance.models import InvoiceJob
     intents=InvoiceJob.objects.filter(actor=actor,invoice__case_id__in=granted(actor,['finance.read']).values('pk'),status__in=['held','unknown']).select_related('invoice__case').order_by('-pk')
-    for job in intents[:limit]:rows.append(_row('initiated_finance_intent',job.invoice.case,job.pk,f'Invoice #{job.invoice_id} / {job.kind}',job.status,'finance/settlement'))
+    for job in intents[:limit]:rows.append(_row('initiated_finance_intent',job.invoice.case,job.pk,f'Invoice #{job.invoice_id} / {job.kind}',job.status,f'/projects/{job.invoice.case_id}/money'))
     from apps.baas import summaries
     versions=summaries.Version.objects.filter(request__case_id__in=granted(actor,['support.read','support.summary.read','support.summary.draft_read','support.summary.review']).values('pk')).select_related('request__case','actor').order_by('-pk')
     count=0
@@ -168,7 +168,7 @@ def work(actor,limit=25):
             latest=version.reviews.order_by('-pk').first()
             if latest:continue
         except (ValidationError,PermissionDenied,get_user_model().DoesNotExist):continue
-        rows.append(_row('eligible_summary_review',version.request.case,version.pk,version.request.reference,'awaiting_current_reviewer','support/summaries'));count+=1
+        rows.append(_row('eligible_summary_review',version.request.case,version.pk,version.request.reference,'awaiting_current_reviewer','/my-work'));count+=1
         if count>=limit:break
     from apps.pmo import rfp,approvals,approval_routing
     from apps.pmo.models import RFPCase,ApprovalRouteReceipt
@@ -180,7 +180,7 @@ def work(actor,limit=25):
             if assignment.pm_id!=actor.pk:continue
         except (PermissionDenied,ValidationError):continue
         intake=source.current_intake
-        rows.append(_row('assigned_rfp',source.case,assignment.pk,source.reference,'recorded_pm_assignment','rfp',recorded_due_at=intake.deadline_at.isoformat() if intake.deadline_at else None,deadline_basis=intake.deadline_status));count+=1
+        rows.append(_row('assigned_rfp',source.case,assignment.pk,source.reference,'recorded_pm_assignment',f'/received-bids/{source.case_id}',recorded_due_at=intake.deadline_at.isoformat() if intake.deadline_at else None,deadline_basis=intake.deadline_status));count+=1
         if count>=limit:break
     receipts=ApprovalRouteReceipt.objects.filter(recipient=actor,job__request__case_id__in=granted(actor,['approval.read','approval.receive']).values('pk')).select_related('job__request__case','job__request__candidate__requirements','job__actor').order_by('-pk')
     count=0;seen=set()
@@ -193,7 +193,7 @@ def work(actor,limit=25):
             finding=approvals.visibility(actor,request)
             if finding['status'] in ['referenced_accepted','referenced_rejected','referenced_withdrawn']:continue
         except (PermissionDenied,ValidationError,get_user_model().DoesNotExist):continue
-        rows.append(_row('received_department_request',request.case,receipt.pk,request.reference,finding['status'],'approvals',finding='source_verification_required' if finding['status']=='unavailable' else ''));count+=1
+        rows.append(_row('received_department_request',request.case,receipt.pk,request.reference,finding['status'],f'/projects/{request.case_id}',finding='source_verification_required' if finding['status']=='unavailable' else ''));count+=1
         if count>=limit:break
     from apps.finance.payroll_questions import inbox as payroll_question_inbox
     for case,question in payroll_question_inbox(actor,limit):
@@ -202,6 +202,6 @@ def work(actor,limit=25):
             'reference':question['question'],'status':question['state'],'display_status':{
                 'owner_needed':'HR owner needed','dispatched':'Waiting for HR','answered':'HR reply ready',
                 'recorded':'Ready for your review','held':'Needs current source or authority checks'}.get(question['state'],question['state']),
-            'url':f'/cases/{case.pk}/finance/payroll/questions/?question={question["id"]}'})
+            'url':f'/projects/{case.pk}/payroll'})
     return {'rows':rows,'coverage':'Bounded current accessible recorded assignments, delivered department requests, role-eligible reviews, HR report questions and initiated operational work; not an exhaustive task or approval claim',
         'authority_from_discovery':False,'effect_tools':[]}

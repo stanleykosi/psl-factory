@@ -1,5 +1,4 @@
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
 from apps.core.alert_models import AlertPreference, AlertRead
@@ -12,40 +11,44 @@ class DesignAlertTests(TestCase):
     def setUpTestData(cls):
         cls.actor, cls.case = setup_case(username='alert-recipient')
         cls.other, _ = setup_case(username='alert-other')
-        conversation = AssistantConversation.objects.create(actor=cls.actor, case=cls.case, persona='chidi')
-        AssistantTurn.objects.create(conversation=conversation, status='answered', question='Synthetic question', answer='Private reply')
+        cls.conversation = AssistantConversation.objects.create(actor=cls.actor, case=cls.case, persona='chidi')
+        AssistantTurn.objects.create(conversation=cls.conversation, status='answered', question='Synthetic question', answer='Private reply')
 
     def test_read_state_belongs_to_current_recipient(self):
-        url = reverse('design_alerts')
-        mark = reverse('design_alert_read')
+        url = '/api/v1/notifications'
         self.client.force_login(self.actor)
-        response = self.client.get(url, {'group': 'update', 'q': 'Chidi', 'unread': 1})
+        response = self.client.get(url)
         self.assertContains(response, 'Assistant reply')
         self.assertNotContains(response, 'Private reply')
-        key = response.context['rows'][0]['key']
-        preview = reverse('design_alert_preview')
-        self.assertContains(self.client.get(preview), 'Assistant reply')
-        self.assertNotContains(self.client.get(preview), 'Private reply')
+        turn = next(item for item in response.json()['items'] if item['target_kind'] == 'conversation')
+        self.assertFalse(turn['read'])
+        self.assertEqual(turn['django_url'], f'/assistant/{self.conversation.pk}')
+        key = turn['id']
+        mark = f'{url}/{key}/read'
         self.client.force_login(self.other)
         self.assertNotContains(self.client.get(url), 'Chidi')
-        self.assertNotContains(self.client.get(preview), 'Assistant reply')
-        self.assertEqual(self.client.post(mark, {'key': key}).status_code, 404)
+        self.assertEqual(self.client.post(mark, {}, content_type='application/json').status_code, 404)
         self.client.force_login(self.actor)
         for _ in range(2):
-            self.assertRedirects(self.client.post(mark, {'key': key}), url, fetch_redirect_response=False)
+            self.assertEqual(self.client.post(mark, {}, content_type='application/json').json(), {'id': key, 'read': True})
         self.assertEqual(AlertRead.objects.filter(actor=self.actor).count(), 1)
-        self.assertNotContains(self.client.get(url, {'unread': 1}), 'Assistant reply')
-        self.assertNotContains(self.client.get(preview), 'Assistant reply')
+        refreshed = self.client.get(url).json()['items']
+        self.assertTrue(next(row['read'] for row in refreshed if row['id'] == key))
         Grant.objects.filter(user=self.actor, case=self.case, action='finance.read').update(active=False)
         self.assertNotContains(self.client.get(url), 'Assistant reply')
+        self.assertEqual(self.client.post(mark, {}, content_type='application/json').status_code, 404)
 
     def test_preferences_save_and_protect_later_edit(self):
         self.client.force_login(self.actor)
-        url = reverse('design_alert_preferences')
-        self.assertContains(self.client.get(url), 'Waiting for a verified email address')
-        self.assertRedirects(self.client.post(url, {'revision': 1, 'email_requested': 'on'}), url,
-                             fetch_redirect_response=False)
-        self.assertContains(self.client.post(url, {'revision': 1, 'whatsapp_requested': 'on'}), 'Preferences changed')
+        url = '/api/v1/me/alert-preferences'
+        state = self.client.get(url).json()
+        self.assertFalse(state['email_ready'])
+        initial = {'revision': state['revision'], 'email_requested': True, 'whatsapp_requested': False}
+        saved = self.client.post(url, initial, content_type='application/json')
+        self.assertEqual(saved.status_code, 200)
+        self.assertGreater(saved.json()['revision'], state['revision'])
+        stale = dict(initial, email_requested=False, whatsapp_requested=True)
+        self.assertIn(self.client.post(url, stale, content_type='application/json').status_code, (409, 422))
         preference = AlertPreference.objects.get(actor=self.actor)
         self.assertTrue(preference.email_requested)
         self.assertFalse(preference.whatsapp_requested)

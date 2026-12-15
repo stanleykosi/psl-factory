@@ -32579,8 +32579,8 @@ export interface operations {
                                 } | null;
                             } | null;
                             engagement: {
-                                route: string;
-                                reference: string;
+                                route: string | null;
+                                reference: string | null;
                                 manager: string | null;
                             } | null;
                         };

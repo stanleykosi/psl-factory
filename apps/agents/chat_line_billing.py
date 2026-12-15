@@ -5,7 +5,6 @@ operations use the Finance services in process, never a model-selected URL or a
 recipient supplied in chat. Every proposal and resulting card is scoped afresh.
 """
 import re
-from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -26,7 +25,7 @@ from apps.identity.services import can, require
 from . import chat_finance_desk as desk, chat_finance_readings as readings, chat_invoice_reminders as reminders
 from .chat_line_inputs import project
 from .chat_line_tools import Stop, Unavailable, cache_read, cases, command_text, normal, say_day
-from .chat_types import Reply, link, metric
+from .chat_types import Reply, link, metric, money
 
 
 READERS = reminders.READERS + desk.READERS + readings.READERS
@@ -253,10 +252,6 @@ def current(conversation, state):
     ids = state.get('option_invoices', [])
     return not ids or cache_read(conversation, ('billing-choices', action, tuple(ids)),
                                  lambda: len(_options(conversation, action, ids=ids)) == len(ids))
-
-
-def money(currency, value):
-    return f'{currency} {Decimal(value):,.2f}' if value is not None else 'Awaiting reconciliation'
 
 
 def receipt(f, issue, text, status, suggestions=(), metrics=(), **extra):

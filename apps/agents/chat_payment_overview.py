@@ -7,7 +7,7 @@ from django.utils import timezone
 from apps.core.workbench import granted
 from apps.documents.contracts import digest
 from apps.finance import payments_overview as payments
-from .chat_types import Reply, link, metric
+from .chat_types import Reply, link, metric, money
 
 
 MORE = {'next', 'show more', 'next page', 'next balances', 'more balances'}
@@ -46,9 +46,9 @@ def _read(conversation, scope, before):
         known = row['owed'] is not None and row['key'] != 'unknown'
         age = row['age_days'] if known else None
         if known:
-            amount = f"{row['currency']} {row['owed']:,.2f} outstanding"
+            amount = f"{money(row['currency'], row['owed'])} outstanding"
             if row['paid'] is not None and row['paid'] > 0:
-                amount += f" · {row['currency']} {row['paid']:,.2f} paid"
+                amount += f" · {money(row['currency'], row['paid'])} paid"
             timing = ('Age not verified' if age is None else
                       f"{age} day{'s' if age != 1 else ''} overdue" if age else 'Not overdue')
         else:

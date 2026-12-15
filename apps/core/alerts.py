@@ -13,6 +13,21 @@ from .presentation import workspace_name
 from .workbench import work
 
 
+def assignment_key(item):
+    """Keep historical read receipts valid. These paths are only input to the original digest."""
+    names = {
+        'assigned_action': 'meetings', 'owned_support': 'support', 'eligible_document_review': 'documents',
+        'eligible_summary_review': 'support/summaries', 'assigned_rfp': 'rfp', 'received_department_request': 'approvals',
+    }
+    kind = item['kind']
+    if kind in names or kind == 'payroll_hr_question':
+        suffix = (f"finance/payroll/questions/?question={item['record_id']}" if kind == 'payroll_hr_question'
+                  else names[kind] + '/')
+        snapshot = dict(item, url=f"/cases/{item['case_id']}/{suffix}")
+        return digest(['assignment', snapshot])
+    return digest(['assignment', item])
+
+
 def items(actor):
     from apps.pmo.rfp_followup import reminders
     from apps.workflows.factory_invoice_review import assigned_alerts
@@ -42,10 +57,11 @@ def items(actor):
         # Incumbent or fixed-charge settlement applies a further domain check.
         if item['kind'] == 'initiated_finance_intent':
             continue
-        rows.append({'key': digest(['assignment', item]), 'label': item['label'],
+        rows.append({'key': assignment_key(item), 'label': item['label'],
                      'subject': workspace_name(item), 'detail': item['reference'],
                      'url': item['url'], 'group': 'action',
-                     'target_kind': item['kind'], 'api_url': f"/api/v1/projects/{item['case_id']}"})
+                     'target_kind': item['kind'],
+                     'api_url': None if item['url'] == '/my-work' else f"/api/v1/projects/{item['case_id']}"})
     turns = AssistantTurn.objects.filter(conversation__in=owned_conversations(actor), status='answered').select_related(
         'conversation__case',
     ).defer('question', 'answer', 'sources').order_by('-created_at', '-pk')[:20]

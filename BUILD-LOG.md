@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Remove obsolete destinations from assignment and job guidance
+
+Audited runtime URL references, including alert payloads outside the main navigation. Migrated the associated page tests to the project, notification and preferences APIs. Corrected the HR assistant’s project link. Incorporated the latest Finance invoice events, missing-reference fix and exact payment amounts in the combined release.
+
 ## 15 December 2026 · Integrate the invoice register and reduce QuickBooks round trips
 
 Integrated the Finance changes through dc8bf2e16. Retained the project Money link in the staff app and the signed-in profile marker on contract 1.132.0. Added independent Railway checks for the generated clients, invoice aliases, previously missing inputs, monthly movement and posted income. Included the directory API and QuickBooks boundary tests in the backend workflow.
