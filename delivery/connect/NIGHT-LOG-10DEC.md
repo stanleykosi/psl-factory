@@ -139,3 +139,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 00:50 Merged #393 Management accounts (8 stations) on green. All seven Finance lines are now in main; backend developer deploys. Follow-ups: FL4/5/8 gaps, FL3 gaps (Chidi suggestions, QuickBooks values, sent-back page, recipient names).
 - 00:51 Design engineer: start the Finance gap fixes. Three builders: forecast+schedules, management accounts, ledger.
 - 02:03 Design engineer to bed. Plan in NIGHT-PLAN-15DEC.md: finish Finance gap fixes, local end-to-end test of every Finance line, fix, re-test; morning report. They deploy to production in the morning.
+- 02:38 #395 (forecast+schedules gaps) CI failed: rfp-submission wording guard ("Delivered") and chat forecast actions test; builder fixing. #397 Ledger gaps opened, checks running.
