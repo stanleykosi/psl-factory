@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 17 December 2026 · GitHub check time
+
+GitHub checks use independent PostgreSQL clones and restore an empty database keyed by migration files, settings and dependency inputs. Cold runs rebuild it. The application and the Railway build remain unchanged.
+
 ## 17 December 2026 · Automated main updates
 
 Railway tracks GitHub main directly with Wait for CI on the six app services. The Windows task updates the local checkout at sign-in and every five minutes.

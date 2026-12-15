@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 17 December 2026 · GitHub check time
+
+GitHub backend run 50038311744 took 38m19s. The first benchmark caught a minutes subprocess inheriting test-only settings. After isolating the runner, warm backend run 50044938567 passed in 7m30s (80.4% shorter), frontend 50044947326 in 3m07s. The original 181 backend selections matched exactly. Cold-cache times differ. All six Railway services were independently verified against baaf50801 after automatic deployment.
+
 ## 17 December 2026 · Automated main updates
 
 Railway reported six GitHub main triggers, each with checkSuites enabled and two valid suites. Design matched 6f06b9ec3 on all three direct GitHub builds. Health, session and sign-in returned 200 and anonymous schema access returned 401. The replacement local-only task exited 0.

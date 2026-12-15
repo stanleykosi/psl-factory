@@ -1,3 +1,7 @@
+## 17 December 2026 · GitHub check time
+
+Keep the GitHub workflows and tests/ci_runner.py together. Review both workflow times and cache hits separately. A new migration or dependency lock invalidates the empty schema cache. Railway waits for GitHub checks.
+
 ## 17 December 2026 · Automated main updates
 
 Railway deploys GitHub main directly to both workspaces after checks. Avoid CLI uploads from feature branches. See docs/runbooks/railway.md for verification and the local-only Windows task.

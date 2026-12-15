@@ -1,5 +1,9 @@
 # Build decisions
 
+## 17 December 2026 · GitHub check time
+
+Cache only the empty migrated database before any tests. Keep the fast synthetic password hasher scoped to the GitHub test runner. Child management commands and production retain normal settings. Only narrow documentation pushes with a successful parent can skip a suite.
+
 ## 17 December 2026 · Automated main updates
 
 Use native Railway GitHub triggers. Both environments deploy independently from checked main, without local uploads or personal credentials in GitHub. Keep the Windows task limited to local fast-forward updates.

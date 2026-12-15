@@ -2854,6 +2854,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/accounts-stations/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach the accounts workbook or the income detail, or replace it; the file is kept unchanged */
+        post: operations["accounts_stations_attach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/forecast": {
         parameters: {
             query?: never;
@@ -24523,6 +24540,25 @@ export interface operations {
                         publish_ready: boolean;
                         publish_why_not: string | null;
                         work_revision: number;
+                        suggestions: {
+                            account: string;
+                            report_line: string;
+                            why: string;
+                        }[];
+                        files: Record<string, never>;
+                        returned: {
+                            verdict: string;
+                            part: string;
+                            note: string;
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                        } | null;
+                        recipients: {
+                            name: string;
+                            received_at: string | null;
+                        }[];
+                        finance_lead: string | null;
                     };
                 };
             };
@@ -24560,6 +24596,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @constant */
+                    action: "ask_chidi";
+                    expected_revision: number;
+                    expected_version?: number;
+                } | {
                     /** @constant */
                     action: "send_for_review";
                     expected_revision: number;
@@ -24643,6 +24684,67 @@ export interface operations {
                     action: "publish";
                     expected_revision: number;
                     expected_version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    accounts_stations_attach: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @enum {string} */
+                    slot: "workbook" | "income_detail";
+                    expected_revision: number;
+                    expected_version: number;
+                    /** Format: binary */
+                    file: string;
                 };
             };
         };

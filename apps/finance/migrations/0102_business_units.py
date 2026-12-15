@@ -16,7 +16,7 @@ def seed(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('finance', '0100_accounts_station_record'),
+        ('finance', '0101_accounts_station_files'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

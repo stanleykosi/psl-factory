@@ -2,12 +2,15 @@
 
 // 14 Dec 2026 (FL3 Management accounts boards): pieces the accounts stations share: Chidi's title, the "PSL to confirm" block (a rule PSL has
 // not set, named and never guessed) and the one press of a station's own command.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
-import { AgentAvatar } from '@/components';
+import { AgentAvatar, Button, FileUpload, formatDayTime } from '@/components';
+import { FieldRow, RowText } from '@/features/stations/rows';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 import type { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import type { PrimaryAction } from '@/features/work-item/live/StationLayout';
+
+import type { FileRec } from './model';
 
 export const chidi = (title: ReactNode, working = false) => (
   <span className="sl-work__who">
@@ -37,4 +40,34 @@ export function Held({ items }: { items: string[] }) {
 export function action(send: Send, command: CommandDescriptor | undefined, label: string, press: () => void, held: string | null = null): PrimaryAction {
   const reason = command === undefined ? 'Not available on this page.' : command.disabledReason ?? send.lockedReason(command.id) ?? held;
   return { label, kind: 'primary', reason, busy: command !== undefined && send.pending === command.id, busyLabel: 'Working…', disabled: send.busy, onClick: press };
+}
+
+/** The board's attached Excel file: its name, what it holds, "kept unchanged" and Replace; or the place to attach it. A press attaches or
+ *  replaces at once (the file is kept as it came, and the earlier one stays in the history). Only a person who records here can. */
+export function AttachedFile({ label, why, rec, holds, command, send }: { label: string; why: ReactNode; rec: FileRec; holds: (d: NonNullable<FileRec>['data']) => string; command: CommandDescriptor | undefined; send: Send }) {
+  const [replacing, setReplacing] = useState(false);
+  const reason = command === undefined ? 'Not available on this page.' : command.disabledReason ?? send.lockedReason(command.id);
+  const attach = (file: File) => {
+    if (command !== undefined) void send.run(command, { file }).then(() => setReplacing(false));
+  };
+  return (
+    <FieldRow label={label} why={why}>
+      {rec && !replacing ? (
+        <span className="ac-pair">
+          <RowText label={label}>
+            <span className="ac-file">
+              {rec.data.name} · Excel · {holds(rec.data)} · kept unchanged · attached by {rec.by}, {formatDayTime(rec.at)}
+            </span>
+          </RowText>
+          {!reason && (
+            <Button kind="text" onClick={() => setReplacing(true)}>
+              Replace
+            </Button>
+          )}
+        </span>
+      ) : (
+        <FileUpload label={label} hideLabel accept={['.xlsx']} maxBytes={5 * 1024 * 1024} state={{ status: 'empty' }} pending={send.busy} disabledReason={reason ?? undefined} onFile={attach} onRemove={() => setReplacing(false)} />
+      )}
+    </FieldRow>
+  );
 }

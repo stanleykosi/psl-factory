@@ -8,7 +8,7 @@
 // to QuickBooks.
 import { useState, type ReactNode } from 'react';
 
-import { AgentChecklist, Callout, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
+import { AgentChecklist, Button, Callout, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 import { amountWord, statusWord } from '@/features/accounts-intake/model';
 import { decideHeld, decideInputs, NOTE_MAX, PUBLISH_IDS, PUBLISH_TEXT, accountingBoard, jobRows } from '@/features/accounts-intake/publishModel';
 import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
@@ -21,7 +21,8 @@ import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/feat
 import { usePersonName } from '../who';
 import { IDS } from './commands';
 import { STATIONS, firstTask, lineupSteps, lining, matchOf, NOT_MATCHED, NOT_YET, partsOf, stationOf, VERDICT_WORDS, type Back, type Station } from './model';
-import { action, chidi, Held, NOT_POSTED, type Send } from './parts';
+import { action, AttachedFile, chidi, Held, NOT_POSTED, type Send } from './parts';
+import { SentBack } from './SentBack';
 import { Adjustments, Budget, BalanceSheet, IncomeBreakdown, Notes } from './WorkStations';
 
 import '@/features/stations/stations.css';
@@ -46,7 +47,8 @@ export function AccountsStations({ readback: r, ctx, commands, reload, onAccessL
       <div className="wr-actions ac">
         {station === 'lineup' && <LineUp r={r} commands={commands} send={send} phone={phone} references={references.links} problem={problem} />}
         {station === 'adjustments' && work && <Adjustments {...work} />}
-        {station === 'review' && (
+        {station === 'review' && s?.returned && <SentBack r={r} phone={phone} references={references.links} problem={problem} />}
+        {station === 'review' && !s?.returned && (
           <Review r={r} commands={commands} send={send} phone={phone} note={note} setNote={setNote} chosen={chosen} setChosen={setChosen} problem={problem} references={references.links} />
         )}
         {station === 'notes' && work && <Notes {...work} />}
@@ -69,8 +71,11 @@ function LineUp({ r, commands, send, phone, references, problem }: { r: Back; co
   const lines0 = s?.report_lines ?? [];
   // the person's choice for each account with no report line: a report line, or left open for the reviewer (the default; never guessed)
   const [picks, setPicks] = useState<Record<string, string | null>>(() => Object.fromEntries((s?.records.lineup?.data.choices ?? []).map((c) => [c.account, c.report_line])));
-  const choice = (account: string) => (account in picks ? picks[account] : null);
+  // Chidi's suggestion for each account, until the person picks something else; a saved send keeps what was chosen
+  const ideas = Object.fromEntries((s?.suggestions ?? []).map((x) => [x.account, x]));
+  const choice = (account: string) => (account in picks ? picks[account] : (ideas[account]?.report_line ?? null));
   const command = commands.find((c) => c.id === IDS.send);
+  const ask = commands.find((c) => c.id === IDS.ask);
   const wait = lining(r);
   // the stations read is there, the accounts were not sent yet, and this reader may send them
   const editing = s !== null && !s.worked && command !== undefined && !wait;
@@ -102,14 +107,35 @@ function LineUp({ r, commands, send, phone, references, problem }: { r: Back; co
         ) : (
           <>
             <p className="st-line" style={{ minHeight: 0 }}>
-              Chidi lined up the trial balance with the approved mapping. An account with no report line is shown “not matched”, never as 0. Choose a report line for each, or leave it open for the reviewer, then send it for review. The Finance reviewer checks the mapping at the Review station.
+              Chidi lined up the trial balance with the approved mapping. An account with no report line is shown “not matched”, never as 0. Chidi suggests a report line for each, with her reason. Accept it or change it, or leave it open for the reviewer, then send it for review. The Finance reviewer checks the mapping at the Review station.
             </p>
+            {s && (
+              <AttachedFile
+                label="Accounts workbook"
+                why={<p>The workbook Chidi reads the lookups from. It is kept exactly as it came; attaching another replaces it, and the earlier file stays in the history.</p>}
+                rec={s.files.workbook}
+                holds={(d) => `${d.tabs} ${d.tabs === 1 ? 'tab' : 'tabs'} · ${d.lookups} ${d.lookups === 1 ? 'lookup' : 'lookups'}`}
+                command={commands.find((c) => c.id === IDS.workbook)}
+                send={send}
+              />
+            )}
             {r.mappingFailed && <Callout kind="warning">We couldn’t load the mapped rows.</Callout>}
             <ColHead title="Matched by the approved mapping" note={r.mapping ? `${m.matched} of ${m.total}${more ? ' shown' : ''}` : undefined} />
             <FieldRow label="Matched" why="These accounts already have a report line in the approved mapping from Setup. Nothing is changed here.">
               <RowText label="Matched">{r.mapping ? `${m.matched} accounts` : NOT_YET}</RowText>
             </FieldRow>
             <ColHead title="Accounts with no report line" note={`${m.unmatched.length}`} />
+            {editing && ask && m.unmatched.length > 0 && Object.keys(ideas).length === 0 && (
+              <FieldRow label="Chidi’s suggestions" bare>
+                <span className="ac-pair">
+                  <RowText label="Chidi’s suggestions">Chidi has not suggested a line yet.</RowText>
+                  <Button kind="secondary" disabled={send.busy || Boolean(ask.disabledReason)} onClick={() => void send.run(ask, {})}>
+                    {send.pending === ask.id ? 'Asking Chidi…' : 'Ask Chidi to suggest a line'}
+                  </Button>
+                  {ask.disabledReason && <span className="st-note">{ask.disabledReason}</span>}
+                </span>
+              </FieldRow>
+            )}
             {m.unmatched.length === 0 && (
               <FieldRow label="None" bare>
                 <RowText label="Accounts with no report line">Every account read has a report line.</RowText>
@@ -117,8 +143,19 @@ function LineUp({ r, commands, send, phone, references, problem }: { r: Back; co
             )}
             {m.unmatched.map((x, i) => {
               const chosen = choice(x.account);
+              const idea = ideas[x.account];
+              const kept = s?.records.lineup?.data.choices.find((c) => c.account === x.account);
+              const was = editing ? (idea ? (chosen === idea.report_line ? null : idea.report_line) : chosen !== null ? NOT_MATCHED : null) : kept?.suggested && kept.report_line !== kept.suggested ? kept.suggested : null;
+              const reason = idea?.why ?? kept?.why;
               return (
-                <FieldRow key={`${i}-${x.account}`} label={x.account} changed={chosen !== null && editing ? { was: NOT_MATCHED } : null} why="This account has no report line in the approved mapping. It stays “not matched” until you choose a line or the reviewer decides; Chidi does not put it anywhere. These choices are for this month only.">
+                <FieldRow
+                  key={`${i}-${x.account}`}
+                  label={x.account}
+                  changed={was !== null ? { was } : null}
+                  agent="Chidi"
+                  whyHeading={reason ? `why ${idea?.report_line ?? kept?.suggested}?` : 'why not matched?'}
+                  why={reason ?? 'This account has no report line in the approved mapping. It stays “not matched” until you choose a line or the reviewer decides; Chidi does not put it anywhere. These choices are for this month only.'}
+                >
                   <RowText label={`${x.account} balance`}>
                     <span className="ac-amount">{amountWord(x.amount)}</span>
                     {!editing && <> · {chosen ?? NOT_MATCHED}</>}
@@ -251,12 +288,14 @@ function Publish({ r, commands, send, phone, references, problem }: { r: Back; c
   const jobs = jobRows(w);
   const board = accountingBoard(w);
   const uncertain = board === 'uncertain';
-  const got = p?.receipt_ids.length ?? null;
+  const people = st?.recipients ?? [];
+  const received = people.filter((x) => x.received_at !== null).length;
+  const got = people.length > 0 ? received : (p?.receipt_ids.length ?? null);
   const lines: ReceiptLine[] = [
     { key: 'prepared', label: 'Prepared by', value: st?.records.lineup?.by ?? NOT_YET, sub: st?.records.lineup ? formatDayTime(st.records.lineup.at) : undefined },
     { key: 'publisher', label: 'Published by', value: decided?.by ?? NOT_YET, sub: decided ? formatDayTime(decided.at) : 'Your decision' },
-    { key: 'sent', label: 'Sent to', value: jobs.length > 0 ? `${jobs.length} ${jobs.length === 1 ? 'delivery' : 'deliveries'}` : NOT_YET },
-    { key: 'receipts', label: 'Receipts', value: got === null ? NOT_YET : String(got), sub: 'Checked by the factory' },
+    { key: 'sent', label: 'Sent to', value: people.length > 0 ? `${people.length} ${people.length === 1 ? 'person' : 'people'}` : jobs.length > 0 ? `${jobs.length} ${jobs.length === 1 ? 'delivery' : 'deliveries'}` : NOT_YET },
+    { key: 'receipts', label: 'Receipts', value: got === null ? NOT_YET : people.length > 0 ? `${got} of ${people.length}` : String(got), sub: 'Checked by the factory' },
     { key: 'verified', label: 'Verified', value: p ? formatDayTime(p.verified_at) : NOT_YET },
     { key: 'posted', label: 'Posted', value: NOT_POSTED, sub: 'This report is not posted' },
   ];
@@ -311,7 +350,14 @@ function Publish({ r, commands, send, phone, references, problem }: { r: Back; c
                 <RowText label={label}>{rec ? `Saved by ${rec.by}, ${formatDayTime(rec.at)}` : 'Not saved yet'}</RowText>
               </FieldRow>
             ))}
-          {st && (
+          {st && people.length > 0 && <ColHead title="Recipients" note={`${received} of ${people.length} receipts`} />}
+          {st &&
+            people.map((x) => (
+              <FieldRow key={x.name} label={x.name} why="The factory sends the PDF to this person and checks their receipt. It doesn’t resend on its own: a missing receipt is checked first, then you decide.">
+                <RowText label={x.name}>{x.received_at ? `Received · ${formatDayTime(x.received_at)}` : 'Sent · no receipt yet'}</RowText>
+              </FieldRow>
+            ))}
+          {st && people.length === 0 && (
             <FieldRow label="Recipients" note="PSL to confirm" why="Who receives the PDF is set by the report’s delivery rules. The factory shows the people it sent to, with each receipt, once it sends.">
               <RowText label="Recipients">{jobs.length > 0 ? `${jobs.length} ${jobs.length === 1 ? 'delivery' : 'deliveries'} sent` : 'Not set here'}</RowText>
             </FieldRow>
