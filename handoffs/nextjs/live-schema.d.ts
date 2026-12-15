@@ -125,6 +125,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finance/reports/{case_id}/month/{period}/sales-sheet/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download a private sales review sheet with optional freshly checked journal descriptions */
+        post: operations["finance_reports_sales_sheet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/sales-review/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a complete sales split against each exact posting as Finance Lead */
+        post: operations["finance_reports_sales_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}": {
         parameters: {
             query?: never;
@@ -153,7 +187,7 @@ export interface paths {
         /** Track Finance preparation without creating work */
         get: operations["finance_reports_progress"];
         put?: never;
-        /** Prepare a report once and resume on new evidence or open the current review */
+        /** Prepare a report, refresh its books or start a corrected draft from changed evidence */
         post: operations["finance_reports_coordinate"];
         delete?: never;
         options?: never;
@@ -7277,6 +7311,127 @@ export interface operations {
                         code: string;
                         unit: string;
                     }[];
+                    /** @description Current approved edition ID. Include only when updating a signed report as Finance Lead. */
+                    corrects?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        version: number;
+                        sha256: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_sales_sheet: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                kind: "accounts" | "units";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pin: string;
+                    descriptions: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_sales_review: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                kind: "accounts" | "units";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    pin: string;
+                    prior: string;
+                    note: string;
+                    /** @constant */
+                    coverage: "all-postings-reviewed";
+                    /** @description Current approved edition ID. Include only when updating a signed report as Finance Lead. */
+                    corrects?: string;
                 };
             };
         };
@@ -7361,6 +7516,15 @@ export interface operations {
                             /** @enum {string} */
                             state: "pending" | "failed" | "ready";
                             message: string;
+                            sales_review?: {
+                                count: number;
+                                carried: number;
+                                pin: string;
+                                message: string;
+                                accepted: boolean;
+                                products: string[];
+                                units: string[];
+                            };
                             /** Format: date */
                             through?: string;
                             /** Format: date-time */
@@ -7420,6 +7584,8 @@ export interface operations {
                             }[];
                         };
                         register?: boolean;
+                        /** @description Current approved edition ID. Include only when updating a signed report as Finance Lead. */
+                        corrects?: string;
                     };
                 };
             };
@@ -7613,6 +7779,8 @@ export interface operations {
             content: {
                 "application/json": {
                     refresh_books?: boolean;
+                    /** @description Current approved edition ID. Include only when updating a signed report as Finance Lead. */
+                    corrects?: string;
                 };
             };
         };

@@ -109,7 +109,8 @@ def current(case, period):
             .order_by('source','-version').distinct('source')}
 
 
-def read_rows(source, file, raw):
+def read_rows(source, file, raw, *, headings=None):
+    headings = headings or columns(source)
     if file.name.lower().endswith('.csv'):
         try:
             return list(islice(csv.reader(io.StringIO(raw.decode('utf-8-sig')), strict=True),10002))
@@ -124,14 +125,14 @@ def read_rows(source, file, raw):
     epoch = date(1904,1,1) if props is not None and props.get('date1904') in ('1','true') else date(1899,12,30)
     rows = {}
     for address,(value,formula) in book.read(next(iter(book.paths))).items():
-        if formula or len(address)>6 or not address[1:].isdigit() or not 'A'<=address[0]<chr(65+len(columns(source))):
+        if formula or len(address)>6 or not address[1:].isdigit() or not 'A'<=address[0]<chr(65+len(headings)):
             raise ValidationError('Use plain records in the requested columns, without formulas.')
         n = int(address[1:])
-        if n>1 and isinstance(value,Decimal) and columns(source)[ord(address[0])-65] in ('date','due'):
+        if n>1 and isinstance(value,Decimal) and headings[ord(address[0])-65] in ('date','due','Posted','Date earned'):
             if value!=int(value) or not 61<=value<=100000:
                 raise ValidationError(f'Check the Excel date in {address}.')
             value = (epoch+timedelta(days=int(value))).isoformat()
-        rows.setdefault(n,['']*len(columns(source)))[ord(address[0])-65] = str(value if value is not None else '')
+        rows.setdefault(n,['']*len(headings))[ord(address[0])-65] = str(value if value is not None else '')
     return [rows[n] for n in sorted(rows)]
 
 

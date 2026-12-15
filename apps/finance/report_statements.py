@@ -79,11 +79,19 @@ def transactions(run):
                         continue
                     linked.add(ref)
                     value = Decimal(revenue.amount(entry))
+                    if r.get('posting') and value!=Decimal(r['posted_amount']):
+                        run.need(s,f"{r['reference']} · the checked activity and the share of posted sales differ.")
+                        run.coverage[s].discard(m)
+                        continue
                     run.fee_links.append((r,entry,value))
                     assignment = f"{entry.unit} · {entry.service} → {r['unit']} · {r['product']}"
                     if r.get('classification_ref'):
                         assignment += ' · '+r['classification_ref']
                     why = f"{entry.reference} · {assignment} · {entry.quantity} × {entry.rate}"
+                elif r.get('posting'):
+                    value = Decimal(r['posted_amount'])
+                    why = (f"{r['customer']} · {r['unit']} · {r['product']} · "
+                           f"journal {r['journal']} line {r['journal_line']} posted on {r['posted_date']}")
                 else:
                     value = Decimal(money(Decimal(r['quantity'])*Decimal(r['rate'])))
                     why = r['customer']+' · '+r['quantity']+' × '+r['rate']
@@ -277,7 +285,7 @@ def units(run,tx):
             continue
         for u,value in split.items():
             # Retain the activity and Finance classification on direct sales.
-            trace = ref if r.get('activity') else (ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')
+            trace = ref if r.get('activity') or r.get('posting') else (ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')
             assigned[month,u].append((r['code'],value,trace))
         layout.row('Sheet2',n,[r['reference'],*[split.get(u) for u in UNITS],amount,month,unit])
     layout.row('Sheet2',1,['Source',*UNITS,'Total','Month','Original unit or pool'],True)

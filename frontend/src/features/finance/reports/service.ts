@@ -16,9 +16,9 @@ export type Month = Awaited<ReturnType<typeof month>>;
 export type Report = Awaited<ReturnType<typeof report>>;
 export type Kind = Report['kind'];
 const preparationPath = '/api/v1/finance/reports/{case_id}/month/{period}/coordinate/{kind}';
-export const coordinate = (case_id: string, period: string, kind: Kind, refresh = false) =>
+export const coordinate = (case_id: string, period: string, kind: Kind, refresh = false, corrects?:string) =>
   call(liveApi.POST(preparationPath, { params: { path: { case_id, period, kind }, ...csrfHeader },
-    body: refresh ? { refresh_books: true } : {} }));
+    body: { ...(refresh ? {refresh_books:true} : {}), ...(corrects ? {corrects} : {}) } }));
 export const progress = (case_id: string, period: string, kind: Kind) =>
   call(liveApi.GET(preparationPath, { params: { path: { case_id, period, kind } } }));
 export type Preparation = Awaited<ReturnType<typeof progress>>;
@@ -35,6 +35,32 @@ export function confirmBooks(case_id:string, period:string, kind:Kind, body:Ledg
     params: {path:{ case_id, period, kind }, ...csrfHeader}, body,
   }));
 }
+type SalesKind = 'accounts'|'units';
+export async function downloadSales(case_id:string, period:string, kind:SalesKind, pin:string, descriptions:boolean) {
+  const data = await call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/sales-sheet/{kind}',{
+    params:{path:{case_id,period,kind},...csrfHeader},body:{pin,descriptions},parseAs:'blob',cache:'no-store',
+  }));
+  const url=URL.createObjectURL(data as unknown as Blob);
+  try {
+    const a=document.createElement('a');
+    a.href=url;
+    a.download='sales-review-'+period+'.xlsx';
+    a.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function confirmSales(case_id:string, period:string, kind:SalesKind, pin:string, prior:string, note:string, file:File, corrects?:string) {
+  const body={pin,prior,note,coverage:'all-postings-reviewed' as const,...(corrects ? {corrects} : {})};
+  const form=new FormData();
+  Object.entries(body).forEach(([key,value])=>form.append(key,value));
+  form.append('file',file);
+  return call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/sales-review/{kind}',{
+    params:{path:{case_id,period,kind},...csrfHeader},body:{...body,file:file.name},bodySerializer:()=>form,
+  }));
+}
+
 export function installLayout(case_id:string, file:File) {
   const form = new FormData();
   form.append('file',file);

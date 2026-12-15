@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from decimal import Decimal, localcontext
 
 from . import quickbooks_reports as qb
+from .quickbooks_sales import Sales
 
 ASSETS = {'Accounts Receivable', 'Bank', 'Fixed Asset', 'Other Asset', 'Other Current Asset'}
 DEBTS = {'Accounts Payable', 'Credit Card', 'Long Term Liability', 'Other Current Liability'}
@@ -143,7 +144,7 @@ def chart_of_accounts(company, token):
     return data
 
 
-def journal_profile(company, token, first, last, count, chart):
+def journal_profile(company, token, first, last, count, chart, *, sales=None):
     """Summarise references and debit/credit movement. Never infer a customer from a memo."""
     require(count <= CAPACITY, 'capacity')
     entries = {}
@@ -170,6 +171,8 @@ def journal_profile(company, token, first, last, count, chart):
             n = amount(line['Amount'])
             require(n >= 0, 'invalid_amount')
             net += n if side == 'Debit' else -n
+            if sales is not None and chart[key]['type']=='Income':
+                sales.collect(entry, line, key, n if side == 'Credit' else -n)
             movement = movements[key]
             movement[0] += 1
             movement[1 if side == 'Debit' else 2] += n
@@ -182,6 +185,35 @@ def journal_profile(company, token, first, last, count, chart):
         require(seen and net == 0, 'unbalanced')
     return dict(coverage), {key: dict(entries=count, debits=string(dr), credits=string(cr))
                             for key, (count, dr, cr) in movements.items()}
+
+
+def sales_schedule(company, token, through, chart, months, *, descriptions=False):
+    """Separate optional projection. Missing journals never invalidate the core ledger."""
+    with localcontext() as context:
+        context.prec = 48
+        first, last = through.replace(month=1, day=1).isoformat(), through.isoformat()
+        count = qb.count(company, token, 'JournalEntry', first, last)
+        sales = Sales(descriptions=descriptions)
+        journal_profile(company, token, first, last, count, chart, sales=sales)
+        return sales.reconcile(chart,months,through), sales.notes
+
+
+def sales_descriptions(company, token, data):
+    """Re-read only on an authorised worksheet request. Return no notes on drift."""
+    try:
+        chart = chart_of_accounts(company,token)
+        months = {}
+        for row in data['accounts']:
+            if row['type']=='Income' and row['monthly']:
+                account = chart[row['id']]
+                require(all(account[k] == row[k] for k in ('type','number','unique')), 'partial')
+                months[row['id']] = row['monthly']
+        items, notes = sales_schedule(company,token,date.fromisoformat(data['through']),
+                                      chart,months,descriptions=True)
+        require(items == data['sales'], 'partial')
+        return notes
+    except (KeyError, IndexError, TypeError, ValueError, ArithmeticError, AttributeError) as exc:
+        raise qb.Unavailable('partial') from exc
 
 
 def age(company, token, through):
@@ -329,6 +361,14 @@ def collect(company, token, period, lane, today):
     result_set = dict(period=period, lane=lane, through=through.isoformat(), start=month.isoformat(),
                       complete=through == end and end < today, accounts=items, counts=counts, issues=issues)
     if lane == 'company':
+        try:
+            result_set['sales'], _ = sales_schedule(company, token, through, chart, months)
+        except qb.Unavailable as exc:
+            if str(exc) in ('reconnect','not_permitted','rate_limit'):
+                raise
+            issues['sales'] = 'unavailable'
+        except (KeyError, IndexError, TypeError, ValueError, ArithmeticError, AttributeError):
+            issues['sales'] = 'unavailable'
         try:
             result_set['controls'] = controls(result, chart, closing, previous)
         except (qb.Unavailable, KeyError, TypeError, ValueError, IndexError, AttributeError, ArithmeticError):

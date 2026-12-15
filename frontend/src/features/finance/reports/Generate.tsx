@@ -35,6 +35,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
   const load = useCallback(()=>readiness(scope,period,kind),[scope,period,kind]);
   const { data,error,reload } = useData(load);
   const seen = useRef('');
+  const rechecking = useRef(false);
   const [watch,setWatch] = useState(monitor);
   const [working,setWorking] = useState(false);
   const [notice,setNotice] = useState('');
@@ -51,6 +52,12 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
       try {
         const result = await progress(scope,period,kind);
         if (cancelled) return;
+        if (rechecking.current && result.state==='approved' && result.edition===prior) {
+          rechecking.current=false;
+          setWatch(false); setJob(undefined); reload();
+          setNotice('The approved copy is unchanged. Check the status of the books below.');
+          return;
+        }
         setJob(result);
         const completed = result.state==='waiting' || result.state==='failed';
         const marker = [scope,period,kind,result.revision,result.state].join('/');
@@ -66,15 +73,18 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
     };
     void poll();
     return ()=>{cancelled=true;clearTimeout(timer);};
-  },[scope,period,kind,watch,file,working,open,retry,reload]);
+  },[scope,period,kind,prior,watch,file,working,open,retry,reload]);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p role="status">Finding records for this period…</p>;
+  const corrects=data.corrects;
+  if (corrects && corrects!==String(prior)) return <p role="alert">The approved version changed. Reopen the report.</p>;
   const ready = data.inputs.filter(item=>item.status==='received').length;
   const missing = data.inputs.filter(item=>item.status!=='received');
   const first = missing.find(item=>item.source===job?.priority[0]) ?? missing[0];
   const automatic = watch && !['failed','returned','idle'].includes(job?.state??'');
   const busy = job?.state==='running' || job?.state==='queued';
-  const accountsFor = (s:Source) => data.books?.schedules?.find(r=>r.source===s.source);
+  const postedSales = data.books?.state==='ready' && !!data.books.sales_review?.count;
+  const accountsFor = (s:Source) => (s.source==='sales' && postedSales) || data.books?.schedules?.some(r=>r.source===s.source);
   const suggestion = data.books?.guidance?.find(r=>r.source===first?.source)?.message;
   const register = kind==='receivables' && data.register;
   const fromRegister = register && (first?.source==='bills' || first?.source==='settlements');
@@ -87,8 +97,19 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
       refresh(source.title+' saved as version '+saved.version+'.');
     } catch (e) { setNotice(errorText(e)); setWorking(false); }
   };
+  const request = async (booksOnly=false) => {
+    if (working || busy) return;
+    setWorking(true); setNotice('');
+    try {
+      const result=await coordinate(scope,period,kind,booksOnly,corrects);
+      if (result.edition) { open(result.edition); return; }
+      rechecking.current = booksOnly && !!corrects;
+      setJob(result); setWatch(true); setRetry(n=>n+1);
+    } catch(e) { setNotice(errorText(e)); } finally { setWorking(false); }
+  };
   const create = async () => {
-    if (working || !data) return;
+    if (working || busy || !data) return;
+    if (corrects) return request();
     setWorking(true); setNotice('');
     try {
       const result = await generate(scope,period,kind,prior,data.pin);
@@ -102,35 +123,29 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
         : first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
       {job && <p>{job.message}</p>}
       {first && !fromRegister && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {first.title.toLowerCase()}</Button>}
-      {monitor && (!automatic || notice) && <Button kind="secondary" disabled={working || !!file}
-        onClick={async()=>{setWorking(true);setNotice('');try {
-          const result=await coordinate(scope,period,kind);
-          if (result.edition) open(result.edition); else setRetry(n=>n+1);
-        } catch(e){setNotice(errorText(e));} finally{setWorking(false);} }}>Retry preparation</Button>}
+      {monitor && !corrects && (!automatic || notice) && <Button kind="secondary" disabled={working || busy || !!file}
+        onClick={()=>void request()}>Retry preparation</Button>}
     </div>
     <header>
       <div><span>Records for {period}</span><h3>{ready} of {data.inputs.length} sources ready</h3></div>
       <div className="fr-actions">
         {!!prior && <Button kind="secondary" disabled={working} onClick={()=>open(prior)}>View latest report</Button>}
-        {(!automatic || (missing.length>0 && ready>0)) && <Button kind="start" disabled={working || !!file || submitted || !data.inputs.some(s=>s.version)}
-          onClick={()=>void create()}>{working && !file ? 'Preparing…' : automatic ? 'Preview incomplete draft' : 'Generate draft'}</Button>}
+        {(!automatic || (!corrects && missing.length>0 && ready>0)) &&
+          <Button kind="start" disabled={working || busy || !!file || submitted || !data.inputs.some(s=>s.version)}
+            onClick={()=>void create()}>{working && !file ? 'Preparing…' : corrects ? 'Prepare corrected draft' :
+              automatic ? 'Preview incomplete draft' : 'Generate draft'}</Button>}
       </div>
     </header>
     <p>{kind==='accounts'||kind==='units' ? 'Company and unit reports share sales, costs and staff totals. ' : ''}
       Only supply missing or corrected records. The Finance Lead checks and approves the figures.</p>
+    {corrects && <p className="fr-notice">Updating an approved report. Review the latest records and confirm any changes.
+      The signed copy stays in report history. A corrected draft needs a new approval.</p>}
     {submitted && <p className="fr-notice">The current version is under review. Return it for changes before generating another draft.</p>}
     {message && <p role="status">{message}</p>}
     {data.books && <LedgerPanel key={data.books.pin ?? data.books.state}
       books={data.books} inputs={data.inputs} scope={scope} period={period} kind={kind}
       disabled={working || submitted || !!file} checking={busy}
-      refresh={async()=>{
-        setWorking(true);setNotice('');
-        try {
-          const next=await coordinate(scope,period,kind,true);
-          if (next.edition) open(next.edition);
-          else {setJob(next);setWatch(true);setRetry(n=>n+1);}
-        } catch(e){setNotice(errorText(e));} finally {setWorking(false);}
-      }} saved={refresh} />}
+      corrects={corrects} refresh={()=>request(true)} saved={refresh} />}
     {register && <InvoiceRegister key={scope+period} scope={scope} period={period}
       disabled={working || submitted || !!file} saved={refresh} />}
     <div className="fr-source-grid">{data.inputs.map(s=>
@@ -138,12 +153,16 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
         disabled={working || !!file} onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>
         <strong>{s.title}</strong>
         <span>{s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version
+          : s.source==='sales' && postedSales ? 'Review posted sales or add a file'
           : accountsFor(s) ? 'Review the books or add a file' :
             register && (s.source==='bills' || s.source==='settlements') ? 'Use the register or add a file' : 'File needed'}</span>
-        {s.gaps.length ? <small>{s.gaps[0]}</small> : <small>Received</small>}
+        {s.gaps.length ? <small>{s.gaps[0]}</small> : s.status==='received' && <small>Received</small>}
       </Button>)}</div>
     {source && <div className="fr-source-form">
       <h3>{source.title}</h3>
+      {postedSales && source.source==='sales' &&
+        <p>To match journal entries, use <strong>Sales by customer and unit</strong> in Connected books above.
+          Only use this form for a separate, complete sales file. It replaces the breakdown for both reports.</p>}
       {register && source.source==='bills' && source.version>0 &&
         <p>A new file replaces this list. Add any issued invoices again after replacing it.</p>}
       <p>{source.help?.split(' Codes — ')[0]}</p>

@@ -213,6 +213,10 @@ def advice(read, kind):
             'budget': ('No budget was returned. Supply the approved monthly targets for the year.'
                        if counts.get('Budget')==0 else 'Confirm the approved monthly targets for the year.'),
         }
+        if data.get('sales'):
+            messages['sales'] = (f"I reconciled {len(data['sales'])} sales postings by account and month. "
+                                 "Review the customer, product, unit and date earned in the sales sheet or "
+                                 "provide the adjusted sales file. Count each sale once.")
         if uncovered:
             messages['sales'] += (f" No posted sales were found for {uncovered}. "
                                   "Check unposted fees and journal entries before closing.")
@@ -353,7 +357,13 @@ def present(actor, case, period, kind, active, *, earned=None):
             summaries.append(f"{unassigned} income accounts have no unique reference line. "
                              "Check the account numbers before comparing the split.")
     reviews = existing_sources(active)
-    return dict(state='ready',message=status,through=data['through'],observed=read.created_at.isoformat(),
+    extra = {}
+    if kind in ('accounts','units') and layout and (data.get('sales') or 'sales' in data['issues']):
+        from . import ledger_sales
+        accepted = 'sales' in reviews and reviews['sales'].reading.fingerprint==read.fingerprint
+        sheet = ledger_sales.Review(read,layout,ledger_sales.carry(read),active.get('sales'))
+        extra['sales_review'] = sheet.preview(accepted)
+    return dict(**extra,state='ready',message=status,through=data['through'],observed=read.created_at.isoformat(),
         reading=read.pk,pin=pin(read,layout,active,prior),complete=data['complete'],has_layout=bool(layout),
         summaries=summaries,rows=items,amounts=monthly_summary(data),income_lines=detail,
         schedules=[dict(source=s, title=inputs.SPECS[s][0], guidance=advice(read,kind)[s],
@@ -400,9 +410,7 @@ def accept(actor, case_id, period, kind, body):
     past = previous_choices(case,period,tag,schedules.SOURCES[kind])
     if body['pin'] != pin(read,layout,active,past):
         raise ValidationError('STALE_VERSION: Reload the latest accounts and review the changes.')
-    current = reports.active(case,period).get(kind)
-    if current and reports.status(current) in ('submitted','approved'):
-        raise ValidationError('Return the current report or start a new version before changing the records.')
+    reports.correction_target(actor,case,period,kind,body.get('corrects'),editing=True)
     note = body['note'].strip()
     if not note or not body['confirmed']:
         raise ValidationError('Confirm the accounts and give your review reference.')
@@ -411,7 +419,8 @@ def accept(actor, case_id, period, kind, body):
                            new_provenance=True)
     ReportLedgerSource.objects.create(batch=batch,reading=read,selection=selected,reason=note)
     event(actor,case,'finance.ledger_schedule_confirmed',reading=read.pk,source=source,
-          batch=batch.pk,version=batch.version,layout=layout.pk if layout else None,records=len(batch.records))
+          batch=batch.pk,version=batch.version,layout=layout.pk if layout else None,records=len(batch.records),
+          corrects=body.get('corrects'))
     return batch
 
 
@@ -420,7 +429,7 @@ def check_statement(run, tx):
     if not run.ledger:
         return
     from .report_statements import RULES, bucket, op_total
-    item = run.ledger.get('costs') or run.ledger['position']
+    item = run.ledger.get('costs') or run.ledger.get('position') or run.ledger['sales']
     read = item.reading
     salaries = set()
     if 'costs' in run.ledger:
