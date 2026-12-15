@@ -5,7 +5,7 @@
 // workbook and listed its schedules (what each feeds, who owns it, what it still needs); the person picks owners, decides how monthly
 // performance reporting is handled and saves the inventory. Ask the owners: Chidi has drafted a request for each owner; the person edits and
 // sends them: each owner gets an in-app alert and the page shows the delivery receipt. Waiting for evidence: who was asked, when it was
-// delivered and opened, what each owner sent back (an owner answers on the request, which the waiting station picks up); remind. Review and
+// alerted and opened, what each owner sent back (an owner answers on the request, which the waiting station picks up); remind. Review and
 // Verified read the existing schedule review. The rules and acceptance checks read "PSL to confirm".
 import { useMemo, useState } from 'react';
 
@@ -145,11 +145,11 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
                 })}
                 {st.requests && asked.some((s) => s.delivery) && (
                   <>
-                    <ColHead title="Delivered" note="Each owner got an internal message" />
+                    <ColHead title="Alerts sent" note="Each owner got an internal message" />
                     {asked.map((s) => (
                       <FieldRow key={s.key} label={s.key} bare>
                         <RowText label={`${s.key}, delivery receipt`}>
-                          <strong>{s.delivery ? `Delivered to ${s.delivery.to}` : 'Not delivered'}</strong>{' '}
+                          <strong>{s.delivery ? `Alert sent to ${s.delivery.to}` : 'No alert sent'}</strong>{' '}
                           <span className="fls-aside">{s.delivery ? `${when(s.delivery.at)} · ${s.delivery.seen_at ? `Opened ${when(s.delivery.seen_at)}` : 'Not opened yet'}` : ''}</span>
                         </RowText>
                       </FieldRow>
@@ -212,7 +212,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
                     <RowText label={`${s.key}, request`}>
                       <strong>{s.owner ?? UNKNOWN}</strong> <span className="fls-aside">{s.reply ? 'Received' : 'Nothing yet'}</span>
                       <span className="fls-aside"> · {s.request}</span>
-                      {s.delivery && <span className="fls-aside"> · Delivered {when(s.delivery.at)}, {s.delivery.seen_at ? `opened ${when(s.delivery.seen_at)}` : 'not opened yet'}{s.delivery.reminders > 0 ? `, reminded ${plural(s.delivery.reminders, 'time', 'times')}` : ''}</span>}
+                      {s.delivery && <span className="fls-aside"> · Alert sent {when(s.delivery.at)}, {s.delivery.seen_at ? `opened ${when(s.delivery.seen_at)}` : 'not opened yet'}{s.delivery.reminders > 0 ? `, reminded ${plural(s.delivery.reminders, 'time', 'times')}` : ''}</span>}
                       {s.reply && <span className="fls-aside"> · “{s.reply.note}” {s.reply.by}, {when(s.reply.at)}</span>}
                     </RowText>
                     {!s.reply && (

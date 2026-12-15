@@ -316,7 +316,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                 </FieldRow>
                 <FieldRow label="Internal version" bare>
                   <RowText label="Internal version">
-                    <strong>{st.receipts > 0 ? 'Delivered' : st.release.for_this_forecast ? 'Approved, not yet delivered' : 'Not released'}</strong> <span className="fls-aside">{st.receipts > 0 ? `${plural(st.receipts, 'receipt', 'receipts')} on file` : 'No delivery receipt yet'}</span>
+                    <strong>{st.receipts > 0 ? 'Sent, receipts on file' : st.release.for_this_forecast ? 'Approved, not yet sent' : 'Not released'}</strong> <span className="fls-aside">{st.receipts > 0 ? `${plural(st.receipts, 'receipt', 'receipts')} on file` : 'No delivery receipt yet'}</span>
                   </RowText>
                 </FieldRow>
                 <FieldRow label="Group version" bare agent="Chidi" whyHeading="why this is held." why="The group sees only what the disclosure chooses and the group reviewer approves. The recipients and fields come from Setup.">
