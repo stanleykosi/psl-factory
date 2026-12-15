@@ -13,6 +13,8 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 // @ts-expect-error plain ESM module without type declarations
 import { HANDOVER_PATH, handoverLive, resetHandoverLive } from '../mock/handover-live.mjs';
 
+import { pickDateTime, pickMonth } from './pickers';
+
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/work/6101', useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));
 
@@ -68,7 +70,7 @@ const type = (label: string | RegExp, value: string) => fireEvent.change(screen.
 const fill = (status: 'Received' | 'Gaps found' = 'Received') => {
   type('Who replied', 'Femi Ojo');
   choose('How they replied', /^Email$/);
-  type('When they replied', '2026-11-25T11:00');
+  pickDateTime('When they replied', '2026-11-25T11:00');
   fireEvent.click(screen.getByRole('radio', { name: status }));
   if (status === 'Gaps found') type('Gaps', ' First gap \n\n  Second gap  \n');
   type(/^Note/, 'We read it');
@@ -248,7 +250,8 @@ describe('record Support\'s reply', () => {
   it('a future time keeps Record off with its reason', async () => {
     await open(6103);
     fill();
-    type('When they replied', '2999-01-01T10:00');
+    const later = new Date(Date.now() + 62 * 86_400_000);
+    pickDateTime('When they replied', `${later.getFullYear()}-${String(later.getMonth() + 1).padStart(2, '0')}-${String(later.getDate()).padStart(2, '0')}T10:00`);
     expect(button('Record reply').disabled).toBe(true);
     expect(screen.getAllByText('The time they replied can’t be in the future.').length).toBeGreaterThan(0);
   });

@@ -16,6 +16,8 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 // @ts-expect-error plain ESM module without type declarations
 import { EMERGENCY_PATH, emergencyLive, resetEmergencyLive } from '../mock/emergency-live.mjs';
 
+import { pickDateTime, pickMonth } from './pickers';
+
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/work/8002',
@@ -290,7 +292,7 @@ describe('the writes', () => {
     expect(writes()).toHaveLength(0);
     writeNote('What was done', 'Rolled back the release');
     expect(within(receipt()).getByText('Say when it was implemented')).toBeTruthy();
-    fireEvent.change(field('Fixed at', 'input'), { target: { value: '2026-11-13T07:40' } });
+    pickDateTime('Fixed at', '2026-11-13T07:40');
     pick('Proof', '51');
     await waitFor(() => expect(button('Record the outcome').disabled).toBe(false));
     fireEvent.click(button('Record the outcome'));
@@ -305,7 +307,7 @@ describe('the writes', () => {
   it('customers affected is a stepper: blank is unknown, a step from blank starts at 1, and 0 is kept as 0', async () => {
     await open(8002, 'What happened to the fix');
     writeNote('What was done', 'Done');
-    fireEvent.change(field('Fixed at', 'input'), { target: { value: '2026-11-13T07:40' } });
+    pickDateTime('Fixed at', '2026-11-13T07:40');
     expect(field('Customers affected', 'input').value).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'More customers affected' }));
     expect(field('Customers affected', 'input').value).toBe('1');
@@ -372,7 +374,7 @@ describe('the writes', () => {
   it('a 409 keeps the typed text, says what happened and does not resend', async () => {
     await open(8009, 'What happened to the fix');
     writeNote('What was done', 'Typed before');
-    fireEvent.change(field('Fixed at', 'input'), { target: { value: '2026-11-13T07:40' } });
+    pickDateTime('Fixed at', '2026-11-13T07:40');
     pick('Proof', '51');
     fireEvent.click(button('Record the outcome'));
     await screen.findByText('This changed while you were working. Check it and press again.');

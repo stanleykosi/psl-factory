@@ -11,6 +11,8 @@ import { naira } from '@/features/finance/reports/service';
 // @ts-expect-error plain ESM module without type declarations
 import { startLive } from '../mock/start-live.mjs';
 
+import { pickDateTime, pickMonth } from './pickers';
+
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => nav }));
 const reports = (['accounts','units','receivables','forecast'] as const)
@@ -38,8 +40,8 @@ it.each(reports)('coordinates $kind only on explicit prepare and continues to it
     reply({finance:[{name:'Office',id:'test',sample:true}]}) : reply({state:'waiting',message:'Missing inputs',edition:null}));
   vi.stubGlobal('fetch',fetcher);
   render(<FinanceReportDrawer kind={choice.kind} title={choice.title} onBack={vi.fn()} onClose={vi.fn()} />);
-  const input = await screen.findByLabelText(/Report month|First month in the forecast/);
-  fireEvent.change(input,{target:{value:'2026-04'}});
+  await screen.findByRole('button',{name:/Report month|First month in the forecast/});
+  pickMonth(/Report month|First month in the forecast/,'2026-04');
   expect(fetcher.mock.calls.map(([request])=>request.method)).toEqual(['GET']);
   expect(screen.queryByText('Open saved report')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Prepare report'}));
@@ -54,7 +56,8 @@ it('opens a current edition returned by the coordinator instead of making anothe
   vi.stubGlobal('fetch', async (req:Request) => reply(req.method === 'GET'
     ? {finance:[{name:'Office',id:'test',sample:true}]} : {state:'approved',edition:12,message:'Approved'}));
   render(<FinanceReportDrawer kind="accounts" title="Management accounts" onBack={vi.fn()} onClose={vi.fn()} />);
-  fireEvent.change(await screen.findByLabelText('Report month'),{target:{value:'2026-04'}});
+  await screen.findByRole('button',{name:/Report month/});
+  pickMonth(/Report month/,'2026-04');
   fireEvent.click(screen.getByRole('button',{name:'Prepare report'}));
   await waitFor(()=>expect(nav.push).toHaveBeenCalledWith('/finance/reports?case=test&period=2026-04&report=12'));
 });

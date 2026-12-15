@@ -47,9 +47,9 @@ it('prevents delivery dates before issue without calling the server',()=>{
   show();
   fireEvent.click(screen.getByRole('button',{name:/Record a send outside/}));
   fireEvent.change(screen.getByLabelText('Sent to'),{target:{value:'Demo customer'}});
-  const day=screen.getByLabelText('Date sent');
-  expect(day.getAttribute('min')).toBe('2026-12-04');
+  const day=screen.getByRole('textbox',{name:'Date sent'});
   fireEvent.change(day,{target:{value:'2026-12-03'}});
+  fireEvent.blur(day);
   expect(screen.getByText('Enter the issue date or later.')).toBeTruthy();
   expect((screen.getByRole('button',{name:'Record delivery'}) as HTMLButtonElement).disabled).toBe(true);
   expect(post).not.toHaveBeenCalled();

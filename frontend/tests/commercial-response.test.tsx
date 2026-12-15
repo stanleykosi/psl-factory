@@ -16,6 +16,8 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 // @ts-expect-error plain ESM module without type declarations
 import { COMMERCIAL_PATH, commercialLive, resetCommercialLive } from '../mock/commercial-live.mjs';
 
+import { pickDateTime, pickMonth } from './pickers';
+
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/work/4660', useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));
 
@@ -68,7 +70,7 @@ const fillWitness = (outcome = 'Signed') => {
   choose('What the client answered', /Statement of work/);
   type('Name of the person who answered', 'Dayo Adesina');
   choose('Answer', outcome);
-  type('When the client answered', '2026-11-24T15:20');
+  pickDateTime('When the client answered', '2026-11-24T15:20');
   fireEvent.click(screen.getByRole('checkbox', { name: 'client-email-reply.pdf' }));
   type('Note', 'The client replied by email and attached the signed page.');
   fireEvent.click(screen.getByRole('checkbox', { name: /This is the client’s own response/ }));
