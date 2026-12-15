@@ -16,6 +16,35 @@ export type FcStation = 'inputs' | 'opening' | 'review' | 'versions' | 'actuals'
 export const STATIONS: FcStation[] = ['inputs', 'opening', 'review', 'versions', 'actuals', 'roll'];
 export const SAVE_INPUTS = 'forecast-stations.inputs';
 export const SAVE_OPENING = 'forecast-stations.opening';
+export const RELEASE = 'forecast-stations.release';
+export const ROLL = 'forecast-stations.roll';
+
+const SCALE = 8;
+/** A plain decimal text as whole 1e-8 units, so a sum is exact; text that is not an amount is null. */
+export function units(value: string | null | undefined): bigint | null {
+  if (value === null || value === undefined || !/^-?\d+(\.\d{1,8})?$/.test(value.trim())) return null;
+  const [whole, frac = ''] = value.trim().split('.');
+  const negative = whole.startsWith('-');
+  const n = BigInt(whole.replace('-', '') + frac.padEnd(SCALE, '0'));
+  return negative ? -n : n;
+}
+
+/** The units back as plain decimal text. */
+export function plainOf(n: bigint): string {
+  const negative = n < 0n;
+  const digits = (negative ? -n : n).toString().padStart(SCALE + 1, '0');
+  const frac = digits.slice(-SCALE).replace(/0+$/, '');
+  return `${negative ? '-' : ''}${digits.slice(0, -SCALE)}${frac ? `.${frac}` : ''}`;
+}
+
+/** The exact sum of the amounts that are known; null when there is none. Unknown amounts are left out, never counted as 0. */
+export function known(values: (string | null)[]): string | null {
+  const parts = values.map(units).filter((n): n is bigint => n !== null);
+  return parts.length === 0 ? null : plainOf(parts.reduce((a, b) => a + b, 0n));
+}
+
+/** Two amount texts are the same amount (or both unknown). */
+export const sameAmount = (a: string | null | undefined, b: string | null | undefined) => units(a ?? null) === units(b ?? null);
 
 /** The station the line is at, from the read's own stage and recordings. */
 export function stationOf(st: ForecastRead): FcStation {
@@ -31,6 +60,8 @@ export function forecastStationCommands(r: Readback, ctx: LineContext): CommandD
   if (r.st.can_record) {
     out.push(recordCommand(SAVE_INPUTS, 'Save the inputs', 'inputs', ctx.workId, r.st), recordCommand(SAVE_OPENING, 'Save the opening cash', 'opening', ctx.workId, r.st));
   }
+  if (r.st.release.can_release) out.push(recordCommand(RELEASE, 'Approve the internal release', 'release', ctx.workId, r.st));
+  if (r.st.roll.can_roll) out.push(recordCommand(ROLL, 'Roll the items', 'roll', ctx.workId, r.st));
   return [...out, ...(r.forecast ? forecastCommands(r.forecast, ctx) : [])];
 }
 

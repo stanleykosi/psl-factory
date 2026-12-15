@@ -25,6 +25,7 @@ const HEADER = { entity: 'PSL Group', period: 'November 2026', finance_lead: 'Ad
 const tokens = { expected_revision: 5, case_revision: 40 };
 
 type Line = { line: string; panel: string; label: string; stations: [string, string][]; current: string; read: Record<string, unknown> };
+const NOT_CHANGED = { changed: [], was_amount: null, was_expected_on: null, why: null };
 const group = (count: number, unknown: number, total: string | null) => ({ count, known: count - unknown, unknown, known_total: total });
 
 const LINES: Record<string, Line> = {
@@ -78,8 +79,8 @@ const LINES: Record<string, Line> = {
       workbook: 'The workbook is attached',
       coverage: 'partial',
       schedules: [
-        { key: 'Debtors ageing', purpose: 'Ages what clients owe.', feeds: ['Management accounts'], owner_id: null, owner: null, owner_named_in_workbook: false, needs: ['An owner'], restricted: false, request: null, reminded: false },
-        { key: 'Prepayments', purpose: 'Spreads what was paid ahead.', feeds: [], owner_id: 12, owner: 'Tunde Bello', owner_named_in_workbook: true, needs: [], restricted: false, request: null, reminded: false },
+        { key: 'Debtors ageing', purpose: 'Ages what clients owe.', feeds: ['Management accounts'], owner_id: null, owner: null, owner_named_in_workbook: false, needs: ['An owner'], restricted: false, request: null, reminded: false, delivery: null, reply: null },
+        { key: 'Prepayments', purpose: 'Spreads what was paid ahead.', feeds: [], owner_id: 12, owner: 'Tunde Bello', owner_named_in_workbook: true, needs: [], restricted: false, request: null, reminded: false, delivery: null, reply: null },
       ],
       people: [{ id: 12, name: 'Tunde Bello', role: null }, { id: 13, name: 'Ngozi Eze', role: null }],
       inventory: null,
@@ -92,6 +93,8 @@ const LINES: Record<string, Line> = {
       can_record: true,
       can_review: false,
       links: 0,
+      mine: [],
+      replies: 0,
     },
   },
   forecast: {
@@ -119,8 +122,12 @@ const LINES: Record<string, Line> = {
         money_in_known: '43000000.00',
         money_out_known: '30500000.00',
         net_known: '12500000.00',
-        items: [{ key: 'INV-0042', kind: 'receivable', owner: 'Harbourline Fresh Foods Ltd', amount: null, expected_on: '2026-12-18', original_due: '2026-12-10', commitment: 'none', uncertainty: null }],
-        openings: [{ account: 'GTBank operating', amount: '18000000.00', observed_on: '2026-12-07' }],
+        items: [
+          { key: 'INV-0042', kind: 'receivable', owner: 'Harbourline Fresh Foods Ltd', amount: null, expected_on: '2026-12-18', original_due: '2026-12-10', commitment: 'none', uncertainty: null, ...NOT_CHANGED },
+          { key: 'INV-0043', kind: 'receivable', owner: 'Kora Logistics', amount: '41000000.00', expected_on: '2026-12-20', original_due: '2026-12-15', commitment: 'none', uncertainty: null, ...NOT_CHANGED },
+          { key: 'RENT-JAN', kind: 'outflow', owner: 'Landlord', amount: '30500000.00', expected_on: '2026-12-28', original_due: '2026-12-28', commitment: 'reported_commitment', uncertainty: null, ...NOT_CHANGED },
+        ],
+        openings: [{ account: 'GTBank operating', amount: '18000000.00', observed_on: '2026-12-07', changed: false, was_amount: null, why: null }],
         opening_total: '18000000.00',
         accounts: ['GTBank operating'],
         inflows: 'complete',
@@ -134,6 +141,11 @@ const LINES: Record<string, Line> = {
       lowest: null,
       opening_cost: null,
       closing: null,
+      weeks: [],
+      lowest_week: null,
+      release: { configured: false, roles: [], approvers: [], done: null, for_this_forecast: false, can_release: false, hold: 'PSL to confirm who approves the forecast.' },
+      roll: { done: null, start: null, weeks: null, can_roll: false, new_version: null, carried: 0 },
+      changes: 0,
       unsettled: [],
       reviewers: [],
       can_record: true,
@@ -252,19 +264,94 @@ describe('FL5 Schedules', () => {
   });
 });
 
+describe('FL5 Schedules, the owners', () => {
+  const asked = { by: 'Ada Okafor', at: '2026-12-11T09:00:00Z', note: '' };
+  it('shows the delivery receipt and what each owner sent back while it waits', async () => {
+    const schedules = [
+      { key: 'Tax working', purpose: 'p', feeds: [], owner_id: 12, owner: 'Tunde Bello', owner_named_in_workbook: true, needs: [], restricted: false, request: 'Please send an example.', reminded: false,
+        delivery: { to: 'Tunde Bello', at: '2026-12-11T09:00:00Z', seen_at: '2026-12-11T10:00:00Z', reminders: 0 }, reply: { by: 'Tunde Bello', at: '2026-12-11T11:00:00Z', note: 'Attached: tax example.', evidence_id: 7 } },
+      { key: 'Loan schedule', purpose: 'p', feeds: [], owner_id: 13, owner: 'Ngozi Eze', owner_named_in_workbook: true, needs: [], restricted: false, request: 'Please send the file.', reminded: false,
+        delivery: { to: 'Ngozi Eze', at: '2026-12-11T09:00:00Z', seen_at: null, reminders: 1 }, reply: null },
+    ];
+    await open('schedules', /Waiting for the owners’ evidence/, { schedules, inventory: asked, requests: asked, replies: 1 }, 'wait');
+    expect(screen.getByText(/Attached: tax example/)).toBeTruthy();
+    expect(screen.getByText(/not opened yet, reminded 1 time/)).toBeTruthy();
+    expect(screen.getAllByText('Received').length).toBeGreaterThan(0);
+  });
+  it('an owner answers the request sent to them', async () => {
+    const mine = [{ schedule: 'Loan schedule', text: 'Please send the file.', at: '2026-12-11T09:00:00Z', answered: false }];
+    await open('schedules', /Waiting for the owners’ evidence/, { inventory: asked, requests: asked, mine, can_record: false }, 'wait');
+    fireEvent.change(screen.getByLabelText('Your answer for Loan schedule'), { target: { value: 'Here it is.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send the evidence' }));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(writes()[0][0].url).toContain('/schedule-reply');
+    expect(await body()).toMatchObject({ schedule: 'Loan schedule', note: 'Here it is.' });
+  });
+});
+
 describe('FL8 Cash forecast', () => {
   it('draws the inputs with unknown amounts as Unknown, never 0', async () => {
     await open('forecast', /Chidi’s read of money in and out/);
     expect(screen.getByRole('list', { name: /Cash forecast stations in order/ })).toBeTruthy();
     expect(screen.getByText('INV-0042')).toBeTruthy();
     expect(screen.getAllByText('Unknown').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('₦12,500,000').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('₦10,500,000').length).toBeGreaterThan(0);
   });
   it('saves the inputs, then the opening cash, as recorded steps', async () => {
     await open('forecast', /Chidi’s read of money in and out/);
     fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
     await waitFor(() => expect(writes().length).toBe(1));
-    expect(await body()).toMatchObject({ station: 'inputs' });
+    expect(await body()).toMatchObject({ station: 'inputs', payload: { changes: [] } });
+  });
+  it('a changed amount shows what it was, needs a reason, recalculates the summary and is sent with the reason', async () => {
+    await open('forecast', /Chidi’s read of money in and out/);
+    fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '31,500,000' } });
+    expect(screen.getByText(/Changed · was ₦30,500,000/)).toBeTruthy();
+    expect(screen.getAllByText('₦9,500,000').length).toBeGreaterThan(0);
+    const save = screen.getByRole('button', { name: 'Save the inputs' });
+    expect((save as HTMLButtonElement).disabled || save.getAttribute('aria-disabled') === 'true').toBe(true);
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'The landlord raised it.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(await body()).toMatchObject({ station: 'inputs', payload: { changes: [{ key: 'RENT-JAN', amount: '31500000', why: 'The landlord raised it.' }] } });
+  });
+  it('an unknown amount stays Unknown and is left out of the totals until the person types one', async () => {
+    await open('forecast', /Chidi’s read of money in and out/);
+    expect((screen.getByLabelText('INV-0042, amount') as HTMLInputElement).value).toBe('');
+    expect(screen.getAllByText('₦41,000,000').length).toBeGreaterThan(0);
+  });
+  it('holds the release and says PSL to confirm who approves when Setup names no approver', async () => {
+    await open('forecast', /Internal and group versions/, { stage: 'publication', review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
+    expect(screen.getAllByText(/PSL to confirm who approves the forecast/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Approved by/)).toBeNull();
+  });
+  it('the approver of the release records it as their own step', async () => {
+    const release = { configured: true, roles: ['Finance'], approvers: ['Ada Okafor'], done: null, for_this_forecast: false, can_release: true, hold: null };
+    await open('forecast', /Internal and group versions/, { stage: 'publication', release, review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve the internal release' }));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(await body()).toMatchObject({ station: 'release' });
+  });
+  it('draws the closing cash by week and leaves a week that cannot be known blank', async () => {
+    const weeks = [
+      { week: 1, from: '2026-12-07', to: '2026-12-13', inflow: '5', outflow: '2', closing: '10' },
+      { week: 2, from: '2026-12-14', to: '2026-12-20', inflow: null, outflow: '1', closing: null },
+    ];
+    await open('forecast', /What you are reviewing/, { stage: 'review', weeks, lowest_week: { week: 1, closing: '10' } }, 'review');
+    expect(screen.getByRole('img', { name: /Weekly closing cash\. Lowest: week 1/ })).toBeTruthy();
+    expect(screen.getByText(/left blank/)).toBeTruthy();
+  });
+  it('rolls forward the items the person carries, each with its new date and reason', async () => {
+    const roll = { done: null, start: null, weeks: null, can_roll: true, new_version: null, carried: 0 };
+    const unsettled = [{ key: 'INV-0043', kind: 'receivable', residual: '4100000', expected_on: '2026-12-20', owner: 'Kora Logistics', rolled: 2, carry: null }];
+    await open('forecast', /Roll to the next period|The roll to the next period/, { stage: 'complete', roll, unsettled, weeks: [{ week: 1, from: '2026-12-07', to: '2026-12-13', inflow: '0', outflow: '0', closing: '1' }] }, 'roll');
+    fireEvent.click(screen.getByLabelText(/Carry forward/));
+    fireEvent.change(screen.getByLabelText('INV-0043, new date'), { target: { value: '2027-01-29' } });
+    fireEvent.change(screen.getByLabelText('INV-0043, your reason'), { target: { value: 'Paid in the January run.' } });
+    expect(screen.getByText(/Changed · was/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Roll the items' }));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(await body()).toMatchObject({ station: 'roll', payload: { start: '2026-12-14', weeks: 13, items: [{ key: 'INV-0043', new_date: '2027-01-29', why: 'Paid in the January run.' }] } });
   });
   it('holds the currency scope and the calculation chain as PSL to confirm on the opening cash', async () => {
     await open('forecast', /Chidi’s opening cash/, { inputs_saved: { by: 'Bisi Ade', at: '2026-12-09T09:00:00Z', note: '' } }, 'opening');

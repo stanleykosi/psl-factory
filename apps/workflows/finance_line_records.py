@@ -13,16 +13,21 @@ from apps.core.models import Audit
 from apps.core.services import event, lock_case
 from apps.identity.services import require
 
+from . import finance_forecast_records as forecast_records
+
 ACTION = 'factory.station_recorded'
+DELIVERY, REMINDER, REPLY = 'factory.schedule_request', 'factory.schedule_reminder', 'factory.schedule_reply'
+REPLY_LIMIT = 4000
 PPE, FORECAST, SCHEDULES = 'finance-ppe/v1', 'finance-forecast/v1', 'finance-schedules/v1'
 # the grants a person needs to record each station (all of them: the first is the one the case is locked on)
 STATIONS = {
     PPE: {'register': ('ppe.capture', 'evidence.add')},
-    FORECAST: {'inputs': ('finance.forecast.capture',), 'opening': ('finance.forecast.capture',)},
+    FORECAST: {'inputs': ('finance.forecast.capture',), 'opening': ('finance.forecast.capture',),
+               'release': ('finance.publish', 'finance.read'), 'roll': ('finance.forecast.capture', 'finance.read')},
     SCHEDULES: {'inventory': ('schedules.prepare',), 'requests': ('schedules.prepare',), 'reminder': ('schedules.prepare',)},
 }
 # a station is recorded only after the ones before it
-BEFORE = {(FORECAST, 'opening'): 'inputs', (SCHEDULES, 'requests'): 'inventory', (SCHEDULES, 'reminder'): 'requests'}
+BEFORE = {(FORECAST, 'opening'): 'inputs', (FORECAST, 'roll'): 'release', (SCHEDULES, 'requests'): 'inventory', (SCHEDULES, 'reminder'): 'requests'}
 REQUEST_LIMIT = 1000
 MONTHLY = ('separate', 'existing_output')
 
@@ -75,6 +80,10 @@ def inventory_keys(work, actor):
 def payload_for(actor, work, station, given):
     """The typed part of a recording, checked here; a key the station does not take is refused."""
     given = given if isinstance(given, dict) else {}
+    if work.definition == FORECAST and station != 'release' and station != 'roll':
+        return (forecast_records.inputs_payload if station == 'inputs' else forecast_records.opening_payload)(actor, work, given)
+    if work.definition == FORECAST:
+        return (forecast_records.release_payload if station == 'release' else forecast_records.roll_payload)(actor, work, given)
     if work.definition != SCHEDULES:
         if given:
             raise ValidationError('This station records nothing but your check.')
@@ -101,12 +110,16 @@ def payload_for(actor, work, station, given):
             if key not in keys or key in seen or key not in owners or not isinstance(text, str) or not text.strip() or len(text) > REQUEST_LIMIT:
                 raise ValidationError('Each request needs a schedule that has an owner, and words (up to 1,000 characters).')
             seen.add(key)
+            if not holds(_owner(work.case, owners[key]), work.case, 'case.read', 'factory.read', 'evidence.add'):
+                raise ValidationError('Choose an owner who can open this work and answer the request.')
             out.append({'schedule': key, 'owner_id': owners[key], 'text': text.strip()})
         return {'requests': out}
     sent = {r['schedule'] for r in (said(latest(work, 'requests')) or {}).get('payload', {}).get('requests', [])}
     asked = given.get('schedules')
     if set(given) != {'schedules'} or not isinstance(asked, list) or not asked or not set(asked) <= sent:
         raise ValidationError('Remind only owners a request was sent to.')
+    if set(asked) & set(replies(work)):
+        raise ValidationError('Remind only owners who have not answered.')
     return {'schedules': sorted(set(asked))}
 
 
@@ -131,6 +144,86 @@ def record(actor, work_id, expected, case_expected, station, note='', payload=No
         raise ValidationError('Keep the note under 2,000 characters.')
     body = payload_for(actor, work, station, payload)
     event(actor, case, ACTION, work=work.pk, station=station, source=work.source_head_id, revision=work.revision, note=note.strip(), payload=body)
+    if work.definition == SCHEDULES and station == 'requests':
+        # delivered, not just recorded: each owner's alert is read from these rows (request_alerts), and the receipt shows when
+        for item in body['requests']:
+            event(actor, case, DELIVERY, work=work.pk, schedule=item['schedule'], to=item['owner_id'], text=item['text'], source=work.source_head_id)
+    if work.definition == SCHEDULES and station == 'reminder':
+        sent = deliveries(work)
+        for key in body['schedules']:
+            event(actor, case, REMINDER, work=work.pk, schedule=key, to=sent[key].data['to'], request=sent[key].pk, source=work.source_head_id,
+                  text='A reminder: ' + sent[key].data['text'])
+    work.revision += 1
+    work.save(update_fields=['revision', 'updated_at'])
+    from .factory_progress import wake_waiting
+    wake_waiting(work.pk)
+    return work
+
+
+# --- the owners' side of a schedule request ---------------------------------------------------------------------------------------
+
+def delivery_key(audit):
+    from apps.documents.contracts import digest
+    return digest(['schedule_request', audit.pk])
+
+
+def deliveries(work):
+    """The latest request sent for each schedule of this intake: {schedule: Audit}."""
+    out = {}
+    for row in Audit.objects.filter(case_id=work.case_id, action=DELIVERY, data__work=work.pk, data__source=work.source_head_id).order_by('pk'):
+        out[row.data['schedule']] = row
+    return out
+
+
+def replies(work):
+    """The latest reply on each schedule's request: {schedule: Audit}."""
+    sent, out = deliveries(work), {}
+    for row in Audit.objects.filter(case_id=work.case_id, action=REPLY, data__work=work.pk).select_related('actor').order_by('pk'):
+        if sent.get(row.data['schedule']) is not None and row.data.get('request') == sent[row.data['schedule']].pk:
+            out[row.data['schedule']] = row
+    return out
+
+
+def request_alerts(actor):
+    """In-app alerts for the owners a request was sent to (the latest per schedule), until they have answered it."""
+    rows, seen = [], set()
+    for audit in Audit.objects.filter(action__in=(DELIVERY, REMINDER), data__to=actor.pk).select_related('case').order_by('-pk')[:60]:
+        ident = (audit.data['work'], audit.data['schedule'])
+        if ident in seen:
+            continue
+        seen.add(ident)
+        if Audit.objects.filter(action=REPLY, data__request=audit.data.get('request', audit.pk)).exists():
+            continue
+        rows.append({'key': delivery_key(audit), 'label': f'{"Reminder" if audit.action == REMINDER else "Evidence asked of you"}: {audit.data["schedule"]}', 'subject': audit.case.title,
+                     'detail': audit.data['text'][:200], 'url': f'/work/{audit.data["work"]}', 'group': 'action', 'at': audit.created_at,
+                     'target_kind': 'work', 'api_url': f'/api/v1/work/{audit.data["work"]}'})
+    return rows[:20]
+
+
+@transaction.atomic
+def reply(actor, work_id, schedule, note):
+    """An owner answers the request sent to them: their words are kept as evidence on the case and the waiting station picks it up."""
+    import json
+
+    from apps.core.services import add_evidence
+    from .factory import access
+    from .models import FactoryWork as Work
+    work = Work.objects.select_for_update(of=('self',)).select_related('case', 'source_head').filter(pk=work_id, definition=SCHEDULES).first()
+    if work is None:
+        raise ValidationError('This line has no such request.')
+    access(actor, work.case, 'factory.read', SCHEDULES)
+    case = lock_case(actor, work.case_id, 'evidence.add')
+    require(actor, case, 'case.read')
+    sent = deliveries(work).get(schedule)
+    if sent is None or sent.data['to'] != actor.pk:
+        raise PermissionDenied('This request was not sent to you.')
+    if work.cancel_requested or work.status in ('cancelled', 'followup_needed'):
+        raise ValidationError('This work has stopped.')
+    if not isinstance(note, str) or not note.strip() or len(note) > REPLY_LIMIT:
+        raise ValidationError(f'Write your answer, up to {REPLY_LIMIT:,} characters.')
+    evidence = add_evidence(actor, case.pk, 'schedule_reply', json.dumps({'schedule': schedule, 'work': work.pk, 'note': note.strip()}, sort_keys=True),
+                            f'schedule-request:{work.pk}:{schedule}')
+    event(actor, case, REPLY, work=work.pk, schedule=schedule, evidence_id=evidence.pk, request=sent.pk, note=note.strip())
     work.revision += 1
     work.save(update_fields=['revision', 'updated_at'])
     from .factory_progress import wake_waiting

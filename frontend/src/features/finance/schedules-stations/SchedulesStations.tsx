@@ -4,11 +4,12 @@
 // 14 Dec 2026 (FL5 Schedules boards 1 to 3): the schedules line's work page, one station on screen at a time. Inventory: Chidi has read the
 // workbook and listed its schedules (what each feeds, who owns it, what it still needs); the person picks owners, decides how monthly
 // performance reporting is handled and saves the inventory. Ask the owners: Chidi has drafted a request for each owner; the person edits and
-// sends them. Waiting for evidence: who was asked and when; remind. Review and Verified read the existing schedule review. The rules and
-// acceptance checks read "PSL to confirm". An owner's reply is not read here (the factory has no inbound channel for it yet): the page says so.
+// sends them: each owner gets an in-app alert and the page shows the delivery receipt. Waiting for evidence: who was asked, when it was
+// delivered and opened, what each owner sent back (an owner answers on the request, which the waiting station picks up); remind. Review and
+// Verified read the existing schedule review. The rules and acceptance checks read "PSL to confirm".
 import { useMemo, useState } from 'react';
 
-import { Select, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
+import { Button, Select, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
@@ -18,9 +19,9 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { buildAction, Chain, chidi, Fact, Foot, Handover, NOTE_LIMIT, plain, plural, PSL_TO_CONFIRM, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
-import { MONTHLY, RECORD_IDS, REMIND, REVIEW, SAVE, SEND, STATIONS, stationOf, type Readback, type SchedStation } from './model';
+import { MONTHLY, RECORD_IDS, REMIND, REPLY, REVIEW, SAVE, SEND, STATIONS, stationOf, type Readback, type SchedStation } from './model';
 
-const IDS = [...RECORD_IDS, REVIEW];
+const IDS = [...RECORD_IDS, REPLY, REVIEW];
 const REQUEST_LIMIT = 1000;
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 
@@ -44,6 +45,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
   const monthlyNow = monthly ?? st.monthly_performance.recorded ?? (st.monthly_performance.policy === 'undecided' ? null : st.monthly_performance.policy);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [remind, setRemind] = useState<string[]>([]);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
 
   const records = useReference([
     { key: 'workbook', label: 'The workbook', body: <p className="st-line">{st.workbook ?? 'No workbook is attached.'}{st.coverage ? ` · Coverage: ${st.coverage.replaceAll('_', ' ')}.` : ''}</p> },
@@ -141,7 +143,20 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
                     </FieldRow>
                   );
                 })}
-                <Foot>Chidi drafts; you decide what is asked. The requests are recorded here; nothing is sent from the page to the owner’s inbox yet.</Foot>
+                {st.requests && asked.some((s) => s.delivery) && (
+                  <>
+                    <ColHead title="Delivered" note="Each owner got an internal message" />
+                    {asked.map((s) => (
+                      <FieldRow key={s.key} label={s.key} bare>
+                        <RowText label={`${s.key}, delivery receipt`}>
+                          <strong>{s.delivery ? `Delivered to ${s.delivery.to}` : 'Not delivered'}</strong>{' '}
+                          <span className="fls-aside">{s.delivery ? `${when(s.delivery.at)} · ${s.delivery.seen_at ? `Opened ${when(s.delivery.seen_at)}` : 'Not opened yet'}` : ''}</span>
+                        </RowText>
+                      </FieldRow>
+                    ))}
+                  </>
+                )}
+                <Foot>Chidi drafts; you decide what is asked. Nothing is sent until you press the button. Each owner gets an internal message with the words you see here.</Foot>
               </>
             }
             receipt={
@@ -150,7 +165,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
                 lines={lines(['Requests', st.schedules.filter((s) => ownerOf(s.key) !== '' && !s.restricted).length], ['Owners', new Set(st.schedules.map((s) => ownerOf(s.key)).filter(Boolean)).size])}
                 card={phone}
                 action={st.requests ? undefined : act(SEND, `Send the ${st.schedules.filter((s) => ownerOf(s.key) !== '' && !s.restricted).length} requests`, 'primary', st.inventory ? null : 'Save the inventory first.', () => void send.run(byId(SEND)!, { payload: { requests: st.schedules.filter((s) => ownerOf(s.key) !== '' && !s.restricted).map((s) => ({ schedule: s.key, text: (drafts[s.key] ?? s.request ?? `Please send the evidence for ${s.key}${s.needs.length > 0 ? `: ${s.needs.join(', ').toLowerCase()}` : ''}.`).trim() })) } }))}
-                note={st.requests ? `Recorded by ${st.requests.by} on ${when(st.requests.at)}.` : 'Records you, each request’s words and the time.'}
+                note={st.requests ? `Sent by ${st.requests.by} on ${when(st.requests.at)}.` : 'Records you and the time. Sends each owner an internal message with the words you see here. Nothing is added to the accounts.'}
                 reference={records.links}
               >
                 <Chain rows={chain('you', 'Your turn')} />
@@ -166,29 +181,58 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
             badge={<Tag tone="waiting">WAITING</Tag>}
             work={
               <>
-                <Handover lead={`${plural(asked.length, 'request', 'requests')} recorded.`}>The page doesn’t read replies yet: an owner’s answer arrives as evidence on the case. Nothing is recorded as received here.</Handover>
-                <ColHead title="Who was asked" note={st.requests ? when(st.requests.at) : ''} />
+                <Handover lead={`${plural(asked.length, 'request', 'requests')} sent.`}>An owner answers on the request; what they send comes back here. Chidi does not judge it: you read each answer.</Handover>
+                {st.mine.some((m) => !m.answered) && (
+                  <>
+                    <ColHead title="Asked of you" note="Answer on the request" />
+                    {st.mine.filter((m) => !m.answered).map((m) => (
+                      <FieldRow key={m.schedule} label={m.schedule} bare>
+                        <RowText label={`${m.schedule}, the request`}>
+                          <span className="fls-aside">{m.text}</span>
+                        </RowText>
+                        <TextArea label={`Your answer for ${m.schedule}`} limit={REQUEST_LIMIT * 4} value={answers[m.schedule] ?? ''} onChange={(e) => setAnswers({ ...answers, [m.schedule]: e.target.value })} />
+                        {(() => {
+                          const c = byId(REPLY);
+                          const held = (answers[m.schedule] ?? '').trim() === '' ? 'Write your answer first.' : null;
+                          const a = c ? act(REPLY, 'Send the evidence', 'primary', held, () => void send.run(c, { schedule: m.schedule, note: (answers[m.schedule] ?? '').trim() }).then((o) => o === 'sent' && setAnswers({ ...answers, [m.schedule]: '' }))) : undefined;
+                          return a ? (
+                            <>
+                              <Button kind="primary" disabled={!!a.reason || a.disabled} onClick={a.onClick}>{a.label}</Button>
+                              {a.reason && <span className="fls-aside">{a.reason}</span>}
+                            </>
+                          ) : null;
+                        })()}
+                      </FieldRow>
+                    ))}
+                  </>
+                )}
+                <ColHead title="What has come back" note={st.requests ? when(st.requests.at) : ''} />
                 {asked.map((s) => (
                   <FieldRow key={s.key} label={s.key} bare>
                     <RowText label={`${s.key}, request`}>
-                      <strong>{s.owner ?? UNKNOWN}</strong> <span className="fls-aside">{s.request}</span>
+                      <strong>{s.owner ?? UNKNOWN}</strong> <span className="fls-aside">{s.reply ? 'Received' : 'Nothing yet'}</span>
+                      <span className="fls-aside"> · {s.request}</span>
+                      {s.delivery && <span className="fls-aside"> · Delivered {when(s.delivery.at)}, {s.delivery.seen_at ? `opened ${when(s.delivery.seen_at)}` : 'not opened yet'}{s.delivery.reminders > 0 ? `, reminded ${plural(s.delivery.reminders, 'time', 'times')}` : ''}</span>}
+                      {s.reply && <span className="fls-aside"> · “{s.reply.note}” {s.reply.by}, {when(s.reply.at)}</span>}
                     </RowText>
-                    <label className="fls-aside">
-                      <input type="checkbox" checked={remind.includes(s.key)} onChange={(e) => setRemind(e.target.checked ? [...remind, s.key] : remind.filter((k) => k !== s.key))} disabled={!st.can_record} /> Remind
-                    </label>
-                    {s.reminded && <span className="fls-pill">REMINDED</span>}
+                    {!s.reply && (
+                      <label className="fls-aside">
+                        <input type="checkbox" checked={remind.includes(s.key)} onChange={(e) => setRemind(e.target.checked ? [...remind, s.key] : remind.filter((k) => k !== s.key))} disabled={!st.can_record} /> Remind
+                      </label>
+                    )}
+                    {s.reminded && !s.reply && <span className="fls-pill">REMINDED</span>}
                   </FieldRow>
                 ))}
-                {asked.length === 0 && <Fact lead={<strong>Nothing recorded yet</strong>} />}
+                {asked.length === 0 && <Fact lead={<strong>Nothing sent yet</strong>} />}
               </>
             }
             receipt={
               <Receipt
                 title="Waiting · updates as evidence arrives"
-                lines={lines(['Asked', asked.length], ['Reminded', asked.filter((s) => s.reminded).length], ['Replies recorded', 'Nothing yet'])}
+                lines={lines(['Asked', asked.length], ['Received', st.replies], ['Nothing yet', asked.filter((s) => !s.reply).length], ['Reminded', asked.filter((s) => s.reminded && !s.reply).length])}
                 card={phone}
                 action={act(REMIND, remind.length > 0 ? `Remind ${plural(remind.length, 'owner', 'owners')}` : 'Remind', 'secondary', remind.length > 0 ? null : 'Tick the owners to remind.', () => void send.run(byId(REMIND)!, { payload: { schedules: remind } }).then((o) => o === 'sent' && setRemind([])))}
-                note="Records you and the time. A reminder is recorded on the case."
+                note="Records you and the time. Sends an internal reminder to the owners with nothing back. Nothing is added to the accounts."
                 reference={records.links}
               >
                 <ToConfirm items={toConfirm} />
