@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.utils import timezone
-from apps.core.models import Audit
+from apps.core.models import Audit,Case
 from apps.core.services import lock_case,add_evidence,event
 from apps.identity.services import require
 from apps.identity.models import Grant
@@ -97,6 +97,24 @@ def start(actor,case_id,key,inputs,reference,expected=None):
 def key(work,stage):return 'factory-bu:'+digest([work.pk,work.source_head_id,stage])
 def result(work):return BUWork.objects.defer('payload').filter(case=work.case,operation_key=key(work,'calculate'),kind=work.request['mode']).first()
 def publication(work):return BUReport.objects.defer('payload').filter(work__case=work.case,operation_key=key(work,'publish')).first()
+def recipient_read(actor,case):
+    """The actor is a named recipient of this project's aggregate report and may read it: the page for confirming receipt needs nothing more."""
+    try:
+        for action in ['case.read','bu.read','bu.report.read']:require(actor,case,action)
+        return actor.pk in native.config(DISCLOSE,case)[1]['recipient_ids']
+    except (PermissionDenied,ValidationError,KeyError,TypeError):return False
+
+def recipient_work_ids(actor):
+    """BU works whose aggregate report has been published to a project this person is a named recipient on (work only, never its figures)."""
+    mine=getattr(actor,'_bu_recipient_works',None)
+    if mine is None:
+        mine=[]
+        for case in Case.objects.filter(pk__in=BUReport.objects.values('work__case_id')).distinct():
+            if not recipient_read(actor,case):continue
+            keys=set(BUReport.objects.filter(work__case=case).values_list('operation_key',flat=True))
+            mine+=[w.pk for w in Work.objects.filter(case=case,definition=DEFINITION) if key(w,'publish') in keys]
+        actor._bu_recipient_works=mine
+    return mine
 def publication_history(work):return BUReport.objects.filter(work__case=work.case,work__reference='factory-bu-'+str(work.pk))
 
 def checked_result(work,actor,selected=None,current=True):

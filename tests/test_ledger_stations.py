@@ -222,6 +222,22 @@ class LedgerStationTests(TestCase):
         self.add_tb(TB)
         self.assertIsNone(self.read(self.prepare)['trial']['decision'])
 
+    def test_a_trial_balance_whose_debits_and_credits_differ_is_held_with_the_difference(self):
+        self.finish_check()
+        # the file's own totals agree with Chidi's sums, yet debits are one kobo short of credits
+        for text in (TB.replace('3000,Capital,,600.00', '3000,Capital,,600.01').replace('Total,,"1,000.00","1,000.00"', 'Total,,"1,000.00","1,000.01"'),
+                     TB.replace('1000,Cash,"1,000.00",', '1000,Cash,"999.99",').replace('Total,,"1,000.00","1,000.00"', 'Total,,"999.99","1,000.00"')):
+            self.add_tb(text)
+            trial = self.read(self.prepare)['trial']
+            self.assertEqual({k: v['difference'] for k, v in trial['totals'].items()}, {'debit': '0.00', 'credit': '0.00'})
+            self.assertRegex(trial['held'], r'Debits and credits differ by -?0\.01')
+            self.assertIn('PSL to confirm', trial['held'])
+            self.act(self.prepare, {'action': 'accept'}, 422)
+        # a balanced file still closes
+        self.add_tb(TB)
+        self.assertIsNone(self.read(self.prepare)['trial']['held'])
+        self.act(self.prepare, {'action': 'accept'})
+
     def test_the_file_is_never_guessed_at(self):
         self.finish_check()
         self.add_tb('Account,Name\n1000,Cash\n', 422)                       # no Debit and Credit columns

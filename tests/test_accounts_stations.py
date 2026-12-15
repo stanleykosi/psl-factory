@@ -1,4 +1,5 @@
 """FL3 management accounts stations: what a person records at each station, who may, and the publish decision the factory waits for."""
+import copy
 import io
 import os
 from types import SimpleNamespace
@@ -6,17 +7,21 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
 from apps.agents.accounts_writer import PROVIDER
 from apps.agents.models import AgentRun
-from apps.finance import accounts_stations
+from apps.finance import accounts_stations, analysis
 from apps.finance.models import AccountsStationRecord, FinanceBudget
+from apps.identity.models import Grant
+from apps.policy.services import register_reference
 from apps.workflows import factory, factory_accounting as accounting
 from apps.workflows.models import FactoryWork, HumanTask
 from tests.factory_accounting_helpers import configured
-from tests.finance_analysis_helpers import METRICS, fixture
+from tests.finance_analysis_helpers import METRICS, fixture, policy
+from tests.helpers import activate, rev
 
 BUDGET = ('entity,period,scope,bu,metric,amount,currency,unit\n'
           'synthetic-company,2026-10,company,,revenue,1200,NGN,major_currency\n'
@@ -321,3 +326,50 @@ class HoldTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         factory.run_until_wait(self.work.pk)
         self.assertEqual(HumanTask.objects.filter(case=self.c, kind='factory_accounting_review', status='open').count(), 1)
+
+
+class IndependenceTests(TestCase):
+    """With the Finance policy asking for a different reviewer, the person who prepared the accounts cannot claim or approve their own review."""
+
+    @classmethod
+    def setUpTestData(cls):
+        a, c, e, values, configs, source, template, recipient = fixture(username='synthetic-accounts-indep', recipient_username='synthetic-accounts-indep-reader', review=False)
+        cls.a, cls.c, cls.e = a, c, e
+        matrix = copy.deepcopy(values['authority'])
+        for entry in matrix['finance']:
+            entry['allow_preparer_review'] = False
+        policy(a, c, 'D05.decision_action_matrix', matrix, e['policy_decision'])
+        # a second Finance reviewer: the same grants on the project and a place in the Finance role assignment
+        cls.b = b = get_user_model().objects.create_user('synthetic-accounts-indep-reviewer')
+        for action in Grant.objects.filter(case=c, user=a, active=True).values_list('action', flat=True):
+            Grant.objects.get_or_create(case=c, user=b, action=action)
+        refs = [register_reference(a, c.pk, f'finance:{who.username}', 'schema:psl/role-assignment/v1', {'role': 'Finance', 'user_id': who.pk}, e['policy_decision'].pk).ref
+                for who in (a, b)]
+        activate(a, c, 'D05.role_principal_assignments', refs, e['policy_decision'])
+        # the preparer cannot review their own source or rules either: the other person does
+        review = e['finance_review'].pk
+        analysis.review(b, c.pk, 'source', source.pk, 'Finance', 'approve', review, 'Source reviewed by the other person', rev(c))
+        for component, purpose in analysis.PURPOSE.items():
+            analysis.review(b, c.pk, purpose, configs[component].pk, 'Finance', 'approve', review, 'Rule reviewed by the other person', rev(c))
+        started = accounting.start
+        with patch.object(accounting, 'start', lambda *args: started(*args, stations=True)):
+            cls.work = configured(a, c, e, source, template, METRICS)['work']
+        factory.run_until_wait(cls.work.pk)
+        cls.url = f'/api/v1/work/{cls.work.pk}/accounts-stations'
+
+    def test_the_preparer_cannot_claim_or_approve_their_own_review_but_another_reviewer_can(self):
+        self.client.force_login(self.a)
+        read = self.client.get(self.url).json()
+        sent = self.client.post(self.url, {'action': 'send_for_review', 'expected_revision': read['work_revision'], 'expected_version': 0, 'choices': []}, content_type='application/json')
+        self.assertEqual(sent.status_code, 201, sent.content)
+        factory.run_until_wait(self.work.pk)
+        task = HumanTask.objects.get(case=self.c, kind='factory_accounting_review', status='open')
+        with self.assertRaises(PermissionDenied):
+            accounting.claim(self.a, task.pk, task.revision)
+        task.refresh_from_db()
+        self.assertIsNone(task.claimed_by_id)
+        task = accounting.claim(self.b, task.pk, task.revision)
+        accounting.decide(self.b, task.pk, task.revision, 'approve', self.e['finance_review'].pk, 'Checked by a different person')
+        factory.run_until_wait(self.work.pk)
+        self.work.refresh_from_db()
+        self.assertNotEqual(self.work.status, 'verified')        # the stations still have to be filled and published

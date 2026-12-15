@@ -155,6 +155,9 @@ def work_grant_scope(actor, *, include_native=False):
     scope |= Q(definition__in=CTO_LINES, case_id__in=cto_cases(actor).values('pk'))
 
     scope |= Q(definition='finance-payroll/v1', case_id__in=payroll_reader_cases(actor, PAYROLL_READ).values('pk'))
+    # 15 Dec 2026: a named recipient of a published BU report opens it to confirm receipt; the page shows the aggregate only.
+    from .factory_bu import recipient_work_ids
+    scope |= Q(definition='finance-bu/v1', pk__in=recipient_work_ids(actor))
     # The invoice the Finance Lead assigned this person to prepare, and a PMO starter's own invoice on a project they run
     # (factory_preparers: Finance prepares it, the starter follows its progress).
     scope |= Q(definition='pmo-finance/v1', preparer=actor)

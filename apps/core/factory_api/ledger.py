@@ -65,12 +65,17 @@ def detail(request, work_id):
         check = lineage.checks.order_by('-pk').first() if lineage else None
         decision = check.decisions.select_related('actor').order_by('-pk').first() if check else None
         rejected = decision and decision.verdict == 'reject'
+        # a recheck or a fresh start after the rejection reopens the check: the rejection is history, not the state
+        reopened = bool(rejected) and Audit.objects.filter(
+            case=work.case, action__in=('factory.ledger_recheck', 'factory.ledger_restarted'), data__work=work.pk,
+            created_at__gt=decision.created_at).exists()
+        rejected = rejected and not reopened
         options = []
         verified = None
         attachment = None
         active = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
         if check and not conflict:
-            if active and not rejected and actor.pk not in (lineage.actor_id, check.actor_id):
+            if active and not rejected and not reopened and actor.pk not in (lineage.actor_id, check.actor_id):
                 try:
                     domain.authority(actor, check)
                 except (PermissionDenied, ValidationError):
@@ -97,7 +102,7 @@ def detail(request, work_id):
         return {'expected_revision': work.revision, 'case_revision': work.case.revision,
                 'supplied': facts.supplied(evidence), 'amount': facts.amount(work.case, lineage), 'changed': facts.changes(lineage),
                 'finance_lead': facts.name(lead) if lead is not None and finance_lead_membership(lead, work.case) else None,
-                'stage': 'duplicate' if conflict else 'rejected' if rejected else panel['native']['stage'],
+                'stage': 'duplicate' if conflict else 'rejected' if rejected else 'recheck_open' if reopened else panel['native']['stage'],
                 'finding': panel['finding'], 'source_id': evidence.pk, 'source': source,
                 'lineage_id': lineage.pk if lineage else None, 'predecessor_id': data['predecessor_id'],
                 'conflict_id': conflict.pk if conflict else None, 'check_id': check.pk if check else None,
@@ -106,7 +111,7 @@ def detail(request, work_id):
                                     'reviewer': decision.actor.get_full_name() or decision.actor.get_username(),
                                     'at': decision.created_at} if decision else None,
                 'review_hold_code': 'independent_reviewer_required' if active and lineage and check and not conflict
-                    and not rejected and actor.pk in (lineage.actor_id, check.actor_id) else None,
+                    and not rejected and not reopened and actor.pk in (lineage.actor_id, check.actor_id) else None,
                 'review_options': options, 'can_observe': can_observe, 'verified': verified,
                 'verification_evidence': proof_rows(choices.filter(kind='quickbooks_verification')[:30]) if can_observe else [],
                 'review_evidence': proof_rows(public_evidence(choices.filter(kind__in=('finance_review', 'policy_decision')))[:30])

@@ -270,13 +270,14 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                 ? (() => {
                     const command = byId(FC.review)!;
                     const roleNow = f.review_roles.length === 1 ? f.review_roles[0] : role;
-                    const held = reviewHeld({ role: roleNow, evidence: chosen, note }, false);
+                    const held = reviewHeld({ role: roleNow, evidence: chosen, note });
                     const go = (verdict: string) => void send.run(command, reviewInputs({ role: roleNow, verdict, evidence: chosen, note }, false)).then((o) => o === 'sent' && (setChosen(''), setNote('')));
                     return {
                       form: (
                         <section className="fls-decide" aria-label="Your decision">
                           {f.review_roles.length > 1 && <Select label="Role" placeholder="Choose your role" options={f.review_roles.map((x) => ({ value: x, label: x }))} value={role || undefined} onChange={setRole} />}
-                          {evidence.status === 'ready' && evidence.choices.length > 0 ? <Select label="Evidence" placeholder="Choose the evidence" options={evidence.choices.map((c) => ({ value: String(c.id), label: c.label }))} value={chosen || undefined} onChange={setChosen} /> : <p className="st-foot">{evidence.status === 'loading' ? 'Loading the evidence…' : 'There is no evidence on file to attach to a decision yet.'}</p>}
+                          {evidence.status === 'ready' && evidence.choices.length > 0 ? <Select label="More evidence (optional)" placeholder="Choose the evidence" options={evidence.choices.map((c) => ({ value: String(c.id), label: c.label }))} value={chosen || undefined} onChange={setChosen} /> : null}
+                          <p className="st-foot">The forecast’s own calculation is kept as the record for this decision.</p>
                           <TextArea label="Reason, needed for every decision" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
                         </section>
                       ),

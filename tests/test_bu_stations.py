@@ -114,8 +114,12 @@ class BUStationTests(TestCase):
             Grant.objects.get_or_create(case=f['case'], user=reviewer, action=action)
         self.act(reviewer, {'action': 'review_report', 'verdict': 'return', 'note': ''}, 422)
         self.act(reviewer, {'action': 'review_report', 'verdict': 'approve'})
+        self.read(manager, 404)                # nothing is published to the recipient yet: the work does not show
         self.act(preparer, {'action': 'publish'})
         self.settle()
+        # the named recipient holds the report's own reads and no general factory read: they still open the report and confirm receipt
+        Grant.objects.filter(case=f['case'], user=manager, action='factory.read').update(active=False)
+        self.assertEqual({a for a in Grant.objects.filter(case=f['case'], user=manager, active=True).values_list('action', flat=True)} & {'factory.read'}, set())
         page = self.read(manager)
         self.assertEqual(page['view'], 'recipient')
         self.act(manager, {'action': 'receive'})

@@ -63,8 +63,10 @@ def record(actor, case_id, issue_id, amount, received_on, how, bank_reference, p
     case = lock_case(actor, case_id, 'finance.cash.record')
     require(actor, case, 'finance.read')
     issue = InvoiceIssue.objects.select_related('invoice__preparation__coverage').filter(pk=issue_id, invoice__case=case).first()
-    if issue is None or issue.invoice.preparation.kind != signed_billing.KIND:
+    if issue is None:
         raise ValidationError('Choose the issued invoice this payment is for.')
+    if issue.invoice.preparation.kind != signed_billing.KIND:
+        raise ValidationError('This invoice is not for a signed SOW, so a payment cannot be recorded against it. Payments are recorded only on invoices raised from a signed SOW.')
     amount = _amount(amount)
     how = _text(how, 'how it was paid', 100)
     bank_reference = _text(bank_reference, 'the bank reference', 100)

@@ -17,7 +17,7 @@ from importlib import import_module
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TransactionTestCase
 from django.utils import timezone
@@ -176,6 +176,13 @@ class FinanceLeadInvoiceLineTests(FinanceLeadInvoiceLine, TransactionTestCase):
         by_hand = invoice_sends.record_sent(lead, c.pk, issue.pk, 'by_hand', 'Client finance office', today)
         self.assertEqual((by_hand.status, by_hand.kind), ('sent', 'recorded'))
         self.assertEqual(invoice_state.of_invoice(issue.invoice)['code'], 'sent')
+
+        # An invoice that is not a signed-SOW stage invoice is refused with that reason, not with "choose the issued invoice".
+        with mock.patch.object(payment_records.signed_billing, 'KIND', 'not_a_signed_sow_stage'):
+            with self.assertRaisesMessage(ValidationError, 'not for a signed SOW'):
+                payment_records.record(lead, c.pk, issue.pk, '1000.00', today, 'Bank transfer', 'GTB-0')
+        with self.assertRaisesMessage(ValidationError, 'Choose the issued invoice'):
+            payment_records.record(lead, c.pk, 0, '1000.00', today, 'Bank transfer', 'GTB-0')
         with mock.patch('adapters.case_uploads.put'):                      # the private file store (provider)
             part = payment_records.record(lead, c.pk, issue.pk, '2000000.00', today, 'Bank transfer', 'GTB-1',
                                           proof=SimpleUploadedFile('remittance.pdf', b'%PDF-1.4 remittance advice'))

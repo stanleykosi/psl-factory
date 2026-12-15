@@ -19,6 +19,19 @@ export function EvidenceSelect({ evidence, value, onChange, label = 'Evidence' }
   return <Select label={label} placeholder="Choose the evidence" options={evidence.choices.map((c) => ({ value: String(c.id), label: c.label }))} value={value} onChange={onChange} />;
 }
 
+// The verdict needs no evidence of its own: any evidence on file may be attached, and with none the forecast's own record stands.
+function ReviewEvidence({ evidence, value, onChange }: { evidence: ForecastEvidence; value: string; onChange: (v: string) => void }) {
+  if (evidence.status === 'ready' && evidence.choices.length > 0) {
+    return (
+      <>
+        <Select label="More evidence (optional)" placeholder="Choose the evidence" options={evidence.choices.map((c) => ({ value: String(c.id), label: c.label }))} value={value} onChange={onChange} />
+        <p className="wr-line">{TEXT.ownRecord}</p>
+      </>
+    );
+  }
+  return <p className="wr-line">{TEXT.ownRecord}</p>;
+}
+
 const VERDICTS = [
   ['approve', 'primary'],
   ['return', 'secondary'],
@@ -29,7 +42,7 @@ export function ReviewForm({ send, command, roles, group, evidence }: { send: Se
   const [role, setRole] = useState(roles.length === 1 ? roles[0] : '');
   const [chosen, setChosen] = useState('');
   const [note, setNote] = useState('');
-  const held = reviewHeld({ role, evidence: chosen, note }, group);
+  const held = reviewHeld({ role, evidence: chosen, note });
   const why = pressReason(send, command, held);
   const whyId = useId();
   // the heading names the role as the read sends it (several roles: the plain word)
@@ -52,7 +65,7 @@ export function ReviewForm({ send, command, roles, group, evidence }: { send: Se
       ) : (
         <Select label="Role" placeholder="Choose your role" options={roles.map((r) => ({ value: r, label: r }))} value={role} onChange={setRole} />
       )}
-      {!group && <EvidenceSelect evidence={evidence} value={chosen} onChange={setChosen} />}
+      {!group && <ReviewEvidence evidence={evidence} value={chosen} onChange={setChosen} />}
       <TextArea label="Note (needed)" limit={NOTE_LIMIT} value={note} onChange={(ev) => setNote(ev.target.value)} />
       {why !== null && (
         <p id={whyId} className="wr-line">

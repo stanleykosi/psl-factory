@@ -353,7 +353,7 @@ def human_action(actor, work_id, expected, case_expected, scenario_id, action, d
             raise ValidationError('Choose this work exact group artifact')
         result=group_forecast.review(actor,w.case_id,binding.version_id,data['role'],data['verdict'],data['reason'],case_expected)
     elif action == 'review':
-        result = forecast.review(actor,w.case_id,r.pk,data['role'],data['verdict'],data['evidence'].pk,data['reason'],case_expected)
+        result = forecast.review(actor,w.case_id,r.pk,data['role'],data['verdict'],data['evidence'].pk if data.get('evidence') else None,data['reason'],case_expected)
     elif action == 'priority':
         result = forecast.prioritize(actor,w.case_id,r.pk,data['role'],data['reference'],data['description'],data['owner'].pk,data['due_at'],data['evidence'].pk,data['reason'],case_expected)
     elif action == 'support':

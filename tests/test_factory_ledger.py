@@ -228,6 +228,27 @@ class FactoryLedgerTests(TestCase):
         fresh=verify(f,w,{'incumbent_version':'sync-2'});review(f,fresh)
         self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         self.assertEqual(self.client.get(url).json()['check_id'], fresh.pk)
+    def test_after_a_rejection_a_recheck_reopens_the_check_and_refusals_use_plain_words(self):
+        self.start();self.advance();f=self.f;w=flow.lineage(self.work)
+        check=verify(f,w);review(f,check,'reject');self.advance()
+        url = f'/api/v1/work/{self.work.pk}/incumbent-reference'
+        def post(body,user=f['actor']):
+            self.client.force_login(user);page=self.client.get(url).json()
+            return self.client.post(url,{'expected_revision':page['expected_revision'],'case_revision':page['case_revision'],**body},content_type='application/json')
+        self.client.force_login(f['reviewer'])
+        self.assertEqual(self.client.get(url).json()['stage'],'rejected')
+        # "restart" is only for stopped work: the refusal says so without internal words
+        refused=post({'action':'restart','reason':'Try again'})
+        self.assertEqual(refused.status_code,422,refused.content)
+        self.assertIn('only for work that was stopped',refused.json()['message'])
+        self.assertNotIn('settled',refused.json()['message'])
+        recheck=post({'action':'recheck','reason':'The reference was fixed in QuickBooks'})
+        self.assertEqual(recheck.status_code,201,recheck.content)
+        self.client.force_login(f['reviewer'])
+        reopened=self.client.get(url).json()
+        self.assertEqual(reopened['stage'],'recheck_open')
+        self.assertEqual(reopened['review_options'],[])
+    
     def test_cancellation_no_capture_and_unknown_command(self):
         self.start();f=self.f;factory.manage(f['actor'],self.work.pk,self.work.revision,'cancel');self.advance();self.assertEqual(self.work.status,'cancelled');self.assertEqual(LedgerLineage.objects.count(),0)
         with self.assertRaises(ValidationError):flow.command(f['reviewer'],self.work.pk,self.work.revision,rev(f['case']),'review',1,f['e'].pk,'approve')
@@ -337,6 +358,7 @@ class FactoryLedgerResolutionTests(FactoryLedgerTests):
     test_typed_human_commands_and_stale_revisions=None
     test_duplicate_claim_and_revoked_verifier_hold_current_output=None
     test_cancellation_no_capture_and_unknown_command=None
+    test_after_a_rejection_a_recheck_reopens_the_check_and_refusals_use_plain_words=None
     test_exact_http_intake_and_commands_reject_extra_fields=None
     test_recheck_current_observation_reuses_lineage_and_budget=None
     test_existing_native_lineage_is_reused_not_recaptured=None

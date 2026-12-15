@@ -212,7 +212,7 @@ def act(work,choice,value,latest,missing,tasks,jobs):
 def command(actor,work_id,expected,case_expected,action,target=None,evidence=None,verdict=None,*,outcome=None,reason=''):
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION);access(actor,w.case,'factory.read',DEFINITION)
-    if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('Refresh active incumbent work')
+    if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('This work changed or was stopped since you opened the page. Refresh the page and try again.')
     settled(w);s=match(w,lineage(w),actor)
     if action=='observe':
         if target!=s.pk:raise ValidationError('Exact selected lineage required')
@@ -234,7 +234,7 @@ def command(actor,work_id,expected,case_expected,action,target=None,evidence=Non
 def correct(actor,work_id,expected,case_expected,evidence_id,predecessor_id,reason):
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION);access(actor,w.case,'factory.manage',DEFINITION);c=native.locked(actor,w.case_id,'evidence.add',case_expected);w.case=c
-    if type(expected) is not int or w.revision!=expected or w.cancel_requested:raise ValidationError('Refresh active incumbent work')
+    if type(expected) is not int or w.revision!=expected or w.cancel_requested:raise ValidationError('This work changed or was stopped since you opened the page. Refresh the page and try again.')
     settled(w)
     if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Bounded correction rationale required')
     old=source(w,actor,False)[0];new,e,body=inputs(actor,c,evidence_id,predecessor_id);s=lineage(w)
@@ -280,9 +280,9 @@ def recheck(actor,work_id,expected,case_expected,reason):
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.manage',DEFINITION);w.case=native.locked(actor,w.case_id,'factory.manage',case_expected)
-    if type(expected) is not int or w.revision!=expected or w.cancel_requested:raise ValidationError('Refresh active incumbent work')
+    if type(expected) is not int or w.revision!=expected or w.cancel_requested:raise ValidationError('This work changed or was stopped since you opened the page. Refresh the page and try again.')
     settled(w)
-    if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Bounded recheck rationale required')
+    if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Say why the check needs to be done again, in up to 2,000 characters.')
     source(w,actor);w.status='ready';w.finding='';w.revision+=1;w.save();event(actor,w.case,'factory.ledger_recheck',work=w.pk,reason=reason);return w
 
 @transaction.atomic
@@ -291,7 +291,7 @@ def restart(actor,work_id,expected,case_expected,reason):
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.manage',DEFINITION);w.case=native.locked(actor,w.case_id,'factory.manage',case_expected)
-    if type(expected) is not int or w.revision!=expected or w.status!='cancelled':raise ValidationError('Refresh settled cancelled work')
+    if type(expected) is not int or w.revision!=expected or w.status!='cancelled':raise ValidationError('Start again is only for work that was stopped. This work is not stopped, or it changed since you opened the page. Refresh the page and try again.')
     settled(w)
-    if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Bounded fresh instruction required')
+    if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Say why you are starting this work again, in up to 2,000 characters.')
     source(w,actor,False);w.status='ready';w.cancel_requested=False;w.finding='';w.revision+=1;w.save();event(actor,w.case,'factory.ledger_restarted',work=w.pk,reason=reason);return w
