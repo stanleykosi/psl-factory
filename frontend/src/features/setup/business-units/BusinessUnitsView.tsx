@@ -64,7 +64,7 @@ function Units({ caseId, read, refresh }: { caseId: string; read: BusinessUnitsR
         </ul>
         {!read.confirmed && <p className="setup-help">Nobody has confirmed these yet. Until an administrator saves them, the Business-unit report says “PSL to confirm” for the number of units.</p>}
         {read.confirmed && read.set_at && <p className="setup-help">Set by {read.set_by ?? 'the factory'} on {formatDayTime(read.set_at)}.</p>}
-        <p className="setup-help">Revenue that does not come from a connected line still comes from the revenue map and QuickBooks. Anything unmapped stays Finance’s call in the report.</p>
+        <p className="setup-help">Revenue that does not come from a connected line still comes from the revenue map and the accounting connection. Anything unmapped stays Finance’s call in the report.</p>
       </Panel>
 
       {read.can_edit ? (
