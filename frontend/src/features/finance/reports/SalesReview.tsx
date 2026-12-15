@@ -54,7 +54,7 @@ export function SalesReview({scope,period,kind,review,source,complete,disabled,s
       {review.count>0 && <>
         <strong>1. Get the sales sheet</strong>
         <p>It includes the journal, date, report line and signed amount for each sale since January.
-          Columns F to K are for your review.</p>
+          Review columns F to K. Choose the product and unit from the lists in the sheet.</p>
         <Checkbox label="Include the sales descriptions from the books in my private copy"
           checked={descriptions} disabled={locked} onChange={()=>setDescriptions(v=>!v)} />
         {descriptions && <small>Keep this file in Finance. Descriptions are checked again at download and left out of the saved sales records.</small>}
@@ -70,6 +70,7 @@ export function SalesReview({scope,period,kind,review,source,complete,disabled,s
           <p>{review.products.join(', ')}</p>
           <p>Choose from {review.units.join(', ')}.</p>
           <p>Enter a checked activity reference only if it supports that exact share. Leave it empty otherwise.
+            If an activity belongs to a different team, put the approval reference in column M.
             Use the separate sales file for adjustments that belong to a different month.</p>
         </details>
         {complete ? <>

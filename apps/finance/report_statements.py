@@ -91,7 +91,7 @@ def transactions(run):
                 elif r.get('posting'):
                     value = Decimal(r['posted_amount'])
                     why = (f"{r['customer']} · {r['unit']} · {r['product']} · "
-                           f"reviewed share of sales posted on {r['posted_date']}")
+                           f"journal {r['journal']} line {r['journal_line']} posted on {r['posted_date']}")
                 else:
                     value = Decimal(money(Decimal(r['quantity'])*Decimal(r['rate'])))
                     why = r['customer']+' · '+r['quantity']+' × '+r['rate']

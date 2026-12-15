@@ -35,6 +35,7 @@ class Layout:
     def __init__(self):
         self.sheets = defaultdict(lambda:defaultdict(dict))
         self.heading = set()
+        self.choices = defaultdict(dict)
 
     def set(self, sheet, address, value):
         column = address.rstrip('0123456789')
@@ -78,6 +79,21 @@ class Layout:
             hidden = name=='INCOME LINE' and i>2 and col(i) not in occupied
             ET.SubElement(cols,MAIN+'col',min=str(i),max=str(i),width=str(widths[col(i)]),customWidth='1',
                           hidden='1' if hidden else '0')
+        if choices := self.choices.get(name):
+            # Choice lists contain fixed template labels only. Never interpolate source text into formula1.
+            last = max(self.sheets[name])
+            ET.SubElement(root,MAIN+'autoFilter',ref=f'A1:{col(len(self.sheets[name][1]))}{last}')
+            validations = ET.SubElement(root,MAIN+'dataValidations',count=str(len(choices)))
+            for column, options in choices.items():
+                labels = ','.join(options)
+                if len(labels)>253 or any(not v or not v.replace('_','').replace(' ','').isalnum() for v in options):
+                    raise ValidationError('Check the choices in the Finance template.')
+                title = self.sheets[name][1][column]
+                rule = ET.SubElement(validations,MAIN+'dataValidation',type='list',allowBlank='1',
+                                     showErrorMessage='1',errorTitle=title,error='Choose a value from the list.',
+                                     showInputMessage='1',promptTitle=title,prompt='Choose from the list.',
+                                     sqref=f'{column}2:{column}{last}')
+                ET.SubElement(rule,MAIN+'formula1').text = '"'+labels+'"'
         return pack(root)
 
     def render(self):

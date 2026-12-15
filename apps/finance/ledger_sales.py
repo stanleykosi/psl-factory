@@ -18,9 +18,9 @@ from .report_layout import Layout
 from .report_models import ReportLedgerSource
 
 COLUMNS = ('Journal','Line','Posted','Report line','Posted NGN','Customer','Product','Unit',
-           'Date earned','Share NGN','Activity','Reference','Description')
+           'Date earned','Share NGN','Activity','Reference','Classification reference','Description')
 SHEET = 'Sales review'
-MAX_ROWS = 4500
+MAX_ROWS = 4000  # 14 fields per line, within the bounded worksheet reader.
 
 
 def require(condition, message):
@@ -91,6 +91,7 @@ class Review:
     def workbook(self, notes=None):
         book = Layout()
         book.row(SHEET,1,COLUMNS,True)
+        book.choices[SHEET] = {'G':inputs.PRODUCTS, 'H':inputs.UNITS}
         n = 1
         for ref, item in self.by_reference.items():
             for old in self.suggestions.get(signature(item)) or [{}]:
@@ -100,7 +101,7 @@ class Review:
                     item['journal'],item['line'],item['date'],item['code'],Decimal(item['amount']),
                     old.get('customer',''),old.get('product',''),old.get('unit',''),old.get('date',item['date']),
                     Decimal(old.get('posted_amount',item['amount'])),old.get('activity',''),
-                    ref,(notes or {}).get(item['ref'],'')])
+                    ref,old.get('classification_ref',''),(notes or {}).get(item['ref'],'')])
         raw = book.render()
         require(len(raw)<=case_uploads.LIMIT,'Use the sales input file for this volume.')
         return raw
@@ -117,7 +118,7 @@ class Review:
         for n, fields in enumerate(rows[1:], 2):
             prefix = f'Sales row {n}. '
             require(len(fields)==len(COLUMNS),prefix+'Check the number of columns.')
-            journal,line,day,code,gross,customer,product,unit,earned,share,activity,ref,_ = (
+            journal,line,day,code,gross,customer,product,unit,earned,share,activity,ref,basis,_ = (
                 cell.strip() for cell in fields)
             item = self.by_reference.get(ref)
             require(item is not None,
@@ -130,8 +131,8 @@ class Review:
             total, value = Decimal(gross),Decimal(share)
             require(total==Decimal(item['amount']) and value and (value>0)==(total>0),
                     prefix+'Keep the posted amount and use the same sign for each share.')
-            require(customer and len(customer)<=120 and len(activity)<=100 and
-                    not re.search(r'[\x00-\x1f]',customer+activity),prefix+'Check the customer and activity reference.')
+            require(customer and len(customer)<=120 and len(activity)<=100 and len(basis)<=120 and
+                    not re.search(r'[\x00-\x1f]',customer+activity+basis),prefix+'Check the customer and references.')
             require(product in inputs.PRODUCTS, prefix+'Choose a listed product.')
             require(unit in inputs.UNITS, prefix+'Choose a listed reporting unit.')
             try:
@@ -148,7 +149,8 @@ class Review:
             totals[ref] += value
             parts[ref] += 1
             records.append(dict(date=earned,reference=f'Sale-{ref}-{parts[ref]}',customer=customer,code=code,
-                product=product,unit=unit,quantity='',rate='',activity=activity,classification_ref='',
+                product=product,unit=unit,quantity='',rate='',activity=activity,classification_ref=basis,
+                journal=journal,journal_line=line,
                 posted_amount=money(value),posting=signature(item),posted_date=day))
         for ref, item in self.by_reference.items():
             label = f"Journal {item['journal']} line {item['line']}"

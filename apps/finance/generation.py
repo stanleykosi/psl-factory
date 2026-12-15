@@ -244,9 +244,9 @@ class Run:
                 continue
             names, source_rows = report_invoices.source_rows(s,b,inputs.columns(s),self.rows[s])
             if s=='sales' and s in self.ledger:
-                names = names + ['posted_date','posted_amount']
+                names = names + ['journal','journal_line','posted_date','posted_amount']
             for index,r in enumerate(source_rows):
-                page,offset = divmod(index,5000)
+                page,offset = divmod(index,3500 if len(names)>11 else 5000)
                 n = offset+3
                 if not offset:
                     sheet = 'Source '+s+(' '+str(page+1) if page else '')

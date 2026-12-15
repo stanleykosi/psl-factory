@@ -71,13 +71,17 @@ const postedSales = {
   sales_review:{pin:'sales-proof',count:23,carried:4,accepted:false,message:'Check these 23 entries.',
     products:['lending','it'],units:['Bank','IT Services']},
 };
-const salesInput = [{...inputs[0],source:'sales',title:'Sales earned',version:2,prior:'50',status:'ready'}];
+const salesInput = [{...inputs[0],source:'sales',title:'Sales earned',version:2,prior:'50',status:'received'}];
 
 it('asks for sales descriptions only by choice and holds confirmation during the month',async()=>{
-  vi.stubGlobal('fetch',async()=>reply({inputs:salesInput,checks:[],books:{...postedSales,complete:false}}));
+  const sales=[{...salesInput[0],version:0,prior:'0',status:'missing'}];
+  vi.stubGlobal('fetch',async()=>reply({inputs:sales,checks:[],books:{...postedSales,complete:false}}));
   render(<Generate {...props} kind="units"/>);
   fireEvent.click(await screen.findByRole('button',{name:/Sales by customer and unit.*23 entries/i}));
   expect(screen.getByText('Check these 23 entries.')).toBeTruthy();
+  expect(screen.getByText('Review posted sales or add a file')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Check sales earned'})).toBeNull();
+  expect(screen.queryByText('Received')).toBeNull();
   const include=screen.getByLabelText(/Include the sales descriptions/) as HTMLInputElement;
   expect(include.checked).toBe(false);
   fireEvent.click(include);

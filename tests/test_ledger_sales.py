@@ -9,7 +9,7 @@ from adapters import quickbooks_reports as qb
 from adapters.quickbooks_sales import Sales
 from apps.core.models import Audit
 from apps.finance import generation, ledger_layout, ledger_sales, report_inputs, report_ledger, reports
-from apps.finance.report_books import Book
+from apps.finance.report_books import Book, MAIN, xml
 from apps.finance.report_layout import Layout
 from apps.finance.report_models import ReportInput, ReportLedgerReading
 from . import test_finance_report_ledger as base
@@ -93,12 +93,16 @@ class PostedSales(TestCase):
         book = Book(response.content)
         self.assertEqual(list(book.paths),['Sales review'])
         self.assertNotIn('Synthetic',str(book.read('Sales review')))
+        template = xml(book.archive.read(book.paths['Sales review']))
+        self.assertEqual([x.get('sqref') for x in template.iter(MAIN+'dataValidation')],['G2:G3','H2:H3'])
+        self.assertEqual(template.find(MAIN+'autoFilter').get('ref'),'A1:N3')
         lines = report_inputs.read_rows('sales',SimpleUploadedFile('sales.xlsx',response.content),
                                         response.content,headings=ledger_sales.COLUMNS)
         self.assertEqual(lines[1][3:5],['baas','1100.00'])
         self.assertEqual(lines[2][3:5],['baas','-100.00'])
         lines[1][5:8]=['Synthetic One','verification','BaaS']
         lines[2][5:8]=lines[1][5:8]
+        lines[1][-2]='Finance-1'
         lines[1][-1]='Private note left in review file'
         return lines
 
@@ -127,6 +131,9 @@ class PostedSales(TestCase):
         self.assertEqual([r['posted_amount'] for r in batch.records],['900.00','-100.00','200.00'])
         self.assertFalse(any(r['quantity'] or r['rate'] for r in batch.records))
         self.assertNotIn('Private note',str(batch.records))
+        self.assertEqual(batch.records[0]['classification_ref'],'Finance-1')
+        self.assertEqual(batch.records[1]['journal'],'A2')
+        self.assertEqual(batch.records[1]['journal_line'],'1')
         self.assertEqual(self.preview('units')['carried'],2)
         self.assertTrue(self.preview()['accepted'])
         self.assertEqual(self.confirm(lines,prior=str(old.pk)).status_code,409)

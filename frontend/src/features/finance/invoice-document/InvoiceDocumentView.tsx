@@ -47,6 +47,10 @@ export function InvoiceDocumentView({ caseId, invoiceId }: { caseId: string; inv
     setState({status:'ready',invoice});
   };
   return <>
+    <div className="invdoc-toolbar">
+      <Link href="/finance/payments" quiet>← Invoices and payments</Link>
+      <Link href={`/projects/${caseId}/money`} quiet>Project money</Link>
+    </div>
     <ClientDelivery key={`${caseId}/${invoiceId}`} caseId={caseId} invoice={state.invoice} reload={reload} />
     <InvoiceDocument invoice={state.invoice} />
   </>;
