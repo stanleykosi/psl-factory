@@ -3,7 +3,6 @@ import json
 from copy import deepcopy
 from unittest.mock import patch
 from django.test import TestCase,Client
-from django.urls import reverse
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError
 from apps.core.models import Audit,Evidence
@@ -87,13 +86,34 @@ class LedgerReviewPreviewTests(TestCase):
             with self.assertRaises(ValidationError):pilot_binding_validators.validate(contract,raw)
             with self.assertRaises(DatabaseError),transaction.atomic():PilotBinding.objects.create(contract=contract,actor=self.a,payload=raw,sha256='a'*64)
     def test_http_csrf_and_observer_revoked_choices(self):
-        contract,value=self.contract();client=Client(enforce_csrf_checks=True);client.force_login(self.a)
-        url=reverse('pilot_bindings',args=[self.c.pk,contract.pk])
-        self.assertEqual(client.post(url,{}).status_code,403)
+        client=Client(enforce_csrf_checks=True)
+        client.force_login(self.a)
+        token=client.get('/api/v1/session').json()['csrf_token']
+        url=f'/api/v1/projects/{self.c.pk}/incumbent-evidence'
+        body={'kind':'ledger_resolution_review','case_revision':rev(self.c),'value':'Synthetic review evidence'}
+        before=self.state()
+        denied=client.post(url,body,content_type='application/json')
+        self.assertEqual((denied.status_code,denied.json()['code']),(403,'csrf_failed'))
+        self.assertEqual(self.state(),before)
+        stored=client.post(url,body,content_type='application/json',HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(stored.status_code,201,stored.content)
+        proof=Evidence.objects.get(case=self.c,pk=stored.json()['id'],kind=body['kind'])
+        self.assertEqual(proof.body,body['value'])
+        self.assertFalse(LedgerDecision.objects.exists())
+
+        contract,value=self.contract()
+        allowed=BindingForm(self.a,contract)
+        self.assertTrue(allowed.fields['ledger_check_id'].queryset.filter(pk=self.x.pk).exists())
+        self.assertTrue(allowed.fields['ledger_review_evidence_id'].queryset.filter(pk=self.e.pk).exists())
+        self.assertFalse(allowed.fields['ledger_review_evidence_id'].queryset.filter(pk=proof.pk).exists())
         Grant.objects.filter(case=self.c,user=self.a,action='ledger.read').update(active=False)
         form=BindingForm(self.a,contract)
         self.assertFalse(form.fields['ledger_check_id'].queryset.exists());self.assertFalse(form.fields['ledger_review_evidence_id'].queryset.exists())
         with self.assertRaises(PermissionDenied):pilot_bindings.configure(self.a,self.c.pk,contract.pk,value)
+        body['case_revision']=rev(self.c)
+        revoked=client.post(url,body,content_type='application/json',HTTP_X_CSRFTOKEN=token)
+        self.assertEqual((revoked.status_code,revoked.json()['code']),(403,'forbidden'))
+        self.assertEqual(Evidence.objects.filter(case=self.c,kind=body['kind']).count(),1)
 
     def test_cross_tenant_subject_is_held_even_with_grants_on_both_cases(self):
         from apps.core.models import Case

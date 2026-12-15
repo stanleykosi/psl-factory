@@ -2,7 +2,7 @@ import json
 from django.test import TestCase,override_settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
-from django.urls import reverse
+from apps.core.evidence_access import public_timeline
 from apps.identity.models import Grant
 from apps.workflows import operator_inventory as inv,operator_recovery as ops,readiness as rd,readiness_delivery as rw
 from apps.workflows.readiness_models import IntegrationObservation
@@ -61,14 +61,26 @@ class LedgerOperationsTests(TestCase):
   with endpoint() as remote:
    j=self.reserve();enroll(f,j);remote['lose_response']=True;worker.run_once(f['case'].pk);j.refresh_from_db();self.assertEqual(j.status,'unknown')
    Grant.objects.filter(case=f['case'],user=f['actor'],action__in=['ledger.private.read','integration.select']).update(active=False);remote['lose_response']=False;worker.run_once(f['case'].pk);j.refresh_from_db();self.assertEqual(j.status,'confirmed');self.assertEqual(len(remote['private_inputs']),1);self.assertEqual(gateway.Receipt.objects.filter(job=j).count(),1)
- def test_revocation_hides_cached_inventory_contract_probe_manifest_and_ui(self):
+ def test_revocation_hides_cached_inventory_contract_probe_and_manifest(self):
   f=self.f
   with endpoint():j=self.reserve();enroll(f,j,False)
-  ops.snapshot(f['actor'],f['case'].pk,'cached');m=inv.bundle(f['actor'],f['case'],200);Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
-  self.assertFalse(any(x['family']=='ledgerdata' for x in inv.jobs(f['actor'],f['case'])[0]))
+  actor,case,contract=f['actor'],f['case'],f['native_contract']
+  cached=ops.snapshot(actor,case.pk,'cached')
+  self.assertEqual(ops.snapshot(actor,case.pk,'cached').pk,cached.pk)
+  self.assertTrue(rd.visible_contracts(actor,case).filter(pk=contract.pk).exists())
+  self.assertEqual([x['id'] for x in cached.manifest['jobs'] if x['family']=='ledgerdata'],[j.pk])
+  m=inv.bundle(actor,case,200)
+  Grant.objects.filter(case=case,user=actor,action='ledger.private.read').update(active=False)
+  ops.readable(actor,case)
+  rows,omitted,_=inv.jobs(actor,case)
+  self.assertIn('ledgerdata',omitted)
+  self.assertFalse(any(x['family']=='ledgerdata' for x in rows))
+  self.assertFalse(rd.visible_contracts(actor,case).filter(pk=contract.pk).exists())
+  with self.assertRaises(PermissionDenied):rd.contract_access(actor,contract)
+  with self.assertRaises(PermissionDenied):inv.readable_manifest(actor,case,dict(cached.manifest,case_id=str(case.pk)))
   for call in [lambda:ops.snapshot(f['actor'],f['case'].pk,'cached'),lambda:inv.readable_manifest(f['actor'],f['case'],m),lambda:rd.source_job(f['actor'],f['case'],'ledgerdata',j.pk),lambda:rw.reserve(f['actor'],f['case'].pk,f['native_contract'].pk,'denied','health')]:
    with self.assertRaises(PermissionDenied):call()
-  self.client.force_login(f['actor']);response=self.client.get(reverse('operations',args=[f['case'].pk]));self.assertEqual(response.status_code,200);self.assertNotContains(response,'cached');self.assertEqual(self.client.get(reverse('integration_source',args=[f['case'].pk,'contract',f['native_contract'].pk])).status_code,403)
+  self.assertFalse(public_timeline(case).filter(data__inventory=cached.pk).exists())
  def test_generic_agents_omit_private_jobs_and_native_guidance_has_no_effect(self):
   from apps.agents.operations import investigate
   from apps.agents.integrations import investigate as integrations
@@ -77,10 +89,39 @@ class LedgerOperationsTests(TestCase):
   with endpoint():j=self.reserve();enroll(f,j,False)
   gateway.Job.objects.filter(pk=j.pk).update(status='unknown');rw.reserve(f['actor'],f['case'].pk,f['native_contract'].pk,'health','health')
   self.assertFalse(investigate(f['actor'],f['case'].pk).result['job_findings']);self.assertFalse(integrations(f['actor'],f['case'].pk).result['probe_findings']);before=AgentRun.objects.count();self.assertEqual(private(f['actor'],f['case'].pk)['operator_checks'][0]['status'],'unknown');self.assertEqual(AgentRun.objects.count(),before)
- def test_http_operator_post_retries_exact_native_job_and_finance_links(self):
+ def test_authorised_retry_keeps_exact_job_and_finance_source_without_replay(self):
   f=self.f;operators(f)
-  with endpoint():
-   j=self.reserve();gateway.Job.objects.filter(pk=j.pk).update(status='held');self.client.force_login(f['actor']);url=reverse('operations',args=[f['case'].pk]);self.assertEqual(self.client.post(url,{'action':'recover','revision':rev(f['case']),'family':'ledgerdata','job_id':j.pk,'operation':'retry','reason':'Human checks original context'}).status_code,302);j.refresh_from_db();self.assertEqual(j.status,'pending');response=self.client.get(reverse('ledger_agents',args=[f['case'].pk]));self.assertContains(response,'Private operator recovery and readiness');self.assertEqual(response['Cache-Control'],'no-store')
+  actor,case=f['actor'],f['case']
+  with endpoint() as remote:
+   j=self.reserve()
+   gateway.Job.objects.filter(pk=j.pk).update(status='held')
+   original=(j.operation_key,j.intent,j.attempts)
+   args=(case.pk,'ledgerdata',j.pk,'retry','Human checks original context')
+   with self.assertRaises(PermissionDenied):ops.recover(f['reviewer'],*args,expected=rev(case))
+   self.assertEqual(gateway.Job.objects.get(pk=j.pk).status,'held')
+   retried=ops.recover(actor,*args,expected=rev(case))
+   self.assertEqual((retried.pk,retried.status),(j.pk,'pending'))
+   self.assertEqual((retried.operation_key,retried.intent,retried.attempts),original)
+   with self.assertRaises(ValidationError):ops.recover(actor,*args,expected=rev(case))
+   self.assertEqual(gateway.reserve(actor,case.pk,j.projection_id,j.intent_key).pk,j.pk)
+   self.assertEqual(gateway.Job.objects.filter(projection=j.projection).count(),1)
+   self.assertEqual(case.audit.filter(action='agent.data.private_operator_recovery',data__job=j.pk).count(),1)
+   self.assertFalse(public_timeline(case).filter(action='agent.data.private_operator_recovery').exists())
+   row,=[row for row in inv.jobs(actor,case)[0] if row['family']=='ledgerdata']
+   self.assertEqual((row['id'],row['status'],row['source_url']),(j.pk,'pending',f'/projects/{case.pk}/accounts'))
+   self.assertNotIn('QB-101',json.dumps(row))
+   self.assertFalse(remote.get('private_inputs'))
+   self.assertTrue(worker.run_once(case.pk))
+   self.assertFalse(worker.run_once(case.pk))
+   j.refresh_from_db()
+   self.assertEqual(j.status,'confirmed')
+   self.assertEqual(gateway.Receipt.objects.filter(job=j,valid=True).count(),1)
+   self.assertEqual(len(remote['private_inputs']),1)
+  self.client.force_login(actor)
+  response=self.client.get(f'/api/v1/projects/{case.pk}/incumbent-resolutions')
+  self.assertEqual(response.status_code,200,response.content)
+  self.assertIn('no-store',response['Cache-Control'])
+  self.assertEqual([claim['id'] for claim in response.json()['claims']],[f['lineage'].pk])
  def test_historical_foreign_scope_revocation_blocks_cached_metadata_and_contract(self):
   from .ledger_resolution_helpers import second_case,propose,confirm,current
   from .ledger_helpers import capture,verify
@@ -114,5 +155,9 @@ class LedgerOperationsTests(TestCase):
   assessment=protection.assess(f['actor'],f['case'].pk,f['plan'].pk,'metadata-assessed')
   self.assertTrue(protection.report(f['actor'],f['case'].pk,assessment.pk)['recorded_documentary_complete'])
   self.assertEqual(export.manifest,restore.manifest);self.assertTrue(any(x['family']=='ledgerdata' for x in restore.manifest['jobs']));self.assertFalse(gateway.Receipt.objects.exists());self.assertNotIn('TX-001',json.dumps(restore.manifest));self.assertNotIn('quotes',json.dumps(restore.manifest));j.refresh_from_db();self.assertEqual(j.status,'pending')
-  Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False);self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('operator_artifact',args=[f['case'].pk,restore.pk])).status_code,403)
-  self.assertEqual(self.client.get(reverse('operator_report',args=[f['case'].pk,assessment.pk])).status_code,403)
+  inv.readable_manifest(f['actor'],f['case'],restore.manifest)
+  Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
+  ops.readable(f['actor'],f['case'],source=True)
+  with self.assertRaises(PermissionDenied):inv.readable_manifest(f['actor'],f['case'],restore.manifest)
+  with self.assertRaises(PermissionDenied):protection.report(f['actor'],f['case'].pk,assessment.pk)
+  self.assertFalse(gateway.Receipt.objects.exists())

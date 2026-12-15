@@ -386,7 +386,7 @@ Railway production uses `psl-production-api`, `psl-production-worker`, and `psl-
 
 ## Next.js developer handoff
 
-Start with the [Next.js handoff folder](handoffs/nextjs/README.md). It includes the OpenAPI 1.26.0 snapshot, generated types, screen-to-API map, original 262-state crosswalk and six-role permissions. Next.js owns navigation, sign-in, recovery and invitations through the API and same-origin proxy. The archived Django pages remain available for local comparison in [`legacy_ui/`](legacy_ui/README.md).
+Start with the [Next.js handoff](handoffs/nextjs/README.md) and the [current API contract](contracts/psl-factory.openapi.json). Next.js owns staff navigation, sign-in, account recovery and invitations. The [staff server](config/urls.py) handles API calls, health, signed Finance intake and protected downloads. The former Django page archive has been removed. The separate [recovery service](config/cold_urls.py) has its own sign-in and control pages.
 
 The acceptance deployment at `ba17acd9` established the original Django page cutover. [Acceptance contract](https://psl-design-web-design-acceptance.up.railway.app/api/v1/openapi.json) · [Test ledger](BUILD-TESTS.md)
 

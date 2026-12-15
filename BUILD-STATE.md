@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Verify staff and recovery boundaries
+
+Both Railway environments use the same application code. The former staff Django archive, preview switch and static client are gone. Staff sign-in and navigation run in Next.js. The [test ledger](BUILD-TESTS.md) records the separate recovery checks, workbook verification and live chat rehearsal.
+
 ## 15 December 2026 · Explain the age of a QuickBooks answer
 
 When a reading expires during a conversation, Chidi checks that input again. The chat and Excel download now show how many readings were reused and the earliest reading time. A missing result still has its own warning. Refresh requests a new observation for every input in the selected view.
@@ -390,7 +394,7 @@ The previous OpenAPI 1.24.0 release reached Railway production and design accept
 
 ## Django page separation
 
-The Django pages, templates and assets are archived in `legacy_ui/`. Both Railway API services run with `PSL_DJANGO_UI=0`. The runtime keeps the JSON routes, health check, signed Finance inbox and six authenticated file routes returned by the API. The 39 original cutover tests retain their Railway evidence and the final local API-only tests cover 1.24.0. The frontend developer connects the Next.js app using the published handoff. [Frontend handoff](handoffs/nextjs/README.md) · [Test ledger](BUILD-TESTS.md)
+The November cutover moved staff navigation to Next.js. The temporary Django archive and its preview switch were removed on 15 December. The signed Finance inbox and protected downloads remain available through the [staff routes](config/urls.py). See the [frontend handoff](handoffs/nextjs/README.md) and [test ledger](BUILD-TESTS.md).
 
 ## Next.js handoff prepared
 

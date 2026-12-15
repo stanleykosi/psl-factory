@@ -2,14 +2,14 @@ import copy,json
 from datetime import timedelta
 from django.test import TestCase
 from django.core.exceptions import ValidationError,PermissionDenied
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity.models import Grant
 from apps.core.services import add_evidence
 from apps.core.evidence_access import public_evidence,restricted
 from apps.agents.services import extract_evidence
-from apps.agents.models import AgentRun
+from apps.agents.models import AgentRun,CaseUpload
 from apps.agents import boundary as d,boundary_delivery as w
 from apps.policy.services import transition
 from .readiness_helpers import endpoint,evidence
@@ -60,12 +60,23 @@ class AgentDataTests(TestCase):
   f=self.f
   with endpoint() as remote:
    j=self.job();remote['lose_response']=True;self.work(j);self.assertEqual(j.status,'unknown');self.assertEqual(len(remote['private_inputs']),1);Grant.objects.filter(case=f['case'],user=f['actor'],action__startswith='agent.data.').update(active=False);d.Job.objects.filter(pk=j.pk).update(attempts=30);remote['lose_response']=False;self.work(j);self.assertEqual(j.status,'confirmed');self.assertEqual(len(remote['private_inputs']),1)
-   self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('private_result',args=[f['case'].pk,d.Receipt.objects.get(job=j).pk])).status_code,403)
+   receipt=d.Receipt.objects.get(job=j)
+   with self.assertRaises(PermissionDenied):d.inspect(f['actor'],f['case'].pk,receipt.pk)
+   reviewed=d.inspect(f['reviewer'],f['case'].pk,receipt.pk)
+   self.assertTrue(reviewed['valid'])
+   self.assertFalse(reviewed['currently_accepted'])
  def test_current_permissions_checked_before_send_and_private_read(self):
   f=self.f
   with endpoint() as remote:
    j=self.job();Grant.objects.filter(case=f['case'],user=f['actor'],action='agent.data.source').update(active=False);self.work(j);self.assertEqual(j.status,'held');self.assertNotIn('private_inputs',remote)
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('private_projection',args=[f['case'].pk,f['projection'].pk])).status_code,403);self.assertNotContains(self.client.get(reverse('private_evidence',args=[f['case'].pk])),'Milestone evidence reviewed.')
+  d.readable(f['actor'],f['case'])
+  with self.assertRaises(PermissionDenied):d.readable(f['actor'],f['case'],private=True)
+  with self.assertRaises(PermissionDenied):d.context(f['actor'],f['projection'])
+  self.client.force_login(f['actor'])
+  response=self.client.get(f"/api/v1/projects/{f['case'].pk}/documents")
+  self.assertEqual(response.status_code,200,response.content)
+  self.assertNotIn(f['input'].pk,[item['record_id'] for item in response.json()['sections'][0]['items']])
+  self.assertNotContains(response,'Milestone evidence reviewed.')
  def test_source_policy_and_provider_changes_invalidate_reserved_send(self):
   f=self.f
   with endpoint() as remote:
@@ -93,16 +104,48 @@ class AgentDataTests(TestCase):
    with self.assertRaises(DatabaseError),transaction.atomic():d.Job.objects.filter(pk=j.pk).update(intent={})
    with self.assertRaises(DatabaseError),transaction.atomic():d.Receipt.objects.filter(pk=r.pk).delete()
    with self.assertRaises(DatabaseError),transaction.atomic():d.ProjectionReview.objects.filter(projection=f['projection']).update(verdict='withdraw')
- def test_actual_ui_commands_capture_review_send_result_and_private_post_controls(self):
-  f=self.f;url=reverse('private_evidence',args=[f['case'].pk]);self.client.force_login(f['actor']);self.assertContains(self.client.get(url),'Reviewed private evidence')
-  with endpoint():
-   j=self.job();self.work(j);r=d.Receipt.objects.get(job=j);self.client.force_login(f['reviewer']);response=self.client.post(url,{'action':'result_review','revision':rev(f['case']),'receipt':r.pk,'verdict':'confirm','corrected':''});self.assertEqual(response.status_code,302);self.assertEqual(d.Review.objects.count(),1);self.assertTrue(self.client.get(reverse('private_result',args=[f['case'].pk,r.pk])).json()['currently_accepted'])
-  self.client.force_login(f['actor']);self.assertEqual(self.client.post(url,{'action':'capture','revision':rev(f['case']),'body':'New private note','source':'synthetic:ui'}).status_code,302);self.assertTrue(f['case'].evidence.filter(kind='agent_private_input',body='New private note').exists())
-  self.client.post(url,{'action':'capture','revision':rev(f['case']),'body':'rogue','source':'synthetic:ui','role':'CEO'});self.assertFalse(f['case'].evidence.filter(body='rogue').exists())
+ def test_native_private_projection_send_review_and_capture(self):
+  f=self.f
+  actor,case=f['actor'],f['case']
+  d.readable(actor,case,private=True)
+  projection=d.visible_projections(actor,case).get(pk=f['projection'].pk)
+  self.assertEqual(projection.payload['quotes'],['Milestone evidence reviewed.'])
+  with endpoint() as remote:
+   job=self.work(self.job())
+   self.assertEqual(job.status,'confirmed')
+   self.assertEqual([item['input'] for item in remote['private_inputs']],[projection.payload['quotes']])
+   receipt=d.Receipt.objects.get(job=job)
+   review=d.review_result(f['reviewer'],case.pk,receipt.pk,'confirm',expected=rev(case))
+   self.assertEqual(d.Review.objects.get().pk,review.pk)
+   result=d.inspect(f['reviewer'],case.pk,receipt.pk)
+   self.assertTrue(result['currently_accepted'])
+   self.assertEqual(result['reviewed_result']['provenance']['projection'],projection.pk)
+   self.assertFalse(result['business_effects_authorized'])
+  note=add_evidence(actor,case.pk,'agent_private_input','New private note','synthetic:capture',rev(case))
+  self.assertEqual(case.evidence.get(pk=note.pk,kind='agent_private_input').body,'New private note')
+  self.assertFalse(public_evidence(case.evidence.all()).filter(pk=note.pk).exists())
+
+ def test_private_capture_rejects_an_asserted_role_and_checks_the_current_writer(self):
+  actor,case=self.f['actor'],self.f['case']
+  self.client.force_login(actor)
+  response=self.client.post(f'/api/v1/cases/{case.pk}/files',{
+   'file':SimpleUploadedFile('private.txt',b'rogue',content_type='text/plain'),'role':'CEO'})
+  self.assertEqual(response.status_code,422,response.content)
+  self.assertEqual(response.json()['code'],'invalid_input')
+  self.assertEqual([field['name'] for field in response.json()['fields']],['role'])
+  self.assertFalse(CaseUpload.objects.filter(case=case).exists())
+  Grant.objects.filter(case=case,user=actor,action='evidence.add').update(active=False)
+  with self.assertRaises(PermissionDenied):
+   add_evidence(actor,case.pk,'agent_private_input','rogue','synthetic:capture',rev(case))
+  self.assertFalse(case.evidence.filter(body='rogue').exists())
  def test_case_scope_cannot_read_or_dispatch_foreign_projection(self):
-  f=self.f;other=fixture_data('foreign-private');self.client.force_login(other['actor'])
-  self.assertEqual(self.client.get(reverse('private_projection',args=[f['case'].pk,f['projection'].pk])).status_code,404)
+  f=self.f;other=fixture_data('foreign-private')
+  with self.assertRaises(PermissionDenied):d.readable(other['actor'],f['case'],private=True)
+  with self.assertRaises(ValidationError):d.projection_for(other['case'],f['projection'].pk)
+  self.assertEqual(list(d.visible_projections(other['actor'],other['case']).values_list('pk',flat=True)),
+                   [other['projection'].pk])
   with self.assertRaises(ValidationError):d.reserve(f['actor'],f['case'].pk,other['projection'].pk,'foreign')
+  self.assertFalse(d.Job.objects.exists())
  def test_rotation_holds_uncertain_job_instead_of_querying_new_provider(self):
   import os
   f=self.f
@@ -132,7 +175,17 @@ class AgentDataTests(TestCase):
   with self.assertRaises(ValidationError):subject(f['case'],f['input'].pk)
   with self.assertRaises(ValidationError):review_document(f['actor'],f['case'].pk,f['input'].pk,'accepted','Cannot turn private source into a generic review',rev(f['case']))
   timeline=public_timeline(f['case']);self.assertFalse(timeline.filter(data__evidence=f['input'].pk).exists());self.assertTrue(timeline.filter(action='evidence.added',data__evidence=f['sources']['plan'].pk).exists());self.assertTrue(timeline.filter(data__has_key='component').exists())
-  self.client.force_login(f['actor']);response=self.client.get(reverse('case',args=[f['case'].pk]));self.assertEqual(response.status_code,200);self.assertNotContains(response,f['input'].sha256);self.assertNotContains(response,'agent.data.projected');self.assertContains(response,f['sources']['plan'].sha256)
+  self.assertFalse(timeline.filter(data__sha256=f['input'].sha256).exists())
+  self.assertFalse(timeline.filter(action='agent.data.projected').exists())
+  self.assertTrue(timeline.filter(action='evidence.added',data__sha256=f['sources']['plan'].sha256).exists())
+  self.client.force_login(f['actor'])
+  response=self.client.get(f"/api/v1/projects/{f['case'].pk}/documents")
+  self.assertEqual(response.status_code,200,response.content)
+  ids={item['record_id'] for item in response.json()['sections'][0]['items']}
+  self.assertIn(f['sources']['plan'].pk,ids)
+  self.assertNotIn(f['input'].pk,ids)
+  self.assertNotContains(response,f['input'].sha256)
+  self.assertNotContains(response,'agent.data.projected')
  def test_malformed_utf8_response_is_unknown_and_recovers_original_receipt(self):
   f=self.f
   with endpoint() as remote:
