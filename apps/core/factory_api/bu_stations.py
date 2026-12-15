@@ -10,6 +10,7 @@ The totals are the native aggregate: a reader without private BU access gets no 
 """
 import calendar
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils import timezone
@@ -36,7 +37,7 @@ SAVES = BU_SAVED
 
 UNIT = obj({'unit': TEXT, 'amount': AMOUNT})
 RESULT = obj({'id': ID, 'kind': choice('event', 'staff'), 'status': choice('held', 'complete'), 'held': array(TEXT, limit=40),
-              'units': array(UNIT, limit=100), 'source_total': AMOUNT, 'allocated_total': AMOUNT, 'company_only': AMOUNT,
+              'units': array(UNIT, limit=100), 'your_call': array(UNIT, limit=100), 'source_total': AMOUNT, 'allocated_total': AMOUNT, 'company_only': AMOUNT,
               'residual': AMOUNT, 'conserved': BOOLEAN, 'company_total': AMOUNT, 'difference': AMOUNT,
               'currency': nullable(TEXT), 'period': nullable(TEXT)})
 SUBJECT = obj({'id': ID, 'kind': TEXT, 'purpose': TEXT})
@@ -84,6 +85,25 @@ def _units(result):
     return [{'unit': unit, 'amount': _amount(amount)} for unit, amount in (result.payload.get('by_bu') or {}).items()]
 
 
+def _one_list(case, native):
+    """The native totals on the Business units setting's list: one row per setting unit, a native name matched to it ignoring case and
+    spacing (rows naming the same unit are added; any unknown one makes it unknown). A native name that is no unit in the setting is
+    not shown as a second unit: it comes back separately as Chidi's "your call" item. Nothing is dropped or invented."""
+    key = lambda name: ' '.join(name.split()).casefold()
+    names = business_units.names(case)
+    rows = {key(n): [] for n in names}
+    your_call = []
+    for unit in native:
+        (rows[key(unit['unit'])] if key(unit['unit']) in rows else your_call).append(unit)
+    units = []
+    for name in names:
+        found = rows[key(name)]
+        amounts = [u['amount'] for u in found]
+        total = None if not found or any(a is None for a in amounts) else str(sum(Decimal(a) for a in amounts))
+        units.append({'unit': name, 'amount': total})
+    return units, your_call
+
+
 def _result(actor, work, selected):
     """The native result for a reader who may see private BU figures; None for any other reader."""
     try:
@@ -98,8 +118,9 @@ def _result(actor, work, selected):
     diff = domain.private_comparison_difference(value.get('source_total'), comparison.get('company_total'),
                                                 bool(row.metadata.get('comparison')) and comparison.get('reference') == row.metadata.get('comparison'))
     scope = row.metadata.get('scope') or {}
+    units, your_call = _one_list(work.case, _units(row))
     return {'id': row.pk, 'kind': row.kind, 'status': row.metadata['status'], 'held': list(row.metadata.get('codes') or [])[:40],
-            'units': _units(row), 'source_total': _amount(value.get('source_total')), 'allocated_total': _amount(value.get('allocated_total')),
+            'units': units, 'your_call': your_call, 'source_total': _amount(value.get('source_total')), 'allocated_total': _amount(value.get('allocated_total')),
             'company_only': _amount(value.get('company_only')), 'residual': _amount(value.get('residual')),
             'conserved': bool(value.get('conserved')), 'company_total': _amount(comparison.get('company_total')),
             'difference': diff.get('difference'), 'currency': scope.get('currency'), 'period': scope.get('period')}
@@ -199,7 +220,7 @@ def read(request, work_id):
         received = BUReceipt.objects.filter(report=report, actor=actor).exists() if report else False
         units = [{'unit': unit, 'amount': _amount(amount)} for unit, amount in (panel.get('totals') or {}).items()]
         out.update(view='recipient', period=panel.get('period'), currency=panel.get('currency'),
-                   result={'id': report.pk if report else 1, 'kind': 'staff', 'status': 'complete', 'held': [], 'units': units,
+                   result={'id': report.pk if report else 1, 'kind': 'staff', 'status': 'complete', 'held': [], 'units': units, 'your_call': [],
                            'source_total': None, 'allocated_total': None, 'company_only': None, 'residual': None, 'conserved': True,
                            'company_total': None, 'difference': None, 'currency': panel.get('currency'), 'period': panel.get('period')},
                    publish={'can_publish': False, 'published': True, 'publication_id': report.pk if report else None, 'recipients': [],

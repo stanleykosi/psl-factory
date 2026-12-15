@@ -81373,6 +81373,34 @@
                               },
                               "maxItems": 100
                             },
+                            "your_call": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "unit": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "unit",
+                                  "amount"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 100
+                            },
                             "source_total": {
                               "anyOf": [
                                 {
@@ -81465,6 +81493,7 @@
                             "status",
                             "held",
                             "units",
+                            "your_call",
                             "source_total",
                             "allocated_total",
                             "company_only",

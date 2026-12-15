@@ -65,6 +65,12 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
             <RowText label={u.unit}><Money value={u.amount} /></RowText>
           </FieldRow>
         ))}
+        {rowsOf.your_call.map((u) => (
+          <FieldRow key={`call-${u.unit}`} label={u.unit} why={`Chidi found “${u.unit}” in the sources, but it is no business unit in Setup. It is not added as a second unit. Add it in Setup, or decide where it belongs.`}>
+            <RowText label={u.unit}><Money value={u.amount} /></RowText>
+            <Tag tone="waiting">YOUR CALL</Tag>
+          </FieldRow>
+        ))}
         {rowsOf.company_only !== null && Number(rowsOf.company_only) !== 0 && (
           <FieldRow label="Company only" why="This amount belongs to no business unit.">
             <RowText label="Company only"><Money value={rowsOf.company_only} /></RowText>

@@ -101,7 +101,15 @@ class BUStationTests(TestCase):
         page = self.read(preparer)
         self.assertEqual(page['stage'], 'result_review')
         self.assertTrue(page['viewer']['can_see_figures'])
-        self.assertEqual([u['unit'] for u in page['result']['units']], ['alpha'])
+        # one list of units: the setting's. The native name alpha is no unit in it yet, so it is Chidi's "your call", not a second name
+        self.assertEqual([(u['unit'], u['amount']) for u in page['result']['units']], [('SaaS', None)])
+        self.assertEqual([u['unit'] for u in page['result']['your_call']], ['alpha'])
+        native = page['result']['your_call'][0]['amount']
+        case = self.f['case']
+        BusinessUnitSetting.objects.create(tenant=case.tenant, synthetic=case.synthetic, version=1, units=[{'name': 'Alpha', 'line': None}])
+        page = self.read(preparer)
+        self.assertEqual([(u['unit'], u['amount']) for u in page['result']['units']], [('Alpha', native)])
+        self.assertEqual(page['result']['your_call'], [])
         # a return needs a reason; the Finance Lead answers it and the totals are reviewed again
         self.act(preparer, {'action': 'decide', 'verdict': 'return', 'note': ''}, 422)
         self.act(preparer, {'action': 'decide', 'verdict': 'return', 'note': 'Check the alpha line.'})
@@ -164,3 +172,19 @@ class BUStationTests(TestCase):
             self.assertIn(response.status_code, (403, 404, 409), (body, response.content[:200]))
         stranger = get_user_model().objects.create_user('bu-stranger')
         self.read(stranger, 404)
+
+
+class OneListTests(TestCase):
+    def test_a_name_in_the_map_resolves_to_the_setting_unit_and_totals_show_exactly_one_saas_row(self):
+        from types import SimpleNamespace
+
+        from apps.core.factory_api.bu_stations import _one_list
+
+        case = SimpleNamespace(tenant='one-list', synthetic=True)
+        native = [{'unit': ' saas ', 'amount': '10.50'}, {'unit': 'SAAS', 'amount': '4.50'}, {'unit': 'Baas', 'amount': '3'}]
+        units, your_call = _one_list(case, native)
+        self.assertEqual(units, [{'unit': 'SaaS', 'amount': '15.00'}])
+        self.assertEqual(your_call, [{'unit': 'Baas', 'amount': '3'}])
+        # one unknown part makes the unit unknown; a unit with no native row is unknown, never 0
+        self.assertEqual(_one_list(case, [{'unit': 'SaaS', 'amount': None}, {'unit': 'saas', 'amount': '1'}])[0], [{'unit': 'SaaS', 'amount': None}])
+        self.assertEqual(_one_list(case, [])[0], [{'unit': 'SaaS', 'amount': None}])
