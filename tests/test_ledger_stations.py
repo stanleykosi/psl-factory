@@ -442,7 +442,7 @@ class LedgerStationTests(TestCase):
                 self.observe(reply, link=link)
             refused = self.confirm()
             self.assertEqual(refused.status_code, 422, refused.content)
-            self.assertIn('attach one PNG or PDF', refused.json()['detail'])
+            self.assertIn('attach one PNG or PDF', refused.json()['message'])
             claimed = self.confirm(extra={'quickbooks_read': 'true', 'proof_required': 'false', 'basis': 'quickbooks_read'})
             self.assertEqual(claimed.status_code, 422)
             self.assertFalse(LedgerCheck.objects.exists())
