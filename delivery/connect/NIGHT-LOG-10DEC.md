@@ -142,3 +142,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 02:38 #395 (forecast+schedules gaps) CI failed: rfp-submission wording guard ("Delivered") and chat forecast actions test; builder fixing. #397 Ledger gaps opened, checks running.
 - 02:49 Merged #397 Ledger gaps on green (Excel trial balance, QuickBooks amounts, entity-keyed units).
 - 03:10 Merged #395 Cash forecast + Schedules gaps on green.
+- 03:21 Local test setup: seed_psl_demo fails on main (D11.recipient_grant_refs [] now refused). Local E2E tester started: fixes the seed (own PR), then runs every Finance line + invoice line end to end on psl_fin_e2e through the real API; findings to scratchpad FINANCE-E2E-FINDINGS.md.
