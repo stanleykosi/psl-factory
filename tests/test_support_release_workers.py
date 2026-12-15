@@ -1,15 +1,13 @@
-import os,sys,subprocess
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from django.test import TransactionTestCase
 from django.db import close_old_connections,transaction
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from apps.core.models import Case
 from apps.identity.models import Grant
 from apps.baas import support_release as d,support_release_delivery as worker
 from adapters.support_response import InternalSupportResponseAdapter
-from .support_release_helpers import ready,packet,release
+from .support_release_helpers import ready,packet,release,run_support_worker
 from .readiness_helpers import endpoint
 
 class SupportReleaseWorkerTests(TransactionTestCase):
@@ -52,7 +50,5 @@ class SupportReleaseWorkerTests(TransactionTestCase):
   class LoseReply(InternalSupportResponseAdapter):
    def deliver(self,*args):super().deliver(*args);raise ConnectionError('lost reply')
   worker.run_once(f['case'].pk,LoseReply());Grant.objects.filter(case=f['case'],user=f['actor'],action='support.private.read').update(active=False)
-  env=dict(os.environ,DJANGO_SETTINGS_MODULE='config.settings',PYTHONIOENCODING='utf-8')
-  script="import django;django.setup();from django.conf import settings;from django.db import connections;settings.DATABASES['default']['NAME']='test_psl';connections.close_all();from django.core.management import call_command;call_command('work_support_responses',case='"+str(f['case'].pk)+"',limit=1)"
-  completed=subprocess.run([sys.executable,'-c',script],cwd=settings.BASE_DIR,env=env,capture_output=True,text=True,timeout=60)
+  completed=run_support_worker(f['case'].pk)
   self.assertEqual(completed.returncode,0,completed.stderr);j.refresh_from_db();self.assertEqual(j.status,'confirmed');self.assertEqual(d.Receipt.objects.count(),1)

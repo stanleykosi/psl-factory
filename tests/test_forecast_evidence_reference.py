@@ -91,21 +91,24 @@ class ForecastEvidenceReferenceTests(TestCase):
 
 class ForecastEvidenceReferenceUpgradeTests(TransactionTestCase):
     def test_backfill_preserves_bigint_cast_and_global_privacy(self):
+        # Create the source records with current permissions while the staff tables
+        # still exist. Only the scenario itself needs to predate reference indexing.
+        actor, case = setup_case()
+        other_actor, other_case = setup_case(username='other-forecast-owner')
+        legacy = capture_source(actor, case, 'Legacy string reference')
+        numeric = capture_source(actor, case, 'Numeric reference')
+        external = capture_source(other_actor, other_case, 'Cross-case historical reference')
+        public = capture_source(other_actor, other_case, 'Unrelated evidence')
         executor = MigrationExecutor(connection)
         leaves = executor.loader.graph.leaf_nodes()
-        executor.migrate([('finance', '0076_obligation_trigger_alias_repair')])
         try:
-            actor, case = setup_case()
-            other_actor, other_case = setup_case(username='other-forecast-owner')
-            legacy = capture_source(actor, case, 'Legacy string reference')
-            numeric = capture_source(actor, case, 'Numeric reference')
-            external = capture_source(other_actor, other_case, 'Cross-case historical reference')
-            public = capture_source(other_actor, other_case, 'Unrelated evidence')
-            original = ForecastScenario.objects.create(case=case, reference='LEGACY', number=1, evidence=numeric,
+            old = executor.migrate([('finance', '0076_obligation_trigger_alias_repair')])
+            scenario = old.apps.get_model('finance', 'ForecastScenario')
+            original = scenario.objects.create(case_id=case.pk, reference='LEGACY', number=1, evidence_id=numeric.pk,
                 payload={'items': [{'evidence_id': f' +00{legacy.pk} '}, {'evidence_id': external.pk},
                                    {'evidence_id': str(numeric.pk)}, {'evidence_id': numeric.pk}],
                          'openings': [{'evidence_id': external.pk}]},
-                reason='Synthetic pre-index history', actor=actor)
+                reason='Synthetic pre-index history', actor_id=actor.pk)
             candidates = Evidence.objects.filter(pk__in=[legacy.pk, numeric.pk, external.pk, public.pk])
             old_ids = RawSQL(
                 "SELECT evidence_id FROM finance_forecastitemsupport UNION SELECT evidence_id FROM finance_forecastscenario "
@@ -117,7 +120,7 @@ class ForecastEvidenceReferenceUpgradeTests(TransactionTestCase):
             MigrationExecutor(connection).migrate(leaves)
             self.assertEqual(before, {public.pk})
             self.assertEqual(set(public_evidence(candidates).values_list('pk', flat=True)), before)
-            self.assertEqual(set(ForecastEvidenceReference.objects.filter(scenario=original).values_list('evidence_id', 'numeric_reference')), {
+            self.assertEqual(set(ForecastEvidenceReference.objects.filter(scenario_id=original.pk).values_list('evidence_id', 'numeric_reference')), {
                 (legacy.pk, False), (numeric.pk, True), (external.pk, True),
             })
             self.assertFalse(forecast_private(legacy))
