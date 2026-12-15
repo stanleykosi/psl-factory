@@ -33,18 +33,17 @@ function show(entry:Month['activity'][number]) {
 
 it('keeps evidence secondary and explains where an accepted fee belongs',()=>{
   show(activity);
-  const control = screen.getByText('Service evidence');
-  expect(control.closest('details')?.open).toBe(false);
-  fireEvent.click(control);
-  fireEvent.click(screen.getByText(/Verification · Example/));
+  expect(screen.getByRole('heading',{name:'Service evidence'})).toBeTruthy();
+  expect(screen.queryByText(/Link ACT-1/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Open Verification'}));
   expect(screen.getByText(/Link ACT-1 on the sales record/).textContent).toContain('Finance classification reference');
   expect(screen.queryByText('Accept fee')).toBeNull();
 });
 
 it('shows pending reviews and blocks accepting an unpriced fee',()=>{
   show({...activity, state:'pending', can_review:true, reason:'', rate:null, amount:null});
-  expect(screen.getByText(/1 awaiting your review/).closest('details')?.open).toBe(true);
-  fireEvent.click(screen.getByText(/Verification · Example/));
+  expect(screen.getByRole('heading',{name:/1 awaiting your review/})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Open Verification'}));
   expect(screen.getByText(/A price is missing/)).toBeTruthy();
   expect((screen.getByRole('button',{name:'Accept fee'}) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole('button',{name:'Return for correction'}) as HTMLButtonElement).disabled).toBe(false);

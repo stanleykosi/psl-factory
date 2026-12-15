@@ -10,7 +10,7 @@ export const FINANCE_LINES = [
   ['finance-schedules/v1', 'Income detail or schedule inventory', 'Income detail or schedule inventory from supplied proof', 'finance-schedules'],
   ['finance-forecast/v1', 'Cash forecast', 'Cash forecast from a captured scenario', 'finance-forecast'],
   ['finance-bu/v1', 'Business-unit totals', 'Business-unit totals from payroll matches or events', 'finance-bu'],
-  ['finance-payroll/v1', 'Payroll (restricted)', 'Monthly payroll from two accepted provider files', 'finance-payroll'],
+  ['finance-payroll/v1', 'Payroll costs', 'Monthly payroll from two accepted provider files', 'finance-payroll'],
   ['finance-accounts/v1', 'Management accounts', 'Management accounts from a supplied source', 'finance-accounts'],
 ];
 

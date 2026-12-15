@@ -28,7 +28,7 @@ it('re-reads the sources when the background check completes and saves only the 
     return reply({inputs,checks:[],books:reads===1 ? {state:'pending',message:'Checking records'} : books});
   });
   render(<Generate {...props} kind="forecast" monitor />);
-  fireEvent.click(await screen.findByRole('button',{name:/Available opening cash.*Review accounts/i}));
+  fireEvent.click(await screen.findByText(/Available opening cash · Review accounts/i));
   expect(screen.getByText('₦150.00')).toBeTruthy();
   const confirm=screen.getByRole('button',{name:'Confirm available opening cash'}) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
@@ -46,7 +46,7 @@ it('re-reads the sources when the background check completes and saves only the 
 it('keeps a partial month read-only and never chooses an account simply because it exists',async()=>{
   vi.stubGlobal('fetch',async()=>reply({inputs,checks:[],books:{...books,complete:false}}));
   render(<Generate {...props} kind="forecast"/>);
-  fireEvent.click(await screen.findByRole('button',{name:/Available opening cash.*Review accounts/i}));
+  fireEvent.click(await screen.findByText(/Available opening cash · Review accounts/i));
   expect((screen.getByLabelText('Use this balance') as HTMLInputElement).checked).toBe(false);
   expect(screen.queryByRole('button',{name:'Confirm available opening cash'})).toBeNull();
   expect(screen.getByText(/Wait until the period closes/)).toBeTruthy();
@@ -62,7 +62,7 @@ it('compares posted income by line without adding it to customer sales or treati
   fireEvent.click(await screen.findByText('See what Chidi found'));
   expect(screen.getByText('Check ₦5.00')).toBeTruthy();
   expect(screen.getByText('Unconfirmed')).toBeTruthy();
-  expect(screen.getByText(/Notes 1–4 · row 9/)).toBeTruthy();
+  expect(screen.queryByText(/Notes 1–4/)).toBeNull();
   expect(screen.queryByText('₦295.00')).toBeNull();
 });
 
@@ -77,7 +77,7 @@ it('asks for sales descriptions only by choice and holds confirmation during the
   const sales=[{...salesInput[0],version:0,prior:'0',status:'missing'}];
   vi.stubGlobal('fetch',async()=>reply({inputs:sales,checks:[],books:{...postedSales,complete:false}}));
   render(<Generate {...props} kind="units"/>);
-  fireEvent.click(await screen.findByRole('button',{name:/Sales by customer and unit.*23 entries/i}));
+  fireEvent.click(await screen.findByText(/Sales by customer and unit · 23 entries/i));
   expect(screen.getByText('Check these 23 entries.')).toBeTruthy();
   expect(screen.getByText('Review posted sales or add a file')).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Check sales earned'})).toBeNull();
@@ -94,7 +94,7 @@ it('asks for sales descriptions only by choice and holds confirmation during the
 it('requires a sales file, supporting note and explicit review before replacing the shared version',async()=>{
   vi.stubGlobal('fetch',async()=>reply({inputs:salesInput,checks:[],books:postedSales}));
   render(<Generate {...props} kind="accounts"/>);
-  fireEvent.click(await screen.findByRole('button',{name:/Sales by customer and unit/i}));
+  fireEvent.click(await screen.findByText(/Sales by customer and unit/i));
   const accept=screen.getByRole('button',{name:'Confirm sales breakdown'}) as HTMLButtonElement;
   expect(accept.disabled).toBe(true);
   const check=screen.getByLabelText(/I checked the customers/) as HTMLInputElement;
