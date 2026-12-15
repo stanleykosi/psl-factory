@@ -846,7 +846,9 @@ def _schedules(work, row):
     prepared = stage in ('output_review', 'complete')
     saved, asked = records.latest(work, 'inventory') is not None, records.latest(work, 'requests') is not None
     finished = stage == 'complete'
-    return {'inventory': saved or finished, 'ask': asked or finished, 'wait': prepared, 'review': stage == 'complete', 'export': SKIP}
+    sent = {r['schedule'] for r in (records.said(records.latest(work, 'requests')) or {}).get('payload', {}).get('requests', [])}
+    answered = bool(sent) and sent <= set(records.replies(work))
+    return {'inventory': saved or finished, 'ask': asked or finished, 'wait': prepared or answered, 'review': stage == 'complete', 'export': SKIP}
 
 
 # Fixed asset schedule (finance-ppe/v1). Boards: FL4 Fixed assets (14 Dec 2026): Register, Review the register, Schedule, Review the schedule,

@@ -1,6 +1,6 @@
 import copy,json
 from datetime import timedelta
-from django.test import TestCase,Client
+from django.test import TestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.utils import timezone
 from django.db import connection,transaction,DatabaseError
@@ -77,9 +77,20 @@ class LedgerTests(TestCase):
   for table,pk in [('ledgerlineage',w.pk),('ledgercheck',x.pk),('ledgerdecision',r.pk)]:
    with self.assertRaises(DatabaseError),transaction.atomic():
     with connection.cursor() as cur:cur.execute('DELETE FROM finance_'+table+' WHERE id=%s',[pk])
- def test_agent_and_ui_are_scoped_typed_and_no_store(self):
-  f=self.f;w=capture(f);x=verify(f,w);review(f,x);a=investigate(f['actor'],f['case'].pk);self.assertFalse(a.result['posting_performed']);self.assertEqual(a.process_id,'F01');client=Client();client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/finance/ledger/";r=client.get(url);self.assertEqual(r.status_code,200);self.assertContains(r,'TX-001');self.assertContains(r,'QB-101');self.assertEqual(r['Cache-Control'],'no-store');r=client.get(url+str(w.pk)+'/report/');self.assertEqual(r.status_code,200)
-  before=LedgerLineage.objects.count();r=client.post(url,{'action':'capture','revision':f['case'].revision,'evidence':w.evidence_id,'predecessor':'','grant_authority':'yes'});self.assertEqual(r.status_code,302);self.assertEqual(LedgerLineage.objects.count(),before)
+ def test_agent_report_and_closed_evidence_input_are_scoped(self):
+  from tests import current_factory_checks as api
+  from .helpers import rev
+  f=self.f;w=capture(f);x=verify(f,w);review(f,x)
+  a=investigate(f['actor'],f['case'].pk)
+  self.assertFalse(a.result['posting_performed']);self.assertEqual(a.process_id,'F01')
+  report=ledger.report(f['actor'],f['case'].pk,w.pk)
+  self.assertEqual(report['source']['source_reference'],'TX-001')
+  self.assertEqual(report['incumbent']['target_reference'],'QB-101')
+  self.client.force_login(f['actor']);before=LedgerLineage.objects.count()
+  payload={'case_revision':rev(f['case']),'kind':'ledger_source','value':f['v']['source'],'grant_authority':'yes'}
+  path=f"projects/{f['case'].pk}/incumbent-evidence"
+  self.assertEqual(api.send(self,path,payload,status=422)['code'],'invalid_input')
+  self.assertEqual(LedgerLineage.objects.count(),before)
  def test_policy_schema_and_actual_principal_validation(self):
   f=self.f
   for k,v in [(RULES,dict(f['v']['rules'],mode='post_and_retry')),(AUTH,{'independent_reviewer':True,'user_ids':[999999]})]:
@@ -89,9 +100,17 @@ class LedgerTests(TestCase):
   f=self.f;w=capture(f);x=verify(f,w);review(f,x);g=fixture('second-preparer','second-reviewer');other=capture(g)
   self.assertEqual(other.identity,w.identity);self.assertEqual(verify(g,other).status,'held')
   with self.assertRaises(ValidationError):ledger.report(f['actor'],f['case'].pk,w.pk)
- def test_typed_ui_capture_verify_review_and_policy_draft(self):
+ def test_typed_evidence_capture_verify_review_and_policy_draft(self):
+  from tests import current_factory_checks as api
+  from apps.policy.ledger_drafts import draft_ledger_policy
   from .helpers import rev
-  f=self.f;client=Client();client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/finance/ledger/";e=evidence(f,'ledger_source',f['v']['source']);r=client.post(url,{'action':'capture','revision':rev(f['case']),'evidence':e.pk,'predecessor':''});self.assertEqual(r.status_code,302);w=LedgerLineage.objects.get();verify(f,w);x=w.checks.get();client.force_login(f['reviewer']);r=client.post(url,{'action':'review','revision':rev(f['case']),'verification':x.pk,'evidence':f['e'].pk,'verdict':'approve'});self.assertEqual(r.status_code,302);self.assertTrue(x.decisions.exists());client.force_login(f['actor']);r=client.post(url,{'action':'policy','revision':rev(f['case']),'component':RULES,'content':json.dumps(f['v']['rules']),'evidence':f['e'].pk,'effective_from':timezone.now().isoformat()});self.assertEqual(r.status_code,302)
+  f=self.f;case=f['case'];self.client.force_login(f['actor'])
+  payload={'case_revision':rev(case),'kind':'ledger_source','value':f['v']['source']}
+  proof=api.send(self,f'projects/{case.pk}/incumbent-evidence',payload,status=201)
+  w=ledger.capture(f['actor'],case.pk,proof['id'],expected=rev(case))
+  x=verify(f,w);decision=review(f,x)
+  self.assertTrue(x.decisions.filter(pk=decision.pk).exists())
+  draft_ledger_policy(f['actor'],case.pk,RULES,f['v']['rules'],f['e'].pk,timezone.now())
  def test_mapping_and_ppe_references_are_exact_connected_records(self):
   from .ppe_helpers import fixture as ppe_fixture
   g=ppe_fixture('connected-preparer','connected-reviewer','connected-reader');f=self.f
@@ -110,4 +129,7 @@ class LedgerTests(TestCase):
  def test_strict_dates_and_foreign_read_access(self):
   f=self.f;p=copy.deepcopy(f['v']['source']);p['transaction_date']='20261001'
   with self.assertRaises(ValidationError):capture(f,p)
-  w=capture(f);x=verify(f,w);review(f,x);Grant.objects.filter(case=f['case'],user=f['reviewer'],action='ledger.read').update(active=False);client=Client();client.force_login(f['reviewer']);self.assertEqual(client.get(f"/cases/{f['case'].pk}/finance/ledger/{w.pk}/report/").status_code,403)
+  w=capture(f);x=verify(f,w);review(f,x)
+  self.assertEqual(ledger.report(f['reviewer'],f['case'].pk,w.pk)['source']['source_reference'],'TX-001')
+  Grant.objects.filter(case=f['case'],user=f['reviewer'],action='ledger.read').update(active=False)
+  with self.assertRaises(PermissionDenied):ledger.report(f['reviewer'],f['case'].pk,w.pk)

@@ -55,11 +55,14 @@ class LegacyReportAccessTests(TestCase):
                 self.assertEqual(before,self.rows())
                 Grant.objects.create(case=self.case,user=self.actor,action=action)
 
-    def test_manual_http_denies_missing_issue_access_without_partial_writes(self):
+    def test_issue_denial_applies_to_the_register_and_manual_report_without_partial_writes(self):
         Grant.objects.filter(case=self.case,user=self.actor,action='issue.read').delete()
         self.client.force_login(self.actor);before=self.rows()
-        response=self.client.post(f'/cases/{self.case.pk}/meetings/',{'action':'report','revision':rev(self.case),'kind':'weekly_client','start_at':self.start.isoformat(),'end_at':self.end.isoformat(),'template':self.template.pk,'audience':'client'})
-        self.assertEqual(response.status_code,403);self.assertEqual(before,self.rows())
+        response=self.client.get(f'/api/v1/projects/{self.case.pk}/issues')
+        self.assertNotContains(response,'SECRET-ISSUE',status_code=403)
+        with self.assertRaises(PermissionDenied):
+            self.draft()
+        self.assertEqual(before,self.rows())
 
     def test_revoked_grant_blocks_new_revision_and_scheduled_reuse(self):
         binding=self.draft();before_version=binding.version_id

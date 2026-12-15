@@ -172,5 +172,9 @@ def backwards(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [('workflows', '0102_work_status_timestamp')]
+    # PostgreSQL resolves identity_staffmembership when the leadership functions are created.
+    dependencies = [
+        ('workflows', '0102_work_status_timestamp'),
+        ('identity', '0014_staff_role_work_scope'),
+    ]
     operations = [migrations.RunPython(forwards, backwards)]

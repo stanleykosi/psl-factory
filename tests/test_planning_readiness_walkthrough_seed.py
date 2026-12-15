@@ -34,7 +34,12 @@ class PlanningReadinessWalkthroughSeedTests(TestCase):
         self.assertNotEqual(work.actor_id, reader.pk)
         self.client.force_login(reader)
         label = 'Preparing readiness from 5 of 5 recorded department inputs.'
-        self.assertNotContains(self.client.get(sample['path']), label)
+        from tests import current_factory_checks as api
+
+        def activity():
+            return api.read(self, f'work/{work.pk}').get('current_activity')
+
+        self.assertIsNone(activity())
 
         def inspect_live_claim(seconds):
             self.assertEqual(seconds, seed.WINDOW_SECONDS)
@@ -45,38 +50,38 @@ class PlanningReadinessWalkthroughSeedTests(TestCase):
             self.assertEqual({row['department']: row['id'] for row in collection['inputs']}, sample['inputs'])
             self.assertEqual(collection['review_id'], sample['review'])
             self.assertIsNone(planning.latest(work.case, 'ready'))
-            page = self.client.get(sample['path'])
-            self.assertContains(page, label)
-            self.assertContains(page, 'data-work-watch')
-            self.assertContains(page, 'Keep the reviewed costing. Proposal version 2. Earlier proposal version 1.')
-            entries = {item['department']: item['record'] for item in page.context['row']['planning']['department_inputs']['rows']}
+            current = activity()
+            self.assertTrue(current['watching'])
+            self.assertIn(label, current['label'])
+            self.assertIn('Keep the reviewed costing. Proposal version 2. Earlier proposal version 1.', current['label'])
+            planning_view = api.read(self, f'projects/{work.case_id}/planning')
+            entries = {item['department']: item['input'] for item in planning_view['departments']}
             self.assertEqual((entries['QA']['effort_state'], entries['QA']['person_days']), ('unknown', None))
             self.assertEqual((entries['Security']['effort_state'], entries['Security']['person_days']), ('known', '0.000'))
             self.assertEqual(entries['Product']['effort_state'], 'not_applicable')
 
             with transaction.atomic():
                 Grant.objects.filter(user=reader, case=work.case, action='costing.source.read').update(active=False)
-                restricted = self.client.get(sample['path'])
-                self.assertContains(restricted, label)
-                self.assertNotContains(restricted, 'Earlier proposal version')
+                restricted = activity()
+                self.assertEqual(restricted, {'label': label, 'watching': True})
                 transaction.set_rollback(True)
             with transaction.atomic():
                 Grant.objects.filter(user=reader, case=work.case, action='approval.source.read:synthetic-planning-scope').update(active=False)
-                self.assertNotContains(self.client.get(sample['path']), label)
+                self.assertIsNone(activity())
                 transaction.set_rollback(True)
             with transaction.atomic():
                 original = PlanningDepartmentInput.objects.get(pk=sample['inputs']['Engineering'])
                 planning_inputs.record(work.actor, work.case_id, sample['packet'], 'Engineering', original.pk,
                     original.source_id, 'Sample Engineering', timezone.now(), 'Later sample engineering statement.',
                     'known', Decimal('4.000'), rev(work.case))
-                self.assertNotContains(self.client.get(sample['path']), label)
+                self.assertIsNone(activity())
                 transaction.set_rollback(True)
 
         with patch.object(seed, 'sleep', side_effect=inspect_live_claim) as live:
             result = seed.observe(work.pk)
         live.assert_called_once_with(seed.WINDOW_SECONDS)
         self.assertEqual(result['packet'], sample['packet'])
-        self.assertNotContains(self.client.get(sample['path']), label)
+        self.assertIsNone(activity())
         self.assertEqual(planning.latest(work.case, 'ready').pk, result['readiness'])
         self.assertFalse(DeliverySource.objects.filter(dossier__case=work.case, kind='scope_baseline').exists())
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())

@@ -99,10 +99,15 @@ class FinanceNoteLineageTests(TestCase):
         self.assertNotIn('calculation_provenance',json.dumps(agent.result['company_metrics']))
         projection={'include_company':True,'formula_keys':list(r.result['company']),'bu_keys':[]}
         self.assertNotIn('note_lineage',projection_rows(r,projection))
+        from tests import current_factory_checks as api
+        path=f'projects/{self.c.pk}/accounting-mappings/{m.pk}'
         self.client.force_login(self.a)
-        self.assertContains(self.client.get(f'/cases/{self.c.pk}/finance/'),'Company note source and presentation lineage')
+        note=api.read(self,path)
+        self.assertEqual(note['rows'][0]['report_line'], m.result['rows'][0]['report_line'])
+        self.assertEqual(note['rows'][0]['source_evidence_id'],m.result['rows'][0]['source_evidence'])
+        self.assertNotIn('note_lineage',note)
         self.client.force_login(self.recipient)
-        self.assertEqual(self.client.get(f'/cases/{self.c.pk}/finance/').status_code,404)
+        api.read(self,path,status=403)
 
     def test_unknown_and_rounding_provenance(self):
         m,r=self.golden({'asset':'2501'},[('asset','1')],'1000','thousands_currency','2.50')

@@ -209,18 +209,36 @@ class EvidenceValidationTests(TestCase):
         domain.capture_source(self.a,self.c.pk,'contradiction',old.evidence_id,meta,rev(self.c))
         run=investigate(self.a,self.c.pk,rev(self.c));self.assertTrue(run.result['conflicts']);self.assertIn(old.evidence_id,run.result['citations']);self.assertFalse(run.result['owner_validation_granted']);self.assertEqual(ValidationReview.objects.count(),0)
 
-    def test_staff_ui_and_json_report_use_record_permissions(self):
-        ready(self.f);r=review(self.f,'acceptance');self.client.force_login(self.f['acceptor'])
-        url=f'/cases/{self.c.pk}/validation/';response=self.client.get(url);self.assertContains(response,'Evidence and owner validation');self.assertContains(response,'supplied reports')
-        response=self.client.get(f'{url}report/{r.pk}/');self.assertEqual(response.status_code,200);self.assertFalse(response.json()['whole_product_accepted'])
-        Grant.objects.filter(case=self.c,user=self.f['acceptor'],action='validation.export').update(active=False)
-        self.assertEqual(self.client.get(f'{url}report/{r.pk}/').status_code,403)
+    def test_validation_intake_and_report_use_separate_record_permissions(self):
+        ready(self.f)
+        accepted = review(self.f, 'acceptance')
+        actor = self.f['acceptor']
+        self.client.force_login(actor)
+        base = f'/api/v1/projects/{self.c.pk}'
+        report = f'{base}/validation-acceptance/{accepted.pk}'
+        detail = f'{base}/validation-intake/{self.p.pk}'
+        response = self.client.get(report)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['package_id'], self.p.pk)
+        self.assertFalse(response.json()['deployment_authorized'])
+        self.assertFalse(response.json()['status']['production_authorized'])
+        self.assertFalse(LocalAcceptanceReportAdapter().read(actor, self.c.pk, accepted.pk)['whole_product_accepted'])
+        Grant.objects.filter(case=self.c, user=actor, action='validation.export').update(active=False)
+        self.assertEqual(self.client.get(report).status_code, 403)
+        package = self.client.get(detail)
+        self.assertEqual(package.status_code, 200, package.content)
+        self.assertEqual(package.json()['status']['reviews']['acceptance']['latest'], accepted.pk)
+        Grant.objects.filter(case=self.c, user=actor, action='validation.read').update(active=False)
+        self.assertEqual(self.client.get(detail).status_code, 403)
 
-    def test_sop_lost_owner_grant_returns_policy_hold_without_blocking_capture_ui(self):
+    def test_sop_lost_owner_grant_returns_policy_hold_without_blocking_intake(self):
         meaning=review(self.f);s=self.f['source'];policy(self.a,self.c,SOP,{'source_id':s.pk,'source_sha256':s.sha256,'meaning_review_id':meaning.pk,'process_ids':['B13']},self.e)
         Grant.objects.filter(case=self.c,user=self.f['owner'],action='validation.review').update(active=False)
         self.assertEqual(resolve(SOP,self.c).status,'INVALID')
-        self.client.force_login(self.a);self.assertEqual(self.client.get(f'/cases/{self.c.pk}/validation/').status_code,200)
+        self.client.force_login(self.a)
+        intake = self.client.get(f'/api/v1/projects/{self.c.pk}/validation-intake')
+        self.assertEqual(intake.status_code, 200, intake.content)
+        self.assertIn(s.pk, [item['id'] for item in intake.json()['sources']])
 
     def test_independent_expected_output_author_cannot_approve_own_examples(self):
         ex=self.f['examples'][0]
@@ -235,12 +253,23 @@ class EvidenceValidationTests(TestCase):
         report=LocalAcceptanceReportAdapter().read(self.f['acceptor'],self.c.pk,old.pk)
         self.assertFalse(report['requested_record_is_current']);self.assertEqual(report['verdict'],'approve')
 
-    def test_ui_posts_source_and_rejects_extra_approval_claims_and_stale_commands(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/validation/'
-        data={'action':'source','revision':rev(self.c),'reference':'UI-source','evidence':self.f['source'].evidence_id,'metadata':json.dumps(self.f['source'].metadata)}
-        response=self.client.post(url,data);self.assertEqual(response.status_code,302);self.assertEqual(DiscoverySource.objects.count(),2)
-        response=self.client.post(url,data);self.assertEqual(response.status_code,200);self.assertEqual(DiscoverySource.objects.count(),2)
-        data.update(revision=rev(self.c),approved='true');response=self.client.post(url,data);self.assertContains(response,'Unexpected fields');self.assertEqual(DiscoverySource.objects.count(),2)
+    def test_source_api_rejects_extra_approval_claims_and_stale_commands(self):
+        self.client.force_login(self.a)
+        url = f'/api/v1/projects/{self.c.pk}/validation-intake'
+        source = self.f['source']
+        data = {'action': 'source', 'case_revision': rev(self.c), 'reference': 'Second source',
+                'evidence_id': source.evidence_id, 'metadata': source.metadata}
+        response = self.client.post(url, data, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertTrue(DiscoverySource.objects.filter(case=self.c, pk=response.json()['id']).exists())
+        stale = self.client.post(url, data, content_type='application/json')
+        self.assertEqual(stale.status_code, 409, stale.content)
+        data.update(case_revision=rev(self.c), approved=True)
+        forged = self.client.post(url, data, content_type='application/json')
+        self.assertEqual(forged.status_code, 422, forged.content)
+        self.assertEqual(forged.json()['code'], 'invalid_input')
+        self.assertEqual(DiscoverySource.objects.count(), 2)
+        self.assertFalse(ValidationReview.objects.exists())
 
     def test_gap_followup_is_unique_and_postgresql_guarded(self):
         gap={'key':'clarification','description':'Confirm actual policy with the appointed owner','process_ids':['P13'],'state':'open','evidence_id':None};self.revised(gaps=[gap])
@@ -297,11 +326,16 @@ class ValidationSupportScopeTests(TestCase):
         self.assertTrue(report['requested_record_is_current']);self.assertFalse(report['whole_product_accepted'])
         self.assertEqual(active_component(OWNER,f['case']).envelope['subject_scope']['kind'],'service')
 
-    def test_typed_policy_ui_drafts_valid_service_scope_without_automatic_activation(self):
+    def test_typed_policy_api_drafts_valid_service_scope_without_automatic_activation(self):
         from apps.policy.models import Configuration
         f=self.f;self.client.force_login(f['actor']);old=active_component(ACCEPTANCE,f['case'])
-        response=self.client.post(f'/cases/{f["case"].pk}/validation/',{'action':'policy','revision':rev(f['case']),'component':ACCEPTANCE,'content':json.dumps(f['config']['acceptance']),'evidence':f['decision_evidence'].pk,'effective_from':timezone.now().isoformat()})
-        self.assertEqual(response.status_code,302);new=Configuration.objects.filter(case=f['case'],component=ACCEPTANCE).order_by('-revision').first()
+        response = self.client.post(f'/api/v1/setup/{f["case"].pk}/policy-configurations/typed-drafts', {
+            'case_revision': rev(f['case']), 'component': ACCEPTANCE, 'value': f['config']['acceptance'],
+            'evidence_id': f['decision_evidence'].pk, 'effective_from': timezone.now().isoformat(),
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()['state'], 'draft')
+        new = Configuration.objects.get(case=f['case'], component=ACCEPTANCE, pk=response.json()['id'])
         self.assertNotEqual(new.pk,old.pk);self.assertEqual(active_component(ACCEPTANCE,f['case']).pk,old.pk)
         self.assertEqual(new.envelope['subject_scope'],{'kind':'service','ref':str(f['case'].pk)})
         transition(f['actor'],new.pk,'validated');transition(f['actor'],new.pk,'active');self.assertEqual(active_component(ACCEPTANCE,f['case']).pk,new.pk)

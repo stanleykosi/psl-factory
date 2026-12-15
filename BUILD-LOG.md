@@ -1,5 +1,75 @@
 # Build progress log
 
+## 17 December 2026 · Chat response time
+
+The third preview was miscounted after unrelated recalls. Count actual preview cards in creation order and isolate the evidence for a single selection.
+
+A longer thread confused a close checklist with the first workbook. The model now receives a verified draft selection and avoids seeding a different month.
+
+After an unrelated bakery explanation Chidi returned to the first November draft without a menu. A separate supplier question exposed a comparison of two months instead of two measures.
+
+Tested an unrelated question followed by a return to the first report. Routed questions about earlier chat content through authorised recall.
+
+Replayed all six Finance paths in the in-app browser. Customer debt and draft consent now land on the right workbook. Added approved version lookup, private file explanations and project-scoped invoice context.
+
+Authenticated Finance Lead browser checks exposed a stale business-unit report after switching to customer debt, a repeated checklist after consent and confusion about private downloads. Updated report selection, preview consent and conversation history.
+
+Production traces showed a second readiness call immediately after the same report check. Attached a bounded checklist to the report context and avoided adding a full extra poll interval after a slow read.
+
+## 17 December 2026 · Finance continuity
+
+Merged the ledger, schedule and forecast changes. The production API check caught the model using a December retrieval date for November closing cash. Added book dates to the conversation evidence.
+
+Replaced the obsolete expectation of a new planner call with the existing pre-upgrade reservation fixture. The test checks cancellation, receipt identity and unchanged budget.
+
+Consolidated four payroll API checks for readers with progress access, testing native refusal and redaction separately.
+
+Replayed the production follow-up in the busy thread. Chidi selected the latest headline and correctly halved it. The same hypothetical collection delay used four calls in 5.23 seconds server-side, previously nine in 13.96 seconds. Observed 8.74 seconds in the browser on the repeat.
+
+In production the clean thread calculated half of receivables. The long thread recalled competing figures and asked for clarification. Prioritised the immediately displayed headline and compacted older report references.
+
+The in-app production test reproduced a missing figure after opening a receivables card. Carry the displayed numbers under their original access checks. Keep ordinary QuickBooks explanations on their source-backed path when the writing service fails.
+
+## 17 December 2026 · Railway release parity
+
+Preserved both histories in the five conflicting build records. Added a read-only release verifier and documented the design-to-production check.
+
+## 16 December 2026 · Finance handoffs
+
+Replayed the November close to December forecast question. Both the task briefing and the legacy project lookup intercepted it. Corrected routing, traced all four report preparation audits and followed applied project cash into a company forecast.
+
+## 17 December 2026 · Remove the local sample company
+
+Removed eight commands, eleven private helpers and eight test files specific to that setup. Minutes and PMO access checks now exercise project grants directly. Finance desk and schedule assignment checks use the fixed asset fixture's own evidence, reviewer and mapping. Kept unrelated domain fixtures and the existing Railway workspaces.
+
+## 17 December 2026 · Reconcile the published Finance work with PMO
+
+Integrated the published conversation, reporting, ledger and Management accounts changes through PR #393. Rebuilt the paired contracts and client definitions. Preserved the published assistant worker byte for byte. Reconnected authorised forecast return reasons to work history, corrected related client links and Planning progress, and moved acceptance receipt checks inside the authorised export.
+
+Updated the former staff page tests to exercise the current session APIs and domain services. Checked the actual transitions, including access withdrawn after review, corrected invoice references, source units and assignment, and return of an item for more work. The operator tests use private checkout storage and fresh processes against synthetic databases.
+
+Local merge `e96d02332` includes the published ledger, forecast and schedules work. The only manual merge was this log. Synchronized the two API and client type copies. The existing PMO screen implementation was left intact. Moved 11 additional staging folders with 34,168 hash-checked files to local recovery, bringing the total to 158. Verified all 30 retired tips, including four preserved in the history bundle.
+
+## 16 December 2026 · Consolidate the former PMO branch on local main
+
+Compared the four PMO revisions and reconciled their 25 affected paths against the current API, staff client, background workers and migration graph. Replaced the historical design-only runner with opt-in Railway tests. Kept the original PMO migration, split out the worker, retained existing decision ownership, regenerated OpenAPI and the client types on Railway, and updated the separate Next.js handoff. Restored the original signer and time on older bid reviews.
+
+The old PMO tip `c3861d097` and the three earlier versions changed the same 25 paths. The code differences among them were line endings. Retained the assistant command from upstream unchanged and used the worker supervisor to run the PMO queue separately. Applied project and recorder checks to signed-file comparisons, including readback of older rows. The bid recovery test now rechecks the committed reservation on lease expiry and stops before dispatch.
+
+Removed the disconnected form modules, wrappers, obsolete views and unused client components after tracing their references. Retired 30 local branch references and 11 unused checkouts. Moved 147 old deployment and test packages outside the workspace, including the last 21 historical packages with 7,990 verified files. Archived 17 unused generated API declarations separately. Kept the two packages holding costing workbooks and the staging helpers’ inputs in place. The divergent tips and uncommitted drafts are recoverable outside the repository. The active agent checkout, its work, the existing stash, local documents and remote branches were left alone. No shared deployment changed.
+
+The old PMO and QuickBooks changes had both used API version `1.134.0`. GitHub PR #389 subsequently used `1.135.0` for the Finance stations. Merged that published work in `830593f5a` and gave the combined contract version `1.136.0` in `0fb76b2cb`. Verified the exported schema against both copies and regenerated the client types on Railway.
+
+Kept project facts limited to evidence identifiers and hashes. Covered both automatic appointment of a sole manager and the PMO Lead’s choice between eligible managers. Updated invoice correction and allocation checks to use the printed invoice number and the current review path. Replaced obsolete policy sidebar and binding assertions with current Setup, access and evidence checks.
+
+At `2b341153d`, moved 14 private file and recovery suites to a shared helper that prepares test storage in a clean checkout. At `631708e59`, separated the upload receipt from the following read in the signed agreement, ordinary change and emergency screens. Refreshing an unconfirmed result performs no second upload.
+
+Reconciled GitHub PR #387 in `ee3ddc965`. Preserved both sets of checks in the six overlapping test files and both sets of build notes. The shared commercial and bid pricing services match the published versions. Test discovery caught two newly referenced modules. Restored the permission-checked bid return reader and moved availability checks to the protected service. A second scan found five orphaned forms and a forecast form used only in a privacy test. Replaced the latter assertion with current selector and API checks, then retired all six forms in `3f0736e10`.
+
+## 15 December 2026 · Cash forecast and Schedules gaps
+
+Cash forecast: the inputs and the opening cash are editable in place (each change keeps what it was and the person's reason, and the summary recalculates), the review chart is weekly (a week that cannot be known stays blank), the internal release needs the approver Setup names (the page says PSL to confirm who approves the forecast when none is named, and the factory holds only the sending), and Roll forward records the items carried with new dates and reasons. Schedules: each request is delivered to its owner as an in-app alert with a receipt, reminders are delivered too, and an owner's reply on the request is kept as evidence and picked up by the waiting station.
+
 ## 16 December 2026 · Finance journeys
 
 Production recheck confirmed six choices and one-turn signed billing preparation. Linked verified allocations were visible in ordinary language. A combined billing question opened a form, so the invoice tool now reads available stages alongside allocations.

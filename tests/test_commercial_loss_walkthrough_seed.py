@@ -15,7 +15,9 @@ from apps.policy.rfp_loss_validators import COMPONENT
 from apps.policy.services import reference_values
 from apps.workflows import factory_progress
 from apps.workflows.models import FactoryProgress, FactoryWork
-from tests.helpers import rev
+from tests import current_factory_checks as api
+from tests.document_helpers import artifact
+from apps.policy.rfp_loss_validators import SCHEMA
 from tests.railway_commercial_loss_seed import DEBRIEF_REFERENCE, LESSON, RECORDER_ACTIONS, prepare
 
 
@@ -40,21 +42,22 @@ class CommercialLossWalkthroughSeedTests(TestCase):
         self.assertEqual(FactoryProgress.objects.get(work=work).requested_by_id, sample['maker'])
 
         self.client.force_login(recorder)
-        self.assertContains(self.client.get(sample['path']), 'Customer decision pending')
-        self.assertNotContains(self.client.get(sample['path'], {'outcome': 'lost'}), 'name="loss_reason"')
-        settings_url = sample['settings'].split('#', 1)[0]
-        self.assertEqual(self.client.post(settings_url, {'action': 'draft_loss_catalog', 'loss-revision': rev(case),
-            'loss-base': 0, 'loss-evidence': sample['sources']['catalog'], 'loss-names': '\n'.join(sample['reason_names'])}).status_code, 302)
-        catalog = Configuration.objects.get(case=case, component=COMPONENT)
-        for action in ['validated', 'active']:
-            self.assertEqual(self.client.post(settings_url, {'action': action, 'configuration': catalog.pk}).status_code, 302)
+        path = f'work/{work.pk}/bid-outcomes'
+        pending_view = api.read(self, path, query={'submission_id': submission.pk})
+        self.assertEqual(pending_view['loss_reasons'], [])
+        self.assertIsNone(pending_view['handoff'])
+        draft = {'reasons': [{'key': f'sample-{n}', 'label': label} for n, label in enumerate(sample['reason_names'])]}
+        catalog = artifact(recorder, case, COMPONENT, SCHEMA, draft, case.evidence.get(pk=sample['sources']['catalog']))
         reason = reference_values(catalog)[0]['reasons'][0]
-        work.refresh_from_db()
-        self.assertEqual(self.client.post(sample['path'], {'action': 'outcome', 'revision': work.revision,
-            'case_revision': rev(case), 'target': submission.pk, 'verdict': 'lost', 'role': 'Client',
-            'observed_at': timezone.now().isoformat(), 'evidence': sample['sources']['loss'],
-            'note': 'Recorded the exact fictional customer response.', 'loss_reason': reason['key'],
-            'loss_catalog': catalog.pk, 'debrief_version': sample['debrief']}).status_code, 302)
+        choices = api.read(self, path, query={'submission_id': submission.pk})
+        self.assertIn(reason, choices['loss_reasons'])
+        self.assertEqual(catalog.pk, choices['loss_catalog_id'])
+        api.send(self, f'work/{work.pk}/rfp-outcome', {
+            **api.versions(work), 'submission_id': submission.pk, 'verdict': 'lost', 'role': 'Client',
+            'observed_at': timezone.now().isoformat(), 'evidence_id': sample['sources']['loss'],
+            'note': 'Recorded the exact fictional customer response.', 'loss_reason_key': reason['key'],
+            'loss_catalog_id': catalog.pk, 'debrief_version_id': sample['debrief'],
+        })
         for _ in range(6):
             if not factory_progress.run_once():
                 break
@@ -63,9 +66,10 @@ class CommercialLossWalkthroughSeedTests(TestCase):
         archive = RFPDisposition.objects.get(rfp__case=case)
         self.assertEqual((archive.kind, archive.lessons_id), ('loss_archive', sample['sources']['lessons']))
         self.assertEqual(archive.outcome.debrief_version_id, sample['debrief'])
-        result = self.client.get(sample['path'])
-        self.assertContains(result, LESSON)
-        self.assertContains(result, 'Recorded debrief proof')
+        result = api.read(self, path, query={'submission_id': submission.pk})
+        self.assertEqual(result['handoff']['id'], archive.pk)
+        self.assertIn(LESSON, archive.lessons.body)
+        self.assertTrue(rfp_loss.debrief_proof(recorder, case, archive.outcome))
         self.assertTrue(prepare(recorder)['existing_work_preserved'])
         self.assertEqual(RFPOutcome.objects.filter(submission=submission).count(), 2)
         self.assertFalse(ActionItem.objects.filter(case=case).exists())

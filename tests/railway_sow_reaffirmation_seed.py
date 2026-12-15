@@ -8,7 +8,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.upload_views import upload_file
@@ -98,7 +97,7 @@ def prepare(recorder):
         confirmed = None
     if created and (confirmed or use.reaffirmations.exists()):
         raise RuntimeError('Leave the current human signature decision for the browser.')
-    return {'case': str(case.pk), 'path': reverse('commercial_client_response', args=[case.pk]),
+    return {'case': str(case.pk), 'path': f'/api/v1/projects/{case.pk}/commercial-response',
             'proposal': response.revision_id, 'document_version': value['document_version'],
             'delivery_receipt': response.receipt_id, 'response': response.pk, 'original_packet': original.pk,
             'original_role': original.authority_id, 'renewed_role': role.pk, 'original_contract': original.policy_id,

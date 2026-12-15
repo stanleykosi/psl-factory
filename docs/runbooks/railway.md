@@ -1,5 +1,11 @@
 # Railway deployment
 
+## Keep both workspaces on the same release
+
+Use one published GitHub main commit for the API, worker and frontend in both environments. Check for work deployed ahead of main before uploading. Preserve active drafts and coordinate their release with the author. Package once with `./scripts/package-railway.ps1 -Revision <commit>`. Verify design with `./scripts/verify-railway-sync.ps1 -Environment design-acceptance` and check the application before promoting the same files to production. Stop if main or another deployment changes.
+
+Run `./scripts/verify-railway-sync.ps1` in PowerShell 7.2+ with Railway SSH access after release. This read-only check compares local and GitHub main, checks all six successful deployment IDs for changes and compares running source files with Git. It excludes secrets, data, generated assets and installed dependencies. Use `-InspectRevision <commit>` only to diagnose an existing deployment. Keep the two databases, credentials and buckets separate.
+
 Each Railway environment runs a public HTTPS API, a private worker, and PostgreSQL with persistent storage. The API mounts its own volume at `/app/.runtime` for local operator artifacts. The worker handles bounded batches of milestone handoffs, controlled publications, invoice jobs and department approval routes.
 
 | Environment | Public API | Private worker | PostgreSQL |

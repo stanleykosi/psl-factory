@@ -4,14 +4,20 @@ A supplied reference is checked and independently reviewed (the native ledger, s
 a person decides any difference and accepts it, the month's transactions are placed in business units, and a second person, the BU
 reviewer, reviews the unit totals. Whatever PSL has not set stays held and is never decided here.
 """
+import base64
+import io
+import json
 from datetime import timedelta
+from unittest.mock import patch
+from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 
-from apps.finance import ledger_stations as domain
+from adapters import quickbooks_online as adapter
+from apps.finance import ledger_stations as domain, quickbooks_read
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
@@ -34,7 +40,46 @@ TRANSACTIONS = ('Date,Supplier,Amount,Unit\n2026-11-02,Kola Print Works,310.00,S
                 '2026-11-07,Ghost Ltd,20.00,\n2026-11-08,Office rent,500.00,Shared\n')
 
 
+def xlsx(rows, dates=(), noise=False):
+    """A minimal Excel workbook as QuickBooks writes it: shared strings, numbers, and a date-styled column."""
+    strings, sheet = [], []
+    for n, row in enumerate(rows, 1):
+        cells = []
+        for c, value in enumerate(row):
+            ref = f'{chr(65 + c)}{n}'
+            if value is None:
+                continue
+            if isinstance(value, (int, float)):
+                style = ' s="1"' if c in dates and n > 1 else ''
+                cells.append(f'<c r="{ref}"{style}><v>{value}</v></c>')
+            else:
+                strings.append(value)
+                cells.append(f'<c r="{ref}" t="s"><v>{len(strings) - 1}</v></c>')
+        sheet.append(f'<row r="{n}">{"".join(cells)}</row>')
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    out = io.BytesIO()
+    with ZipFile(out, 'w') as z:
+        z.writestr('xl/workbook.xml', f'<workbook {ns} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        z.writestr('xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>')
+        z.writestr('xl/sharedStrings.xml', f'<sst {ns}>{"".join(f"<si><t>{t}</t></si>" for t in strings)}</sst>')
+        z.writestr('xl/styles.xml', f'<styleSheet {ns}><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>')
+        z.writestr('xl/worksheets/sheet1.xml', f'<worksheet {ns}><sheetData>{"".join(sheet)}</sheetData></worksheet>')
+    return out.getvalue()
+
+
+def b64(data):
+    return base64.b64encode(data).decode()
+
+
+TB_ROWS = [['Trial balance'], ['PSL Group'], ['Account', 'Name', 'Debit', 'Credit'], ['1000', 'Cash', 1000, None], ['2000', 'Payables', None, 400],
+           ['3000', 'Capital', None, 599.9999999999999], ['Total', None, 1000, 1000]]
+TX_ROWS = [['Date', 'Supplier', 'Amount', 'Unit'], [46328, 'Kola Print Works', 310, 'Studio'], [46329, 'Kola Print Works', 100, None],
+           [46330, 'Marlow Couriers', 244, 'Product'], [46331, 'Marlow Couriers', 50, None]]
+
+
 class LedgerStationTests(TestCase):
+    SOURCE = {'target_reference': '42'}
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -49,6 +94,7 @@ class LedgerStationTests(TestCase):
         policy = draft_operator_policy(f['actor'], f['case'].pk, 'OPS.factory_ledger_execution', value, f['e'].pk, timezone.now() - timedelta(seconds=1))
         transition(f['actor'], policy.pk, 'validated')
         transition(f['actor'], policy.pk, 'active')
+        f['v']['source'].update(self.SOURCE)
         self.source = evidence(f, 'ledger_source', f['v']['source'])
         self.work = flow.start(f['actor'], f['case'].pk, 'ledger-1', self.source.pk, None, rev(f['case']))
         self.settle()
@@ -84,7 +130,7 @@ class LedgerStationTests(TestCase):
     def units_configured(self):
         f = self.f
         finance_policy(f['actor'], f['case'], 'D10.report_category_effective_dates',
-                       [{'key': b, 'name': b, 'entity': 'psl-group', 'from_period': '2026-09', 'to_period': '2026-12'} for b in ('Studio', 'Product')], f['e'])
+                       [{'key': b, 'name': b, 'entity': 'synthetic-company', 'from_period': '2026-09', 'to_period': '2026-12'} for b in ('Studio', 'Product')], f['e'])
 
     def add_tb(self, text=TB, status=201):
         return self.act(self.prepare, {'action': 'add_trial_balance', 'filename': 'tb.csv', 'csv': text, 'company': 'psl-group', 'period': '2026-11'}, status)
@@ -223,3 +269,132 @@ class LedgerStationTests(TestCase):
         if stations is not None:
             self.assertEqual(stations['observe'], 'done')
             self.assertEqual(stations['trial'], 'current')
+
+    # --- Excel exports (QuickBooks writes .xlsx as well as CSV) ----------------------------------------------------------------
+
+    def test_a_quickbooks_excel_trial_balance_and_transactions_read_like_the_csv(self):
+        self.finish_check()
+        self.units_configured()
+        tb = xlsx(TB_ROWS)
+        self.act(self.prepare, {'action': 'add_trial_balance', 'filename': 'TB-Nov-2026-QuickBooks.xlsx', 'xlsx': b64(tb), 'company': 'psl-group', 'period': '2026-11'})
+        trial = self.read(self.prepare)['trial']
+        self.assertEqual((trial['file']['name'], trial['file']['format'], trial['file']['rows']), ('TB-Nov-2026-QuickBooks.xlsx', 'xlsx', 6))
+        self.assertEqual(trial['file']['fingerprint'], __import__('hashlib').sha256(tb).hexdigest())      # the fingerprint is of the Excel file itself
+        self.assertEqual((trial['accepted_rows'], trial['totals']['debit']['difference'], trial['totals']['credit']['difference']), (3, '0.00', '0.00'))
+        self.assertEqual(trial['left_out'][0], {'row': 1, 'why': 'Heading · no account number'})      # row numbers are the sheet's own
+        self.act(self.prepare, {'action': 'accept'})
+        tx = xlsx(TX_ROWS, dates=(0,))
+        self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.xlsx', 'xlsx': b64(tx)})
+        units = self.read(self.prepare)['units']
+        self.assertEqual((units['file']['format'], units['transactions'], units['ledger']), ('xlsx', 4, '704.00'))
+        self.assertEqual({g['supplier']: g['suggested'] for g in units['groups']}, {'Kola Print Works': 'Studio', 'Marlow Couriers': 'Product'})
+        self.assertEqual(domain.xlsx_to_csv(tx).splitlines()[1], '2026-11-02,Kola Print Works,310,Studio')     # a date cell is read as a date
+
+    def test_the_excel_rule_refuses_the_whole_family_of_mismatches_and_damaged_files(self):
+        self.finish_check()
+        good = {'action': 'add_trial_balance', 'company': 'psl-group', 'period': '2026-11'}
+        tb = b64(xlsx(TB_ROWS))
+        for body in (
+            {'filename': 'tb.xlsx', 'csv': TB},                                  # Excel name with CSV text
+            {'filename': 'tb.csv', 'xlsx': tb},                                  # CSV name with Excel content
+            {'filename': 'tb.XLSX', 'csv': TB, 'xlsx': tb},                      # both at once
+            {'filename': 'tb.xlsx'},                                             # neither
+            {'filename': 'tb.xlsx', 'xlsx': 'not base64 !!'},
+            {'filename': 'tb.xlsx', 'xlsx': b64(b'PK this is not a workbook')},
+            {'filename': 'tb.xlsx', 'xlsx': 'AA=='},
+            {'filename': 'tb.xls', 'xlsx': tb},
+            {'filename': 'tb.xlsx.exe', 'xlsx': tb},
+        ):
+            self.act(self.prepare, {**good, **body}, 422)
+        self.act(self.prepare, {**good, 'filename': 'TB.XLSX', 'xlsx': tb})        # the extension is not case sensitive
+        # a workbook with no rows, an XML entity declaration, or no Debit and Credit columns is refused too
+        self.act(self.prepare, {**good, 'filename': 'tb.xlsx', 'xlsx': b64(xlsx([[None]]))}, 422)
+        self.act(self.prepare, {**good, 'filename': 'tb.xlsx', 'xlsx': b64(xlsx([['Account', 'Name'], ['1000', 'Cash']]))}, 422)
+        evil = io.BytesIO()
+        with ZipFile(evil, 'w') as z:
+            z.writestr('xl/workbook.xml', '<!DOCTYPE x [<!ENTITY a "b">]><workbook/>')
+        self.act(self.prepare, {**good, 'filename': 'tb.xlsx', 'xlsx': b64(evil.getvalue())}, 422)
+
+    # --- the unit list belongs to the work's entity, not to the typed company ----------------------------------------------------
+
+    def test_the_unit_list_follows_the_works_entity_not_the_company_text(self):
+        self.finish_check()
+        self.units_configured()
+        self.act(self.prepare, {'action': 'add_trial_balance', 'filename': 'tb.csv', 'csv': TB, 'company': 'PSL Group Ltd (as typed)', 'period': '2026-11'})
+        self.act(self.prepare, {'action': 'accept'})
+        self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.csv', 'csv': TRANSACTIONS})
+        self.assertEqual(self.read(self.prepare)['units']['unit_list'], ['Studio', 'Product'])
+
+    def test_no_unit_list_for_the_entity_is_said_plainly(self):
+        self.finish_check()
+        finance_policy(self.f['actor'], self.f['case'], 'D10.report_category_effective_dates',
+                       [{'key': 'Studio', 'name': 'Studio', 'entity': 'another-company', 'from_period': '2026-09', 'to_period': '2026-12'}], self.f['e'])
+        self.add_tb()
+        self.act(self.prepare, {'action': 'accept'})
+        self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.csv', 'csv': TRANSACTIONS})
+        self.assertIsNone(self.read(self.prepare)['units']['unit_list'])
+        body = self.act(self.prepare, {'action': 'send_units', 'choices': {}, 'row_units': {}}, 422)
+        self.assertIn('PSL to confirm the business units', json.dumps(body))
+
+    # --- the check page: who supplied it, what changed, the finance lead -------------------------------------------------------
+
+    def check(self, user):
+        self.client.force_login(user)
+        response = self.client.get(f'/api/v1/work/{self.work.pk}/incumbent-reference')
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        return response.json()
+
+    def test_the_check_page_names_who_supplied_the_record_and_leaves_out_what_no_record_gives(self):
+        page = self.check(self.prepare)
+        self.assertEqual(page['supplied']['by'], self.prepare.get_username())
+        self.assertIsNone(page['changed'])            # the first capture replaces nothing
+        self.assertIsNone(page['amount'])             # no QuickBooks read of this record: not recorded, never 0
+        self.assertIsNone(page['finance_lead'])       # nobody assigned who holds the Finance Lead role: left out
+
+    def test_the_finance_lead_is_the_assigned_person_when_they_hold_the_role(self):
+        from unittest.mock import patch as _patch
+        with _patch('apps.core.factory_api.ledger.available_actor', return_value=self.prepare), \
+                _patch('apps.core.factory_api.ledger.finance_lead_membership', return_value=7):
+            self.assertEqual(self.check(self.prepare)['finance_lead'], self.prepare.get_username())
+        with _patch('apps.core.factory_api.ledger.available_actor', return_value=self.prepare), \
+                _patch('apps.core.factory_api.ledger.finance_lead_membership', return_value=None):
+            self.assertIsNone(self.check(self.prepare)['finance_lead'])
+
+    def test_a_correction_lists_what_it_changed_from_the_capture_it_replaces(self):
+        from apps.finance import ledger_check_facts as facts
+        from .ledger_helpers import capture
+        first = flow.lineage(self.work)
+        body = dict(self.f['v']['source'], transaction_date='2026-10-02', outcome='uncertain')
+        second = capture(self.f, body, first.pk)
+        self.assertEqual(facts.changes(second), [{'field': 'Transaction date', 'was': '2026-10-01', 'now': '2026-10-02'},
+                                                 {'field': 'Reported as', 'was': 'Reported as posted', 'now': 'Uncertain'}])
+        self.assertIsNone(facts.changes(first))
+        self.assertEqual(facts.changes(capture(self.f, body, second.pk)), [])
+
+
+    # --- the amount is what a native QuickBooks read of the exact record kept (QuickBooks mocked at the transport) ---------------
+
+    BINDING = dict(enabled=True, environment='sandbox', realm='123', entity='Invoice', minor_version='75', credential_ref='secret:qbo',
+                   credential_revision='v1', principal_ref='principal:synthetic')
+    SECRETS = {'secret:qbo': {'env': 'SYNTHETIC_QBO_TEST', 'revision': 'v1'}}
+
+    def observe(self, reply, link='current_at_capture', target='42'):
+        lineage = flow.lineage(self.work)
+        intent = adapter.ReadIntent.create(str(self.f['case'].pk), str(lineage.pk), self.BINDING, target, self.SECRETS)
+        seen = adapter.read(intent, self.BINDING, self.SECRETS, lambda _: 'synthetic-test-token', send=lambda url, token: (200, 'application/json', json.dumps(reply).encode()))
+        from dataclasses import asdict
+        return quickbooks_read.append(self.prepare, self.f['case'], quickbooks_read.OBSERVATION,
+                                      {'intent_id': 1, 'observation': asdict(seen), 'business_verification': False, 'link_status': link})
+
+    def test_the_amount_is_the_quickbooks_read_total_and_only_a_current_exact_read_counts(self):
+        invoice = {'Invoice': {'Id': '42', 'SyncToken': '0', 'TxnDate': '2026-11-07', 'TotalAmt': 2350000.0, 'CurrencyRef': {'value': 'NGN'}}}
+        self.observe({'Invoice': {**invoice['Invoice'], 'TotalAmt': 99}}, link='stale_or_access_changed')   # access changed in flight: not used
+        self.assertIsNone(self.check(self.prepare)['amount'])
+        self.observe({'Invoice': {k: v for k, v in invoice['Invoice'].items() if k != 'TotalAmt'}})            # QuickBooks gave no total: not 0
+        self.assertIsNone(self.check(self.prepare)['amount'])
+        self.observe({'Invoice': {**invoice['Invoice'], 'TotalAmt': 10.001}})                                  # a total that is not to the cent is not taken
+        self.assertIsNone(self.check(self.prepare)['amount'])
+        self.observe(invoice)
+        amount = self.check(self.prepare)['amount']
+        self.assertEqual((amount['value'], amount['currency']), ('2350000.00', 'NGN'))
+        self.assertEqual(adapter.total({'TotalAmt': True}), {})                    # a flag is not a number

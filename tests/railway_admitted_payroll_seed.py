@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import event
@@ -120,9 +119,9 @@ def prepare(invitation_id, user_id):
     if any(marker.data.get(name) != expected for name, expected in identity.items()):
         raise RuntimeError('The prepared case belongs to different admitted people.')
     return {**marker.data, 'case': str(case.pk), 'preserved': not created,
-            'name_path': reverse('payroll_name_checks', args=[case.pk]) + f'?run={marker.data["match"]}',
-            'timing_path': reverse('payroll_departure_check', args=[case.pk]),
-            'hr_corrections_path': reverse('design_hr_payroll_corrections', args=[case.pk])}
+            'name_path': f'/projects/{case.pk}/payroll/runs/{marker.data["match"]}',
+            'timing_path': f'/projects/{case.pk}/payroll',
+            'hr_corrections_path': f'/projects/{case.pk}/payroll'}
 
 
 def run(invitation_id, user_id):

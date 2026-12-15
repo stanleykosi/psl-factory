@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -106,9 +105,9 @@ def prepare(quality, head, *, admission=None):
     work = FactoryWork.objects.get(case=case, actor=marker.actor, definition=factory_closure.DEFINITION, key=KEY,
                                    pk=marker.data['work'])
     return {**marker.data, 'case': str(case.pk), 'author': marker.actor_id, 'preserved': not created,
-            'path': reverse('factory_detail', args=[work.pk]),
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'recovery_path': reverse('factory_invoice_recovery', args=[work.pk])}
+            'path': f'/work/{work.pk}',
+            'decision_path': f'/work/{work.pk}/decide',
+            'recovery_path': f'/work/{work.pk}'}
 
 
 @transaction.atomic

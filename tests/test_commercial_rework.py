@@ -72,23 +72,26 @@ class CommercialReworkTests(ReworkFixture, TestCase):
 
     def test_client_change_screen_saves_and_prepares_exact_reviewed_scope(self):
         self.client.force_login(self.actor)
-        url = self.url
-        page = self.client.get(url)
-        self.assertIn(self.job.pk, [row['id'] for row in page.json()['revision_drafts']])
+        page = self.client.get(self.url).json()
+        self.assertEqual([item['id'] for item in page['revision_drafts']],[self.job.pk])
+        self.assertEqual(page['revision_drafts'][0]['label'],self.job.upload.name)
+        self.assertNotIn('SAMPLE human-reviewed description task.',str(page))
         posted = {'action': 'save_revision', 'case_revision': rev(self.case), 'operation_key': str(uuid4()),
-                  'witness_id': self.metadata.pk, 'job_id': self.job.pk, 'predecessor_id': None,
-                  'scope': 'SAMPLE clarified delivery description.', 'confirmed': True,
+                  'job_id': self.job.pk, 'scope': 'SAMPLE clarified delivery description.', 'confirmed': True,
+                  'witness_id':self.metadata.pk,'predecessor_id':None,
                   'note': 'SAMPLE human checked the exact requested change.',
-                  'sources': {kind: self.e[kind].pk for kind in contract.SOURCE_KINDS}}
-        result = self.client.post(url, posted, content_type='application/json')
-        self.assertEqual(result.status_code, 201, result.content)
+                  'sources':{kind: self.e[kind].pk for kind in contract.SOURCE_KINDS}}
+        saved=self.submit(posted)
+        self.assertEqual(saved.status_code,201,saved.content)
         draft = domain.latest(self.case)
-        self.assertEqual(result.json()['record_ids'], [draft.pk])
-        prepared = self.client.post(url, {'action': 'prepare_revision', 'case_revision': rev(self.case),
-                                    'draft_id': draft.pk}, content_type='application/json')
-        self.assertEqual(prepared.status_code, 201, prepared.content)
-        self.assertEqual(self.client.get(url).json()['current_revision_id'], prepared.json()['record_ids'][0])
-        self.assertFalse(CommercialRevision.objects.get(previous=self.proposal).decisions.exists())
+        self.assertEqual(saved.json()['record_ids'],[draft.pk])
+        self.assertEqual(domain.read(self.actor,self.case,draft)[0]['scope'],posted['scope'])
+        result=self.submit({'action':'prepare_revision','case_revision':rev(self.case),'draft_id':draft.pk})
+        self.assertEqual(result.status_code,201,result.content)
+        revision=CommercialRevision.objects.get(previous=self.proposal)
+        self.assertEqual(result.json()['record_ids'], [revision.pk])
+        self.assertEqual(self.client.get(self.url).json()['current_revision_id'],revision.pk)
+        self.assertFalse(revision.decisions.exists())
 
     def test_reviewed_agent_advice_editable_scope_fresh_proposal_and_no_inherited_approval(self):
         draft = self.capture()

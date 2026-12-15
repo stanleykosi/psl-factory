@@ -5,7 +5,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 
 from apps.core import client_billing_identity, client_contacts, client_project_people
 from apps.core.models import Audit, Case, ClientBillingIdentityRevision, ClientContactRevision, ClientProjectPersonRevision
@@ -105,7 +104,7 @@ def prepare():
             or InvoiceDelivery.objects.filter(invoice__case=case).exists()):
         raise RuntimeError('Only the original exact internal invoice effect belongs to this specimen.')
     return {**data, 'case': str(case.pk), 'preparer': marker.actor_id, 'preserved': not created,
-            'detail': reverse('design_client_project', args=[case.pk]),
+            'detail': f'/clients/{case.pk}',
             'invoice_reference': INVOICE, 'invoice_amount': str(issue.invoice.amount)}
 
 

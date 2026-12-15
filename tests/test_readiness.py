@@ -69,10 +69,25 @@ class ReadinessTests(TestCase):
    with self.assertRaises(ValidationError):d.capture(f['actor'],f['case'].pk,'invalid',dict(f['contract'].payload,**changes),evidence(f,'integration_contract').pk)
   with self.assertRaises(ValidationError):
    with transaction.atomic():policy(f,ADAPTER,dict(f['rules'],freshness_seconds=0))
- def test_ui_real_posts_and_private_source_boundary(self):
-  f=self.f;self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/integrations/";self.assertContains(self.client.get(url),'Adapter and provider readiness');self.assertEqual(self.client.post(url,{'action':'probe','revision':rev(f['case']),'contract':f['contract'].pk,'operation_key':'ui-probe','kind':'health','source_job':''}).status_code,302);w.run_once();self.assertEqual(IntegrationObservation.objects.count(),1)
-  self.assertEqual(self.client.post(url,{'action':'assess','revision':rev(f['case']),'contract':f['contract'].pk,'operation_key':'ui-assess'}).status_code,302);r=IntegrationAssessment.objects.get();self.client.force_login(f['reviewer']);self.assertEqual(self.client.post(url,{'action':'review','revision':rev(f['case']),'assessment':r.pk,'verdict':'confirm','operation_key':'ui-review','evidence':f['review_evidence'].pk}).status_code,302);self.assertTrue(d.report(f['reviewer'],f['case'].pk,r.pk)['review_current'])
-  Grant.objects.filter(case=f['case'],user=f['reviewer']).exclude(action__in=['case.read','integration.read']).update(active=False);self.assertContains(self.client.get(url),'Read-only access.');self.assertEqual(self.client.get(url+f'source/contract/{f["contract"].pk}/').status_code,403)
+ def test_health_probe_review_and_private_source_boundary(self):
+  f = self.f
+  actor, reviewer, case = f['actor'], f['reviewer'], f['case']
+  job = w.reserve(actor, case.pk, f['contract'].pk, 'health-probe', 'health', expected=rev(case))
+  w.run_once()
+  self.assertEqual(IntegrationObservation.objects.get().job_id, job.pk)
+  assessment = d.assess(actor, case.pk, f['contract'].pk, 'health-assess', expected=rev(case))
+  d.review(reviewer, case.pk, assessment.pk, 'confirm', 'health-review', f['review_evidence'].pk,
+           expected=rev(case))
+  report = d.report(reviewer, case.pk, assessment.pk)
+  self.assertTrue(report['review_current'])
+  self.assertEqual(report['recorded_result'], assessment.result)
+  Grant.objects.filter(case=case, user=reviewer).exclude(action__in=['case.read', 'integration.read']).update(active=False)
+  restricted = d.report(reviewer, case.pk, assessment.pk)
+  self.assertNotIn('recorded_result', restricted)
+  self.assertFalse(restricted['review_current'])
+  with self.assertRaises(PermissionDenied):
+   w.reserve(reviewer, case.pk, f['contract'].pk, 'read-only', 'health', expected=rev(case))
+  self.assertEqual(IntegrationProbe.objects.count(), 1)
  def test_private_evidence_and_agent_do_not_repackage_credentials(self):
   f=self.f;run=investigate(f['actor'],f['case'].pk);self.assertFalse(run.result['secrets_read']);self.assertFalse(run.result['private_source_sent'])
   from apps.agents.services import extract_evidence

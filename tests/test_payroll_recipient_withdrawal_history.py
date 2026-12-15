@@ -48,31 +48,32 @@ class PayrollRecipientWithdrawalHistoryTests(TestCase):
         prior_receipt = PayrollReportReceipt.objects.get(pk=sample['original_receipt'], publication=original, actor=trial)
         self.assertIsNone(sample['successor_publication'])
 
-        recipient_path, publish_path = sample['recipient_path'], sample['publish_path']
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}'
+        recovery = path + '/payroll-recovery'
         self.client.force_login(trial)
-        before = self.client.get(recipient_path)
-        self.assertContains(before, 'Your published payroll report was withdrawn')
-        self.assertContains(before, f'Your earlier receipt #{prior_receipt.pk}')
-        self.assertNotContains(before, 'Acknowledge receipt as myself')
-        self.assertNotContains(before, '250.00')
-        self.assertNotContains(before, seed.REASON)
+        before = api.read(self, recovery)
+        self.assertEqual(before['previous_receipt']['receipt_id'], prior_receipt.pk)
+        self.assertEqual(before['previous_receipt']['publication'], original.pk)
+        self.assertIsNone(api.read(self, path)['aggregate'])
+        self.assertNotIn('250.00', str(before))
+        self.assertNotIn(seed.REASON, str(before))
         self.client.force_login(maker)
-        self.assertRedirects(self.client.post(publish_path, {'action': 'publish', 'revision': work.revision,
-            'case_revision': rev(case)}), publish_path, fetch_redirect_response=False)
+        api.send(self, path + '/payroll-operations', {'action': 'publish', **api.versions(work)})
         current = factory_payroll.publication(work)
         self.assertEqual(current.version, 2)
         self.assertEqual(current.run_id, sample['successor_aggregate'])
         self.assertFalse(PayrollReportReceipt.objects.filter(publication=current).exists())
         work.refresh_from_db()
-        self.assertRedirects(self.client.post(recipient_path, {'action': 'advance', 'revision': work.revision}),
-                             recipient_path, fetch_redirect_response=False)
+        api.advance(self, work)
 
         outsider = users.create_user(username='sample-no-historical-payroll-audience')
         for action in seed.draft.TRIAL_ACTIONS:
             Grant.objects.create(case=case, user=outsider, action=action)
         self.assertIsNone(recipient_withdrawal(outsider, work, current))
         self.client.force_login(outsider)
-        self.assertNotContains(self.client.get(recipient_path), f'Your earlier receipt #{prior_receipt.pk}', status_code=403)
+        denied = api.read(self, recovery, status=403)
+        self.assertNotIn('previous_receipt', denied)
         self.client.force_login(trial)
         with CaptureQueriesContext(connection) as queries:
             history = recipient_withdrawal(trial, work, current)
@@ -82,17 +83,16 @@ class PayrollRecipientWithdrawalHistoryTests(TestCase):
             selected = query['sql'].split(' FROM ', 1)[0]
             self.assertNotIn('"finance_payrollpublication"."payload"', selected)
 
-        response = self.client.get(recipient_path)
-        self.assertContains(response, 'Your published payroll report was withdrawn')
-        self.assertContains(response, f'Your earlier receipt #{prior_receipt.pk}')
-        self.assertContains(response, 'Acknowledge receipt as myself')
-        self.assertContains(response, '260.00')
-        self.assertNotContains(response, '250.00')
-        self.assertNotContains(response, seed.REASON)
-        self.assertNotContains(response, 'E001')
-        self.assertRedirects(self.client.post(recipient_path, {
-            'action': 'receive', 'revision': work.revision, 'case_revision': rev(case), 'publication_id': current.pk,
-        }), recipient_path, fetch_redirect_response=False)
+        self.assertEqual(api.read(self, recovery)['previous_receipt'], before['previous_receipt'])
+        response = api.read(self, path)
+        self.assertIsNone(response['aggregate']['receipt_id'])
+        self.assertEqual(response['aggregate']['report_id'], current.pk)
+        self.assertIn('260.00', str(response['aggregate']['values']))
+        self.assertNotIn('250.00', str(response))
+        self.assertNotIn(seed.REASON, str(response))
+        self.assertNotIn('E001', str(response))
+        self.assertTrue(api.read(self, f'projects/{case.pk}/payroll/reports/{current.pk}')['can_acknowledge'])
+        api.send(self, path + '/aggregate-receipt', {'publication_id': current.pk})
         newest = PayrollReportReceipt.objects.get(publication=current, actor=trial)
         progress = FactoryProgress.objects.get(work=work)
         for _ in range(6):
@@ -102,7 +102,6 @@ class PayrollRecipientWithdrawalHistoryTests(TestCase):
                 break
         self.assertEqual(work.status, 'verified', work.finding)
         self.assertEqual(FactoryProgress.objects.get(work=work).pk, progress.pk)
-        final = self.client.get(recipient_path)
-        self.assertContains(final, f'Receipt #{newest.pk}')
-        self.assertContains(final, f'Your earlier receipt #{prior_receipt.pk}')
+        self.assertEqual(api.read(self, path)['aggregate']['receipt_id'], newest.pk)
+        self.assertEqual(api.read(self, recovery)['previous_receipt']['receipt_id'], prior_receipt.pk)
         self.assertEqual(PayrollReportReceipt.objects.filter(publication__request__case=case).count(), 2)

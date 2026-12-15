@@ -225,6 +225,10 @@ def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, o
     contract.read(value)
     metadata = add_evidence(actor, case.pk, contract.KIND, json.dumps(value, sort_keys=True), contract.PREFIX + key)
     event(actor, case, 'commercial.client_witness', evidence=metadata.pk, sha256=metadata.sha256, response=response.pk)
+    if outcome == 'signed':
+        from apps.agents.pmo_document_checks import queue_signed
+        for upload in uploads:
+            queue_signed(upload, metadata)
     from apps.workflows.models import FactoryWork
     from apps.workflows.factory_progress import wake_waiting
     ids = list(FactoryWork.objects.filter(case=case, definition='commercial/v1').values_list('pk', flat=True)[:100])

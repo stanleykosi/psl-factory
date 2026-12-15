@@ -12,6 +12,7 @@ from django.utils.dateparse import parse_date, parse_datetime
 from adapters import case_uploads
 from adapters.commercial_rework import SOURCE_KINDS
 from apps.agents.upload_views import upload_file
+from apps.agents.pmo_document_checks import readback as document_readback
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.services import event, lock_case
@@ -24,6 +25,7 @@ from apps.pmo.signature_exemptions import record_exemption
 from apps.policy.signature_validators import SIGNATURES, VALUE
 
 from .delivery import PROOF, proof_rows
+from .pmo_document_checks import CHECKS
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .proposal_discount import person
 
@@ -80,12 +82,27 @@ def file_value(row):
     return {'id': row.pk, 'name': row.name, 'size': row.size, 'sha256': row.sha256}
 
 
-def current_response(actor, case, response_id, *, signed=False):
+def signature_response(actor, case, response_id, *, recheck=None):
     response = get_object_or_404(ClientResponse.objects.select_related('evidence', 'revision__dossier'),
                                  revision__dossier__case=case, pk=response_id)
     if response.revision.dossier.current_id != response.revision_id:
-        raise Problem(409, 'stale_version', 'Choose the response to the current statement of work.')
-    if signed and response.kind != 'signed':
+        # A proposal is not an adoption. A signed baseline may be rechecked while
+        # a successor is drafted, but neither its approval nor its sources may move.
+        stale = Problem(409, 'stale_version', 'Choose the response to the current statement of work.')
+        if recheck is None:
+            raise stale
+        require(actor, case, 'baseline.sign')
+        try:
+            baseline, use = signatures.baseline_use(case)
+            signatures.current_baseline_documents(case, baseline, use)
+        except ValidationError:
+            raise stale from None
+        if (not use.adoption_id or use.adoption.response_id != response.pk
+                or use.packet.revision_id != response.revision_id
+                or use.packet.sources['prd']['id'] != recheck['prd_id']
+                or use.packet.signatures != recheck['signatures']):
+            raise stale
+    if response.kind != 'signed':
         raise Problem(422, 'invalid_input', 'Select the actual signed client response.')
     witness.current_for_signature(actor, case, response.evidence, response.revision_id)
     return response
@@ -96,7 +113,8 @@ def current_response(actor, case, response_id, *, signed=False):
     'witness': nullable(WITNESS), 'witness_files': array(FILE, limit=50),
     'parties': array(obj({'reference': TEXT, 'label': TEXT})), 'responses': array(RESPONSE, limit=25),
     'packet': nullable(PACKET), 'signature_proofs': array(PROOF, limit=50), 'requirements': array(PROOF, limit=50),
-    'adoption': nullable(ADOPTION), 'revision_drafts': array(OPTION, limit=25), 'sow_send': SOW_SEND}),
+    'adoption': nullable(ADOPTION), 'revision_drafts': array(OPTION, limit=25), 'sow_send': SOW_SEND,
+    'document_checks': CHECKS}, optional=('document_checks',)),
     summary='Read current delivered versions, private witness proof, signature choices and verified baseline handoff')
 def desk(request, case_id):
     actor = request.user
@@ -167,6 +185,7 @@ def desk(request, case_id):
                     requirement_choices = proof_rows(public_evidence(controls.fields['prd'].queryset).order_by('-pk')[:50])
     return {'case_revision': case.revision, 'current_revision_id': revision.pk if revision else None, 'can_record': can_record,
             'receipts': receipts, 'owned_files': owned_files, 'witness': observed, 'witness_files': list(map(file_value, files)),
+            'document_checks': document_readback(actor, witness=metadata) if observed else [],
             'parties': parties, 'responses': responses, 'packet': packet_value, 'signature_proofs': proof_choices,
             'requirements': requirement_choices, 'adoption': adoption_value, 'revision_drafts': revisions,
             'sow_send': send_state(actor, case)}
@@ -219,7 +238,7 @@ def command(request, case_id, *, body):
                               parse_date(body['sent_on']), body['proof_id'], body['operation_key'], expected)
     elif action in ('signatures', 'adopt'):
         case = lock_case(actor, case.pk, 'commercial.response', expected)
-        response = current_response(actor, case, body['response_id'], signed=True)
+        response = signature_response(actor, case, body['response_id'], recheck=body if action == 'signatures' else None)
         if action == 'signatures':
             supplied = body['signatures']
             if supplied.get('sow', {}).get('evidence_id', response.evidence_id) != response.evidence_id:

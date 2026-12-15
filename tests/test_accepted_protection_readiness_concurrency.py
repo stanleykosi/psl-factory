@@ -1,6 +1,5 @@
 import os,sys,subprocess
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -19,7 +18,7 @@ from apps.workflows.operator_models import RecoveryJob
 from adapters.readiness import ReadinessAdapter
 from adapters.operator_protection import NativeMetadataProtectionAdapter
 from .accepted_protection_operations_helpers import fixture,plan
-from .operator_helpers import evidence,provision_test_database
+from .operator_helpers import evidence, operator_scratch, provision_test_database
 from .readiness_helpers import endpoint,policy
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
@@ -29,7 +28,12 @@ class AcceptedProtectionReadinessConcurrencyTests(TransactionTestCase):
   try:return call()
   finally:close_old_connections()
  def test_duplicate_probes_workers_foreign_revocation_and_fresh_process_recovery(self):
-  self.enterContext(endpoint());root=Path(self.enterContext(TemporaryDirectory(prefix='af13-native-race-',dir=settings.BASE_DIR/'.runtime')));self.enterContext(patch('adapters.operator_protection.storage_root',return_value=root));provision_test_database();f=fixture('af13-native-race',foreign=True);plan(f)
+  self.enterContext(endpoint())
+  root=Path(self.enterContext(operator_scratch('af13-native-race-')))
+  self.enterContext(patch('adapters.operator_protection.storage_root',return_value=root))
+  provision_test_database()
+  f=fixture('af13-native-race',foreign=True)
+  plan(f)
   j=ow.reserve(f['actor'],f['case'].pk,f['plan'].pk,'export');lease=ow.claim();self.assertEqual(lease[0],j.pk);v=ow.dispatch(*lease,NativeMetadataProtectionAdapter());ow.finish(*lease,'confirmed',v);a=RecoveryArtifact.objects.get(job=j);backup=ow.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',a.pk)
   c=r.capture(f['actor'],f['case'].pk,'af13-race',f['file_payload'],evidence(f,'integration_contract').pk,native_accepted_protection_job=backup.pk)
   rules=dict(f['file_rules']);rules.pop('private_protection_job_ids');rules.pop('private_file_job_ids');rules['accepted_protection_job_ids']=[backup.pk];policy(f,ACCEPTED_COMPONENT,rules)

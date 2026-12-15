@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case, Evidence
@@ -92,9 +91,9 @@ def prepare(operator):
             or not Evidence.objects.filter(case=case, pk=marker.data['successor_proof'], source=marker.data['successor_reference']).exists()):
         raise RuntimeError('Preserve the exact original pending assessment and separate proof.')
     filters = {'q': TITLE, 'line': hypercare.DEFINITION}
-    home = reverse('home')
+    home = '/my-work'
     return {**marker.data, 'case': str(CASE_ID), 'preserved': not made,
-            'path': reverse('factory_detail', args=[work.pk]),
+            'path': f'/work/{work.pk}',
             'needs_attention': home + '?' + urlencode({'queue': 'needs_me', **filters}),
             'waiting_on_others': home + '?' + urlencode({'queue': 'waiting', **filters}),
             'verified': home + '?' + urlencode({'queue': 'verified', **filters})}

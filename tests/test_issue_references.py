@@ -63,20 +63,26 @@ class IssueReferenceTests(IssueTests):
         self.assertEqual(first.state_id,self.s.pk)
         with self.assertRaises(ValidationError):self.correct(one,first.pk,relations=[dict(relation,confirmed=False)],extra=[change])
 
-    def test_get_and_post_preserve_history_and_revoke_source_ids(self):
+    def test_issue_api_and_reference_reader_recheck_source_authority(self):
         self.setup_reference();one=self.observe();first=self.correct(one)
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/issues/'
+        self.client.force_login(self.a)
+        url=f'/api/v1/projects/{self.c.pk}/issues/{self.s.issue_id}'
         before=(rev(self.c),IssueReferenceRevision.objects.count(),IssueReferenceObservation.objects.count())
-        self.assertContains(self.client.get(url),'Engineering supplied register')
+        source=refs.report(self.a,self.s.issue)['references'][0]
+        self.assertEqual(source['source_identity'],'Engineering supplied register')
+        self.assertEqual(source['source_sha256'],one.source_sha256)
+        self.assertEqual(self.client.get(url).status_code,200)
         self.assertEqual(before,(rev(self.c),IssueReferenceRevision.objects.count(),IssueReferenceObservation.objects.count()))
         Grant.objects.filter(case=self.c,user=self.a,action='issue.reference.incident.read').update(active=False)
         page=self.client.get(url)
         self.assertNotContains(page,'Engineering supplied register')
         self.assertNotContains(page,'Investigating')
-        self.assertEqual(set(page.context['issues'][0].public_references),{'held'})
+        with self.assertRaises(PermissionDenied):
+            refs.report(self.a,self.s.issue)
         self.assertNotContains(page,one.source_sha256)
-        # The independent public input keeps its deliberately public label.
-        self.assertContains(page,'supplied:ENG-I1')
-        response=self.client.post(url,{'action':'reference_correct','revision':rev(self.c),'issue':self.s.issue_id,'state':self.s.pk,'previous':first.pk,'references':json.dumps(first.references),'relations':'[]','evidence':self.fix.pk,'note':'No current source grant'})
-        self.assertEqual(response.status_code,403)
+        from apps.core.evidence_access import public_evidence
+        self.assertTrue(public_evidence(self.c.evidence.all()).filter(pk=self.incident.pk,source='supplied:ENG-I1').exists())
+        with self.assertRaises(PermissionDenied):
+            self.correct(one,first.pk)
+        self.assertEqual(before,(rev(self.c),IssueReferenceRevision.objects.count(),IssueReferenceObservation.objects.count()))
         self.assertEqual(IssueReferenceRevision.objects.count(),1)

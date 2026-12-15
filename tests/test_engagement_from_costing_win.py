@@ -158,10 +158,15 @@ class EngagementEndToEndFromCostingWinTests(TestCase):
         panel = self.client.get(detail).json()
         self.assertEqual(panel['capture']['route'], 'A')
         self.assertEqual(panel['capture']['reference'], 'AMG-RFP-2026-015')
-        self.assertIn('assign', panel['actions'])
-        self.assertEqual(panel['managers'] and a.pk in [m['id'] for m in panel['managers']], True)
-        assignment = decide('assign', pm_id=a.pk, role='PMO Lead', evidence_id=e['rfp_outcome'].pk, key='e2e-assign')
-        run_worker('after the PM is confirmed')
+        # The bid's sole current PM is already appointed. The handoff must
+        # preserve that decision without asking the lead to repeat it.
+        self.assertTrue(panel['assignment_automatic'])
+        self.assertNotIn('assign', panel['actions'])
+        self.assertEqual(panel['managers'], [])
+        appointed = engagement.current_assignment(c)
+        assignment = appointed.pk
+        self.assertEqual((panel['assignment_id'], appointed.data['pm_id']), (assignment, a.pk))
+        self.assertEqual(appointed.evidence_id, e['rfp_outcome'].pk)
         plan = add_evidence(a, c.pk, 'plan', 'Plan supplied by its owner', 'synthetic:plan')
         capture = self.client.get(detail).json()['capture']['id']
         details = decide('details', capture_id=capture, reference='AMG-RFP-2026-015', plan_id=plan.pk, evidence_id=e['rfp_outcome'].pk,

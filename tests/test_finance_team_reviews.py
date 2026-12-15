@@ -147,7 +147,7 @@ class FinanceTeamReviewTests(TestCase):
     def test_fixed_asset_schedule_review_kind_and_native_independence(self):
         from apps.finance import ppe
         from apps.policy.ppe_validators import AUTH
-        from tests.ppe_helpers import fixture, policy, prepare
+        from tests.ppe_helpers import fixture, policy, prepare, refresh_after_nomination
 
         f = fixture(username='team-ppe-preparer')
         self.organisation()
@@ -157,12 +157,7 @@ class FinanceTeamReviewTests(TestCase):
         authority['assignments'] = [*authority['assignments'],
                                     {'user_id': self.member.user_id, 'role': 'Finance', 'purposes': ['schedule']}]
         policy(f, AUTH, authority)
-        # The new role assignment makes the earlier approvals out of date by design; the demo step records them again.
-        from apps.core.management.commands._psl_demo_finance_reviewer import reconfirm
-        from apps.finance.analysis_models import FinanceRun
-
-        reconfirm(lambda text: None, case)
-        f['parent'] = FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk').first()
+        refresh_after_nomination(f)
         work = prepare(f, reference='team-ppe')
         self.assertEqual(work.result['status'], 'ready', work.result)
         options = self.checked(self.api(f'/setup/{case.pk}/finance-reviews', user=self.ada.user), '/setup/{case_id}/finance-reviews')

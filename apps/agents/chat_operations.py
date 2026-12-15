@@ -154,6 +154,10 @@ def _route(conversation, question, active, state, files):
         return active if active in ('reports', 'lines', 'accounting', 'ledger_sales', 'scenarios', 'budget', 'usage') else ''
     # A human's review note can itself mention invoices or payments. Keep it inside
     # the scoped form and out of free-form retrieval until confirmation.
+    if conversation.persona == 'chidi':
+        from . import chat_accounts_review
+        if chat_accounts_review.intent(question, state if active == 'accounting' else {}):
+            return 'accounting'
     if active == 'lines' and state.get('asking') == 'note' and state.get('flow') == 'action':
         return 'lines'
     if q in ('cancel', 'never mind') and active in FINANCE_FORMS and (not state or active == 'finance_index'):

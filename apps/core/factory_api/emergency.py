@@ -25,6 +25,7 @@ from .commands import require_line
 from .delivery import NOTE, PROOF, proof_rows, recorded
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID as UUID_SCHEMA, Problem, array, choice, endpoint, nullable, obj
 from .intake import START_RESULT, progress_result
+from .pmo_document_checks import CHANGE_FIELDS, change_readback
 from .reviews import VERDICT, VERSIONS
 from .work import PAGE, WORK_RESULT, page_number
 
@@ -242,7 +243,7 @@ def report_pdf(request, work_id):
     'authorization_history': array(obj({'id': ID, 'by': TEXT, 'at': DATETIME}), limit=20),
     'outcome_history': array(obj({'id': ID, 'by': TEXT, 'at': DATETIME}), limit=20),
     'document_version_id': nullable(ID), 'review_verdicts': array(VERDICT),
-    'receipt_ids': array(ID, limit=30), 'evidence': array(PROOF, limit=50)}),
+    'receipt_ids': array(ID, limit=30), 'evidence': array(PROOF, limit=50), **CHANGE_FIELDS}, optional=tuple(CHANGE_FIELDS)),
     summary='Read the incident, prescribed decisions, actual outcome and retained publication receipts')
 def detail(request, work_id):
     actor = request.user
@@ -259,10 +260,19 @@ def detail(request, work_id):
         if not status.get('outcome'):
             actions = [name for name in actions if name not in ('record_review', 'retrospective_decision',
                                                                  'reconcile_retrospective')]
-        selected_kinds = [HUMAN_ACTIONS[action][1] for action in actions if HUMAN_ACTIONS[action][1]]
-        proof = public_evidence(work.case.evidence.filter(kind__in=selected_kinds)).only('id', 'kind', 'version').order_by('-pk')[:50]
         authorizations = list(EmergencyAuthorization.objects.filter(profile=profile).select_related('actor').order_by('-pk')[:20])
         outcomes = list(EmergencyOutcome.objects.filter(profile=profile).select_related('actor').order_by('-pk')[:20])
+        # Preauthorization closes for the entire change version. Actual implementation
+        # can still be recorded once for a new profile, including after a refusal.
+        if outcomes or EmergencyOutcome.objects.filter(profile__version_id=profile.version_id).exists():
+            actions = [name for name in actions if name not in ('preauthorization_decision', 'authorize')]
+            allowed = []
+        if authorizations and 'authorize' in actions:
+            actions.remove('authorize')
+        if outcomes and 'capture_outcome' in actions:
+            actions.remove('capture_outcome')
+        selected_kinds = [HUMAN_ACTIONS[action][1] for action in actions if HUMAN_ACTIONS[action][1]]
+        proof = public_evidence(work.case.evidence.filter(kind__in=selected_kinds)).only('id', 'kind', 'version').order_by('-pk')[:50]
         def history(rows):
             return [{'id': row.pk, 'by': row.actor.get_full_name() or row.actor.get_username(),
                      'at': row.created_at} for row in rows]
@@ -288,7 +298,7 @@ def detail(request, work_id):
                 'authorization_history': history(authorizations), 'outcome_history': history(outcomes),
                 'document_version_id': panel['document'].pk if panel['document'] else None,
                 'review_verdicts': panel['review_verdicts'], 'receipt_ids': [row.pk for row in panel['receipts'][:30]],
-                'evidence': proof_rows(proof)}
+                **change_readback(actor, work, profile.version), 'evidence': proof_rows(proof)}
 
 
 @endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, 'profile_id': ID, **fields},

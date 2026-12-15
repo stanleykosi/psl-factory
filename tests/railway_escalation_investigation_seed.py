@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
@@ -134,7 +133,7 @@ def prepare():
     if created:
         populate(case, reviewer)
     work, _, data = pinned(reviewer)
-    return {**data, 'case': str(case.pk), 'path': reverse('factory_detail', args=[work.pk]), 'preserved': not created}
+    return {**data, 'case': str(case.pk), 'path': f'/work/{work.pk}', 'preserved': not created}
 
 
 class ObserveInvestigation(SyntheticFactoryCoordinator):

@@ -14,7 +14,6 @@ from apps.policy.services import decision_authority
 from apps.pmo import meetings
 from apps.pmo.models import ActionItem, Meeting, MeetingActionLink
 from apps.workflows import factory_minutes
-from apps.workflows.factory_minutes_forms import suggestion_rows
 from apps.workflows.models import HumanTask
 
 from .commands import require_line
@@ -26,6 +25,24 @@ from .work import PAGE, WORK_RESULT, page_number, result
 
 def name(person):
     return person.get_full_name() or person.username
+
+
+def note_suggestions(extraction, note_id):
+    """Keep the original proposal index when filtering to the selected notes."""
+    proposals = extraction.result['proposals'] if extraction else {}
+    rows = []
+    for group, prefix, kind in (('decisions', 'decisions', 'decision'), ('actions', 'commitments', 'action')):
+        for index, item in enumerate(proposals.get(group, [])):
+            if item['evidence_id'] != note_id:
+                continue
+            rows.append({
+                'key': f'{prefix}-{index}', 'kind': kind, 'quote': item['quote'],
+                'proposed_title': item.get('text') or item.get('description') or item['quote'],
+                'proposed_owner_id': item.get('owner_id'),
+                'proposed_client_owner': item.get('client_owner') or None,
+                'proposed_due_on': item.get('due_on'), 'evidence_id': note_id,
+            })
+    return rows
 
 
 def tola_reading(work, extraction):
@@ -161,12 +178,7 @@ def detail(request, work_id):
                   'predecessor_id': data['meeting_version_id'], 'extraction_id': extraction.pk if extraction else None,
                   'can_confirm': active and not confirmation and 'meeting.record' in grants,
                   'confirmed_meeting_version_id': confirmation.data['meeting_version'] if confirmation else None,
-                  'suggestions': [{'key': row['key'], 'kind': row['label'].lower(), 'quote': row['quote'],
-                                   'proposed_title': row['item'].get('text') or row['item'].get('description') or row['quote'],
-                                   'proposed_owner_id': row['item'].get('owner_id'),
-                                   'proposed_client_owner': row['item'].get('client_owner') or None,
-                                   'proposed_due_on': row['item'].get('due_on'),
-                                   'evidence_id': notes.pk} for row in suggestion_rows(extraction, notes.pk)],
+                  'suggestions': note_suggestions(extraction, notes.pk),
                   'tola': tola_reading(work, extraction), 'notes': notes_facts(notes, old, bool(old and active and {'factory.manage', 'evidence.add'} <= grants)),
                   'document': None, 'delivery': None}
         binding = None

@@ -1,6 +1,6 @@
 """Synthetic configured absence uses actual native authority, decisions and receipts."""
 from tests import current_factory_checks as factory_api
-from apps.policy.availability_forms import ReviewerAvailabilityForm
+from apps.policy import reviewer_availability
 from copy import deepcopy
 import json,time
 from pathlib import Path
@@ -109,22 +109,19 @@ class FactoryAvailabilityTests(TransactionTestCase):
                 with self.assertRaises(ValidationError):transition(f['actor'],c.pk,'validated')
                 self.assertEqual(active_component(AVAILABILITY,f['case']).pk,original)
 
-    def test_scoped_owner_form_preserves_other_windows_and_requires_activation(self):
+    def test_scoped_owner_draft_preserves_other_windows_and_requires_activation(self):
         from apps.finance.billing import digest
         f,b,_,_=configured_delegate();value,_=configure_availability(f,b);a=f['actor'];case=f['case'];old=active_component(AVAILABILITY,case)
-        from apps.policy.reviewer_availability import draft_record
-
         self.client.force_login(a)
-        form = ReviewerAvailabilityForm(a, case)
-        self.assertEqual(form.initial['source_configuration'], old.pk)
-        r=value['records'][1];data={'principal':b.pk,'status':'unavailable','valid_from':r['valid_from'],'valid_until':r['valid_until'],
-            'evidence':f['evidence']['policy_decision'].pk,'effective_from':timezone.now().isoformat(),'source_configuration':old.pk,'replacement':digest(r)}
-        form = ReviewerAvailabilityForm(a, case, data)
-        self.assertTrue(form.is_valid(), form.errors)
-        clean = form.cleaned_data
-        draft_record(a, case.pk, form.record(), clean['evidence'].pk, clean['effective_from'],
-                     clean['source_configuration'], clean['replacement'])
-        c=Configuration.objects.filter(case=case,component=AVAILABILITY).latest('pk')
+        source, windows = reviewer_availability.source(a, case)
+        self.assertEqual(source.pk, old.pk)
+        self.assertEqual(windows, value)
+        original = windows['records'][1]
+        self.assertEqual(original['principal_id'], b.pk)
+        c = reviewer_availability.draft_record(
+            a, case.pk, {**original, 'status': 'unavailable'}, f['evidence']['policy_decision'].pk,
+            timezone.now(), source.pk, digest(original),
+        )
         self.assertEqual(c.states.latest('pk').state,'draft');self.assertEqual(active_component(AVAILABILITY,case).pk,old.pk)
         new=reference_values(c)[0];self.assertEqual(new['records'][0],value['records'][0]);self.assertEqual(new['records'][1]['status'],'unavailable')
         for state in ['validated','active']:
@@ -140,12 +137,12 @@ class FactoryAvailabilityTests(TransactionTestCase):
             draft_record(f['actor'],f['case'].pk,value['records'][1],f['evidence']['policy_decision'].pk,timezone.now(),old.pk,digest(value['records'][1]))
         Grant.objects.filter(case=f['case'],user=f['actor'],action='policy.read').update(active=False)
         self.client.force_login(f['actor'])
-        form = ReviewerAvailabilityForm(f['actor'], f['case'])
-        self.assertFalse(form.source_available)
-        self.assertIsNone(form.initial['source_configuration'])
-        self.assertEqual(form.current_records, [])
-        factory_api.read(self, f"setup/{f['case'].pk}/policy-configurations",
-                         query={'component': AVAILABILITY}, status=403)
+        with self.assertRaises(PermissionDenied):
+            reviewer_availability.source(f['actor'], f['case'])
+        denied = factory_api.read(self, f"setup/{f['case'].pk}/policy-configurations",
+                                  query={'component': AVAILABILITY}, status=403)
+        self.assertNotIn('items', denied)
+        self.assertNotIn(value['records'][1]['valid_until'], json.dumps(denied))
         factory_api.policy_review(self, f['case'], old, 'revoked', status=403)
 
     def test_legacy_form_post_cannot_silently_remove_required_availability(self):
@@ -176,7 +173,7 @@ class FactoryAvailabilityTests(TransactionTestCase):
         scopes.transition(owner,scope.pk,'validated');scopes.transition(owner,scope.pk,'active')
         private_availability=scopes.apply(a,scope.pk,case.pk,f['evidence']['policy_decision'].pk,[])
         transition(a,private_availability.pk,'validated');transition(a,private_availability.pk,'active')
-        availability_successor(f,value)
+        current_availability = availability_successor(f, value)
         legacy={k:deepcopy(v) for k,v in record.items() if k!='decision_scope'}
         source=nominations.draft_delegations(owner,origin.pk,[legacy],proof.pk,timezone.now());transition(owner,source.pk,'validated')
         scope=scopes.create(owner,source.pk,'organization',origin.tenant,[])
@@ -186,11 +183,9 @@ class FactoryAvailabilityTests(TransactionTestCase):
         current=nominations.draft_delegations(a,case.pk,[record],f['evidence']['policy_decision'].pk,timezone.now())
         transition(a,current.pk,'validated');transition(a,current.pk,'active')
         Grant.objects.filter(user=a,case=origin,action='policy.read').update(active=False)
-        from apps.policy.role_forms import InvoiceDelegationForm
-
         self.client.force_login(a)
-        self.assertTrue(ReviewerAvailabilityForm(a, case).source_available)
-        self.assertTrue(InvoiceDelegationForm(a, case).source_available)
+        self.assertEqual(reviewer_availability.source(a, case), (current_availability, value))
+        self.assertEqual(nominations.invoice_delegation_source(a, case), (current, [record]))
         for config in (private_availability, private_delegation):
             versions = factory_api.read(self, f'setup/{case.pk}/policy-configurations',
                                         query={'component': config.component})

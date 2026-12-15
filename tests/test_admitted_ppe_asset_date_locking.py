@@ -71,10 +71,12 @@ class AdmittedPPEAssetDateLockingTests(TransactionTestCase):
                             rows.select_for_update(nowait=True, no_key=True).get()
                         self.assertEqual(locked.exception.__cause__.sqlstate, '55P03')
 
-                    result = self.client.post(sample['asset_path'], {'action': 'record_dates', 'register': original.pk,
-                        'asset_id': sample['asset'], 'delivery_date': sample['delivery_date'], 'in_service_date': '',
-                        'fraction_basis': ppe_dates.DERIVED, 'evidence': sample['missing_support'], 'revision': rev(case)})
-                    self.assertRedirects(result, sample['asset_path'], fetch_redirect_response=False)
+                    result = self.client.post(f"{sample['asset_path']}/{original.pk}/dates", {
+                        'asset_id': sample['asset'], 'delivery_date': sample['delivery_date'],
+                        'fraction_basis': ppe_dates.DERIVED, 'evidence_id': sample['missing_support'],
+                        'case_revision': rev(case),
+                    })
+                    self.assertEqual(result.status_code, 201, result.content)
                     self.assertFalse(held.done(), 'The browser commit must finish while the fixture still holds its locks.')
                     dates = ScheduleWork.objects.get(case=case, kind='ppe_register', reference=original.reference,
                                                      version=original.version + 1).payload['assets'][0]['dates']

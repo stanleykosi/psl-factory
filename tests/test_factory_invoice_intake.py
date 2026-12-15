@@ -142,11 +142,16 @@ class FactoryInvoiceIntakeTests(TransactionTestCase):
 
     def test_http_intake_and_readonly_console_preserve_rows(self):
         f=prepared();self.client.force_login(f['actor']);c=f['case']
-        response=self.client.post('/factory/new/',{'mode':intake.MODE,'case':str(c.pk),'key':'HTTP','preparation':f['prep'].pk,
-            'reference':'USAGE-INVOICE','due_date':'2026-11-20','revision':rev(c)})
-        self.assertEqual(response.status_code,302,response.content[:1000]);w=FactoryWork.objects.get(case=c)
-        before=list(FactoryWork.objects.values());response=self.client.get(f'/work/{w.pk}/')
-        self.assertContains(response,'Exact Finance preparation');self.assertEqual(list(FactoryWork.objects.values()),before)
+        from tests import current_factory_checks as api
+        api.start(self, c, rev(c), 'pmo-finance/v1', 'HTTP', {
+            'mode': 'preparation', 'preparation_id': f['prep'].pk, 'due_date': '2026-11-20', 'invoice_id': None,
+        })
+        w = FactoryWork.objects.get(case=c)
+        before = list(FactoryWork.objects.values())
+        self.assertEqual(api.read(self, f'work/{w.pk}')['id'], w.pk)
+        intake.check(w, f['actor'])
+        self.assertEqual(w.preparation_id, f['prep'].pk)
+        self.assertEqual(list(FactoryWork.objects.values()), before)
 
 
 class FactoryInvoiceIntakeConcurrencyTests(TransactionTestCase):
@@ -221,9 +226,10 @@ class FactoryFixedPreparationTests(TransactionTestCase):
         for action in ['case.read','finance.read','factory.read','factory.start']:
             Grant.objects.create(user=reader,case=h.c,action=action)
         self.client.force_login(reader)
-        self.assertEqual(self.client.get(f'/work/{w.pk}/').status_code,404)
-        response=self.client.get(f'/factory/new/?case={h.c.pk}')
-        self.assertNotContains(response,f'fixed_contract preparation #{prep.pk}')
+        from tests import current_factory_checks as api
+        api.read(self, f'work/{w.pk}', status=404)
+        choices = api.sources(self, h.c, 'pmo-finance/v1', 'preparation_id')
+        self.assertNotIn(prep.pk, [row['id'] for row in choices])
         with self.assertRaises(PermissionDenied):start(dict(actor=reader,case=h.c,prep=prep),key='PRIVATE')
 
 class FactoryInvoicePreparationGuards(TestCase):

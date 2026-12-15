@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.forecast import OPENING_CONTRACT
@@ -122,8 +121,8 @@ def prepare():
     factory.access(reviewer, case, 'factory.read', flow.DEFINITION)
     require(reviewer, case, 'finance.forecast.review')
     return {**pinned, 'case': str(case.pk), 'preserved': not created,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'source_path': reverse('finance_forecast', args=[case.pk])}
+            'decision_path': f'/work/{work.pk}/decide',
+            'source_path': f'/projects/{case.pk}/money'}
 
 
 def run():

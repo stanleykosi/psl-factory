@@ -11,6 +11,7 @@ from apps.finance.payroll_models import PayrollHRFollowup, PayrollInput, Payroll
 from apps.identity import staff
 from apps.identity.models import Grant
 from tests import railway_admitted_payroll_seed as seed, railway_admitted_schedule_seed as admission_seed
+from tests import current_factory_checks as api
 from tests.helpers import rev
 from tests.railway_batch_walkthrough_seed import PREVIEW_PROJECT
 from tests.test_staff_profiles import configured
@@ -59,59 +60,58 @@ class AdmittedPayrollWalkthroughTests(TestCase):
                                                  reviews__verdict='approve').exists())
         self.assertFalse(Audit.objects.filter(case=case, action__in=(names.FACT, names.CHECK, timing.FACT, timing.CHECK)).exists())
 
-        name_path, timing_path = sample['name_path'], sample['timing_path']
+        base = f'projects/{case.pk}/payroll'
+        checks = base + '/name-checks'
         payroll_name, hr_name = 'Fictional Avery East', 'Fictional Avery West'
         episode = 'sample-employment-period'
         departed = '2026-09-30T17:00:00+01:00'
         settled = '2026-10-02T15:00:00+01:00'
 
-        def attest_name(side, record, row, name):
-            return self.client.post(name_path, {'action': side, 'revision': rev(case), 'record': record, 'row': row,
-                                               'name': name, 'reference': 'Fictional owner name record'})
+        def attest_name(side, record, row, name, status=201):
+            api.send(self, base + '/name-attestations', {
+                'side': side, 'record_id': record, 'row_key': row, 'name': name,
+                'source_reference': 'Fictional owner name record', 'revision': rev(case),
+            }, status=status)
 
         self.client.force_login(maker)
-        self.assertContains(self.client.get(name_path), 'Record payroll evidence')
-        self.assertNotContains(self.client.get(name_path), 'Record HR evidence')
-        self.assertEqual(attest_name('hr', sample['hr_snapshot'], sample['staff'], hr_name).status_code, 403)
-        self.assertEqual(attest_name('payroll', sample['input'], sample['row'], payroll_name).status_code, 302)
-        self.assertEqual(self.client.post(timing_path, {'action': 'settlement', 'revision': rev(case),
-            'input_id': sample['input'], 'row': sample['row'], 'episode': episode, 'status': 'settled',
-            'instant': settled, 'source_reference': 'sample-payroll-settlement', 'source_version': 'v1'}).status_code, 302)
-        payment = Audit.objects.get(case=case, actor=maker, action=timing.FACT, data__side='settlement')
+        self.assertEqual(api.read(self, checks)['attestation_sides'], ['payroll'])
+        attest_name('hr', sample['hr_snapshot'], sample['staff'], hr_name, status=403)
+        attest_name('payroll', sample['input'], sample['row'], payroll_name)
+        payment = timing.capture(maker, case.pk, 'settlement', episode, 'settled', settled,
+                                 'sample-payroll-settlement', 'v1', rev(case),
+                                 input_id=sample['input'], row=sample['row'])
 
         self.client.force_login(hr_actor)
-        self.assertContains(self.client.get(name_path), 'Record HR evidence')
-        self.assertNotContains(self.client.get(name_path), 'Record payroll evidence')
-        self.assertEqual(attest_name('hr', sample['hr_snapshot'], sample['staff'], hr_name).status_code, 302)
-        self.assertEqual(self.client.post(timing_path, {'action': 'employment', 'revision': rev(case),
-            'employee': sample['staff'], 'episode': episode, 'status': 'ended', 'instant': departed,
-            'source_reference': 'sample-hr-departure', 'source_version': 'v1'}).status_code, 302)
+        self.assertEqual(api.read(self, checks)['attestation_sides'], ['hr'])
+        attest_name('hr', sample['hr_snapshot'], sample['staff'], hr_name)
+        timing.capture(hr_actor, case.pk, 'employment', episode, 'ended', departed,
+                       'sample-hr-departure', 'v1', rev(case), employee=sample['staff'])
 
         self.client.force_login(maker)
-        names_checked = self.client.post(name_path, {'action': 'check', 'revision': rev(case), 'run': sample['match'],
-            'input_record': sample['input'], 'row': sample['row']}, follow=True)
-        self.assertContains(names_checked, 'different names for the same staff ID')
-        self.assertNotContains(names_checked, payroll_name)
-        self.assertNotContains(names_checked, hr_name)
-        comparison = names_checked.context['comparison']['id']
-        routed = self.client.post(name_path, {'action': 'route', 'comparison': comparison, 'revision': rev(case)}, follow=True)
-        self.assertContains(routed, 'Awaiting HR review')
-        self.assertTrue(PayrollHRFollowup.objects.filter(run_id=sample['match'], record__snapshot_id=sample['hr_snapshot']).exists())
-        timing_checked = self.client.post(timing_path, {'action': 'check', 'revision': rev(case),
-            'settlement_id': payment.pk}, follow=True)
-        self.assertContains(timing_checked, 'The recorded payment settled after the recorded departure.')
-        self.assertNotContains(timing_checked, 'Acknowledge this finding')
-        timing_id = timing_checked.context['comparison']['id']
+        checked = api.send(self, checks, {'revision': rev(case), 'run_id': sample['match'],
+                                          'input_id': sample['input'], 'row_key': sample['row']}, status=201)
+        self.assertEqual(checked['result'], 'different')
+        self.assertNotIn(payroll_name, str(checked))
+        self.assertNotIn(hr_name, str(checked))
+        detail = f"{checks}/{checked['id']}"
+        routed = api.send(self, detail, {'revision': rev(case)})
+        self.assertEqual(api.read(self, detail)['followup'], routed['followup_id'])
+        self.assertTrue(PayrollHRFollowup.objects.filter(pk=routed['followup_id'], run_id=sample['match'],
+                                                        record__snapshot_id=sample['hr_snapshot']).exists())
+        finding = timing.check(maker, case.pk, payment.pk, rev(case))
+        observed = timing.readback(maker, case.pk, finding.pk)
+        self.assertEqual(observed['result'], 'after')
+        self.assertFalse(observed['can_acknowledge'])
+        self.assertTrue(timing.readback(hr_actor, case.pk, finding.pk)['can_acknowledge'])
+        timing.acknowledge(hr_actor, case.pk, finding.pk, rev(case))
+        acknowledged = timing.readback(hr_actor, case.pk, finding.pk)
+        self.assertTrue(acknowledged['acknowledged'])
+        self.assertNotIn(departed, str(acknowledged))
+        self.assertNotIn(settled, str(acknowledged))
 
-        self.client.force_login(hr_actor)
-        self.assertContains(self.client.get(sample['hr_corrections_path']), 'Correction')
-        acknowledged = self.client.post(timing_path, {'action': 'review', 'revision': rev(case),
-            'check_id': timing_id}, follow=True)
-        self.assertContains(acknowledged, 'HR acknowledged this exact finding.')
-        self.assertNotContains(acknowledged, departed)
-        self.assertNotContains(acknowledged, settled)
-
-        self.client.force_login(users.get(pk=sample['aggregate_reader']))
-        self.assertNotContains(self.client.get(f'{timing_path}?check={timing_id}'), 'Recorded timing check')
-        self.assertNotContains(self.client.get(name_path + f'&check={comparison}'), 'Recorded name check')
+        aggregate = users.get(pk=sample['aggregate_reader'])
+        self.client.force_login(aggregate)
+        with self.assertRaises(PermissionDenied):
+            timing.readback(aggregate, case.pk, finding.pk)
+        api.read(self, detail, status=403)
         self.assertFalse(PayrollPublication.objects.filter(request__case=case).exists())

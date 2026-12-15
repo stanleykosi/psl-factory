@@ -56,16 +56,21 @@ class InvoiceMilestoneProofSeedTests(TestCase):
         replay = seed.prepare(invitation.pk, supplier.pk)
         self.assertEqual(replay, dict(sample, preserved=True))
 
-        command = {'action': 'claim', 'task': task.pk, 'task_revision': task.revision}
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}/invoice-milestone-proof'
+        claim = f'{path}/{task.pk}/claim'
+        command = {'expected_revision': task.revision}
         self.client.force_login(reviewer)
-        self.assertEqual(self.client.post(sample['decision_path'], command).status_code, 403)
-        self.assertNotContains(self.client.get(sample['decision_path']), 'Upload a private PDF')
+        api.send(self, claim, command, status=404)
+        self.assertIsNone(api.read(self, path)['request'])
         self.client.force_login(supplier)
-        self.assertRedirects(self.client.post(sample['decision_path'], command), sample['decision_path'],
-                             fetch_redirect_response=False)
-        self.assertContains(self.client.get(sample['decision_path']), 'Upload a private PDF')
-        self.assertContains(self.client.get(sample['decision_path']), sample['file_path'])
-        self.assertNotContains(self.client.get(sample['decision_path']), 'Approve exact packet')
+        self.assertTrue(api.read(self, path)['request']['can_claim'])
+        api.send(self, claim, command)
+        request = api.read(self, path)['request']
+        self.assertEqual(request['id'], task.pk)
+        self.assertTrue(request['can_supply'])
+        self.assertFalse(request['can_claim'])
+        self.assertFalse(HumanTask.objects.filter(case=sample_case, kind='factory_review').exists())
         replay = seed.prepare(invitation.pk, supplier.pk)
         self.assertEqual(replay, dict(sample, preserved=True, claimed_by=supplier.pk))
         self.assertFalse(InvoiceMilestoneProof.objects.filter(work=work).exists())

@@ -87,10 +87,12 @@ class PMOGateTests(TestCase):
         verification=verify_gate(self.actor,self.case.pk,gate.pk,rev(self.case))
         self.assertEqual(verification.adapter,OperationalOwnerGateAdapter.name)
 
-    def test_staff_gate_form_and_candidate_preflight(self):
-        self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/documents/'
-        result=self.client.post(url,{'action':'gate','candidate':self.candidate.pk,'kind':'engineering_go',
-            'external_ref':'engineering:go-123','evidence':self.source.pk,'revision':rev(self.case)})
-        self.assertEqual(result.status_code,302)
-        self.assertEqual(self.client.post(url,{'action':'gate_check','candidate':self.candidate.pk,'revision':rev(self.case)}).status_code,302)
-        self.assertContains(self.client.get(url),'engineering:go-123')
+    def test_staff_gate_record_and_candidate_preflight(self):
+        gate = record_gate(self.actor, self.case.pk, self.candidate.pk, 'engineering_go',
+                           'engineering:go-123', self.source.pk, rev(self.case))
+        check = check_candidate(self.actor, self.case.pk, self.candidate.pk)
+        self.assertEqual(check.result['gate_manifest'][0]['record'], gate.pk)
+        self.assertEqual(self.candidate.pk, gate.candidate_id)
+        self.assertEqual(gate.external_ref, 'engineering:go-123')
+        self.assertFalse(check.result['release_authorized'])
+        self.assertFalse(GateVerification.objects.exists())

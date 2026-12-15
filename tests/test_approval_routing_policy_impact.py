@@ -134,7 +134,7 @@ class ApprovalRoutingPolicyImpactTests(TestCase):
     def test_independent_review_agent_closed_saved_metadata(self):
         from django.contrib.auth import get_user_model
         from apps.agents.policy_impact import investigate
-        from apps.policy.impact_views import choices
+        from tests.current_factory_checks import policy_domains
         f=self.f;row=self.capture();reader=get_user_model().objects.create_user(username='impact796-reviewer')
         Grant.objects.bulk_create([Grant(case=f['case'],user=reader,action=g.action) for g in Grant.objects.filter(case=f['case'],user=f['actor'])])
         before=self.rows();impact.review(reader,f['case'].pk,row.pk,'accept',f['e']['policy_decision'].pk,'Engineering receipt metadata only')
@@ -144,7 +144,7 @@ class ApprovalRoutingPolicyImpactTests(TestCase):
             for key in ("'public':","'subject':","'recipient':","'source_owner':","'authority':","'source_decision':","'error':"):
                 self.assertNotIn(key,body)
         after=self.rows();before.pop('core.Audit');after.pop('core.Audit');self.assertEqual(before,after)
-        self.assertIn(KEY,dict(choices(reader,f['case'])))
+        self.assertIn(KEY, policy_domains(self, reader, f['case']))
     def test_snapshot_budget_exact_boundary_no_partial_assessment(self):
         from apps.policy.models import ImpactAssessment
         f=self.f;new=policy(f,ROUTES,deepcopy(f['v']['routes']))

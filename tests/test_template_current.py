@@ -12,6 +12,9 @@ from apps.documents.models import Template, Version, Publication, PublicationRec
 from apps.documents.controlled import register_template, create_version, preflight, request_review, review_version, reserve_publication
 from apps.documents.delivery import run_publication_once
 from apps.documents import template_current as tc
+from apps.documents.template_access import visible_sources, visible_scopes
+from apps.identity.services import require
+from tests import current_factory_checks as api
 from apps.policy.services import transition
 from apps.pmo.commercial import draft_submission, capture_response, adopt_signed
 from apps.pmo.signatures import assert_current_signed_baseline
@@ -56,8 +59,10 @@ class TemplateCurrentTests(TestCase):
         self.assertFalse(Baseline.objects.filter(case=c,signed__isnull=False).exists())
         self.assertEqual(preflight(version),[])
         self.client.force_login(a)
-        self.assertContains(self.client.get(f'/cases/{c.pk}/documents/'),'Document version 1')
-        self.assertContains(self.client.get(f'/cases/{c.pk}/commercial/'),'Current-template assertion')
+        catalogue=api.read(self,f'projects/{c.pk}/templates')
+        self.assertIn(self.t2.pk,[row['id'] for row in catalogue['items']])
+        self.assertEqual(tc.status(self.scope)['manifest']['template_id'],version.template_id)
+        self.assertNotIn('template_current_manifest',json.dumps(catalogue))
 
     def test_P10_M02_conflicting_claims_preserved_owner_resolves_exact_set_not_newest(self):
         a,c=self.actor,self.case
@@ -130,23 +135,23 @@ class TemplateCurrentTests(TestCase):
         self.assertFalse(public_timeline(c).filter(action__startswith='document.template_current.').exists())
         self.client.force_login(a)
         r=proposal(a,c,self.e);approvals(a,c,r)
-        response=self.client.post(f'/cases/{c.pk}/commercial/',{'action':'draft','revision':rev(c),'proposal':r.pk,'template':self.t2.pk,'template_scope':self.scope.pk})
-        self.assertEqual(response.status_code,302)
-        self.assertEqual(Version.objects.get().template_current_manifest['scope_id'],self.scope.pk)
-        url=f'/cases/{c.pk}/documents/templates/current/'
+        version=draft_submission(a,c.pk,r.pk,self.t2.pk,rev(c),template_scope_id=self.scope.pk)
+        self.assertEqual(version.template_current_manifest['scope_id'],self.scope.pk)
+        path=f'projects/{c.pk}/templates'
         before=rev(c)
-        source_url = f'{url}sources/{secret.pk}/'
-        page = self.client.get(url)
-        self.assertContains(page, source_url)
-        self.assertNotContains(page, 'P10 PRIVATE OWNER CONTENT')
+        self.assertEqual(tc.source(c,secret.pk,a).pk,secret.pk)
+        page=api.read(self,path)
+        self.assertNotIn('P10 PRIVATE OWNER CONTENT',json.dumps(page))
+        self.assertNotIn('P10-PRIVATE-LOCATOR',json.dumps(page))
         self.assertEqual(rev(c),before)
         reader=get_user_model().objects.create_user(username='case-only')
         for action in ['case.read','agent.extract']:
             Grant.objects.create(case=c,user=reader,action=action)
         self.client.force_login(reader)
-        self.assertEqual(self.client.get(url).status_code,403)
-        self.assertNotContains(self.client.get(f'/cases/{c.pk}/'),'P10-PRIVATE-LOCATOR')
-        self.assertNotContains(self.client.get(f'/cases/{c.pk}/'),'P10 PRIVATE OWNER CONTENT')
+        api.read(self,path,status=403)
+        project=api.read(self,f'projects/{c.pk}')
+        self.assertNotIn('P10-PRIVATE-LOCATOR',json.dumps(project))
+        self.assertNotIn('P10 PRIVATE OWNER CONTENT',json.dumps(project))
 
     def test_signed_adopted_baseline_and_historical_receipt_survive_new_current_claim(self):
         a,c=self.actor,self.case
@@ -168,8 +173,9 @@ class TemplateCurrentTests(TestCase):
         v.refresh_from_db();receipt.refresh_from_db()
         self.assertEqual((v.template_id,v.number,v.template_current_manifest),(self.t2.pk,1,manifest))
         self.assertEqual(receipt.payload,payload)
-        self.client.force_login(a)
-        self.assertContains(self.client.get('/documents/inbox/'),v.document.title)
+        self.assertEqual(receipt.recipient_id,a.pk)
+        self.assertEqual(receipt.publication.version.document.title,v.document.title)
+        self.assertEqual(receipt.payload_sha256,v.payload_sha256)
         self.assertEqual(PublicationReceipt.objects.count(),1)
 
     def test_sql_guards_reject_cross_scope_stale_owner_and_forged_manifest(self):
@@ -213,7 +219,7 @@ class TemplateCurrentPublicationTests(TestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():
             Publication.objects.create(version=v,actor=self.a,review=v.reviews.get(),policies=p.policies,recipient_ids=p.recipient_ids,retention_days=30,operation_key='forged-publication')
 
-    def test_timeout_receipt_recovery_after_owner_revocation_and_old_inbox(self):
+    def test_timeout_recovery_keeps_receipt_and_requires_current_recipient_access(self):
         from adapters.publications import PublicationTimeoutAfterAccept
         v=self.prepare();reserve_publication(self.a,self.c.pk,v.pk,rev(self.c))
         run_publication_once(PublicationTimeoutAfterAccept())
@@ -222,22 +228,24 @@ class TemplateCurrentPublicationTests(TestCase):
         transition(self.a,self.policy.pk,'revoked')
         run_publication_once(PublicationTimeoutAfterAccept())
         self.assertEqual(PublicationJob.objects.get().status,'confirmed')
-        self.client.force_login(self.recipient);self.assertContains(self.client.get('/documents/inbox/'),'Delivery is progressing.')
+        receipt=PublicationReceipt.objects.get(recipient=self.recipient,publication__version=v)
+        require(self.recipient,self.c,'document.receive:client')
+        self.assertIn('Delivery is progressing.',json.dumps(receipt.payload))
         Grant.objects.filter(case=self.c,user=self.recipient,action='document.receive:client').update(active=False)
-        self.assertNotContains(self.client.get('/documents/inbox/'),'Delivery is progressing.')
+        with self.assertRaises(PermissionDenied):require(self.recipient,self.c,'document.receive:client')
+        self.assertTrue(PublicationReceipt.objects.filter(pk=receipt.pk).exists())
 
-    def test_http_capture_conflict_resolution_and_draft_only_owner_policy(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/documents/templates/current/'
-        self.assertEqual(self.client.post(url,{'action':'source','revision':rev(self.c),'body':'Owner source literal','locator':'synthetic:owner-source'}).status_code,302)
-        e=Evidence.objects.filter(kind=tc.SOURCE_KIND).latest('pk')
-        self.assertEqual(self.client.post(url,{'action':'claim','revision':rev(self.c),'scope':self.s.pk,'template':self.t2.pk,'evidence':e.pk,'note':'Competing source','confirm_owner':'on'}).status_code,302)
-        self.assertContains(self.client.get(url),'OWNER_CONFLICT')
+    def test_capture_conflict_resolution_and_draft_only_owner_policy(self):
+        a,c=self.a,self.c
+        e=tc.capture_source(a,c.pk,'Owner source literal','synthetic:owner-source',rev(c))
+        tc.claim_current(a,c.pk,self.s.pk,self.t2.pk,e.pk,'Competing source',rev(c),confirm_owner=True)
+        self.assertEqual(tc.status(self.s)['status'],'OWNER_CONFLICT')
         ids=tc.status(self.s)['claim_ids']
-        self.assertEqual(self.client.post(url,{'action':'resolve','revision':rev(self.c),'scope':self.s.pk,'selected_claim':self.claim.pk,'claim_ids':json.dumps(ids),'evidence':e.pk,'note':'Keep original template'}).status_code,302)
+        tc.resolve_claims(a,c.pk,self.s.pk,self.claim.pk,ids,e.pk,'Keep original template',rev(c))
         self.assertEqual(tc.status(self.s)['status'],'CURRENT')
         from django.utils import timezone
         content={'template_ids':[self.t.pk,self.t2.pk],'repository':'internal-versioned','retention_days':30,'template_owners':[{'scope_id':self.s.pk,'user_id':self.a.pk}]}
-        self.assertEqual(self.client.post(url,{'action':'owner_policy','revision':rev(self.c),'content':json.dumps(content),'evidence':self.owner.pk,'effective_from':timezone.now().isoformat()}).status_code,302)
+        tc.draft_owner_policy(a,c.pk,content,self.owner.pk,timezone.now(),rev(c))
         from apps.policy.models import Configuration
         self.assertEqual(Configuration.objects.filter(case=self.c,component=tc.COMPONENT).latest('revision').states.latest('pk').state,'draft')
         self.assertEqual(tc.status(self.s)['status'],'CURRENT')
@@ -257,9 +265,9 @@ class TemplateCurrentPublicationTests(TestCase):
         for action in ['case.read','agent.extract']:
             Grant.objects.create(case=self.c,user=reader,action=action)
         self.client.force_login(reader)
-        response=self.client.get(f'/cases/{self.c.pk}/')
-        self.assertNotContains(response,'PRIVATE CLAIM')
-        self.assertNotContains(response,'template_current_manifest')
+        project=api.read(self,f'projects/{self.c.pk}')
+        self.assertNotIn('PRIVATE CLAIM',json.dumps(project))
+        self.assertNotIn('template_current_manifest',json.dumps(project))
 
     def test_new_private_domain_claim_sources_are_not_exposed_to_generic_document_readers(self):
         a,c=self.a,self.c
@@ -273,9 +281,10 @@ class TemplateCurrentPublicationTests(TestCase):
         for action in ['case.read','document.read','document.template','agent.extract']:
             Grant.objects.create(case=c,user=reader,action=action)
         self.client.force_login(reader)
-        response=self.client.get(f'/cases/{c.pk}/documents/templates/current/')
-        self.assertEqual(response.status_code,200)
-        self.assertNotContains(response,'PRIVATE DOMAIN')
+        catalogue=api.read(self,f'projects/{c.pk}/templates')
+        self.assertNotIn('PRIVATE DOMAIN',json.dumps(catalogue))
+        self.assertFalse(visible_sources(reader,c,source_id=secret.pk).exists())
+        self.assertFalse(visible_scopes(reader,c).filter(pk=s.pk).exists())
         with self.assertRaises(PermissionDenied):claim(reader,c,s,t,secret,False)
         with self.assertRaises(PermissionDenied):scope(reader,c,secret,purpose='Borrow private source')
         with self.assertRaises(DatabaseError),transaction.atomic():

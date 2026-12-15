@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import add_evidence, event
@@ -78,9 +77,9 @@ def prepare(quality, head, admission):
                                    key=KEY, pk=marker.data['work'])
     return {**marker.data, 'case': str(case.pk), 'author': marker.actor_id, 'preserved': not created,
             'return_reason': RETURN_REASON,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'recovery_path': reverse('factory_invoice_recovery', args=[work.pk]),
-            'checklist_path': reverse('closure_preparation', args=[case.pk, marker.data['dossier']])}
+            'decision_path': f'/work/{work.pk}/decide',
+            'recovery_path': f'/work/{work.pk}',
+            'checklist_path': f"/api/v1/projects/{case.pk}/delivery/{marker.data['dossier']}/closure-checklist"}
 
 
 @transaction.atomic

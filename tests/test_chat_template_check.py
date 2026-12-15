@@ -412,6 +412,11 @@ class TemplateCheckChat(TestCase):
         self.assertEqual((state['stage'], state['period']), ('gaps', PERIOD))
         self.assertTrue(state['books']['available'])
         self.assertEqual(transport.call_count, 6)
+        repeated = self.send('Check report inputs for January 2026 management accounts')
+        self.assertEqual(repeated['status'], 'answered')
+        self.assertEqual(self.state(repeated)['books']['pin'], state['books']['pin'])
+        self.assertEqual(transport.call_count, 6)
+        self.assertIsNone(assistant.claim_turn(repeated['id']))
         self.match(MATCH)
         return state['books'], transport
 

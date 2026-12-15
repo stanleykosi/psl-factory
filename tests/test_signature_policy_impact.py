@@ -117,7 +117,7 @@ class SignaturePolicyImpactTests(TestCase):
     def test_capture_review_agent_privacy_and_saved_reader_revocation(self):
         from django.contrib.auth import get_user_model
         from apps.agents.policy_impact import investigate
-        from apps.policy.impact_views import choices
+        from tests.current_factory_checks import policy_domains
         from scripts.impact795_upgrade_lifecycle import unchanged_except_capture_audit
         new=self.successor();before=self.facts()
         row=impact.capture(self.a,self.c.pk,self.config.pk,new.pk,[KEY],self.e['policy_decision'].pk,'Exact selected packet metadata')
@@ -136,7 +136,7 @@ class SignaturePolicyImpactTests(TestCase):
         for body in (str(row.observation),str(result)):
             for key in ("'sources':","'signatures':","'party_ref':","'locator':","'actor':","'note':","'operation_key':"):
                 self.assertNotIn(key,body)
-        self.assertIn(KEY,dict(choices(reader,self.c)))
+        self.assertIn(KEY, policy_domains(self, reader, self.c))
         Grant.objects.filter(case=self.c,user=reader,action='commercial.read').update(active=False)
         for call in (impact.inspect,investigate):
             with self.assertRaises(PermissionDenied):call(reader,self.c.pk,row.pk)

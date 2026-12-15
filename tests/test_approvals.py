@@ -112,16 +112,32 @@ class ApprovalTests(TestCase):
    with self.assertRaises(DatabaseError):
     with transaction.atomic():
      with connection.cursor() as cursor:cursor.execute('UPDATE '+model._meta.db_table+' SET '+('subject' if model is ApprovalRequest else 'payload')+"='{}'::jsonb WHERE id=%s",[pk])
- def test_ui_agent_source_redaction_and_inbox(self):
+ def test_receipt_agent_and_request_redact_source_after_withdrawal(self):
   f=self.f;s=capture(f);observe(f,s);routing.reserve(f['actor'],f['case'].pk,f['request'].pk);routing.run_once();run=investigate(f['actor'],f['case'].pk);self.assertFalse(run.result['source_body_read']);self.assertFalse(run.result['approval_granted'])
-  self.client.force_login(f['owner']);self.assertContains(self.client.get('/approvals/inbox/'),f['request'].reference)
-  self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/approvals/";self.assertContains(self.client.get(url),'referenced_accepted');self.assertEqual(self.client.get(url+f'source/{s.pk}/').status_code,200)
+  receipt = ApprovalRouteReceipt.objects.get(recipient=f['owner'], job__request=f['request'])
+  self.assertIn(f['request'].reference, str(receipt.payload))
+  visible = d.visibility(f['actor'], f['request'])
+  self.assertEqual(visible['status'], 'referenced_accepted')
+  self.assertEqual(visible['receipt_id'], s.pk)
+  self.assertEqual(visible['external_ref'], s.external_ref)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='approval.source.read:synthetic-qa').update(active=False)
-  self.assertNotContains(self.client.get(url),s.external_ref);self.assertEqual(self.client.get(url+f'source/{s.pk}/').status_code,403);self.assertNotIn(s.external_ref,self.client.get(url+'report/').content.decode())
-  self.assertNotContains(self.client.get(f"/cases/{f['case'].pk}/"),s.payload['signature_ref']);self.assertNotContains(self.client.get(f"/cases/{f['case'].pk}/"),'source_decision')
- def test_read_only_ui_cannot_post_commands(self):
-  f=self.f;Grant.objects.filter(case=f['case'],user=f['actor']).exclude(action__in=['case.read','approval.read']).update(active=False);self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/approvals/"
-  self.assertContains(self.client.get(url),'Read-only access.');self.assertEqual(self.client.post(url,{'action':'route','request':f['request'].pk,'purpose':'request','revision':rev(f['case'])}).status_code,302);self.assertFalse(ApprovalRouteJob.objects.exists())
+  denied = d.visibility(f['actor'], f['request'])
+  self.assertEqual(denied['status'], 'unavailable')
+  self.assertIsNone(denied['receipt_id'])
+  self.assertIsNone(denied['source_decision'])
+  report = investigate(f['actor'], f['case'].pk).result
+  for data in (denied, report, receipt.payload):
+   self.assertNotIn(s.external_ref, str(data))
+   self.assertNotIn(s.payload['signature_ref'], str(data))
+  self.assertNotIn('source_decision', str(report))
+
+ def test_read_only_cannot_reserve_routing(self):
+  f = self.f
+  Grant.objects.filter(case=f['case'], user=f['actor']).exclude(action__in=['case.read','approval.read']).update(active=False)
+  self.assertEqual(d.visibility(f['actor'], f['request'])['request_id'], f['request'].pk)
+  with self.assertRaises(PermissionDenied):
+   routing.reserve(f['actor'], f['case'].pk, f['request'].pk, expected=rev(f['case']))
+  self.assertFalse(ApprovalRouteJob.objects.exists())
  def test_missing_policy_holds_routing_not_capture(self):
   f=fixture('unconfigured',configured=False);s=capture(f);self.assertEqual(s.request_id,f['request'].pk)
   with self.assertRaises(ValidationError):routing.reserve(f['actor'],f['case'].pk,f['request'].pk)
@@ -163,13 +179,19 @@ class ApprovalTests(TestCase):
   with self.assertRaises(PermissionDenied):d.current_observation(o)
  def test_scoped_documents_and_generic_agents_do_not_disclose_source(self):
   f=self.f;s=capture(f);o=observe(f,s);d.export_gate(f['owner'],f['case'].pk,o.pk);Grant.objects.filter(case=f['case'],user=f['actor'],action='approval.source.read:synthetic-qa').update(active=False)
-  self.client.force_login(f['actor']);self.assertNotContains(self.client.get(f"/cases/{f['case'].pk}/documents/"),s.external_ref)
+  from apps.core.evidence_access import public_evidence
+  from apps.core.models import Evidence
+  self.assertFalse(public_evidence(Evidence.objects.filter(case=f['case'])).filter(pk=s.evidence_id).exists())
   from apps.agents.services import extract_evidence
   with self.assertRaises(ValidationError):extract_evidence(f['actor'],f['case'].pk,s.evidence_id,'P02')
- def test_ui_capture_source_and_route_commands(self):
-  f=self.f;s=capture(f);self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/approvals/"
-  response=self.client.post(url,{'action':'capture','request':f['request'].pk,'evidence':s.evidence_id,'revision':rev(f['case'])});self.assertEqual(response.status_code,302);self.assertEqual(ApprovalSourceReceipt.objects.count(),1)
-  self.assertEqual(self.client.post(url,{'action':'route','request':f['request'].pk,'purpose':'request','revision':rev(f['case'])}).status_code,302);self.assertEqual(ApprovalRouteJob.objects.count(),1)
+ def test_commands_deduplicate_source_before_reserving_the_route(self):
+  f = self.f
+  s = capture(f)
+  repeated = d.capture(f['actor'], f['case'].pk, f['request'].pk, s.evidence_id, rev(f['case']))
+  self.assertEqual(repeated.pk, s.pk)
+  self.assertEqual(ApprovalSourceReceipt.objects.count(), 1)
+  routing.reserve(f['actor'], f['case'].pk, f['request'].pk, expected=rev(f['case']))
+  self.assertEqual(ApprovalRouteJob.objects.count(), 1)
  def test_source_change_invalidates_an_actual_controlled_packet(self):
   f=self.f;s=capture(f);o=observe(f,s);d.export_gate(f['owner'],f['case'].pk,o.pk)
   from apps.documents.controlled import register_template,preflight

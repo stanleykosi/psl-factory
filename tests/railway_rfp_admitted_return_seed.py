@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -122,8 +121,8 @@ def prepare(invitation_id, user_id, *, hosted=False):
     return {'case': str(case.pk), 'work': work.pk, 'reference': REFERENCE, **identities, 'role': ROLE,
             'original_response': initial.pk, 'current_response': current.pk if current else None,
             'review_proof': marker.data['proof'], 'requirement': marker.data['requirement'],
-            'decision': reverse('factory_invoice_decision', args=[work.pk]),
-            'correction': reverse('factory_detail', args=[work.pk]) + '#correct-response',
+            'decision': f'/work/{work.pk}/decide',
+            'correction': f'/work/{work.pk}',
             'return_reason': RETURN_REASON, 'corrected_answer': CORRECTED_ANSWER, 'approve_reason': APPROVE_REASON,
             'existing_decisions': initial.reviews.count(), 'preserved': not created}
 

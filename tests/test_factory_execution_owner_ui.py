@@ -28,5 +28,5 @@ class MissingWorkerActionTests(TestCase):
         self.assertFalse(row['can_advance'])
         self.assertEqual(work.budget_used, 0)
         self.client.force_login(f.actor)
-        response=self.client.get('/',{'queue':'exceptions'})
-        self.assertIn(work.pk,[item['work'].pk for item in response.context['rows']])
+        from tests import current_factory_checks as api
+        self.assertIn(work.pk, [row['id'] for row in api.queue(self, 'exceptions')])

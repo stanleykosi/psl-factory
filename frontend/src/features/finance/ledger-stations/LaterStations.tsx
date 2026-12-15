@@ -26,31 +26,42 @@ const NOT_RECORDED = 'Not recorded';
 const when = (at: string | null | undefined) => (at ? formatDayTime(at) : NOT_RECORDED);
 const KOBO = (v: bigint | null) => naira(kobo(v)) ?? NOT_RECORDED;
 
-type Csv = { name: string; size: number; text: string };
+type Added = { name: string; size: number; body: { csv: string } | { xlsx: string } };
 
-/** A CSV the person adds: read in the browser and sent as text, so the original is kept exactly as it was. */
+const CSV_LIMIT = 100_000;
+const XLSX_LIMIT = 300_000;
+
+/** The trial balance or transactions the person adds, read in the browser: a CSV as its text, an Excel (.xlsx) file as base64 for the server to read. */
 function useCsv() {
-  const [file, setFile] = useState<Csv | null>(null);
+  const [file, setFile] = useState<Added | null>(null);
   const [error, setError] = useState<string | null>(null);
   const take = (f: File) => {
     setError(null);
-    void f.text().then((text) => setFile({ name: f.name, size: f.size, text })).catch(() => setError('The file could not be read.'));
+    const excel = f.name.toLowerCase().endsWith('.xlsx');
+    if (!excel && f.size > CSV_LIMIT) return setError('A CSV can be up to 100 KB. Use the Excel export for a larger file.');
+    const read = excel
+      ? f.arrayBuffer().then((buffer) => ({ xlsx: btoa(Array.from(new Uint8Array(buffer), (b) => String.fromCharCode(b)).join('')) }))
+      : f.text().then((csv) => ({ csv }));
+    void read.then((body) => setFile({ name: f.name, size: f.size, body })).catch(() => setError('The file could not be read.'));
   };
-  return { file, error, take, clear: () => setFile(null) };
+  return { file, error, take, clear: () => setFile(null), fields: () => ({ filename: file?.name ?? '', ...(file?.body ?? { csv: '' }) }) };
 }
 
 const upload = (label: string, csv: ReturnType<typeof useCsv>) => (
   <div className="lg-block">
     <FileUpload
       label={label}
-      accept={['.csv']}
-      maxBytes={100_000}
+      accept={['.xlsx', '.csv']}
+      maxBytes={XLSX_LIMIT}
       state={csv.error ? { status: 'error', name: 'file', message: csv.error } : csv.file ? { status: 'uploaded', name: csv.file.name, size: csv.file.size } : { status: 'empty' }}
       onFile={csv.take}
       onRemove={csv.clear}
     />
   </div>
 );
+
+const KIND = { csv: 'CSV', xlsx: 'Excel' } as const;
+const KEPT = { csv: 'kept unchanged', xlsx: 'first sheet kept as Chidi read it' } as const;
 
 export function LaterStations(props: LineActionsProps<Read>) {
   const { readback: r, ctx, commands, reload, onAccessLost } = props;
@@ -61,7 +72,7 @@ export function LaterStations(props: LineActionsProps<Read>) {
   const { send, problem } = useStationSend(ctx, reload, onAccessLost);
   const cmd = (id: string) => commands.find((c) => c.id === id);
   const reference = useReference([
-    ...(r.trial ? [{ key: 'file', label: 'Original file', body: <Plain>{r.trial.file.name} · {r.trial.file.rows} rows · fingerprint {r.trial.file.fingerprint.slice(0, 12)} · kept unchanged.</Plain> }] : []),
+    ...(r.trial ? [{ key: 'file', label: 'Original file', body: <Plain>{r.trial.file.name} · {KIND[r.trial.file.format]} · {r.trial.file.rows} rows · fingerprint {r.trial.file.fingerprint.slice(0, 12)} · {KEPT[r.trial.file.format]}.</Plain> }] : []),
     ...(r.trial && r.trial.left_out.length > 0 ? [{ key: 'left', label: 'Rows left out', body: <ul className="sl-receipt__lines">{r.trial.left_out.map((l) => <li key={l.row}>Row {l.row} · {l.why}</li>)}</ul> }] : []),
     ...(r.units?.unit_list ? [{ key: 'units', label: 'Unit list', body: <Plain>{r.units.unit_list.join(' · ')}</Plain> }] : []),
   ]);
@@ -105,14 +116,14 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
   const can = r.viewer.can_prepare;
   if (!r.ready) return waiting('Trial balance', 'This opens once the reference check has been reviewed.');
   if (t === null || replacing) {
-    const held = !can ? 'Only the Finance preparer can add the trial balance.' : !csv.file ? 'Choose the trial balance CSV.' : company.trim() === '' ? 'Say which company this is.' : !/^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? 'Say the month as YYYY-MM.' : null;
+    const held = !can ? 'Only the Finance preparer can add the trial balance.' : !csv.file ? 'Choose the trial balance file.' : company.trim() === '' ? 'Say which company this is.' : !/^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? 'Say the month as YYYY-MM.' : null;
     return layout(
       'Trial balance',
       'Add the trial balance',
       <Tag tone="person">YOUR TURN</Tag>,
       <>
-        <Plain>Add the trial balance exported from QuickBooks as a CSV with its Account, Debit and Credit columns. Chidi reads every row and adds it up. The original file is kept unchanged.</Plain>
-        {upload('Trial balance CSV', csv)}
+        <Plain>Add the trial balance exported from QuickBooks, as an Excel file or a CSV, with its Account, Debit and Credit columns. Chidi reads every row and adds it up. The file’s fingerprint is recorded so a later change would show.</Plain>
+        {upload('Trial balance file', csv)}
         <ColHead title="Company and period" note="The file doesn’t say" />
         <FieldRow label="Company"><RowInput label="Company" value={company} onChange={setCompany} maxLength={100} /></FieldRow>
         <FieldRow label="Period"><RowInput label="Period" value={period} onChange={setPeriod} maxLength={7} /></FieldRow>
@@ -121,7 +132,7 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
         title="Trial balance"
         card={phone}
         lines={[line('file', 'File', csv.file ? csv.file.name : 'Not added yet'), line('basis', 'Accounting basis', PSL)]}
-        action={press(send, cmd(IDS.add), 'Add the trial balance', held, { filename: csv.file?.name ?? '', csv: csv.file?.text ?? '', company: company.trim(), period })}
+        action={press(send, cmd(IDS.add), 'Add the trial balance', held, { ...csv.fields(), company: company.trim(), period })}
         problem={<Problem text={problem} />}
         note={`Records ${name} and the time. Nothing is posted to QuickBooks.`}
         back={replacing ? <Button kind="text" onClick={() => setReplacing(false)}>Back to the extract</Button> : null}
@@ -142,7 +153,7 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
     line('debit', 'Debits', naira(t.totals.debit.file) ?? NOT_RECORDED),
     line('credit', 'Credits', naira(t.totals.credit.file) ?? NOT_RECORDED),
     line('diff', different ? 'Debits difference' : 'Difference', differenceWords(t.totals.debit.difference === '0.00' ? t.totals.credit.difference : t.totals.debit.difference), true),
-    line('file', 'Original file', 'Kept unchanged'),
+    line('file', 'Original file', KEPT[t.file.format].replace(/^./, (c) => c.toUpperCase())),
   ];
   return layout(
     'Trial balance',
@@ -150,13 +161,14 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
     done ? <Tag tone="done">ACCEPTED</Tag> : different ? <Tag tone="waiting">DIFFERENCE SHOWN</Tag> : <Tag tone="person">DRAFT</Tag>,
     <>
       <Plain>
-        {t.file.by} added {t.file.name}. Chidi read all {t.file.rows} rows and kept the original file unchanged. Check it, then accept it.
+        {t.file.by} added {t.file.name}. Chidi read all {t.file.rows} rows{t.file.format === 'csv' ? ' and kept the original file unchanged' : ' of the first sheet and kept its fingerprint'}. Check it, then accept it.
       </Plain>
-      <FieldRow label="File" why="The original is kept exactly as it was supplied; its fingerprint is recorded so a later change would show.">
-        <RowText label="File">{t.file.name} · {t.file.rows} rows · fingerprint {t.file.fingerprint.slice(0, 12)}</RowText>
+      <FieldRow label="File" why="Its fingerprint is recorded so a later change would show. A CSV is kept exactly as supplied; for an Excel file Chidi keeps what it read from the first sheet.">
+        <RowText label="File">{t.file.name} · {KIND[t.file.format]} · {t.file.rows} rows · fingerprint {t.file.fingerprint.slice(0, 12)}</RowText>
         {can && !done && <Button kind="text" onClick={() => setReplacing(true)}>Replace</Button>}
       </FieldRow>
       <ColHead title="Company and period" note="Told to Chidi, not read from the file" />
+      <FieldRow label="Exported from QuickBooks" why={`The file doesn’t say when it was exported. This is when ${t.file.by} added it.`}><RowText label="Exported from QuickBooks">{when(t.file.at)}</RowText></FieldRow>
       <FieldRow label="Company" why="The file doesn’t say. The person who added it told Chidi."><RowText label="Company">{t.company}</RowText></FieldRow>
       <FieldRow label="Period" why="The file doesn’t say. The person who added it told Chidi."><RowText label="Period">{t.period}</RowText></FieldRow>
       <FieldRow label="Accounting basis" why={BASIS_WHY} note={PSL}><RowText label="Accounting basis">{NOT_RECORDED}</RowText></FieldRow>
@@ -236,14 +248,14 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
       'Add the month’s transactions',
       <Tag tone="person">YOUR TURN</Tag>,
       <>
-        <Plain>Add the month’s transactions as a CSV with Supplier, Amount and, where it is known, Unit. Chidi sorts them into direct, shared and no unit, and suggests a unit from the same supplier’s other costs.</Plain>
-        {upload('Transactions CSV', csv)}
+        <Plain>Add the month’s transactions, exported from QuickBooks as an Excel file or a CSV, with Supplier, Amount and, where it is known, Unit. Chidi sorts them into direct, shared and no unit, and suggests a unit from the same supplier’s other costs.</Plain>
+        {upload('Transactions file', csv)}
       </>,
       <Receipt
         title="Business units"
         card={phone}
         lines={[line('file', 'File', csv.file ? csv.file.name : 'Not added yet')]}
-        action={press(send, cmd(IDS.transactions), 'Add the transactions', !can ? 'Only the Finance preparer can add them.' : !csv.file ? 'Choose the transactions CSV.' : null, { filename: csv.file?.name ?? '', csv: csv.file?.text ?? '' })}
+        action={press(send, cmd(IDS.transactions), 'Add the transactions', !can ? 'Only the Finance preparer can add them.' : !csv.file ? 'Choose the transactions file.' : null, csv.fields())}
         problem={<Problem text={problem} />}
         note={`Records ${name} and the time. Nothing is changed in QuickBooks.`}
         reference={reference}
@@ -254,7 +266,7 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
   const live = sent ? liveUnits(u, { suppliers: {}, rows: {} }) : liveUnits(u, choices);
   const unitChoices = (u.unit_list ?? []).map((value) => ({ value, label: value }));
   const suppliers = firstOf(u.groups, all);
-  const held = !can ? 'Only the Finance preparer can send them.' : sent ? 'The proposals are already with the reviewer.' : u.unit_list === null ? `${PSL} how many business units there are. Nothing is sent until the unit list is set.` : null;
+  const held = !can ? 'Only the Finance preparer can send them.' : sent ? 'The proposals are already with the reviewer.' : u.unit_list === null ? `${PSL} the business units. Nothing is sent until the unit list is set.` : null;
   const changes = changedSuppliers(u, choices);
   const lines: ReceiptLine[] = [
     line('ledger', 'Ledger costs', naira(u.ledger) ?? NOT_RECORDED),
@@ -326,7 +338,7 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
     >
       <div className="lg-confirm">
         <span className="lg-confirm__tag">{PSL} · {u.unit_list === null ? 2 : 1}</span>
-        {u.unit_list === null && <p>How many business units there are.</p>}
+        {u.unit_list === null && <p>The business units.</p>}
         <p>Shared-cost shares and which events need a unit.</p>
       </div>
     </Receipt>,

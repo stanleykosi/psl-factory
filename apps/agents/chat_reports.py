@@ -281,7 +281,9 @@ def _choose_workspace(conversation, request, previous, question, key):
 def _editions(conversation, request, approved=False):
     newer = ReportEdition.objects.filter(case_id=OuterRef('case_id'), kind=OuterRef('kind'),
                                          period=OuterRef('period'), version__gt=OuterRef('version'))
-    rows = ReportEdition.objects.filter(case__in=_cases(conversation)).filter(~Exists(newer))
+    rows = ReportEdition.objects.filter(case__in=_cases(conversation))
+    if not approved:
+        rows = rows.filter(~Exists(newer))
     if request.get('period'):
         rows = rows.filter(period=request['period'])
     if request.get('kind'):
@@ -310,18 +312,26 @@ def _listing(conversation, request, question, key):
     approved = has('approved', text(question))
     saved = list(_visible(conversation, _editions(conversation, request, approved)[:7]))
     if not saved:
+        if approved:
+            return Reply('I found no matching approved versions in the Finance workspaces I can see. '
+                         'Private previews and drafts do not count as approvals.',
+                         state=_context(request, key, 'no_approval'), title='Approved reports',
+                         suggestions=['Show my latest reports'])
         return Reply('I couldn’t find a matching saved report in your Finance workspaces. Which one should I check?',
                      state=_context(dict(request, action='generate'), key, 'kind'),
                      title='Finance reports', suggestions=list(TITLES.values()))
     options = []
     lines = ['Here are your latest saved versions. Choose a number to inspect the figures and the checks.']
+    if approved:
+        lines = ['These are approved versions by report month, including earlier editions. '
+                 'Choose a number to retrieve the signed copy.']
     for i, row in enumerate(saved[:6], 1):
         status = reports.status(row)
         lines.append(f'{i}. {TITLES[row.kind]} · {month_label(row.period)} · {_label(row.case)} · v{row.version} · {SAVED[status]}')
         options.append(dict(case_id=str(row.case_id), period=row.period, kind=row.kind, edition=row.pk, status=status))
     if len(saved) > 6:
         lines.append('I’m showing six. Ask for a specific month to narrow the list.')
-    return Reply('\n'.join(lines), state=_context(dict(request, action='summary'), key, 'list', options=options),
+    return Reply('\n'.join(lines), state=_context(dict(request, action='summary'), key, 'list', options=options, approved_only=approved),
                  title='Finance reports', suggestions=[f'Report {i}' for i in range(1, min(4, len(options)) + 1)])
 
 
@@ -357,7 +367,7 @@ def current(conversation, state):
             return False
         if state.get('options'):
             ids = [item['edition'] for item in state['options']]
-            current_options = _editions(conversation, {}).filter(pk__in=ids)
+            current_options = _editions(conversation, {}, state.get('approved_only', False)).filter(pk__in=ids)
             visible = {row.pk: (str(row.case_id), row.period, row.kind, reports.status(row))
                        for row in _visible(conversation, current_options)}
             if any(visible.get(o['edition']) != (o['case_id'], o['period'], o['kind'], o['status'])
@@ -492,6 +502,14 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
     issues = bool(missing or differences or interim)
     state = _context(request, key, 'preview' if preview else 'gaps' if issues else 'ready',
                      input_pin=run.pin, as_of=timezone.localtime(timezone=language.ZONE).strftime('%Y-%m-%d %H:%M WAT'))
+    # Reuse the typed checklist only while this exact input pin is current.
+    # No file data, free text, item details or approval decisions enter model history.
+    if not interim:
+        state['readiness'] = dict(
+            inputs=[[item['title'], item['status']] for item in questions],
+            dependency=pack.dependency(run),
+            unresolved_checks=len(differences),
+        )
     if evidence:
         state['books'] = evidence
     metrics = _ready_metrics(run, evidence, interim=interim)
@@ -570,6 +588,11 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
                 '• ' + row['title'] + ' — ' + (workbook.input_window(run, row) if interim else _input_gap(run, row))
                 for row in missing))
             lines.append(workbook.NEXT[first['source']])
+    if not interim and (dependency := state['readiness']['dependency']):
+        lines.append(dependency + '.')
+        if kind == 'forecast' and not run.debt:
+            prior_month = month_label(period_after(run.start, -1))
+            suggestions.append(f'Check report inputs for {prior_month} receivables')
     activity_prompt = ''
     if missing and kind in ('accounts', 'units'):
         from .chat_service_activity import preflight
@@ -1066,9 +1089,11 @@ def _upload(conversation, previous, question, key):
 
 
 def cached_reply(conversation, question, previous, key):
-    """Reuse a complete, unexpired reading only for another comparison or its private preview."""
+    """Reuse an unexpired reading for the same report, period and authorised workspace."""
     if (previous.get('attachments') or previous.get('stage') != template_check.ACTION and not (
-            previous.get('stage') in ('preview', 'gaps', 'ready') and template_check.matches(question, previous))):
+            previous.get('stage') in ('preview', 'gaps', 'ready') and
+            (template_check.matches(question, previous) or previous.get('books') and
+             language.intent(question, previous)['action'] == 'readiness'))):
         return None
     from apps.finance.book_observations import ReadRequired
     try:
@@ -1135,7 +1160,7 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
         scope = {k: previous[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if previous.get(k)}
         request = language.intent(question, scope)
         request['action'] = action = history.ACTION
-    if cache_only and (action not in ('preview', template_check.ACTION) or not all(
+    if cache_only and (action not in ('preview', 'readiness', template_check.ACTION) or not all(
             request.get(field, '') == previous.get(field, '') for field in ('kind', 'period', 'cutoff'))
             or has(r'workspace|project|switch|refresh|recheck|again|reload|update|live', q)):
         return None
@@ -1185,6 +1210,10 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
         index = language.selection(q, len(options))
         if index is not None:
             chosen = options[index]
+            if previous.get('approved_only'):
+                case = _workspace(conversation, chosen['case_id'])
+                row = reports.source(conversation.actor, case.pk, chosen['edition'])
+                return history.handle(conversation, case, dict(chosen, signed_version=row.version), key)
             row, view = _view(conversation, chosen)
             if not view['current'] or view['state'] != chosen['status']:
                 return _changed()

@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.models import CaseUpload
@@ -139,8 +138,8 @@ def prepare(invitation_id, user_id, *, hosted=False):
     return {'case': str(case.pk), **marker.data, 'worker': worker.pk, 'preserved': not created,
             'status': task.status, 'claimed_by': task.claimed_by_id, 'proof_count': proofs.count(),
             'invoice': work.invoice_id, 'background_status': job.status,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'overview_path': reverse('factory_detail', args=[work.pk]), 'file_path': reverse('case_uploads', args=[case.pk]),
+            'decision_path': f'/work/{work.pk}/decide',
+            'overview_path': f'/work/{work.pk}', 'file_path': f'/projects/{case.pk}/documents',
             'filename': FILENAME, 'note': NOTE, 'approval_reason': APPROVAL_REASON}
 
 

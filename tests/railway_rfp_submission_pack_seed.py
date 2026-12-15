@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -136,8 +135,8 @@ def prepare(invitation_id, user_id, *, hosted=False):
         raise RuntimeError('No submission or publication is part of this draft and review sample.')
     document = factory_rfp.review_document(work)
     return {'case': str(case.pk), 'reference': REFERENCE, **marker.data, 'role': ROLE,
-            'overview': reverse('factory_detail', args=[work.pk]),
-            'decision': reverse('factory_invoice_decision', args=[work.pk]) + '#client-submission-pack',
+            'overview': f'/work/{work.pk}',
+            'decision': f'/work/{work.pk}/decide',
             'cover_note': COVER_NOTE, 'return_reason': RETURN_REASON, 'revised_note': REVISED_NOTE,
             'approve_reason': APPROVE_REASON, 'file_extension': 'PDF', 'file_count': 1,
             'file_size_rule': 'less_than', 'file_size_bytes': 20_000_000,

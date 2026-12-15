@@ -26,6 +26,16 @@ from tests.signature_helpers import contract as signature_contract, packet_for
 from tests.test_commercial_changes import fixture, proposal, approvals, delivered
 
 
+def signature_command(case, response, prd, proof):
+    return {'action': 'signatures', 'case_revision': rev(case), 'operation_key': str(uuid4()),
+            'prd_id': prd.pk, 'response_id': response.pk, 'predecessor_id': None,
+            'signatures': {label: {'evidence_id': evidence_id, 'party_ref': 'synthetic-client',
+                                  'method': 'synthetic-reviewed-file', 'locator': label + ':signature',
+                                  'human_verified': True}
+                           for label, evidence_id in [('sow', response.evidence_id), ('prd', proof.pk)]},
+            'note': 'SAMPLE human checked both actual document references separately.'}
+
+
 class PrivateStore:
     def __init__(self):
         self.files = {}
@@ -50,6 +60,16 @@ class CommercialClientFixture:
         self.source = b'SAMPLE client proof only. No operating policy or actual client signature is supplied.\n'
         self.proof = upload_file(self.actor, self.case, SimpleUploadedFile('SAMPLE-signed-statement.txt', self.source))
         self.url = f'/api/v1/projects/{self.case.pk}/commercial-response'
+
+    def witness_command(self, **fields):
+        return {'action': 'witness', 'case_revision': rev(self.case), 'operation_key': str(uuid4()),
+                'revision_id': self.proposal.pk, 'receipt_id': self.receipt.pk,
+                'client_name': 'Synthetic client representative', 'responded_at': timezone.now().isoformat(),
+                'outcome': 'signed', 'genuine': True, 'proof_ids': [self.proof.pk], 'party_ref': None,
+                'note': 'SAMPLE human checked actual proof.', 'predecessor_id': None, **fields}
+
+    def submit(self, body):
+        return self.client.post(self.url, body, content_type='application/json')
 
     def configure(self):
         return signature_contract(self.actor, self.case, self.e['policy_decision'])
@@ -179,7 +199,7 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
             with self.assertRaises(ValidationError):
                 adopt_signed(self.actor, self.case.pk, self.proposal.pk, current.pk, rev(self.case))
             self.assertEqual(domain.read(self.actor, self.case, newer)[0]['outcome'], outcome)
-            self.assertEqual(self.client.get(self.url).json()['witness']['outcome'], outcome)
+            self.assertEqual(self.client.get(self.url).json()['witness']['outcome'],outcome)
             first = newer
         self.assertEqual(ClientResponse.objects.count(), 3)
         self.assertEqual(packet.signatures['sow']['evidence_id'], response.evidence_id)
@@ -221,26 +241,22 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
 
     def test_human_form_download_and_existing_agent_worker_remain_source_bound(self):
         self.configure()
-        form = {'action': 'witness', 'case_revision': rev(self.case), 'operation_key': str(uuid4()),
-            'revision_id': self.proposal.pk, 'receipt_id': self.receipt.pk, 'client_name': 'Synthetic client representative',
-            'responded_at': timezone.now().isoformat(), 'outcome': 'signed', 'genuine': True, 'predecessor_id': None,
-            'proof_ids': [self.proof.pk], 'party_ref': 'synthetic-client', 'note': 'SAMPLE human checked actual proof.'}
-        invalid = self.client.post(self.url, {**form, 'responded_at': (timezone.now() + timedelta(days=1)).isoformat()},
-                                   content_type='application/json')
+        form = self.witness_command(party_ref='synthetic-client')
+        invalid = self.submit({**form, 'responded_at': (timezone.now() + timedelta(days=1)).isoformat()})
         self.assertContains(invalid, 'cannot be in the future', status_code=422)
+        self.assertNotContains(invalid, 'Synthetic client representative',status_code=422)
         self.assertFalse(ClientResponse.objects.exists())
-        self.assertEqual(self.client.post(self.url, form, content_type='application/json').status_code, 201)
+        self.assertEqual(self.submit(form).status_code, 201)
         metadata = domain.latest(self.case)
-        current = self.client.get(self.url).json()
-        self.assertIsNone(current['packet'])
-        refused = self.client.post(self.url, {'action': 'adopt', 'case_revision': rev(self.case),
-            'response_id': current['witness']['response_id']}, content_type='application/json')
-        self.assertEqual(refused.status_code, 422, refused.content)
+        page = self.client.get(self.url)
+        self.assertIsNone(page.json()['packet'])
+        blocked = self.submit({'action':'adopt','case_revision':rev(self.case),'response_id':page.json()['witness']['response_id']})
+        self.assertEqual(blocked.status_code,422,blocked.content)
         self.assertFalse(BaselineAdoption.objects.exists())
-        self.assertNotContains(self.client.get(self.url), contract.PREFIX)
+        self.assertNotContains(page, contract.PREFIX)
         download = self.client.get(f'{self.url}/{metadata.pk}/files/{self.proof.pk}')
         self.assertEqual(b''.join(download.streaming_content), self.source)
-        self.assertIn('no-store', download['Cache-Control'])
+        self.assertTrue({'no-store','private'}.issubset(download['Cache-Control'].split(', ')))
         with patch.dict(os.environ, {'OPENROUTER_MODEL': 'synthetic/model', 'OPENROUTER_API_KEY': 'fake'}), \
              patch('adapters.openrouter.review', return_value={'summary': 'SAMPLE unsupported approval remains missing.',
                                                               'quotes': ['1'], 'gaps': ['Actual client authority is not authenticated.']}):
@@ -259,27 +275,20 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
         _, response = self.record(party_ref='synthetic-client')
         prd = add_evidence(self.actor, self.case.pk, 'prd', 'SAMPLE separate actual product requirements.', 'synthetic:prd')
         prd_signature = add_evidence(self.actor, self.case.pk, 'signature', 'SAMPLE separate product requirements signature.', 'synthetic:prd-proof')
-        signature = {'party_ref': 'synthetic-client', 'method': 'synthetic-reviewed-file',
-                     'evidence_id': prd_signature.pk, 'human_verified': True}
-        data = {'action': 'signatures', 'case_revision': rev(self.case), 'operation_key': str(uuid4()),
-            'prd_id': prd.pk, 'response_id': response.pk, 'predecessor_id': None, 'signatures': {
-                'sow': {**signature, 'locator': 'SAMPLE statement signature'},
-                'prd': {**signature, 'locator': 'SAMPLE product document signature'},
-            }, 'note': 'SAMPLE human checked both actual document references separately.'}
-        self.assertEqual(self.client.post(self.url, data, content_type='application/json').status_code, 422)
+        data = signature_command(self.case,response,prd,prd_signature)
+        data['signatures']['sow']['evidence_id'] = prd_signature.pk
+        self.assertEqual(self.submit(data).status_code,422)
         self.assertIsNone(signatures.latest(self.case))
         data['signatures']['sow']['evidence_id'] = response.evidence_id
-        saved = self.client.post(self.url, data, content_type='application/json')
-        self.assertEqual(saved.status_code, 201, saved.content)
+        result = self.submit(data)
+        self.assertEqual(result.status_code,201,result.content)
         packet = signatures.latest(self.case)
         self.assertEqual(packet.signatures['sow']['evidence_id'], response.evidence_id, 'Tampered form input must not replace the exact recorded signature')
-        adopted = self.client.post(self.url, {'action': 'adopt', 'case_revision': rev(self.case),
-                                   'response_id': response.pk}, content_type='application/json')
-        self.assertEqual(adopted.status_code, 201, adopted.content)
+        self.assertEqual(self.submit({'action':'adopt','case_revision':rev(self.case),'response_id':response.pk}).status_code,201)
         page = self.client.get(self.url).json()
         self.assertTrue(page['adoption']['current'])
-        self.assertIsNotNone(page['adoption']['finance_intake_id'])
-        self.assertEqual(page['packet']['id'], packet.pk)
+        self.assertEqual(page['adoption']['finance_intake_id'],BaselineAdoption.objects.get().signedbaselineintake.pk)
+        self.assertEqual(page['packet']['id'],packet.pk)
         self.assertEqual(BaselineAdoption.objects.count(), 1)
         from apps.policy.services import active_component
         from apps.pmo.signatures import assert_current_signed_baseline
@@ -290,17 +299,20 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
             assert_current_signed_baseline(self.case)
         self.assertFalse(self.client.get(self.url).json()['adoption']['current'])
         data.update(case_revision=rev(self.case), predecessor_id=packet.pk, operation_key=str(uuid4()))
-        self.assertEqual(self.client.post(self.url, data, content_type='application/json').status_code, 201)
+        self.assertEqual(self.submit(data).status_code,201)
         fresh = signatures.latest(self.case)
         self.assertNotEqual(fresh.pk, packet.pk)
-        self.assertEqual(self.client.post(self.url, {'action': 'reaffirm', 'packet_id': fresh.pk,
-                          'case_revision': rev(self.case)}, content_type='application/json').status_code, 201)
+        self.assertEqual(self.submit({'action':'reaffirm','packet_id':fresh.pk,'case_revision':rev(self.case)}).status_code,201)
+        self.assertTrue(self.client.get(self.url).json()['adoption']['current'])
         self.assertEqual(assert_current_signed_baseline(self.case).pk, fresh.pk)
         self.assertEqual(BaselineAdoption.objects.count(), 1)
 
     def test_specific_proof_reader_sees_no_witness_or_signature_actions_and_cannot_submit_them(self):
+        from apps.core.services import add_evidence
         self.configure()
-        self.record(party_ref='synthetic-client')
+        metadata, response = self.record(party_ref='synthetic-client')
+        prd = add_evidence(self.actor,self.case.pk,'prd','Synthetic requirements','synthetic:prd')
+        proof = add_evidence(self.actor,self.case.pk,'signature','Synthetic signature','synthetic:prd-proof')
         reader = get_user_model().objects.create_user(username='sample-commercial-proof-reader')
         for action in ['case.read', 'commercial.read', 'commercial.proof.read']:
             Grant.objects.create(user=reader, case=self.case, action=action)
@@ -308,20 +320,11 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
         page = self.client.get(self.url)
         self.assertContains(page, 'Synthetic client representative')
         self.assertFalse(page.json()['can_record'])
-        self.assertEqual(page.json()['signature_proofs'], [])
+        self.assertEqual(page.json()['signature_proofs'],[])
         self.assertIsNone(page.json()['packet'])
-        record = {'action': 'witness', 'case_revision': rev(self.case), 'operation_key': str(uuid4()),
-            'revision_id': self.proposal.pk, 'receipt_id': self.receipt.pk, 'client_name': 'Synthetic client representative',
-            'responded_at': timezone.now().isoformat(), 'outcome': 'signed', 'genuine': True, 'predecessor_id': None,
-            'proof_ids': [self.proof.pk], 'party_ref': 'synthetic-client', 'note': 'SAMPLE human checked actual proof.'}
-        response = page.json()['witness']['response_id']
-        for command in (record,
-                        {'action': 'signatures', 'case_revision': rev(self.case), 'response_id': response,
-                         'prd_id': self.proof.pk, 'signatures': {}, 'operation_key': str(uuid4()),
-                         'predecessor_id': None, 'note': 'Unauthorized attempt'},
-                        {'action': 'adopt', 'case_revision': rev(self.case), 'response_id': response}):
-            denied = self.client.post(self.url, command, content_type='application/json')
-            self.assertEqual(denied.status_code, 403, denied.content)
+        for command in [self.witness_command(predecessor_id=metadata.pk),signature_command(self.case,response,prd,proof),
+                        {'action':'adopt','case_revision':rev(self.case),'response_id':response.pk}]:
+            self.assertEqual(self.submit(command).status_code,403)
 
     def test_real_private_adapter_integrity_and_native_provenance_cannot_be_replaced_by_generic_evidence(self):
         from apps.core.services import add_evidence
@@ -347,11 +350,11 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
             created_by=self.actor) for i in range(1, 151)])
         page = self.client.get(self.url)
         choices = page.json()['signature_proofs']
-        self.assertEqual(len(choices), 50)
+        self.assertEqual(len(choices),50)
         self.assertTrue(all('body' not in row for row in choices))
         self.assertNotContains(page, body[:100])
 
-    def test_legacy_page_checks_private_response_and_signature_notes_before_loading(self):
+    def test_response_desk_checks_private_response_and_signature_notes_before_loading(self):
         from django.test.utils import CaptureQueriesContext
         self.configure()
         metadata, response = self.record(party_ref='synthetic-client', note='SAMPLE private response note sentinel')
@@ -365,7 +368,7 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
         self.assertNotContains(page, response.note)
         self.assertIsNone(page.json()['witness'])
         self.assertIsNone(page.json()['packet'])
-        self.assertEqual(page.json()['responses'], [])
+        self.assertEqual(page.json()['responses'],[])
         for query in queries:
             sql = query['sql']
             if 'FROM "pmo_clientresponse"' in sql or 'FROM "pmo_commercialsignaturepacket"' in sql:
@@ -373,7 +376,10 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
             if 'FROM "core_evidence"' in sql and "agent_private_commercial_response" in sql:
                 self.assertNotIn('"body"', sql)
         Grant.objects.create(user=reader, case=self.case, action='commercial.proof.read')
-        self.assertEqual(self.client.get(self.url).json()['witness']['response_id'], response.pk)
+        authorised = self.client.get(self.url)
+        self.assertEqual(authorised.json()['witness']['id'],metadata.pk)
+        self.assertEqual(authorised.json()['witness']['response_id'], response.pk)
+        self.assertNotContains(authorised, response.note)
         Grant.objects.filter(user=self.actor, case=self.case, action='commercial.response').update(active=False)
         self.assertIsNone(self.client.get(self.url).json()['witness'])
 

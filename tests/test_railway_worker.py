@@ -16,7 +16,7 @@ FAKE_PYTHON = '''#!/bin/sh
 case "$2" in
     migrate) exit 0 ;;
     work_specialist_readings) exec sleep 30 ;;
-    work_agent_uploads|work_assistant)
+    work_agent_uploads|work_assistant|work_pmo_document_checks)
         : > "$2"
         exec sleep 30
         ;;
@@ -30,7 +30,7 @@ sh "$1" &
 worker=$!
 trap 'kill "$worker" 2>/dev/null || true; wait "$worker" || true' EXIT
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    if [ -f work_agent_uploads ] && [ -f work_assistant ] &&
+    if [ -f work_agent_uploads ] && [ -f work_assistant ] && [ -f work_pmo_document_checks ] &&
        [ -f work_outbox ] && [ -f work_factory_progress ] && [ -f work_reports ]; then
         exit 0
     fi
@@ -54,7 +54,7 @@ class RailwayWorkerTests(TestCase):
         wrong_role = subprocess.run([SHELL, *command[1:]], env={**os.environ, 'PSL_SERVICE_ROLE':'api'})
         self.assertNotEqual(wrong_role.returncode, 0)
 
-    def test_native_work_advances_while_both_model_queues_are_blocked(self):
+    def test_native_work_advances_while_model_queues_are_blocked(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'bin').mkdir()

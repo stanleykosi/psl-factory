@@ -18,6 +18,7 @@ import type { LineActionsProps } from '@/features/workspace/adapter';
 import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { usePersonName } from '../who';
+import { naira } from './laterModel';
 import { confirmHeld, decideHeld, FOUND_CHOICES, FOUND_WORDS, NOT_RECORDED, onlyEvidence, OUTCOME_WORDS, PSL_TO_CONFIRM, stationOf, working, type Station } from './model';
 
 import '@/features/stations/stations.css';
@@ -30,6 +31,18 @@ const chidi = (title: ReactNode, working = false) => (
   </span>
 );
 const known = (v: string | null | undefined) => (v && v.trim() !== '' ? v : NOT_RECORDED);
+const suppliedBy = (r: Readback) => `${r.supplied.by} · ${formatDayTime(r.supplied.at)}`;
+function amountWords(a: Readback['amount']): string {
+  if (!a) return NOT_RECORDED;
+  const naira_ = (a.currency ?? 'NGN') === 'NGN' ? naira(a.value) : null;
+  return `${naira_ ?? `${a.currency ?? ''} ${a.value}`.trim()} · from QuickBooks`;
+}
+const changedWords = (r: Readback) =>
+  r.changed === null
+    ? 'Nothing: this is the first capture'
+    : r.changed.length === 0
+      ? 'Nothing differs from the capture it replaces'
+      : r.changed.map((c) => `${c.field}: was ${c.was}, now ${c.now}`).join(' · ');
 
 export function LedgerStations(props: LineActionsProps<Readback>) {
   const { readback: r, ctx } = props;
@@ -51,7 +64,8 @@ export function LedgerStations(props: LineActionsProps<Readback>) {
       body: (
         <ul className="sl-receipt__lines">
           <li>Reference · {known(s.source_reference)}</li>
-          <li>Supplied by · {known(s.incumbent_user_reference)}</li>
+          <li>Supplied by · {suppliedBy(r)}</li>
+          <li>Posted in QuickBooks by · {known(s.incumbent_user_reference)}</li>
           <li>Entity · {known(s.entity)}</li>
           <li>Transaction date · {s.transaction_date ? formatDate(s.transaction_date) : NOT_RECORDED}</li>
           <li>Accounting period · {known(s.accounting_period)}</li>
@@ -141,11 +155,11 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
           <FieldRow label="Reference" why="The reference is kept exactly as it was supplied. Chidi has not changed the wording.">
             <RowText label="Reference">{known(s.source_reference)}</RowText>
           </FieldRow>
-          <FieldRow label="Supplied by" why="The person recorded against the transaction in the supplied record.">
-            <RowText label="Supplied by">{known(s.incumbent_user_reference)}</RowText>
+          <FieldRow label="Supplied by" why={`The person who added the supplied record, and when. The supplied record names ${known(s.incumbent_user_reference)} as the person who posted it in QuickBooks.`}>
+            <RowText label="Supplied by">{suppliedBy(r)}</RowText>
           </FieldRow>
-          <FieldRow label="Amount" why="The supplied record has no amount field, so none is shown. Chidi doesn’t estimate one.">
-            <RowText label="Amount">{NOT_RECORDED}</RowText>
+          <FieldRow label="Amount" why={r.amount ? 'The total a read of this record in QuickBooks kept. Chidi doesn’t estimate an amount.' : 'The supplied record has no amount and no QuickBooks read of this record has been kept, so none is shown. Chidi doesn’t estimate one.'}>
+            <RowText label="Amount">{amountWords(r.amount)}</RowText>
           </FieldRow>
           <FieldRow label="Logged before?" why={duplicate ? 'Another capture uses this reference. The comparison is below the check.' : 'No other capture in this case uses this reference.'}>
             <RowText label="Logged before?">{duplicate ? 'Logged before' : 'Not logged before'}</RowText>
@@ -155,8 +169,8 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
               {s.transaction_date ? formatDate(s.transaction_date) : NOT_RECORDED} · {known(s.accounting_period)}
             </RowText>
           </FieldRow>
-          <FieldRow label="What changed" why="A correction extends the capture it replaces. The supplied record does not list which fields were edited.">
-            <RowText label="What changed">{r.predecessor_id === null ? 'Nothing: this is the first capture' : `Replaces an earlier capture (#${r.predecessor_id}). Which fields changed is ${NOT_RECORDED.toLowerCase()}.`}</RowText>
+          <FieldRow label="What changed" why="A correction extends the capture it replaces. Each field that differs from that capture is listed.">
+            <RowText label="What changed">{changedWords(r)}</RowText>
           </FieldRow>
           <FieldRow label="Reported as" why="What the supplied record says happened. Chidi has not checked it against QuickBooks.">
             <RowText label="Reported as">{OUTCOME_WORDS[s.outcome] ?? NOT_RECORDED}</RowText>

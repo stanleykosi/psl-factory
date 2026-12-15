@@ -1,6 +1,7 @@
 import copy,json
 from datetime import timedelta
-from django.test import TestCase,Client
+from django.test import TestCase
+from tests import current_factory_checks as api
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.utils import timezone
 from django.db import connection,transaction,DatabaseError
@@ -72,10 +73,25 @@ class PPETests(TestCase):
   body=copy.deepcopy(f['ppe']['body']);body.update(period_start='2026-09-01',period_end='2026-09-30',label_as_of='2026-09-30');r=capture(f,body,'register-sep');review(f,r,'register');previous=prepare(f,r,'ppe-sep',ledger=False);review(f,previous)
   body=copy.deepcopy(f['ppe']['body']);body['assets'][0]['opening_accumulated']='500';body['closing_controls'].update(accumulated='600',book_value='400');r=capture(f,body);review(f,r,'register');self.assertIn('prior_approved_schedule_required',prepare(f,r,ledger=False).result['findings']);w=prepare(f,r,prior=previous,ledger=False);self.assertEqual(w.result['status'],'ready');review(f,w)
   body['assets'][0]['opening_accumulated']='501';r=capture(f,body);review(f,r,'register');self.assertIn('opening_does_not_match_prior',prepare(f,r,prior=previous,ledger=False).result['rows'][0]['findings'])
- def test_human_ui_csrf_json_reports_agent_and_legacy_schedule_isolation(self):
-  f=self.f;w=prepare(f);review(f,w);self.client.force_login(f['reviewer']);url=f'/cases/{f["case"].pk}/finance/assets/';response=self.client.get(url);self.assertContains(response,'Assets, depreciation');self.assertEqual(response['Cache-Control'],'no-store');report=self.client.get(url+str(w.pk)+'/report/');self.assertContains(report,'Reviewed asset');self.assertContains(report,'500.00');self.assertEqual(self.client.get(url+str(w.pk)+'/report/?format=json').json()['result']['totals']['book_value'],'500.00')
-  a=investigate(f['actor'],f['case'].pk,rev(f['case']));self.assertFalse(a.result['financial_values_read']);self.assertNotIn('500.00',json.dumps(a.result));self.assertContains(self.client.get(f'/cases/{f["case"].pk}/finance/schedules/'),'Income detail');self.assertEqual(self.client.get(f'/cases/{f["case"].pk}/finance/schedules/{w.pk}/report/').status_code,404)
-  client=Client(enforce_csrf_checks=True);client.force_login(f['actor']);self.assertEqual(client.post(url,{'action':'investigate','revision':rev(f['case'])}).status_code,403)
+ def test_reviewed_asset_values_stay_out_of_agent_and_schedule_metadata(self):
+  from apps.finance import schedules
+  f = self.f
+  work = prepare(f)
+  review(f, work)
+  self.client.force_login(f['reviewer'])
+  path = f"projects/{f['case'].pk}/asset-registers"
+  registers = api.read(self, path)
+  self.assertTrue(registers['registers'])
+  self.assertNotIn('500.00', str(registers))
+  report = LocalPPEReportAdapter().read(f['reviewer'], work)
+  self.assertEqual(report['result']['totals']['book_value'], '500.00')
+  answer = investigate(f['actor'], f['case'].pk, rev(f['case']))
+  self.assertFalse(answer.result['financial_values_read'])
+  self.assertNotIn('500.00', json.dumps(answer.result))
+  with self.assertRaises(ValidationError):
+   schedules.exact(f['case'], work.pk)
+  api.csrf_denied(self, f['actor'], path, {'reference': 'Untrusted', 'case_revision': rev(f['case']),
+                                        'evidence_id': work.pk})
  def test_adapter_duplicate_json_and_shared_sql_guards(self):
   f=self.f;e=evidence(f,'ppe_register','{"entity":"a","entity":"b"}')
   with self.assertRaises(ValidationError):ppe.capture(f['actor'],f['case'].pk,'bad',e.pk,rev(f['case']))
@@ -106,8 +122,25 @@ class PPETests(TestCase):
   f=self.f;body=copy.deepcopy(f['ppe']['body']);body['assets'][0]['opening_accumulated']='899';body['closing_controls'].update(accumulated='900',book_value='100');r=capture(f,body);review(f,r,'register');w=prepare(f,r);self.assertEqual(w.result['rows'][0]['charge'],'1.00');self.assertEqual(w.result['rows'][0]['book_value'],'100.00')
   rule=copy.deepcopy(f['ppe']['calculation']);rule['rules'][0]['remaining_value']='hold';policy(f,CALC,rule);w=prepare(f,r);self.assertIsNone(w.result['rows'][0]['charge']);self.assertIn('charge_exceeds_remaining_value',w.result['rows'][0]['findings'])
  def test_typed_capture_and_policy_posts_do_not_approve_or_accept_extra_authority(self):
-  f=self.f;self.client.force_login(f['actor']);url=f'/cases/{f["case"].pk}/finance/assets/';e=evidence(f,'ppe_register',json.dumps(f['ppe']['body']));response=self.client.post(url,{'action':'capture','revision':rev(f['case']),'reference':'posted-source','evidence':e.pk});self.assertEqual(response.status_code,302);w=ScheduleWork.objects.get(reference='posted-source');self.assertFalse(w.reviews.exists())
-  count=ScheduleWork.objects.count();self.client.post(url,{'action':'capture','revision':rev(f['case']),'reference':'forged','evidence':e.pk,'approved_by':'Finance'});self.assertEqual(ScheduleWork.objects.count(),count)
-  self.assertEqual(self.client.post(url,{'action':'policy','revision':rev(f['case']),'component':SOURCE,'content':json.dumps(f['ppe']['source']),'evidence':f['e']['policy_decision'].pk,'effective_from':timezone.now().isoformat()}).status_code,302)
   from apps.policy.models import Configuration
-  self.assertEqual(Configuration.objects.filter(case=f['case'],component=SOURCE).count(),2)
+  f = self.f
+  self.client.force_login(f['actor'])
+  case = f['case']
+  path = f'projects/{case.pk}/asset-registers'
+  source = evidence(f, 'ppe_register', json.dumps(f['ppe']['body']))
+  record = api.send(self, path, {'case_revision': rev(case), 'reference': 'posted-source',
+                                'evidence_id': source.pk}, status=201)
+  register = ScheduleWork.objects.get(case=case, pk=record['id'], reference='posted-source')
+  self.assertFalse(register.reviews.exists())
+  count = ScheduleWork.objects.count()
+  rejected = api.send(self, path, {'case_revision': rev(case), 'reference': 'forged',
+                                  'evidence_id': source.pk, 'approved_by': 'Finance'}, status=422)
+  self.assertEqual(rejected['code'], 'invalid_input')
+  self.assertEqual(ScheduleWork.objects.count(), count)
+  draft = api.send(self, f'setup/{case.pk}/policy-configurations/typed-drafts', {
+      'case_revision': rev(case), 'component': SOURCE, 'value': f['ppe']['source'],
+      'evidence_id': f['e']['policy_decision'].pk, 'effective_from': timezone.now().isoformat(),
+  }, status=201)
+  self.assertEqual(draft['state'], 'draft')
+  self.assertEqual(Configuration.objects.filter(case=case, component=SOURCE).count(), 2)
+  self.assertFalse(register.reviews.exists())

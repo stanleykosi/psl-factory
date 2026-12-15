@@ -1,5 +1,6 @@
 import copy,json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -16,6 +17,15 @@ from apps.workflows.operator_inventory import bundle
 from apps.workflows.operator_models import RecoveryArtifact
 from adapters.operator_protection import provision_target
 from .helpers import setup_case,project_evidence,activate
+
+def operator_scratch(prefix):
+    """Create test-owned storage even when no local deployment has prepared .runtime."""
+    root = settings.BASE_DIR.resolve() / '.runtime'
+    if root.is_symlink() or root.resolve() != root:
+        raise ValueError('Operator tests require local storage inside the test checkout')
+    root.mkdir(mode=0o700, exist_ok=True)
+    return TemporaryDirectory(prefix=prefix, dir=root)
+
 
 def provision_test_database():
     import psycopg

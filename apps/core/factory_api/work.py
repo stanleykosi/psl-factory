@@ -536,6 +536,7 @@ def project_context(actor, case):
 
 
 @endpoint(response=DETAIL, summary='Read the current work, independent tasks and permitted actions')
+@read_observation
 def detail(request, work_id):
     work, row, protected = observed_work(request.user, work_id)
     if protected.get('handoff'):
@@ -601,6 +602,21 @@ def detail(request, work_id):
     activity = next((row[key]['progress'] for key in (
         'accounting', 'bu', 'escalation', 'forecast', 'ledger', 'ppe', 'reporting', 'schedules',
     ) if row.get(key) and row[key].get('progress')), None)
+    if work.definition == factory_planning.DEFINITION and work.lease_until:
+        # Expose only a live claim over the reader's current inputs. The costing
+        # projection independently checks the original proposal and source grants.
+        with limit_queries(1400, deadline=monotonic() + 8):
+            readiness = factory_planning.readiness_progress(request.user, work, report=None)
+        if readiness:
+            label = readiness['label']
+            cost = readiness['costing']
+            if cost:
+                label += f" {cost['disposition']}."
+                if 'proposal' in cost:
+                    label += f" Proposal version {cost['proposal']}."
+                if 'previous' in cost:
+                    label += f" Earlier proposal version {cost['previous']}."
+            activity = {'label': label, 'watching': readiness['watching']}
     from apps.workflows.line_stations import invoice_check
     check = invoice_check(work)
     if check == 'checking':
@@ -665,7 +681,7 @@ ATTEMPT = obj({'at': DATETIME, 'station': TEXT, 'status': TEXT, 'task_id': ID, '
 def history(request, work_id):
     from .intake_sources import positive_id
 
-    work, _, protected = observed_work(request.user, work_id)
+    work, observed, protected = observed_work(request.user, work_id)
     kind = request.GET.get('kind', 'worker')
     before = positive_id(request, 'before')
     if kind not in ('worker', 'decision', 'evidence'):
@@ -754,6 +770,13 @@ def history(request, work_id):
                     })
                 items.sort(key=lambda item: item['at'], reverse=True)
                 items = items[:30]
+            # Forecast decisions belong to their calculation or disclosure, not a generic task.
+            # Never mix their identifiers with a task event cursor.
+            if kind == 'decision' and work.definition == factory_forecast.DEFINITION and not items and before is None:
+                from apps.workflows import factory_forecast_decisions
+
+                with limit_queries(1400, deadline=monotonic() + 8):
+                    items = factory_forecast_decisions.history(request.user, work, observed['forecast'])
     return {'items': items, 'as_of': timezone.now(), 'next_before': next_before}
 
 

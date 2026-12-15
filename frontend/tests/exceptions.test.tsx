@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ExceptionsList } from '@/features/exceptions';
+import { ExceptionsList } from '@/features/exceptions/ExceptionsList';
 import { ExceptionsPage as ExceptionsScreen } from '@/features/exceptions/ExceptionsPage';
 import type { WorkListPage, WorkListRow, WorkState } from '@/features/work-list';
 

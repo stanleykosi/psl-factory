@@ -1,6 +1,5 @@
 import os,sys,subprocess
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -16,7 +15,7 @@ from apps.workflows.readiness_models import PrivateProtectionReadiness,Integrati
 from adapters.readiness import ReadinessAdapter
 from .private_protection_helpers import fixture,capture,configure
 from .readiness_helpers import endpoint
-from .operator_helpers import provision_test_database
+from .operator_helpers import operator_scratch, provision_test_database
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
 class PrivateProtectionConcurrencyTests(TransactionTestCase):
@@ -26,7 +25,7 @@ class PrivateProtectionConcurrencyTests(TransactionTestCase):
   finally:close_old_connections()
  def test_duplicate_bindings_workers_foreign_revocation_and_restarted_receipt_reconciliation(self):
   self.enterContext(endpoint());provision_test_database()
-  tmp=self.enterContext(TemporaryDirectory(prefix='private-protection-race-',dir=settings.BASE_DIR/'.runtime'))
+  tmp=self.enterContext(operator_scratch('private-protection-race-'))
   self.enterContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
   f=fixture('private-protection-race',foreign=True)
   with ThreadPoolExecutor(max_workers=2) as pool:

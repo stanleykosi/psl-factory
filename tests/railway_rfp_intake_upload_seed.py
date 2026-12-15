@@ -8,7 +8,6 @@ from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.agents.models import CaseUpload
 from apps.core.models import Case
@@ -60,7 +59,7 @@ def prepare(recorder):
     if bid and bid.reference != REFERENCE:
         raise RuntimeError('The sample workspace already has a different bid. Preserve it.')
     return {'case': str(case.pk), 'reference': REFERENCE, 'file_name': FILENAME, 'recorder': recorder.pk,
-            'path': reverse('rfp', args=[case.pk]), 'grants': sorted(grants), 'preserved': not created,
+            'path': f'/received-bids/{case.pk}', 'grants': sorted(grants), 'preserved': not created,
             'existing_intake': bid.current_intake_id if bid else None,
             'existing_uploads': CaseUpload.objects.filter(case=case).count()}
 

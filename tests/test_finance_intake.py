@@ -58,13 +58,11 @@ class FinanceIntakeTests(TestCase):
         with self.assertRaises(ValidationError):self.capture('account,balance\n100,1\n')
         self.assertEqual(FinancialImport.objects.count(),1)
 
-    def test_import_screen_uses_same_services_and_keeps_policy_hold_visible(self):
+    def test_import_keeps_missing_schema_hold_visible_without_validation(self):
         e=add_evidence(self.actor,self.case.pk,'financial_input','account,amount,currency,period\n100,1,NGN,2026-10\n','synthetic:csv')
-        self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/'
-        self.assertEqual(self.client.post(url,{'action':'import','evidence':e.pk,'revision':rev(self.case)}).status_code,302)
-        batch=FinancialImport.objects.get()
-        result=self.client.post(url,{'action':'validate_import','batch':batch.pk,'revision':rev(self.case)})
-        self.assertContains(result,'D06.source_schema_ref')
+        batch=capture_import(self.actor,self.case.pk,e.pk,rev(self.case))
+        with self.assertRaisesRegex(PolicyHold, 'D06.source_schema_ref'):
+            validate_import(self.actor,self.case.pk,batch.pk,rev(self.case))
         self.assertEqual(batch.importvalidation_set.count(),0)
 
     def test_preparation_intake_does_not_create_or_issue_invoice(self):

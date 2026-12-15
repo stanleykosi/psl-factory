@@ -34,6 +34,10 @@ def first_name(actor):
 
 def _intent(question, previous, persona=''):
     q = ' '.join(re.sub(r"[^\w#]+", ' ', question.casefold()).split())
+    if persona == 'chidi':
+        from . import chat_report_intents as reports
+        if reports.kind_for(q, {}) and reports.has(reports.MONTH + r'|20\d\d|this month|last month|next month', q):
+            return ''
     if persona == 'chidi' and chat_client_payments.request(q, previous):
         return 'client_payments'
     if persona == 'chidi' and chat_invoice_readiness.request(q, previous):

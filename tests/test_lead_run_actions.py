@@ -1,8 +1,9 @@
 """Leads run the agent steps of their own department's lines, and project managers hold theirs by project grant."""
 from django.core.exceptions import PermissionDenied
+from django.db import ProgrammingError, transaction
 from django.test import TestCase
 
-from apps.core.management.commands.seed_psl_demo import PM_ACTIONS
+from apps.identity.models import Grant
 from apps.identity.services import require
 from tests.helpers import setup_case
 from tests.process_role_helpers import role_accounts
@@ -43,6 +44,8 @@ class LeadRunActionTests(TestCase):
         for action in ('delivery.closure_decide', 'document.publish'):
             self.assertFalse(self.allowed('finance_head', action), action)
 
-    def test_project_managers_hold_the_agent_steps_of_their_lines_by_grant(self):
-        self.assertTrue({'agent.meetings', 'agent.delivery', 'agent.issues'} <= set(PM_ACTIONS))
-        self.assertFalse({'agent.ledger', 'agent.bu', 'agent.payroll'} & set(PM_ACTIONS))
+    def test_unassigned_project_member_cannot_gain_agent_access_by_direct_grant(self):
+        with self.assertRaisesMessage(ProgrammingError, 'This workspace uses exact staff assignments'), transaction.atomic():
+            Grant.objects.create(case=self.case, user=self.people['pmo_member'], action='agent.meetings')
+        for action in ('agent.meetings', 'agent.delivery', 'agent.issues', 'agent.ledger', 'agent.bu', 'agent.payroll'):
+            self.assertFalse(self.allowed('pmo_member', action), action)

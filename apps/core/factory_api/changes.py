@@ -20,6 +20,7 @@ from apps.workflows.factory_progress import wake_waiting
 from .commands import require_line
 from .delivery import NOTE, PROOF, proof_rows, recorded
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, array, choice, endpoint, nullable, obj
+from .pmo_document_checks import CHANGE_FIELDS, change_readback
 from .reviews import VERSIONS
 from .work import WORK_RESULT
 
@@ -157,7 +158,9 @@ def decision_choices(actor, work, version, grants):
     'authorization_choices': array(ID, limit=20), 'impact': array(IMPACT, limit=4), 'assessors': array(CONTRIBUTOR),
     'decisions': array(DECISION), 'documents': array(DOCUMENT, limit=2), 'evidence': array(PROOF, limit=50),
     'can_close': BOOLEAN, 'closure_id': nullable(ID), 'can_restart': BOOLEAN, 'can_authorize': BOOLEAN,
-    'repricing_note': nullable(TEXT), 'commercial_required': BOOLEAN, 'logged_by': TEXT, 'deployment_authorized': {'const': False}, 'jobs': array(obj({'id': ID, 'status': TEXT, 'can_retry': BOOLEAN}), limit=30)}),
+    'repricing_note': nullable(TEXT), 'commercial_required': BOOLEAN, 'logged_by': TEXT, 'deployment_authorized': {'const': False},
+    'jobs': array(obj({'id': ID, 'status': TEXT, 'can_retry': BOOLEAN}), limit=30),
+    **CHANGE_FIELDS}, optional=tuple(CHANGE_FIELDS)),
     summary='Read current change impact, required decisions, notices, implementation and closure checkpoint')
 def detail(request, work_id):
     actor = request.user
@@ -175,12 +178,18 @@ def detail(request, work_id):
         current = version.change.current_id == version.pk
         impact = change_impacts.impact_rows(actor, work.case, version) if current and version.category == 'Normal' else []
         decisions = decision_choices(actor, work, version, grants)
+        rejected = any(row['status'] == 'Rejected' for row in decisions)
+        finding = panel['finding'] or panel['status']['finding']
+        next_action = panel['next_action']
+        if rejected and current and not panel['finding'] and not work.cancel_requested and auth is None:
+            finding = 'Change rejected. A required decision declined the current impact assessment.'
+            next_action = 'Review the rejection with the project team before revising the change.'
         proof = public_evidence(work.case.evidence.filter(kind__in=('change_request', 'change_assessment', 'change_decision',
             'plan', 'costing', 'change_implementation', 'change_validation', 'document', 'signature'))).only('id', 'kind', 'version')
         closed = native.ChangeClosure.objects.filter(authorization_id=auth).values_list('pk', flat=True).first() if auth else None
         return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'change_id': version.change_id,
                 'change_version_id': version.pk, 'category': version.category, 'stage': panel['status']['stage'],
-                'finding': panel['finding'] or panel['status']['finding'], 'next_action': panel['next_action'],
+                'finding': finding, 'next_action': next_action,
                 'authorization_id': auth, 'authorization_choices': list(authorizations.values_list('pk', flat=True)[:20]) if current else [],
                 'impact': [{'team': item['team'], 'status': item['status'], 'summary': item['summary'],
                             'effort': item['effort'], 'assessment_id': item['record'].pk if item['record'] else None,
@@ -196,12 +205,13 @@ def detail(request, work_id):
                     for item in panel['documents']], 'evidence': proof_rows(proof.order_by('-pk')[:50]),
                 'can_close': panel['can_close'], 'closure_id': closed if not panel['readiness_changed'] else None,
                 'can_restart': panel['can_restart'], 'can_authorize': 'change.authorize' in grants and current
-                    and not work.cancel_requested and not any(row['status'] == 'Rejected' for row in decisions),
+                    and not work.cancel_requested and not rejected,
                 # Authorising a change that adds cost is refused without a linked, approved commercial revision (changes.authorize_change).
                 'commercial_required': bool(current and any(row.cost_impact for row in change_impacts.latest_assessments(version))),
                 'logged_by': change_register.logged_by(version),
                 'repricing_note': REPRICING_NOTE if current and any(
                     row.cost_impact or row.timeline_impact for row in change_impacts.latest_assessments(version)) else None,
+                **change_readback(actor, work, version),
                 'deployment_authorized': False,
                 'jobs': [{'id': job.pk, 'status': job.status, 'can_retry': job.can_retry} for job in panel['jobs'][:30]]}
 

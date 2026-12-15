@@ -26,7 +26,7 @@ from apps.documents.controlled import register_template,request_review,review_ve
 from apps.documents.delivery import run_publication_once
 from apps.documents.models import PublicationReceipt,PublicationJob
 from adapters.pmo_reporting import LocalPMOReportingAdapter
-from .helpers import activate,rev,setup_case
+from .helpers import activate,envelope,rev,setup_case
 from .document_helpers import artifact
 from .test_commercial_changes import fixture
 
@@ -118,9 +118,10 @@ class EmergencyTests(EmergencyFixture,TestCase):
         version=self.report(outcome);self.assertTrue(run_publication_once())
         receipt=PublicationReceipt.objects.get(publication__version=version)
         self.assertIn('evidenced_on_time',json.dumps(receipt.payload))
-        self.assertFalse(investigate_emergency(self.actor,self.case.pk,outcome.pk,rev(self.case)).result['deployment_dispatched'])
-        self.client.force_login(self.actor)
-        self.assertContains(self.client.get(f'/cases/{self.case.pk}/emergencies/'),'evidenced_on_time')
+        investigation = investigate_emergency(self.actor, self.case.pk, outcome.pk, rev(self.case))
+        self.assertFalse(investigation.result['deployment_dispatched'])
+        self.assertEqual(investigation.result['retrospective']['status'], 'evidenced_on_time')
+        self.assertEqual(investigation.result['retrospective']['decision_ids'], record.snapshot['decision_ids'])
 
     def test_prescribed_decisions_and_actual_outcomes_do_not_require_glpi_or_calendar_policy(self):
         self.decisions()
@@ -237,14 +238,27 @@ class EmergencyTests(EmergencyFixture,TestCase):
             with self.assertRaises(ValidationError):artifact(a,c,'D04.deadline_parameters','schema:psl/deadline-parameters/v1',{'emergency':{'retrospective_working_days':days}},self.e['policy_decision'])
         with self.assertRaises(ValidationError):artifact(a,c,'D01.satisfied_gate_map','schema:psl/change-satisfied-gates/v2',{'emergency':dict(GATES,financial_controls='waived')},self.e['policy_decision'])
 
-    def test_staff_ui_draft_investigation_stale_scope_admin_and_postgres_history(self):
+    def test_staff_policy_draft_investigation_stale_scope_admin_and_postgres_history(self):
         a,c=self.actor,self.case;outcome=self.outcome()
-        self.client.force_login(a);url=f'/cases/{c.pk}/emergencies/'
-        self.assertContains(self.client.get(url),'Emergency authorization and retrospective evidence')
-        response=self.client.post(url,{'action':'policy','component':'D04.deadline_parameters','value':json.dumps({'emergency':{'retrospective_working_days':2}}),
-            'evidence':self.e['policy_decision'].pk,'effective_from':timezone.now().isoformat(),'revision':rev(c)})
-        self.assertEqual(response.status_code,302)
-        self.assertEqual(self.client.post(url,{'action':'investigate','outcome':outcome.pk,'revision':rev(c)}).status_code,302)
+        self.client.force_login(a)
+        url = f'/api/v1/setup/{c.pk}/policy-configurations'
+        evidence = self.e['policy_decision']
+        reference = self.client.post(url + '/references', {
+            'case_revision': rev(c), 'ref': 'emergency:review-clock',
+            'schema_ref': 'schema:psl/deadline-parameters/v1', 'evidence_id': evidence.pk,
+            'content': {'emergency': {'retrospective_working_days': 2}},
+        }, content_type='application/json')
+        self.assertEqual(reference.status_code, 201, reference.content)
+        ref = reference.json()
+        value = {'artifact_ref': ref['ref'], 'artifact_version': ref['version'], 'sha256': ref['sha256'],
+                 'schema_ref': 'schema:psl/deadline-parameters/v1'}
+        response = self.client.post(url, {
+            'case_revision': rev(c), 'envelope': envelope(c, 'D04.deadline_parameters', value, evidence),
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()['state'], 'draft')
+        investigation = investigate_emergency(a, c.pk, outcome.pk, rev(c))
+        self.assertFalse(investigation.result['approval_granted'])
         self.assertEqual(EmergencyRetrospectiveDecision.objects.count(),0)
         with self.assertRaises(ValidationError):capture_outcome(a,c.pk,self.profile.pk,None,timezone.now()+timedelta(days=1),self.implementation.pk,'Future event',rev(c))
         with self.assertRaises(ValidationError):record_review(a,c.pk,outcome.pk,self.review_evidence.pk,'Stale',rev(c)-1)
@@ -253,7 +267,10 @@ class EmergencyTests(EmergencyFixture,TestCase):
         with self.assertRaises(PermissionDenied):record_review(admin,c.pk,outcome.pk,self.review_evidence.pk,'Admin flag',rev(c))
         other,foreign=setup_case(username='foreign')
         with self.assertRaises(ValidationError):capture_profile(a,c.pk,self.cv.pk,999999,True,True,self.classification.pk,'Wrong candidate',rev(c))
-        self.client.force_login(other);self.assertEqual(self.client.get(url).status_code,404)
+        self.client.force_login(other)
+        self.assertIn(self.client.get(url).status_code, (403, 404))
+        with self.assertRaises(PermissionDenied):
+            investigate_emergency(other, c.pk, outcome.pk, rev(c))
 
     def test_return_rejection_and_current_authority_are_not_ignored(self):
         self.policies();self.glpi();self.decisions()

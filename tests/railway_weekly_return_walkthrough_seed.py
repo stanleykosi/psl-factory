@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case, Evidence
@@ -137,12 +136,12 @@ def prepare(maker, reviewer, admission):
             version__created_by=maker, required_role='PMO Lead',
     ).exists() or not Evidence.objects.filter(case=case, pk=marker.data['revised_risks']['evidence_ids'][0]).exists():
         raise RuntimeError('Preserve the original review and separately recorded risk source.')
-    path = reverse('factory_detail', args=[work.pk])
+    path = f'/work/{work.pk}'
     return {**marker.data, 'case': str(case.pk), 'preserved': not created, 'path': path,
-            'edit_path': path + '?edit=1#report-correction', 'return_reason': RETURN_REASON,
+            'edit_path': path, 'return_reason': RETURN_REASON,
             'correction_reason': CORRECTION_REASON,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'recovery_path': reverse('factory_invoice_recovery', args=[work.pk])}
+            'decision_path': f'/work/{work.pk}/decide',
+            'recovery_path': f'/work/{work.pk}'}
 
 
 def run():

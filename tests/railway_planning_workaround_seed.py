@@ -9,7 +9,6 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.upload_views import upload_file
@@ -135,9 +134,9 @@ def prepare(pm, lead, admission):
     work = FactoryWork.objects.get(pk=marker.data['work'], case=case, actor=marker.actor,
                                    key=KEY, definition=factory_delivery.DEFINITION)
     return {**marker.data, 'case': str(case.pk), 'preserved': not created,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'client_path': reverse('client_uat', args=[case.pk, marker.data['dossier']]),
-            'issue_path': reverse('issues', args=[case.pk]) + f'#issue-{marker.data["issue"]}'}
+            'decision_path': f'/work/{work.pk}/decide',
+            'client_path': f'/projects/{case.pk}/delivery',
+            'issue_path': f'/projects/{case.pk}/registers'}
 
 
 @transaction.atomic

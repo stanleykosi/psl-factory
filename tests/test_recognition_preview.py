@@ -125,23 +125,22 @@ class RecognitionPreviewTests(TestCase):
             'expected_revision':rev(c),'recognition_input_id':row.pk,'recognition_input_sha256':row.sha256}}]
         return row,contract,selected
 
-    def test_real_binding_form_and_agent_hide_private_input(self):
+    def test_real_binding_selection_and_agent_hide_private_input(self):
         from apps.policy import pilot, pilot_bindings
-        from apps.policy.pilot_binding_views import BindingForm
         from apps.agents.pilot import investigate
         f=self.f;source,contract,value=self.binding()
         bound=pilot_bindings.configure(f['actor'],f['case'].pk,contract.pk,value)
         self.assertEqual(set(bound.payload['guards'][0]['arguments']),{'expected_revision','recognition_input_id','recognition_input_sha256'})
-        form=BindingForm(f['actor'],contract)
-        self.assertIn(source.pk,list(form.fields['recognition_input_id'].queryset.values_list('pk',flat=True)))
-        self.assertEqual(form.fields['recognition_input_id'].label_from_instance(source),'#'+str(source.pk))
+        self.assertIn(source.pk, preview.choices(f['actor'], f['case']).values_list('pk', flat=True))
+        self.assertEqual(bound.payload['guards'][0]['arguments']['recognition_input_id'], source.pk)
         observation=pilot.capture(f['actor'],f['case'].pk,contract.pk)
         agent=investigate(f['actor'],f['case'].pk,observation.pk)
         self.assertEqual(agent['effect_tools'],[])
         for text in ['private-note-sentinel','private-key-sentinel',source.body]:self.assertNotIn(text,str(agent))
         self.assertIn('unbound',str(agent));self.assertFalse(RecognitionRecord.objects.exists())
         Grant.objects.filter(case=f['case'],user=f['actor'],action='recognition.read').update(active=False)
-        self.assertFalse(BindingForm(f['actor'],contract).fields['recognition_input_id'].queryset.exists())
+        with self.assertRaises(PermissionDenied):
+            preview.choices(f['actor'], f['case'])
 
     def invalid_bindings(self,value,foreign):
         from copy import deepcopy

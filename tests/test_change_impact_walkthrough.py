@@ -6,7 +6,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
+from tests import current_factory_checks as api
+from apps.pmo import change_impacts, release_proofs
 
 from adapters import case_uploads
 from apps.agents.models import CaseUpload
@@ -55,15 +56,19 @@ class ChangeImpactWalkthroughTests(TestCase):
         self.storage = LocalObjectStorage(dict(self.objects))
 
     def fields(self):
-        return {'action': 'assess', 'revision': self.work.revision, 'case_revision': rev(self.workspace),
-                'change_version': self.version.pk, 'contributor': 'Security', 'evidence': self.sample['evidence'],
-                'note': 'Recorded from the sample Security owner statement and private assessment.',
-                'cost_impact': 'false', 'timeline_impact': 'false', 'client_facing': 'false',
-                'impact_discipline': self.sample['discipline'], 'impact_timeline': 'The current dates are retained.',
-                'impact_cost_resource': 'Already included in the time set aside for review.',
-                'impact_risk': 'No new privacy exposure was reported.',
-                'impact_dependency': 'The current provider remains required.',
-                'effort_person_days': self.sample['effort'], 'proof_upload': self.sample['upload']}
+        return {
+            'action': 'assess', 'expected_revision': self.work.revision, 'case_revision': rev(self.workspace),
+            'change_version_id': self.version.pk, 'contributor': 'Security', 'evidence': self.sample['evidence'],
+            'note': 'Recorded from the sample Security owner statement and private assessment.',
+            'cost_impact': False, 'timeline_impact': False, 'client_facing': False,
+            'production_impact': None, 'scope_items': None,
+            'outputs': {
+                'discipline': self.sample['discipline'], 'timeline': 'The current dates are retained.',
+                'cost_resource': 'Already included in the time set aside for review.',
+                'risk': 'No new privacy exposure was reported.', 'dependency': 'The current provider remains required.',
+            },
+            'effort_person_days': self.sample['effort'], 'proof_upload': self.sample['upload'],
+        }
 
     def test_latest_security_effort_and_private_proof_preserve_assessments_without_authorizing(self):
         self.assertEqual(connection.vendor, 'postgresql')
@@ -73,39 +78,36 @@ class ChangeImpactWalkthroughTests(TestCase):
             with self.assertRaisesMessage(RuntimeError, 'Normal change impact fixture guard'):
                 seed.run()
         file = CaseUpload.objects.get(pk=self.sample['upload'])
-        path = self.sample['path']
+        path = f'work/{self.work.pk}/change'
         with patch.object(case_uploads, 'storage_client', self.storage.connection):
-            first = self.client.get(path)
-            self.assertContains(first, 'Impact assessments')
-            self.assertContains(first, 'Unknown')
-            self.assertContains(first, 'Upload a private assessment PDF')
-            self.assertContains(first, self.sample['file'])
-            self.assertEqual(len(first.context['impact_rows']), 4)
+            first = api.read(self, path)
+            self.assertEqual(len(first['impact']), 4)
+            self.assertIsNone(first['impact'][-1]['effort'])
+            self.assertTrue(release_proofs.own_pdfs(self.trial, self.workspace).filter(pk=file.pk).exists())
             self.assertEqual(self.storage.reads, [])
             fields = self.fields()
-            saved = self.client.post(path, fields)
-            self.assertRedirects(saved, path, fetch_redirect_response=False)
+            saved = api.send(self, path, fields, status=201)
             self.assertEqual(self.storage.reads, [file.key])
-            after = self.client.get(path)
-            self.assertContains(after, '0.5 person-days')
-            self.assertContains(after, self.sample['discipline'])
-            private = reverse('case_upload_download', args=[self.workspace.pk, file.pk])
-            self.assertContains(after, private)
+            after = api.read(self, path)
+            self.assertEqual(after['impact'][-1]['effort'], '0.5')
+            self.assertEqual(after['impact'][-1]['summary'], self.sample['discipline'])
+            private = change_impacts.impact_rows(self.trial, self.workspace, self.version)[-1]['proof']
+            self.assertEqual(private.pk, file.pk)
             self.assertEqual(self.storage.reads, [file.key])
-            download = self.client.get(private)
-            self.assertEqual(hashlib.sha256(b''.join(download.streaming_content)).hexdigest(), file.sha256)
+            self.assertEqual(hashlib.sha256(case_uploads.read(private)).hexdigest(), file.sha256)
         latest = self.version.assessments.filter(contributor='Security').latest('pk')
         self.assertEqual(latest.impact_details['effort_person_days'], '0.5')
         self.assertEqual(latest.impact_details['private_proof'],
                          {'upload': file.pk, 'sha256': file.sha256, 'size': file.size})
-        self.assertEqual(after.context['impact_rows'][-1]['record'].pk, latest.pk)
+        self.assertEqual(after['impact'][-1]['assessment_id'], latest.pk)
+        self.assertEqual(saved['record_id'], latest.pk)
         self.assertEqual(self.version.assessments.count(), 5)
         self.assertEqual(list(self.version.assessments.exclude(pk=latest.pk).order_by('pk')
                               .values_list('pk', flat=True)), self.sample['initial'])
         ids, flags = impact(self.version)
         self.assertIn(latest.pk, ids)
         self.assertFalse(flags['cost_impact'])
-        self.assertNotContains(self.client.post(path, fields), 'Controlled change action recorded')
+        api.send(self, path, fields, status=409)
         self.assertEqual(self.version.assessments.count(), 5)
         self.assertFalse(self.version.decisions.exists())
         self.assertFalse(ChangeAuthorization.objects.filter(version=self.version).exists())
@@ -117,11 +119,12 @@ class ChangeImpactWalkthroughTests(TestCase):
             'case.read', 'change.read', 'factory.read', 'evidence.add',
         )])
         self.client.force_login(reader)
-        shared = self.client.get(path)
-        self.assertContains(shared, '0.5 person-days')
-        self.assertNotContains(shared, file.name)
-        self.assertNotContains(shared, private)
-        self.assertEqual(self.client.get(private).status_code, 404)
+        shared = api.read(self, path)
+        self.assertEqual(shared['impact'][-1]['effort'], '0.5')
+        self.assertNotIn(file.name, str(shared))
+        self.assertNotIn(file.key, str(shared))
+        self.assertIsNone(change_impacts.impact_rows(reader, self.workspace, self.version)[-1]['proof'])
+        self.assertFalse(release_proofs.own_pdfs(reader, self.workspace).filter(pk=file.pk).exists())
 
     def test_invalid_estimates_and_foreign_file_stop_before_any_proof_read_or_change(self):
         file = CaseUpload.objects.create(case=self.workspace, actor_id=self.sample['owner'],
@@ -129,9 +132,7 @@ class ChangeImpactWalkthroughTests(TestCase):
         fields = self.fields()
         with patch.object(case_uploads, 'storage_client', self.storage.connection):
             for value in ('-1', '0', 'NaN', '0.0001'):
-                response = self.client.post(self.sample['path'], {**fields, 'effort_person_days': value})
-                self.assertContains(response, 'positive')
-            forged_file = self.client.post(self.sample['path'], {**fields, 'proof_upload': file.pk})
-            self.assertContains(forged_file, 'Choose a private PDF assessment proof you uploaded to this project.')
+                api.send(self, f'work/{self.work.pk}/change', {**fields, 'effort_person_days': value}, status=422)
+            api.send(self, f'work/{self.work.pk}/change', {**fields, 'proof_upload': file.pk}, status=422)
         self.assertEqual(self.storage.reads, [])
         self.assertEqual(self.version.assessments.count(), 4)

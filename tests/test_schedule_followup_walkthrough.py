@@ -1,4 +1,4 @@
-"""Exercise distinct synthetic schedule follow-up cases through their native forms."""
+"""Exercise schedule approval, withdrawal and adjustment mapping through the current API."""
 
 from unittest.mock import patch
 
@@ -9,7 +9,7 @@ from django.test import TestCase
 from apps.finance import analysis, schedules
 from apps.finance.models import FinanceAdjustment, FinanceRun, ScheduleWork
 from apps.workflows.models import FactoryWork
-from tests import railway_schedule_followup_seed as seed
+from tests import current_factory_checks as api, railway_schedule_followup_seed as seed
 from tests.helpers import rev
 from tests.railway_batch_walkthrough_seed import PREVIEW_PROJECT
 
@@ -33,19 +33,21 @@ class ScheduleFollowupWalkthroughTests(TestCase):
         self.assertNotEqual(adjustment.actor_id, self.reviewer.pk)
         self.assertFalse(analysis.current_review(adjustment.source.case, 'adjustment', adjustment=adjustment)['valid'])
 
-        path = sample['analysis_path']
-        self.assertContains(self.client.get(path), 'Record configured Finance review')
-        mapping = {'action': 'map', 'source': sample['finance_source'], 'adjustments': [adjustment.pk]}
-        response = self.client.post(path, dict(mapping, revision=rev(adjustment.source.case)))
-        self.assertContains(response, 'Selected reporting adjustment needs current configured human review', status_code=200)
-        review = {'action': 'review', 'purpose': 'adjustment', 'adjustment': adjustment.pk, 'role': 'Finance',
-                  'verdict': 'approve', 'evidence': sample['review_evidence'], 'revision': rev(adjustment.source.case),
-                  'note': 'Separately accepted the exact reporting adjustment.'}
-        self.assertRedirects(self.client.post(path, review), path, fetch_redirect_response=False)
+        case = adjustment.source.case
+        path = f'projects/{case.pk}/accounting-adjustments/{adjustment.pk}'
+        self.assertIsNone(api.read(self, path)['review_verdict'])
+
+        def map_adjustment(status):
+            return api.send(self, f"projects/{case.pk}/accounting-sources/{sample['finance_source']}/mappings",
+                            {'case_revision': rev(case), 'adjustment_ids': [adjustment.pk]}, status=status)
+
+        self.assertIn('current configured human review', map_adjustment(422)['message'])
+        api.send(self, path, {'role': 'Finance', 'verdict': 'approve', 'evidence_id': sample['review_evidence'],
+                 'case_revision': rev(case), 'note': 'Separately accepted the exact reporting adjustment.'}, status=201)
+        self.assertEqual(api.read(self, path)['review_verdict'], 'approve')
         decision = adjustment.financereview_set.get()
         self.assertEqual(decision.actor_id, self.reviewer.pk)
-        self.assertRedirects(self.client.post(path, dict(mapping, revision=rev(adjustment.source.case))), path,
-                             fetch_redirect_response=False)
+        map_adjustment(201)
         result = FinanceRun.objects.get(case_id=sample['case'], kind='mapping', request__adjustment_ids=[adjustment.pk])
         self.assertFalse(result.result['ledger_posted'])
 
@@ -55,23 +57,29 @@ class ScheduleFollowupWalkthroughTests(TestCase):
         schedule = ScheduleWork.objects.get(pk=sample['schedule'])
         self.assertNotEqual(schedule.actor_id, self.reviewer.pk)
         prior = schedules.approved(schedule)
-        path = sample['decision_path']
-        self.assertContains(self.client.get(path), 'Withdraw approval')
-        self.assertContains(self.client.get(sample['recovery_path']), 'Export reviewed reporting adjustment')
-        command = {'action': 'review', 'target': schedule.pk, 'evidence': sample['review_evidence'],
-                   'revision': work.revision, 'note': 'Synthetic withdrawal retained for separate restoration.'}
-        response = self.client.post(path, dict(command, verdict='revoke', case_revision=rev(work.case)))
-        self.assertRedirects(response, path, fetch_redirect_response=False)
-        self.assertContains(self.client.get(path), 'Restore exact approval')
-        self.assertNotContains(self.client.get(sample['recovery_path']), 'Export reviewed reporting adjustment')
-        self.assertEqual(self.client.get(sample['report_path']).status_code, 409)
+        path = f'work/{work.pk}/finance-schedule'
+        self.assertEqual(sample['report_path'], '/api/v1/' + path)
+        before = api.read(self, path)
+        self.assertIn('revoke', before['review_verdicts'])
+        self.assertTrue(before['can_export'])
+
+        def decide(verdict, note):
+            api.review(self, work, 'schedule', target_id=schedule.pk, evidence_id=sample['review_evidence'],
+                       verdict=verdict, note=note)
+
+        decide('revoke', 'Synthetic withdrawal retained for separate restoration.')
+        held = api.read(self, path)
+        self.assertIn('approve', held['review_verdicts'])
+        self.assertFalse(held['can_export'])
+        self.assertNotEqual(held['stage'], 'complete')
         with self.assertRaisesMessage(ValidationError, 'Current exact human approval required'):
             schedules.approved(schedule)
-        response = self.client.post(path, dict(command, verdict='approve', case_revision=rev(work.case),
-                                              note='Restored the same selected original schedule.'))
-        self.assertRedirects(response, path, fetch_redirect_response=False)
+        decide('approve', 'Restored the same selected original schedule.')
         current = schedules.approved(schedule)
         self.assertNotEqual(current.pk, prior.pk)
         self.assertEqual(list(schedule.reviews.order_by('pk').values_list('verdict', flat=True)),
                          ['approve', 'revoke', 'approve'])
-        self.assertEqual(self.client.get(sample['report_path']).status_code, 200)
+        restored = api.read(self, path)
+        self.assertEqual(restored['review_id'], current.pk)
+        self.assertEqual(restored['stage'], 'complete')
+        self.assertTrue(restored['can_export'])

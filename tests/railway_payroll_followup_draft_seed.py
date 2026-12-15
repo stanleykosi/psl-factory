@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -109,8 +108,8 @@ def prepare(invitation_id, user_id):
             raise RuntimeError('The approved draft changed. Preserve it for review.')
     publication = flow.publication(work)
     return {**data, 'case': str(case.pk), 'preserved': not created, 'publication': publication.pk if publication else None,
-            'reason': REASON, 'publish_path': reverse('factory_work_response', args=[work.pk]),
-            'recovery_path': reverse('factory_invoice_recovery', args=[work.pk])}
+            'reason': REASON, 'publish_path': f'/work/{work.pk}/respond',
+            'recovery_path': f'/work/{work.pk}'}
 
 
 def run(invitation_id, user_id):

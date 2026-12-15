@@ -22,7 +22,15 @@ class CommercialSignatureTests(TestCase):
         self.response = capture_response(self.actor, self.case.pk, self.proposal.pk, receipt.pk, 'signed',
             self.e['signature'].pk, 'Human received SOW signature', rev(self.case))
         self.client.force_login(self.actor)
-        self.url = f'/cases/{self.case.pk}/commercial/'
+        self.url = f'/api/v1/projects/{self.case.pk}/commercial-response'
+
+    def submit(self, data):
+        return self.client.post(self.url, data, content_type='application/json')
+
+    def recheck(self, packet):
+        return {'action':'signatures','case_revision':rev(self.case),'response_id':self.response.pk,
+                'prd_id':packet.sources['prd']['id'],'predecessor_id':packet.pk,
+                'operation_key':'operator-packet','signatures':packet.signatures,'note':'Actual human checks'}
 
     def packet(self, **kwargs):
         return packet_for(self.actor, self.case, self.e, self.proposal, **kwargs)
@@ -172,19 +180,18 @@ class CommercialSignatureTests(TestCase):
 
     def test_http_typed_capture_stale_retry_and_history(self):
         packet = self.packet()
-        data = {'action': 'signature_packet', 'revision': rev(self.case), 'proposal': self.proposal.pk,
-                'prd': packet.sources['prd']['id'], 'predecessor': packet.pk, 'operation_key': 'operator-packet', 'note': 'Actual human checks'}
-        for kind, signature in packet.signatures.items():
-            data.update({kind + '_signature': signature['evidence_id'], kind + '_party': signature['party_ref'],
-                         kind + '_method': signature['method'], kind + '_locator': signature['locator'], kind + '_verified': 'on'})
-        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        data = self.recheck(packet)
+        self.assertEqual(self.submit(data).status_code, 201)
         self.assertEqual(CommercialSignaturePacket.objects.count(), 2)
-        self.assertContains(self.client.post(self.url, data), 'Stale revision')
-        data['revision'] = rev(self.case)
-        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        self.assertEqual(self.submit(data).status_code,409)
+        data['case_revision'] = rev(self.case)
+        self.assertEqual(self.submit(data).status_code,201)
         self.assertEqual(CommercialSignaturePacket.objects.count(), 2)
-        self.assertContains(self.client.get(self.url), 'Separate SOW and PRD signatures')
-        self.assertContains(self.client.get(self.url), 'Not verified by a signature provider')
+        observed=self.client.get(self.url).json()['packet']
+        self.assertEqual(observed['id'],latest(self.case).pk)
+        for source in ('sow','prd'):
+            self.assertEqual(observed[source],'human reference captured')
+        self.assertEqual(observed['authenticity'],'Not verified by a signature provider')
 
 
     def test_foreign_prd_and_signature_are_rejected_without_capture(self):
@@ -206,13 +213,17 @@ class CommercialSignatureTests(TestCase):
         from apps.policy.services import resolve
         from apps.policy.signature_validators import COMPONENT
         identity = add_evidence(self.actor, self.case.pk, 'client_identity', 'Synthetic known client', 'synthetic:identity')
-        data = {'action': 'signature_contract', 'revision': rev(self.case), 'party_ref': 'known-party',
-                'display_name': 'Synthetic known client', 'identity_evidence': identity.pk,
-                'documents': ['sow', 'prd'], 'methods': 'owner-reviewed-file', 'applicability': 'client_project', 'signature_requirement': 'required',
-                'evidence': self.e['policy_decision'].pk, 'effective_from': '2026-11-01T00:00:00Z'}
-        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        value = {'parties':[{'party_ref':'known-party','display_name':'Synthetic known client',
+                  'identity_evidence_id':identity.pk,'documents':['sow','prd']}],
+                 'methods':['owner-reviewed-file'],'applicability':'client_project','signature_requirement':'required',
+                 'unchanged_prd_signature_reuse':'unconfigured','assurance':'human_verified_reference_only',
+                 'scope_evidence_id':None,'allow_synthetic':True}
+        data = {'action':'signature_policy','case_revision':rev(self.case),'value':value,
+                'evidence_id':self.e['policy_decision'].pk,'effective_from':'2026-11-01T00:00:00Z'}
+        result=self.submit(data)
+        self.assertEqual(result.status_code,201,result.content)
         self.assertEqual(Configuration.objects.filter(component=COMPONENT).count(), 1)
-        self.assertContains(self.client.post(self.url, data), 'Stale revision')
+        self.assertEqual(self.submit(data).status_code,409)
         self.assertEqual(Configuration.objects.filter(component=COMPONENT).count(), 1)
         self.assertNotEqual(resolve(COMPONENT, self.case).status, 'ACTIVE')
         self.assertFalse(CommercialSignatureUse.objects.exists())
@@ -252,8 +263,8 @@ class CurrentSignatureClaimTests(CommercialSignatureTests):
         successor = self.packet(signatures=deepcopy(packet.signatures))
         # Preparation alone does not recertify an old adoption.
         with self.assertRaises(ValidationError): assert_current_signed_baseline(self.case)
-        response = self.client.post(self.url, {'action': 'signature_reaffirm', 'revision': rev(self.case), 'packet': successor.pk})
-        self.assertEqual(response.status_code, 302)
+        response = self.submit({'action':'reaffirm','case_revision':rev(self.case),'packet_id':successor.pk})
+        self.assertEqual(response.status_code,201,response.content)
         self.assertEqual(assert_current_signed_baseline(self.case).pk, successor.pk)
         with connection.cursor() as cursor:
             cursor.execute('SELECT psl_pmo_signed_baseline_current(%s)', [self.case.pk])
@@ -293,16 +304,18 @@ class CurrentSignatureClaimTests(CommercialSignatureTests):
             cursor.execute('SELECT psl_pmo_signed_baseline_current(%s)', [self.case.pk])
             self.assertTrue(cursor.fetchone()[0])
         # The prior adopted version remains eligible for human reaffirmation.
-        data = {'action': 'signature_packet', 'revision': rev(self.case), 'commercial_revision': self.proposal.pk,
-                'prd': packet.sources['prd']['id'], 'predecessor': packet.pk, 'operation_key': 'adopted-not-draft',
-                'note': 'Reaffirm adopted facts while a successor is only proposed'}
-        for kind, signature in packet.signatures.items():
-            data.update({kind + '_signature': signature['evidence_id'], kind + '_party': signature['party_ref'],
-                         kind + '_method': signature['method'], kind + '_locator': signature['locator'], kind + '_verified': 'on'})
-        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        data = self.recheck(packet)
+        changed = deepcopy(data)
+        changed['signatures']['prd']['locator'] = 'Different document'
+        self.assertEqual(self.submit(changed).status_code,409)
+        self.assertEqual(self.submit({**data,'prd_id':self.case.evidence.filter(kind='prd').latest('pk').pk}).status_code,409)
+        self.assertEqual(self.submit({'action':'adopt','case_revision':rev(self.case),'response_id':self.response.pk}).status_code,409)
+        self.assertEqual(latest(self.case).pk,packet.pk)
+        result=self.submit(data)
+        self.assertEqual(result.status_code,201,result.content)
         successor = latest(self.case)
         self.assertNotEqual(successor.pk, packet.pk)
-        self.assertEqual(self.client.post(self.url, {'action': 'signature_reaffirm', 'revision': rev(self.case), 'packet': successor.pk}).status_code, 302)
+        self.assertEqual(self.submit({'action':'reaffirm','case_revision':rev(self.case),'packet_id':successor.pk}).status_code,201)
         self.assertEqual(assert_current_signed_baseline(self.case).pk, successor.pk)
         self.assertEqual(BaselineAdoption.objects.count(), 1)
         self.assertEqual(Baseline.objects.get(case=self.case).sow_id, adoption.after['sow_id'])

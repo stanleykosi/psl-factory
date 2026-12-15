@@ -6,7 +6,15 @@ Use the version in [the bundled contract](psl-factory.openapi.json) and compare 
 
 On invoices, use the station read for the approval and delivery options. Issue only when the work item offers `release_invoice`. It assigns a number in the register. Re-read before a client send. Carry the server's delivery revision with the displayed recipient and copy status. Never repeat an uncertain delivery automatically.
 
+For payroll costs and business-unit reports, the work item uses `/api/v1/work/{work_id}/payroll-stations` and `/api/v1/work/{work_id}/bu-stations`. Use GET to read the current step and POST for an offered action. Refresh after a decision. The screen map lists these routes under SCR-59 and SCR-57. The crosswalk retains the results and routes from its stated test revision.
+
 Start from the existing [Next.js app](../../frontend/). Django owns sessions, work, approvals, uploads and background work. The [screen map](../../contracts/factory-api-screen-map.json) links each workflow to its current Next.js pages. Use the Railway API through Next.js. [Production OpenAPI](https://psl-web-production.up.railway.app/api/v1/openapi.json) · [Acceptance OpenAPI](https://psl-design-web-design-acceptance.up.railway.app/api/v1/openapi.json)
+
+**Finance work pages.** Contract `1.140.0` combines the ledger, forecast and schedule updates with the PMO document checks. Follow the panel links on each work item. Use `GET` and `POST` on `/work/{work_id}/accounts-stations` for management accounts and `/work/{work_id}/ledger-stations` for the ledger. Keep `accounting` for the existing review actions and corrected extracts. Assets use `ppe-stations`, inventory schedules use `schedules-stations` and cash forecasts use `forecast-stations`. Income detail keeps `finance-schedule`. Where a station offers a recorded check, send the selected station and both current revisions to `POST /work/{work_id}/station-record`. Keep the existing actions for corrections, reviews and recovery.
+
+**PMO document checks.** Check the running service for the routes before enabling uploads. Keep the comparison on the existing signed agreement or change screen. A signed Word or PDF attachment queues its check when the client response is recorded. For ordinary and emergency changes, offer upload only when the detail response allows it. Post the file, case revision and change version to the corresponding `document-check` operation, then refresh the same detail. Show the cited differences or the request to review the originals. A comparison cannot approve the change, authenticate a signature or release work.
+
+**QuickBooks Setup.** Use `GET /api/v1/setup/accounting-connection` for the authorised status and company label. Route connection and disconnection through the Admin actions in the contract. Keep credentials on the server.
 
 ## Files to use
 

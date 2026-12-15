@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, uuid5
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.db import transaction
-from django.urls import reverse
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
@@ -87,7 +86,7 @@ def prepare(viewer):
         saved = Audit.objects.get(case=case, action=MARKER)
     if saved.data['operator'] != viewer.pk:
         raise RuntimeError('Preserve the original Trial assessment scope.')
-    return {**saved.data, 'case': str(case.pk), 'path': reverse('factory_detail', args=[saved.data['work']]),
+    return {**saved.data, 'case': str(case.pk), 'path': f"/work/{saved.data['work']}",
             'file': FILE, 'discipline': DISCIPLINE, 'effort': EFFORT, 'preserved': not created}
 
 

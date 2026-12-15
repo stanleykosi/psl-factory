@@ -68,13 +68,12 @@ class CommercialTests(TestCase):
 
     def test_staff_proposal_decisions_review_delivery_and_signed_adoption(self):
         a,c,e,t=self.actor,self.case,self.e,self.t
-        self.client.force_login(a);url=f'/cases/{c.pk}/commercial/'
-        data={k:e[k].pk for k in SOURCE_KINDS};data.update(action='propose',context=e['requirements'].pk,reason='Staff reviewed version',revision=rev(c))
-        self.assertEqual(self.client.post(url,data).status_code,302)
-        v=CommercialRevision.objects.get()
-        for role in ROLES:
-            self.assertEqual(self.client.post(url,{'action':'decide','proposal':v.pk,'role':role,'verdict':'approve','note':'Staff checked source','revision':rev(c)}).status_code,302)
-        self.assertContains(self.client.get(url),'Current proposal')
+        self.client.force_login(a)
+        url=f'/api/v1/projects/{c.pk}/commercial-response'
+        v=proposal(a,c,e)
+        approvals(a,c,v)
+        self.assertEqual(len(valid_approvals(v)),len(ROLES))
+        self.assertEqual(self.client.get(url).json()['current_revision_id'],v.pk)
         receipt=delivered(a,c,v,t)
         response=capture_response(a,c.pk,v.pk,receipt.pk,'signed',e['signature'].pk,'PM verified matching signed artifact',rev(c))
         from .signature_helpers import packet_for
@@ -84,11 +83,10 @@ class CommercialTests(TestCase):
         self.assertEqual(adoption.before,{})
         self.assertEqual(connection.vendor,'postgresql')
         self.assertEqual(len(adoption.after),4)
-        self.assertContains(self.client.get(url),'Adopted signed baseline')
-        self.assertContains(self.client.get(url),'Finance intake receipt')
+        observed=self.client.get(url).json()['adoption']
+        self.assertEqual(observed,{'id':adoption.pk,'revision_id':v.pk,'current':True,
+                                   'finance_intake_id':adoption.signedbaselineintake.pk})
         self.assertFalse(investigate_proposal(a,c.pk,v.pk,rev(c)).result['approval_granted'])
-        workspace=self.client.get(f'/cases/{c.pk}/')
-        self.assertContains(workspace,f'href="/cases/{c.pk}/commercial/"')
 
     def test_drafting_needs_no_policy_but_order_and_submission_do(self):
         a,c,e,t=self.actor,self.case,self.e,self.t
@@ -224,7 +222,8 @@ class CommercialTests(TestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():CommercialCase.objects.filter(case=c).update(current=foreign)
         admin=get_user_model().objects.create_superuser('admin','admin@example.test','test-only')
         with self.assertRaises(PermissionDenied):decide_proposal(admin,c.pk,v.pk,'PM','approve','reason',rev(c))
-        self.client.force_login(other_actor);self.assertEqual(self.client.get(f'/cases/{c.pk}/commercial/').status_code,404)
+        self.client.force_login(other_actor)
+        self.assertEqual(self.client.get(f'/api/v1/projects/{c.pk}/commercial-response').status_code,404)
 
     def test_bounded_agent_compares_sources_without_decisions(self):
         a,c,e,t=self.actor,self.case,self.e,self.t;v=proposal(a,c,e)
@@ -346,12 +345,18 @@ class ControlledChangeTests(TestCase):
         self.assertEqual(emergency.incident_id,incident.pk)
 
     def test_change_ui_and_access_and_immutable_records(self):
+        from apps.workflows import factory_change
         a,c=self.actor,self.case;self.client.force_login(a)
-        url=f'/cases/{c.pk}/changes/'
-        self.assertContains(self.client.get(url),'CR-001')
-        response=self.client.post(url,{'action':'assess','revision':rev(c),'version':self.cv.pk,'contributor':'QA','cost_impact':'unknown',
-            'timeline_impact':'false','client_facing':'true','evidence':self.source.pk,'note':'Staff impact evidence'})
-        self.assertEqual(response.status_code,302)
+        register=self.client.get(f'/api/v1/projects/{c.pk}/ordinary-changes').json()
+        self.assertEqual([(row['reference'],row['version_id']) for row in register['records']],[('CR-001',self.cv.pk)])
+        work=factory_change.start(a,c.pk,'CR-001',self.cv.pk,{'template_id':None,'authorization_id':None},
+                                  'Review the original change',rev(c))
+        response=self.client.post(f'/api/v1/work/{work.pk}/change',{
+            'action':'assess','expected_revision':work.revision,'case_revision':rev(c),'change_version_id':self.cv.pk,
+            'contributor':'QA','cost_impact':None,'timeline_impact':False,'client_facing':True,'evidence':self.source.pk,
+            'proof_upload':None,'effort_person_days':None,'note':'Staff impact evidence',**impact_fixture('QA')},
+            content_type='application/json')
+        self.assertEqual(response.status_code,201,response.content)
         assessment=ChangeAssessment.objects.get();self.assertIsNone(assessment.cost_impact)
         with self.assertRaises(DatabaseError),transaction.atomic():ChangeAssessment.objects.filter(pk=assessment.pk).update(cost_impact=False)
         Grant.objects.filter(user=a,case=c,action='change.assess:QA').update(active=False)
@@ -409,7 +414,9 @@ class ChangeExecutionTests(TestCase):
         with self.assertRaises(ValidationError):record_execution(self.actor,self.case.pk,auth.pk,'plan_updated',self.e['plan'].pk,'After close',rev(self.case))
         with self.assertRaises(DatabaseError),transaction.atomic():ChangeClosure.objects.filter(pk=closure.pk).update(note='Rewrite')
         self.client.force_login(self.actor)
-        self.assertContains(self.client.get(f'/cases/{self.case.pk}/changes/'),'Authorization #')
+        current=self.client.get(f'/api/v1/projects/{self.case.pk}/change-versions/{self.cv.pk}').json()
+        self.assertEqual(current['id'],auth.version_id)
+        self.assertEqual(closure.authorization_id,auth.pk)
 
     def test_new_implementation_holds_old_golive_until_revalidated_and_reviewed(self):
         from apps.pmo.change_execution import record_execution, draft_change_document

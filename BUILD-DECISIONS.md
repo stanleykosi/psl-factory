@@ -1,5 +1,65 @@
 # Build decisions
 
+## 17 December 2026 · Chat response time
+
+For an explicit single preview, suppress additional recall calls that could substitute unrelated drafts. Keep other data tools available.
+
+Limit ordinal selection to the recent 30 answered operations. Avoid guessing the first preview in truncated history. Require a new selection when the original is unavailable.
+
+Distinguish cash as a measure from cash as the bookkeeping basis before selecting a single QuickBooks report. Leave tool selection for multi-statement questions to the model.
+
+A chronological preview marker provides a recall token only. Recheck the original report and its sources on retrieval. Preserve explicit form and decision controls.
+
+Keep approved history read-only and use the existing signed copy verifier on selection. Resolve the current project server-side from a tracked invoice and filter the authorised register again on every display.
+
+Keep only a marker for older private previews. Recheck access before loading details. A preview is evidence of an offer to download, never proof of a download or publication. Batch month-end reads with separate input pins and use the following month for the forecast.
+
+Only carry template labels, receipt states, a typed dependency and the number of unresolved checks under the existing report input pin. Omit upload contents, approval notes and raw rows. Keep the slower polling cadence for error recovery and ongoing work.
+
+## 17 December 2026 · Finance continuity
+
+Do not supply the card retrieval time as a financial cutoff. Use the underlying book window on each QuickBooks figure, including the headline.
+
+Exercise historical response loss at the persisted request boundary. Do not enable retired provider dispatch for new payroll work.
+
+Use the same progress-only assertions for preparers and recipients when they retain payroll.read. Check private service denial and exact request binding independently.
+
+Replay the legacy specialist waits in a separate test class. In current-policy tests, check the observed receiving object before and after the native decision. A manager retaining payroll progress access can see counts after report access ends. Verify that the aggregate, receipt and private fields remain unavailable.
+
+Keep short follow-ups tied to the latest card without copying a previous answer into a new form. Omit older report markers after ten turns. Explicit recall still rechecks authorisation.
+
+A report can supply at most three displayed headline figures to model history. Keep the input version and QuickBooks access guards with the derived answer. Do not transfer the report body or uploaded evidence.
+
+## 17 December 2026 · Railway release parity
+
+Promote the same immutable build inputs across both workspaces. Verify source on each service because a successful CLI deployment may lack Git commit metadata. Never copy databases or environment secrets to synchronise code.
+
+## 16 December 2026 · Finance handoffs
+
+Only plans referencing an invoice subscribe to prior debt changes. Preserve historical sign-offs and recheck new work. Limit interactive QuickBooks socket waits to two seconds per attempt. File, close and non-chat reads retain their ordinary budget. Keep human decisions separate from model-selected forms.
+
+## 17 December 2026 · One design workspace
+
+The owner selected Railway `design-acceptance` for demonstrations. Retire the local PSL sample-company generator and its dependent tools. Keep project permission and Finance review tests independent of sample accounts. This decision does not authorise any changes to existing Railway data.
+
+## 17 December 2026 · Preserve both PMO and assistant histories
+
+Use the contract produced by the combined Django route table. The published Finance work at `c1a2964e0` has 533 operations. The two additional operations accept ordinary and emergency documents for comparison. The combined revision uses `1.140.0` and preserves the published fields and decisions. Keep both generated handoff copies together with the screen map.
+
+Use a single observation for related reads of work and validation status. Check access to a validation receipt inside the locked export before calculating its status. Display active Planning work and costing context only when the current reader may see it. Keep the forecast history reader because a returned forecast needs its original decision and current authority checked. Replacing the old forms does not grant access to another person's private work.
+
+Test policy impact through the authenticated Setup API. Test restricted pilot choices through the current planning, approval, ledger and recognition services. This removes an unused form dependency while keeping checks for wrong evidence, revoked grants and excluded records. A fixture that changes provider settings must restore the complete previous environment in reverse order on exit.
+
+Keep document upload recovery separate from approval authority. An acknowledged save followed by a failed refresh must still be described as saved. A lost response leaves the upload unconfirmed. Scope the hold to that work and document version and retain it when the panel is opened again. The shared write lock stores only the recovery message. A fresh read resolves the hold without resending the file.
+
+Use the existing role checks for the PMO comparisons. A shared review record can be visible to its Finance, CEO or CTO reviewer without giving that reviewer an unrelated department's work. Keep test coverage for access boundaries, decisions, duplicate effects and record recovery. Retire superseded form expectations and hard-coded version assertions. Coordinate screen changes with the design engineer.
+
+Read-only inspection showed that design had already applied the PMO document migration and both assistant migrations. Production had applied only the assistant migrations. Preserve the original `agents.0026_pmo_document_check` and both assistant identifiers. The empty `0028_merge_pmo_and_conversations` joins their histories. This avoids a second table creation on design and adds the missing table on a production-shaped database. Declare the staff-role dependency used by the leadership SQL on new installations.
+
+Use a dedicated document worker with the existing supervisor. Keep the assistant worker independent. Compare only current, authorised sources. Require the configured specialist, model, process and source approval for operating data. An older receipt missing those links cannot authorise reuse. A historical job title can identify the original decision but cannot confer a new grant. These are engineering safeguards. No new department policy or real approver was selected.
+
+Preserve the published staff regressions alongside the PMO checks. The returned-bid reader supplies the original response and pricing decisions to the scoped handoff. Restoring that reader retains a test for pricing confidentiality. Check reviewer availability through its authorised source, exact record replacement and API transitions. Check the Finance exclusion at the current forecast template selector, report list and publication endpoint. A legacy HTML widget is no longer needed to prove any of these boundaries.
+
 ## 16 December 2026 · Finance journeys
 
 QuickBooks can return adjacent journal pages concurrently. Verify offsets, order after assembly and the absence of retries. A throttle on a neighbouring page takes precedence over a smaller-page fallback.

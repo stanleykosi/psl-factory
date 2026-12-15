@@ -10,7 +10,8 @@ from apps.identity.models import Grant
 from apps.policy.services import transition,PolicyHold,reference_values
 from apps.finance import analysis
 from apps.finance.models import FinanceRun,FinanceReview,FinanceSource
-from apps.finance.documents import draft_report
+from apps.finance.documents import binding_for, draft_report, publication_requirements
+from tests import current_factory_checks as api
 from apps.documents.controlled import preflight,reserve_publication,request_review
 from apps.documents.delivery import run_publication_once
 from apps.documents.models import PublicationReceipt,PublicationJob
@@ -18,7 +19,7 @@ from apps.agents.finance_analysis import investigate_finance
 from apps.finance.services import capture_import
 from apps.documents.controlled import create_version,register_template
 from .helpers import rev,setup_case
-from .finance_analysis_helpers import fixture,policy,pipeline,METRICS
+from .finance_analysis_helpers import declared_units,fixture,policy,pipeline,METRICS
 
 class FinanceAnalysisTests(TestCase):
     @classmethod
@@ -38,22 +39,24 @@ class FinanceAnalysisTests(TestCase):
         payload=json.dumps(receipt.payload);self.assertIn('609.99',payload);self.assertNotIn('opaque-synthetic',payload);self.assertNotIn('staff_pool',payload)
         self.assertFalse(r.result['ledger_posted']);self.assertEqual(r.result['bu_comparison']['pbt']['difference'],'0.00')
 
-    def test_lineage_agent_ui_and_idempotent_rebuild(self):
+    def test_lineage_agent_mapping_read_and_idempotent_rebuild(self):
         a,c,e,s=self.a,self.c,self.e,self.source;m,b,r=pipeline(a,c,s)
         self.assertEqual(m.pk,analysis.map_source(a,c.pk,s.pk,[],rev(c)).pk)
         self.assertEqual(r.pk,analysis.calculate(a,c.pk,b.pk,rev(c)).pk)
         run=investigate_finance(a,c.pk,r.pk,rev(c));self.assertFalse(run.result['ledger_posted']);self.assertFalse(run.result['approval_granted']);self.assertTrue(run.result['citations']);self.assertEqual(len(run.result['lineage']),3)
         self.assertTrue(run.result['current']);self.assertIn(e['finance_basis'].pk,[x['id'] for x in run.result['citations']]);self.assertNotIn('opaque-synthetic',json.dumps(run.result))
-        self.client.force_login(a);url=f'/cases/{c.pk}/finance/'
-        self.assertContains(self.client.get(url),'Finance mapping, history and BU allocation');self.assertContains(self.client.get(url),'609.99')
-        self.assertEqual(self.client.post(url,{'action':'investigate','run':r.pk,'revision':rev(c)}).status_code,302)
-        self.assertContains(self.client.get(f'/cases/{c.pk}/'),f'href="{url}"')
+        self.client.force_login(a)
+        note = api.read(self, f'projects/{c.pk}/accounting-mappings/{m.pk}')
+        self.assertEqual((note['source_id'], note['status']), (s.pk, 'complete'))
+        self.assertFalse(note['ledger_posted'])
+        self.assertEqual(r.result['company']['pbt']['value'], '609.99')
 
     def test_later_source_or_rule_change_invalidates_queued_effect(self):
         a,c,e,s=self.a,self.c,self.e,self.source;m,b,r=pipeline(a,c,s)
         analysis.review(a,c.pk,'output',r.pk,'Finance','approve',e['finance_review'].pk,'Reviewed',rev(c));d=draft_report(a,c.pk,r.pk,self.t.pk,'internal',rev(c));reserve_publication(a,c.pk,d.pk,rev(c))
         policy(a,c,'D07.rounding_residual_rule_id',dict(self.f['rounding'],residual='hold',residual_bu=None),e['policy_decision'])
-        self.client.force_login(a);self.assertContains(self.client.get(f'/cases/{c.pk}/finance/'),'Stale preview')
+        with self.assertRaisesRegex(ValidationError, 'rebuild the exact Finance preview'):
+            analysis.ensure_current(r)
         self.assertTrue(preflight(d));run_publication_once();self.assertEqual(PublicationJob.objects.get().status,'held');self.assertFalse(PublicationReceipt.objects.exists())
 
     def test_postgres_immutability_of_source_run_and_import(self):
@@ -65,7 +68,8 @@ class FinanceAnalysisTests(TestCase):
     def imported(self,csv,complete='complete',control=None):
         e=add_evidence(self.a,self.c.pk,'financial_input',csv,'synthetic:changed-export')
         batch=capture_import(self.a,self.c.pk,e.pk,rev(self.c))
-        return analysis.capture_source(self.a,self.c.pk,batch.pk,'synthetic-company','accrual',timezone.now()-timedelta(hours=1),complete,control,self.e['finance_source'].pk,rev(self.c))
+        units=declared_units(self.a,self.c,batch)
+        return analysis.capture_source(self.a,self.c.pk,batch.pk,'synthetic-company','accrual',timezone.now()-timedelta(hours=1),complete,control,self.e['finance_source'].pk,rev(self.c),unit_declaration=units)
 
     def configure_basis(self,basis):
         e=add_evidence(self.a,self.c.pk,'finance_basis',json.dumps(basis,sort_keys=True),'synthetic:basis-revision')
@@ -194,7 +198,7 @@ class FinanceAnalysisTests(TestCase):
     def test_source_total_controls_and_unknown_completeness_hold_certification(self):
         a,c,e=self.a,self.c,self.e
         for completeness,total in [('unknown','-109.99'),('complete',None),('complete','0')]:
-            s=analysis.capture_source(a,c.pk,self.source.batch_id,'synthetic-company','accrual',timezone.now()-timedelta(hours=1),completeness,total,e['finance_source'].pk,rev(c))
+            s=analysis.capture_source(a,c.pk,self.source.batch_id,'synthetic-company','accrual',timezone.now()-timedelta(hours=1),completeness,total,e['finance_source'].pk,rev(c),unit_declaration=self.source.unit_declaration)
             analysis.review(a,c.pk,'source',s.pk,'Finance','approve',e['finance_review'].pk,'Exact declared source context reviewed',rev(c))
             m,b,r=pipeline(a,c,s);self.assertTrue(analysis.certification_findings(r))
 
@@ -250,29 +254,33 @@ class FinanceAnalysisTests(TestCase):
         Grant.objects.filter(case=c,user=a,action='finance.review').update(active=False)
         run_publication_once();self.assertFalse(PublicationReceipt.objects.exists());self.assertEqual(PublicationJob.objects.get().status,'held')
 
-    def test_delivered_finance_inbox_rechecks_current_finance_read(self):
+    def test_delivered_finance_recipient_rechecks_current_finance_read(self):
         a,c,e=self.a,self.c,self.e;_,_,r=pipeline(a,c,self.source)
         analysis.review(a,c.pk,'output',r.pk,'Finance','approve',e['finance_review'].pk,'Reviewed',rev(c))
         d=draft_report(a,c.pk,r.pk,self.t.pk,'internal',rev(c));reserve_publication(a,c.pk,d.pk,rev(c));run_publication_once()
-        self.client.force_login(self.recipient)
-        self.assertContains(self.client.get('/documents/inbox/'),'Finance configured output')
+        receipt = PublicationReceipt.objects.get(recipient=self.recipient)
+        self.assertIn('609.99',json.dumps(receipt.payload))
+        binding=binding_for(d)
+        self.assertIn('D10.audience_projection_rules',publication_requirements(binding,[receipt.recipient_id]))
         Grant.objects.filter(case=c,user=self.recipient,action='finance.read').update(active=False)
-        self.assertNotContains(self.client.get('/documents/inbox/'),'Finance configured output')
+        with self.assertRaises(PermissionDenied):
+            publication_requirements(binding,[receipt.recipient_id])
         self.assertEqual(PublicationReceipt.objects.count(),1)
 
     def test_exact_source_account_names_with_spaces_and_no_implicit_trim(self):
         maps=copy.deepcopy(self.f['mapping']);maps[0]['account']='4000 Sales income'
         policy(self.a,self.c,'D06.account_bu_maps',maps,self.e['policy_decision'])
         source=self.imported(self.f['csv'].replace('sales,-1000','4000 Sales income,-1000'))
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/finance/'
-        self.assertEqual(self.client.post(url,{'action':'map','source':source.pk,'revision':rev(self.c)}).status_code,302)
-        mapped=FinanceRun.objects.get(source=source,kind='mapping')
+        self.client.force_login(self.a)
+        path=f'projects/{self.c.pk}/accounting-sources/{source.pk}/mappings'
+        result=api.send(self,path,{'case_revision':rev(self.c),'adjustment_ids':[]},status=201)
+        mapped=FinanceRun.objects.get(pk=result['id'],source=source,kind='mapping')
         self.assertEqual(mapped.result['status'],'complete')
         self.assertEqual(mapped.result['rows'][0]['account'],'4000 Sales income')
-        self.assertEqual(self.client.post(url,{'action':'allocate','parent':mapped.pk,'metrics':METRICS,'revision':rev(self.c)}).status_code,302)
-        allocated=FinanceRun.objects.get(source=source,kind='allocation')
-        self.assertEqual(self.client.post(url,{'action':'calculate','parent':allocated.pk,'revision':rev(self.c)}).status_code,302)
-        self.assertContains(self.client.get(url),'609.99');self.assertContains(self.client.get(url),'BU metrics and company comparison')
+        allocated=analysis.allocate(self.a,self.c.pk,mapped.pk,METRICS,rev(self.c))
+        run=analysis.calculate(self.a,self.c.pk,allocated.pk,rev(self.c))
+        self.assertEqual(run.result['company']['pbt']['value'],'609.99')
+        self.assertEqual(run.result['bu_comparison']['pbt']['difference'],'0.00')
         maps[0]['account']=' 4000 Sales income'
         with self.assertRaises(ValidationError):policy(self.a,self.c,'D06.account_bu_maps',maps,self.e['policy_decision'])
 

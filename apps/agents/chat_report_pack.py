@@ -51,6 +51,7 @@ def _rows(actor, case, month):
             latest = reports.source(actor, case.pk, latest.pk)
         yield dict(kind=kind, period=period, progress=progress, edition=latest.pk if latest else None,
                    version=latest.version if latest else None, status=reports.status(latest) if latest else '',
+                   edition_pin=latest.result.get('source_pin') if latest else None,
                    run=generation.Run(case, period, kind, actor))
 
 
@@ -65,12 +66,31 @@ def current(conversation, case, state):
     return True
 
 
+def dependency(run):
+    if run.kind == 'forecast' and any(row['invoice'] for row in run.rows['plan']):
+        label = language.month_label(period_after(period_start(run.period), -1))
+        return (f'Uses {label} receivables v{run.debt.version} for expected payments' if run.debt else
+                f'Expected payments from invoices need current, approved {label} receivables. '
+                'Open the receivables report to check what is holding it up')
+    if run.kind == 'units' and 'split' in run.batches and not run.batches['split']:
+        return 'Shared costs need a breakdown by business unit'
+    return ''
+
+
 def _snapshot(actor, case, month):
     rows = []
     for entry in _rows(actor, case, month):
-        run = entry.pop('run').calculate()
+        run = entry.pop('run')
+        if any(run.batches.values()):
+            run.calculate()
         progress = entry.pop('progress')
         gaps = [item['title'] for item in run.checklist() if item['status'] != 'received']
+        prior = entry.pop('edition_pin')
+        entry['changed'] = bool(prior and prior != run.pin)
+        entry['differences'] = [
+            f"{check['label']} differs by ₦{check['difference']}. {check['action']}"
+            for check in run.result['checks'] if not check['passed'] and check['difference'] is not None]
+        entry['dependency'] = dependency(run)
         rows.append(dict(entry, pin=run.pin, gaps=gaps, revision=progress['revision'], job=progress['state']))
     return rows
 
@@ -95,8 +115,16 @@ def _show(case, month, rows, key, note=''):
         if row['job'] in ('queued', 'running', 'waiting', 'failed'):
             parts.append({'queued': 'queued', 'running': 'checking', 'waiting': 'waiting for inputs',
                           'failed': 'stopped, inspect before retrying'}[row['job']])
-        if _eligible(row) or row['job'] == 'waiting':
+        if (_eligible(row) or row['job'] == 'waiting') and (row['gaps'] or not row['differences']):
             parts.append('Check ' + ', '.join(row['gaps']) if row['gaps'] else 'Inputs present, checks pending')
+        if row['changed']:
+            parts.append('The records changed since this version. Review the latest inputs before using it')
+        if row.get('dependency'):
+            parts.append(row['dependency'])
+        if row['differences']:
+            parts.extend(row['differences'][:3])
+            if len(row['differences']) > 3:
+                parts.append('Open the report for the remaining differences')
         lines.append(f'{index}. {title} — ' + '. '.join(parts))
     count = sum(_eligible(row) for row in rows)
     suggestions = [CHECK]

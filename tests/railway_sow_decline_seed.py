@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.core.models import Case
 from apps.documents.controlled import guard_reserve_publication, request_review, review_version
@@ -75,7 +74,7 @@ def prepare(recorder):
     if recipients != [recorder.pk]:
         raise RuntimeError('Only the exact isolated application inbox may receive the sample.')
     return {'case': str(case.pk), 'proposal': revision.pk, 'version': version.pk, 'document_sha256': version.payload_sha256,
-            'documents': reverse('documents', args=[case.pk]), 'response': reverse('commercial_client_response', args=[case.pk]),
+            'documents': f'/projects/{case.pk}/documents', 'response': f'/api/v1/projects/{case.pk}/commercial-response',
             'proof_names': PROOF_NAMES, 'responder_names': CLIENT_NAMES, 'preserved': not created,
             'existing_delivery': delivery.pk if delivery else None, 'existing_responses': revision.responses.count()}
 

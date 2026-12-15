@@ -50,35 +50,33 @@ class RFPSubmissionPackFixtureTests(TestCase):
         self.assertEqual(set(Grant.objects.filter(user=maker).exclude(case=case)
                              .values_list('case_id', 'action', 'active')), native_grants)
 
-        route = sample['decision'].split('#')[0]
+        from tests import current_factory_checks as api
         work = FactoryWork.objects.get(case=case, pk=sample['work'])
+        route = f'work/{work.pk}/bid-pack'
+        pack = {**api.versions(work), 'response_id': sample['response'], 'base_pack_id': None,
+                'cover_note': seed.COVER_NOTE, 'file_extension': sample['file_extension'],
+                'file_count': sample['file_count'], 'file_size_rule': sample['file_size_rule'],
+                'file_size_bytes': sample['file_size_bytes']}
         self.client.force_login(trial)
-        self.assertNotContains(self.client.get(route), 'Save pack draft')
+        api.send(self, route, pack, status=403)
         self.client.force_login(maker)
-        self.assertContains(self.client.get(route), 'Save pack draft')
-        self.assertEqual(self.client.post(route, {
-            'action': 'submission_pack', 'revision': work.revision, 'case_revision': rev(case),
-            'pack-target': sample['response'], 'pack-base': 0, 'pack-cover_note': seed.COVER_NOTE,
-            'pack-file_extension': sample['file_extension'], 'pack-file_count': sample['file_count'],
-            'pack-file_size_rule': sample['file_size_rule'], 'pack-file_size_bytes': sample['file_size_bytes'],
-        }).status_code, 302)
+        api.send(self, route, pack)
 
         factory.run_until_wait(work.pk)
         binding = RFPDocumentBinding.objects.get(response_id=sample['response'])
         self.assertFalse(HumanTask.objects.filter(version=binding.version).exists())
         work.refresh_from_db()
-        self.assertContains(self.client.get(route), 'Send for review')
-        self.assertEqual(self.client.post(route, {
-            'action': 'submission_pack_review', 'revision': work.revision, 'case_revision': rev(case),
-            'pack': binding.snapshot['submission_pack'], 'version': binding.version_id,
-        }).status_code, 302)
+        self.assertEqual(api.read(self, route)['document_version_id'], binding.version_id)
+        api.send(self, route + '/review-request', {
+            **api.versions(work), 'pack_id': binding.snapshot['submission_pack'], 'version_id': binding.version_id,
+        })
         self.assertTrue(HumanTask.objects.filter(version=binding.version, status='open').exists())
-        self.assertNotContains(self.client.get(route), 'Final client response review')
+        self.assertFalse(any(x['kind'] == 'document' for x in api.row(maker, work)['rfp']['decisions']))
         self.client.force_login(trial)
-        review = self.client.get(route)
-        self.assertContains(review, 'Final client response review')
-        self.assertContains(review, seed.COVER_NOTE)
-        self.assertNotContains(review, 'Save pack draft')
+        review = api.read(self, route)
+        self.assertTrue(any(x['kind'] == 'document' for x in api.row(trial, work)['rfp']['decisions']))
+        self.assertEqual(review['cover_note'], seed.COVER_NOTE)
+        self.assertEqual(review['document_version_id'], binding.version_id)
         self.assertEqual(seed.prepare(invitation.pk, maker.pk)['current_controlled_version'], binding.version_id)
         self.assertFalse(Publication.objects.filter(version__document__case=case).exists())
         self.assertFalse(RFPSubmission.objects.filter(response__rfp__case=case).exists())

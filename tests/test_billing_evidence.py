@@ -90,14 +90,22 @@ class BillingEvidenceTests(TransactionTestCase):
    with self.assertRaises(DatabaseError):
     with transaction.atomic():
      with connection.cursor() as cur:cur.execute('UPDATE '+model._meta.db_table+' SET id=id WHERE id=%s',[row.pk])
- def test_agent_ui_and_raw_source_access_are_scoped(self):
+ def test_agent_and_raw_source_access_are_scoped(self):
   f=self.f;r,b=bound(f);run=investigate(f['actor'],f['case'].pk);self.assertFalse(run.result['source_body_read']);self.assertFalse(run.result['financial_execution'])
-  self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/finance/billing-evidence/";self.assertContains(self.client.get(url),'Billing statements and invoice-release evidence');self.assertEqual(self.client.get(url+f'source/{f["statement"].pk}/').status_code,200)
-  Grant.objects.filter(case=f['case'],user=f['actor'],action='d03.source.read').update(active=False);self.assertEqual(self.client.get(url+f'source/{f["statement"].pk}/').status_code,403)
-  self.assertNotContains(self.client.get(f"/cases/{f['case'].pk}/"),f['v']['statement_quote'])
- def test_read_only_forms_and_posts(self):
-  f=self.f;Grant.objects.filter(case=f['case'],user=f['actor']).exclude(action__in=['case.read','finance.read','d03.read']).update(active=False);self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/finance/billing-evidence/"
-  self.assertContains(self.client.get(url),'Read-only access.');self.assertEqual(self.client.post(url,{'action':'enroll','coverage':f['coverage'].pk,'evidence':f['enrollment_evidence'].pk,'revision':rev(f['case'])}).status_code,302)
+  d.finance(f['actor'], f['case'], 'd03.read')
+  self.assertEqual(d.exact_source(f['case'], f['statement'].pk).pk, f['statement'].pk)
+  Grant.objects.filter(case=f['case'], user=f['actor'], action='d03.source.read').update(active=False)
+  with self.assertRaises(PermissionDenied):
+   d.finance(f['actor'], f['case'], 'd03.read')
+  self.assertNotIn(f['v']['statement_quote'], str(run.result))
+  self.assertNotIn(f['v']['statement_quote'], str(d.report(f['actor'], f['case'].pk, r.pk)))
+
+ def test_read_only_billing_access_cannot_enroll(self):
+  f = self.f
+  Grant.objects.filter(case=f['case'], user=f['actor']).exclude(action__in=['case.read','finance.read','d03.read']).update(active=False)
+  d.readable(f['actor'], f['case'])
+  with self.assertRaises(PermissionDenied):
+   d.enroll(f['actor'], f['case'].pk, f['coverage'].pk, f['enrollment_evidence'].pk, rev(f['case']))
  def test_unknown_before_effect_recovers_with_explicit_intent_replacement(self):
   from tests.obligation_helpers import approve_identified
   approve_identified(self.f['actor'],self.f['case'],self.f['invoice'],self.f['settlement_e'])
@@ -121,8 +129,14 @@ class BillingEvidenceTests(TransactionTestCase):
   r,lot=receipt(f['actor'],f['case']);assign(f['actor'],f['case'],r,f['coverage'],f['settlement_e']);allocate(f['actor'],f['case'],lot,InvoiceIssue.objects.get(),'1.00',f['settlement_e'])
   _,v=calculate(f['case'],timezone.localdate());self.assertEqual(v['groups'][0]['receivable'],format(f['invoice'].amount-1,'.8f'))
  def test_scoped_control_history_and_generic_source_repackaging(self):
-  f=self.f;r,b=bound(f);receipt=BillingControlReceipt.objects.get();self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/finance/billing-evidence/controls/{f['invoice'].pk}/"
-  self.assertEqual(self.client.get(url).status_code,200);Grant.objects.filter(case=f['case'],user=f['actor'],action='d03.source.read').update(active=False);self.assertEqual(self.client.get(url).status_code,403)
+  f = self.f
+  assessment, _ = bound(f)
+  receipt = BillingControlReceipt.objects.get()
+  self.assertEqual(d.report(f['actor'], f['case'].pk, assessment.pk)['invoice'], f['invoice'].pk)
+  d.finance(f['actor'], f['case'], 'd03.read')
+  Grant.objects.filter(case=f['case'], user=f['actor'], action='d03.source.read').update(active=False)
+  with self.assertRaises(PermissionDenied):
+   d.finance(f['actor'], f['case'], 'd03.read')
   from apps.agents.services import extract_evidence
   with self.assertRaises(ValidationError):extract_evidence(f['actor'],f['case'].pk,receipt.evidence_id,'F30')
   from apps.documents import validation as af

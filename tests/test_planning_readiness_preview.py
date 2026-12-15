@@ -10,7 +10,7 @@ from apps.pmo import planning
 from apps.policy.services import transition
 from apps.workflows.models import Outbox
 from adapters import pilot_guards
-from adapters.planning_readiness_guard import readable
+from adapters.planning_readiness_guard import choices, readable
 from tests.planning_helpers import fixture, observe, criteria
 
 
@@ -115,15 +115,13 @@ class PlanningReadinessPreviewTests(TestCase):
         selected=payload(a,c,type('Subject',(),{'pk':1})());selected['guards']=[self.selection()]
         return contract,selected
 
-    def test_real_private_packet_binding_and_id_only_form(self):
+    def test_real_private_packet_binding_and_id_only_selection(self):
         from apps.policy import pilot_bindings
-        from apps.policy.pilot_binding_views import BindingForm
         f=self.f;contract,value=self.binding()
         row=pilot_bindings.configure(f['a'],f['c'].pk,contract.pk,value)
         self.assertEqual(set(row.payload['guards'][0]['arguments']),{'expected_revision','planning_packet_id'})
-        form=BindingForm(f['a'],contract)
-        self.assertIn(f['packet'].pk,list(form.fields['planning_packet_id'].queryset.values_list('pk',flat=True)))
-        self.assertEqual(form.fields['planning_packet_id'].label_from_instance(f['packet']),'#'+str(f['packet'].pk))
+        self.assertIn(f['packet'].pk, choices(f['a'], f['c']).values_list('pk', flat=True))
+        self.assertEqual(row.payload['guards'][0]['arguments']['planning_packet_id'], f['packet'].pk)
         from apps.policy import pilot
         from apps.agents.pilot import investigate
         observation=pilot.capture(f['a'],f['c'].pk,contract.pk)
@@ -132,7 +130,7 @@ class PlanningReadinessPreviewTests(TestCase):
         self.assertNotIn('Explicit synthetic source-backed target declaration',str(agent))
         self.assertNotIn(f['packet'].body,str(agent))
         Grant.objects.filter(case=f['c'],user=f['a'],action__startswith='approval.source.read:').update(active=False)
-        self.assertFalse(BindingForm(f['a'],contract).fields['planning_packet_id'].queryset.exists())
+        self.assertFalse(choices(f['a'], f['c']).exists())
 
     def test_closed_binding_schema_rejects_raw_note_and_malformed_ids(self):
         from apps.policy.pilot_binding_validators import validate

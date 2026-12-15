@@ -11,7 +11,7 @@ from apps.policy.schedule_drafts import draft_schedule_policy
 from apps.policy.schedule_validators import INCOME,INVENTORY,AUTH
 from apps.finance import analysis,schedules
 from apps.finance.services import capture_import,validate_import
-from .finance_analysis_helpers import fixture as finance_fixture
+from .finance_analysis_helpers import fixture as finance_fixture,declared_units
 from .helpers import activate,rev
 
 def values():return json.loads((Path(__file__).resolve().parent.parent/'fixtures/schedules.json').read_text(encoding='utf-8'))
@@ -36,7 +36,8 @@ def parent_amount(f,amount):
  a,c=f['actor'],f['case'];raw=f['base']['csv'].replace('sales,-1000,','sales,'+amount+',')
  from apps.finance.rules import number,decimal
  e=evidence(f,'financial_input',raw);batch=capture_import(a,c.pk,e.pk,rev(c));validate_import(a,c.pk,batch.pk,rev(c))
- s=analysis.capture_source(a,c.pk,batch.pk,'synthetic-company','accrual',timezone.now()-timedelta(minutes=1),'complete',number(decimal(amount)+decimal('890.01')),f['e']['finance_source'].pk,rev(c))
+ units=declared_units(a,c,batch)
+ s=analysis.capture_source(a,c.pk,batch.pk,'synthetic-company','accrual',timezone.now()-timedelta(minutes=1),'complete',number(decimal(amount)+decimal('890.01')),f['e']['finance_source'].pk,rev(c),unit_declaration=units)
  analysis.review(a,c.pk,'source',s.pk,'Finance','approve',f['e']['finance_review'].pk,'Synthetic changed note source',rev(c));f['source']=s;f['parent']=analysis.map_source(a,c.pk,s.pk,[],rev(c));return f['parent']
 def row(f,key,amount,relationship='disaggregation',accounts=None,lines=None):
  return {'key':key,'relationship':relationship,'amount':amount,'unit':f['values']['income_rule']['target_unit'],'source_accounts':accounts or [],'evidence_id':f['e']['income_detail'].pk,'duplicate_state':'already_represented' if relationship=='disaggregation' else 'separately_justified','duplicate_resolution_evidence_id':None,'adjustment_lines':lines or []}

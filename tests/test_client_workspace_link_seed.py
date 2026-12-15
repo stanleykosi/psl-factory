@@ -41,21 +41,26 @@ class ClientWorkspaceLinkFixtureTests(TestCase):
         self.assertIsNone(second['current_link'])
         self.assertFalse(second['contact'])
         self.client.force_login(maker)
-        self.assertNotContains(self.client.get(second['detail']), 'Confirm client link')
+        from tests import current_factory_checks as api
+        path = f'clients/{project.pk}/workspace-link'
+        self.assertFalse(api.read(self, path)['proposals'][0]['can_confirm'])
         self.client.force_login(trial)
-        group = self.client.get(sample['group'])
-        self.assertContains(group, first['title'])
-        self.assertNotContains(group, second['title'])
-        self.assertContains(self.client.get(second['detail']), 'Confirm client link')
-        post = self.client.post(second['detail'], {'operation': 'confirm', 'revision': rev(project),
-                                                  'evidence': second['proof']})
-        self.assertEqual(post.status_code, 302)
+        group_key = sample['group'].split('/')[-1]
+        group_path = f'clients/groups/{group_key}'
+        group = api.read(self, group_path)
+        self.assertEqual([row['title'] for row in group['projects']], [first['title']])
+        proposal = api.read(self, path)['proposals'][0]
+        self.assertTrue(proposal['can_confirm'])
+        self.assertEqual(proposal['id'], second['proof'])
+        api.send(self, f"{path}/{proposal['id']}/confirmation", {'revision': rev(project)}, status=201)
 
-        linked = self.client.get(sample['group'])
-        self.assertContains(linked, first['title'])
-        self.assertContains(linked, second['title'])
-        self.assertContains(linked, 'Billing contact missing')
-        self.assertContains(self.client.get(sample['missing_filter']), '2 projects in view')
+        listing = api.read(self, 'clients', query={'q': seed.NAME, 'billing': 'needed'})
+        entry = next(row for row in listing['groups'] if row['key'] == group_key)
+        self.assertEqual((entry['project_count'], entry['contacts_needed']), (2, 1))
+        self.assertEqual(entry['api_url'], '/api/v1/' + group_path)
+        linked = self.client.get(entry['api_url'])
+        self.assertEqual(linked.status_code, 200)
+        self.assertCountEqual([row['title'] for row in linked.json()['projects']], [first['title'], second['title']])
         self.assertEqual(ClientWorkspaceLink.objects.filter(case__tenant=seed.TENANT).count(), 2)
         original = ClientWorkspaceLink.objects.get(pk=first['original_link'])
         successor = ClientWorkspaceLink.objects.get(case=project)

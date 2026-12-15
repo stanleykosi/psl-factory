@@ -5,7 +5,6 @@ import os
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -91,8 +90,8 @@ def prepare(recorder):
     return {'case': str(case.pk), 'work': work.pk, 'submission': submission.pk, 'initial_pending': pending.pk,
         'debrief': debrief.pk, 'maker': work.actor_id, 'recorder': recorder.pk, 'receipt': submission.portal_receipt.pk,
         'portal_reference': PORTAL_REFERENCE, 'sources': source_ids, 'reason_names': REASON_NAMES,
-        'path': reverse('factory_work_response', args=[work.pk]),
-        'settings': reverse('factory_rfp_outcome_configuration', args=[case.pk]) + '#loss-reasons',
+        'path': f'/work/{work.pk}/respond',
+        'settings': '/setup/pre-sale',
         'existing_work_preserved': not created}
 
 

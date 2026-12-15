@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import event
@@ -102,8 +101,8 @@ def prepare():
     elif task.status != 'open' or task.claimed_by_id or not eligible(trial, work):
         raise RuntimeError('Use the exact review wait before stopping the duplicate.')
     return {**data, 'case': str(case.pk), 'reason': REASON, 'reference': ORIGINAL,
-            'recovery': reverse('factory_invoice_recovery', args=[work.pk]),
-            'work_path': reverse('factory_detail', args=[work.pk]), 'stopped': bool(stopped), 'preserved': not created}
+            'recovery': f'/work/{work.pk}',
+            'work_path': f'/work/{work.pk}', 'stopped': bool(stopped), 'preserved': not created}
 
 
 def run():

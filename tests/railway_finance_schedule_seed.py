@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.core.models import Case
 from apps.identity.actions import ACTIONS
@@ -105,8 +104,8 @@ def browser_record(work, *, preserved):
         'journey': f'schedule_close_{work.request["kind"]}',
         'case': str(work.case_id),
         'work': work.pk,
-        'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-        'recovery_path': reverse('factory_invoice_recovery', args=[work.pk]),
+        'decision_path': f'/work/{work.pk}/decide',
+        'recovery_path': f'/work/{work.pk}',
         'existing_work_preserved': preserved,
     }
 

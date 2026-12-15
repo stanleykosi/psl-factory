@@ -229,6 +229,53 @@ class RegisterChatTests(TestCase):
             self.assertIsNone(hidden['result'])
             self.assertIsNone(hidden['answer'])
 
+    def test_selected_project_cash_reopens_only_invoice_linked_forecasts(self):
+        self.ask('Prepare November 2026 receivables', tool='reports')
+        self.ask('Prepare when the records arrive', tool='reports')
+        self.assertTrue(preparation.process())
+        self.preview()
+        self.ask(LINK)
+        self.ask(COVERAGE)
+        self.ask(CONFIRM)
+        self.close_control(self.issue.invoice.amount)
+        self.assertTrue(preparation.process())
+        debt = ReportEdition.objects.get(kind='receivables')
+        checked = Audit.objects.get(action='finance.preparation_checked', case=self.case, data__missing=[])
+        self.assertEqual(checked.data['registered_invoices'], 1)
+        path = self.base + '/edition/' + str(debt.pk)
+        draft = self.read(path)
+        self.supply('banks','2026-12-01,BANK,Current,150','2026-12')
+        self.supply('plan',f'2026-12-01,E1,in,8,Collection,,0,{self.coverage.customer},{self.number}\n'
+                    + '\n'.join(f'2027-{m:02d}-01,none,,,,,,' for m in range(1,5)), '2026-12')
+        preparation.request_run(self.lead, self.case.pk, '2026-12', 'forecast')
+        self.assertTrue(preparation.process())
+        forecast = ReportPreparation.objects.get(kind='forecast')
+        self.assertEqual(forecast.state, 'waiting')
+        for action in ('submitted', 'approved'):
+            reply = self.post(path, action=action, pin=draft['pin'], note='Reviewed applied cash')
+            self.assertEqual(reply.status_code, 200, reply.content[:180])
+            draft = reply.json()
+        signed = self.client.get(path + '/file').content
+        self.assertTrue(preparation.process())
+        forecast.refresh_from_db()
+        self.assertEqual(forecast.state, 'draft', forecast.findings)
+        first = forecast.edition
+        self.assertFalse(generation.outdated(first))
+        with clock(22, 55):
+            cash, lot = settlement_helpers.receipt(self.actor, self.project)
+            settlement_helpers.assign(self.actor, self.project, cash, self.coverage, self.proof)
+            forecast.refresh_from_db()
+            self.assertEqual(forecast.state, 'draft')
+            settlement_helpers.allocate(self.actor, self.project, lot, self.issue, '10', self.proof)
+        forecast.refresh_from_db()
+        self.assertEqual(forecast.state, 'queued')
+        self.assertTrue(generation.outdated(first))
+        self.assertTrue(preparation.process())
+        forecast.refresh_from_db()
+        self.assertEqual(forecast.state, 'waiting')
+        self.assertEqual(self.client.get(path + '/file').content, signed)
+        self.assertFalse(preparation.process())
+
     def test_signed_receivables_requires_dated_correction_and_submitted_is_read_only(self):
         selection = self.sample.selection(self)
         response = self.post(self.url_register, **selection)

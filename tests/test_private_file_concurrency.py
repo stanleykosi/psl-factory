@@ -1,6 +1,5 @@
 import os,sys,subprocess,json,hashlib
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -16,6 +15,7 @@ from apps.workflows.readiness_models import IntegrationContract,IntegrationObser
 from apps.workflows.operator_models import RecoveryArtifact,RecoveryJob
 from adapters.operator_protection import NativeMetadataProtectionAdapter
 from .private_file_helpers import fixture,capture,configure,probe
+from .operator_helpers import operator_scratch
 from .readiness_helpers import endpoint
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
@@ -25,7 +25,10 @@ class PrivateFileConcurrencyTests(TransactionTestCase):
   try:return call()
   finally:close_old_connections()
  def test_duplicate_bindings_competing_probes_foreign_revocation_and_restarted_file_receipt_recovery(self):
-  self.enterContext(endpoint());tmp=Path(self.enterContext(TemporaryDirectory(prefix='native-file-race-',dir=settings.BASE_DIR/'.runtime')));self.enterContext(patch('adapters.operator_protection.storage_root',return_value=tmp));f=fixture('file-race',foreign=True)
+  self.enterContext(endpoint())
+  tmp=Path(self.enterContext(operator_scratch('native-file-race-')))
+  self.enterContext(patch('adapters.operator_protection.storage_root',return_value=tmp))
+  f=fixture('file-race',foreign=True)
   with ThreadPoolExecutor(max_workers=2) as pool:ids=[x.result(timeout=240) for x in [pool.submit(self.task,lambda:capture(f,reference='file-race').pk) for _ in range(2)]]
   self.assertEqual(ids[0],ids[1]);self.assertEqual(PrivateFileReadiness.objects.filter(contract__reference='file-race').count(),1);f['file_contract']=IntegrationContract.objects.get(pk=ids[0]);configure(f)
   with ThreadPoolExecutor(max_workers=2) as pool:ids=[x.result(timeout=240) for x in [pool.submit(self.task,lambda:w.reserve(f['actor'],f['case'].pk,f['file_contract'].pk,'race-health','health').pk) for _ in range(2)]]

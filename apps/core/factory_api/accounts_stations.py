@@ -5,6 +5,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from apps.core.read_budget import limit_queries
+from apps.core.read_observation import read_observation
 from apps.finance import accounts_stations as stations
 from apps.workflows import factory_accounting as native, factory_accounting_views as native_views
 
@@ -41,11 +42,12 @@ def action(name, optional=(), **fields):
 
 
 @endpoint(response=READ, summary='Read what the people at the management accounts stations have recorded, with the notes and totals worked out from the mapping')
+@read_observation
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, native.DEFINITION)
     with limit_queries(1400):
-        observed = native_views.presentation(actor, work)['accounting']
+        observed = native_views.station_review(actor, work)
         return {**stations.read(actor, work, observed), 'work_revision': work.revision, 'finance_lead': finance_lead(work.case)}
 
 

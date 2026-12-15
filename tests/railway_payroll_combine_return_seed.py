@@ -5,7 +5,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import event
@@ -80,8 +79,8 @@ def prepare(invitation_id, user_id):
         raise RuntimeError('Preserve the original exact combination and its justified same-source rebuild.')
     return {**data, 'case': str(case.pk), 'preserved': not created, 'returned': prior_return.pk if prior_return else None,
             'current_combine': current.pk if current else None, 'return_note': RETURN_NOTE, 'rebuild_reason': REBUILD_REASON,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'recovery_path': reverse('factory_invoice_recovery', args=[work.pk])}
+            'decision_path': f'/work/{work.pk}/decide',
+            'recovery_path': f'/work/{work.pk}'}
 
 
 def run(invitation_id, user_id):

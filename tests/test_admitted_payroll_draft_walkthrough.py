@@ -12,6 +12,7 @@ from apps.identity import staff
 from apps.identity.models import Grant
 from apps.workflows.models import FactoryProgress, FactoryWork
 from tests import railway_admitted_payroll_draft_seed as seed, railway_admitted_schedule_seed as admission_seed
+from tests import current_factory_checks as api
 from tests.helpers import rev
 from tests.railway_batch_walkthrough_seed import PREVIEW_PROJECT
 from tests.test_staff_profiles import configured
@@ -60,10 +61,15 @@ class AdmittedPayrollDraftWalkthroughTests(TestCase):
         self.assertEqual(payroll.draft_matching.summary(combined, eligible),
                          {'eligible_rows': 1, 'held_rows': 2, 'known_amount': '100', 'currency': 'TEST'})
 
-        self.client.force_login(reviewer)
-        self.assertContains(self.client.get(specimen['decision_path']), 'Approve eligible rows for draft matching')
-        self.client.force_login(maker)
-        self.assertNotContains(self.client.get(specimen['decision_path']), 'Approve eligible rows for draft matching')
+        def offered(actor):
+            self.client.force_login(actor)
+            panel = api.read(self, f"work/{specimen['work']}/payroll-operations")
+            available = (panel.get('review') or {}).get('subjects', [])
+            return {verdict for row in available if row['subject_id'] == combined.pk
+                    for verdict in row['verdicts']}
+
+        self.assertIn(payroll.draft_matching.VERDICT, offered(reviewer))
+        self.assertNotIn(payroll.draft_matching.VERDICT, offered(maker))
         self.assertFalse(HRHandoffRecord.objects.filter(snapshot_id=specimen['snapshot'], actor=maker, kind='receipt').exists())
         self.assertFalse(FactoryProgress.objects.filter(work_id=specimen['work']).exists())
         self.assertFalse(PayrollReview.objects.filter(request__case=case).exists())

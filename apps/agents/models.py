@@ -47,3 +47,26 @@ class FileDraftReview(AppendOnly):
     summary = models.TextField()
     gaps = models.JSONField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PMODocumentCheck(models.Model):
+    """An advisory comparison tied to one private file and one native record."""
+
+    upload = models.ForeignKey(CaseUpload, on_delete=models.PROTECT)
+    witness = models.ForeignKey('core.Evidence', null=True, on_delete=models.PROTECT)
+    change_version = models.ForeignKey('pmo.ChangeVersion', null=True, on_delete=models.PROTECT)
+    status = models.CharField(max_length=16, default='queued', db_index=True)
+    result = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True)
+    finished_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=(
+                models.Q(witness__isnull=False, change_version__isnull=True)
+                | models.Q(witness__isnull=True, change_version__isnull=False)
+            ), name='pmo_doc_check_one_subject'),
+            models.UniqueConstraint(fields=['witness', 'upload'], name='pmo_doc_check_witness_file'),
+            models.UniqueConstraint(fields=['change_version', 'upload'], name='pmo_doc_check_change_file'),
+        ]
