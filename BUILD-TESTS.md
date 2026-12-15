@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Billing questions, explicit follow-ups and PMO project access
+
+The previous release at 3a6783b7e passed all 11 GitHub jobs and was merged through PR 369. Both Railway environments matched its application sources. Production Chromium passed 64 Chidi desktop turns, 14 Finance mobile report turns, eight mobile template turns, 18 Tola mobile turns and the six-question Finance rehearsal. The signed-in Finance Lead copied the draft and downloaded a 14-sheet workbook. The median visible Chidi desktop response was 705 ms. Two dictation passes used synthetic microphone input. The real presenting microphone still needs a local sound check.
+
+The next increment ran on disposable Railway PostgreSQL with overlapping suites. The main 137 checks passed. The payment and aging set passed 19 checks, Finance station phrasing and workflow coverage passed 55, and 16 project and priority checks passed. The 32 signed billing, client receipt, readiness and phrasing checks passed after the fixture used the current human signature reaffirmation. The 58 daily briefing and operations checks also passed. A first invocation used a nonexistent comparison module. It was corrected and the full named suite reran. The integration run against the parallel Finance sources at 6f4efb4a2 passed 91 checks for ledger movements, journals, invoice registers, corrections and templates. No production transaction, approval or client delivery was performed.
+
 ## 15 December 2026 · Production report rehearsal and active assignments
 
 With 9f9f896f0 in both environments, the production Chromium rehearsal passed 62 Finance desktop turns, 14 Finance mobile report turns, eight mobile template turns and 16 PMO phone turns. It checked the full PMO priorities and escalation view, cancelled both quoted intake previews and verified the pre-existing release record. Chidi’s median visible desktop answer was 820 ms. Inspected all three listed QuickBooks files. The workbook download checks covered 14 sheets, three statements and explicit missing inputs. The private draft answer appeared in 826 ms on desktop and 560 ms at phone width. Those times exclude the subsequent download. Tola’s first priority turn took 5,360 ms and the project list took 1,570 ms. No live posting, decision or delivery was requested.

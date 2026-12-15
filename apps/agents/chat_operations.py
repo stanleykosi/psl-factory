@@ -117,6 +117,12 @@ def _route(conversation, question, active, state, files):
         return 'lines'
     if chat_processes.matches(conversation, question, state if active == 'processes' else {}):
         return 'processes'
+    if conversation.persona == 'chidi':
+        from . import chat_accounting
+        if chat_accounting.export_request(question):
+            return 'accounting'
+        if chat_lines.finance_request(conversation, question, state if active == 'lines' else {}):
+            return 'lines'
     if (active == 'books' and state.get('reports') and chat_books.has(chat_books.ADVICE, q)
             and not re.search(r'\b(?:dashboard|tasks?|assignments?|start|approv\w*|projects?|generate|prepare|send|pay)\b', q)
             and re.search(r'\b(?:these|those|that|this|balances?|numbers?|check|suggest|recommend|stands? out|risks?|red flags?)\b', q)):
@@ -326,6 +332,12 @@ def _reply_data(turn, reply, name):
 
 
 def _record(turn, reply, name, claim):
+    # An invoice readiness question can lead to a native preparation proposal.
+    # Only the existing line service can recheck it and accept the next confirmation.
+    if (name == 'briefing' and turn.conversation.persona == 'chidi' and reply.state.get('invoice_ready')
+            and reply.state.get('flow') == 'start' and reply.state.get('asking') == 'confirm'
+            and reply.state.get('line') == 'pmo-finance/v1'):
+        name = 'lines'
     values = _reply_data(turn, reply, name)
     if claim.update(**values):
         event(turn.conversation.actor, turn.conversation.case, 'assistant.operation',
@@ -473,7 +485,7 @@ def download(turn, *, invoice=False):
                for s in turn.operation['result']['links']):
         raise Http404
     if invoice:
-        if name != 'lines' or state.get('flow') != 'billing_receipt' or state.get('action') != 'pdf':
+        if name != 'lines' or state.get('flow') != 'billing_receipt' or state.get('action') not in ('pdf', 'status'):
             raise Http404
         from . import chat_line_billing
         return chat_line_billing.download(turn.conversation, state)

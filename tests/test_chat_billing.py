@@ -34,6 +34,8 @@ class BillingRouting(SimpleTestCase):
         room = SimpleNamespace(persona='chidi')
         for request, intent in (
                 ('What are the billing stages?', 'billing'), ('Check invoice PSL-INV-2026-0001', 'billing'),
+                ('What happened to INV 0001?', 'billing'), ("Open Harbourline's first invoice.", 'billing'),
+                ('Show me invoice P S L I N V two zero two six zero zero zero one', 'billing'),
                 ('Email this invoice', 'billing'), ('Download invoice PDF', 'billing'),
                 ('Show usage invoices', 'billing'), ('Check usage invoice PSL-INV-2026-0002', 'billing'),
                 ('Prepare a usage invoice', 'start'),
@@ -45,6 +47,13 @@ class BillingRouting(SimpleTestCase):
             with self.subTest(request=request):
                 self.assertEqual(lines.intent(room, request, {}), intent)
         self.assertNotEqual(lines.intent(SimpleNamespace(persona='tola'), 'Download invoice PDF', {}), 'billing')
+        from apps.agents.chat_invoice_lookup import question
+        self.assertEqual(question('what happened to inv 0001'), {'suffix': '0001'})
+        self.assertEqual(question('show me invoice p s l i n v two zero two six oh zero oh one'),
+                         {'number': 'PSL-INV-2026-0001'})
+        for phrase in ('send inv 0001', 'approve invoice 0001', 'show invoice for approval',
+                       'open my invoice for payment', 'show invoice for quickbooks', 'inv 0001 and inv 0002'):
+            self.assertFalse(question(phrase))
 
 
 @override_settings(**rules.EMAIL)
@@ -89,6 +98,18 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
         self.assertTrue(lines.current(self.staff, stages.state))
         status = ask(self.room, f'Check invoice {self.number}')
         self.assertIn('no recorded send', status.answer)
+        self.assertIn('Due ', status.answer)
+        self.assertIn('Issued ', status.answer)
+        self.assertTrue(any(link['download'] for link in status.links))
+        customer = self.issue.invoice.preparation.coverage.customer.replace('-', ' ')
+        suffix = self.number.split('-')[-1]
+        for lookup in (f'What happened to INV {suffix}?', f"Open {customer}’s first invoice.",
+                       f'Show me the latest invoice for {customer}'):
+            result = ask(self.room, lookup)
+            self.assertEqual(result.state.get('issue_id'), self.issue.pk, result.answer)
+            self.assertNotIn('confirmation', result.state)
+            self.assertIn(self.number, result.answer)
+        self.assertFalse(InvoiceSend.objects.exists())
         self.assertIn({'label': 'Tax', 'value': 'Not applied', 'detail': ''}, status.metrics)
         self.assertNotIn(self.number, ask(self.room, 'Check invoice PSL-INV-2001-1234', status).answer)
         with transaction.atomic():
@@ -136,12 +157,18 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
     def test_staff_api_download_ownership_and_single_durable_email(self):
         lead, member = admit_department(self.lead, self.case, 'finance-lead', member=True)
         room = conversation(lead, self.case, 'chidi')
+        card = assistant.reserve(lead, room.pk, uuid4(), f'Show me invoice {self.number}')
+        self.assertEqual(card.status, 'answered')
+        direct = f'/api/v1/assistant/turns/{card.pk}/invoice.pdf'
+        self.assertIn(direct, [link['url'] for link in card.operation['result']['links'] if link['download']])
         pdf = assistant.reserve(lead, room.pk, uuid4(), f'Download invoice PDF {self.number}')
         self.assertEqual(pdf.status, 'answered', pdf.answer)
         url = f'/api/v1/assistant/turns/{pdf.pk}/invoice.pdf'
         self.client.force_login(member)
         self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get(direct).status_code, 404)
         self.client.force_login(lead)
+        self.assertIn(self.number, rules.text_of(self.client.get(direct).content))
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'application/pdf')
@@ -160,6 +187,7 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
         self.assertEqual(InvoiceSend.objects.get().operation_key, key)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get(direct).status_code, 404)
         # A team member can read the assigned project but cannot send a client email.
         employee = conversation(member, self.case, 'chidi')
         denied = ask(employee, f'Email invoice {self.number}')

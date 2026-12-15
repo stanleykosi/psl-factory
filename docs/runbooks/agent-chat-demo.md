@@ -27,6 +27,18 @@ In Tola, put **Log an issue from this email** or **Create a change request from 
 
 Ask **What escalations are waiting for me?** to check up to five recent active escalations. On an escalation, ask **Show escalation decision**. Check who raised the issue, their reason and the decision role. A person can only act with current authority. An approved escalation still needs a separate review of the message. Ask **Show escalation message** to inspect the draft.
 
+## From an overdue balance to the original invoice
+
+Try **What’s overdue?** and **Who should we chase first?** Chidi reads PSL’s invoice register, uses the registered due date and subtracts applied payments. Amounts with uncertain aging stay outside the overdue subtotal. The proposed order applies to the checked page. **Next balances** continues through a larger register. A pending reminder has no delivery receipt yet. Preparing a follow-up list contacts nobody.
+
+Ask **Which customers are overdue?** for the separate QuickBooks aging report. It can include journals and credits. **What did a client pay this month?** asks for the customer name. Chidi separates verified receipts from amounts already applied to invoices. If you open the suggested QuickBooks date range, you’re checking the company’s payment list for that period. Confirm the transaction and the customer before relying on a match.
+
+Say **Which milestones are ready to invoice?** or **What can we invoice now?** Choose **Prepare it** only if one stage is available. Otherwise use the item number. At the preparation proposal, check its source and say **Cancel** during a live demonstration. Issuing an invoice, approving it and sending it to a client are separate decisions.
+
+For an issued invoice, give its full number or say the digits individually after **Show me invoice**. A short reference such as **What happened to INV 0001?** may need the issue year. You can also ask for a customer’s first or latest invoice. Open the PDF directly from a verified result. After a send or correction, ask for the current invoice again.
+
+Use **Check ledger reference** with an exact reference from the submitted source. **Which accounts aren’t mapped?** reads the selected mapping or asks for a work item. **Show unit totals** needs the exact private work number. Payroll inputs still come from the assigned source department.
+
 ## More questions for Chidi
 
 1. Ask **What do I have left to do?** Chidi checks the signed-in person’s work. Show the number of workspaces, any coverage warning and one suggested action. If the queue is empty and Chidi mentions last month’s records, ask **What’s missing?** Chidi checks those inputs without assigning work.

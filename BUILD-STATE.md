@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Ask about client payments and invoice preparation
+
+Chidi’s daily check includes signed stages available to prepare and the known outstanding balance on issued invoices. A user can ask which milestones are ready, choose a stage and inspect the exact proposal before confirming. The client payment view separates verified money received, amounts applied to invoices, reported payments awaiting checks and remaining debt. Overdue subtotals cover only the displayed verified rows, separated by currency and amount basis. The status card can open the registered invoice and download the current PDF.
+
 ## 15 December 2026 · Personal and team assignments in chat
 
 Use Show my assignments or Show team assignments in either department. Active work is filtered by the person’s current role and workspaces before paging. Tola and Chidi can go forward and back through those lists. Open a numbered item to see the full review, record a note and confirm. A change of assignee invalidates the earlier view. The signed-in dashboard retains completed work.

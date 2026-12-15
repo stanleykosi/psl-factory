@@ -21,6 +21,7 @@ from .chat_line_inputs import (
 from .chat_line_tools import (
     BACK, NEXT, Flow, Stop, Unavailable, attachment, cache_read, cases, command_text, current_reads, invoke, normal,
 )
+from .chat_report_intents import MONTH, dates, today_local
 from .chat_types import Reply
 
 
@@ -141,7 +142,54 @@ def pmo_followup(conversation, question, previous):
     return question
 
 
+_MONTH = r'(?:(?:' + MONTH + r')(?: 20\d\d)?|(?:this|last|previous) month)'
+_WHEN = r'(?:' + _MONTH + r' )?'
+_READ = r'(?:show|review|check|open|inspect)(?: me)? (?:the |my |our |this )?'
+_FINANCE_REQUESTS = (
+    # A spoken request can open a picker or a packet. It never supplies a verdict.
+    (_READ + r'asset register|why is depreciation this amount', 'Show fixed asset schedule'),
+    (_READ + _WHEN + r'(?:fixed )?asset schedule', 'Show fixed asset schedule'),
+    (r'(?:start|prepare|build) (?:the |a )?' + _WHEN + r'(?:fixed )?asset schedule', 'Start a fixed asset schedule'),
+    (r'break down (?:the |our )?' + _WHEN + r'income by (?:client|customer)', 'Prepare an income schedule'),
+    (r'which schedules are missing from (?:the |our )?accounts workbook', 'Show inventory schedule'),
+    (r'does this extra income count twice', 'Show income schedule'),
+    (r'(?:what|which) ledger references are waiting (?:for|on) me', 'Show my ledger reference'),
+    (r'what (?:s|is) waiting (?:for|on) me on (?:the |my )?' + _WHEN + r'accounts|'
+     r'(?:approve|review) (?:the |my )?' + _WHEN + r'source and mapping',
+     'Show the review packet · accounting preparation'),
+    (_READ + _WHEN + r'(?:business unit|bu|unit) totals', 'Show BU aggregate'),
+    (r'(?:add|bring) ' + _WHEN + r'(?:payroll|staff costs) (?:to|into) (?:the )?(?:bu|business unit) totals',
+     'Review business unit inputs; mode: Reviewed staff match'),
+    (r'review (?:the |this |our )?(?:cash (?:flow )?)?forecast', 'Show forecast scenario'),
+)
+
+
+def finance_request(conversation, question, previous):
+    """Translate whole staff requests only. Never interpret evidence, a file caption or a field as a command."""
+    if (conversation.persona != 'chidi' or previous.get('attachments')
+            or previous.get('asking') not in (None, 'line', 'work', 'project', 'recheck')):
+        return ''
+    text = command_text(question)
+    if actions.ledger_reference(text):
+        return 'Show ledger reference'
+    q = normal(text)
+    q = re.sub(r'^(?:(?:chidi|please|can you|could you|would you|help me) )+', '', q)
+    q = q.removesuffix(' please')
+    work_id = actions.work_ref(text)
+    if work_id:
+        q = re.sub(r' (?:for )?work (?:number )?' + str(work_id) + '$', '', q)
+    for pattern, command in _FINANCE_REQUESTS:
+        if re.fullmatch(pattern, q):
+            if work_id:
+                if not command.startswith('Show'):
+                    return ''
+                command += f' for work #{work_id}'
+            return command + question[len(text):]
+    return ''
+
+
 def intent(conversation, question, previous):
+    question = finance_request(conversation, question, previous) or question
     question = pmo_followup(conversation, question, previous)
     if previous.get('asking') in (None, 'work', 'project', 'line', 'recheck'):
         question = numbered(conversation, question)
@@ -322,6 +370,16 @@ def route(conversation, question, previous, key, hint):
                                  + quotes + '\n\n' + result.answer)
             return result
     readiness = conversation.persona == 'tola' and READINESS_QUESTION.fullmatch(normal(command_text(question)))
+    spoken = finance_request(conversation, question, previous)
+    requested_period = None
+    reference = actions.ledger_reference(command_text(question)) if spoken else ''
+    if spoken:
+        original = normal(command_text(question))
+        if not reference and has(_MONTH, original):
+            periods = dates(original, today_local(), 'accounts')
+            if len(periods) == 1:
+                requested_period = periods[0][0]
+        question = spoken
     question = pmo_followup(conversation, question, previous)
     if previous.get('asking') in (None, 'work', 'project', 'line', 'recheck'):
         question = numbered(conversation, question)
@@ -344,6 +402,10 @@ def route(conversation, question, previous, key, hint):
         if mode == 'start' and not line:
             mode = 'browse'
         state = {'flow': mode, 'line': line}
+        if reference:
+            state['ledger_reference'] = reference
+        if requested_period:
+            state['requested_period'] = requested_period
         if mode == 'browse' and conversation.persona == 'tola' and (topic := pmo_menu(normal(command_text(question)))):
             state['topic'] = topic
         if previous.get('attachments') and not previous.get('asking'):
@@ -352,7 +414,7 @@ def route(conversation, question, previous, key, hint):
         if mode in ('start', 'status', 'action', 'payment', 'project'):
             seed(flow, line, hint)
         if mode in ('status', 'action'):
-            actions.plan(flow, previous, hint)
+            actions.plan(flow, {} if requested_period or reference else previous, hint)
             if readiness and flow.state.get('line') == RELEASE and flow.state.get('action') == 'preview':
                 flow.state['readiness_question'] = True
         if mode == 'service_activity':
@@ -431,6 +493,10 @@ def current(conversation, state):
             return bool(conversation.persona == 'tola' and cases(conversation).filter(pk=case_id).exists()
                         and issues.issue_records(issues.project(actor, case_id)).filter(pk=state['issue_id']).exists())
         if flow == 'start':
+            if 'invoice_ready' in state:
+                from . import chat_invoice_readiness
+                if not chat_invoice_readiness.proposal_current(conversation, state):
+                    return False
             if line not in catalogue(conversation.persona):
                 return False
             if line == BID:

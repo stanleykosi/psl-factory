@@ -3,6 +3,7 @@ import re
 
 from apps.core.presentation import workspace_name
 from apps.core.project_list import summaries
+from apps.core.read_observation import read_observation
 from apps.core.workbench import project_listing
 from apps.documents.contracts import digest
 from apps.identity.factory_access import project_cases
@@ -27,7 +28,9 @@ def request(q, previous):
         r'|(?:show (?:me )?|what are )?(?:our |my |the )?(?:next |upcoming )?(?:project )?milestones', q))
 
 
+@read_observation
 def _read(conversation, scope, page):
+    """Share repeated policy and role reads only while observing this page."""
     cache = getattr(conversation, '_chat_read_cache', {})
     key = ('projects', conversation.pk, page)
     if key in cache:

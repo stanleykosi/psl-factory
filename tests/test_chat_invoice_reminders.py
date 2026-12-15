@@ -96,6 +96,27 @@ class ReminderChat(TestCase):
         return add_evidence(self.actor, self.case.pk, 'payment_reminder_receipt', json.dumps(body),
                             'synthetic:channel', rev(self.case))
 
+    def test_balances_count_only_confirmed_delivery_and_invalidate_the_old_answer(self):
+        from apps.agents import chat_payment_overview
+        from apps.core.models import Case
+
+        scope = Case.objects.filter(pk=self.case.pk)
+        self.activate_delivery('manual_evidence')
+        released = self.release(self.draft())
+        before = chat_payment_overview.reply(self.room, scope, 'what s overdue', {})
+        self.assertIn(self.issue.number.number, before.answer)
+        self.assertIn('Test delivery confirmations · 0', before.answer)
+        self.assertNotIn('last confirmed', before.answer)
+        self.evidence()
+        prompt = ask(self.room, 'Record reminder delivery; outcome: Delivered; reference: proof-ref', released)
+        self.confirm(ask(self.room, 'Option 1', prompt), 'Confirm reminder outcome')
+        self.assertFalse(chat_payment_overview.current(self.room, scope, before.state))
+        after = chat_payment_overview.reply(self.room, scope, 'who should we chase first', {})
+        self.assertIn('Test delivery confirmations · 1 · last confirmed', after.answer)
+        self.assertIn('Draft payment reminder ' + self.issue.number.number, after.suggestions)
+        self.assertNotIn('billing@example.invalid', after.answer)
+        self.assertNotIn('proof-ref', after.answer)
+
     def test_manual_reservation_never_means_delivered_and_needs_exact_receipt(self):
         self.activate_delivery('manual_evidence')
         saved = self.draft()

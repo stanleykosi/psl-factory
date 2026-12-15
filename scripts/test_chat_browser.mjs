@@ -396,6 +396,28 @@ try {
     }
   }
   if(agent==='chidi'){
+    if(live && running('finance')) {
+      for(const [id, question, expected, title] of [
+        ['late PSL', "What’s overdue?", /PSL payment records/i, 'Overdue invoices'],
+        ['follow up', 'Who should we chase first?', /PSL payment records/i, 'Suggested payment follow-ups'],
+        ['client payment question', 'What did a client pay this month?', /which client/i, 'Payment history'],
+        ['milestones ready', 'Which milestones are ready to invoice?', /signed|billing/i, 'Milestone billing'],
+        ['billing ready', 'What can we invoice now?', /signed|billing/i, 'Invoice readiness'],
+      ]) {
+        const item = await ask(id, question, expected, 'briefing');
+        assert.equal(item.reply.result.title,title);
+        assert(!item.reply.started_work_id);
+      }
+      const books = await ask('ledger ageing','Which customers are overdue?',/past due/i,'books');
+      assert(books.reply.result.metrics.length>=3 && !books.reply.started_work_id);
+      for(const [id, question, expected] of [
+        ['references awaiting review','What ledger references are waiting for me?',/reference|ledger|work/i],
+        ['unmapped accounts','Which accounts aren’t mapped?',/account|work|mapping|source/i],
+      ]){
+        const reading=await ask(id,question,expected,'lines');
+        assert(!reading.reply.started_work_id);
+      }
+    }
     if(live && running('files')){
       const inventory=await ask('inventory','What can you see in QuickBooks?',/record types|chart has/i,'books');
       assert(!/Partial|Unavailable/i.test(inventory.reply.result.status), 'inventory incomplete');

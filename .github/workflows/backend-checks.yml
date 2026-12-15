@@ -147,6 +147,7 @@ jobs:
               tests.test_assistant_open_conversation
               tests.test_chat_report_register tests.test_finance_register
               tests.test_chat_files tests.test_chat_overdue tests.test_chat_questions tests.test_chat_payments
+              tests.test_chat_client_payments tests.test_chat_invoice_readiness tests.test_chat_finance_phrasing
               tests.test_chat_issue_overview tests.test_chat_count_recovery
           - group: Signed reports and sales
             suites: >-

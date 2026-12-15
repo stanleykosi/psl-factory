@@ -6,6 +6,10 @@ Finance code through PR 377 is on main. The two Railway environments also ran th
 
 ## 15 December 2026 · Finance from signed postings to reviewed reports
 
+## 15 December 2026 · Rehearse the invoice and payment questions
+
+Use [the presentation guide](docs/runbooks/agent-chat-demo.md). The release at PR 369 put the staff chat and page retirement on main. In the extended Finance journey ask about overdue PSL invoices, ask for a customer’s receipts and switch to the separate QuickBooks aging report. On a signed project, inspect the invoice preparation proposal and cancel in a real company. Use a disposable Railway test database for confirmation, approval or send rehearsals. The separate recovery process still needs its login and recovery templates. Do not restore the retired staff site.
+
 ## 15 December 2026 · Present the live Finance and PMO paths
 
 Use docs/runbooks/agent-chat-demo.md. On the presenting laptop, set up dictation before screen sharing. Follow What do I have left to do? with Show my assignments or Show team assignments to separate the queues. The private November draft has unresolved input groups. Keep it labelled incomplete. Use the Railway rehearsal script to repeat both role journeys after a release.

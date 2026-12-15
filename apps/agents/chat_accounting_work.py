@@ -4,6 +4,7 @@ from django.db import transaction
 from apps.core.factory_api import accounting, accounting_work
 from apps.core.services import lock_case
 from apps.finance import analysis
+from apps.finance.rules import decimal
 from apps.workflows import factory_accounting as native
 
 from . import chat_accounting_intake as intake, chat_line_actions as actions
@@ -84,8 +85,10 @@ def manage(f):
     return _status(f, f.read(accounting_work.detail, row.pk), 'The request was recorded. Here is the current position.')
 
 
-def _source_review(case, pk):
+def _source_review(case, pk, period=None):
     source = analysis.source_for(case, pk)
+    if period and {row.get('period') for row in source.batch.rows} != {period}:
+        raise Unavailable(f'I can’t verify this trial balance for {period}. Select a source for that exact month.')
     review = analysis.current_review(case, 'source', source=source)
     if not review['valid']:
         raise Unavailable('This source still needs a current Finance approval. Check the source review before mapping it.')
@@ -97,7 +100,10 @@ def mapping(f):
     pk = f.choose('source_id', 'Current source',
                   [(s['id'], f"Source #{s['id']} · {s['label']}", str(s['id'])) for s in sources],
                   empty='There’s no current source to map. Upload a trial balance and complete the source review first.')
-    review = _source_review(f.case, pk)
+    period = f.state.get('requested_period')
+    review = _source_review(f.case, pk, period)
+    if period:
+        f.facts.append(('Period', period))
     f.facts.append(('Source approval', f'#{review}'))
     available = source_rows(f, 'adjustment_ids', pk)
     adjustments = f.several('adjustment_ids', 'Reporting adjustments',
@@ -106,10 +112,11 @@ def mapping(f):
     f.confirm('Confirm mapping', [body, pk, review], 'I’ll prepare a mapping preview without posting to the ledger.')
     with transaction.atomic():
         case = lock_case(f.actor, f.case.pk, 'finance.calculate', f.case.revision)
-        if _source_review(case, pk) != review:
+        if _source_review(case, pk, period) != review:
             raise Unavailable('The source approval changed. Check it again before continuing.')
         made = invoke(f.actor, accounting.map_source, str(case.pk), pk, body=body)
-        f.state = dict(flow='accounting', action='map', line=native.DEFINITION, case_id=str(case.pk), source_id=pk)
+        f.state = dict(flow='accounting', action='map', line=native.DEFINITION, case_id=str(case.pk),
+                       source_id=pk, mapping_id=made['id'])
         note = f.read(accounting.mapping, str(case.pk), made['id'])
     summary = [f"{note['entity']} · {note['period']} · amounts in {note['currency']}. No ledger entry was posted."]
     if note['findings']:
@@ -123,4 +130,37 @@ def mapping(f):
     return Reply('\n'.join(summary), title=f"Accounting mapping #{note['id']}",
                  status='Needs attention' if note['findings'] else 'Preview ready',
                  metrics=[metric('Source', f'#{pk}'), metric('Findings', len(note['findings']))],
-                 state=f.state, links=f.links, suggestions=['Start accounting preparation'])
+                 state=f.state, links=f.links, suggestions=['Which accounts aren’t mapped?', 'Start accounting preparation'])
+
+
+def mapping_checks(f):
+    """Read a current mapping, either just prepared here or attached to selected accounting work."""
+    if f.state.get('work_id') or not f.state.get('mapping_id'):
+        row = actions.select(f)
+        panel = f.read(accounting_work.detail, row.pk)
+        if not panel['mapping_id']:
+            return _status(f, panel, 'I don’t have a mapping for this work yet.')
+        f.state['mapping_id'] = panel['mapping_id']
+    note = f.read(accounting.mapping, f.state['case_id'], f.state['mapping_id'])
+    rows = note['rows']
+    gaps = [r for r in rows if not r['report_line']]
+    unknown = [r for r in rows if r['amount'] is None]
+    zero = [r for r in rows if r['amount'] is not None and decimal(r['amount']) == 0]
+    detail = [f"{note['entity']} · {note['period']} · {note['currency']} · source #{note['source_id']}"]
+    if note['has_more_rows']:
+        detail.append(f"Partial check. These counts cover the first {len(rows)} rows only.")
+    if f.state['action'] == 'unmapped':
+        detail.append(f'{len(gaps)} of {len(rows)} rows have no unique report line.')
+        show = gaps
+    else:
+        detail.append(f'{len(zero)} rows carry an explicit zero. {len(unknown)} have an unknown amount. '
+                      'I keep missing figures blank. I can’t infer a workbook formula from those blanks.')
+        show = unknown + zero
+    for r in show[:12]:
+        amount = r['amount'] if r['amount'] is not None else 'Unknown'
+        origin = 'Missing source row' if r['origin'] == 'missing_source' else f"Source line {r['source_line']}"
+        detail.append(f"• {display(r['account'])[:90]} · {amount} · {origin} · {r['report_line'] or 'Unmapped'}")
+    if len(show) > 12:
+        detail.append(f'Showing 12 of {len(show)} matching rows.')
+    return Reply('\n'.join(detail), title=f"Accounting mapping #{note['id']}", status='Mapping check',
+                 state=f.state, links=f.links, suggestions=['Which accounts aren’t mapped?', 'Are any amounts missing?'])
