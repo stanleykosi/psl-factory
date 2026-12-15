@@ -1,4 +1,10 @@
 {
+  "finance_sales_sources_20261215": {
+    "completed": "A single reviewed year-to-date journal split can supply sales to two reports. Issued invoices and applied cash flow into receivables and the next forecast. Each source and signed report has a separate history.",
+    "current": "Recheck changed books using the signed edition, validate the corrected source and request a new draft. Preserve the first publication and route changed figures for review.",
+    "next": "Finance should confirm differences against one approved close, including customer and service attribution, business-unit allocations, outstanding debt and dates. No live sign-off or client delivery was performed.",
+    "evidence": "See BUILD-TESTS.md for the synthetic Railway results, browser journeys and read-only production evidence."
+  },
   "finance_outcomes_20261213": {
     "completed": "Six Finance Lead choices. All four synthetic reports reached approval with live model receipts. Verified usage to internal invoice issue, allocation, receivables and cash planning. Connected read-only accounting review, account matching and human confirmation of dated source schedules.",
     "current": "The production grant and private April template index were checked. Review the accounting differences with Finance. The tested company books do not establish an invoice-to-payment match or a business-unit split by themselves.",

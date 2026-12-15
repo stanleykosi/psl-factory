@@ -1,3 +1,9 @@
+## 15 December 2026 · Finance from signed postings to reviewed reports
+
+See [Finance generation](docs/lines/FINANCE-GENERATION.md) for the six Start work choices, the sales worksheet, invoice handoff and corrections. Use the company workspace as Finance Lead for the connected books. The review sits within management accounts and business-unit financials. One accepted sales breakdown feeds both. A later correction needs a separate draft, review and approval. Keep the private input pack and the April comparisons outside the repository.
+
+Before a real close, obtain the source owners’ sales splits, delivery evidence, payroll totals, shared-cost weights, monthly targets, cash adjustments, outside invoices, applications of payments and the dated spending and collections plan. Review account differences against the signed close. The accounting provider cannot decide these classifications. No provider write, client email or real report approval is part of this acceptance.
+
 ## 15 December 2026 · Template comparison demo
 
 Ask “Match QuickBooks to the template for last month”, “Which accounts did not match?”, “Show sales by month” and “Which checks need attention?”. The private Excel includes separate account matches, monthly checks and, where fully reconciled, posted sales. This evidence file cannot be imported as a report. For a draft use “Go ahead anyway”. To change a real input, use the separate Finance review with the authorised person’s confirmation.

@@ -1,5 +1,11 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Finance evidence and corrections
+
+In the two company reports, a Finance Lead can review a year-to-date sales sheet generated from the connected company's postings. Signed splits reconcile to each journal and to each monthly income account. Accepted rows feed the same report calculations and approved daily sales view as file intake. The sales worksheet joins the cost, position, customer debt and bank schedules as an alternative to preparing a separate source file. See [the operating guide](docs/lines/FINANCE-GENERATION.md).
+
+The company invoice register can now supply verified project invoices, allocations and corrections to receivables. A five-month cash forecast uses approved outstanding amounts. The payment record, external delivery and recognition of income are distinct decisions. External sources, historic allocations and confirmation of period adjustments are still needed for live reports.
+
 ## 15 December 2026 · Private template comparison
 
 Chidi can compare the live company ledger with the registered Finance template for management accounts and business-unit reports. The comparison distinguishes opening and closing account matches, typed monthly statements, mapped postings and missing classifications. Ask for unmatched accounts, monthly sales or open checks using the same reading. The private workbook gives an audit trail for the conversation while leaving Finance inputs and editions unchanged.

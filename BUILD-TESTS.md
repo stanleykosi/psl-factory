@@ -1,5 +1,17 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Finance integration evidence
+
+GitHub PR 360 passed 6,245 frontend tests and both backend suites. PR 374 passed 6,247 frontend tests, 225 backend checks and 35 additional regressions. Both passed GitGuardian. Railway on 6d3e44d passed 81 PostgreSQL tests, type checking and 310 frontend tests. The combined register and chat snapshot ad18443c1 passed 113 tests on PostgreSQL 16, migration drift, type checking and 353 frontend tests across 14 suites.
+
+The design browser started from an independent debt control and waited for missing input. A Finance Lead selected three synthetic invoices. Applied cash reduced ₦11,825 to ₦5,375. Only the two unpaid invoices contributed to January's cash plan. Receivables passed both checks and the forecast passed all four. Finance submitted, approved and downloaded both workbooks. Both publication hashes matched. Six unique live OpenRouter receipts covered O01, A03 and A05 across the two runs. During a parallel deployment a changed source blocked review. Restoring the exact register restored the checks.
+
+Production read-only comparisons covered the trial balance, monthly income, financial position, cash statements, ageing, bank candidates, transaction counts and the available file inventory. No customer names, company amounts or access tokens belong in these records. Synthetic PostgreSQL assertions and live provider receipts are distinct checks.
+
+GitHub PR 375 passed 6,249 frontend tests, the 225 and 35 backend suites and GitGuardian. Railway on 6eb5e76f8 passed 87 PostgreSQL and 354 frontend tests. The combined 8bb860e43 snapshot passed 122 PostgreSQL and 357 frontend tests across 14 suites, with no migration drift or type errors. On production the April and November year-to-date sales worksheets reopened with one unique journal reference per source row. All nine accounting comparisons passed for both periods. The optional notes matched those exact rows in memory. No report records changed.
+
+In the design browser, an unchanged signed forecast refused a duplicate draft. The chooser disconnected before an upload was saved. The same Railway intake service accepted a seven-row replacement in the synthetic workspace. A ₦250 rise in January spending reduced all five monthly closing figures by exactly ₦250. The original signed file still matched its publication hash. O01, A03 and A05 returned three new live OpenRouter receipts. The correction started as a separate draft with four passing checks.
+
 ## 15 December 2026 · Template comparison and wider chat checks
 
 Railway completed the earlier 275-case PostgreSQL run, then 49 template, sales, recovery and correction cases and 54 workbook, ledger and month-end tests. A focused run of 24 private analysis tests passed. The synthetic workbook checks reopened cells with signed values, blanks and explicit zeroes. Browser-facing endpoints checked that refresh, scope change, loss of consent, a superseded layout and a replaced source cannot disclose the earlier analysis. Follow-ups read the same snapshot without another Intuit call. The checks cover 49 chat modules in CI.
