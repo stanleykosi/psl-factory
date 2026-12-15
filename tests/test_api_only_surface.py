@@ -2,6 +2,8 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.template import TemplateDoesNotExist
+from django.template.loader import get_template
 from django.test import Client, TestCase, override_settings
 from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 
@@ -50,6 +52,12 @@ class ApiOnlySurfaceTests(TestCase):
         rejected = self.client.post(inbox, {}, content_type='application/json')
         self.assertEqual(rejected.status_code, 403)
         self.assertEqual(rejected.json(), {'held': 'source_intake_authentication_scope_or_policy'})
+
+    def test_staff_application_cannot_load_retired_page_templates(self):
+        for template in ('home.html', 'identity/staff_accept.html', 'factory/detail.html',
+                         'finance/invoice_inbox.html', 'workbench/projects.html', 'agents/uploads.html'):
+            with self.subTest(template=template), self.assertRaises(TemplateDoesNotExist):
+                get_template(template)
 
     def test_pages_and_static_assets_are_unavailable_with_a_valid_session(self):
         self.client.force_login(self.actor)

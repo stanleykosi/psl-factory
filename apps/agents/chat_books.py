@@ -207,7 +207,7 @@ def _link_accounts(reports, chart):
                 row['account_code'] = chart.get(row['account_id'], '')
 
 
-def report_evidence(conversation, kind, period, *, cutoff='', fresh=False):
+def report_evidence(conversation, kind, period, *, cutoff='', fresh=False, cache_only=False):
     """Read a comparable control for the native template. Never fill a missing PSL classification."""
     empty = dict(available=False, pin='', figures=[], gaps=[], as_of='', note='')
     if kind not in REPORT_INPUTS:
@@ -223,7 +223,7 @@ def report_evidence(conversation, kind, period, *, cutoff='', fresh=False):
             requests['chart'] = ('chart',)
         for name in {'accounts': ['Budget'], 'units': ['Class', 'Department'], 'receivables': ['Invoice', 'Payment']}.get(kind, []):
             requests[name] = ('count', name)
-        result = books.observe(conversation, requests, fresh=fresh)
+        result = books.observe(conversation, requests, fresh=fresh, cache_only=cache_only)
     except (ValueError, ValidationError, PermissionDenied):
         return dict(empty, note='I couldn’t verify the QuickBooks controls for this period.')
     data = result['data']
@@ -240,7 +240,8 @@ def report_evidence(conversation, kind, period, *, cutoff='', fresh=False):
         gaps.insert(0, 'QuickBooks left ' + ', '.join(f['label'].lower() for f in figures if f['amount'] is None)[:160] +
                     ' blank. I’ve left those figures unknown.')
     gaps.append(GAPS[kind])
-    note = ('Sandbox' if result['sample'] else 'QuickBooks') + ' · ' + _label(start, end) + ' · ' + _as_of(result) + '.'
+    stamp = ('Cached reading · ' if cache_only else '') + _as_of(result)
+    note = ('Sandbox' if result['sample'] else 'QuickBooks') + ' · ' + _label(start, end) + ' · ' + stamp + '.'
     return dict(available=any(f['amount'] is not None for f in figures), pin=result['pin'], as_of=_as_of(result),
                 note=note, figures=figures, gaps=gaps, start=start, end=end,
                 accounts=ledger_accounts(data.get('TrialBalance')) if kind == 'accounts' else {},

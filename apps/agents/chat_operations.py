@@ -385,7 +385,7 @@ def reserve(conversation, key, question, files):
     if not created:
         raise ValidationError('This request key has already been used.')
     cached = (engine.cached_reply(conversation, question, state, str(key))
-              if name == 'books' and state is not None and not files else None)
+              if defer and name in ('books', 'reports') and not files and not follow_up else None)
     if not defer or cached is not None:
         reply = cached
         if reply is None:

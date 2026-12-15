@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Private drafts after matching the books
+
+Chidi can finish a follow-up comparison or an incomplete report directly from the encrypted QuickBooks cache. The same workspace, dates, report, source selection and current Finance authority must still apply. An explicit refresh or a missing entry goes to the worker. The time in a cached reading belongs to its source. Each staff server process also loads the API routes before taking its first request.
+
 ## 15 December 2026 · Ask about client payments and invoice preparation
 
 Chidi’s daily check includes signed stages available to prepare and the known outstanding balance on issued invoices. A user can ask which milestones are ready, choose a stage and inspect the exact proposal before confirming. The client payment view separates verified money received, amounts applied to invoices, reported payments awaiting checks and remaining debt. Overdue subtotals cover only the displayed verified rows, separated by currency and amount basis. The status card can open the registered invoice and download the current PDF.
