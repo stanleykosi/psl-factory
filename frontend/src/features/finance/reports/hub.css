@@ -67,3 +67,4 @@
 .mh-before dd {margin:2px 0 0;font-size:14px;color:var(--ink-muted)}
 .mh-before dd.mh-now {color:var(--ink);font-weight:600}
 .mh-head-main {display:grid;gap:6px}
+.mh-body>.psl-reason {display:block;padding:0 16px 8px;margin-top:-8px}

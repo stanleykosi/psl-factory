@@ -231,9 +231,9 @@ function Review({ item, hub, built, monthName, you, busy, onAct }: {
     </Panel>
     <Panel as="aside" head="Who reviews · not the preparer" darkHead headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
       <ul className="mh-people">
-        {review.preparer && <li><Icon name="check" className="mh-tick" /><span><strong>{review.preparer}</strong> · prepared it<small>{review.you_prepared ? 'Cannot review your own work' : 'Cannot review their own work'}</small></span></li>}
-        {yours && <li aria-current="step"><span className="mh-dot" aria-hidden="true" /><span><strong>{you ?? 'You'}</strong> · you, reviewer<small>Your decision is needed</small></span></li>}
-        {others.map(n => <li key={n}><span className="mh-dot" aria-hidden="true" /><span><strong>{n}</strong> · Finance<small>{yours ? 'Could also review' : 'Can review'}</small></span></li>)}
+        {review.preparer && <li><Icon name="check" className="mh-tick" /><span><span><strong>{review.preparer}</strong> · prepared it</span><small>{review.you_prepared ? 'Cannot review your own work' : 'Cannot review their own work'}</small></span></li>}
+        {yours && <li aria-current="step"><span className="mh-dot" aria-hidden="true" /><span><span><strong>{you ?? 'You'}</strong> · you, reviewer</span><small>Your decision is needed</small></span></li>}
+        {others.map(n => <li key={n}><span className="mh-dot" aria-hidden="true" /><span><span><strong>{n}</strong> · Finance</span><small>{yours ? 'Could also review' : 'Can review'}</small></span></li>)}
       </ul>
       <p className="mh-small">The reviewer has to be a different person from the preparer. <Link href="/setup/your-team" className="psl-link">Setup → Your team</Link> decides who is a Finance reviewer.</p>
     </Panel>

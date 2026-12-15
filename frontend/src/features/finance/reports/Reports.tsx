@@ -56,7 +56,7 @@ function ReportWorkspace() {
       {chips}
       {workspaces.length > 1 && <Select label="Finance workspace" placeholder="Choose a workspace" value={id} onChange={s => selectPeriod(s, period)}
         options={workspaces.map(s => ({ value: s.id, label: s.name + (s.sample ? ' (sample)' : '') }))} />}
-      <MonthField label="Report month or forecast start" value={period} onChange={m => selectPeriod(id ?? '', m)} />
+      <MonthField label="Report month or forecast start" hideLabel value={period} onChange={m => selectPeriod(id ?? '', m)} />
     </div>
   </header>;
   return <div className="fr">
