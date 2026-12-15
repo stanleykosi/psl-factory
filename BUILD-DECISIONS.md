@@ -1,5 +1,27 @@
 # Build decisions
 
+## 14 December 2026 · Usage invoice evidence
+
+### A ledger is a control and a reviewed source
+
+Only the connected organisation and its authorised Finance Lead can inspect and confirm the live schedules. Check the current grant before and after a read. Keep accepted schedules auditable. Preserve historical approvals and withhold changed source amounts from later decisions. No raw chart, journal, pay or private source value is supplied as a routing instruction.
+
+Use unique account numbers to locate the supplied workbook lines. A matching number does not establish that an amount, customer or classification is correct. Conflicting debt and equity treatment needs review on every use. Count sales from the detailed records once and compare to posted income. Do not settle an invoice from a ledger narration, treat a blank as cash, or infer a budget or a future payment date from history.
+
+The accountable Finance Lead can decide checked Finance work. Issue assigns a register number. Client delivery binds that issued version, recipient and copy status to a separate action. Mailbox reconciliation precedes any repeat after an uncertain effect.
+
+### Earlier work on the same day
+
+Use a single price check for each new usage preparation. Do not send the original multi-customer usage file. The coordinator and the three assigned specialists can read the accepted partition under the invoice_usage_check purpose only. In a real project the model, process F29, roles A03, A05 and A07, and purpose must be explicitly allowed. Preserve the signed project route, ordinary Finance review and separate delivery confirmation. No extra source review for a PMO milestone.
+
+## 13 December 2026 · Finance Lead authority
+
+Keep the named information reviewer when a workflow specifies one. For invoices without a named reviewer, the active Finance Lead in the same workspace may resolve an exact set of source findings. Require a reason, verify the evidence digest at decision time and reject stale or repeat decisions. This grants no other department's approval power.
+
+The product owner assigned Finance decisions to the Finance Lead, including figures and invoices the lead prepared. In these workflows, separate actions preserve accountability without requiring a second lead. The lead may review team work, approve current figures, issue and send the reviewed invoice and handle receipts. An ordinary membership grants no lead approval. Keep customer, version, proof, tax basis, available balance, policy and uncertain-delivery checks. A configured separate bank verifier or a PMO release decision retains its own requirements.
+
+Engineering choice. Keep six starts. Attach collection and correction work to the relevant record and let a new input resume a waiting report. A provider access refusal stops automatic drafting with a retriable explanation. Calculation results remain accessible. Only live provider evidence qualifies for the requested live walkthrough.
+
 ## 13 December 2026 · Signed net cash
 
 The original forecast has a negative net BaaS figure in Sheet1 C3. Keep the signed amount on that row and take already settled amounts towards zero. A duplicate payment line for the same deductions would overstate spending. This treatment applies only to cash planning and establishes no rule for recognising revenue.

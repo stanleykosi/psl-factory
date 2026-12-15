@@ -36,8 +36,8 @@ export function invoiceCommands(r: Readback, ctx: LineContext): CommandDescripto
   return [
     makeCommand({ id: IDS.approve, label: 'Approve invoice', url: `${url}/approve`, action: null, tokens: { expected_revision: r.revision, case_revision: r.case_revision }, disabledReason: r.prepare.can_approve ? undefined : (r.prepare.approve_reason ?? NOT_NOW), successStatuses: [200] }),
     makeCommand({ id: IDS.refresh, label: 'Put it together again', url: `${url}/refresh`, action: null, tokens: { expected_revision: r.revision }, disabledReason: r.prepare.can_refresh ? undefined : NOT_NOW, successStatuses: [200] }),
-    makeCommand({ id: IDS.email, label: 'Send invoice', url: `${url}/email`, action: null, tokens: {}, fixed: { last_send_id: r.send.last_send_id }, disabledReason: r.send.can_email ? undefined : (r.send.email_reason ?? NOT_NOW), successStatuses: [201] }),
-    makeCommand({ id: IDS.sent, label: 'Record as sent', url: `${url}/sent`, action: null, tokens: {}, fixed: { last_send_id: r.send.last_send_id }, disabledReason: r.send.can_record ? undefined : (r.send.record_reason ?? NOT_NOW), successStatuses: [201] }),
+    makeCommand({ id: IDS.email, label: 'Send invoice', url: `${url}/email`, action: null, tokens: {}, fixed: { delivery_revision: r.send.delivery_revision, last_send_id: r.send.last_send_id }, disabledReason: !r.send.delivery_revision ? (r.send.record_reason ?? NOT_NOW) : r.send.can_email ? undefined : (r.send.email_reason ?? NOT_NOW), successStatuses: [201] }),
+    makeCommand({ id: IDS.sent, label: 'Record as sent', url: `${url}/sent`, action: null, tokens: {}, fixed: { delivery_revision: r.send.delivery_revision, last_send_id: r.send.last_send_id }, disabledReason: !r.send.delivery_revision ? (r.send.record_reason ?? NOT_NOW) : r.send.can_record ? undefined : (r.send.record_reason ?? NOT_NOW), successStatuses: [201] }),
     makeCommand({ id: IDS.payment, label: 'Record payment', url: `${url}/payments`, action: null, tokens: {}, contentType: 'multipart/form-data', disabledReason: r.paid.can_record ? undefined : (r.paid.record_reason ?? NOT_NOW), successStatuses: [201] }),
     makeCommand({ id: IDS.request, label: 'Approve void and prepare replacement', url: `${url}/correction`, action: 'request', tokens: fix, disabledReason: r.paid.correction.can_request ? undefined : (r.paid.correction.request_reason ?? NOT_NOW), successStatuses: [200] }),
     makeCommand({ id: IDS.approveCorrection, label: 'Approve void and prepare replacement', url: `${url}/correction`, action: 'approve', tokens: fix, disabledReason: pending?.can_approve ? undefined : (pending?.approve_reason ?? 'No correction is waiting for approval.'), successStatuses: [200] }),
@@ -103,7 +103,7 @@ export function dueWords(inv: Invoice): string {
   if (inv.due_basis === 'planned_end') return `${inv.planned_milestone ?? 'The milestone'}’s planned end. Sent after it, it is due the day it’s sent.`;
   if (inv.due_basis === 'signing') return 'Billed on signing: due on the signing date, or the day it’s sent if that is later.';
   if (inv.due_basis === 'sent') return 'Due the day it’s sent.';
-  return 'Or the day it’s sent, if that’s later.';
+  return inv.why.due || 'Due on the date recorded for this invoice.';
 }
 
 /** "Sent by email to Adaora Nwosu" / "Recorded as sent by hand to …". */
@@ -143,4 +143,4 @@ export function sentHeld(f: { to: string; on: string }): string | null {
   return null;
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
+export { today } from '../calendar';

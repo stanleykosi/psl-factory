@@ -120,6 +120,9 @@ describe('model', () => {
   it('knownAmountText: only a two-decimal string is an amount; null and malformed are never 0', () => {
     expect(knownAmountText('3500000.00', 'NGN')).toBe('₦3,500,000.00');
     expect(knownAmountText('12000.00', 'USD')).toBe('USD 12,000.00');
+    expect(knownAmountText('32.25000000', 'NGN')).toBe('₦32.25');
+    expect(knownAmountText('0.00000000', 'NGN')).toBe('₦0.00');
+    expect(knownAmountText('32.25010000', 'NGN')).toBeUndefined();
     for (const bad of [null, undefined, '', 'abc', '12', '1.5', '1,000.00', '-']) expect(knownAmountText(bad as string, 'NGN')).toBeUndefined();
     expect(figureText(null, 'NGN', 'gross')).toBeUndefined();
     expect(figureText('0.00', 'NGN', 'gross')).toBe('₦0.00 gross');
@@ -337,6 +340,30 @@ describe('action links follow the API (AC 11)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(calls.every((c) => c.method === 'GET')).toBe(true);
   });
+
+  it('links to the scoped payment screen and never opens the retired payment form', async () => {
+    const project = '00000000-0000-4000-8000-000000000032';
+    const href = `/finance/payments/${project}/invoices/6/record`;
+    serve(withRow({ case_id: project, issue_id: 6, records_url: `/cases/${project}/finance/settlement/#invoice-6`, record_payment_url: href, review_payment_url: `/cases/${project}/finance/invoices/6/payments/new/` }));
+    await open();
+    const row = rowOf('INV-0398');
+    expect(row.getByRole('link', { name: 'Record a payment' }).getAttribute('href')).toBe(href);
+    expect(row.getByRole('link', { name: 'INV-0398' }).getAttribute('href')).toBe(href);
+    expect(row.queryByRole('link', { name: 'Review the payment' })).toBeNull();
+    expect(row.queryByText('Review the payment')).toBeNull();
+    expect(row.queryByText('Not available to you for this invoice')).toBeNull();
+  });
+
+  it('keeps the one scoped review link when recording is unavailable', async () => {
+    const project = '00000000-0000-4000-8000-000000000032';
+    const href = `/finance/payments/${project}/invoices/6/record`;
+    serve(withRow({ case_id: project, issue_id: 6, record_payment_url: null, review_payment_url: href }));
+    await open();
+    const row = rowOf('INV-0398');
+    expect(row.getByRole('link', { name: 'Review the payment' }).getAttribute('href')).toBe(href);
+    expect(row.queryByText('Record a payment')).toBeNull();
+    expect(row.queryByText('Not available to you for this invoice')).toBeNull();
+  });
 });
 
 describe('Show more (AC 6)', () => {
@@ -390,10 +417,43 @@ describe('what has no source is absent (AC 5)', () => {
 });
 
 describe('empty, search and failure (AC 13)', () => {
+  it('opens scoped invoice decisions and pending sends even before any invoices have been issued', async () => {
+    cookies.psl_mock_invoices = 'empty';
+    override = (call) => call.path === '/api/v1/work' ? json(200, {
+      items: [
+        { id: 47, title: 'Milestone', reference: 'INV-47', status_label: 'Needs your decision', sample: false },
+        { id: 52, title: 'Service', reference: 'INV-52', status_label: 'Ready to send', sample: false },
+      ],
+      deferred: [], page: 1, next_page: null, limited: false, evaluated: 2, lines: [], as_of: '2026-11-23T09:31:00Z',
+    }) : undefined;
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Review and send invoices' }));
+    expect((await screen.findByRole('link', { name: 'Milestone · INV-47' })).getAttribute('href')).toBe('/work/47');
+    expect(screen.getByRole('link', { name: 'Service · INV-52' }).getAttribute('href')).toBe('/work/52');
+    const query = calls.find(c => c.path === '/api/v1/work')?.params;
+    expect(query?.get('queue')).toBe('needs_me');
+    expect(query?.get('line')).toBe('pmo-finance/v1');
+    expect(calls.some(c => c.method !== 'GET')).toBe(false);
+  });
+
   it('no invoices and no filter: the plain empty state', async () => {
     cookies.psl_mock_invoices = 'empty';
     await open();
     expect(screen.getByText('No invoices to show yet.')).toBeTruthy();
+    expect(screen.queryByRole('button', {name:'Prepare an invoice'})).toBeNull();
+  });
+
+  it('offers the existing invoice route from an empty queue only when the live role can prepare invoices', async () => {
+    cookies.psl_mock_invoices = 'empty';
+    const saved = me.startable_lines;
+    try {
+      me.startable_lines = ['pmo-finance/v1'];
+      await open();
+      expect(screen.getByRole('button', {name:'Prepare an invoice'})).toBeTruthy();
+      expect(calls.some(c=>c.method === 'POST')).toBe(false);
+    } finally {
+      me.startable_lines = saved;
+    }
   });
 
   it('a filter with no rows: the search-and-filters message with Clear filters', async () => {
@@ -416,6 +476,7 @@ describe('empty, search and failure (AC 13)', () => {
     persona = 'pm';
     await open();
     expect(screen.getByText('NO ACCESS')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Review and send invoices' })).toBeNull();
     expect(screen.queryByText('INV-0398')).toBeNull();
   });
 

@@ -1,3 +1,19 @@
+## 14 December 2026 · Combined Finance and project work
+
+Start with [Finance generation](docs/lines/FINANCE-GENERATION.md) and [connection operations](docs/runbooks/quickbooks-connection.md). The Finance Lead chooses four reports, invoice preparation or invoice review and payments. An organisation report asks the worker to check the current accounting connection. Confirm only the schedules that agree. A signed source decision, a generated draft and a final approval are separate records. Nothing here posts to the accounting provider.
+
+The production grant and a private account-code index from the supplied April workbook were checked. No workbook balances or customer records belong in this repository. The monthly income and trial balance reconciled for the inspected closed periods. Some April balances differ from the supplied file. The books alone cannot resolve the customer, service or reporting unit behind an unassigned journal. Use a reviewed customer sales split, team pay, cost weights where shared, budgets, actual cash adjustments, invoice allocations and dated cash plans. Finance must resolve any differing balances and explicitly confirm conflicting classifications. See BUILD-TESTS for the evidence boundary.
+
+For an invoice, review specialist findings against the signed stage or accepted usage. Confirm approval, issue to the register, then send a copy separately. Review the mailbox before retrying an uncertain send. The invoice queue and cash plan consume actual allocations. No customer email or QuickBooks write was used for acceptance.
+
+## 13 December 2026 · Six Finance outcomes and live acceptance
+
+Start with [Finance generation](docs/lines/FINANCE-GENERATION.md). The current lead can approve their own checked Finance work. The older independent-lead restriction below is historical. Finance decisions remain explicit and tied to a current version. Keep PMO completion, bank proof, separation where configured and uncertain-send recovery intact.
+
+OpenRouter access was restored on both Railway APIs and both workers. On design, live model routing, specialist readings, April receivables approval and the May forecast handoff all ran. A second period verified each final generation receipt after tightening the source check. An unverified response must stop preparation for retry. No credential belongs in Git.
+
+Use isolated design records and scripts/finance_month_example.py to reproduce the 12 imports. The live invoice with the incomplete contract tests a human hold. Review the private findings on the invoice itself and cite the correct billing basis. Record a resolution only when the terms and quantities are available. Check approval, delivery to the training register and bank proof separately. See BUILD-TESTS for evidence. Real service feeds and business records still need reconciliation against Finance's own closed period.
+
 ## 13 December 2026 · Generate Finance reports without a populated workbook
 
 The #357 walkthrough on Railway design passed for all four reports, including the missing approval before a linked collection and the CEO readback. Test details are in BUILD-TESTS. Try asking Chidi which inputs are missing for the September 2026 cash forecast. Keep the net BaaS row separate from gross receipts and spending.

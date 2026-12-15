@@ -15,7 +15,7 @@ from apps.policy.services import resolve
 from apps.workflows import factory
 from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryProgress, FactoryWork
-from . import reply_allowance, specialist_coordination, specialist_memory as memory
+from . import specialist_coordination, specialist_memory as memory
 from .specialist_models import SpecialistCoordination, SpecialistPacket, SpecialistReading
 from .specialists import routes
 
@@ -40,10 +40,18 @@ def no_source_review():
     return frozenset(row["id"] for row in rows if row["department"] in ("PMO", "Finance")) - KEEPS_SOURCE_REVIEW
 
 
+def skipped_reviews(work):
+    # One visible price review for accepted usage. Milestones and the remaining
+    # Finance steps continue without extra source-review decisions.
+    if memory.usage_invoice_review.applies(work):
+        return (no_source_review() | {"P34", "F30"}) - memory.usage_invoice_review.PROCESSES
+    return no_source_review()
+
+
 def schedule(work, child, process, sources, profile, *, weekly_content_only=False):
     """Called with the work lock held. Reserve the complete group or none of it."""
     model = os.environ.get("OPENROUTER_MODEL")
-    if process in no_source_review():
+    if process in skipped_reviews(work):
         return None
     if not FactoryProgress.objects.filter(work=work, status__in=("running", "queued", "waiting")).exists():
         return None
@@ -112,10 +120,6 @@ def schedule(work, child, process, sources, profile, *, weekly_content_only=Fals
     existing = SpecialistReading.objects.in_bulk(keys, field_name="identity")
     count = len(assignments) - len(existing)
     coordinator_calls = 2 if coordinator_model else 0
-    call_limit = reply_allowance.per_call(work.case, profile["tokens_per_call"])
-    reserve = (count + coordinator_calls) * call_limit
-    if work.budget_used + reserve > min(work.budget_limit, profile["max_tokens"]):
-        raise ValidationError("The work allowance cannot cover its complete source review.")
     if task_count(work) + count + coordinator_calls > profile["max_children"]:
         raise ValidationError("The work reached its specialist task limit.")
     for key, role, source, grant, projection in assignments:
@@ -133,16 +137,16 @@ def schedule(work, child, process, sources, profile, *, weekly_content_only=Fals
                 permission_id=grant,
                 identity=key,
                 model=model,
-                token_limit=call_limit,
+                # Legacy audit column. No reply allowance is reserved or sent.
+                token_limit=0,
                 status="awaiting_route" if coordinator_model else "queued",
             )
     packet = SpecialistPacket.objects.create(work=work, child=child, identity=packet_key, process=process,
-                                              coordinator_model=coordinator_model, coordinator_token_limit=call_limit)
+                                              coordinator_model=coordinator_model)
     packet.members.add(*existing.values())
     if coordinator_model:
         SpecialistCoordination.objects.create(packet=packet, phase="route",
             input_sha256=specialist_coordination.roster_pin(packet, existing.values()))
-    work.budget_used += reserve
     return packet
 
 
@@ -252,7 +256,7 @@ def inspect(packet, actor, *, include_coordination=True, include_citations=False
 def join(work, actor, sources, profile, *, assembling_weekly=False):
     from . import weekly_draft_checks
     results = []
-    outstanding = SpecialistPacket.objects.filter(work=work, consumed_at=None, superseded_by=None).exclude(process__in=no_source_review())
+    outstanding = SpecialistPacket.objects.filter(work=work, consumed_at=None, superseded_by=None).exclude(process__in=skipped_reviews(work))
     draft_source = weekly_draft_checks.written_source(work) if work.definition == "pmo-weekly-report/v1" and outstanding.exists() else None
     for packet in list(outstanding.select_related("child").order_by("pk")):
         draft_check = weekly_draft_checks.matches(packet, draft_source)
@@ -283,7 +287,21 @@ def join(work, actor, sources, profile, *, assembling_weekly=False):
     return "ready", results
 
 
+def source_reviewer(work, actor):
+    """Keep an explicit resolver. Otherwise only the scoped Finance Lead can settle invoice findings."""
+    _, profile = factory.profile(work)
+    resolver = profile['information_resolver_id']
+    if work.definition == 'pmo-finance/v1' and resolver is None:
+        from apps.identity.factory_access import finance_lead_membership
+        factory.access(actor, work.case, 'factory.read', work.definition)
+        return bool(finance_lead_membership(actor, work.case))
+    factory.access(actor, work.case, 'factory.information', work.definition)
+    return resolver == actor.pk
+
+
 def review_for(work, actor):
+    if work.cancel_requested or work.status in factory.TERMINAL:
+        return None
     packet = (
         SpecialistPacket.objects.filter(work=work, consumed_at=None, superseded_by=None, reviewed_at=None)
         .order_by("pk")
@@ -297,9 +315,7 @@ def review_for(work, actor):
             result = inspect(packet, actor)
             if result["state"] != "review":
                 return None
-            factory.access(actor, work.case, "factory.information", work.definition)
-            _, profile = factory.profile(work)
-            if profile["information_resolver_id"] == actor.pk:
+            if source_reviewer(work, actor):
                 return result
     except (PermissionDenied, ValidationError):
         pass
@@ -315,16 +331,14 @@ def acknowledge(actor, work_id, packet_id, expected, reason):
 
 
 def _acknowledge(actor, work, packet_id, expected, reason):
-    factory.access(actor, work.case, "factory.information", work.definition)
-    _, profile = factory.profile(work)
     if (
-        actor.pk != profile["information_resolver_id"]
+        not source_reviewer(work, actor)
         or work.cancel_requested
         or work.status in factory.TERMINAL
     ):
         raise PermissionDenied("The current information reviewer is required.")
     packet = SpecialistPacket.objects.select_for_update().get(
-        pk=packet_id, work=work, consumed_at=None, superseded_by=None
+        pk=packet_id, work=work, consumed_at=None, superseded_by=None, reviewed_at=None
     )
     result = inspect(packet, actor)
     if result["state"] != "review" or expected != result["digest"]:
@@ -336,4 +350,5 @@ def _acknowledge(actor, work, packet_id, expected, reason):
     packet.reviewer = actor
     packet.reviewed_at = timezone.now()
     packet.save(update_fields=["reviewed_hash", "review_reason", "reviewer", "reviewed_at"])
+    specialist_coordination.resume_invoice_check(work)
     wake_waiting(work.pk)

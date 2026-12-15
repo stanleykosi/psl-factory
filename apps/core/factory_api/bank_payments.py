@@ -1,9 +1,6 @@
 """Exact bank receipt capture, independent verification and allocation."""
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.urls import reverse
-
-from apps.core.views import accessible_case
-from apps.finance import bank_receipt_capture as domain, bank_receipt_views as forms, cash, cash_reported_amount
+from apps.finance import bank_receipt_capture as domain, bank_receipt_views as forms, cash, cash_reported_amount, corrections
 from apps.finance.models import CashReceipt, CashReversal, CashVerification
 from apps.identity.services import require
 
@@ -47,6 +44,7 @@ def facts(record):
 @endpoint(response=obj({
     'revision': REVISION, 'issue_id': ID, 'customer': TEXT, 'currency': TEXT, 'basis': BASIS,
     'bank_source': nullable(TEXT), 'can_report': BOOLEAN, 'recent': array(ITEM, limit=12),
+    'reference': TEXT, 'issue_amount': TEXT, 'remaining_due': nullable(TEXT), 'reporting_hold': nullable(TEXT),
 }), summary='Read payment reporting controls for an exact invoice')
 def options(http, case_id, issue_id):
     case, issue = scope(http.user, case_id, issue_id)
@@ -54,14 +52,20 @@ def options(http, case_id, issue_id):
     customer = issue.invoice.preparation.coverage.customer
     may_report = {'evidence.add', 'finance.cash.record'}.issubset(actions)
     source = None
+    hold = None
     if may_report:
         try:
             source = domain.proof_policy(case).get('source')
         except ValidationError:
-            pass
+            hold = 'You can record the payment now. Finance must confirm the bank statement source before verification.'
+    else:
+        hold = 'A Finance Lead or an authorised payment recorder must record this payment.'
     latest = (CashReceipt.objects.filter(case=case, payload__customer=customer).order_by('-pk')[:12]
               if actions.intersection({'finance.cash.record', 'finance.cash.verify', 'finance.cash.allocate'}) else [])
     return {'revision': case.revision, 'issue_id': issue.pk, 'customer': customer, 'currency': issue.invoice.currency,
+            'reference': issue.invoice.reference, 'issue_amount': format(issue.invoice.amount, 'f'),
+            'remaining_due': None if corrections.unresolved(issue) else format(cash.open_amount(issue), 'f'),
+            'reporting_hold': hold,
             'basis': issue.invoice.amount_basis, 'bank_source': source, 'can_report': may_report,
             'recent': [{'id': row.pk, 'facts': facts(row)} for row in latest]}
 
@@ -91,11 +95,13 @@ def verified_roles(actor, case, receipt):
     if roles:
         rule = domain.reference_values(domain.active_component(domain.VERIFIER_POLICY, case))[0]
         if receipt.actor_id == actor.pk and not rule['allow_reporter_verify']:
-            return []
-    return roles
+            return [], 'The payment rule requires another person to check the bank statement.'
+    if not roles:
+        return [], 'Finance must confirm who can check this payment and the bank statement.'
+    return roles, None
 
 
-def allocations(actor, case, receipt, lot):
+def allocations(actor, case, receipt, lot, issue):
     roles = forms.permitted_roles(actor, case, domain.ALLOCATION_POLICY, 'finance.cash.allocate')
     assignment = cash.assigned(receipt)
     if not assignment or not assignment.coverage_id:
@@ -104,8 +110,23 @@ def allocations(actor, case, receipt, lot):
     if roles and actor.pk == lot.actor_id:
         rule = domain.reference_values(domain.active_component(domain.ALLOCATION_POLICY, case))[0]
         if not rule['allow_verifier_allocation']:
-            return []
-    return roles
+            return [], 'The payment rule requires someone other than the verifier to apply the money.'
+    if not roles:
+        return [], 'Finance must confirm who can match payments to this invoice.'
+    if corrections.unresolved(issue):
+        return [], 'Finish checking the invoice correction before applying this payment.'
+    if cash.cash_remaining(lot) <= 0:
+        return [], 'There is no verified money left to apply.'
+    if cash.open_amount(issue) <= 0:
+        return [], 'This invoice has no balance left to pay.'
+    return roles, None
+
+
+@endpoint(response=FILE, media_type='application/octet-stream',
+          path_parameters={'kind': choice('report', 'reported-amount', 'verification')},
+          summary='Download the exact authorised bank statement for a reported or verified payment')
+def proof(http, case_id, issue_id, receipt_id, kind):
+    return forms.download(http, case_id, issue_id, receipt_id, kind)
 
 
 @endpoint(response=obj({
@@ -113,6 +134,7 @@ def allocations(actor, case, receipt, lot):
     'verified_lot_id': nullable(ID), 'remaining_cash': nullable(TEXT), 'reversed': BOOLEAN,
     'can_supply_amount': BOOLEAN, 'verification_roles': array(TEXT), 'independent_file_required': BOOLEAN,
     'allocation_roles': array(TEXT), 'report_url': nullable(TEXT), 'verification_url': nullable(TEXT),
+    'verification_hold': nullable(TEXT), 'allocation_hold': nullable(TEXT),
 }), summary='Read receipt facts, current verification, restricted proof links and permitted roles')
 def detail(http, case_id, issue_id, receipt_id):
     actor = http.user
@@ -123,22 +145,30 @@ def detail(http, case_id, issue_id, receipt_id):
     report = supplement or receipt
     independent = False
     report_url = verification_url = None
-    roles = []
-    args = [case.pk, issue.pk, receipt.pk]
+    roles, allocation_roles = [], []
+    verification_hold = allocation_hold = None
+    proof_url = f'/api/v1/projects/{case.pk}/invoices/{issue.pk}/payments/{receipt.pk}/proof/'
     try:
         forms.proof_access(actor, case, receipt, supplement=supplement)
         if domain.exact_proof(receipt, supplement=supplement):
-            report_url = reverse('finance_bank_proof', args=[*args, 'reported-amount' if supplement else 'report'])
+            report_url = proof_url + ('reported-amount' if supplement else 'report')
             if not lot and report.payload['amount'] is not None and report.payload['amount_basis'] != 'unknown':
-                roles = verified_roles(actor, case, receipt)
+                roles, verification_hold = verified_roles(actor, case, receipt)
                 independent = bool(roles and domain.proof_policy(case)['require_independent_evidence'])
+            elif not lot:
+                verification_hold = 'Confirm the amount and how tax was treated before verification.'
+        elif not lot:
+            verification_hold = 'A private bank statement is required for this payment.'
     except (PermissionDenied, ValidationError):
         roles = []
+        if not lot:
+            verification_hold = 'Check who may view the statement and which bank source Finance accepts.'
     if lot:
+        allocation_roles, allocation_hold = allocations(actor, case, receipt, lot, issue)
         try:
             forms.proof_access(actor, case, receipt, lot)
-            if domain.exact_proof(receipt, lot):
-                verification_url = reverse('finance_bank_proof', args=[*args, 'verification'])
+            if domain.exact_proof(receipt, lot) and not CashReversal.objects.filter(lot=lot).exists():
+                verification_url = proof_url + 'verification'
         except PermissionDenied:
             pass
     return {'revision': case.revision, 'id': receipt.pk, 'reported': facts(report),
@@ -148,7 +178,7 @@ def detail(http, case_id, issue_id, receipt_id):
             'can_supply_amount': (not lot and not supplement and receipt.payload['amount'] is None and
                                   receipt.actor_id == actor.pk and {'evidence.add', 'finance.cash.record'} <= actions),
             'verification_roles': roles, 'independent_file_required': independent,
-            'allocation_roles': allocations(actor, case, receipt, lot) if lot else [],
+            'allocation_roles': allocation_roles, 'allocation_hold': allocation_hold, 'verification_hold': verification_hold,
             'report_url': report_url, 'verification_url': verification_url}
 
 
@@ -169,9 +199,9 @@ def supply_amount(http, case_id, issue_id, receipt_id):
 def verify(http, case_id, issue_id, receipt_id):
     actor = http.user
     case, issue, receipt = readback(actor, case_id, issue_id, receipt_id)
-    roles = verified_roles(actor, case, receipt)
+    roles, hold = verified_roles(actor, case, receipt)
     if not roles:
-        raise PermissionDenied
+        raise Problem(403, 'forbidden', hold)
     forms.proof_access(actor, case, receipt, supplement=cash_reported_amount.latest(receipt))
     form = forms.VerifyForm(http.POST, http.FILES)
     form.fields['role'].choices = [(role, role) for role in roles]
@@ -190,9 +220,11 @@ def allocate(http, case_id, issue_id, receipt_id, *, body):
     actor = http.user
     case, issue, receipt = readback(actor, case_id, issue_id, receipt_id)
     lot = CashVerification.objects.filter(receipt=receipt).order_by('-pk').first()
-    roles = allocations(actor, case, receipt, lot) if lot else []
+    if not lot:
+        raise Problem(422, 'action_unavailable', 'Check the bank statement before applying this payment.')
+    roles, hold = allocations(actor, case, receipt, lot, issue)
     if not roles:
-        raise PermissionDenied
+        raise Problem(403, 'forbidden', hold)
     form = forms.AllocationForm(body)
     form.fields['role'].choices = [(role, role) for role in roles]
     values = validated(form)

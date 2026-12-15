@@ -168,7 +168,7 @@ class PmoLines(TestCase):
         self.assertEqual(walk(work('pmo-weekly-report/v1'), row)[0], 'review')        # a returned report is not approved
         unknown = Job(status='unknown')
         current, rows = walk(work('pmo-weekly-report/v1'), {'reporting': self.report(Version('approve'), jobs=[unknown], content_id=4)})
-        self.assertEqual((current, rows['publish']), ('publish', 'todo'))      # a send whose result is unknown stays on the send
+        self.assertEqual((current, rows['publish']), ('publish', 'current'))  # an uncertain send stays current
         self.assertEqual(list(rows), ['week', 'update', 'review', 'publish'])
         sent = {'reporting': self.report(Version('approve'), receipts=[1], jobs=[Job(status='confirmed')], content_id=4)}
         current, rows = walk(work('pmo-weekly-report/v1'), sent)
@@ -481,6 +481,11 @@ class MinutesAudience(TestCase):
         import json
         w.source_head = SimpleNamespace(body=json.dumps({'audience': 'client'}))
         panel = {**self.panel, 'native': {'stage': 'publication'}, 'confirmation': object(), 'record_mode': True, 'can_record_sent': True}
+        self.assertEqual(walk(w, {'minutes': panel})[0], 'review')
+        approved = Version('approve')
+        approved.audience = 'client'
+        panel['document'] = SimpleNamespace(version=approved)
+        self.assertEqual(walk(w, {'minutes': panel})[0], 'send')
         mine, _ = steps(w, {'minutes': panel}, panels=['minutes'])
         _, other = steps(w, {'minutes': {**panel, 'can_record_sent': False}}, panels=['minutes'])
         self.assertEqual((mine['text'], mine['target']), ('Send the approved minutes, then record who they went to.', 'minutes'))

@@ -2,11 +2,53 @@
 
 ## Start a reporting run
 
-Choose the report under **Start work**, choose the Finance workspace and month, then **Generate from records**. For cash planning select the first forecast month. The checklist shows the current files and gaps before a draft exists. Open a source to download its column headings and see the available codes. A single worksheet or UTF-8 CSV is sufficient. Input amounts are in naira. Use YYYY-MM-DD dates or Excel dates. Provide line references that are unique within each source. Never put individual salaries in these files.
+Choose one of the four reports under **Start work**, choose the Finance workspace and month, then **Prepare report**. For cash planning select the first forecast month. The checklist shows the current files and gaps before a draft exists. Open a source to download its column headings and see the available codes. A single worksheet or UTF-8 CSV is sufficient. Input amounts are in naira. Use YYYY-MM-DD dates or Excel dates. Provide line references that are unique within each source. Never put individual salaries in these files.
 
 Upload the full extract for each source, including corrections. A replacement supersedes that source for the selected reporting run. Company accounts and unit financials share that month's inputs. The input screen asks you to confirm the coverage of the periods listed. A dated row containing only the reference **none** confirms no activity that month where allowed. Supply zero explicitly for a bank balance or ledger control. The Factory cannot discover transactions that an extract silently omits.
 
-A draft can be generated before all inputs arrive. **Chidi** explains amounts, source references, differences and outstanding inputs. Try “What inputs are missing for 2026-04 management accounts?” in a single Finance workspace. The person preparing the report sends the draft for review. A different Finance Lead who did not supply its inputs can approve a current version after all required checks pass. Return a submitted draft before replacing it. Keep the prior version for comparison. Each Excel download is a fixed copy including the input schedules and review results. Update a file and generate again to change a calculation.
+Preparation resumes when records arrive. Finance can preview an incomplete draft. **Chidi** explains amounts, source references, differences and outstanding inputs. Try “What inputs are missing for 2026-04 management accounts?” in a single Finance workspace. Submit the current draft for review. The Finance Lead can approve or return it, including when they supplied its records or prepared it personally. Required checks must still pass. Return a submitted draft before replacing it. Each approved Excel download is a fixed copy including the input schedules and review results.
+
+Use **My work** for reviews and returns. **Prepare an invoice** starts from a completed project milestone, an existing preparation or accepted service usage. **Review invoices and record payments** brings together invoice decisions, sending, payment evidence and allocations. A Finance Lead can approve their own invoice. Approval, issue, delivery, verification and application each have separate records. A delivery receipt does not settle a debt.
+
+## Using the company books
+
+Choose the organisation workspace and a month as Finance Lead. In **Prepare report** the worker checks the active company and reads only the records required for the selected period. **Refresh books** requests a new check. Opening a report or reading its progress does not fetch from Intuit. Project work and the organisation ledger stay separate.
+
+| Report | The system can use | Still needs review or another source |
+| --- | --- | --- |
+| Management accounts | Opening and closing trial balances, signed monthly income and expenses, balance sheet and historical cash controls | Customer sales, payroll split, targets and the split of actual cash movements. Confirm positions and expense groups in the report. |
+| Business-unit financials | The same sales checks, confirmed expenses and salary controls | Which unit earned each sale, which unit carried a cost and how each shared amount is divided |
+| Receivables | Candidate customer control balances, counts of invoices, payments, credits and ageing details | Select the control accounts and match the outstanding bills and settlements by customer and invoice. A deposit or a journal entry does not prove that a particular bill was settled. |
+| Cash forecast | The bank balances at the close of the day before the plan begins | Select the spendable accounts and supply dated plans for five months. Link confirmed receivables for collections already in the system. |
+
+**See what Chidi found** shows the date, controls, posted totals and differences. The optional April reference matches unique account codes to rows. Before accepting an account, check its type, period, proposed classification and any difference from the reference. Review staff accounts against authorised team totals. The salary control does not add a second wage expense. A reviewed account choice can be suggested in a later month if its identity is unchanged. Finance must confirm the new amounts.
+
+A closed schedule can replace a file for the same input. Its version records the account choices, reading, source fingerprint and reviewer. Confirmation restarts the affected work. The workbook records the source version. A changed read withholds stale amounts until checked again. A newer manual extract can replace that schedule. An unavailable provider does not prevent file intake.
+
+Posted income checks the sales breakdown. Adding both would count the same work twice. The company cash flow statement checks past bank movements, while the management report also tracks placements. The next five months still need expected dates. Chidi can explain a missing input before a draft is ready. The external model receives source types and coverage states for preparation. The scoped Finance service computes the amounts and checks.
+
+## Invoice checks
+
+The Finance Lead can prepare a bill, check the source and approve their own draft. Choose **Issue invoice** to assign its number. **Send invoice** confirms delivery of a specific copy to the displayed recipient. Recording a payment is another action. Use **Put it together again** if rules or assignments change before approval. Project work starts with PMO's completion evidence and the corresponding signed billing stage. For usage billing the system checks the saved draft against the accepted customer, due date, currency, price lines, tax and gross charge. An agreement stated before tax can still produce an invoice including tax. A changed line or a replacement draft invalidates the old check.
+
+**If a check pauses**, open the work item. Review the full finding and its supporting lines. A confirmed response and an unanswered request are different outcomes. Only the person controlling the work can request one more coordinator check for the same evidence. Record why a fresh check is needed. A request without a confirmed reply may already have incurred a charge. The check cannot approve or send a bill.
+
+For a service bill, the accepted customer batch and the active price and tax rules must already agree. The specialist check uses just that customer's priced rows. Large batches show totals grouped by period, unit and rate, with an explicit totals-only notice if there are too many groups. For a real project the administrator must authorise the invoice_usage_check input for F29, the assigned specialists and the configured model before it can be shared. A signed project follows its own billing stages.
+
+If the invoice asks for evidence, check the current terms and quantities, record what resolved the difference and continue. Leave the invoice on hold if the figures still disagree. Confirm the source billing reference, review the exact amount and recipient, then approve. Sending requires a separate confirmation. Record proof of payment, verify its amount and apply it to the invoice before treating the balance as settled.
+
+## Reproduce a Finance month
+
+The model provider receives no application token limit. The coordinator returns structured assignments and findings. The server validates each role, source and citation and keeps the underlying calculations, approval and delivery separate. The provider still applies its own limits. An interrupted request is never evidence of a successful check. Verify model generation receipts separately from the private workbook and delivery receipts.
+
+Run `python scripts/finance_month_example.py` in an empty working directory to write twelve CSV files. Import the ten April files and two May files into an isolated training workspace only. These prices, customers, cost splits and payment terms are synthetic. None define PSL policy.
+
+* April management accounts use the sales, costs, pay, position, cash and budget files. Check April revenue of ₦960,000, expenses of ₦450,000 and profit of ₦510,000. January through April profit totals ₦1,920,000. The opening ₦800,000 plus that profit less ₦540,000 still to collect leaves ₦2,180,000 in the bank.
+* Business-unit financials share sales, costs and pay. The split file divides the ₦350,000 monthly shared expense across four teams. April profit is ₦100,000 for BaaS, ₦235,000 for IT Services, ₦80,000 for SaaS and ₦95,000 for Bank.
+* Receivables use bills, settlements and a separate ledger control. The April invoices total ₦960,000. Receipts total ₦440,000 and a ₦20,000 reversal brings debt to ₦540,000. Earlier invoices have been paid in full.
+* The May forecast uses banks and plan. The four April collection rows intentionally contain no amount. They require approved April receivables. May and June collect ₦440,000 and ₦100,000 respectively. Monthly net fees are ₦300,000 and spending is ₦450,000. Expected May closing cash is ₦2,470,000 and September closing cash is ₦1,970,000.
+
+For live acceptance, check the provider receipts for the coordinator and both specialists on each request. Local arithmetic, an incomplete preview or a provider refusal cannot establish that the model ran. If the provider refuses access, restore the worker configuration and choose **Retry preparation**. Verify the approved Excel copies against the figures above.
 
 ## Inputs Finance should gather
 
@@ -35,6 +77,6 @@ For the historical April demonstration use January to April activity, January op
 
 The four templates supply the report presentation, units and arithmetic. The generated files recreate current reporting sheets and substitute dated source schedules for private historical workings. They do not reproduce old customer tabs, individual staff details, external workbook links or every historical comparison. Existing reports remain available through **Check a completed workbook**.
 
-The four-unit historical view is BaaS, IT Services, SaaS and Bank. Finance supplies classification, pricing, recognition and allocation decisions. New business-unit classifications require a confirmed mapping. The source interface accepts classified files today. QuickBooks discovery, the BaaS feed and HR records remain external inputs. The system has no authority to post to QuickBooks or infer a missing rate.
+The four-unit historical view is BaaS, IT Services, SaaS and Bank. Finance supplies classification, pricing, recognition and allocation decisions. New business-unit classifications require a confirmed mapping. The source interface accepts classified files today. The connected accounting reader is read-only. Detailed service sales and HR totals still need their own authorised sources. The system has no authority to post to QuickBooks or infer a missing rate.
 
 The CEO and Admin see approved daily earnings for their selected reporting workspace alongside operational fee estimates, invoice issues and verified collections. These measures can overlap. A new source makes the old earnings breakdown unavailable until a current report is approved.

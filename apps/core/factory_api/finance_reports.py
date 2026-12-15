@@ -3,7 +3,8 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
-from apps.finance import reports, revenue, generation, report_inputs
+from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger
+from apps.core.services import event
 from apps.finance.report_calculations import TITLES
 from .http import BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
 
@@ -18,8 +19,10 @@ FIGURE = obj(dict(key=TEXT,label=STR,section=STR,amount=AMOUNT,basis=TEXT,source
                   trace=array(STR),gap=STR,support=STR))
 CHECK = obj(dict(label=TEXT,difference=AMOUNT,passed=BOOLEAN,action=TEXT))
 ACTION = obj(dict(action=TEXT,note=TEXT,at=DATETIME,key=STR,actor=ID))
+STEP = obj(dict(step=choice('evidence','calculation'),records=array(TEXT)))
 DETAIL = obj(dict(**TITLE,case_id=UUID,current=BOOLEAN,stale=BOOLEAN,figures=array(FIGURE),checks=array(CHECK),
-                  sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION)))
+                  sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION),
+                  preparation_steps=array(STEP)),optional=('preparation_steps',))
 NOTE = {**TEXT,'maxLength':800}
 ENTRY = obj(dict(id=ID,day=DATE,unit=TEXT,service=TEXT,reference=TEXT,customer=TEXT,quantity=TEXT,rate=AMOUNT,
                  amount=AMOUNT,evidence=TEXT,state=TEXT,reason=STR,can_review=BOOLEAN))
@@ -34,12 +37,63 @@ TRACKER = obj(dict(day=DATE,approved_sales=nullable(SALES),generated=AMOUNT,acce
                    unpriced={'type':'integer'},units=array(UNIT),entries=array(ENTRY)))
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 COUNT = {'type':'integer','minimum':0}
+PREPARATION = obj(dict(state=choice('idle','queued','running','waiting','failed','draft','submitted','approved','returned'),
+                       revision=COUNT,edition=nullable(ID),message=TEXT,priority=array(TEXT)))
+
+
+@endpoint(response=PREPARATION,summary='Track Finance preparation without creating work')
+def progress(request,case_id,period,kind):
+    return preparation.check(request.user,case_id,period,kind)
+
+
+@endpoint(method='POST',request=obj(dict(refresh_books=BOOLEAN),optional=('refresh_books',)),response=PREPARATION,
+          summary='Prepare a report once and resume on new evidence or open the current review')
+def coordinate(request,case_id,period,kind,*,body):
+    return preparation.request_run(request.user,case_id,period,kind,refresh_books=body.get('refresh_books',False))
+
+
 PRIOR = {'type':'string','pattern':'^[0-9]+$'}
 REQUIREMENT = obj(dict(source=choice(*report_inputs.SPECS),title=TEXT,help=TEXT,columns=array(TEXT),
                        prior=PRIOR,version=COUNT,count=COUNT,status=choice('missing','incomplete','received'),gaps=array(TEXT)))
 
 
-@endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK))),
+LEDGER_SOURCE = choice('banks','control','costs','position')
+SELECTION = obj(dict(ref={**TEXT,'pattern':'^[a-f0-9]{24}$'},code={**STR,'maxLength':40},unit={**STR,'maxLength':60}))
+JOURNAL = obj(dict(entries=COUNT,debits=TEXT,credits=TEXT))
+LEDGER_ROW = obj(dict(ref=TEXT,name=TEXT,number=STR,category=TEXT,opening=AMOUNT,closing=AMOUNT,
+                      months=array(AMOUNT,limit=12),source=STR,options=array(TEXT),code=STR,unit=STR,
+                      reused=BOOLEAN,template=nullable(ID),comparison=choice('','matches','different'),
+                      journal=nullable(JOURNAL)))
+SCHEDULE = obj(dict(source=LEDGER_SOURCE,title=TEXT,guidance=TEXT,accepted=BOOLEAN))
+POSTED_SALE = obj(dict(title=TEXT,code=choice(*report_inputs.SALES),notes=ID,template=nullable(ID),
+                       posted=AMOUNT,earned=AMOUNT,difference=AMOUNT))
+LEDGER_DETAIL = dict(through=DATE,observed=DATETIME,reading=ID,pin=TEXT,complete=BOOLEAN,has_layout=BOOLEAN,
+                     summaries=array(TEXT),rows=array(LEDGER_ROW,limit=1000),income_lines=array(POSTED_SALE,limit=6),
+                     amounts=array(obj(dict(month=MONTH,sales=AMOUNT,profit=AMOUNT)),limit=12),
+                     schedules=array(SCHEDULE),guidance=array(obj(dict(source=TEXT,message=TEXT))))
+BOOKS = obj(dict(state=choice('pending','failed','ready'),message=TEXT,**LEDGER_DETAIL),optional=tuple(LEDGER_DETAIL))
+
+
+@endpoint(method='POST',request=obj(dict(pin=TEXT,prior=PRIOR,source=LEDGER_SOURCE,note=NOTE,
+          confirmed=BOOLEAN,selection=array(SELECTION,limit=1000))),
+          response=obj(dict(id=ID,version=ID,sha256=TEXT)),status=201,
+          summary='Confirm an exact company ledger schedule without changing the books')
+def confirm_books(request,case_id,period,kind,*,body):
+    batch = report_ledger.accept(request.user,case_id,period,kind,body)
+    return dict(id=batch.pk,version=batch.version,sha256=batch.sha256)
+
+
+@endpoint(method='POST',multipart=True,request=obj(dict(file={'type':'string','format':'binary'})),
+          response=obj(dict(id=ID,sha256=TEXT)),status=201,
+          summary='Read account positions from the April reference workbook without importing historical figures')
+def reference_layout(request,case_id):
+    from django.shortcuts import get_object_or_404
+    case = get_object_or_404(revenue.finance_cases(request.user,True),pk=case_id)
+    row = report_ledger.import_template(request.user,case,request.FILES['file'])
+    return dict(id=row.pk,sha256=row.sha256)
+
+
+@endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK),books=BOOKS),optional=('books',)),
           summary='Find required input files, missing periods and unresolved checks before generation')
 def readiness(request,case_id,period,kind):
     return generation.plan(request.user,case_id,period,kind)
@@ -65,15 +119,32 @@ def scopes(cases):
     return [dict(id=str(c.pk),name=c.title,sample=c.synthetic) for c in cases.order_by('title','pk')[:200]]
 
 
-@endpoint(response=obj(dict(finance=array(SPACE),tracking=array(SPACE),drivers=array(DRIVER))),
+@endpoint(response=obj(dict(more=BOOLEAN,items=array(obj(dict(edition=ID,case_id=UUID,title=TEXT,period=MONTH,
+          version=ID,state=choice('draft','submitted','returned'),workspace=TEXT,sample=BOOLEAN)),limit=50))),
+          summary='Find current Finance drafts, returns and pending Lead reviews for My work')
+def inbox(request):
+    return reports.inbox(request.user)
+
+
+@endpoint(response=obj(dict(finance=array(SPACE),tracking=array(SPACE),drivers=array(DRIVER),company=SPACE),optional=('company',)),
           summary='Find authorised Finance workspaces and executive revenue scopes')
 def options(request):
-    return dict(finance=scopes(revenue.finance_cases(request.user)),tracking=scopes(revenue.tracker_cases(request.user)),
+    info = dict(finance=scopes(revenue.finance_cases(request.user)),tracking=scopes(revenue.tracker_cases(request.user)),
                 drivers=[dict(unit=k,services=v) for k,v in revenue.DRIVERS.items()])
+    home = report_ledger.company_home(request.user)
+    if home:
+        info['company'] = dict(id=str(home.pk),name=home.title,sample=home.synthetic)
+        if not any(r['id']==str(home.pk) for r in info['finance']):
+            info['finance'].insert(0,info['company'])
+    return info
 
 
-@endpoint(response=obj(dict(reports=array(obj(TITLE)),recent=array(obj(TITLE)),checks=array(CHECK),activity=array(ENTRY))),
-          summary='Read the four report versions and revenue inputs for a month')
+PENDING = obj(dict(kind=KIND,state=choice('queued','running','waiting','failed'),revision=COUNT))
+
+
+@endpoint(response=obj(dict(reports=array(obj(TITLE)),recent=array(obj(TITLE)),checks=array(CHECK),activity=array(ENTRY),
+                            preparations=array(PENDING,limit=4)),optional=('preparations',)),
+          summary='Read report versions, active preparation states and revenue inputs for a month')
 def month(request,case_id,period):
     return reports.board(request.user,case_id,period)
 
@@ -88,12 +159,17 @@ def prepare(request,case_id,period):
 
 @endpoint(response=DETAIL,summary='Trace reported amounts to source cells, calculations and unresolved evidence')
 def report(request,case_id,edition_id):
-    return reports.read(request.user,reports.source(request.user,case_id,edition_id))
+    row = reports.source(request.user,case_id,edition_id)
+    result = reports.read(request.user,row)
+    steps = preparation.checked_steps(row)
+    if steps:
+        result['preparation_steps'] = steps
+    return result
 
 
 @endpoint(method='POST',request=obj(dict(action=choice('support','submitted','approved','returned'),
           note=NOTE,pin=TEXT,key=TEXT),optional=('key',)),response=DETAIL,
-          summary='Attach a reference, submit, return or independently approve this Finance edition')
+          summary='Attach a reference, submit, return or approve this Finance edition as Finance Lead')
 def review(request,case_id,edition_id,*,body):
     return reports.act(request.user,case_id,edition_id,body)
 
@@ -102,7 +178,10 @@ def review(request,case_id,edition_id,*,body):
           response=obj(dict(answer=TEXT)),summary='Ask Chidi for a cited explanation of one report or figure')
 def explain(request,case_id,edition_id,*,body):
     view = reports.read(request.user,reports.source(request.user,case_id,edition_id))
-    return {'answer':reply(view,body['question'],body.get('key',''))}
+    answer = reply(view,body['question'],body.get('key',''))
+    event(request.user,reports.source(request.user,case_id,edition_id).case,'finance.report_explained',
+          edition=edition_id,pin=view['pin'],figure=body.get('key',''))
+    return {'answer':answer}
 
 
 @endpoint(response={'type':'string','format':'binary'},media_type=XLSX,summary='Download a private Finance snapshot in the supplied workbook layout')
@@ -115,6 +194,7 @@ def export(request,case_id,edition_id):
     except OSError as exc:
         raise ValidationError('Private file storage is unavailable. Retry this version.') from exc
     response = HttpResponse(data,content_type=XLSX)
+    event(request.user,row.case,'finance.report_exported',edition=row.pk,pin=view['pin'],state=view['state'])
     response['Content-Disposition'] = f'attachment; filename="{row.kind}-{row.period}-v{row.version}-{view["state"]}.xlsx"'
     return response
 
@@ -125,7 +205,7 @@ def capture(request,case_id,*,body):
 
 
 @endpoint(method='POST',request=obj(dict(accept=BOOLEAN,reason=NOTE)),response=ENTRY,
-          summary='Accept or return an independently prepared service calculation')
+          summary='Accept or return a service calculation as Finance Lead')
 def decide(request,case_id,entry_id,*,body):
     return revenue.decide(request.user,case_id,entry_id,body)
 

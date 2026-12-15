@@ -1,5 +1,29 @@
 # Actual test execution ledger
 
+## 14 December 2026 · Invoice recovery on Railway
+
+### Connected accounting evidence
+
+On the design service, re-opened the approved training editions and compared the workbooks with their saved publication hashes. Sixteen approved editions had 48 distinct OpenRouter generation receipts. Excluded four older fallback editions from real-model evidence. The 2024 April accounts and business-unit editions contained 14 and 8 sheets. The linked December 2026 receivables and January 2027 forecast contained 8 and 4. The four approved samples have 12 distinct receipts. The paid and unpaid usage invoices carried separate allocations and outstanding balances.
+
+Read-only production checks found the active grant, validated the private April reference, checked the April and November trial balances and monthly results and passed all nine cross-statement checks for each month. Separately inspected the June ageing and ledger overlap and the opening bank schedule. Some workbook and ledger balances differ. No production report was approved. No company data was needed for the external model tests.
+
+Railway PostgreSQL 16 on ae3e1266c passed 76 tests and the migration check. Its first frontend run passed 206 of 211. Aligned the issue summary, contact, internal register and failed refresh. On 166fada3b GitHub passed 6,244 frontend tests across 299 files. The Railway rerun on a39183b1e passed the type check and 212 targeted tests across eight files. All twelve blank file headers matched the Railway reader. Regression fixtures and isolated mail tests do not establish provider delivery.
+
+### Earlier work on the same day
+
+The isolated November usage request produced eight live readings and three route and review pairs. Its original source was only a label. The member received zero private readings and the lead received two at the first stop. The Finance Lead resolved three source checks in the browser against the accepted usage and price records. The invoice for 2,400 requests at ₦2.50 plus ₦450 tax required a unique source reference before approval. The same lead then approved and explicitly requested sending. PostgreSQL confirmed one issue and one internal delivery, each with a receipt. The browser showed the verified work with ₦6,450 outstanding. No external customer was contacted. This run preceded the single scoped usage check.
+
+## 13 December 2026 · Finance outcomes on Railway
+
+* Isolated Railway PostgreSQL. 148 of 150 tests passed together. The remaining two were conflicting PMO expectations. The current weekly send cannot also be a later step, and recording client circulation requires an approved minutes version. Both expectations were corrected. All 32 station tests passed on rerun. The additional exact zero and fractional amount serialization test passed separately. GitHub regression checks are tracked on PR #360.
+* Design browser rehearsal. Member saw five choices and Lead saw six. January management, unit financials and receivables moved from preparation to submission and lead approval. The linked February forecast resumed after receivables approval. The same lead submitted and approved the forecast. The four approved workbook responses returned HTTP 200, matched publication hashes and reopened with 13, 7, 8 and 4 tabs, 297 figures altogether. The separate March coverage check listed six missing inputs. No verified live model replies in these runs.
+* Earlier invoice rehearsal used simulated model responses only. The Finance Lead approved, issued and delivered a ₦32.25 invoice to a training recipient, attached a PDF, verified it and allocated the payment. The browser exposed a stale reference and a zero shown as unknown. The API returned 0E-8 for the balance and 0 for overdue. Preserve missing amounts separately.
+* First live attempt. The design API imported 221 rows across 12 files. HTTP 401 blocked all four jobs. After secure replacement, the Railway API and worker in each environment matched the new credential.
+* Design browser, April 2026. Finance Lead reviewed and approved the four reports. Chidi traced the profit figure to nine rows. Revenue ₦960,000 less costs ₦450,000 equals ₦510,000 profit. Unit profits of ₦100,000, ₦235,000, ₦80,000 and ₦95,000 agree. Four receivables total ₦540,000 including the reversal. May resumed after April debt approval. Opening cash of ₦2,180,000 became ₦2,470,000. Four approved workbooks matched download hashes, with 334 figures on 13, 7, 8 and 4 sheets. One specialist response on forecast resume failed validation. That run alone did not prove model verification.
+* Fresh design comparison period, April and May 2025. After the validation fix, all four final preparations produced distinct verified OpenRouter receipts for the coordinator and both specialists (12 total). Fourteen independent checks passed. The lead submitted and approved through the report services. All approved exports reopened via the API with matching digests. These runs used synthetic business inputs and real provider calls.
+* The live usage invoice stopped on an incomplete contract. Both specialists independently flagged absent evidence and the live coordinator completed routing and review. A source review must not issue an invoice or substitute for delivery evidence.
+
 ## 13 December 2026 · Source-driven Finance generation
 
 Release 48e60438aad0 passed 56 Railway PostgreSQL tests including the project access backfill, and 17 invoice tests in a separate run with the required legacy routes enabled. The two retired-page checks returned 404 with those routes off. The release keeps them off. The backfill initially failed in design when the staff scope trigger refused general grants. After the fix, Finance 0094 and identity 0024 applied. GitHub PR 357 passed 142 plus 24 backend tests, 6,185 frontend tests and the security check.

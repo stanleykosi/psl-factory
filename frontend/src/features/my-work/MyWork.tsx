@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, liveApi } from '@/api/client';
 import { Button, EmptyState, ListToolbar, ShowMore, Tabs, useIsPhone, type FilterChip, type ShowMoreProps, PageGate } from '@/components';
 import { UnassignedBids } from '@/features/rfp/UnassignedBids';
+import { FinanceInbox, useFinanceInbox } from '@/features/finance/reports/FinanceInbox';
 import { coverageNotes, useWorkCounts, useWorkList, WorkListLoading, type LineKey } from '@/features/work-list';
 import { SignedOutState } from '@/shell/FrameStates';
 
@@ -19,7 +20,7 @@ export const POLL_MS = 15_000;
 const PANEL_ID = 'my-work-panel';
 
 /** SCR-01 My work: a person's queues from the live work list, with counts, search, filters, paging and live refresh. */
-function MyWorkBody() {
+function MyWorkBody({ finance }: { finance: boolean }) {
   const params = useSearchParams();
   const router = useRouter();
   const view = useMemo(() => parseView(new URLSearchParams(params?.toString() ?? '')), [params]);
@@ -153,8 +154,11 @@ function MyWorkBody() {
   // page does not open it again; the list reads itself again after a write
   const closeAssign = () => router.replace(`/my-work${viewSearch({ ...viewRef.current, assign: undefined })}`, { scroll: false });
 
-  if (list.status === 'error' && !unassigned && list.error.kind === 'unauthenticated') return <SignedOutState pathname="/my-work" />;
-  if (countsState.status === 'error' && countsState.error.kind === 'unauthenticated') return <SignedOutState pathname="/my-work" />;
+  const signedOut = (list.status === 'error' && !unassigned && list.error.kind === 'unauthenticated')
+    || (countsState.status === 'error' && countsState.error.kind === 'unauthenticated');
+  const asOf = ready?.asOf ?? counts?.as_of;
+  const reviews = useFinanceInbox(finance && !signedOut, asOf);
+  if (signedOut) return <SignedOutState pathname="/my-work" />;
 
   const shownTabs = QUEUES.filter((x) => x.key !== 'unassigned' || showUnassigned(counts, view.queue));
   const current = QUEUES.find((x) => x.key === view.queue)!;
@@ -164,8 +168,7 @@ function MyWorkBody() {
   const startedTab = tabCount(counts, 'mine');
   // SCR-01-*-empty: an empty Needs me shows the caught-up view without the search bar.
   const caughtUp = ready !== undefined && ready.items.length === 0 && ready.more === 'done' && !narrowed && view.queue === 'needs_me';
-  const records = recordsText(counts);
-  const asOf = ready?.asOf ?? counts?.as_of;
+  const records = finance ? undefined : recordsText(counts);
   const refreshFailed = failedView === viewSearch(view);
 
   const noFilters = { line: undefined, project: undefined, state: undefined };
@@ -293,6 +296,12 @@ function MyWorkBody() {
           onSelect={(queue) => navigate({ queue })}
           tabs={shownTabs.map((tab) => {
             const count = tabCount(counts, tab.key);
+            if (finance && tab.key === 'needs_me') {
+              const pending = reviews.rows?.items.length;
+              return { key: tab.key, label: tab.label,
+                count: pending === undefined ? undefined : (count?.count ?? 0) + pending,
+                atLeast: !count || count.atLeast || reviews.rows?.more };
+            }
             return { key: tab.key, label: tab.label, count: count?.count, atLeast: count?.atLeast };
           })}
         />
@@ -326,13 +335,16 @@ function MyWorkBody() {
       )}
 
       <div ref={panel} id={PANEL_ID} role="tabpanel" className="my-work__panel" aria-label={current.label}>
-        {body}
+        {finance && ready && !narrowed && view.queue === 'needs_me' ? <>
+          <FinanceInbox data={reviews} empty={caughtUp ? body : null} />
+          {!caughtUp && body}
+        </> : body}
       </div>
     </>
   );
 }
 
 /** One skeleton for the page: it holds until every first read here has settled, then the page draws together. */
-export function MyWork() {
-  return <PageGate><MyWorkBody /></PageGate>;
+export function MyWork({ finance = false }: { finance?: boolean }) {
+  return <PageGate><MyWorkBody finance={finance} /></PageGate>;
 }

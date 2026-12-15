@@ -299,6 +299,39 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
         Grant.objects.filter(case=self.work.case, user=self.actor, action="agent.extract").update(active=False)
         self.assertEqual(self.client.get(link).status_code, 404)
 
+    @patch.dict(os.environ, PSL_OPENROUTER_COORDINATION="1")
+    def test_invoice_has_one_exact_scoped_retry_without_approving_or_losing_source_focus(self):
+        from apps.agents import specialist_coordination
+        from apps.agents.specialist_models import SpecialistCoordination
+        self.start_invoice()
+        self.assertEqual(self.reach_wait(), 'waiting')
+        self.provider.side_effect = openrouter.IncompleteResponse('Truncated')
+        self.assertTrue(specialist_coordination.run_once())
+        self.assertNotIn('max_tokens', self.provider.call_args.kwargs)
+        fields = self.provider.call_args.kwargs['response_schema']['schema']['properties']
+        self.assertEqual(set(fields), {'order', 'focus'})
+        self.assertEqual(self.reach_wait(), 'waiting')
+        job = SpecialistCoordination.objects.get(packet__work=self.work, phase='route')
+        api = f'/api/v1/work/{self.work.pk}'
+        source = api + '/invoice-source-review'
+        self.assertEqual(self.client.get(api).json()['invoice_check'], 'paused')
+        info = self.client.get(source).json()
+        self.assertIsNone(info['review'])
+        retry = info['coordinator_retry']
+        self.assertEqual(retry['check_id'], job.pk)
+        self.assertFalse(retry['uncertain'])
+        self.assertIn('output limit', retry['reason'])
+        url = f'{api}/coordination/{job.pk}/retry'
+        body = dict(revision=retry['revision'], reason='The previous reply was incomplete.')
+        self.assertNotEqual(self.client.post(url, {**body, 'revision': body['revision'] + 1},
+                                             content_type='application/json').status_code, 202)
+        self.assertEqual(self.client.post(url, body, content_type='application/json').status_code, 202)
+        self.assertEqual(self.client.get(api).json()['invoice_check'], 'checking')
+        self.assertNotEqual(self.client.post(url, body, content_type='application/json').status_code, 202)
+        self.assertNotIn('coordinator_retry', self.client.get(source).json())
+        self.assertFalse(InvoiceIssue.objects.exists())
+        self.assertFalse(Invoice.objects.filter(case=self.work.case).exists())
+
     def test_conflict_review_is_fenced_and_does_not_approve(self):
         self.start_invoice()
         self.reach_wait()
@@ -314,7 +347,20 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
             packets.acknowledge(self.actor, self.work.pk, packet.pk, "stale", "review")
         page = self.client.get(reverse("factory_detail", args=[self.work.pk]))
         self.assertContains(page, "Resolve source findings")
+        api = f"/api/v1/work/{self.work.pk}/invoice-source-review"
+        review = self.client.get(api).json()["review"]
+        self.assertEqual(review["packet_id"], packet.pk)
+        self.assertEqual(len(review["reports"]), 2)
+        self.assertTrue(any("Two source dates conflict" in row["text"] for row in review["reports"]))
+        body = {"packet_id": packet.pk, "digest": "0" * 64, "reason": "Checked against the source"}
+        self.assertGreaterEqual(self.client.post(api, body, content_type="application/json").status_code, 400)
+        packet.refresh_from_db()
+        self.assertIsNone(packet.reviewed_at)
         self.resolve(packet)
+        self.assertIsNone(self.client.get(api).json()["review"])
+        self.assertEqual(self.client.get(f'/api/v1/work/{self.work.pk}').json()['invoice_check'], 'checking')
+        body["digest"] = review["digest"]
+        self.assertEqual(self.client.post(api, body, content_type="application/json").status_code, 404)
         self.assertFalse(InvoiceIssue.objects.exists())
         self.assertEqual(packets.inspect(packet, self.actor)["state"], "ready")
 

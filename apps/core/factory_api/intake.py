@@ -50,6 +50,9 @@ def ids(names):
 
 
 def invoice_start(actor, *, mode, **values):
+    if mode == 'usage':
+        values['due_date'] = date.fromisoformat(values['due_date'])
+        return factory_invoice_intake.start_usage(actor, **values)
     if mode == 'preparation':
         if values['due_date'] is not None:
             values['due_date'] = date.fromisoformat(values['due_date'])
@@ -113,6 +116,7 @@ STARTS = {
         obj({'mode': {'const': 'completion'}, 'coverage_id': ID, 'handoff_id': ID}),
         obj({'mode': {'const': 'preparation'}, 'preparation_id': ID,
              'due_date': nullable({'type': 'string', 'format': 'date'}), 'invoice_id': NID}),
+        obj({'mode': {'const': 'usage'}, 'usage_id': ID, 'due_date': {'type': 'string', 'format': 'date'}}),
     ]}),
     'planning/v1': (factory_planning.start, obj({'packet_id': ID})),
     'commercial/v1': (factory_commercial.start, obj({'head_id': ID})),
@@ -185,6 +189,8 @@ def derived_reference(case, line, inputs, key=None):
     if line == 'finance-schedules/v1':
         return f"{base}-{inputs['kind']}-{inputs['evidence_id']}"
     if line == 'pmo-finance/v1':
+        if inputs['mode'] == 'usage':
+            return f"{base}-INV-U{inputs['usage_id']}"
         if inputs.get('invoice_id') is not None:
             existing = Invoice.objects.filter(case=case, pk=inputs['invoice_id']).values_list('reference', flat=True).first()
             if existing:
@@ -274,6 +280,11 @@ def report_choices(actor):
     ]
 
 
+def menu_lines(options, reports):
+    """Keep native supporting tools available to existing work, off the Finance launcher."""
+    return [option for option in options if not reports or not option['definition'].startswith('finance-')]
+
+
 REPORT_CHOICE = obj(dict(kind=choice('accounts','units','receivables','forecast'),title=TEXT,description=TEXT))
 
 
@@ -283,6 +294,7 @@ def lines(request):
     from .received_bids import record
 
     lead = is_report_lead(request.user)
+    reports = report_choices(request.user)
 
     return {'items': [
         {'key': item['definition'], **LINE_WORDS.get(item['definition'], {'title': item['title'], 'description': item['description']}),
@@ -292,8 +304,8 @@ def lines(request):
          'submit_url': '/api/v1/work' if item['definition'] in STARTS else '/api/v1/received-bids',
          'request_schema': served_schema(item['definition'], lead, record),
          'content_type': 'application/json' if item['definition'] in STARTS else 'multipart/form-data'}
-        for item in factory_views.intake_options(request.user)
-    ], 'report_lines': report_choices(request.user), 'as_of': timezone.now()}
+        for item in menu_lines(factory_views.intake_options(request.user),reports)
+    ], 'report_lines': reports, 'as_of': timezone.now()}
 
 
 @endpoint(response=obj({'items': array(LINE_PROJECT, limit=25), 'page': PAGE, 'next_page': nullable(PAGE)}),

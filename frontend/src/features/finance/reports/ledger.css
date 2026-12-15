@@ -1,0 +1,23 @@
+.fr-books {border-block:2px solid var(--ink);min-width:0;max-width:100%;padding-block:14px}
+.fr-books h3 {margin-top:0}
+.fr-books>details,.fr-books-schedule {margin-top:12px;border-top:1px solid var(--rule-soft)}
+.fr-books-schedule>button {display:flex;width:100%;height:auto;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px;text-align:left;padding:14px 0 6px}
+.fr-books-schedule>button span {font-size:14px;font-weight:500}
+.fr-books-table {overflow:auto}
+.fr-books-table table {width:100%;text-align:right;font-variant-numeric:tabular-nums}
+.fr-books-table th,.fr-books-table td {border-bottom:1px solid var(--rule-soft);padding:8px 4px}
+.fr-books-table caption,.fr-books-table th:first-child {text-align:left}
+.fr-account-review {display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr);justify-items:start;padding-block:8px}
+.fr-account-review>* {max-width:100%;min-width:0}
+.fr-account-review .psl-field {width:100%}
+.fr-account-list {width:100%}
+.fr-account-row {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);padding:14px 8px;align-items:start;gap:12px;border-top:1px solid var(--rule-soft)}
+.fr-account-meta {overflow-wrap:anywhere}
+.fr-account-meta b {font-size:13px;color:var(--waiting-ink)}
+.fr .fr-account-meta details {font-size:14px;border:none;font-variant-numeric:tabular-nums;padding:6px 0}
+.fr-account-choice {display:grid;gap:6px}
+.fr-account-choice .psl-field {width:100%;min-width:0}
+@media(max-width:660px) {
+  .fr-account-row {grid-template-columns:minmax(0,1fr)}
+  .fr-books-schedule>button {white-space:normal}
+}

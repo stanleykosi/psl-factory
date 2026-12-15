@@ -5,19 +5,22 @@ from decimal import Decimal, localcontext
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
 from adapters import case_uploads
 from apps.core.services import event
 from apps.documents.contracts import digest
-from . import report_inputs as inputs, report_invoices, revenue
+from . import report_inputs as inputs, report_invoices, report_ledger, revenue
 from .report_calculations import money, period_start, period_after, TITLES
 from .report_layout import Layout
 from .report_models import ReportEdition, RevenueEntry
 
+ACTIVITY_RULES = 'service-sales/v3'
+
 
 def label(code):
-    return code.replace('_',' ').capitalize()
+    return {'baas':'BaaS','saas':'SaaS','it':'IT Services'}.get(code,code.replace('_',' ').capitalize())
 
 
 def sum_known(values):
@@ -29,45 +32,83 @@ def records(batch):
     return [r for r in batch.records if r['reference']!='none'] if batch else []
 
 
-def prior_debt(case, period):
+def prior_debt(case, period, *, historical=False):
     from .reports import status
     month = period_after(period_start(period),-1)
     row = ReportEdition.objects.filter(case=case,period=month,kind='receivables').order_by('-version').first()
-    if row and status(row)=='approved' and 'debts' in row.result and not outdated(row):
+    if (row and status(row)=='approved' and 'debts' in row.result
+            and not outdated(row,for_new_report=not historical)):
         return row
     return None
 
 
-def sources(case,period,kind):
+def active_inputs(case,period,kind):
     if kind not in TITLES or not 2000<=period_start(period).year<=2099:
         raise ValidationError('Select a supported month and report.')
     batches = inputs.current(case,period)
     required = list(inputs.REQUIRED[kind])
     if kind=='units' and any(d['unit'].startswith('@') for s in ('costs','pay') for d in records(batches.get(s))):
         required.append('split')
-    active = {k:batches.get(k) for k in required}
+    return {k:batches.get(k) for k in required}
+
+
+def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False):
+    start = period_start(period)
+    active = active_inputs(case,period,kind)
     links = {k:v.sha256 if v else None for k,v in active.items()}
+    # Change the pin only for affected legacy work. A valid monthly extract
+    # retains its original identity, as does a frozen historical approval.
+    invalid = inputs.off_date_balances(active,start)
+    if invalid and not historical:
+        links['off_date_balances'] = invalid
+    ledger, marker = report_ledger.linkage(case,period,kind,active)
+    if ledger:
+        links['company_books'] = marker
+        for name, item in ledger.items():
+            active[name].confirmed_source = item
+            active[name].current_reading = marker[0]
     checked = {}
     debt = None
     if kind in ('accounts','units'):
-        checked = {r.reference:r for r in RevenueEntry.objects.filter(case=case,day__gte=period[:4]+'-01-01',
-                   day__lt=period_after(period_start(period),1)+'-01').select_related('decision').order_by('pk')}
+        candidates = RevenueEntry.objects.filter(case=case,day__gte=period[:4]+'-01-01',
+                   day__lt=period_after(period_start(period),1)+'-01')
+        if activity_rules == ACTIVITY_RULES and active['sales']:
+            # A new fee from an unrelated earlier month must not invalidate a
+            # draft. Current-month coverage and explicit YTD links still count.
+            refs = {r['activity'].upper() for r in records(active['sales']) if r['activity']}
+            candidates = candidates.filter(Q(reference__in=refs) |
+                Q(day__gte=period+'-01',decision__accepted=True))
+        checked = {r.reference:r for r in candidates.select_related('decision').order_by('pk')}
         links['activity'] = [[r.pk,getattr(getattr(r,'decision',None),'pk',None)] for r in checked.values()]
-    if kind=='forecast' and any(r['invoice'] for r in records(batches.get('plan'))):
-        debt = prior_debt(case,period)
+        if activity_rules and any(r['activity'] for r in records(active['sales'])):
+            links['activity_rules'] = activity_rules
+    if kind=='forecast' and any(r['invoice'] for r in records(active.get('plan'))):
+        debt = prior_debt(case,period,historical=historical)
         links['approved_debt'] = debt.pk if debt else None
     native = report_invoices.native_selection(active.get('bills'))
     invoice_data = None
     if native:
-        invoice_data = report_invoices.compiled(case,period,native)
+        manual_numbers = {r['invoice'] for r in records(active['bills']) if r['type']!='factory'}
+        manual_numbers.update(r['invoice'] for r in records(active.get('settlements')))
+        invoice_data = report_invoices.compiled(case,period,native,manual_numbers=manual_numbers)
         links['factory'] = digest(invoice_data)
     pin = digest(['finance-build/v1',str(case.pk),period,kind,links,
                   {k:v.pk for k,v in active.items() if v}])
     return active,checked,debt,pin,invoice_data
 
 
-def outdated(row):
-    return bool(row.result.get('source_pin') and row.result['source_pin']!=sources(row.case,row.period,row.kind)[3])
+def outdated(row,*,for_new_report=False):
+    if not row.result.get('source_pin'):
+        return False
+    from .reports import status
+    approved = status(row)=='approved'
+    rules = ACTIVITY_RULES
+    if row.kind in ('accounts','units') and approved:
+        rules = row.result.get('activity_rules')
+    # Reading an old sign-off keeps its original evidence. A new forecast
+    # must instead pass the current closing-date checks on the prior debt.
+    current = sources(row.case,row.period,row.kind,activity_rules=rules,historical=approved and not for_new_report)
+    return row.result['source_pin']!=current[3]
 
 
 class Run:
@@ -81,21 +122,57 @@ class Run:
         self.horizon = [period_after(self.start,i) for i in range(5)]
         self.missing = defaultdict(list)
         self.rows = {s:records(b) for s,b in self.batches.items()}
+        for source in inputs.off_date_balances(self.batches,self.start):
+            self.need(source,f'Replace this extract with all closing balances dated {inputs.closing_date(self.start)}.')
+            # Retain the batch identity for replacement and the valid January opening.
+            self.rows[source] = [row for row in self.rows[source] if row.get('basis')=='opening']
         self.coverage = {}
         self.result = dict(figures=[],checks=[],generated={},source_pin=self.pin,native=protected,
                            input_ids={s:b.pk for s,b in self.batches.items() if b})
+        self.fee_links = []
+        if kind in ('accounts','units'):
+            self.result['activity_rules'] = ACTIVITY_RULES
+            if self.activity and not self.batches.get('sales'):
+                # Checked fees can supply a price. They cannot attest that the
+                # sale was earned or that the full period is covered.
+                available = [entry.reference for entry in self.activity.values()
+                             if getattr(getattr(entry,'decision',None),'accepted',False)]
+                if available:
+                    refs = ', '.join(available[:3])
+                    count = 'one checked fee' if len(available)==1 else f'{len(available)} checked fees'
+                    self.need('sales',f'Found {count} through {period}, including {refs}. '
+                              'Supply the sales record showing which fees were earned and in which reporting unit.')
         self.layout = Layout()
+        self.posted_comparison = None
+        self.ledger = {}
+        self.withheld_ledger = set()
+        for source,batch in self.batches.items():
+            link = getattr(batch,'confirmed_source',None)
+            if not link:
+                continue
+            if batch.current_reading != link.reading.fingerprint:
+                # Retain the input ID for replacement, but its amounts, coverage and
+                # evidence must not be presented as verified against another reading.
+                self.withheld_ledger.add(source)
+                self.rows[source] = []
+                self.need(source,'The connected books changed or could not be checked. Review the updated schedule.')
+                continue
+            self.ledger[source] = link
+        if self.ledger:
+            self.result['ledger_sources'] = {source:dict(reading=link.reading_id,review=link.pk,
+                through=link.reading.payload['through'],fingerprint=link.reading.fingerprint)
+                for source,link in self.ledger.items()}
         if native:
             bills,events,problems = native
-            refs = {r['invoice'] for r in report_invoices.native_selection(self.batches['bills'])}
             manual = [r for r in self.rows['bills'] if r['type']!='factory']
-            if any(r['invoice'] in refs for r in manual+self.rows['settlements']):
-                self.need('bills','Remove manual entries for Factory invoices. Applied payments and corrections are already included.')
             self.rows['bills'] = manual+bills
             self.rows['settlements'].extend(events)
             for issue in problems:
                 self.need('bills',issue)
         for s,b in self.batches.items():
+            if s in self.withheld_ledger:
+                self.coverage[s] = set()
+                continue
             months = {r['date'][:7] for r in b.records} if b else set()
             self.coverage[s] = months
             if s in ('sales','costs','pay','plan','budget'):
@@ -153,7 +230,7 @@ class Run:
         if not any(self.batches.values()):
             raise ValidationError('Supply at least one input to prepare a draft.')
         for s,b in self.batches.items():
-            if not b:
+            if not b or s in self.withheld_ledger:
                 continue
             names = inputs.columns(s)
             for index,r in enumerate(b.records):
@@ -163,8 +240,26 @@ class Run:
                     sheet = 'Source '+s+(' '+str(page+1) if page else '')
                     self.layout.row(sheet,1,[inputs.SPECS[s][0],f'v{b.version}',b.sha256],True)
                     self.layout.row(sheet,2,names,True)
-                self.layout.row(sheet,n,[Decimal(r[k]) if r[k] and k in ('amount','tax','quantity','rate','received','weight')
-                                         else r[k] for k in names])
+                self.layout.row(sheet,n,[Decimal(r[k]) if r.get(k) and k in ('amount','tax','quantity','rate','received','weight')
+                                         else r.get(k,'') for k in names])
+        # The linked amount is already included in sales. Keep its calculation
+        # and the two classifications on a supporting sheet for the reviewer.
+        for index,(sale,entry,amount) in enumerate(self.fee_links):
+            page,offset = divmod(index,5000)
+            sheet = 'Service checks'+(' '+str(page+1) if page else '')
+            if not offset:
+                self.layout.row(sheet,1,['Sale','Activity','Team','Service','Quantity','Unit price',
+                                         'Included in sales (NGN)','Fee review','Reporting unit','Product',
+                                         'Classification reference'],True)
+            self.layout.row(sheet,offset+2,[sale['reference'],entry.reference,entry.unit,entry.service,
+                entry.quantity,format(entry.rate,'f'),amount,str(entry.decision.pk),sale['unit'],sale['product'],
+                sale.get('classification_ref','')])
+        if self.ledger:
+            self.layout.row('Accounting evidence',1,['Schedule','Source version','Through','Finance review',
+                'Verified source fingerprint'],True)
+            for n,(source,link) in enumerate(sorted(self.ledger.items()),2):
+                self.layout.row('Accounting evidence',n,[inputs.SPECS[source][0],link.reading_id,
+                    link.reading.payload['through'],link.pk,link.reading.fingerprint])
         self.result['sheets'] = list(self.layout.sheets)
         return self.layout.render()
 
@@ -172,7 +267,11 @@ class Run:
 def plan(actor,case_id,period,kind):
     case = get_object_or_404(revenue.finance_cases(actor),pk=case_id)
     run = Run(case,period,kind,actor).calculate()
-    return dict(pin=run.pin,inputs=run.result['requirements'],checks=run.result['checks'])
+    result = dict(pin=run.pin,inputs=run.result['requirements'],checks=run.result['checks'])
+    books = report_ledger.present(actor,case,period,kind,run.batches,earned=run.posted_comparison)
+    if books:
+        result['books'] = books
+    return result
 
 
 @transaction.atomic
@@ -200,5 +299,11 @@ def generate(actor,case_id,period,kind,body):
         name=TITLES[kind]+' '+period+'.xlsx',version=old.version+1 if old else 1,
         key=key,sha256=sha,size=len(raw),result=run.result)
     event(actor,case,'finance.report_generated',edition=report.pk,kind=kind,period=period,
-          sources=run.result['input_ids'],pin=run.pin,sha256=sha)
+          sources=run.result['input_ids'],pin=run.pin,sha256=sha,linked_fees=len(run.fee_links),
+          activity_rules=run.result.get('activity_rules'))
+    # Keep an explicit partial preview attached so later inputs can replace it,
+    # but never subscribe a different person's manual draft to this request.
+    from .report_models import ReportPreparation
+    ReportPreparation.objects.filter(case=case,period=period,kind=kind,actor=actor,
+        state__in=['queued','waiting','draft','returned']).update(edition=report)
     return report

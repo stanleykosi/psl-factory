@@ -1,5 +1,24 @@
 # Build progress log
 
+## 14 December 2026 · Accepted usage and signed project billing
+
+### Finance close, sales attribution and invoice handoff
+
+Connected the existing Intuit grant to Finance preparation, separate from invoice lookup and assistant questions. Added period checks, private workbook matching, signed account reviews, rebinding after changed sources, monthly sales comparisons and reconciliation to the reported financial position and historical cash. Relevant source changes wake the waiting run. The review drawer shows the next missing source without another Start work entry.
+
+Aligned the project billing and usage workflows with the invoice approval, issue, PDF, delivery and recovery screens. Invoice sends bind the reviewed version to the current recipient and copy. The tax line now follows the approved calculation. The frontend and API share current delivery and ledger contracts.
+
+### Earlier work on the same day
+
+Combined the signed billing records, payment states and project Money tab with the six Finance outcomes. Kept the automatic path from a PMO milestone to the Finance queue. A new usage preparation can supply one checked set of quantities, prices and totals to its specialists under a separate model permission. The Finance Lead resolves exceptions within the same invoice. Existing requests retain their original intake identity.
+
+## 13 December 2026 · Connected Finance review
+
+Restored live provider access in both environments, repeated four-report generation and tightened validation of the specialist source list on resume. Added a private invoice source review for missing or inconsistent evidence. Recording a decision wakes the original work and leaves billing and delivery decisions outstanding.
+
+Consolidated thirteen choices into six for the Finance Lead. Connected the coordinator and source checks to report generation and the review queue. Linked service charges and completed PMO milestones to Finance invoices. Exposed scoped approval, sending, proof, verification and allocation. Corrected the stale summary, obsolete payment link, sign-out refresh and historical workflow labels found during the walkthrough. Added a reproducible synthetic month in scripts/finance_month_example.py and [expected results](docs/lines/FINANCE-GENERATION.md).
+
+
 ## 14 Dec 2026 — The invoice page as three stations: Prepare, Send, Paid (API 1.116.0)
 
 The invoice line's work page (`pmo-finance/v1`) follows the F01 · Invoicing boards 1 to 5 instead of the engine view (ten steps, raw "Invoice draft hold · Can Stop · No" cards and a "We couldn't load this part of the page" error).

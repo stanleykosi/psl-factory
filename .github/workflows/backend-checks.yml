@@ -16,7 +16,7 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -78,16 +78,25 @@ jobs:
           tests.test_finance_lead_guards
           tests.test_report_editions
           tests.test_finance_generation
+          tests.test_finance_report_ledger
+          tests.test_finance_invoice_panels
+          tests.test_invoice_document_api
+          tests.test_finance_preparation
+          tests.test_finance_service_links
+          tests.test_specialist_reliability.SpecialistEvidenceTests
+          tests.test_specialist_coordination.CoordinatorBoundaries
           tests.test_pm_projects
           tests.test_intuit_connection
           tests.test_lines_11_to_18_e2e
           tests.test_invoicing_flow
+          tests.test_finance_usage_start
+          tests.test_bank_receipt_capture.BankReceiptCaptureTests.test_invited_finance_lead_has_a_payment_route_and_can_complete_each_step
           tests.test_finance_milestone_no_review
           tests.test_psl_invoice_rules
           tests.test_invoice_stations
           tests.test_finance_lead_invoice_permissions
 
-      - name: backend · legacy issue register & role chooser suites (PostgreSQL 16)
+      - name: backend · legacy issue, role chooser and bank receipt suites (PostgreSQL 16)
         env:
           PSL_DJANGO_UI: '1'
         run: >-
@@ -95,3 +104,6 @@ jobs:
           tests.test_issues
           tests.test_project_issue_register
           tests.test_lines_by_role
+          tests.test_bank_receipt_capture
+          tests.test_specialist_loop.SpecialistLoopTests.test_invoice_has_one_exact_scoped_retry_without_approving_or_losing_source_focus
+          tests.test_specialist_loop.SpecialistLoopTests.test_conflict_review_is_fenced_and_does_not_approve

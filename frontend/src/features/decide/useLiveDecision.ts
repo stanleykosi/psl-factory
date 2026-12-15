@@ -6,6 +6,7 @@
 // server error reloads so the person can see whether it was recorded (uncertain effect), and only a deliberate new
 // tap sends again. When that reload fails too, the controls stay off and Try again only reads.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { ApiError, networkError, type FieldError } from '@/api/errors';
@@ -69,6 +70,8 @@ export type CommentState =
 
 export type SubmitState =
   | { status: 'idle' }
+  | { status: 'saving-reference' }
+  | { status: 'reference-unknown' }
   | { status: 'busy'; verdict: Verdict }
   | { status: 'invalid'; message: string; fields: FieldError[] };
 
@@ -83,6 +86,7 @@ function decisionOf(items: LiveHistoryItem[], taskId: number): LiveHistoryItem |
 }
 
 export function useDecision(id: string, taskId: string | undefined) {
+  const router = useRouter();
   const workId = liveId(id);
   const taskNumber = taskId === undefined ? undefined : liveId(taskId);
   // A route id that is not an integer is never sent to the API.
@@ -229,6 +233,23 @@ export function useDecision(id: string, taskId: string | undefined) {
         const result = await call(
           liveApi.POST('/api/v1/tasks/{task_id}/claim', { params: { path: { task_id: task.id }, ...csrfHeader }, body: { expected_revision: task.revision } }),
         );
+        // The invoice service exposes the reviewer's evidence only after claim.
+        // Never treat the pre-claim packet as the list of evidence now available.
+        if (task.kind === 'factory_review') {
+          try {
+            const read = await call(liveApi.GET('/api/v1/tasks/{task_id}', { params: { path: { task_id: task.id } } }));
+            if (!read.task.claimed_by_you || !read.task.can_decide || read.work_id !== loaded.work.id || read.task.id !== task.id) {
+              setView({ kind: 'forbidden', ...loaded });
+            } else if (read.task.revision !== result.revision || read.invoice_packet?.sha256 !== loaded.read.invoice_packet?.sha256) {
+              setView({ kind: 'stale', work: loaded.work, read, replaced: snapshotOf(loaded.read), note: '' });
+            } else {
+              setView({ kind: 'item', work: loaded.work, read });
+            }
+          } catch (error) {
+            setView({ kind: 'error', error: asApiError(error) });
+          }
+          return;
+        }
         setClaimState({ key, status: 'ready', revision: result.revision });
       } catch (error) {
         const apiError = asApiError(error);
@@ -270,9 +291,37 @@ export function useDecision(id: string, taskId: string | undefined) {
     [task, held, claimKey, claimState],
   );
 
+  // A reference changes what the reviewer is approving. Only the successor task
+  // can be reviewed afterwards, with fresh evidence and its own revision.
+  const saveReference = useCallback(async (reference: string) => {
+    if (writing.current || view.kind !== 'item' || claim?.status !== 'ready' || submit.status === 'reference-unknown') return;
+    const packet = view.read.invoice_packet;
+    if (!packet?.can_review_by_note || packet.identity_state !== 'needs_reference') return;
+    writing.current = true;
+    setSubmit({ status: 'saving-reference' });
+    try {
+      const successor = await call(liveApi.POST('/api/v1/tasks/{task_id}/invoice-identity', {
+        params: { path: { task_id: view.read.task.id }, ...csrfHeader },
+        body: { expected_revision: claim.revision, reference },
+      }));
+      router.replace(`/work/${view.work.id}/decide?task=${successor.task_id}`);
+    } catch (error) {
+      const failure = asApiError(error);
+      if (await handleWriteError(failure, view, '')) setSubmit({ status: 'idle' });
+      else if (failure.kind === 'server' || failure.kind === 'network') setSubmit({ status: 'reference-unknown' });
+      else setSubmit({ status: 'invalid', message: failure.message, fields: failure.fields });
+    } finally {
+      writing.current = false;
+    }
+  }, [view, claim, submit.status, handleWriteError, router]);
+
   const decide = useCallback(
-    async (verdict: Verdict, evidenceId: number, note: string) => {
+    async (verdict: Verdict, evidenceId: number | null, note: string) => {
       if (writing.current || view.kind !== 'item' || claim?.status !== 'ready') return;
+      if (submit.status === 'reference-unknown' || submit.status === 'saving-reference') return;
+      const packet = view.read.invoice_packet;
+      if (evidenceId === null && (!packet?.can_review_by_note || !note.trim())) return;
+      if (verdict === 'approve' && packet?.can_review_by_note && packet.identity_state !== 'ready') return;
       const loaded: Loaded = { work: view.work, read: view.read };
       const revision = claim.revision;
       const sent = note.trim() === '' ? '' : note;
@@ -318,7 +367,7 @@ export function useDecision(id: string, taskId: string | undefined) {
         writing.current = false;
       }
     },
-    [view, claim, workId, handleWriteError, fetchWork, loadQueue, reconcile],
+    [view, claim, submit.status, workId, handleWriteError, fetchWork, loadQueue, reconcile],
   );
 
   /** "Review version n": show the current version and claim it again, even at an unchanged revision. */
@@ -372,7 +421,7 @@ export function useDecision(id: string, taskId: string | undefined) {
     [view, refresh],
   );
 
-  return { view, claim, submit, uncertain, queue, commentState, comment, retry: load, retryClaim, decide, recheck, reviewCurrent };
+  return { view, claim, submit, uncertain, queue, commentState, comment, retry: load, retryClaim, decide, saveReference, recheck, reviewCurrent };
 }
 
 /** The review steps the task read points to (review_stations_url); null while unread, absent or when the read fails (then nothing is drawn). */

@@ -85,7 +85,13 @@ class InvoiceStationTests(SignedSow, TransactionTestCase):
         return self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
 
     def issued(self, work):
-        """The worker carries on after the approval: it issues the invoice with its number and verifies the receipts."""
+        """A Finance Lead confirms issue. The worker files it and verifies the receipts."""
+        from apps.workflows import factory_progress
+        work.refresh_from_db()
+        if factory.invoices.invoice_lead(self.lead,work.case):
+            self.assertFalse(InvoiceIssue.objects.filter(invoice=work.invoice).exists())
+            self.assertTrue(factory_progress.invoice_release_ready(work,self.lead))
+            factory_progress.queue_invoice_release(self.lead, work.pk, work.revision)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
@@ -154,30 +160,38 @@ class InvoiceStationTests(SignedSow, TransactionTestCase):
         send = read['send']
         self.assertEqual((send['email']['set_up'], send['can_email'], send['can_record']), (False, False, True))
         self.assertIn('not set up yet', send['email_reason'])
-        refused = self.post(lead, work, 'email', {'last_send_id': None}, 422)
+        refused = self.post(lead, work, 'email', {'last_send_id': None, 'delivery_revision': send['delivery_revision']}, 422)
         self.assertEqual(refused['code'], 'email_not_set_up')
         self.client.force_login(member)
         pdf = self.client.get(f'/api/v1/work/{work.pk}/invoice-stations/pdf')
         self.assertEqual((pdf.status_code, pdf['Content-Type']), (200, 'application/pdf'))
         self.assertIn(f'{number}.pdf', pdf['Content-Disposition'])
         self.assertIn('Tax: not applied', rules.text_of(pdf.content))
-        self.assertEqual(self.post(member, work, 'email', {'last_send_id': None}, 403)['message'], 'Only Finance sends invoices.')
+        self.assertEqual(self.post(member, work, 'email', {'last_send_id': None, 'delivery_revision': send['delivery_revision']}, 403)['message'], 'Only Finance sends invoices.')
 
         # Sent from PSL Factory by email; a second send on an old copy of the page is refused; then a copy sent by hand.
         with override_settings(**EMAIL):
             read = self.read(lead, work)
             self.assertEqual((read['send']['can_email'], read['send']['email']['to']['email']), (True, 'procurement@client.example'))
             self.assertEqual(read['send']['email']['subject'], f'Invoice {number}')
-            sent = self.post(lead, work, 'email', {'last_send_id': None}, 201)['send']
+            send_body={'last_send_id':None,'delivery_revision':read['send']['delivery_revision']}
+            bad = {**send_body,'delivery_revision':'0'*64}
+            self.assertEqual(self.post(lead, work, 'email', bad, 409)['code'],'stale_version')
+            sent = self.post(lead, work, 'email', send_body, 201)['send']
             self.assertEqual((sent['status'], sent['kind'], sent['copy']), ('sent', 'email', False))
-            self.assertEqual(self.post(lead, work, 'email', {'last_send_id': None}, 409)['code'], 'stale_version')
+            self.assertEqual(self.post(lead, work, 'email', send_body, 409)['code'], 'stale_version')
         self.assertEqual(len(mail.outbox), 1)
         body = {'how': 'by_hand', 'sent_to': 'Client finance office', 'sent_on': timezone.localdate().isoformat(), 'last_send_id': sent['id']}
+        body['delivery_revision'] = self.read(lead,work)['send']['delivery_revision']
         self.assertEqual(self.post(member, work, 'sent', body, 403)['message'], 'Only Finance records how an invoice was sent.')
         copy = self.post(lead, work, 'sent', body, 201)['send']
         self.assertEqual((copy['kind'], copy['how_label'], copy['copy']), ('recorded', 'By hand', True))
         future = {**body, 'last_send_id': copy['id'], 'sent_on': (timezone.localdate() + timedelta(days=2)).isoformat()}
+        future['delivery_revision'] = self.read(lead,work)['send']['delivery_revision']
         self.assertEqual(self.post(lead, work, 'sent', future, 422)['message'], 'The send date cannot be in the future.')
+        before_issue = {**future, 'sent_on': (timezone.localdate() - timedelta(days=2)).isoformat()}
+        self.assertEqual(self.post(lead, work, 'sent', before_issue, 422)['message'],
+                         'The send date cannot be before this invoice was issued.')
         read = self.read(lead, work)
         self.assertEqual((read['station'], read['paid']['state']['code']), ('paid', 'sent'))
         self.assertEqual(read['texts']['send'], f'Sent {timezone.localdate().day} {timezone.localdate():%b}')
@@ -227,6 +241,7 @@ class InvoiceStationTests(SignedSow, TransactionTestCase):
         self.assertEqual(first, f'PSL-INV-{self.year}-0001')
         work.refresh_from_db()
         sent = {'how': 'email', 'sent_to': 'Client procurement', 'sent_on': timezone.localdate().isoformat(), 'last_send_id': None}
+        sent['delivery_revision'] = self.read(lead,work)['send']['delivery_revision']
         self.post(lead, work, 'sent', sent, 201)
 
         # Overdue: three days after its due date, red with the days, and who Finance's alert reaches on this project.
@@ -268,7 +283,9 @@ class InvoiceStationTests(SignedSow, TransactionTestCase):
         self.assertEqual((read['station'], read['invoice']['number'], read['invoice']['replaces']), ('send', second, first))
         self.assertEqual([row['reference'] for row in read['paid']['correction']['chain']], [first, second])
         self.assertEqual(read['paid']['correction']['chain'][0]['state'], 'Voided')
-        self.assertEqual(self.post(lead, work, 'sent', sent | {'last_send_id': None}, 201)['send']['copy'], False)
+        self.assertEqual(self.post(lead, work, 'sent', sent, 409)['code'], 'stale_version')
+        sent['delivery_revision'] = read['send']['delivery_revision']
+        self.assertFalse(self.post(lead,work,'sent',sent,201)['send']['copy'])
         self.assertEqual(invoice_state.stage_list(c)[0]['invoice_reference'], second)
 
         # A stopped draft reads as held, with the reason in words and what to do, never the factory's hold fields.

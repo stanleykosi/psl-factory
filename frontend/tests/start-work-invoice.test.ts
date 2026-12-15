@@ -1,4 +1,4 @@
-// F-94: Prepare an invoice (pmo-finance/v1) through the form engine: the served oneOf schema, the two modes, the body and the mock.
+// Prepare an invoice (pmo-finance/v1) through the form engine, including accepted service usage.
 import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
@@ -30,7 +30,7 @@ describe('pmo-finance/v1 in the start drawer', () => {
     const leaves = leavesOf(line.request_schema);
     expect(leaves).not.toBe('unsupported');
     const mapped = (leaves as { path: string; when?: string }[]).map((l) => `${l.when ?? '*'}:${l.path}`);
-    expect(mapped).toEqual(['*:mode', 'completion:coverage_id', 'completion:handoff_id', 'preparation:preparation_id', 'preparation:due_date', 'preparation:invoice_id']);
+    expect(mapped).toEqual(['*:mode', 'signing:coverage_id', 'completion:coverage_id', 'completion:handoff_id', 'preparation:preparation_id', 'preparation:due_date', 'preparation:invoice_id', 'usage:usage_id', 'usage:due_date']);
   });
 
   it('is not available when the intake is a oneOf the engine cannot read', () => {
@@ -45,6 +45,14 @@ describe('pmo-finance/v1 in the start drawer', () => {
     expect(pmoFinance.missing({ mode: 'completion' }, line).map((m) => m.name)).toEqual(['coverage_id', 'handoff_id']);
     expect(pmoFinance.missing({ mode: 'preparation' }, line).map((m) => m.name)).toEqual(['preparation_id']);
     expect(pmoFinance.missing({ mode: 'preparation', preparation_id: pick(32) }, line)).toEqual([]);
+  });
+
+  it('billing on signing uses the signed coverage without borrowing a milestone or a usage record', () => {
+    expect(pmoFinance.missing({ mode: 'signing' }, line).map((m) => m.name)).toEqual(['coverage_id']);
+    const values = { mode: 'signing', coverage_id: pick(12), handoff_id: pick(22), usage_id: pick(32) };
+    const body = pmoFinance.buildBody(values, CTX, line) as Record<string, unknown>;
+    expect(body.intake).toEqual({ mode: 'signing', coverage_id: 12 });
+    expect(ajv.compile(line.request_schema as object)(body)).toBe(true);
   });
 
   it('completion sends mode, coverage and handoff only, and validates against the served schema', () => {
@@ -66,6 +74,15 @@ describe('pmo-finance/v1 in the start drawer', () => {
     for (const [name, to] of [['intake.mode', 'mode'], ['intake.coverage_id', 'coverage_id'], ['intake.due_date', 'due_date'], ['case_id', 'project']] as const) {
       expect(pmoFinance.target(name, line)).toBe(to);
     }
+  });
+
+  it('accepts service usage only with an agreed date and sends no manual amounts or stale selections', () => {
+    expect(pmoFinance.missing({ mode:'usage' }, line).map(m=>m.name)).toEqual(['usage_id','due_date']);
+    expect(pmoFinance.missing({ mode:'usage', usage_id:pick(52) }, line).map(m=>m.name)).toEqual(['due_date']);
+    const body = pmoFinance.buildBody({mode:'usage', usage_id:pick(52), preparation_id:pick(32), due_date:'2026-12-18', amount:'100'}, CTX, line) as {intake: unknown};
+    expect(body.intake).toEqual({mode:'usage',usage_id:52,due_date:'2026-12-18'});
+    expect(ajv.compile(line.request_schema as object)(body)).toBe(true);
+    expect(pmoFinance.target('intake.usage_id',line)).toBe('usage_id');
   });
 });
 

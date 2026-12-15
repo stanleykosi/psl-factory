@@ -74,10 +74,13 @@ LEAD_ACTIONS = {
         # 1 Dec 2026: the asset (PPE) and schedule lines' agent and preparation steps, which the database guards accept
         # through the role (migration 0105). Reviews, policy, publishing and approvals stay with their own authority.
         'agent.ppe', 'agent.schedules', 'ppe.prepare', 'ppe.capture', 'ppe.report', 'schedules.prepare', 'schedules.report',
-        # 2 Dec 2026: the management-accounts agent step (agent.finance) and drafting a milestone invoice
-        # (finance.invoice.draft; migration 0107 lets the database guard accept the role for it). Invoice review, issue
-        # and delivery, Finance review and publishing stay with their own authority.
-        'agent.finance', 'finance.invoice.draft',
+        # Finance Leads can explicitly approve and then send their own and team invoices.
+        # Usage acceptance, payment confirmation and the recipient are separate controls.
+        'agent.finance', 'agent.billing', 'finance.invoice.draft',
+        'finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver', 'finance.invoice.receive',
+        # Capturing a payment, checking the bank evidence and applying it to a bill
+        # remain separate events. D14 can require a different verifier or allocator.
+        'finance.cash.record', 'finance.cash.verify', 'finance.cash.assign', 'finance.cash.allocate',
         # 3 Dec 2026: the Finance Lead confirms the costing price check (oracle) as her role, still only as the rule's
         # named oracle owner and independent of its preparer and owner.
         'costing.oracle.review',
@@ -228,6 +231,15 @@ DEPARTMENT_READS = {
 def department_memberships(actor, role):
     return StaffMembership.objects.filter(user=actor, user__is_active=True, active=True, role=role,
                                           case__kind='project')
+
+
+def finance_lead_membership(actor, case):
+    """Pin an active Finance Lead to its organisation and data boundary for financial decisions."""
+    if case.kind != 'project' or not actor.is_active:
+        return None
+    return department_memberships(actor, 'finance-lead').filter(
+        mode='lead', case__tenant=case.tenant, case__synthetic=case.synthetic,
+    ).order_by('pk').values_list('pk', flat=True).first()
 
 
 def department_cases(actor, role, *, heads_only=False):
@@ -390,9 +402,17 @@ def cto_cases(actor):
 
 
 def role_cases(actor, actions):
+    from .finance_projects import FINANCE_PROJECT_ACTIONS
+
     eligible = authorized_leads(actor, actions)
+    # The lead's own workspace supports the role directly. On a separate
+    # project, who is named Finance and the active project grant must agree.
+    # services.require and counted_grants check that pair for this line.
+    across = eligible.filter(role__in=DEPARTMENT_LEADS)
+    if FINANCE_PROJECT_ACTIONS.intersection(actions):
+        across = across.exclude(role='finance-lead')
     query = Q(pk__in=eligible.values('case_id')) | (
-        Q(kind='project') & organisation_scope(eligible.filter(role__in=DEPARTMENT_LEADS)))
+        Q(kind='project') & organisation_scope(across))
     if actions and set(actions) <= CEO_ACTIONS:
         query |= Q(pk__in=ceo_cases(actor).values('pk'))
     if actions and set(actions) <= CTO_ACTIONS:
@@ -424,6 +444,7 @@ def readable_cases(actor):
 
 
 def project_actions(actor, case):
+    from .finance_projects import FINANCE_PROJECT_ACTIONS
     from .services import counted_grants
 
     actions = {action for _, action in counted_grants(actor, [case.pk])}
@@ -432,8 +453,11 @@ def project_actions(actor, case):
             actions.update(allowed)
     lead_scope = Q(case=case) | Q(role__in=DEPARTMENT_LEADS, case__tenant=case.tenant,
                                  case__synthetic=case.synthetic, case__kind=case.kind)
-    for role in leads(actor).filter(lead_scope).values_list('role', flat=True).distinct():
-        actions.update(LEAD_ACTIONS[role])
+    for role, home in leads(actor).filter(lead_scope).values_list('role', 'case_id').distinct():
+        allowed = LEAD_ACTIONS[role]
+        if role == 'finance-lead' and home != case.pk:
+            allowed = allowed - FINANCE_PROJECT_ACTIONS
+        actions.update(allowed)
     if ceo_memberships(actor).filter(case__tenant=case.tenant, case__synthetic=case.synthetic).exists():
         actions.update(CEO_ACTIONS)
     if cto_memberships(actor).filter(case__tenant=case.tenant, case__synthetic=case.synthetic).exists():

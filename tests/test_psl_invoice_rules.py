@@ -120,7 +120,7 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         return out.getvalue()
 
     def approve(self, lead, work):
-        from apps.workflows import factory
+        from apps.workflows import factory, factory_progress
         from apps.workflows.models import HumanTask
 
         c = work.case
@@ -130,6 +130,15 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
                        'Checked the amount, client and due date')
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
+        if factory.invoices.invoice_lead(lead, work.case):
+            # The real staff path has a separate Send decision. A background
+            # tick between approval and Send must not issue an invoice.
+            self.assertEqual(work.status, 'waiting', work.finding)
+            self.assertFalse(InvoiceIssue.objects.filter(invoice=work.invoice).exists())
+            self.assertTrue(factory_progress.invoice_release_ready(work, lead))
+            factory_progress.queue_invoice_release(lead, work.pk, work.revision)
+            factory.run_until_wait(work.pk)
+            work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
         return InvoiceIssue.objects.get(invoice=work.invoice)
 
@@ -199,10 +208,26 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         first = of_invoice(issue.invoice)
         self.assertEqual(first, f'PSL-INV-{year}-0001')
         self.assertEqual(invoice_state.stage_list(c)[1]['invoice_reference'], first)
+        url = f'/api/v1/projects/{c.pk}/billing-invoices/{work.invoice_id}'
+        self.client.force_login(outsider)
+        self.assertIn(self.client.get(url+'/pdf').status_code,(403,404))
+        self.client.force_login(lead)
+        detail = self.client.get(url).json()['printable']
+        self.assertEqual(detail['number'],first)
+        self.assertEqual(detail['amounts']['basis'],'not_applied')
+        self.assertIsNone(detail['amounts']['tax'])
+        self.assertTrue(detail['pdf'])
+        self.assertIsNone(detail['delivery']['latest'])
+        send = dict(action='email',revision=detail['delivery']['revision'])
+        self.assertEqual(self.client.post(url+'/send',{**send,'address':'stranger@example.test'},
+                         content_type='application/json').status_code,422)
 
         # (a) Sent from PSL Factory by email to the client contact on the signed SOW, with the PDF attached.
         with override_settings(**EMAIL):
-            emailed = invoice_sends.send_email(lead, c.pk, issue.pk)
+            response = self.client.post(url+'/send',send,content_type='application/json')
+            self.assertEqual(response.status_code,200,response.content[:300])
+            emailed = invoice_sends.InvoiceSend.objects.get(pk=response.json()['id'])
+            self.assertEqual(self.client.post(url+'/send',send,content_type='application/json').status_code,409)
         self.assertEqual((emailed.status, emailed.kind, emailed.address, emailed.copy), ('sent', 'email', 'procurement@client.example', False))
         self.assertEqual(len(mail.outbox), 1)
         message = mail.outbox[0]
@@ -219,12 +244,44 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         filename, download = invoice_sends.pdf(member, c.pk, issue.pk)
         self.assertEqual(filename, f'{first}-copy.pdf')
         self.assertIn('COPY', text_of(download))
-        by_hand = invoice_sends.record_sent(lead, c.pk, issue.pk, 'by_hand', 'Client finance office', today)
+        self.assertEqual(self.client.get(url+'/pdf').content,download)
+        copy = self.client.get(url).json()['printable']['delivery']
+        self.assertTrue(copy['copy'])
+        manual = dict(action='record',revision=copy['revision'],how='by_hand',recipient='Client finance office',
+                      date=today.isoformat(),address='')
+        recorded = self.client.post(url+'/send',manual,content_type='application/json')
+        self.assertEqual(recorded.status_code,200,recorded.content[:300])
+        by_hand = invoice_sends.InvoiceSend.objects.get(pk=recorded.json()['id'])
+        self.assertEqual(self.client.post(url+'/send',manual,content_type='application/json').status_code,409)
         self.assertEqual((by_hand.status, by_hand.kind, by_hand.copy), ('sent', 'recorded', True))
         self.assertEqual((InvoiceIssue.objects.filter(invoice__case=c).count(), InvoiceNumber.objects.count()), (1, 1))
         # Without a mail provider nothing is sent and Finance is told to send it by hand.
         with self.assertRaisesMessage(ValidationError, 'not set up yet'):
             invoice_sends.send_email(lead, c.pk, issue.pk)
+
+        # Losing the sender after a reservation must not invite a duplicate. A
+        # mailbox finding can settle a stale attempt, never an active one.
+        with override_settings(**EMAIL):
+            attempt, _ = invoice_sends._reserve(lead,c.pk,issue.pk,dict(
+                kind='email',how='email',sent_to=emailed.sent_to,address=emailed.address,
+                sent_on=today,status='pending'))
+        reconcile = dict(action='reconcile',send_id=attempt.pk,sent=False,
+                         note='Checked the mailbox and transport records for this copy.')
+        self.assertEqual(self.client.post(url+'/send',reconcile,content_type='application/json').status_code,422)
+        self.assertEqual((attempt.address,attempt.sent_to),(emailed.address,emailed.sent_to))
+        self.assertEqual(len(mail.outbox),1)
+        invoice_sends.InvoiceSend.objects.filter(pk=attempt.pk).update(created_at=timezone.now()-timedelta(hours=1))
+        delivery = self.client.get(url).json()['printable']['delivery']
+        self.assertEqual(delivery['latest']['status'],'unknown')
+        self.assertEqual(self.client.post(url+'/send',{**manual,'revision':delivery['revision']},
+                         content_type='application/json').status_code,422)
+        settled = self.client.post(url+'/send',reconcile,content_type='application/json')
+        self.assertEqual(settled.json()['status'],'failed')
+        self.assertEqual(self.client.post(url+'/send',reconcile,content_type='application/json').status_code,422)
+        self.assertEqual(invoice_sends._finish(attempt,'sent',receipt='Late confirmation').status,'unknown')
+        self.assertEqual(self.client.post(url+'/send',{**reconcile,'sent':True,'note':'Found the confirmed copy.'},
+                         content_type='application/json').json()['status'],'sent')
+        self.assertEqual(len(mail.outbox),1)
 
         # Payments: someone without Finance permission cannot record one; an overpayment stays for PSL to confirm.
         with self.assertRaises(PermissionDenied):

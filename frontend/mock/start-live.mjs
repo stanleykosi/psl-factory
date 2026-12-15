@@ -96,8 +96,10 @@ export const SCHEMAS = {
     'pmo-finance/v1',
     {
       oneOf: [
+        obj({ mode: { const: 'signing' }, coverage_id: ID }),
         obj({ mode: { const: 'completion' }, coverage_id: ID, handoff_id: ID }),
         obj({ mode: { const: 'preparation' }, preparation_id: ID, due_date: { anyOf: [{ type: 'string', format: 'date' }, { type: 'null' }] }, invoice_id: NID }),
+        obj({ mode: { const: 'usage' }, usage_id: ID, due_date: { type: 'string', format: 'date' } }),
       ],
     },
   ),
@@ -162,6 +164,7 @@ const SOURCE_ROWS = {
     handoff_id: [{ id: 22, label: 'Go-live accepted · #22' }, { id: 21, label: 'Design signed off · #21' }],
     preparation_id: [{ id: 32, label: 'fixed_contract · COV-0002 · #32' }, { id: 31, label: 'usage · COV-0001 · #31' }],
     invoice_id: [{ id: 42, label: 'INV-0042 · 1', parent: 32 }],
+    usage_id: [{ id: 52, label: 'Accepted usage · April 2026' }],
   },
   'pmo-minutes/v1': {
     'data.template_id': [{ id: 54, label: 'Minutes, internal and client' }],

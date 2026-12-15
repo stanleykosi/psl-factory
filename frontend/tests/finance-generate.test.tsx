@@ -7,6 +7,32 @@ import { setCsrfToken } from '@/api/client';
 const reply = (data:unknown) => new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();setCsrfToken(null);});
 
+it('opens the prepared edition from the worker without starting a second calculation',async()=>{
+  const open=vi.fn();
+  const methods:string[]=[];
+  vi.stubGlobal('fetch',async (req:Request)=>{
+    methods.push(req.method);
+    return reply(req.url.includes('/coordinate/') ?
+      {state:'draft',edition:41,revision:2,priority:[],message:'Ready'} :
+      {pin:'p',inputs:[],checks:[]});
+  });
+  render(<Generate monitor scope="test" period="2026-01" kind="accounts" prior={0} submitted={false} open={open}/>);
+  await waitFor(()=>expect(open).toHaveBeenCalledWith(41));
+  expect(methods.every(method=>method==='GET')).toBe(true);
+});
+
+it('directs the preparer to the missing record in context and keeps manual upload optional',async()=>{
+  vi.stubGlobal('fetch',async (req:Request)=>reply(req.url.includes('/coordinate/') ?
+    {state:'waiting',edition:null,revision:2,priority:['pay'],message:'Waiting for payroll'} :
+    {pin:'p',inputs:[{source:'pay',title:'Staff costs from HR',columns:['amount'],gaps:['January is missing'],
+      help:'Staff totals',version:0,status:'missing'}],checks:[]}));
+  render(<Generate monitor scope="test" period="2026-01" kind="units" prior={0} submitted={false} open={vi.fn()}/>);
+  expect(await screen.findByText('Waiting for payroll')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Check staff costs from hr'}));
+  expect(await screen.findByText('Download column headings')).toBeTruthy();
+  expect(screen.queryByText('Generate draft')).toBeNull();
+});
+
 it.each(['accounts','units','receivables','forecast'] as const)('generates %s from verified input versions',async kind=>{
   const open=vi.fn();
   setCsrfToken('synthetic-csrf');

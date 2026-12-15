@@ -162,7 +162,10 @@ class LinesByRoleTests(TestCase):
         # 2 Dec 2026: the PMO Lead's role reads the invoice line's Finance source, so she is offered it too.
         self.assertEqual(self.lines('kemi'), LEAD - {BID})
         self.assertIn('commercial/v1', self.lines('kemi'))
-        self.assertEqual(self.lines('ada'), FINANCE - {'finance-bu/v1'})
+        self.assertEqual(self.lines('ada'), {'pmo-finance/v1'})
+        self.assertEqual(set(self.client.get('/api/v1/me').json()['startable_lines']), {
+            'pmo-finance/v1','finance-payments/v1','finance-report-accounts/v1','finance-report-units/v1',
+            'finance-report-receivables/v1','finance-report-forecast/v1'})
         self.assertEqual(self.lines('finance'), set())
         self.assertEqual(self.lines('ngozi'), set())
         # The CTO's role carries no starting action of its own; her lines open where a project grants them.
@@ -306,7 +309,9 @@ class RoleLineStartTests(TestCase):
         f = self.bu([ada])
         source = bu_helpers.source(f)
         self.client.force_login(ada)
-        self.assertIn('finance-bu/v1', {row['key'] for row in self.client.get('/api/v1/lines').json()['items']})
+        # The native source task still runs, but is no longer a duplicate Start work choice.
+        self.assertNotIn('finance-bu/v1', {row['key'] for row in self.client.get('/api/v1/lines').json()['items']})
+        self.assertIn('finance-report-units/v1',self.client.get('/api/v1/me').json()['startable_lines'])
         work = self.start(ada, f['case'], 'finance-bu/v1', self.event(source))
         factory.run_until_wait(work.pk)
         work.refresh_from_db()

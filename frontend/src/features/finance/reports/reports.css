@@ -46,6 +46,12 @@
 .fr-bar {flex:1;height:15px;background:var(--verified-tint)}
 .fr-bar i {display:block;height:100%;background:var(--verified-strong)}
 .fr-answer {white-space:pre-line}
+.fr-chidi {padding:16px 20px;background:var(--verified-tint);border-left:4px solid var(--verified-strong);overflow-wrap:anywhere}
+.fr-chidi p {margin:6px 0 10px}
+.fr-chidi button {margin:4px 8px 0 0}
+.fr-steps {display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;padding:0;list-style:none}
+.fr-steps li {flex:1 1 140px;padding:10px 12px;border-top:3px solid var(--ink);font-size:14px}
+.fr-steps li[aria-current=step] {background:var(--ink);color:var(--surface);font-weight:600}
 @media(max-width:960px) {
   .fr-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
   .fr > header > .fr-fields {flex:1 1 100%}

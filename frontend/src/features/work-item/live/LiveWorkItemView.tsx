@@ -46,6 +46,7 @@ import { usePhoneBack } from '@/shell/AppShell';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 import { SampleLabel } from '@/shell/SampleLabel';
 import type { LiveTracking, LiveWorkItem } from '@/api/types';
+import { documentHref } from '@/features/projects/moneyModel';
 
 import { ACTOR_TAGS, nextStepKind, STATE_TAGS } from '../labels';
 import { NoAccessState, WorkErrorCard } from '../WorkItemStates';
@@ -54,6 +55,7 @@ import { ItemControls } from './ItemControls';
 import { ReplaceBidDocument } from '@/features/rfp/ReplaceBidDocument';
 import type { BidDocument } from '@/features/rfp/receivedBids';
 import { LineNextStep, LineStationBar, linePageOf, stationFormId } from './LineStations';
+import { InvoiceSourceReview } from './InvoiceSourceReview';
 import { decisionHref, activityOf, factsOf, historyCaption, historyLine, HISTORY_FILTERS, lineName, safeHref, stationsOf, words } from './model';
 import { useLiveHistory } from './useLiveHistory';
 import { useLiveTracking } from './useLiveTracking';
@@ -482,7 +484,7 @@ function AgentCard({ item, tracking }: { item: LiveWorkItem; tracking: LiveTrack
           )}
           {last && (
             <p className="work-note">
-              Last activity: {words(last.kind)} · {words(last.status)} · <time dateTime={last.at}>{formatDayTime(last.at)}</time>
+              Last activity: {/^act ?03$/i.test(last.kind) ? 'Coordinator' : words(last.kind)} · {words(last.status)} · <time dateTime={last.at}>{formatDayTime(last.at)}</time>
             </p>
           )}
         </div>
@@ -515,7 +517,7 @@ function Overview({
   trackingError: ApiError | null;
   retryTracking: () => void;
 }) {
-  const outputHref = safeHref(item.output_url);
+  const outputHref = item.line === 'pmo-finance/v1' ? documentHref(item.output_url ?? '') : safeHref(item.output_url);
   // 6 Dec 2026 ("Yes, all lines"): every line's own stations and one real next step replace the generic five steps and figures
   // (the tracking read's `line`). On PSL's Costing line the SOW read (psl_layout) says more, and its current station's form comes
   // first. A line that serves no stations keeps the generic top.
@@ -531,6 +533,8 @@ function Overview({
   const viewing = costing ? (picked ?? costing.current ?? costing.stations[costing.stations.length - 1]?.key ?? null) : null;
   // the Costing line draws its More actions button in the header
   const inHeader = item.line === COSTING_LINE;
+  const sourceCheck = item.line === 'pmo-finance/v1' && (item.invoice_check === 'review' ||
+    item.invoice_check === 'paused' || (!item.invoice_check && item.blocker?.includes('source findings')));
   // the SOW read says whether this Costing line is in PSL's layout; until it answers (or fails) nothing else is drawn on the page
   const [sowFailed, setSowFailed] = useState(false);
   const onFail = useCallback((key: string) => key === 'sow' && setSowFailed(true), []);
@@ -545,6 +549,8 @@ function Overview({
   const first = costing ? panelFor(costing, picked) : (page?.next.target ?? null);
   const panels = first ? [...item.panels.filter((p) => p.key === first), ...item.panels.filter((p) => p.key !== first)] : item.panels;
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
+  const invoiceReview = item.line===INVOICE_LINE && item.tasks.find(t=>t.kind==='factory_review' && t.status==='open');
+  const reviewHref = invoiceReview ? decisionHref(item.id,invoiceReview) : null;
   if (engage) {
     // 10 Dec 2026 (L04 boards): the station bar, then the one station on screen (the engagement panel draws it); the engagement's records are behind Reference
     return (
@@ -559,6 +565,14 @@ function Overview({
               {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {plainBlocker(item.blocker)}
             </Callout>
           )}
+          {sourceCheck && <InvoiceSourceReview key={`${item.id}-${item.revision}-${item.invoice_check}`} id={item.id}
+            paused={item.invoice_check === 'paused'} reload={reload} />}
+          {!correcting && reviewHref && <Link className="psl-link cmp-target" href={reviewHref}>
+            Review the billing reference, return or reject this invoice
+          </Link>}
+          {!correcting && item.line===INVOICE_LINE && outputHref && <Link className="psl-link cmp-target" href={outputHref}>
+            Open issued invoice and delivery history
+          </Link>}
           <StationViewContext.Provider value={engageViewing}>
             {item.panels.map((panel) => (
               <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
@@ -607,17 +621,20 @@ function Overview({
     <div className="work-columns work-columns--lone">
       <div className="work-column">
         {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : page ? <LineStationBar page={page} /> : <TrackingBlock item={item} tracking={tracking} error={trackingError} onRetry={retryTracking} />}
-        {page && !(costing?.next.for_you) && <LineNextStep page={costing ? { ...costing, next: { ...costing.next, target: null, button: null } } : page} more={inHeader ? undefined : controls} />}
+        {sourceCheck && <InvoiceSourceReview key={`${item.id}-${item.revision}-${item.invoice_check}`} id={item.id}
+          paused={item.invoice_check === 'paused'} reload={reload} />}
+        {sourceCheck && controls}
+        {!sourceCheck && page && !(costing?.next.for_you) && <LineNextStep page={costing ? { ...costing, next: { ...costing.next, target: null, button: null } } : page} more={inHeader ? undefined : controls} />}
         {costing && sowBid && <ReplaceBidDocument doc={sowBid} reload={reload} />}
         <AgentCard item={item} tracking={tracking} />
-        {!page && !inHeader && !stationLine(item.line) && controls}
+        {!sourceCheck && !page && !inHeader && !stationLine(item.line) && controls}
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
-        {item.blocker && (
+        {!sourceCheck && item.blocker && (
           <Callout kind="warning" announce={false} className="work-next">
             <strong>Why it is stuck.</strong> {plainBlocker(item.blocker)}
           </Callout>
         )}
-        {!page && item.next_step && (
+        {!sourceCheck && !page && item.next_step && (
           <Callout kind={nextStepKind(item.state)} announce={false} icon={false} className="work-next">
             <strong>Next step.</strong> {item.next_step}
           </Callout>
@@ -625,7 +642,7 @@ function Overview({
         {item.tasks.length > 0 && (
           <section className="psl-panel" aria-labelledby="live-decisions">
             <h2 id="live-decisions" className="psl-panel__head">
-              Decisions waiting
+              {item.tasks.some(task => task.status === 'open') ? 'Decisions waiting' : 'Decision history'}
             </h2>
             <div className="psl-panel__body ws-section__body">
               <ul className="ws-rows">
@@ -634,7 +651,7 @@ function Overview({
                 return (
                   <li key={task.id} className="ws-row">
                     <span>
-                      {words(task.kind)} · {task.role} · {words(task.status)}
+                      {task.kind === 'factory_review' ? 'Review' : words(task.kind)} · {task.role} · {words(task.status)}
                     </span>{' '}
                     {href && (
                       <Link className="psl-link cmp-target" href={href}>
@@ -651,7 +668,7 @@ function Overview({
         {outputHref && (
           <p>
             <a className="psl-link cmp-target" href={outputHref}>
-              Open the output
+              {item.line === 'pmo-finance/v1' ? 'Open invoice' : 'Open the output'}
             </a>
           </p>
         )}

@@ -36,7 +36,14 @@ CASH_COVERAGE = obj({'month': MONTH, 'scope': choice('workspaces_in_results'), '
 
 
 def amount(number):
-    return str(number) if number is not None else None
+    # A balanced eight-place amount is Decimal('0E-8'). Decimal(0) can
+    # also be the initial aggregate. Neither is a missing balance.
+    if number is None:
+        return None
+    if number == 0:
+        return '0.00'
+    whole, _, fraction = format(number, 'f').partition('.')
+    return whole + '.' + fraction.rstrip('0').ljust(2, '0')
 
 
 def receipt_coverage(actor, rows, as_of):
@@ -66,6 +73,10 @@ def receipt_coverage(actor, rows, as_of):
                        for key, value in sorted(totals.items())]}
 
 
+def payment_screen(row):
+    return f"/finance/payments/{row['case_id']}/invoices/{row['issue_id']}/record"
+
+
 @endpoint(response=obj({'as_of': DATES, 'items': array(PAYMENT, limit=25), 'totals': array(TOTAL, limit=25),
                         'received_this_month': CASH_COVERAGE,
                         'cursor': nullable(CURSOR), 'limited': BOOLEAN}),
@@ -82,7 +93,8 @@ def payments(http):
         **{name: row[name] for name in ('invoice_id', 'issue_id', 'case_id', 'reference', 'workspace',
                                         'customer', 'contract', 'currency', 'basis', 'age_days')},
         'status': row['key'], 'label': row['state'], 'records_url': row['records'],
-        'record_payment_url': row['record_payment'], 'review_payment_url': row.get('review_payment'),
+        'record_payment_url': payment_screen(row) if row['record_payment'] else None,
+        'review_payment_url': payment_screen(row) if row.get('review_payment') else None,
         'reminder_url': row.get('reminder'), 'reason': row.get('reason'),
         'has_reminder_draft': row.get('has_draft', False),
         **{name: amount(row[name]) for name in ('paid', 'owed', 'face')},

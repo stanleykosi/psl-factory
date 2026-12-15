@@ -1,10 +1,26 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LedgerPanel } from './LedgerPanel';
 import { Button, Checkbox, FileUpload } from '@/components';
-import { readiness, receive, generate, errorText, naira, useData, type Kind, type Source } from './service';
+import { coordinate, progress, readiness, receive, generate, errorText, naira, useData, type Kind, type Source, type Preparation } from './service';
 
-type Props = { scope:string; period:string; kind:Kind; prior:number; submitted:boolean; open:(id:number)=>void };
+type Props = { scope:string; period:string; kind:Kind; prior:number; submitted:boolean; open:(id:number)=>void; monitor?:boolean };
+
+const guidance:Record<string,string> = {
+  sales:'Use earned sales by customer. Match a reviewed service reference or provide quantity and price.',
+  costs:'Supply expenses and other income from the ledger.',
+  pay:'Ask HR for staff totals by unit. A staff list alone has no pay amounts.',
+  split:'Supply the approved share for each team using a shared cost.',
+  position:'Use opening and month-end account balances, including bank accounts.',
+  cash:'Include cash movements and adjustments for items that did not move cash.',
+  budget:'Use the approved monthly targets for the year.',
+  bills:'Include opening debts and invoices. Use the Factory invoice number for issued bills already here.',
+  settlements:'Match receipts and corrections to invoices. Factory allocations are read automatically for linked bills.',
+  control:'Supply the independent customer debt balance from the ledger.',
+  banks:'Use the amount available in each bank account on the first day.',
+  plan:'Use expected dates and amounts. Linked invoices need the previous month’s approved receivables.',
+};
 
 export function Generate(props:Props) {
   const [cycle,setCycle] = useState(0);
@@ -12,19 +28,53 @@ export function Generate(props:Props) {
   return <InputList key={cycle} {...props} message={message} refresh={text=>{setMessage(text); setCycle(v=>v+1);}} />;
 }
 
-function InputList({ scope,period,kind,prior,submitted,open,message,refresh }:Props & {
+function InputList({ scope,period,kind,prior,submitted,open,message,refresh,monitor }:Props & {
   message:string; refresh:(message:string)=>void
 }) {
   const load = useCallback(()=>readiness(scope,period,kind),[scope,period,kind]);
-  const { data,error } = useData(load);
+  const { data,error,reload } = useData(load);
+  const seen = useRef('');
+  const [watch,setWatch] = useState(monitor);
   const [working,setWorking] = useState(false);
   const [notice,setNotice] = useState('');
   const [source,setSource] = useState<Source>();
   const [file,setFile] = useState<File>();
   const [attested,setAttested] = useState(false);
+  const [job,setJob] = useState<Preparation>();
+  const [retry,setRetry] = useState(0);
+  useEffect(()=>{
+    if (!watch || file || working) return;
+    let cancelled = false;
+    let timer:ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const result = await progress(scope,period,kind);
+        if (cancelled) return;
+        setJob(result);
+        const completed = result.state==='waiting' || result.state==='failed';
+        const marker = [scope,period,kind,result.revision,result.state].join('/');
+        if (completed && seen.current !== marker) {
+          seen.current=marker;
+          reload();
+        }
+        if (result.edition) { open(result.edition); return; }
+        if (result.state==='queued' || result.state==='running' || result.state==='waiting') {
+          timer=setTimeout(()=>void poll(),result.state==='waiting' ? 15000 : 3000);
+        }
+      } catch (e) { if (!cancelled) setNotice(errorText(e)); }
+    };
+    void poll();
+    return ()=>{cancelled=true;clearTimeout(timer);};
+  },[scope,period,kind,watch,file,working,open,retry,reload]);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p role="status">Finding records for this period…</p>;
   const ready = data.inputs.filter(item=>item.status==='received').length;
+  const missing = data.inputs.filter(item=>item.status!=='received');
+  const first = missing.find(item=>item.source===job?.priority[0]) ?? missing[0];
+  const automatic = watch && !['failed','returned','idle'].includes(job?.state??'');
+  const busy = job?.state==='running' || job?.state==='queued';
+  const accountsFor = (s:Source) => data.books?.schedules?.find(r=>r.source===s.source);
+  const suggestion = data.books?.guidance?.find(r=>r.source===first?.source)?.message;
   const issues = data.checks.filter(c=>!c.passed && !data.inputs.some(s=>s.gaps.includes(c.action)));
   const update = async () => {
     if (!file || !source || !attested || working) return;
@@ -43,28 +93,53 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh }:Pr
     } catch (e) { setNotice(errorText(e)); setWorking(false); }
   };
   return <div className="fr-generate">
+    <div className="fr-chidi" aria-live="polite">
+      <strong>Chidi · Finance</strong>
+      <p>{first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
+      {job && <p>{job.message}</p>}
+      {first && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {first.title.toLowerCase()}</Button>}
+      {monitor && (!automatic || notice) && <Button kind="secondary" disabled={working || !!file}
+        onClick={async()=>{setWorking(true);setNotice('');try {
+          const result=await coordinate(scope,period,kind);
+          if (result.edition) open(result.edition); else setRetry(n=>n+1);
+        } catch(e){setNotice(errorText(e));} finally{setWorking(false);} }}>Retry preparation</Button>}
+    </div>
     <header>
       <div><span>Records for {period}</span><h3>{ready} of {data.inputs.length} sources ready</h3></div>
       <div className="fr-actions">
         {!!prior && <Button kind="secondary" disabled={working} onClick={()=>open(prior)}>View latest report</Button>}
-        <Button kind="start" disabled={working || !!file || submitted || !data.inputs.some(s=>s.version)}
-          onClick={()=>void create()}>{working && !file ? 'Preparing…' : 'Generate draft'}</Button>
+        {(!automatic || (missing.length>0 && ready>0)) && <Button kind="start" disabled={working || !!file || submitted || !data.inputs.some(s=>s.version)}
+          onClick={()=>void create()}>{working && !file ? 'Preparing…' : automatic ? 'Preview incomplete draft' : 'Generate draft'}</Button>}
       </div>
     </header>
-    <p>Import one complete file per source. Sales, costs and staff totals are shared between company and unit reports for this month.
-      A draft can show gaps. Approval waits for all required records and checks.</p>
+    <p>{kind==='accounts'||kind==='units' ? 'Company and unit reports share sales, costs and staff totals. ' : ''}
+      Only supply missing or corrected records. The Finance Lead checks and approves the figures.</p>
     {submitted && <p className="fr-notice">The current version is under review. Return it for changes before generating another draft.</p>}
     {message && <p role="status">{message}</p>}
+    {data.books && <LedgerPanel key={data.books.pin ?? data.books.state}
+      books={data.books} inputs={data.inputs} scope={scope} period={period} kind={kind}
+      disabled={working || submitted || !!file} checking={busy}
+      refresh={async()=>{
+        setWorking(true);setNotice('');
+        try {
+          const next=await coordinate(scope,period,kind,true);
+          if (next.edition) open(next.edition);
+          else {setJob(next);setWatch(true);setRetry(n=>n+1);}
+        } catch(e){setNotice(errorText(e));} finally {setWorking(false);}
+      }} saved={refresh} />}
     <div className="fr-source-grid">{data.inputs.map(s=>
       <Button type="button" kind="bare" className="fr-source" key={s.source} aria-pressed={source?.source===s.source}
         disabled={working || !!file} onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>
         <strong>{s.title}</strong>
-        <span>{s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version : 'File needed'}</span>
+        <span>{s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version
+          : accountsFor(s) ? 'Review the books or add a file' : 'File needed'}</span>
         {s.gaps.length ? <small>{s.gaps[0]}</small> : <small>Received</small>}
       </Button>)}</div>
     {source && <div className="fr-source-form">
       <h3>{source.title}</h3>
-      <p>{source.help}</p>
+      <p>{source.help?.split(' Codes — ')[0]}</p>
+      {source.help?.includes(' Codes — ') && <details><summary>File format and accepted labels</summary>
+        <p>{source.help.split(' Codes — ')[1]}</p></details>}
       {source.gaps.slice(1).map(gap=><p key={gap}>{gap}</p>)}
       <a download={source.source+'-'+period+'.csv'} href={'data:text/csv;charset=utf-8,'+encodeURIComponent(source.columns.join(',')+'\r\n')}>Download column headings</a>
       <p>One sheet, one row per entry. Use YYYY-MM-DD dates, a unique reference and amounts in naira.

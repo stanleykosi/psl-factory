@@ -1,0 +1,310 @@
+"""Durable Finance intake. The case lock serialises uploads, drafting and decisions."""
+from datetime import timedelta
+import logging
+
+from django.core.exceptions import ValidationError, PermissionDenied
+from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
+from django.http import Http404
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+
+from apps.agents import finance_preparation as agents
+from apps.core.models import Case
+from apps.core.services import event
+from . import generation, reports, report_inputs, report_ledger, revenue
+from .report_models import ReportPreparation, ReportEdition, ReportInput
+from .report_calculations import period_start, period_after, TITLES
+
+logger = logging.getLogger(__name__)
+
+
+def scope(actor, case_id, period, kind, *, lock=False):
+    if kind not in agents.PROCESSES or not 2000 <= period_start(period).year <= 2099:
+        raise ValidationError('Choose a report and a valid reporting month.')
+    allowed = revenue.finance_cases(actor)
+    return get_object_or_404(allowed.select_for_update() if lock else allowed,pk=case_id)
+
+
+def describe(job):
+    if not job:
+        return dict(state='idle',edition=None,message='Choose Prepare report to check the records.',priority=[],revision=0)
+    state = job.state
+    visible = state in ('draft','submitted','approved')
+    messages = {
+        'queued':'I will check the records and prepare this report in the background.',
+        'running':'I am checking coverage, calculations and differences. You can leave this page.',
+        'waiting':'I will continue automatically when these records arrive.',
+        'submitted':'Ready for the Finance Lead to review this version.',
+        'approved':'Finance approved this version. The reviewed workbook is available.',
+        'returned':'Review the return note and correct the records to prepare another version.',
+        'draft':'The draft is ready for your review.',
+        'failed':'Preparation stopped. Check access and the latest inputs, then retry.',
+    }
+    if state == 'failed' and job.findings.get('unconfirmed'):
+        messages['failed'] = ('The previous check expired without a confirmed response. '
+                              'Check its history before requesting another paid check.')
+    elif state == 'failed' and job.findings.get('missing_credentials'):
+        messages['failed'] = ('The AI connection is unavailable. Your records are saved. '
+                              'Ask an administrator to restore access, then retry preparation.')
+    elif state == 'failed' and job.findings.get('provider_status') in (401,403):
+        messages['failed'] = ('The AI provider refused access. Your source records are saved. '
+                              'Ask an administrator to restore access, then retry preparation.')
+    elif state == 'failed' and job.findings.get('failed_role'):
+        messages['failed'] = ('I could not verify the AI response against the source list. '
+                              'Your records and checks are saved. Review them before retrying preparation.')
+    return dict(state=state,edition=job.edition_id if visible else None,
+                message=messages[state],revision=job.revision,
+                priority=[x['source'] for x in job.findings.get('gaps',[])])
+
+
+def check(actor,case_id,period,kind):
+    case = scope(actor,case_id,period,kind)
+    job = ReportPreparation.objects.filter(case=case,period=period,kind=kind).first()
+    if job and job.edition_id:
+        reports.source(actor,case_id,job.edition_id)
+    return describe(job)
+
+
+def log(job,action,**fields):
+    event(job.actor,job.case,'finance.preparation_'+action,request=job.pk,revision=job.revision,
+          report=job.kind,period=job.period,**fields)
+
+
+def checked_steps(edition):
+    """Only show the order actually recorded for this edition and its exact input versions."""
+    from apps.core.models import Audit
+    pin = edition.result.get('source_pin')
+    sources = edition.result.get('input_ids')
+    if not pin or not sources:
+        return None
+    scope = Audit.objects.filter(case_id=edition.case_id, actor_id=edition.actor_id,
+        data__report=edition.kind, data__period=edition.period)
+    draft = scope.filter(action='finance.preparation_draft', data__edition=edition.pk,
+                         data__pin=pin).order_by('pk').first()
+    if not draft:
+        return None
+    checked = scope.filter(action='finance.preparation_checked',pk__lt=draft.pk,
+        data__request=draft.data['request'],data__revision=draft.data['revision'],
+        data__sources=sources).order_by('-pk').first()
+    if not checked:
+        return None
+    route = checked.data.get('route',{})
+    if route.get('source') != 'openrouter' or route.get('process') != agents.PROCESSES[edition.kind]:
+        return None
+    order, priority = route.get('order',[]), route.get('priority',{})
+    receipts = route.get('receipts',[])
+    tools = checked.data.get('tools',[])
+    if (sorted(order) != ['A03','A05'] or set(priority) != set(order)
+            or [r.get('role') for r in receipts] != ['O01', *order]
+            or len({r.get('generation') for r in receipts if r.get('generation') and r.get('model')}) != 3
+            or [r.get('role') for r in tools if r.get('pin')==pin and r.get('result')] != order
+            or sorted(priority['A03']+priority['A05']) != sorted(sources)):
+        return None
+    return [dict(step='evidence' if role=='A03' else 'calculation',
+                 records=[report_inputs.SPECS[key][0] for key in priority[role]]) for role in order]
+
+
+def queue(job,reason):
+    job.state = 'queued'
+    job.revision += 1
+    job.findings = {}
+    job.available = timezone.now()
+    job.save()
+    log(job,'queued',trigger=reason)
+
+
+@transaction.atomic
+def request_run(actor,case_id,period,kind,*,refresh_books=False):
+    case = scope(actor,case_id,period,kind,lock=True)
+    if refresh_books:
+        report_ledger.grant(actor,case)
+    job = ReportPreparation.objects.select_for_update().filter(case=case,period=period,kind=kind).first()
+    current = ReportEdition.objects.filter(case=case,period=period,kind=kind).order_by('-version').first()
+    if current:
+        view = reports.read(actor,current)
+        if view['state'] in ('submitted','approved') or (
+                not refresh_books and not view['stale'] and view['state']=='draft'):
+            event(actor,case,'finance.preparation_opened',edition=current.pk,state=view['state'])
+            return describe(ReportPreparation(state=view['state'],edition=current,revision=current.version))
+        if current.actor_id!=actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
+            raise PermissionDenied()
+    if job and job.state in ('running','queued'):
+        return describe(job)
+    if job and job.state == 'waiting' and not refresh_books:
+        if not report_ledger.needs_check(actor, case, period, kind):
+            return describe(job)
+    if not job:
+        job = ReportPreparation(actor=actor,case=case,period=period,kind=kind,revision=0)
+    job.actor = actor
+    job.edition = current
+    queue(job,'requested')
+    if refresh_books:
+        job.findings = {'refresh_books':True}
+        job.save(update_fields=['findings'])
+        log(job,'books_requested')
+    return describe(job)
+
+
+def _working(case,kinds):
+    # Called inside the source transaction under its case lock. Never replace
+    # a submitted or signed edition. Already queued jobs read the latest inputs.
+    return ReportPreparation.objects.filter(case=case,kind__in=kinds,
+        state__in=['waiting','running','draft','returned','failed'])
+
+
+def _wake(jobs,reason):
+    for job in jobs.select_for_update().order_by('pk'):
+        queue(job,reason)
+
+
+def wake(case,period,kinds,reason):
+    _wake(_working(case,kinds).filter(period=period),reason)
+
+
+def invoice_changed(case,issue_ids,when,reason):
+    """Only the most recent bill selection in each open month subscribes to an invoice."""
+    if not issue_ids:
+        return
+    from .models import InvoiceIssue
+    month = when.astimezone(revenue.ZONE).strftime('%Y-%m')
+    jobs = _working(case,['receivables']).filter(period__gte=month)
+    if not jobs.exists():
+        return
+    numbers = InvoiceIssue.objects.filter(pk__in=issue_ids,invoice__case=case).values_list(
+        'invoice__reference','number__number')
+    refs = {ref for pair in numbers for ref in pair if ref}
+    if not refs:
+        return
+    bills = ReportInput.objects.filter(case=case,source='bills')
+    newer = bills.filter(period=OuterRef('period'),version__gt=OuterRef('version'))
+    current = bills.filter(period=OuterRef('period')).exclude(Exists(newer))
+    selected = Q()
+    for ref in sorted(refs):
+        selected |= Q(records__contains=[{'type':'factory','invoice':ref}])
+    _wake(jobs.filter(Exists(current.filter(selected))),reason)
+
+
+def fee_changed(entry,reviewed=False):
+    """A year-to-date sale can use a fee from an earlier month of the same year."""
+    month = entry.day.strftime('%Y-%m')
+    jobs = _working(entry.case,['accounts','units']).filter(
+        period__range=(month,entry.day.strftime('%Y-12')))
+    # The month comparison includes accepted activity even without a sales link.
+    # Later months depend only on a matching sales row, never a superseded file.
+    periods = {month} if reviewed else set()
+    inputs = ReportInput.objects.filter(case=entry.case,source='sales',
+        period__in=jobs.values('period')).order_by('period','-version').distinct('period')
+    for period,records in inputs.values_list('period','records').iterator(chunk_size=1):
+        if any(r.get('activity','').upper()==entry.reference for r in records):
+            periods.add(period)
+    _wake(jobs.filter(period__in=periods),'activity_review' if reviewed else 'activity_received')
+
+
+def changed(case, period, source):
+    kinds = [kind for kind,names in report_inputs.REQUIRED.items() if source in names]
+    wake(case,period,['units'] if source=='split' else kinds,'input:'+source)
+
+
+def reviewed(case,row,action):
+    if action in ('approved','submitted','returned'):
+        ReportPreparation.objects.filter(case=case,kind=row.kind,period=row.period).update(
+            state=action,edition=row,findings={})
+    if action=='approved' and row.kind=='receivables':
+        wake(case,period_after(period_start(row.period),1),['forecast'],'receivables_approved')
+
+
+@transaction.atomic
+def claim():
+    now = timezone.now()
+    job = ReportPreparation.objects.select_for_update(skip_locked=True).filter(
+        state__in=['queued','running'],available__lte=now).order_by('available','pk').first()
+    if not job:
+        return None
+    expired = job.state=='running'
+    job.state = 'running'
+    job.available = now+timedelta(minutes=4)
+    job.revision += 1
+    job.save()
+    log(job,'started',recovered=expired)
+    return job,expired
+
+
+def permitted(job):
+    if not job.actor.is_active:
+        raise PermissionDenied()
+    scope(job.actor,job.case_id,job.period,job.kind)
+
+
+@transaction.atomic
+def finish(claimed,pin,routing):
+    Case.objects.select_for_update().get(pk=claimed.case_id)
+    job = ReportPreparation.objects.select_for_update().filter(pk=claimed.pk,revision=claimed.revision,state='running').first()
+    if not job:
+        log(claimed,'superseded',receipts=routing['receipts'])
+        return
+    permitted(job)
+    run = generation.Run(job.case,job.period,job.kind,job.actor)
+    if run.pin != pin:
+        log(job,'superseded',receipts=routing['receipts'])
+        queue(job,'evidence_changed')
+        return
+    old = ReportEdition.objects.filter(case=job.case,period=job.period,kind=job.kind).order_by('-version').first()
+    if old and (old.pk!=job.edition_id or reports.status(old) in ('submitted','approved')):
+        # A concurrent manual preparation or review wins. Never overwrite it.
+        job.state = reports.status(old)
+        job.edition = old
+        job.save()
+        log(job,'superseded',edition=old.pk,receipts=routing['receipts'])
+        return
+    run.calculate()
+    result = agents.verify(run,routing)
+    log(job,'checked',route=routing,tools=result['tools'],sources=run.result['input_ids'],
+        missing=[x['source'] for x in result['gaps']],differences=len(result['differences']),
+        passed=result['passed'],checks=result['checks'])
+    if routing['source'] == 'local_after_unverified_reply':
+        # Keep the calculation and source checks available. A rejected live
+        # request is never an automatic draft or a completed model review.
+        job.state = 'failed'
+        job.findings = {'provider_status': routing.get('provider_status'), 'failed_role': routing['failed_role']}
+        job.findings.update({k: True for k in ('unconfirmed', 'missing_credentials') if routing.get(k)})
+        job.save(update_fields=['state','findings'])
+        log(job,'failed',error='unverified_provider',**job.findings)
+        return
+    job.findings = {'gaps':[{'source':x['source']} for x in result['gaps']]}
+    job.state = 'waiting'
+    if not result['gaps'] and any(run.batches.values()):
+        row = generation.generate(job.actor,job.case_id,job.period,job.kind,
+            {'pin':pin,'prior':str(old.pk if old else 0)})
+        job.edition = row
+        job.state = reports.status(row)
+    job.save()
+    log(job,job.state,edition=job.edition_id,pin=pin)
+
+
+def process():
+    item = claim()
+    if not item:
+        return False
+    job,expired = item
+    try:
+        permitted(job)
+        report_ledger.obtain(job)
+        if not ReportPreparation.objects.filter(pk=job.pk,state='running',revision=job.revision).exists():
+            return True
+        permitted(job)
+        run = generation.Run(job.case,job.period,job.kind,job.actor)
+        # Never repeat a model call after an abandoned lease. Missing data can be
+        # reported immediately with the local tools, without a paid request.
+        books = report_ledger.inspect_current(job.actor,job.case,job.period,job.kind)
+        has_books = bool(books and report_ledger.usable(books[2],books[1]))
+        routing = agents.route(job,run.checklist(),local_only=not (all(run.batches.values()) or has_books),expired=expired)
+        finish(job,run.pin,routing)
+    except Exception as exc:
+        with transaction.atomic():
+            if ReportPreparation.objects.filter(pk=job.pk,state='running',revision=job.revision).update(state='failed'):
+                log(job,'failed',error=type(exc).__name__)
+        logger.warning('Report preparation %s stopped (%s)',job.pk,type(exc).__name__)
+        if not isinstance(exc,(ValidationError,PermissionDenied,Http404)):
+            raise
+    return True

@@ -22,14 +22,14 @@ from apps.policy.services import resolve
 from apps.workflows import factory
 from apps.workflows.factory_progress import wake_waiting
 from apps.workflows.models import FactoryAttempt
+from .model_lease import LEASE, during_call
 from .specialist_models import SpecialistReading
-from . import reply_allowance
+from . import usage_invoice_review
 from .specialists import routes
 
 
 COMPONENT = "OPS.specialist_source_reading"
 PROTOCOL = "specialist-claim-review/v15"
-LEASE = timedelta(minutes=3)
 
 
 def permission(work, role, process, kind, model):
@@ -147,6 +147,11 @@ def inputs_for(work, sources, profile, actor, process):
         yield work.source_head, leadership.KIND, {str(index): line for index, line in enumerate(statements, 1)}
         return
     kinds = set(profile["required_evidence_kinds"])
+    if usage_invoice_review.applies(work) and process in usage_invoice_review.PROCESSES:
+        # Only the selected partition. Separate permission is checked at
+        # scheduling and readback. Never mix in project-wide evidence.
+        yield usage_invoice_review.reading(work, actor)
+        return
     if work.definition == "engagement/v1":
         # The engagement reader returns only the signed intake pointer and its
         # original source. The raw pointer is private.
@@ -460,6 +465,11 @@ def run_once():
         from .upload_jobs import ROLES
 
         task += " Your responsibility: " + ROLES[job.role][1]
+        usage_check = job.process in usage_invoice_review.PROCESSES and usage_invoice_review.applies(job.work)
+        if usage_check:
+            task = usage_invoice_review.task(job.role)
+            task += (' Explain the evidence for your assessment. Cite the relevant line numbers. '
+                     'Identify each discrepancy and its effect on the proposed bill.')
 
         priorities = focus_lines(job, lines)
         if priorities:
@@ -481,11 +491,18 @@ def run_once():
             if job.work.definition == 'pmo-weekly-report/v1':
                 task += ' When you flag a problem, say what looks wrong and why it matters to the client in that sentence.'
         instruction, content = reading_request(task, lines, handles)
-        with openrouter.record_usage() as receipt:
-            answer = openrouter.completion(job.model, instruction, content,
-                                           max_tokens=reply_allowance.for_claim(job.work, job.token_limit),
-                                           **source_reply_options(job.process, lines, handles, role=job.role))
-        answer, (citations, anchors, report) = checked_reading(answer, lines, job.role, handles)
+        options = source_reply_options(job.process, lines, handles, role=job.role)
+        if usage_check:
+            # A partial reply cannot stand in for a completed invoice check.
+            options.pop('on_truncation', None)
+        with during_call(job), openrouter.record_usage() as receipt:
+            answer = openrouter.completion(job.model, instruction, content, **options)
+        if usage_check:
+            if not receipt.get('generation') or not receipt.get('model'):
+                raise ValidationError('The usage check has no provider receipt.')
+            citations, anchors, report = validate_output(answer, lines)
+        else:
+            answer, (citations, anchors, report) = checked_reading(answer, lines, job.role, handles)
         job.work.refresh_from_db()
         current(job, job.actor)
         data = report.encode()

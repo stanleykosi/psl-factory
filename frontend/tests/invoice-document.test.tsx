@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 // The printed invoice (PSL sample layout). The fixture has the shape of GET /projects/{case}/billing-invoices/{id}; nothing
-// here proves a real ledger, only that the page shows what it is given, derives the VAT split exactly and reads "—" for the rest.
+// here alters the ledger. Tax, totals and outstanding amounts have separate sources.
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { LiveInvoice } from '@/api/types';
 import { InvoiceDocument } from '@/features/finance/invoice-document/InvoiceDocument';
-import { billingPeriod, dateIssued, documentModel, money, splitGross, toMinor, tranche } from '@/features/finance/invoice-document/model';
+import { billingPeriod, dateIssued, documentModel, money, toMinor, tranche } from '@/features/finance/invoice-document/model';
 import { INVOICE_SETTINGS } from '@/features/finance/invoice-document/settings';
 import { documentHref } from '@/features/projects/moneyModel';
 
@@ -45,28 +45,29 @@ const lagoon = (over: Partial<LiveInvoice['document']> = {}, top: Partial<LiveIn
 afterEach(() => vi.restoreAllMocks());
 
 describe('invoice document model', () => {
-  it('splits the Lagoon gross exactly and keeps balance due equal to the gross', () => {
-    const m = documentModel(lagoon());
-    expect(m.balanceDue).toBe('₦2,750,000.00');
-    expect(m.subtotal).toBe('₦2,558,139.53');
-    expect(m.vat).toBe('₦191,860.47');
-    expect(m.vatLabel).toBe('VAT @ 7.5%');
-    expect(m.tranche).toBe('27.5%');
-    expect(m.contractTotal).toBe('₦10,000,000.00');
-    expect(splitGross(toMinor('2750000.00')!)).toEqual({ net: 255813953n, vat: 19186047n });
-  });
-
-  it('never adds to the gross: net plus VAT is the gross for awkward amounts', () => {
-    for (const gross of ['0.01', '1.00', '999.99', '123456789.12']) {
-      const g = toMinor(gross)!;
-      const { net, vat } = splitGross(g);
-      expect(net + vat).toBe(g);
-    }
-  });
-
-  it('reads the eight-place amount the server stores', () => {
+  it('keeps gross, outstanding and tax distinct without an approved breakdown', () => {
     const m = documentModel(lagoon({}, { amount: '2750000.00000000' }));
-    expect([m.balanceDue, m.subtotal, m.vat, m.tranche]).toEqual(['₦2,750,000.00', '₦2,558,139.53', '₦191,860.47', '27.5%']);
+    expect([m.total, m.balanceDue, m.subtotal, m.tax, m.tranche]).toEqual(['₦2,750,000.00', '—', '—', null, '27.5%']);
+    expect(m.contractTotal).toBe('₦10,000,000.00');
+  });
+
+  it('uses the exact reviewed usage charges and does not show an inferred split', () => {
+    const input: LiveInvoice = lagoon({ stage: 'usage' }, {amount:'3225', owed:'225', printable:{
+      number:'PSL-INV-2026-0002',replaces:null,periods:['2026-11'],delivery:null,hold:null,pdf:true,
+      amounts:{basis:'itemised',net:'3000',tax:'225'},
+    }});
+    const m = documentModel(input);
+    expect([m.reference,m.subtotal,m.tax,m.total,m.balanceDue]).toEqual([
+      'PSL-INV-2026-0002','₦3,000.00','₦225.00','₦3,225.00','₦225.00',
+    ]);
+    expect(documentModel({...input,amount:'3226'}).tax).toBeNull();
+    expect([m.billingPeriod, m.servicePeriod]).toEqual(['NOV2026', 'NOV2026']);
+    render(<InvoiceDocument invoice={input} />);
+    const table = within(screen.getByRole('table'));
+    expect(table.getByText('NOV2026')).toBeTruthy();
+    expect(table.getByText('₦3,000.00')).toBeTruthy();
+    expect(table.queryByText('TRANCHE')).toBeNull();
+    expect(table.queryByText('TOTAL PROJECT AMOUNT')).toBeNull();
   });
 
   it('reads — for everything the record does not hold, never 0', () => {
@@ -92,7 +93,7 @@ describe('invoice document model', () => {
     expect(toMinor('32.25000000')).toBe(3225n);
     expect(toMinor('-5')).toBeNull();
     const m = documentModel(lagoon({}, { amount: 'abc' }));
-    expect([m.subtotal, m.vat, m.balanceDue, m.tranche]).toEqual(['—', '—', '—', '—']);
+    expect([m.subtotal, m.total, m.balanceDue, m.tranche]).toEqual(['—', '—', '—', '—']);
   });
 
   it('formats dates and periods the way the PSL sample does', () => {
@@ -113,7 +114,9 @@ describe('invoice document model', () => {
 
 describe('invoice document view', () => {
   it('lays out the PSL sample page from the record', () => {
-    const { container } = render(<InvoiceDocument invoice={lagoon()} />);
+    const { container } = render(<InvoiceDocument invoice={lagoon({stage:'sow_stage'}, {owed:'0',printable:{
+      number:null,replaces:null,amounts:{basis:'not_applied',net:'2750000',tax:null},pdf:false,hold:null,delivery:null,
+    }})} />);
     const page = within(screen.getByRole('article', { name: 'Invoice PSL-LAGOON-DEC2026-0001' }));
     expect(page.getByRole('heading', { name: 'INVOICE' })).toBeTruthy();
     expect(page.getByText('Invoice No: PSL-LAGOON-DEC2026-0001')).toBeTruthy();
@@ -124,12 +127,10 @@ describe('invoice document view', () => {
     for (const header of ['S/N', 'DESCRIPTION', 'SERVICE PERIOD', 'TOTAL PROJECT AMOUNT', 'TRANCHE', 'TOTAL COST (₦)']) expect(page.getByRole('columnheader', { name: header })).toBeTruthy();
     expect(page.getByText('patient app · Completion (Go-live)')).toBeTruthy();
     expect(page.getByText('27.5%')).toBeTruthy();
-    expect(page.getByText('SUBTOTAL').nextSibling?.textContent).toBe('₦2,558,139.53');
-    expect(page.getByText('VAT @ 7.5%').nextSibling?.textContent).toBe('₦191,860.47');
-    expect(page.getByText('BALANCE DUE').nextSibling?.textContent).toBe('₦2,750,000.00');
-    expect(page.getByText('Bank Name: Sandbox Bank')).toBeTruthy();
-    expect(page.getByText('Account Name: Invoicr Test Account')).toBeTruthy();
-    expect(page.getByText('Number: 0000000000')).toBeTruthy();
+    expect(page.getByText('Tax: not applied')).toBeTruthy();
+    expect(page.queryByText(/VAT|Sandbox Bank|Invoicr Test Account|0000000000/)).toBeNull();
+    expect(page.getByText('INVOICE TOTAL').nextSibling?.textContent).toBe('₦2,750,000.00');
+    expect(page.getByText('BALANCE DUE').nextSibling?.textContent).toBe('₦0.00');
     expect(page.getByText('For clarifications, contact: finance@theproductstudiohq.com')).toBeTruthy();
     expect(page.getByText('PRODUCT STUDIO LIMITED')).toBeTruthy();
     expect(page.getByText('Registered Number — RC 7258064')).toBeTruthy();
@@ -139,11 +140,14 @@ describe('invoice document view', () => {
 
   it('shows — in the unknown places and prints from the button', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
-    render(<InvoiceDocument invoice={lagoon({ customer_address: null, contract_total: null }, { issued_at: null })} />);
+    render(<InvoiceDocument invoice={lagoon({ customer_address: null, contract_total: null }, { issued_at: null, issue_id:null })} />);
     const page = within(screen.getByRole('article'));
     expect(page.getAllByText('—').length).toBeGreaterThanOrEqual(5);
     expect(page.queryByText('₦0.00')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    expect(page.getByText('DRAFT INVOICE')).toBeTruthy();
+    expect(page.getByText(/Draft reference/)).toBeTruthy();
+    expect(page.queryByText(/Invoice No/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Print draft' }));
     expect(print).toHaveBeenCalledOnce();
   });
 });

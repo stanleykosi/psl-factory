@@ -68,7 +68,7 @@ class InvoiceProcessingSeedTests(TransactionTestCase):
                 self.assertContains(page, 'Wait for the current worker observation')
                 self.assertContains(page, 'A Finance draft has not yet been prepared.')
                 self.assertNotContains(page, 'Continue eligible work')
-                self.assertNotContains(page, 'Issue and send invoice')
+                self.assertNotContains(page, 'Issue invoice')
                 reader.force_login(outsider)
                 self.assertEqual(reader.get(sample['path']).status_code, 404)
             finally:

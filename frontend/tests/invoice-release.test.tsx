@@ -14,9 +14,11 @@ import { ToastProvider } from '@/components';
 import type { LiveWorkItem } from '@/api/types';
 import { adapterFor } from '@/features/workspace/adapter';
 import { invoiceAdapter } from '@/features/workspace/invoiceAdapter';
+import '@/features/workspace/lines/stationReadbacks';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 import { workItemCommands } from '@/features/workspace/workItemCommands';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
+import { InvoiceSourceReview } from '@/features/work-item/live/InvoiceSourceReview';
 import { needsPolling } from '@/features/work-item/live/model';
 import { readMark, resetReleaseMarks } from '@/features/work-item/live/releaseMark';
 
@@ -70,15 +72,15 @@ afterEach(() => {
 });
 
 const open = (id: number) => render(<ToastProvider><LiveWorkItemView id={String(id)} tab="overview" /></ToastProvider>);
-const releaseButton = () => screen.queryByRole('button', { name: /^Release invoice$|Working/ }) as HTMLButtonElement | null;
-const findRelease = async () => (await screen.findByRole('button', { name: 'Release invoice' })) as HTMLButtonElement;
-/** Press "Release invoice", then the dialog's confirm. */
+const releaseButton = () => screen.queryByRole('button', { name: /^Issue invoice$|Working/ }) as HTMLButtonElement | null;
+const findRelease = async () => (await screen.findByRole('button', { name: 'Issue invoice' })) as HTMLButtonElement;
+/** Press "Issue invoice", then the dialog's confirm. */
 async function confirm(id: number) {
   void id;
   fireEvent.click(await findRelease());
-  const dialog = await screen.findByRole('alertdialog', { name: 'Release this invoice?' });
+  const dialog = await screen.findByRole('alertdialog', { name: 'Issue this invoice?' });
   await act(async () => {
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Release invoice' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Issue invoice' }));
   });
 }
 const noRetry = async (seconds = 60) => {
@@ -89,10 +91,57 @@ const noRetry = async (seconds = 60) => {
   expect(posts().length).toBe(before);
 };
 
+describe('invoice checks', () => {
+  it('keeps full findings, expands conflicting evidence and groups the supporting notes', async () => {
+    const text = 'Check these line amounts. '.repeat(50) + 'The last row differs.';
+    fetchStub.mockResolvedValueOnce(json(200, { review: {
+      packet_id: 9, digest: 'a'.repeat(64), questions: [text], reports: [
+        { assessment: 'supported', text: 'The price agrees.', source: 12 },
+        { assessment: 'conflicting', text: 'The amount differs.', source: 12 },
+      ],
+    } }));
+    render(<ToastProvider><InvoiceSourceReview id={4140} reload={vi.fn()} /></ToastProvider>);
+    expect((await screen.findByRole('listitem')).textContent).toBe(text);
+    expect(screen.getByText('The price agrees.').closest('details')?.open).toBe(false);
+    expect(screen.getByText('The amount differs.').closest('details')?.open).toBe(true);
+    expect(releaseButton()).toBeNull();
+  });
+  it('asks for a reason before one fresh, server-offered check and never issues an invoice', async () => {
+    fetchStub.mockResolvedValueOnce(json(200, { review: null, coordinator_retry: {
+      check_id: 19, revision: 8, uncertain: true, reason: 'The original response could not be confirmed.',
+    } }));
+    const reload = vi.fn(async () => undefined);
+    render(<ToastProvider><InvoiceSourceReview id={4140} paused reload={reload} /></ToastProvider>);
+    const button = await screen.findByRole('button', { name: 'Request a fresh check' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText(/first request may have gone through/)).toBeTruthy();
+    expect(releaseButton()).toBeNull();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Checked the prior result.' } });
+    fetchStub.mockResolvedValueOnce(json(202, { check_id: 19 }));
+    fireEvent.click(button);
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    const writes = fetchStub.mock.calls.map(([r]) => r).filter(r => r.method === 'POST');
+    expect(writes).toHaveLength(1);
+    expect(new URL(writes[0].url).pathname).toBe('/api/v1/work/4140/coordination/19/retry');
+    expect(await writes[0].clone().json()).toEqual({ revision: 8, reason: 'Checked the prior result.' });
+    expect(screen.queryByRole('button', { name: 'Request a fresh check' })).toBeNull();
+  });
+  it('only displays a proof request or draft stop when there is a record', () => {
+    const context = { workId: 1, caseId: 'C', revision: 1, caseRevision: null };
+    const stop = adapterFor('invoice-draft-stop')!;
+    expect(stop.sections({ can_stop: true, existing_issue: null, recorded_stop: null }, context)).toEqual([]);
+    expect(stop.sections({ recorded_stop: { reason: 'Duplicate draft' } }, context)).toHaveLength(1);
+    const proof = adapterFor('invoice-milestone-proof')!;
+    expect(proof.sections({ proof: null, request: null }, context)).toEqual([]);
+    expect(proof.sections({ proof: null, request: { milestone: 'Delivery' } }, context)).toHaveLength(1);
+    expect(adapterFor('invoice-preparation')).toBeUndefined();
+  });
+});
+
 describe('the release descriptor (workItemCommands)', () => {
   it('is listed only by actions[]: id, label, url, exact body, no key, success 202', () => {
     const release = workItemCommands(item(4140)).find((c) => c.id === 'invoice.release')!;
-    expect(release).toMatchObject({ label: 'Release invoice', url: '/api/v1/work/4140/actions', successStatuses: [202], idempotency: { field: null, value: null } });
+    expect(release).toMatchObject({ label: 'Issue invoice', url: '/api/v1/work/4140/actions', successStatuses: [202], idempotency: { field: null, value: null } });
     expect(release.body({})).toEqual({ action: 'release_invoice', expected_revision: 9 });
     // an input can neither add an amount nor a recipient nor change the action
     expect(release.body({ amount: '1', recipient: 'x', case_revision: 4, action: 'cancel' })).toMatchObject({ action: 'release_invoice', expected_revision: 9 });
@@ -157,14 +206,25 @@ describe('the confirmation and the one request', () => {
   it('pressing opens a plain yes/no dialog and sends nothing; Keep it closes it with no request', async () => {
     open(4140);
     fireEvent.click(await findRelease());
-    const dialog = await screen.findByRole('alertdialog', { name: 'Release this invoice?' });
-    expect(within(dialog).getByText('This sends the invoice onward and can’t be undone from here.')).toBeTruthy();
-    expect(dialog.textContent).not.toMatch(/\d/);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Issue this invoice?' });
+    expect(within(dialog).getByText('This adds the invoice to the PSL register. No email goes to the client. You can’t undo this here.')).toBeTruthy();
+    expect(dialog.textContent).toContain('INV-0412 · Lagoon Health');
+    expect(dialog.textContent).toContain('1,250,000.00');
+    expect(within(dialog).queryByRole('button', { name: 'Send invoice' })).toBeNull();
     expect(posts()).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep it' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(posts()).toHaveLength(0);
     expect(readMark(4140)).toBeNull();
+  });
+
+  it('keeps register and email separate when the server omits the optional summary', async () => {
+    open(4141);
+    fireEvent.click(await findRelease());
+    const dialog = await screen.findByRole('alertdialog', { name: 'Issue this invoice?' });
+    expect(within(dialog).getByText('This adds the invoice to the PSL register. No email goes to the client. You can’t undo this here.')).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/\d/);
+    expect(posts()).toHaveLength(0);
   });
 
   it('confirming sends exactly one POST with the two keys; the 202 is "requested", never "released", until the re-read says verified', async () => {
@@ -174,7 +234,7 @@ describe('the confirmation and the one request', () => {
     expect(posts()).toHaveLength(1);
     expect(new URL(posts()[0][0].url).pathname).toBe('/api/v1/work/4140/actions');
     expect(releasePosts()).toEqual([{ route: 'actions', work_id: 4140, body: { action: 'release_invoice', expected_revision: 9 } }]);
-    expect((await screen.findByText('Release requested. The invoice is being sent; this page will update.')).closest('[role="status"]')).not.toBeNull(); // the toast (D-151)
+    expect((await screen.findByText('Issue requested. Check the PSL register for confirmation.')).closest('[role="status"]')).not.toBeNull(); // the toast (D-151)
     await waitFor(() => expect(document.querySelector('.work-state')?.textContent).toBe('Processing'));
     expect(document.body.textContent).not.toMatch(/Released|\bSent\b/);
     expect(screen.getByRole('status').textContent).not.toMatch(/Released|Sent|Delivered/);
@@ -185,9 +245,11 @@ describe('the confirmation and the one request', () => {
     });
     await waitFor(() => expect(document.querySelector('.work-state')?.textContent).toBe('Verified'));
     expect(posts()).toHaveLength(1);
-    // the invoice block is read again after the revision moved: issued and delivered are now filled, paid is the server's 0.00
+    // the invoice block is read again after the revision moved: the issue and register timestamps are now filled, paid is the server's 0.00
     await waitFor(() => expect(screen.queryByText('Not issued yet')).toBeNull());
-    expect(screen.queryByText('No delivery recorded')).toBeNull();
+    expect(screen.queryByText('Not in the register yet')).toBeNull();
+    expect(screen.getByText('PSL register')).toBeTruthy();
+    expect(screen.queryByText('Delivered')).toBeNull();
     expect(screen.getByText('NGN 0.00')).toBeTruthy();
   });
 
@@ -197,7 +259,7 @@ describe('the confirmation and the one request', () => {
     fetchStub.mockImplementation(async (request: Request) => (request.method === 'POST' ? new Promise<Response>((resolve) => (release = resolve)) : base(request)));
     open(4140);
     fireEvent.click(await findRelease());
-    const confirmButton = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Release invoice' });
+    const confirmButton = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Issue invoice' });
     fireEvent.click(confirmButton);
     fireEvent.click(confirmButton);
     fireEvent.click(confirmButton);
@@ -233,11 +295,11 @@ describe('the confirmation and the one request', () => {
 });
 
 describe('after a 202 the server has not caught up (4141)', () => {
-  it('stays disabled with "Waiting for the server" and sends no second POST over 60 s', async () => {
+  it('stays disabled while awaiting confirmation and sends no second POST over 60 s', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     open(4141);
     await confirm(4141);
-    await screen.findByText('Release requested. Waiting for the server.');
+    await screen.findByText('Issue requested. Waiting for the invoice number.');
     expect((await findRelease()).disabled).toBe(true);
     await noRetry(60);
     expect(releasePosts()).toHaveLength(1);
@@ -249,7 +311,7 @@ describe('after a 202 the server has not caught up (4141)', () => {
   it('a reload keeps it locked: the new page is disabled and there is nothing to confirm', async () => {
     open(4141);
     await confirm(4141);
-    await screen.findByText('Release requested. Waiting for the server.');
+    await screen.findByText('Issue requested. Waiting for the invoice number.');
     cleanup();
     resetScopedWriteLocks(); // a full page load forgets the in-memory locks; the browser's mark stays
     open(4141);
@@ -430,7 +492,7 @@ describe('a re-read that fails after the send', () => {
     const base = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (request: Request) => (request.method === 'GET' && new URL(request.url).pathname === '/api/v1/work/4140' ? json(500, { code: 'server_error', message: 'x' }) : base(request)));
     await confirm(4140);
-    expect(await screen.findByText('Sent. We couldn’t reload the item; reload the page to see its state.')).toBeTruthy();
+    expect(await screen.findByText('Issue requested. We couldn’t reload the invoice. Refresh the page to check its status.')).toBeTruthy();
     expect(readMark(4140)).toMatchObject({ kind: 'requested' });
     await noRetry(60);
     expect(releasePosts()).toHaveLength(1);
@@ -454,7 +516,7 @@ describe('the invoice block', () => {
     expect(text).toContain('v2');
     expect(text).toContain('NGN 1250000.00');
     expect(within(panel).getByText('Not issued yet')).toBeTruthy();
-    expect(within(panel).getByText('No delivery recorded')).toBeTruthy();
+    expect(within(panel).getByText('Not in the register yet')).toBeTruthy();
     expect(within(panel).getAllByText('Unknown')).toHaveLength(2);
     expect(text).not.toMatch(/\b0\.00\b/);
     expect(within(panel).queryAllByRole('link')).toHaveLength(0);
@@ -466,6 +528,9 @@ describe('the invoice block', () => {
     const panel = (await screen.findByRole('heading', { name: 'Invoice' })).closest('section')!;
     expect(panel.textContent).toContain('INV-0412');
     expect(panel.textContent).toContain('NGN 1250000.00');
+    expect(panel.textContent).toContain('Lagoon Health');
+    expect(panel.textContent).toContain('patient app');
+    expect(panel.textContent).toContain('Go-live');
   });
 
   it('an invoice read that answers 404 omits the block and leaves the release control working', async () => {

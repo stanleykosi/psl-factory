@@ -3,6 +3,7 @@ import csv
 import hashlib
 import io
 import re
+from calendar import monthrange
 from datetime import date, timedelta
 from itertools import islice
 from decimal import Decimal
@@ -43,8 +44,11 @@ OTHER = ['depreciation','amortisation','impairment','revaluation','tax','shared_
 COSTS = [v for v in NOTES.values() if v not in SALES+PAY]+OTHER
 DUE = ['opening','invoice','debit','credit','receipt','reversal','withholding','writeoff','void']
 SPECS = {
-    'sales': ('Sales earned','customer code product unit quantity rate activity',
-              'Use dated earned items. Give quantity and unit price or an accepted activity reference. Use 1 for a fixed fee.'),
+    'sales': ('Sales earned','customer code product unit quantity rate activity classification_ref',
+              'Use the reporting unit on the sales record. For a checked fee, enter its activity reference and '
+              'leave quantity and rate blank. If the service team and reporting unit differ, include the record '
+              'that explains the assignment in classification_ref. For other sales, give quantity and price. '
+              'Use 1 for a fixed fee. A sample row is 2026-04-03,SALE1,Example,baas,verification,BaaS,10,100,,'),
     'costs': ('Expenses and other income','account code unit amount',
               'Use signed expense amounts, positive for costs. Include depreciation, other income and tax. Use Company for company-only lines.'),
     'pay': ('Staff costs from HR','code unit amount',
@@ -57,7 +61,7 @@ SPECS = {
              'Year to date. Use positive cash in and negative cash out. Include non-cash adjustments with their effect on cash.'),
     'budget': ('Monthly targets','code amount','Monthly plan for the whole year. Use the same classifications as sales, costs and pay.'),
     'bills': ('Customer invoices and opening debts','customer invoice due type amount tax',
-              'Use one opening balance or new invoice per customer and invoice number. For new bills give the fee before tax and tax separately. For a factory bill use type factory, customer, invoice and issue date. Leave amount, tax and due blank. Its corrections and applied payments are included automatically.'),
+              'Use one opening balance or new invoice per customer and invoice number. For new bills give the fee before tax and tax separately. For a Factory invoice enter type factory, customer, issue date and the printed invoice number or original work reference. Leave amount, tax and due blank. Corrections and applied payments are included automatically.'),
     'settlements': ('Payments and corrections','customer invoice type amount',
                     'Enter positive amounts against the original bill. Separate cash applied, accepted withholding and corrections.'),
     'control': ('Customer debt in the ledger','account amount',
@@ -131,11 +135,27 @@ def read_rows(source, file, raw):
     return [rows[n] for n in sorted(rows)]
 
 
+def closing_date(start):
+    return start.replace(day=monthrange(start.year,start.month)[1]).isoformat()
+
+
+def off_date_balances(batches,start):
+    """Old extracts could contain a mix of closing dates. Withhold each affected total in full."""
+    end = closing_date(start)
+    return [source for source in ('control','position') if batches.get(source) and
+            any(row['date']!=end for row in batches[source].records
+                if source=='control' or row['basis']=='closing')]
+
+
 def parse(source,period,file,raw):
     start = period_start(period)
+    end = closing_date(start)
     header = columns(source)
     records = read_rows(source,file,raw)
-    if not records or [v.strip().lower() for v in records[0]]!=header or not 2<=len(records)<=10001:
+    headings = [v.strip().lower() for v in records[0]] if records else []
+    # A blank trailing workbook cell and a short CSV header both occur in the original sales template.
+    legacy = source=='sales' and headings in (header[:-1],header[:-1]+[''])
+    if (not legacy and headings!=header) or not 2<=len(records)<=10001:
         raise ValidationError('Use the exact headings and 1 to 10,000 rows. For no activity use a dated none record.')
     seen = set()
     parsed = []
@@ -145,9 +165,13 @@ def parse(source,period,file,raw):
                 raise ValidationError(f'Row {n}. {message}')
         if 2<=len(row)<len(header) and row[1].strip().lower()=='none' and not any(row[2:]):
             row += ['']*(len(header)-len(row))
+        if source=='sales' and len(row)==len(header)-1:
+            row.append('')
         require(len(row)==len(header),'Check the column count.')
+        require(not legacy or not row[-1].strip(),'Add the classification_ref heading above the last column.')
         d = {k:v.strip() for k,v in zip(header,row)}
-        require(all(len(v)<=100 and not re.search(r'[\x00-\x1f]',v) for v in d.values()),'Use short, plain text.')
+        require(all(len(v)<=(120 if key=='customer' else 100) and not re.search(r'[\x00-\x1f]',v)
+                    for key,v in d.items()),'Use short, plain text.')
         try:
             day = date.fromisoformat(d['date'])
         except ValueError as exc:
@@ -160,11 +184,11 @@ def parse(source,period,file,raw):
             require(day.year==start.year,'Use this budget year.')
         elif source=='banks':
             require(day==start,'Use the first day of the forecast.')
-        elif source=='control':
-            require(month==period,'Use the selected closing month.')
+        elif source=='control' or (source=='position' and d['basis']=='closing'):
+            require(d['date']==end,f'Use the month-end balance on {end}.')
         elif source=='position':
-            require((d['basis']=='opening' and day==start.replace(month=1)) or
-                    (d['basis']=='closing' and month==period),'Check the balance date and basis.')
+            require(d['basis']=='opening' and day==start.replace(month=1),
+                    f'Use opening at {start.year}-01-01 or closing at {end}.')
         else:
             require(month<=period and (day.year==start.year or source in ('bills','settlements')),
                     'This item is outside the period.')
@@ -177,7 +201,7 @@ def parse(source,period,file,raw):
         require(d['reference'] and ident not in seen,'Supply a unique record reference.')
         seen.add(ident)
         if not marker:
-            optional = {'sales':{'quantity','rate','activity'},'plan':{'customer','invoice','amount'}}.get(source,set())
+            optional = {'sales':{'quantity','rate','activity','classification_ref'},'plan':{'customer','invoice','amount'}}.get(source,set())
             if source=='bills' and d['type']=='factory':
                 optional = {'due','amount','tax'}
                 require(not any(d[k] for k in optional),'The Factory supplies the due date and gross amount.')
@@ -194,10 +218,15 @@ def parse(source,period,file,raw):
             if 'unit' in d:
                 company = d.get('code') in ('other_income','exchange_gain','revaluation','tax')
                 require(d['unit']=='Company' if company else d['unit'] in UNITS or
-                        (source in ('pay','costs') and re.fullmatch(r'@.{1,80}',d['unit'])), 'Check the unit or shared pool.')
+                        (source in ('pay','costs') and re.fullmatch(r'@.{1,80}',d['unit'])),
+                        'Use Company for this line.' if company else 'Choose a reporting unit from '+', '.join(UNITS)+'.')
             if source=='sales':
-                require(d['product'] in PRODUCTS and (bool(d['activity']) and not d['quantity'] and not d['rate']
-                        or not d['activity'] and d['quantity'] and d['rate']), 'Choose a product and either quantity with price or a checked activity.')
+                require(d['product'] in PRODUCTS, 'Choose a product listed for this report.')
+                if d['activity']:
+                    require(not d['quantity'] and not d['rate'],
+                            'Leave quantity and rate blank. The checked activity supplies both.')
+                else:
+                    require(d['quantity'] and d['rate'], 'Give quantity and price or link a checked activity.')
             if source=='split':
                 require(d['pool'].startswith('@'),'Use a pool name starting with @.')
             if source in ('bills','settlements'):
@@ -222,7 +251,7 @@ def parse(source,period,file,raw):
 
 
 @transaction.atomic
-def replace(actor,case_id,period,source,file,prior):
+def replace(actor,case_id,period,source,file,prior,*,new_provenance=False):
     if source not in SPECS:
         raise ValidationError('Select a Finance input.')
     case = get_object_or_404(revenue.finance_cases(actor).select_for_update(),pk=case_id)
@@ -233,7 +262,10 @@ def replace(actor,case_id,period,source,file,prior):
     if not raw or len(raw)>case_uploads.LIMIT:
         raise ValidationError('Choose an input file up to 5 MB.')
     sha = hashlib.sha256(raw).hexdigest()
-    if before and before.sha256==sha:
+    if before and before.sha256==sha and not new_provenance:
+        # Replaying a previously accepted early closing must not look successful.
+        if off_date_balances({source:before},period_start(period)):
+            raise ValidationError(f'Use month-end balances dated {closing_date(period_start(period))}.')
         return before
     if str(before.pk if before else 0)!=prior:
         raise ValidationError('STALE_VERSION: Reload before replacing another input.')
@@ -246,4 +278,6 @@ def replace(actor,case_id,period,source,file,prior):
     item = ReportInput.objects.create(case=case,period=period,source=source,actor=actor,key=key,
         version=before.version+1 if before else 1,sha256=sha,size=len(raw),records=records)
     event(actor,case,'finance.input_received',source=source,period=period,version=item.version,sha256=sha)
+    from .preparation import changed
+    changed(case,period,source)
     return item

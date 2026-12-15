@@ -4,6 +4,299 @@
  */
 
 export interface paths {
+    "/api/v1/finance/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find authorised Finance workspaces and executive revenue scopes */
+        get: operations["finance_reports_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find current Finance drafts, returns and pending Lead reviews for My work */
+        get: operations["finance_reports_inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read report versions, active preparation states and revenue inputs for a month */
+        get: operations["finance_reports_month"];
+        put?: never;
+        /** Read the selected Excel layout and prepare a private, versioned Finance draft */
+        post: operations["finance_reports_prepare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Supply or replace one complete source extract for the reporting run */
+        post: operations["finance_reports_receive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/ledger-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read account positions from the April reference workbook without importing historical figures */
+        post: operations["finance_reports_reference_layout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/ledger/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm an exact company ledger schedule without changing the books */
+        post: operations["finance_reports_confirm_books"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find required input files, missing periods and unresolved checks before generation */
+        get: operations["finance_reports_readiness"];
+        put?: never;
+        /** Generate a private Finance draft from the selected versions of raw inputs */
+        post: operations["finance_reports_generate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/coordinate/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Track Finance preparation without creating work */
+        get: operations["finance_reports_progress"];
+        put?: never;
+        /** Prepare a report once and resume on new evidence or open the current review */
+        post: operations["finance_reports_coordinate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/edition/{edition_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Trace reported amounts to source cells, calculations and unresolved evidence */
+        get: operations["finance_reports_report"];
+        put?: never;
+        /** Attach a reference, submit, return or approve this Finance edition as Finance Lead */
+        post: operations["finance_reports_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/edition/{edition_id}/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Chidi for a cited explanation of one report or figure */
+        post: operations["finance_reports_explain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/edition/{edition_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a private Finance snapshot in the supplied workbook layout */
+        get: operations["finance_reports_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Log chargeable activity with its pricing evidence */
+        post: operations["finance_reports_capture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/activity/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept or return a service calculation as Finance Lead */
+        post: operations["finance_reports_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/revenue/{case_id}/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read dated activity, invoice issues and cash confirmations as CEO or Admin */
+        get: operations["finance_reports_tracker"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/accounting-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the organisation Admin’s QuickBooks connection status */
+        get: operations["intuit_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/accounting-connection/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begin an Admin-authorized QuickBooks accounting connection */
+        post: operations["intuit_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/accounting-connection/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause accounting reads and revoke the Intuit grant */
+        post: operations["intuit_disconnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -448,7 +741,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retry an exact coordinator check within the work allowance */
+        /** Request one fresh coordinator check against the same evidence */
         post: operations["handoffs_retry"];
         delete?: never;
         options?: never;
@@ -692,6 +985,23 @@ export interface paths {
         put?: never;
         /** Record the bid with its original private file */
         post: operations["received_bids_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/received-bids/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Tola to read a bid document and propose the details the person would type (nothing is saved; each value carries its quote) */
+        post: operations["received_bids_read_document"];
         delete?: never;
         options?: never;
         head?: never;
@@ -990,6 +1300,160 @@ export interface paths {
         put?: never;
         /** Stop one exact invoice draft before any delivery or issue effect */
         post: operations["invoice_recovery_stop_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-source-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect the current private invoice source findings as the authorised reviewer */
+        get: operations["invoice_recovery_source_findings"];
+        put?: never;
+        /** Resolve the reviewed invoice source questions without approving or sending an invoice */
+        post: operations["invoice_recovery_resolve_findings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the invoice’s three stations (Prepare, Send, Paid) for this reader */
+        get: operations["invoice_stations_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve the invoice on Prepare: the Finance Lead’s review of Chidi’s invoice, or of a correction’s replacement */
+        post: operations["invoice_stations_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put the approval request together again after a rule, an assignment or the invoice changed (Prepare, held) */
+        post: operations["invoice_stations_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send the issued invoice by email from PSL Factory to the client contact on the signed SOW, with its PDF */
+        post: operations["invoice_stations_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that Finance sent the issued invoice by hand: how, to whom and when */
+        post: operations["invoice_stations_record_sent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the issued invoice’s PDF (a copy once it has been sent) */
+        get: operations["invoice_stations_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a client payment against the issued invoice: part payments allowed, an overpayment refused */
+        post: operations["invoice_stations_record_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/invoice-stations/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Correct the issued invoice: void it with a reason and prepare its replacement (the Finance Lead approves the void) */
+        post: operations["invoice_stations_correction"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3299,6 +3763,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/minutes/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the meeting notes again when the notes on file are too old to draft the minutes from */
+        post: operations["commands_renew_minutes_notes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/minutes/sent": {
         parameters: {
             query?: never;
@@ -3455,6 +3936,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tasks/{task_id}/invoice-identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a unique billing reference and open the refreshed invoice decision */
+        post: operations["work_invoice_identity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tasks/{task_id}/decision": {
         parameters: {
             query?: never;
@@ -3602,6 +4100,40 @@ export interface paths {
         get: operations["workspaces_billing_invoice"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/billing-invoices/{invoice_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the issued invoice or a marked copy after a confirmed client send */
+        get: operations["invoice_dispatch_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/billing-invoices/{invoice_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email a confirmed invoice contact, record a manual send, or reconcile an uncertain email */
+        post: operations["invoice_dispatch_dispatch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4176,6 +4708,23 @@ export interface paths {
         };
         /** Read receipt facts, current verification, restricted proof links and permitted roles */
         get: operations["bank_payments_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{case_id}/invoices/{issue_id}/payments/{receipt_id}/proof/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the exact authorised bank statement for a reported or verified payment */
+        get: operations["bank_payments_proof"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5852,6 +6401,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/quickbooks/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return to Admin Setup after Intuit consent in the same session */
+        get: operations["intuit_callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6005,6 +6571,1511 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    finance_reports_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        finance: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            sample: boolean;
+                        }[];
+                        tracking: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            sample: boolean;
+                        }[];
+                        drivers: {
+                            unit: string;
+                            services: string[];
+                        }[];
+                        company?: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            sample: boolean;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_inbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        more: boolean;
+                        items: {
+                            edition: number;
+                            /** Format: uuid */
+                            case_id: string;
+                            title: string;
+                            period: string;
+                            version: number;
+                            /** @enum {string} */
+                            state: "draft" | "submitted" | "returned";
+                            workspace: string;
+                            sample: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_month: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reports: {
+                            id: number;
+                            /** @enum {string} */
+                            kind: "accounts" | "units" | "receivables" | "forecast";
+                            period: string;
+                            version: number;
+                            name: string;
+                            state: string;
+                            /** Format: date-time */
+                            created: string;
+                            sha256: string;
+                        }[];
+                        recent: {
+                            id: number;
+                            /** @enum {string} */
+                            kind: "accounts" | "units" | "receivables" | "forecast";
+                            period: string;
+                            version: number;
+                            name: string;
+                            state: string;
+                            /** Format: date-time */
+                            created: string;
+                            sha256: string;
+                        }[];
+                        checks: {
+                            label: string;
+                            difference: string | null;
+                            passed: boolean;
+                            action: string;
+                        }[];
+                        activity: {
+                            id: number;
+                            /** Format: date */
+                            day: string;
+                            unit: string;
+                            service: string;
+                            reference: string;
+                            customer: string;
+                            quantity: string;
+                            rate: string | null;
+                            amount: string | null;
+                            evidence: string;
+                            state: string;
+                            reason: string;
+                            can_review: boolean;
+                        }[];
+                        preparations?: {
+                            /** @enum {string} */
+                            kind: "accounts" | "units" | "receivables" | "forecast";
+                            /** @enum {string} */
+                            state: "queued" | "running" | "waiting" | "failed";
+                            revision: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_prepare: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** @enum {string} */
+                    kind: "accounts" | "units" | "receivables" | "forecast";
+                    prior: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @enum {string} */
+                        kind: "accounts" | "units" | "receivables" | "forecast";
+                        period: string;
+                        version: number;
+                        name: string;
+                        state: string;
+                        /** Format: date-time */
+                        created: string;
+                        sha256: string;
+                        /** Format: uuid */
+                        case_id: string;
+                        current: boolean;
+                        stale: boolean;
+                        figures: {
+                            key: string;
+                            label: string;
+                            section: string;
+                            amount: string | null;
+                            basis: string;
+                            source: string;
+                            trace: string[];
+                            gap: string;
+                            support: string;
+                        }[];
+                        checks: {
+                            label: string;
+                            difference: string | null;
+                            passed: boolean;
+                            action: string;
+                        }[];
+                        sheets: string[];
+                        activity: string | null;
+                        pending: number;
+                        allowed: string[];
+                        pin: string;
+                        history: {
+                            action: string;
+                            note: string;
+                            /** Format: date-time */
+                            at: string;
+                            key: string;
+                            actor: number;
+                        }[];
+                        preparation_steps?: {
+                            /** @enum {string} */
+                            step: "evidence" | "calculation";
+                            records: string[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_receive: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** @enum {string} */
+                    source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan";
+                    prior: string;
+                    /** @enum {string} */
+                    coverage: "complete-for-listed-periods";
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        version: number;
+                        sha256: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_reference_layout: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        sha256: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_confirm_books: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pin: string;
+                    prior: string;
+                    /** @enum {string} */
+                    source: "banks" | "control" | "costs" | "position";
+                    note: string;
+                    confirmed: boolean;
+                    selection: {
+                        ref: string;
+                        code: string;
+                        unit: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        version: number;
+                        sha256: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_readiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                period: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        pin: string;
+                        inputs: {
+                            /** @enum {string} */
+                            source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan";
+                            title: string;
+                            help: string;
+                            columns: string[];
+                            prior: string;
+                            version: number;
+                            count: number;
+                            /** @enum {string} */
+                            status: "missing" | "incomplete" | "received";
+                            gaps: string[];
+                        }[];
+                        checks: {
+                            label: string;
+                            difference: string | null;
+                            passed: boolean;
+                            action: string;
+                        }[];
+                        books?: {
+                            /** @enum {string} */
+                            state: "pending" | "failed" | "ready";
+                            message: string;
+                            /** Format: date */
+                            through?: string;
+                            /** Format: date-time */
+                            observed?: string;
+                            reading?: number;
+                            pin?: string;
+                            complete?: boolean;
+                            has_layout?: boolean;
+                            summaries?: string[];
+                            rows?: {
+                                ref: string;
+                                name: string;
+                                number: string;
+                                category: string;
+                                opening: string | null;
+                                closing: string | null;
+                                months: (string | null)[];
+                                source: string;
+                                options: string[];
+                                code: string;
+                                unit: string;
+                                reused: boolean;
+                                template: number | null;
+                                /** @enum {string} */
+                                comparison: "" | "matches" | "different";
+                                journal: {
+                                    entries: number;
+                                    debits: string;
+                                    credits: string;
+                                } | null;
+                            }[];
+                            income_lines?: {
+                                title: string;
+                                /** @enum {string} */
+                                code: "baas" | "pos_finance" | "development" | "maintenance" | "it" | "implementation";
+                                notes: number;
+                                template: number | null;
+                                posted: string | null;
+                                earned: string | null;
+                                difference: string | null;
+                            }[];
+                            amounts?: {
+                                month: string;
+                                sales: string | null;
+                                profit: string | null;
+                            }[];
+                            schedules?: {
+                                /** @enum {string} */
+                                source: "banks" | "control" | "costs" | "position";
+                                title: string;
+                                guidance: string;
+                                accepted: boolean;
+                            }[];
+                            guidance?: {
+                                source: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_generate: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pin: string;
+                    prior: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @enum {string} */
+                        kind: "accounts" | "units" | "receivables" | "forecast";
+                        period: string;
+                        version: number;
+                        name: string;
+                        state: string;
+                        /** Format: date-time */
+                        created: string;
+                        sha256: string;
+                        /** Format: uuid */
+                        case_id: string;
+                        current: boolean;
+                        stale: boolean;
+                        figures: {
+                            key: string;
+                            label: string;
+                            section: string;
+                            amount: string | null;
+                            basis: string;
+                            source: string;
+                            trace: string[];
+                            gap: string;
+                            support: string;
+                        }[];
+                        checks: {
+                            label: string;
+                            difference: string | null;
+                            passed: boolean;
+                            action: string;
+                        }[];
+                        sheets: string[];
+                        activity: string | null;
+                        pending: number;
+                        allowed: string[];
+                        pin: string;
+                        history: {
+                            action: string;
+                            note: string;
+                            /** Format: date-time */
+                            at: string;
+                            key: string;
+                            actor: number;
+                        }[];
+                        preparation_steps?: {
+                            /** @enum {string} */
+                            step: "evidence" | "calculation";
+                            records: string[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                period: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "idle" | "queued" | "running" | "waiting" | "failed" | "draft" | "submitted" | "approved" | "returned";
+                        revision: number;
+                        edition: number | null;
+                        message: string;
+                        priority: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_coordinate: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refresh_books?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "idle" | "queued" | "running" | "waiting" | "failed" | "draft" | "submitted" | "approved" | "returned";
+                        revision: number;
+                        edition: number | null;
+                        message: string;
+                        priority: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                edition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @enum {string} */
+                        kind: "accounts" | "units" | "receivables" | "forecast";
+                        period: string;
+                        version: number;
+                        name: string;
+                        state: string;
+                        /** Format: date-time */
+                        created: string;
+                        sha256: string;
+                        /** Format: uuid */
+                        case_id: string;
+                        current: boolean;
+                        stale: boolean;
+                        figures: {
+                            key: string;
+                            label: string;
+                            section: string;
+                            amount: string | null;
+                            basis: string;
+                            source: string;
+                            trace: string[];
+                            gap: string;
+                            support: string;
+                        }[];
+                        checks: {
+                            label: string;
+                            difference: string | null;
+                            passed: boolean;
+                            action: string;
+                        }[];
+                        sheets: string[];
+                        activity: string | null;
+                        pending: number;
+                        allowed: string[];
+                        pin: string;
+                        history: {
+                            action: string;
+                            note: string;
+                            /** Format: date-time */
+                            at: string;
+                            key: string;
+                            actor: number;
+                        }[];
+                        preparation_steps?: {
+                            /** @enum {string} */
+                            step: "evidence" | "calculation";
+                            records: string[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_review: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                edition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "support" | "submitted" | "approved" | "returned";
+                    note: string;
+                    pin: string;
+                    key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @enum {string} */
+                        kind: "accounts" | "units" | "receivables" | "forecast";
+                        period: string;
+                        version: number;
+                        name: string;
+                        state: string;
+                        /** Format: date-time */
+                        created: string;
+                        sha256: string;
+                        /** Format: uuid */
+                        case_id: string;
+                        current: boolean;
+                        stale: boolean;
+                        figures: {
+                            key: string;
+                            label: string;
+                            section: string;
+                            amount: string | null;
+                            basis: string;
+                            source: string;
+                            trace: string[];
+                            gap: string;
+                            support: string;
+                        }[];
+                        checks: {
+                            label: string;
+                            difference: string | null;
+                            passed: boolean;
+                            action: string;
+                        }[];
+                        sheets: string[];
+                        activity: string | null;
+                        pending: number;
+                        allowed: string[];
+                        pin: string;
+                        history: {
+                            action: string;
+                            note: string;
+                            /** Format: date-time */
+                            at: string;
+                            key: string;
+                            actor: number;
+                        }[];
+                        preparation_steps?: {
+                            /** @enum {string} */
+                            step: "evidence" | "calculation";
+                            records: string[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_explain: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                edition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    question: string;
+                    key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        answer: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                edition_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_capture: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date */
+                    day: string;
+                    /** @enum {string} */
+                    unit: "BaaS" | "SaaS" | "IT Operations" | "Security & Control";
+                    service: string;
+                    reference: string;
+                    customer: string;
+                    evidence: string;
+                    quantity: string;
+                    rate: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** Format: date */
+                        day: string;
+                        unit: string;
+                        service: string;
+                        reference: string;
+                        customer: string;
+                        quantity: string;
+                        rate: string | null;
+                        amount: string | null;
+                        evidence: string;
+                        state: string;
+                        reason: string;
+                        can_review: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_decide: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                entry_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    accept: boolean;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** Format: date */
+                        day: string;
+                        unit: string;
+                        service: string;
+                        reference: string;
+                        customer: string;
+                        quantity: string;
+                        rate: string | null;
+                        amount: string | null;
+                        evidence: string;
+                        state: string;
+                        reason: string;
+                        can_review: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_tracker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date */
+                        day: string;
+                        approved_sales: {
+                            workspace: string;
+                            version: number;
+                            amount: string | null;
+                            units: {
+                                name: string;
+                                amount: string;
+                            }[];
+                        } | null;
+                        generated: string | null;
+                        accepted: string | null;
+                        issued: string | null;
+                        verified: string | null;
+                        unpriced: number;
+                        units: {
+                            unit: string;
+                            total: string | null;
+                            absent: string[];
+                        }[];
+                        entries: {
+                            id: number;
+                            /** Format: date */
+                            day: string;
+                            unit: string;
+                            service: string;
+                            reference: string;
+                            customer: string;
+                            quantity: string;
+                            rate: string | null;
+                            amount: string | null;
+                            evidence: string;
+                            state: string;
+                            reason: string;
+                            can_review: boolean;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    intuit_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        configured: boolean;
+                        /** @enum {string} */
+                        status: "connected" | "disconnected" | "reconnect_required" | "revocation_pending";
+                        organisation: string;
+                        environment: string | null;
+                        company_ending: string | null;
+                        redirect_uri: string | null;
+                        missing: string[];
+                        invoice_read_binding: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    intuit_start: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        authorize_url: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    intuit_disconnect: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        configured: boolean;
+                        /** @enum {string} */
+                        status: "connected" | "disconnected" | "reconnect_required" | "revocation_pending";
+                        organisation: string;
+                        environment: string | null;
+                        company_ending: string | null;
+                        redirect_uri: string | null;
+                        missing: string[];
+                        invoice_read_binding: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     workspaces_me: {
         parameters: {
             query?: never;
@@ -8409,6 +10480,12 @@ export interface operations {
                         }[];
                         /** Format: date-time */
                         as_of: string;
+                        report_lines?: {
+                            /** @enum {string} */
+                            kind: "accounts" | "units" | "receivables" | "forecast";
+                            title: string;
+                            description: string;
+                        }[];
                     };
                 };
             };
@@ -9616,6 +11693,96 @@ export interface operations {
             };
         };
     };
+    received_bids_read_document: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The bid document to read: Word or PDF, up to 5 MiB. Nothing is saved.
+                     */
+                    document: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "read" | "unavailable" | "unreadable";
+                        project_name: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        reference: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        prospect_name: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        deadline: {
+                            value: string;
+                            quote: string;
+                            time_stated: boolean;
+                        } | null;
+                        submission_method: {
+                            /** @enum {string} */
+                            value: "email" | "portal" | "by_hand" | "not_stated";
+                            quote: string;
+                        } | null;
+                        submission_target: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        contacts: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                        requirements: {
+                            value: string;
+                            quote: string;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     received_bids_receipt: {
         parameters: {
             query?: never;
@@ -10679,6 +12846,10 @@ export interface operations {
                     background?: boolean;
                     intake: {
                         /** @constant */
+                        mode: "signing";
+                        coverage_id: number;
+                    } | {
+                        /** @constant */
                         mode: "completion";
                         coverage_id: number;
                         handoff_id: number;
@@ -10688,6 +12859,12 @@ export interface operations {
                         preparation_id: number;
                         due_date: string | null;
                         invoice_id: number | null;
+                    } | {
+                        /** @constant */
+                        mode: "usage";
+                        usage_id: number;
+                        /** Format: date */
+                        due_date: string;
                     };
                 } | {
                     /** @constant */
@@ -11430,8 +13607,21 @@ export interface operations {
                             label: string;
                             watching: boolean;
                         };
+                        /** @enum {string} */
+                        invoice_check?: "checking" | "review" | "paused";
+                        invoice_release?: {
+                            reference: string;
+                            customer: string;
+                            currency: string;
+                            amount: string;
+                        };
                         tracking_url: string | null;
                         proofs_url: string | null;
+                        project?: {
+                            title: string;
+                            client: string | null;
+                            pm: string | null;
+                        } | null;
                         staff_records?: {
                             key: string;
                             for_role: string;
@@ -11842,6 +14032,861 @@ export interface operations {
                         /** @enum {string} */
                         state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_recovery_source_findings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        review: {
+                            packet_id: number;
+                            digest: string;
+                            reports: {
+                                assessment: string;
+                                text: string;
+                                source: number;
+                            }[];
+                            questions: string[];
+                        } | null;
+                        coordinator_retry?: {
+                            check_id: number;
+                            revision: number;
+                            uncertain: boolean;
+                            reason: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_recovery_resolve_findings: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packet_id: number;
+                    digest: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        packet_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        revision: number;
+                        case_revision: number;
+                        station: ("prepare" | "send" | "paid") | null;
+                        texts: {
+                            prepare: string | null;
+                            send: string | null;
+                            paid: string | null;
+                        };
+                        tag: {
+                            text: string;
+                            /** @enum {string} */
+                            tone: "overdue" | "done" | "voided";
+                        } | null;
+                        finance_lead: string | null;
+                        invoice: {
+                            id: number;
+                            issue_id: number | null;
+                            number: string | null;
+                            draft_reference: string;
+                            replaces: string | null;
+                            project: string | null;
+                            client: string | null;
+                            contract: string | null;
+                            contract_total: string | null;
+                            contact: {
+                                name: string;
+                                email: string | null;
+                                role: string | null;
+                            } | null;
+                            stage: {
+                                name: string;
+                                percent: string;
+                                on_signing: boolean;
+                                position: number;
+                                count: number;
+                            } | null;
+                            milestone: {
+                                name: string;
+                                /** Format: date-time */
+                                completed_at: string;
+                                completed_by: string;
+                                proof: string | null;
+                            } | null;
+                            line: string;
+                            amount: string | null;
+                            currency: string;
+                            due_date: string | null;
+                            due_basis: ("signing" | "planned_end" | "sent") | null;
+                            planned_milestone: string | null;
+                            plan_date: string | null;
+                            tax: string;
+                            payment_instructions: string;
+                            drafted_by: string;
+                            /** Format: date-time */
+                            drafted_at: string;
+                            pdf_url: string | null;
+                            why: {
+                                client: string | null;
+                                contact: string | null;
+                                stage: string | null;
+                                milestone: string | null;
+                                line: string | null;
+                                amount: string | null;
+                                due: string | null;
+                                number: string | null;
+                                payment_instructions: string | null;
+                            };
+                            billing?: {
+                                customer: string;
+                                service: string;
+                                contract: string;
+                                stage: string | null;
+                                due_date: string | null;
+                                amounts: {
+                                    /** @enum {string} */
+                                    basis: "not_applied" | "itemised" | "unitemised";
+                                    net: string | null;
+                                    tax: string | null;
+                                };
+                                check?: {
+                                    steps: {
+                                        /** @enum {string} */
+                                        role: "A03" | "A05" | "A07";
+                                        assessment: string;
+                                        focus: string[];
+                                    }[];
+                                    findings: {
+                                        issue: string;
+                                        evidence: string;
+                                    }[];
+                                    reviewed: boolean;
+                                };
+                                charges: {
+                                    period: string;
+                                    unit: string;
+                                    rate: string;
+                                    count: number;
+                                    quantity: string;
+                                    total: string;
+                                }[];
+                            };
+                        } | null;
+                        prepare: {
+                            /** @enum {string} */
+                            state: "drafting" | "held" | "ready" | "approved" | "issued";
+                            doing: string | null;
+                            held: {
+                                reason: string;
+                                todo: string;
+                                mine: boolean;
+                            } | null;
+                            can_approve: boolean;
+                            approve_reason: string | null;
+                            can_refresh: boolean;
+                            replacement: boolean;
+                            approved: {
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                            } | null;
+                            alerted_at: string | null;
+                        };
+                        send: {
+                            email: {
+                                set_up: boolean;
+                                to: {
+                                    name: string;
+                                    email: string;
+                                } | null;
+                                subject: string | null;
+                                note: string | null;
+                                attachment: string | null;
+                            };
+                            can_email: boolean;
+                            email_reason: string | null;
+                            can_record: boolean;
+                            record_reason: string | null;
+                            how: {
+                                value: string;
+                                label: string;
+                            }[];
+                            sends: {
+                                id: number;
+                                /** @enum {string} */
+                                kind: "email" | "recorded";
+                                how: string;
+                                how_label: string;
+                                sent_to: string;
+                                address: string | null;
+                                /** Format: date */
+                                sent_on: string;
+                                /** Format: date-time */
+                                at: string;
+                                /** @enum {string} */
+                                status: "pending" | "sent" | "failed" | "unknown";
+                                status_label: string;
+                                copy: boolean;
+                                by: string;
+                                note: string | null;
+                            }[];
+                            last_send_id: number | null;
+                            delivery_revision: string | null;
+                        };
+                        paid: {
+                            state: {
+                                /** @enum {string} */
+                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                label: string;
+                                detail: string;
+                                due_date: string | null;
+                                days_overdue: number | null;
+                                paid: string | null;
+                                owed: string | null;
+                            } | null;
+                            payments: {
+                                id: number;
+                                amount: string;
+                                currency: string;
+                                received_on: string | null;
+                                how: string | null;
+                                reference: string | null;
+                                recorded_by: string;
+                                /** Format: date-time */
+                                recorded_at: string;
+                                proof: {
+                                    name: string;
+                                    url: string;
+                                } | null;
+                            }[];
+                            can_record: boolean;
+                            record_reason: string | null;
+                            alerted: {
+                                name: string;
+                                role: string | null;
+                            }[];
+                            alerted_on: string | null;
+                            correction: {
+                                can_request: boolean;
+                                request_reason: string | null;
+                                can_approve: boolean;
+                                voided: boolean;
+                                replaced_by: string | null;
+                                pending: {
+                                    reason: string;
+                                    by: string;
+                                    /** Format: date-time */
+                                    at: string;
+                                    can_approve: boolean;
+                                    approve_reason: string | null;
+                                } | null;
+                                chain: {
+                                    reference: string;
+                                    state: string;
+                                }[];
+                            };
+                        };
+                        contract: {
+                            record: {
+                                reference: string;
+                                version: number;
+                                /** Format: date */
+                                signed_on: string;
+                                recorded_by: string | null;
+                                contact: {
+                                    name: string;
+                                    role: string | null;
+                                } | null;
+                                approvers: string[];
+                                plan_version: number | null;
+                                currency: string;
+                                basis: string;
+                                contract: string | null;
+                                invoiced: string | null;
+                                paid: string | null;
+                                left_to_invoice: string | null;
+                            };
+                            stages: {
+                                position: number;
+                                name: string;
+                                percent: string;
+                                on_signing: boolean;
+                                milestone: string | null;
+                                amount: string | null;
+                                currency: string;
+                                invoice_reference: string | null;
+                                state: {
+                                    /** @enum {string} */
+                                    code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                    label: string;
+                                    detail: string;
+                                    due_date: string | null;
+                                    days_overdue: number | null;
+                                    paid: string | null;
+                                    owed: string | null;
+                                };
+                                sent_on?: string | null;
+                                paid_on?: string | null;
+                            }[];
+                        } | null;
+                        events: {
+                            key: string;
+                            label: string;
+                            detail: string;
+                            at: string | null;
+                            on: string | null;
+                            /** @enum {string} */
+                            tone: "done" | "alert";
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    case_revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        invoice_id: number;
+                        approved_by: string;
+                        issued: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_refresh: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        state: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_email: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    last_send_id: number | null;
+                    delivery_revision: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        send: {
+                            id: number;
+                            /** @enum {string} */
+                            kind: "email" | "recorded";
+                            how: string;
+                            how_label: string;
+                            sent_to: string;
+                            address: string | null;
+                            /** Format: date */
+                            sent_on: string;
+                            /** Format: date-time */
+                            at: string;
+                            /** @enum {string} */
+                            status: "pending" | "sent" | "failed" | "unknown";
+                            status_label: string;
+                            copy: boolean;
+                            by: string;
+                            note: string | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_record_sent: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    how: "email" | "portal" | "by_hand" | "whatsapp" | "courier" | "other";
+                    sent_to: string;
+                    delivery_revision: string;
+                    /** Format: date */
+                    sent_on: string;
+                    address?: string;
+                    last_send_id: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        send: {
+                            id: number;
+                            /** @enum {string} */
+                            kind: "email" | "recorded";
+                            how: string;
+                            how_label: string;
+                            sent_to: string;
+                            address: string | null;
+                            /** Format: date */
+                            sent_on: string;
+                            /** Format: date-time */
+                            at: string;
+                            /** @enum {string} */
+                            status: "pending" | "sent" | "failed" | "unknown";
+                            status_label: string;
+                            copy: boolean;
+                            by: string;
+                            note: string | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_record_payment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    amount: string;
+                    /** Format: date */
+                    received_on: string;
+                    how: string;
+                    bank_reference: string;
+                    /** Format: binary */
+                    proof?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        paid: string;
+                        owed: string;
+                        state: {
+                            /** @enum {string} */
+                            code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                            label: string;
+                            detail: string;
+                            due_date: string | null;
+                            days_overdue: number | null;
+                            paid: string | null;
+                            owed: string | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_stations_correction: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "request";
+                    reason: string;
+                    case_revision: number;
+                } | {
+                    /** @constant */
+                    action: "approve";
+                    case_revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "requested" | "replaced";
+                        replacement_id: number | null;
                     };
                 };
             };
@@ -16881,6 +19926,11 @@ export interface operations {
                             price_level: "standard" | "baseline" | "floor";
                         } | null;
                         split_locked: boolean;
+                        suggested_billing_stages: {
+                            name: string;
+                            percent: string;
+                            trigger: string;
+                        }[];
                         overview: {
                             id: number;
                             recorded_by: string;
@@ -22426,6 +25476,7 @@ export interface operations {
                         };
                         source_id: number;
                         can_request_update: boolean;
+                        can_report: boolean;
                         assignment?: {
                             teams: {
                                 key: string;
@@ -22497,11 +25548,11 @@ export interface operations {
                     action: "respond";
                     expected_revision: number;
                     case_revision: number;
-                    task_id: number;
-                    task_revision: number;
+                    task_id: number | null;
+                    task_revision: number | null;
                     /** @enum {string} */
-                    operation: "acknowledge" | "start" | "progress";
-                    evidence_id: number;
+                    operation: "acknowledge" | "start" | "progress" | "resolve";
+                    evidence_id?: number | null;
                     note: string;
                     next_action: string;
                     team_reply: {
@@ -22514,6 +25565,7 @@ export interface operations {
                         responded_at: string | null;
                         source_ref: string;
                     } | null;
+                    fix_id?: number | null;
                 } | {
                     /** @enum {string} */
                     action: "refresh" | "restart";
@@ -24824,6 +27876,8 @@ export interface operations {
                             added_by: string;
                             /** Format: date-time */
                             added_at: string;
+                            too_old: boolean;
+                            can_replace: boolean;
                         };
                         earlier: {
                             kind: string;
@@ -26782,11 +29836,13 @@ export interface operations {
                             client_contact: boolean;
                         };
                         project_name: string;
+                        client_name: string | null;
                         contact: {
                             id: number;
                             name: string;
                             role: string;
                             client_name: string;
+                            email: string;
                         } | null;
                         contract_total: string | null;
                         contract_currency: string | null;
@@ -26873,6 +29929,12 @@ export interface operations {
                     planned_start: string | null;
                     contact_id: number | null;
                     brief?: string;
+                    contact?: {
+                        client_name: string;
+                        name: string;
+                        role: string;
+                        email: string;
+                    };
                 } | {
                     /** @constant */
                     action: "register";
@@ -26895,6 +29957,12 @@ export interface operations {
                         planned_start: string | null;
                         contact_id: number | null;
                         brief?: string;
+                        contact?: {
+                            client_name: string;
+                            name: string;
+                            role: string;
+                            email: string;
+                        };
                     };
                 } | {
                     /** @constant */
@@ -27553,6 +30621,65 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     version_id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    commands_renew_minutes_notes: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    expected_revision: number;
+                    case_revision: number;
+                    /** Format: binary */
+                    notes_file: string;
                 };
             };
         };
@@ -28278,12 +31405,51 @@ export interface operations {
                             sha256: string;
                             amount: string;
                             currency: string;
+                            can_review_by_note?: boolean;
+                            reference?: string;
+                            billing_reference?: string | null;
+                            /** @enum {string} */
+                            identity_state?: "ready" | "needs_reference" | "setup_required" | "held";
                             recipient: string | null;
                             preparation_id: number;
                             basis: string;
                             prepared_by: string;
                             /** Format: date-time */
                             prepared_at: string;
+                            billing?: {
+                                customer: string;
+                                service: string;
+                                contract: string;
+                                stage: string | null;
+                                due_date: string | null;
+                                amounts: {
+                                    /** @enum {string} */
+                                    basis: "not_applied" | "itemised" | "unitemised";
+                                    net: string | null;
+                                    tax: string | null;
+                                };
+                                check?: {
+                                    steps: {
+                                        /** @enum {string} */
+                                        role: "A03" | "A05" | "A07";
+                                        assessment: string;
+                                        focus: string[];
+                                    }[];
+                                    findings: {
+                                        issue: string;
+                                        evidence: string;
+                                    }[];
+                                    reviewed: boolean;
+                                };
+                                charges: {
+                                    period: string;
+                                    unit: string;
+                                    rate: string;
+                                    count: number;
+                                    quantity: string;
+                                    total: string;
+                                }[];
+                            };
                             sources: {
                                 id: number;
                                 version: number;
@@ -28391,6 +31557,61 @@ export interface operations {
             };
         };
     };
+    work_invoice_identity: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    reference: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        task_id: number;
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     work_decision: {
         parameters: {
             query?: never;
@@ -28408,7 +31629,7 @@ export interface operations {
                     expected_revision: number;
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject";
-                    evidence_id: number;
+                    evidence_id: number | null;
                     note: string;
                 };
             };
@@ -28598,6 +31819,16 @@ export interface operations {
                             face: string | null;
                             reason: string | null;
                             has_reminder_draft: boolean;
+                            invoice_state?: {
+                                /** @enum {string} */
+                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                label: string;
+                                detail: string;
+                                due_date: string | null;
+                                days_overdue: number | null;
+                                paid: string | null;
+                                owed: string | null;
+                            };
                         }[];
                         totals: {
                             currency: string;
@@ -28886,6 +32117,47 @@ export interface operations {
                                 delivered: number | null;
                                 next: string | null;
                                 limited: boolean;
+                                billing?: {
+                                    position: number;
+                                    name: string;
+                                    percent: string;
+                                    on_signing: boolean;
+                                    milestone: string | null;
+                                    amount: string | null;
+                                    currency: string;
+                                    invoice_reference: string | null;
+                                    state: {
+                                        /** @enum {string} */
+                                        code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                        label: string;
+                                        detail: string;
+                                        due_date: string | null;
+                                        days_overdue: number | null;
+                                        paid: string | null;
+                                        owed: string | null;
+                                    };
+                                    sent_on?: string | null;
+                                    paid_on?: string | null;
+                                }[];
+                                record?: {
+                                    reference: string;
+                                    version: number;
+                                    /** Format: date */
+                                    signed_on: string;
+                                    recorded_by: string | null;
+                                    contact: {
+                                        name: string;
+                                        role: string | null;
+                                    } | null;
+                                    approvers: string[];
+                                    plan_version: number | null;
+                                    currency: string;
+                                    basis: string;
+                                    contract: string | null;
+                                    invoiced: string | null;
+                                    paid: string | null;
+                                    left_to_invoice: string | null;
+                                } | null;
                             } | null;
                             engagement: {
                                 route: string;
@@ -28952,6 +32224,11 @@ export interface operations {
                             due_date: string | null;
                             milestone_id: number | null;
                             stage_position: number | null;
+                            billing_stage?: {
+                                name: string;
+                                percent: string;
+                                trigger: string;
+                            } | null;
                             completed_at: string | null;
                             contract_stage: boolean;
                             missing_reason: string | null;
@@ -28966,6 +32243,16 @@ export interface operations {
                                 /** Format: date-time */
                                 at: string;
                                 api_url: string;
+                                state?: {
+                                    /** @enum {string} */
+                                    code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                    label: string;
+                                    detail: string;
+                                    due_date: string | null;
+                                    days_overdue: number | null;
+                                    paid: string | null;
+                                    owed: string | null;
+                                };
                             }[];
                             sources: {
                                 label: string;
@@ -28986,6 +32273,16 @@ export interface operations {
                                 additional_amount: null;
                                 api_url: string;
                             }[];
+                            state?: {
+                                /** @enum {string} */
+                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                label: string;
+                                detail: string;
+                                due_date: string | null;
+                                days_overdue: number | null;
+                                paid: string | null;
+                                owed: string | null;
+                            } | null;
                         }[];
                         limited: boolean;
                         /** Format: date-time */
@@ -29045,6 +32342,38 @@ export interface operations {
                         preparation_id: number;
                         issue_id: number | null;
                         delivery_id: number | null;
+                        printable?: {
+                            number: string | null;
+                            replaces: string | null;
+                            periods?: string[];
+                            amounts: {
+                                /** @enum {string} */
+                                basis: "not_applied" | "itemised" | "unitemised";
+                                net: string | null;
+                                tax: string | null;
+                            };
+                            pdf: boolean;
+                            delivery: {
+                                revision: string;
+                                copy: boolean;
+                                configured: boolean;
+                                recipient: string | null;
+                                address: string | null;
+                                latest: {
+                                    id: number;
+                                    /** @enum {string} */
+                                    status: "pending" | "sent" | "failed" | "unknown";
+                                    /** @enum {string} */
+                                    how: "email" | "portal" | "by_hand" | "whatsapp" | "courier" | "other";
+                                    recipient: string;
+                                    address: string;
+                                    /** Format: date */
+                                    date: string;
+                                    copy: boolean;
+                                } | null;
+                            } | null;
+                            hold: string | null;
+                        };
                         payments_url: string | null;
                         corrections_url: string;
                         document: {
@@ -29070,6 +32399,122 @@ export interface operations {
             405: components["responses"]["Http405"];
             409: components["responses"]["Http409"];
             422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_dispatch_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                invoice_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    invoice_dispatch_dispatch: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                invoice_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "email";
+                    revision: string;
+                } | {
+                    /** @enum {string} */
+                    action: "record";
+                    revision: string;
+                    /** @enum {string} */
+                    how: "email" | "portal" | "by_hand" | "whatsapp" | "courier" | "other";
+                    recipient: string;
+                    address: string;
+                    /** Format: date */
+                    date: string;
+                } | {
+                    /** @enum {string} */
+                    action: "reconcile";
+                    send_id: number;
+                    sent: boolean;
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @enum {string} */
+                        status: "pending" | "sent" | "failed" | "unknown";
+                        copy: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */
@@ -32668,6 +36113,10 @@ export interface operations {
                                 received_at: string;
                             };
                         }[];
+                        reference: string;
+                        issue_amount: string;
+                        remaining_due: string | null;
+                        reporting_hold: string | null;
                     };
                 };
             };
@@ -32802,7 +36251,52 @@ export interface operations {
                         allocation_roles: string[];
                         report_url: string | null;
                         verification_url: string | null;
+                        verification_hold: string | null;
+                        allocation_hold: string | null;
                     };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    bank_payments_proof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                issue_id: number;
+                receipt_id: number;
+                kind: "report" | "reported-amount" | "verification";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             400: components["responses"]["Http400"];
@@ -34618,6 +38112,29 @@ export interface operations {
                                 name: string;
                                 percent: string;
                                 trigger: string;
+                                amount: string | null;
+                            }[];
+                            sow_total: string | null;
+                            initial_stage: number | null;
+                            tola_phases: {
+                                origin: number | null;
+                                phase: string;
+                                milestone: string;
+                                weeks: number;
+                                stage: number | null;
+                                why: string;
+                            }[];
+                            planned_milestones: {
+                                name: string;
+                                phase: string;
+                                weeks: number;
+                                start_week: number;
+                                end_week: number;
+                                billing_stage: {
+                                    name: string;
+                                    percent: string;
+                                    trigger: string;
+                                } | null;
                             }[];
                             confirmed: {
                                 /** Format: date-time */
@@ -34629,6 +38146,8 @@ export interface operations {
                                 at: string;
                                 by: string;
                                 version: number;
+                                signer?: string | null;
+                                client?: string | null;
                             } | null;
                             handed_at: string | null;
                             revision?: {
@@ -34641,6 +38160,8 @@ export interface operations {
                                     phase: string;
                                     milestone: string;
                                     weeks: number;
+                                    stage: number | null;
+                                    why: string;
                                 }[];
                             } | null;
                         } | null;
@@ -34750,6 +38271,8 @@ export interface operations {
                         phase: string;
                         milestone: string;
                         weeks: number;
+                        stage: number | null;
+                        why: string;
                     }[];
                 } | {
                     /** @constant */
@@ -43129,6 +46652,30 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    intuit_callback: {
+        parameters: {
+            query: {
+                state: string;
+                realmId?: string;
+                code?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Return to Setup with a non-sensitive outcome */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

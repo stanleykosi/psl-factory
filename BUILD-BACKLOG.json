@@ -1,4 +1,10 @@
 {
+  "finance_outcomes_20261213": {
+    "completed": "Six Finance Lead choices. All four synthetic reports reached approval with live model receipts. Verified usage to internal invoice issue, allocation, receivables and cash planning. Connected read-only accounting review, account matching and human confirmation of dated source schedules.",
+    "current": "The production grant and private April template index were checked. Review the accounting differences with Finance. The tested company books do not establish an invoice-to-payment match or a business-unit split by themselves.",
+    "next": "Use the company workspace for the first signed close. Compare all four outputs with the matching source periods. Confirm recipient and transport evidence before any external send.",
+    "inputs": "Customer sales, delivery and rates, payroll totals, shared costs, budgets, period adjustments, customer allocations, spendable accounts and future commitments need business confirmation."
+  },
   "finance_generation_20261213": {
     "implemented": "Four generated reports from classified records with independent approval, active source checks, Chidi and workspace earnings.",
     "verified": "Railway PostgreSQL 16, 56 domain and API tests, 17 invoice tests, 51 frontend tests, a three-role browser walkthrough and independent checks of 314 figures in the synthetic exports. See BUILD-TESTS.md.",

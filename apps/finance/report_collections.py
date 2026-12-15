@@ -78,7 +78,7 @@ def receivables(run):
                    invoice_refs[customer])
     total_row = max(168,len(groups)+5)
     total = sum_known(g[0] for g in groups.values()) if complete else None
-    control = sum_known(Decimal(r['amount']) for r in run.rows['control']) if run.batches['control'] else None
+    control = sum_known(Decimal(r['amount']) for r in run.rows['control']) if run.rows['control'] else None
     layout.set('SUMMARY','A'+str(total_row),'Total receivables')
     layout.set('SUMMARY','A'+str(total_row+1),'Ledger control')
     run.figure('outstanding','Total customer debt','SUMMARY',f'B{total_row}',total,'Customer schedule',
@@ -95,7 +95,7 @@ def forecast(run):
     layout.row(sheet,1,['Cash forecast in NGN',*run.horizon],True)
     for r,v in ({2:'INFLOW',15:'Total inflow',16:'OUTFLOW',33:'Total outflow',34:'Opening cash',35:'Balance'}|IN|OUT).items():
         layout.set(sheet,'A'+str(r),v)
-    opening = sum_known(Decimal(r['amount']) for r in run.rows['banks']) if run.batches['banks'] else None
+    opening = sum_known(Decimal(r['amount']) for r in run.rows['banks']) if run.rows['banks'] else None
     layout.set(sheet,'L23','Opening bank balances')
     layout.set(sheet,'L24',opening)
     remaining = {(x['customer'],x['invoice']):Decimal(x['amount']) for x in run.debt.result['debts']} if run.debt else {}

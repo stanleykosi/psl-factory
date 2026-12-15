@@ -1,6 +1,7 @@
 from decimal import Decimal,localcontext
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,IntegrityError
+from django.utils import timezone
 from apps.core.services import lock_case,event,bump
 from apps.identity.services import require
 from apps.policy.services import active_component,reference_values,decision_authority
@@ -51,10 +52,14 @@ def authority(actor,case,component,role,action,source_actor=None):
 
 
 def authority_facts(actor,case,component,role,action):
+    from apps.identity.factory_access import finance_lead_membership
     require(actor,case,action);config=active_component(component,case);values=reference_values(config)
     rule=values[0]
     if role not in rule['roles']:raise PermissionDenied('Role is not configured for this cash action')
-    auth=dict(decision_authority(actor,case,role),**{component:config.pk,'rule':rule})
+    lead = finance_lead_membership(actor, case) if role == 'Finance' and action in (
+        'finance.cash.verify', 'finance.cash.assign', 'finance.cash.allocate') else None
+    actor_authority = {'cash_finance_lead': lead} if lead else decision_authority(actor,case,role)
+    auth=dict(actor_authority, **{component:config.pk,'rule':rule})
     return rule,auth
 
 @transaction.atomic
@@ -149,11 +154,15 @@ def reverse(actor,case_id,target,subject_id,role,evidence_id,reason,expected):
     auth=correction_authority(actor,case,target,role,lot);e=subject(case,evidence_id,'cash_correction')
     if CashReversal.objects.filter(**{target:lot if target=='lot' else allocation}).exists():raise ValidationError('Exact cash subject already fully reversed')
     if target=='allocation' and CashReversal.objects.filter(lot=lot).exists():raise ValidationError('Cash lot was already reversed atomically')
+    affected = {allocation.issue_id} if allocation else set()
     if target=='lot':
         for a in allocations(lot=lot).select_related('issue__invoice__preparation__fixed_charge'):
             preparation_access(actor,a.issue.invoice.preparation)
             CashReversal.objects.create(allocation=a,evidence=e,authority=auth,reason=reason,actor=actor)
+            affected.add(a.issue_id)
     r=CashReversal.objects.create(lot=lot if target=='lot' else None,allocation=allocation,evidence=e,authority=auth,reason=reason,actor=actor)
+    from .preparation import invoice_changed
+    invoice_changed(case,affected,r.created_at,'payment_reversed')
     event(actor,case,'cash.full_reversal',target=target,subject=subject_id,reversal=r.pk);bump(case);return r
 
 @transaction.atomic
@@ -167,9 +176,13 @@ def assign(actor,case_id,receipt_id,coverage_id,role,evidence_id,reason,expected
     if prior and not rule['allow_reassignment']:raise ValidationError('Configured allocation policy does not allow reassignment')
     if prior and lot and allocations(lot=lot).exists():
         reversal_auth=correction_authority(actor,case,'allocation',role,lot)
+        affected = set()
         for a in allocations(lot=lot).select_related('issue__invoice__preparation__fixed_charge'):
             preparation_access(actor,a.issue.invoice.preparation)
             CashReversal.objects.create(allocation=a,evidence=subject(case,evidence_id,'cash_correction'),authority=reversal_auth,reason=reason,actor=actor)
+            affected.add(a.issue_id)
+        from .preparation import invoice_changed
+        invoice_changed(case,affected,timezone.now(),'payment_reassigned')
     e=subject(case,evidence_id,'cash_correction')
     a=CashAssignment.objects.create(receipt=r,coverage=cov,evidence=e,authority=auth,reason=reason,actor=actor)
     event(actor,case,'cash.assigned',receipt=r.pk,coverage=cov.pk if cov else None,assignment=a.pk);bump(case);return a
@@ -180,6 +193,8 @@ def allocate(actor,case_id,lot_id,issue_id,amount,operation_key,role,evidence_id
     lot,issue,n,auth,e,old=guard_allocate(actor,case,lot_id,issue_id,amount,operation_key,role,evidence_id,lock=True)
     if old:return old
     row=CashAllocation.objects.create(lot=lot,issue=issue,amount=n,operation_key=operation_key,evidence=e,authority=auth,actor=actor)
+    from .preparation import invoice_changed
+    invoice_changed(case,{issue.pk},row.created_at,'payment_applied')
     event(actor,case,'cash.allocated',allocation=row.pk,lot=lot.pk,invoice=issue.invoice_id);bump(case);return row
 
 

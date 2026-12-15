@@ -27,6 +27,7 @@ from apps.workflows.models import FactoryAttempt, HumanTask
 from apps.workflows.native_station_contracts import DEFINITION as DEPARTMENT_HANDOFF
 from apps.workflows.screen_focus import SCREENS
 
+from . import invoice_dispatch
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 
 
@@ -68,9 +69,11 @@ DETAIL = obj({
     'available_control': array(choice('resume', 'cancel', 'adopt_profile')),
     'profile_adoption': obj({'configuration_id': ID, 'version': REVISION}),
     'current_activity': obj({'label': TEXT, 'watching': BOOLEAN}),
+    'invoice_check': choice('checking', 'review', 'paused'),
+    'invoice_release': obj({'reference': TEXT, 'customer': TEXT, 'currency': TEXT, 'amount': TEXT}),
     'tracking_url': nullable(TEXT), 'proofs_url': nullable(TEXT),
     'project': nullable(obj({'title': TEXT, 'client': nullable(TEXT), 'pm': nullable(TEXT)})),
-}, optional=('department_handoff_url', 'profile_adoption', 'current_activity', 'project'))
+}, optional=('department_handoff_url', 'profile_adoption', 'current_activity', 'project', 'invoice_check','invoice_release'))
 # Optional: steps staff record for roles with no login (change, go-live, handover lines only).
 STAFF_RECORD_STEPS = array(obj({'key': TEXT, 'for_role': TEXT, 'label': TEXT, 'can_record': BOOLEAN,
     'recorders': array(TEXT, limit=20), 'held_reason': nullable(TEXT), 'url': TEXT}), limit=10)
@@ -482,7 +485,8 @@ def panel_link(key, url):
 def panels_for(work, row):
     root = f'/api/v1/work/{work.pk}'
     case = f'/api/v1/projects/{work.case_id}'
-    panels = [{'key': key, 'url': f'{root}/{key}'} for key in STATION_PANELS.get(work.definition, ())]
+    keys = STATION_PANELS.get(work.definition, ())
+    panels = [{'key': key, 'url': f'{root}/{key}'} for key in keys]
     output_key = OUTPUT_PANEL.get(work.definition)
     output = f'{root}/{output_key}' if output_key else panels[0]['url'] if panels else None
     if work.definition == 'delivery-handover/v1' and type(work.request.get('dossier')) is int:
@@ -569,7 +573,9 @@ def detail(request, work_id):
     if work.definition in RECONCILE_LINES and row.get('can_reconcile'):
         actions.append('reconcile')
     progress = getattr(work, 'background_progress', None)
-    if (work.definition == FINANCE_INVOICE and row.get('can_advance') and not row['jobs']
+    if row.get('can_release_invoice'):
+        actions.append('release_invoice')
+    elif (work.definition == FINANCE_INVOICE and row.get('can_advance') and not row['jobs']
             and (not progress or progress.status not in factory_progress.ACTIVE)):
         try:
             if factory_progress.invoice_release_ready(work):
@@ -589,6 +595,24 @@ def detail(request, work_id):
     activity = next((row[key]['progress'] for key in (
         'accounting', 'bu', 'escalation', 'forecast', 'ledger', 'ppe', 'reporting', 'schedules',
     ) if row.get(key) and row[key].get('progress')), None)
+    from apps.workflows.line_stations import invoice_check
+    check = invoice_check(work)
+    if check == 'checking':
+        activity = {'label': 'Checking billing evidence', 'watching': bool(progress and progress.status in factory_progress.ACTIVE)}
+    elif not check and row.get('invoice_sending') and not row.get('review_needs_update'):
+        activity = {'label': 'Confirming the invoice number', 'watching': True}
+    release = None
+    if 'release_invoice' in actions:
+        from apps.finance.fixed_charge import preparation_access
+        from apps.identity.services import require
+        try:
+            require(request.user, work.case, 'finance.read')
+            preparation_access(request.user,work.invoice.preparation)
+        except (PermissionDenied,ValidationError):
+            actions.remove('release_invoice')
+        else:
+            release = dict(reference=work.invoice.reference,customer=work.invoice.preparation.coverage.customer,
+                           currency=work.invoice.currency,amount=work.invoice.payload['amount'])
     return {
         **summary(row), 'revision': work.revision, 'case_revision': work.case.revision,
         'tracking_url': f'/api/v1/work/{work.pk}/tracking',
@@ -605,6 +629,8 @@ def detail(request, work_id):
                     for key in SCREENS.get(work.definition, {})],
         'progress': {'status': progress.status, 'updated_at': progress.updated_at} if progress else None,
         **({'current_activity': activity} if activity else {}),
+        **({'invoice_check': check} if check else {}),
+        **({'invoice_release': release} if release else {}),
         **staff_record_steps(request.user, work),
         **preparation(request.user, work),
     }
@@ -793,10 +819,12 @@ def review_task(actor, task_id):
 
 PACKET = obj({
     'invoice_id': ID, 'version': REVISION, 'sha256': TEXT, 'amount': TEXT, 'currency': TEXT,
+    'can_review_by_note': BOOLEAN, 'reference': TEXT, 'billing_reference': nullable(TEXT),
+    'identity_state': choice('ready', 'needs_reference', 'setup_required', 'held'),
     'recipient': nullable(TEXT), 'preparation_id': ID, 'basis': TEXT, 'prepared_by': TEXT,
-    'prepared_at': DATETIME,
+    'prepared_at': DATETIME, 'billing': invoice_dispatch.REVIEW,
     'sources': array(obj({'id': ID, 'version': REVISION, 'kind': TEXT, 'sha256': TEXT})),
-})
+}, optional=('can_review_by_note', 'reference', 'identity_state', 'billing_reference', 'billing'))
 
 
 @endpoint(response=obj({'task': TASK, 'work_id': ID, 'label': TEXT, 'invoice_packet': nullable(PACKET),
@@ -831,7 +859,7 @@ def task(request, task_id):
             from apps.finance.models import Invoice
 
             exact = Invoice.objects.filter(case_id=work.case_id, pk=packet['invoice'],
-                preparation_id=packet['preparation']).select_related('preparation', 'actor').first()
+                preparation_id=packet['preparation']).select_related('preparation__coverage', 'actor').first()
             if exact is not None:
                 try:
                     preparation_access(request.user, exact.preparation)
@@ -840,7 +868,16 @@ def task(request, task_id):
         else:
             exact = None
         if exact:
+            from apps.identity.factory_access import finance_lead_membership as invoice_lead
+            from apps.finance.obligations import latest
+            from apps.workflows.finance_lead_invoices import identity_state
+            lead = bool(invoice_lead(request.user, work.case))
+            binding = latest(exact) if lead else None
             fields = {'invoice_id': packet['invoice'], 'version': packet['version'], 'sha256': packet['payload_hash'],
+                      'can_review_by_note': lead,
+                      'billing_reference': (binding.alias.key if binding.alias_id else binding.local_key.claim.key)
+                                           if binding else None,
+                      'reference': exact.reference, 'identity_state': identity_state(exact),
                       'amount': packet['amount'], 'currency': packet['currency'], 'preparation_id': packet['preparation'],
                       'recipient': getattr(selected, 'recipient_name', None),
                       'basis': exact.amount_basis,
@@ -848,6 +885,16 @@ def task(request, task_id):
                       'prepared_at': exact.created_at,
                       'sources': [{'id': item.pk, 'version': item.version, 'kind': item.kind, 'sha256': item.sha256}
                                   for item in selected.source_records]}
+            if selected.can_read_invoice_destination and exact.sha256 == packet['payload_hash']:
+                from apps.finance.invoice_sends import review_details
+                from apps.identity.services import can
+                if can(request.user,work.case,'finance.read'):
+                    fields['billing'] = review_details(exact)
+                    if lead and exact.pk == work.invoice_id and not row['review_needs_update']:
+                        from apps.agents.usage_invoice_review import coordinator_check
+                        checked = coordinator_check(work,request.user)
+                        if checked:
+                            fields['billing']['check'] = checked
             previous = Invoice.objects.filter(case_id=work.case_id, obligation_key=exact.obligation_key,
                 pk__lt=exact.pk).select_related('preparation').order_by('-pk').first()
             if previous:
@@ -902,13 +949,29 @@ def claim(request, task_id, *, body):
             'claimed_by': request.user.get_full_name() or request.user.get_username()}
 
 
+@endpoint(method='POST', request=obj({'expected_revision': REVISION, 'reference': {
+    'type': 'string', 'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$', 'minLength': 1, 'maxLength': 100,
+}}), response=obj({'task_id': ID, 'revision': REVISION}),
+    summary='Confirm a unique billing reference and open the refreshed invoice decision')
+def invoice_identity(request, task_id, *, body):
+    from apps.workflows.finance_lead_invoices import confirm_reference
+
+    work, task = review_task(request.user, task_id)
+    if work.definition != FINANCE_INVOICE:
+        raise Http404
+    fresh = confirm_reference(request.user, work.pk, task.pk, body['expected_revision'], body['reference'])
+    return {'task_id': fresh.pk, 'revision': fresh.revision}
+
+
 @endpoint(method='POST', request=obj({
-    'expected_revision': REVISION, 'verdict': choice('approve', 'return', 'reject'), 'evidence_id': ID,
+    'expected_revision': REVISION, 'verdict': choice('approve', 'return', 'reject'), 'evidence_id': nullable(ID),
     'note': {'type': 'string', 'maxLength': 2000},
 }), response=obj({'task_id': ID, 'review_id': ID, 'verdict': TEXT, 'work_state': STATE}),
     summary='Record a decision on the currently claimed Finance subject')
 def decision(request, task_id, *, body):
     work, task = review_task(request.user, task_id)
+    if work.definition != FINANCE_INVOICE and body['evidence_id'] is None:
+        raise ValidationError('Choose the evidence supporting this decision.')
     service = factory_accounting if work.definition == ACCOUNTING else factory
     review = service.decide(request.user, task.pk, body['expected_revision'], body['verdict'],
                             body['evidence_id'], body['note'])

@@ -12,13 +12,18 @@ export function ActivityForm({ data, board, scope, period, reload }: {
   const [service,setService] = useState('');
   const [error,setError] = useState('');
   const [saving,setSaving] = useState(false);
+  const reviews = board.activity.filter(a=>a.can_review).length;
+  const direct = params.get('activity')==='1';
   const send = async (operation: () => Promise<unknown>) => {
+    if (saving) return;
+    setError('');
     setSaving(true);
     try { await operation(); reload(); } catch (e) { setError(errorText(e)); } finally { setSaving(false); }
   };
-  return <section id="activity"><h2>Service activity</h2>
-    <p>Record billable work once. Finance can compare checked fees with sales without counting them twice.</p>
-    <details open={params.get("activity")==="1"}><summary>Record activity</summary>
+  return <details id="activity" open={direct || reviews>0}>
+    <summary>Service evidence{reviews>0 ? ` · ${reviews} awaiting your review` : ''}</summary>
+    <p>A checked fee supplies the quantity and price when a sale links to its reference. It does not create a second sale or an invoice.</p>
+    <details open={direct}><summary>Supply a missing activity record</summary>
       <form className="fr-fields" onSubmit={e => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
@@ -27,7 +32,7 @@ export function ActivityForm({ data, board, scope, period, reload }: {
           day: field('day'), quantity: field('quantity'), rate: field('rate') || null,
           reference: field('reference'), customer: field('customer'), evidence: field('evidence') }));
       }}>
-        <Select label="Business unit" value={unit} onChange={next=>{setUnit(next);setService('');}} placeholder="Choose unit" options={data.drivers.map(d=>({value:d.unit,label:d.unit}))} />
+        <Select label="Team providing the service" value={unit} onChange={next=>{setUnit(next);setService('');}} placeholder="Choose team" options={data.drivers.map(d=>({value:d.unit,label:d.unit}))} />
         <Select label="Service" value={service} onChange={setService} placeholder="Choose service" options={(data.drivers.find(d=>d.unit===unit)?.services??[]).map(s=>({value:s,label:s}))} />
         <TextField label="Date" name="day" required type="date" min={period+'-01'} max={period===today().slice(0,7)?today():new Date(Date.UTC(Number(period.slice(0,4)),Number(period.slice(5)),0)).toISOString().slice(0,10)} />
         <TextField label="Customer" name="customer" required maxLength={120} />
@@ -41,15 +46,19 @@ export function ActivityForm({ data, board, scope, period, reload }: {
     {error && <p role="alert">{error}</p>}
     {board.activity.length>100 && <p>Showing the latest 101 entries.</p>}
     {board.activity.map(a => <details key={a.id}><summary>{a.day} · {a.service} · {a.customer} · {naira(a.amount)} · {a.state}</summary>
-      <p>{a.reference} · {a.quantity} × {a.rate ?? 'Price needed'} · {a.evidence}</p>
+      <p>{a.unit} · {a.reference} · {a.quantity} × {a.rate ?? 'Price needed'} · {a.evidence}</p>
+      {a.rate===null && <p>A price is missing. Return this fee for correction and use a new reference for the corrected record.</p>}
+      {a.state==='accepted' && <p>Link {a.reference} on the sales record for {a.customer} dated {a.day}.
+        Leave quantity and price blank. If the reporting unit differs from {a.unit}, include the Finance classification reference for this sale.</p>}
       {a.reason && <p>{a.reason}</p>}
       {a.can_review && <form className="fr-fields" onSubmit={e => {
         e.preventDefault();
         const note = String(new FormData(e.currentTarget).get('note'));
-        const accept = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='accept';
-        void send(() => decide(scope,a.id,accept,note));
+        const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');
+        if (action!=='return' && action!=='accept') return;
+        void send(() => decide(scope,a.id,action==='accept',note));
       }}><TextField label="Review note" required name="note" maxLength={800} />
         <Button type="submit" disabled={saving || a.rate===null} value="accept">Accept fee</Button><Button type="submit" disabled={saving} value="return">Return for correction</Button></form>}
     </details>)}
-  </section>;
+  </details>;
 }

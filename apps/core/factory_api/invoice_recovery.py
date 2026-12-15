@@ -3,6 +3,8 @@ from datetime import date
 from uuid import UUID as parse_uuid
 
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
@@ -24,6 +26,74 @@ FILE = obj({'id': ID, 'name': TEXT})
 TASK = obj({'id': ID, 'revision': REVISION, 'milestone': TEXT, 'can_claim': BOOLEAN, 'can_supply': BOOLEAN,
             'files': array(FILE, limit=50)})
 ISSUED = obj({'id': ID, 'reference': TEXT, 'issued_at': DATETIME})
+
+
+FINDINGS = obj({'packet_id': ID, 'digest': TEXT, 'reports': array(obj({
+    'assessment': TEXT, 'text': TEXT, 'source': ID})), 'questions': array(TEXT)})
+
+
+RETRY = obj({'check_id': ID, 'revision': REVISION, 'uncertain': BOOLEAN, 'reason': TEXT})
+
+
+@endpoint(response=obj({'review': nullable(FINDINGS), 'coordinator_retry': RETRY}, optional=('coordinator_retry',)),
+          summary='Inspect the current private invoice source findings as the authorised reviewer')
+def source_findings(request, work_id):
+    from adapters import case_uploads
+    from apps.agents import specialist_packets
+    from apps.agents.specialist_models import SpecialistReading
+    work = require_line(request.user, work_id, FINANCE_INVOICE)
+    review = specialist_packets.review_for(work, request.user)
+    if not review:
+        from apps.agents.specialist_coordination import retry_candidate
+        from apps.identity.services import can
+        from apps.workflows.factory_execution import can_control
+        from apps.workflows.line_stations import invoice_check
+        if (invoice_check(work) == 'paused' and can_control(request.user, work)
+                and can(request.user, work.case, 'finance.read')):
+            retry = retry_candidate(work)
+            if retry:
+                return {'review': None, 'coordinator_retry': {
+                    'check_id': retry.pk, 'revision': work.revision, 'uncertain': retry.status == 'uncertain',
+                    'reason': retry.finding or 'The previous check could not be verified.'}}
+        return {'review': None}
+    tasks = [row['task'] for row in review['contributions']]
+    items = SpecialistReading.objects.filter(work=work, pk__in=tasks, status='ready').in_bulk()
+    if len(items) != len(tasks):
+        raise Http404
+    try:
+        reports = [dict(source=items[key].source_id, assessment=items[key].disposition,
+                        text=case_uploads.read(items[key]).decode('utf-8')) for key in tasks]
+    except (OSError, UnicodeError, ValidationError):
+        from .http import Problem
+        raise Problem(503, 'source_unavailable', 'Could not verify a private source report. Try again later.') from None
+    # Recheck membership and source pins after reading private objects.
+    latest = specialist_packets.review_for(require_line(request.user, work_id, FINANCE_INVOICE), request.user)
+    if not latest or (latest['packet'], latest['digest']) != (review['packet'], review['digest']):
+        raise Http404
+    return {'review': dict(packet_id=review['packet'], digest=review['digest'], reports=reports,
+                           questions=[x['issue'] for x in review['coordinator_findings']] +
+                                     ['Check the conflicting ' + x['field'] for x in review['disagreements']])}
+
+
+@endpoint(method='POST', request=obj({'packet_id': ID, 'digest': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+          'reason': {**NOTE, 'minLength': 1}}), response=obj({'work_id': ID, 'packet_id': ID}),
+          summary='Resolve the reviewed invoice source questions without approving or sending an invoice')
+@transaction.atomic
+def resolve_findings(request, work_id, *, body):
+    from apps.agents import specialist_packets
+    from apps.agents.specialist_models import SpecialistPacket
+    from apps.core.services import event
+    work = require_line(request.user, work_id, FINANCE_INVOICE)
+    review = specialist_packets.review_for(work, request.user)
+    if not review or review['packet'] != body['packet_id']:
+        raise Http404
+    try:
+        specialist_packets.acknowledge(request.user, work.pk, review['packet'], body['digest'], body['reason'])
+    except SpecialistPacket.DoesNotExist:
+        raise Http404 from None
+    event(request.user, work.case, 'finance.invoice_source_checked', work=work.pk, packet=review['packet'],
+          fingerprint=review['digest'])
+    return {'work_id': work.pk, 'packet_id': review['packet']}
 
 
 @endpoint(method='POST', request=obj({'expected_revision': REVISION, 'preparation_id': ID,

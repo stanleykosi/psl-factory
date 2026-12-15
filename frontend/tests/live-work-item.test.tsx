@@ -273,6 +273,10 @@ describe('the mappers', () => {
     expect(needsPolling(item({ state: 'processing' }))).toBe(true);
     expect(needsPolling(item({ state: 'waiting', current_activity: { label: 'x', watching: true } }))).toBe(true);
     expect(needsPolling(item({ state: 'waiting', current_activity: { label: 'x', watching: false } }))).toBe(false);
+    const progress = { status: 'queued', updated_at: '2026-12-14T16:00:00Z' };
+    expect(needsPolling(item({ state: 'ready', line: 'pmo-finance/v1', progress }))).toBe(true);
+    expect(needsPolling(item({ state: 'waiting', line: 'pmo-finance/v1', progress, invoice_check: 'paused' }))).toBe(false);
+    expect(needsPolling(item({ state: 'waiting', line: 'pmo-finance/v1', progress, invoice_check: 'review' }))).toBe(false);
     const task = (mock('/api/v1/work/4103').body as LiveWorkItem).tasks;
     expect(decisionHref(4103, task[0])).toBe('/work/4103/decide?task=9101');
     expect(decisionHref(4103, task[1])).toBeNull();

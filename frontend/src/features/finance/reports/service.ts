@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { operations } from '@/api/live-schema';
@@ -15,12 +15,33 @@ export type Options = Awaited<ReturnType<typeof options>>;
 export type Month = Awaited<ReturnType<typeof month>>;
 export type Report = Awaited<ReturnType<typeof report>>;
 export type Kind = Report['kind'];
+const preparationPath = '/api/v1/finance/reports/{case_id}/month/{period}/coordinate/{kind}';
+export const coordinate = (case_id: string, period: string, kind: Kind, refresh = false) =>
+  call(liveApi.POST(preparationPath, { params: { path: { case_id, period, kind }, ...csrfHeader },
+    body: refresh ? { refresh_books: true } : {} }));
+export const progress = (case_id: string, period: string, kind: Kind) =>
+  call(liveApi.GET(preparationPath, { params: { path: { case_id, period, kind } } }));
+export type Preparation = Awaited<ReturnType<typeof progress>>;
 export const readiness = (case_id: string, period: string, kind: Kind) =>
   call(liveApi.GET('/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}', {
     params: { path: { case_id, period, kind } },
   }));
 export type Requirements = Awaited<ReturnType<typeof readiness>>;
 export type Source = Requirements['inputs'][number];
+export type Books = NonNullable<Requirements['books']>;
+export type LedgerApproval = operations['finance_reports_confirm_books']['requestBody']['content']['application/json'];
+export function confirmBooks(case_id:string, period:string, kind:Kind, body:LedgerApproval) {
+  return call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/ledger/{kind}', {
+    params: {path:{ case_id, period, kind }, ...csrfHeader}, body,
+  }));
+}
+export function installLayout(case_id:string, file:File) {
+  const form = new FormData();
+  form.append('file',file);
+  return call(liveApi.POST('/api/v1/finance/reports/{case_id}/ledger-template', {
+    params:{path:{case_id}, ...csrfHeader},body:{file:file.name},bodySerializer:()=>form,
+  }));
+}
 export const generate = (case_id: string, period: string, kind: Kind, prior: number, pin: string) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}', {
     params: { path: { case_id, period, kind }, ...csrfHeader }, body: { prior: String(prior), pin },
@@ -59,15 +80,37 @@ export const capture = (case_id: string, body: Activity) =>
 export const decide = (case_id: string, entry_id: number, accept: boolean, reason: string) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/activity/{entry_id}', { params: { path: { case_id, entry_id }, ...csrfHeader }, body: { accept, reason } }));
 
-export function useData<T>(load: () => Promise<T>) {
+export function nextMonthUpdate(board: Month) {
+  const jobs = board.preparations ?? [];
+  if (jobs.some(j => j.state === 'queued' || j.state === 'running')) return 3000;
+  if (jobs.some(j => j.state === 'waiting')) return 15000;
+  return undefined;
+}
+
+export function useData<T>(load: () => Promise<T>, updateAfter?: (value:T) => number | undefined) {
   const [data, setData] = useState<T>();
+  const [revision, refresh] = useState(0);
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    void load().then((next) => { if (active) setData(next); }, (e) => { if (active) setError(errorText(e)); });
-    return () => { active = false; };
-  }, [load]);
-  return { data, error };
+    let timer:ReturnType<typeof setTimeout>;
+    const read = async () => {
+      try {
+        const next = await load();
+        if (!active) return;
+        setData(next);
+        setError('');
+        const delay = updateAfter?.(next);
+        if (delay) timer = setTimeout(read,delay);
+      } catch (e) {
+        if (active) setError(errorText(e));
+      }
+    };
+    void read();
+    return () => { active = false; clearTimeout(timer); };
+  }, [load,updateAfter,revision]);
+  const reload = useCallback(() => refresh(old=>old+1), []);
+  return { data, error, reload };
 }
 
 export function errorText(e: unknown) {
@@ -80,4 +123,4 @@ export function naira(value: string | null) {
   return (whole.startsWith('-') ? '−₦' : '₦') + BigInt(whole.replace(/^-/, '')).toLocaleString('en-NG') + '.' + decimals;
 }
 
-export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Lagos' }).format(new Date());
+export { today } from '../calendar';

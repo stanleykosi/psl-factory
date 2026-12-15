@@ -20,11 +20,16 @@ export const HISTORY_FILTERS: readonly { kind: LiveHistoryKind; label: string }[
 
 /** The item is re-read while an agent is at work on it (current_activity.watching) or it is processing, and (F-90) while a release
  *  we sent is still offered at the revision it was sent with: the page waits for the server and never sends again. */
-export const needsPolling = (item: LiveWorkItem) => item.current_activity?.watching === true || item.state === 'processing' || heldMark(item) !== null;
+const preparingInvoice = (item: LiveWorkItem) => item.line === 'pmo-finance/v1' &&
+  (item.state === 'ready' || item.state === 'waiting') && !item.invoice_check &&
+  (item.progress?.status === 'queued' || item.progress?.status === 'running');
+export const needsPolling = (item: LiveWorkItem) => item.current_activity?.watching === true || item.state === 'processing' ||
+  preparingInvoice(item) || heldMark(item) !== null;
 
 /** The activity line: the agent's own label, else the progress status with its time. Nothing when the item carries neither. */
 export function activityOf(item: LiveWorkItem): { text: string; updatedAt?: string } | null {
   if (item.current_activity?.label) return { text: item.current_activity.label };
+  if (preparingInvoice(item)) return { text: 'Updating the invoice', updatedAt: item.progress?.updated_at };
   if (item.progress) return { text: item.progress.status, updatedAt: item.progress.updated_at };
   return null;
 }

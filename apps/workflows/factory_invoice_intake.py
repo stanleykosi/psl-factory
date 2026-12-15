@@ -1,20 +1,84 @@
-"""Explicit native preparation continuation in the existing invoice factory envelope.
+"""Native preparation continuation and approved usage in the invoice factory.
 
-This route never selects a preparation, recalculates a correction, or supplies PMO
-completion. Finance retains all calculation, review, issue and receipt authority.
+The usage route delegates pricing to Finance. An existing preparation still needs
+an exact selection. Finance retains calculation, review, issue and receipt authority.
 """
 from datetime import date
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from apps.core.services import lock_case, event
-from apps.identity.services import require
+from apps.identity.services import can, require
 from apps.finance import billing, invoices
-from apps.finance.models import BillingPreparation, Invoice, InvoiceIssue, InvoiceJob
+from apps.finance.models import (
+    BillingCoverage, BillingPreparation, BillingUsage, Invoice, InvoiceIssue, InvoiceJob,
+    UsageIntakeSource, UsageIntakeWithdrawal,
+)
 from apps.finance.fixed_charge import preparation_access
 from .models import FactoryWork
 
 MODE = 'existing-preparation/v1'
+
+
+def usage_candidates(actor, case):
+    """Offer complete, accepted partitions only. Revalidate origin and prices under lock at start."""
+    from .factory_preparers import prepares
+
+    if not prepares(actor, case, 'pmo-finance/v1') or not can(actor, case, 'agent.billing'):
+        return BillingUsage.objects.none()
+    head = OuterRef('collective_acceptance__source_id')
+    return BillingUsage.objects.filter(
+        coverage__case=case, coverage__completeness='complete',
+        collective_acceptance__source__case=case, collective_acceptance__actor__is_active=True,
+        collective_acceptance__source__actor__is_active=True, actor__is_active=True,
+    ).exclude(
+        Exists(UsageIntakeWithdrawal.objects.filter(source_id=head))
+        | Exists(UsageIntakeSource.objects.filter(predecessor_id=head))
+        | Exists(BillingCoverage.objects.filter(
+            case=case, reference=OuterRef('coverage__reference'), version__gt=OuterRef('coverage__version')))
+        | Exists(FactoryWork.objects.filter(case=case, preparation__usage_id=OuterRef('pk')))
+        | Exists(Invoice.objects.filter(case=case, preparation__usage_id=OuterRef('pk')))
+    )
+
+
+@transaction.atomic
+def start_usage(actor, case_id, key, usage_id, reference, due_date, expected):
+    """Use the accepted batch's own coverage. Never infer billable work from a sales row."""
+    from .factory import access
+    from .factory_preparers import prepares
+
+    case = lock_case(actor, case_id, 'factory.start')
+    access(actor, case, 'factory.start')
+    require(actor, case, 'agent.billing')
+    if not prepares(actor, case, 'pmo-finance/v1'):
+        raise PermissionDenied('A Finance preparer is required for usage invoices.')
+    if type(due_date) is not date:
+        raise ValidationError('Enter the agreed payment due date for this invoice.')
+    # A successful price calculation advances the case revision. An exact retry
+    # can recover its original work without recalculating or starting a new bill.
+    previous = FactoryWork.objects.filter(case=case, key=key).first()
+    if previous:
+        if (bound(previous) and previous.actor_id == actor.pk
+                and previous.request['preparation']['snapshot'].get('usage') == usage_id
+                and previous.request['reference'] == reference
+                and previous.request['due_date'] == due_date.isoformat()):
+            return previous
+        raise ValidationError('IDEMPOTENCY_CONFLICT: check the original invoice request before restarting.')
+    if case.revision != expected:
+        raise ValidationError('Stale revision. Refresh the project before preparing this bill.')
+    usage = usage_candidates(actor, case).filter(pk=usage_id).first()
+    if not usage:
+        raise ValidationError('Choose current accepted usage for this project. Check existing invoices before retrying.')
+    prep = billing.prepare(actor, case.pk, usage.coverage_id, 'usage', usage.pk, None, case.revision)
+    if prep.result['status'] != 'prepared':
+        if any('D08.' in note or 'price rule' in note for note in prep.result['findings']):
+            raise ValidationError('configuration_needed: Confirm the service price, tax and rounding rules for this billing period with Finance.')
+        raise ValidationError('Check the usage totals, current contract and source acceptance before preparing this invoice.')
+    case.refresh_from_db(fields=['revision'])
+    work = start(actor, case.pk, key, prep.pk, reference, due_date, case.revision)
+    event(actor, case, 'factory.usage_invoice_started', work=work.pk, preparation=prep.pk,
+          usage=usage.pk, acceptance=usage.collective_acceptance_id, coverage=usage.coverage_id)
+    return work
 
 
 def bound(work):
@@ -65,8 +129,11 @@ def start(actor, case_id, key, preparation_id, reference, due_date, expected, in
     business_key = invoices.obligation(prep)
     payload = {'mode': MODE, 'coverage': prep.coverage_id, 'preparation': pins(prep),
                'reference': reference, 'due_date': due_date.isoformat() if due_date else None, 'existing_invoice': invoice_id}
-    sha = billing.digest(payload)
     old = FactoryWork.objects.filter(case=case).filter(Q(key=key) | Q(definition='pmo-finance/v1', business_key=business_key)).first()
+    # Preserve the exact identity and source protocol of in-flight and pre-upgrade requests.
+    if prep.kind == 'usage' and (not old or old.request.get('usage_review') == 'v1'):
+        payload['usage_review'] = 'v1'
+    sha = billing.digest(payload)
     if old:
         if old.request_hash != sha:
             raise ValidationError('IDEMPOTENCY_CONFLICT: this obligation already has factory work; preserve its history and use explicit native correction/recovery')

@@ -1,0 +1,184 @@
+"""Human-reviewed column mapping and exact schedule materialisation."""
+import csv
+from decimal import Decimal
+import io
+
+from django.core.exceptions import ValidationError
+
+from adapters.quickbooks_close import ASSETS, DEBTS, PROFIT
+from apps.documents.contracts import digest
+from . import ledger_layout, report_inputs as inputs
+from .report_calculations import money
+
+COMPANY_ONLY = {'tax', 'revaluation', 'other_income', 'exchange_gain'}
+CREDIT = {'other_income', 'exchange_gain', 'revaluation'}
+PAY_GROUP = 'payroll'
+SHARED = '@shared'
+SOURCES = {'accounts':('costs','position'), 'units':('costs',), 'receivables':('control',), 'forecast':('banks',)}
+CODES = set(inputs.COSTS) | {PAY_GROUP}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValidationError(message)
+
+
+def identity(account):
+    return digest(['books/account/1', account['id']])[:24]
+
+
+def schedule(row, source):
+    category = row['type']
+    if source == 'control':
+        return category in ASSETS - {'Bank'} and row['closing'] is not None
+    if source == 'banks':
+        return category == 'Bank' and row['closing'] is not None
+    if source == 'costs':
+        return category in PROFIT - {'Income'} and bool(row['monthly'])
+    if source == 'position':
+        return category not in PROFIT and any(Decimal(v) for v in (row['opening'],row['closing']) if v is not None)
+    return False
+
+
+def options(row,source,template_row=None):
+    if source == 'costs':
+        return sorted(CODES)
+    if source == 'position':
+        if row['type'] in ASSETS:
+            return ['bank','placements','other_assets','securities','associates','equipment','intangibles','deferred_tax']
+        if row['type'] in DEBTS:
+            choices = ['liabilities','tax_due']
+            # In the supplied sheet the signed equity rows share account codes
+            # with long-term liabilities. A Lead must resolve this, every time.
+            if row['type']=='Long Term Liability' and template_row in (85,86):
+                choices.append(ledger_layout.POSITION_ROWS[template_row])
+            return choices
+        if row['type']=='Equity':
+            return ['capital','premium','retained','directors_balance','reserves']
+    return []
+
+
+def suggestion(row, source, template_row):
+    if source == 'position':
+        target = ledger_layout.POSITION_ROWS.get(template_row, '')
+        if not target and row['type']=='Bank':
+            target = 'bank'
+    elif source == 'costs':
+        target = ledger_layout.INCOME_ROWS.get(template_row, '')
+        if target in inputs.PAY:
+            target = PAY_GROUP
+    else:
+        return ''
+    return target if target in options(row,source) else ''
+
+
+def projection(reading, layout, kind, past):
+    payload = reading.payload
+    result = []
+    for item in payload['accounts']:
+        ref = identity(item)
+        template_row, comparison = ledger_layout.locate(layout,item,reading.period)
+        source = next((s for s in SOURCES[kind] if schedule(item,s)), '')
+        if not source and not (payload['lane']=='company' and item['type']=='Income' and item['monthly']):
+            continue
+        choices = options(item,source,template_row)
+        code = suggestion(item,source,template_row)
+        old = past.get(source,{}).get(ref)
+        reused = bool(old and choices == options(item,source) and old.get('signature') == classification(item) and
+                      (old['code'] in choices or not choices))
+        entry = dict(ref=ref, name=item['name'], number=item['number'], category=item['type'],
+            opening=item['opening'], closing=item['closing'], months=item['monthly'], source=source,
+            options=choices, code=old['code'] if reused else code, unit=old['unit'] if reused else '',
+            reused=reused, template=template_row, comparison=comparison, journal=item['journal'])
+        result.append(entry)
+    return result
+
+
+def classification(item):
+    return digest([item[k] for k in ('name','number','type','unique')])
+
+
+def encode(source, records):
+    stream = io.StringIO(newline='')
+    writer = csv.DictWriter(stream, fieldnames=inputs.columns(source))
+    writer.writeheader()
+    writer.writerows(records)
+    return stream.getvalue().encode('utf-8')
+
+
+def selected(read, source, decisions, *, layout=None):
+    require(isinstance(decisions,list) and 0 < len(decisions) <= 1000,
+            'Choose the accounts that belong in this schedule.')
+    candidates = {identity(r):r for r in read.payload['accounts'] if schedule(r,source)}
+    selected_rows = {}
+    for choice in decisions:
+        ref, code, unit = choice['ref'], choice['code'], choice['unit']
+        require(ref in candidates and ref not in selected_rows, 'Use each listed account only once.')
+        account = candidates[ref]
+        prior = {'ref':ref,'code':code,'unit':unit,'signature':classification(account)}
+        if source in ('costs','position'):
+            template_row = ledger_layout.locate(layout,account,read.period)[0] if layout else None
+            eligible = options(account,source,template_row)
+            require(code in eligible, 'Check how each account is classified.')
+            if eligible != options(account,source):
+                prior.update(reviewed_template_row=template_row,account_type=account['type'])
+        else:
+            require(code == '', 'Select accounts without changing their values.')
+        if source=='costs' and code not in COMPANY_ONLY | {PAY_GROUP}:
+            require(unit in (*inputs.UNITS, SHARED), 'Select a business unit or shared cost for each expense.')
+        else:
+            require(not unit, 'Only assign business units to operating costs.')
+        selected_rows[ref] = prior
+    if source in ('costs','position'):
+        require(set(candidates)==set(selected_rows),'Review every listed account before using the schedule.')
+    return [(candidates[k],selected_rows[k]) for k in sorted(selected_rows)]
+
+
+def materialise(read, source, decisions, *, layout=None):
+    """Input rows use the normal import validators, versioning, storage and wake-up path."""
+    rows = selected(read,source,decisions,layout=layout)
+    records = []
+    first = read.period+'-01'
+    opening = read.period[:4]+'-01-01'
+    day = read.payload['through']
+    require(read.payload['complete'],'Wait for the full period before accepting the accounting values.')
+    for account, choice in rows:
+        code = choice['code']
+        ref = 'GL-'+choice['ref']
+        # A schedule published into shared Finance work contains no bank name,
+        # personal label, journal memo, provider credential or unrestricted id.
+        label = 'Ledger account '+choice['ref'][:10]
+        if source in ('banks','control'):
+            records.append(dict(date=first if source=='banks' else day,reference=ref,account=label,
+                                amount=account['closing']))
+        elif source=='costs':
+            if code == PAY_GROUP:
+                continue
+            unit = choice['unit'] or 'Company'
+            for index, value in enumerate(account['monthly'],1):
+                if value is None:
+                    continue
+                period = f'{first[:4]}-{index:02}'
+                n = Decimal(value)*(-1 if code in CREDIT else 1)
+                records.append(dict(date=period+'-01',reference=f'{ref}-{period}',account=label,unit=unit,
+                                    code=code,amount=money(n)))
+        else:
+            sign = -1 if account['type'] in DEBTS | {'Equity'} else 1
+            for basis, stamp in [('opening',opening),('closing',day)]:
+                if account[basis] is None:
+                    continue
+                records.append(dict(date=stamp,basis=basis,reference=f'{ref}-{basis}',account=label,code=code,
+                                    amount=money(Decimal(account[basis])*sign)))
+    if source=='position':
+        # Last year's result is a separate opening-equity component, never
+        # part of current-year income. The closing result comes from the build.
+        previous = [Decimal(a['opening']) for a in read.payload['accounts']
+                    if a['type'] in PROFIT and a['opening'] is not None]
+        if previous:
+            records.append(dict(date=opening,basis='opening',reference='GL-prior-result',
+                                account='Prior year result',code='retained',amount=money(-sum(previous))))
+        for basis in ('opening','closing'):
+            require(any(r['basis']==basis and r['code']=='bank' for r in records),
+                    'Map the bank balances for both dates or supply a separate reconciled schedule.')
+    require(records,'No usable amounts were found. Supply a checked schedule.')
+    return encode(source,records),[choice for _,choice in rows]

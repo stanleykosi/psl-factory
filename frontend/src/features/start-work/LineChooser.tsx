@@ -1,8 +1,7 @@
 'use client';
 
-// SCR-04 "Choose a line": the lines `GET /lines` returned as bordered cards in the order returned, with a search on title
-// and description. A line with a registered form and `can_submit_via_api` is a choice; any other is an "unavailable" card with a link to
-// its full form. Nothing is added from roles.
+// SCR-04 "Choose a line": /lines controls access. When Finance reporting is available, expose the outputs
+// and invoice actions once. Supporting operations remain available through their own authorised workflows.
 // On the phone (SCR-04-mobile-lines) the sheet shows the count in its head and the titles only, with no search.
 import Link from 'next/link';
 import { useId, useMemo, useState } from 'react';
@@ -22,17 +21,17 @@ type Props = {
   state: LinesState;
   onRetry: () => void;
   onNext: (line: Line) => void;
-  onReport?: (kind: Kind | 'payments' | 'activity' | 'close', title: string) => void;
+  onReport?: (kind: Kind | 'payments', title: string) => void;
   onClose: () => void;
   pathname: string;
 };
 
-function TolaLink({ onClose }: { onClose: () => void }) {
+function AssistantLink({ finance, onClose }: { finance: boolean; onClose: () => void }) {
   return (
     <Link href="/assistant" className="psl-callout psl-callout--info sw-tola" onClick={onClose}>
-      <AgentAvatar agent="tola" size={32} />
+      <AgentAvatar agent={finance ? 'chidi' : 'tola'} size={32} />
       <span>
-        <strong>Not sure which line?</strong> Describe it to Tola
+        <strong>Not sure which line?</strong> Describe it to {finance ? 'Chidi' : 'Tola'}
       </span>
     </Link>
   );
@@ -77,11 +76,18 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   const countId = useId();
-  const items = useMemo(() => (state.status === 'ready' ? state.data.items : []), [state]);
+  const reports = state.status === 'ready' && onReport ? state.data.report_lines ?? [] : [];
+  const finance = reports.length > 0;
+  const items = useMemo(() => {
+    if (state.status !== 'ready') return [];
+    // HR-only sessions have their own payroll and staff-cost starts and no report choices.
+    return finance ? state.data.items.filter(line => !line.key.startsWith('finance-')) : state.data.items;
+  }, [finance, state]);
+  const invoice = finance ? items.find(line => line.key === 'pmo-finance/v1' && isStartable(line)) : undefined;
   const shown = useMemo(() => {
     const needle = wide ? q.trim().toLowerCase() : '';
-    return items.filter((line) => `${startLineTitle(line)}\n${line.title}\n${line.description}`.toLowerCase().includes(needle));
-  }, [items, q, wide]);
+    return items.filter((line) => line !== invoice && `${startLineTitle(line)}\n${line.title}\n${line.description}`.toLowerCase().includes(needle));
+  }, [items, invoice, q, wide]);
   // Runs of startable lines are one radio group each; an unavailable card sits between them where it was returned.
   const runs = useMemo(() => {
     const out: ({ kind: 'choose'; lines: Line[] } | { kind: 'unavailable'; line: Line })[] = [];
@@ -93,16 +99,15 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
     }
     return out;
   }, [shown]);
-  const reports = state.status === 'ready' && onReport ? state.data.report_lines ?? [] : [];
-  const actions = reports.length ? [...reports,
-    {kind:'payments' as const,title:'Review invoices and record payments',description:'Match a receipt or follow up on an issued invoice.'},
-    {kind:'activity' as const,title:'Record service activity',description:'Prepare a customer fee calculation for review.'},
-    {kind:'close' as const,title:'Run month-end checks',description:'Review the month’s outstanding work and payments.'},
+  const actions = finance ? [...reports,
+    ...(invoice ? [{ kind:'invoice' as const, title:startLineTitle(invoice), description:'Bill on signing, at a completed milestone, from accepted usage or from an existing preparation.' }] : []),
+    {kind:'payments' as const,title:'Review invoices and record payments',description:'Review a bill, send an approved invoice, match a payment or follow up on a balance.'},
   ] : [];
   const matching = actions.filter(r => !wide || (r.title+' '+r.description).toLowerCase().includes(q.trim().toLowerCase()));
-  const selectedReport = matching.find(r => 'report-'+r.kind === chosen);
-  const startable = useMemo(() => items.filter(isStartable).length, [items]) + actions.length;
-  const selected = items.find((line) => line.key === chosen && isStartable(line));
+  const actionKey = (kind: Kind | 'payments' | 'invoice') => kind === 'invoice' ? 'pmo-finance/v1' : 'report-'+kind;
+  const selectedReport = matching.find(r => actionKey(r.kind) === chosen);
+  const startable = shown.filter(isStartable).length + matching.length;
+  const selected = selectedReport?.kind === 'invoice' ? invoice : shown.find((line) => line.key === chosen && isStartable(line));
 
   let body;
   if (state.status === 'loading') body = <LoadingLines />;
@@ -127,7 +132,7 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
     body = (
       <>
         <p className="sw-plain">There are no lines you can start right now.</p>
-        <TolaLink onClose={onClose} />
+        <AssistantLink finance={finance} onClose={onClose} />
       </>
     );
   } else {
@@ -135,7 +140,7 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
       <>
         {wide && (
           <>
-            <SearchField label="Find a line" placeholder="Find a line…" value={q} onChange={setQ} />
+            <SearchField label="Find a line" placeholder="Find a line…" value={q} onChange={value => { setQ(value); setChosen(null); }} />
             <span className="psl-drawer__eyebrow" id={countId}>
               LINES YOU CAN START · {startable}
             </span>
@@ -146,9 +151,9 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
         ) : (
           <div role="group" aria-labelledby={countId} className="sw-lines">
             {!!matching.length && <RadioGroup
-              className="sw-group" legend={<VisuallyHidden>Finance reports</VisuallyHidden>}
+              className="sw-group" legend={<VisuallyHidden>Finance reports and invoices</VisuallyHidden>}
               name="start-line" cards value={chosen ?? undefined} onChange={setChosen}
-              options={matching.map(r => ({ value: 'report-'+r.kind, label: r.title, detail: wide ? r.description : undefined }))}
+              options={matching.map(r => ({ value: actionKey(r.kind), label: r.title, detail: wide ? r.description : undefined }))}
             />}
             {runs.map((run, at) =>
               run.kind === 'unavailable' ? (
@@ -168,8 +173,8 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
             )}
           </div>
         )}
-        <TolaLink onClose={onClose} />
-        {wide && <p className="psl-hint sw-plain">You only see lines your roles let you start. Ask your Lead if one is missing.</p>}
+        <AssistantLink finance={finance} onClose={onClose} />
+        {wide && !finance && <p className="psl-hint sw-plain">You only see lines your roles let you start. Ask your Lead if one is missing.</p>}
       </>
     );
   }
@@ -195,7 +200,10 @@ export function LineChooser({ state, onRetry, onNext, onReport, onClose, pathnam
             </Button>
           )}
           <Button kind="start" className="sw-primary" disabled={!selected && !selectedReport}
-            onClick={() => selectedReport ? onReport?.(selectedReport.kind, selectedReport.title) : selected && onNext(selected)}>
+            onClick={() => {
+              if (selected) onNext(selected);
+              else if (selectedReport && selectedReport.kind !== 'invoice') onReport?.(selectedReport.kind, selectedReport.title);
+            }}>
             Next
           </Button>
         </>

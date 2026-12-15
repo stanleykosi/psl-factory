@@ -10,7 +10,7 @@ import { Callout, Loading } from '@/components';
 
 import { DrawerFrame } from './DrawerFrame';
 import { FinanceReportDrawer } from '@/features/finance/reports/FinanceReportDrawer';
-import { today, type Kind } from '@/features/finance/reports/service';
+import type { Kind } from '@/features/finance/reports/service';
 import { isStartable, LineChooser } from './LineChooser';
 import { LineDrawer } from './LineForm';
 import { lineFormFor, ownLineFor } from './lines';
@@ -143,9 +143,9 @@ export function StartWorkDrawer({ onClose, prefill, caseId, onStarted: started, 
       onRetry={() => void reload()}
       onNext={(line) => setStep({ kind: 'line', line })}
       onReport={(format,title) => {
-        if (format==='payments' || format==='activity' || format==='close') {
+        if (format==='payments') {
           onClose();
-          router.push(format==='payments' ? '/finance/payments' : format==='activity' ? '/finance/reports?activity=1#activity' : '/finance/month-end?period='+today().slice(0,7));
+          router.push('/finance/payments');
         } else setStep({ kind: 'report',format,title });
       }}
       onClose={onClose}

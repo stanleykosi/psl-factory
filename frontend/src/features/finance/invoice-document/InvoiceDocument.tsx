@@ -1,8 +1,7 @@
 'use client';
 
-// The invoice as a printed page in PSL's own layout (PSL sample, project tranche version). The page is A4; "Download PDF"
-// is the browser's print dialog with a print stylesheet that leaves only this page. Display only: every value comes from
-// documentModel, which reads the invoice record and shows "—" for what the record does not hold.
+// A usage invoice is billed for service periods. Only a project stage has
+// a contract total and tranche. Keep both print views tied to the saved invoice.
 import { Button } from '@/components';
 import type { LiveInvoice } from '@/api/types';
 
@@ -13,25 +12,29 @@ import './invoice-document.css';
 
 export function InvoiceDocument({ invoice }: { invoice: LiveInvoice }) {
   const m = documentModel(invoice);
-  const { bank, company } = INVOICE_SETTINGS;
+  const { company } = INVOICE_SETTINGS;
+  const draft = !invoice.issue_id;
+  const usage = invoice.document.stage === 'usage';
+  const copy = invoice.printable?.delivery?.copy;
   return (
     <div className="invdoc-wrap">
       <div className="invdoc-toolbar">
-        <Button kind="primary" onClick={() => window.print()}>
-          Download PDF
-        </Button>
-        <span className="invdoc-hint">Opens your browser’s print window: choose “Save as PDF”.</span>
+        <Button kind="secondary" onClick={() => window.print()}>{draft ? 'Print draft' : 'Print this view'}</Button>
+        {invoice.printable?.hold && <span className="invdoc-hint">{invoice.printable.hold}</span>}
       </div>
       <article className="invdoc" data-template={INVOICE_SETTINGS.templateLabel} aria-label={`Invoice ${m.reference}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="invdoc__logo" src="/psl-product-studio-logo.png" alt="Product Studio" />
-        <h1 className="invdoc__title">INVOICE</h1>
+        <h1 className="invdoc__title">{draft ? 'DRAFT INVOICE' : copy ? 'INVOICE · COPY' : 'INVOICE'}</h1>
         <div className="invdoc__head">
           <div>
-            <p className="invdoc__ref">Invoice No: {m.reference}</p>
+            <p className="invdoc__ref">{draft ? 'Draft reference' : 'Invoice No'}: {m.reference}</p>
+            {invoice.printable?.replaces && <p>Replaces {invoice.printable.replaces}</p>}
             <dl className="invdoc__meta">
               <dt>DATE ISSUED:</dt>
               <dd>{m.dateIssued}</dd>
+              <dt>DUE DATE</dt>
+              <dd>{invoice.document.due_date ?? '—'}</dd>
               <dt>BILLING PERIOD:</dt>
               <dd>{m.billingPeriod}</dd>
             </dl>
@@ -53,8 +56,10 @@ export function InvoiceDocument({ invoice }: { invoice: LiveInvoice }) {
               <th>S/N</th>
               <th>DESCRIPTION</th>
               <th>SERVICE PERIOD</th>
-              <th>TOTAL PROJECT AMOUNT</th>
-              <th>TRANCHE</th>
+              {!usage && <>
+                <th>TOTAL PROJECT AMOUNT</th>
+                <th>TRANCHE</th>
+              </>}
               <th>TOTAL COST ({invoice.currency === 'NGN' ? '₦' : invoice.currency})</th>
             </tr>
           </thead>
@@ -63,32 +68,33 @@ export function InvoiceDocument({ invoice }: { invoice: LiveInvoice }) {
               <td className="invdoc__c">1</td>
               <td>{m.description}</td>
               <td>{m.servicePeriod}</td>
-              <td className="invdoc__r">{m.contractTotal}</td>
-              <td>{m.tranche}</td>
+              {!usage && <>
+                <td className="invdoc__r">{m.contractTotal}</td>
+                <td>{m.tranche}</td>
+              </>}
               <td className="invdoc__r">{m.lineTotal}</td>
             </tr>
           </tbody>
         </table>
         <div className="invdoc__totals">
-          <div>
+          {m.tax !== null && <><div>
             <span>SUBTOTAL</span>
             <span>{m.subtotal}</span>
           </div>
           <div>
-            <span>{m.vatLabel}</span>
-            <span>{m.vat}</span>
-          </div>
-          <div className="invdoc__due">
+            <span>TAX</span>
+            <span>{m.tax}</span>
+          </div></>}
+          {m.taxExcluded && <div><span>Tax: not applied</span></div>}
+          <div className="invdoc__due"><span>INVOICE TOTAL</span><span>{m.total}</span></div>
+          {!draft && <div>
             <span>BALANCE DUE</span>
             <span>{m.balanceDue}</span>
-          </div>
+          </div>}
         </div>
         <footer className="invdoc__foot">
           <div>
-            <p className="invdoc__strong">Payment can be made to:</p>
-            <p>Bank Name: {bank.name}</p>
-            <p>Account Name: {bank.accountName}</p>
-            <p>Number: {bank.number}</p>
+            <p className="invdoc__strong">Contact Finance</p>
             <p>For clarifications, contact: {INVOICE_SETTINGS.contactEmail}</p>
           </div>
           <div>
@@ -97,7 +103,7 @@ export function InvoiceDocument({ invoice }: { invoice: LiveInvoice }) {
             <p>Registered Number — {company.registeredNumber}</p>
             <p>Tax ID — {company.taxId}</p>
           </div>
-          <p className="invdoc__version">{INVOICE_SETTINGS.templateLabel}. Amounts are VAT-inclusive; subtotal and VAT are derived at the demo rate.</p>
+          {draft && <p className="invdoc__version">For review only. This invoice has not been issued.</p>}
         </footer>
       </article>
     </div>

@@ -11,6 +11,8 @@ export type EngineConfig = {
   key: string;
   drawerTitle: string;
   startLabel: string;
+  /** Extra non-record values that must not carry across projects. */
+  projectBound?: string[];
   /** A prefix of the schema path dropped from control names (minutes' `data.`), so the 422 names are the form's own. */
   strip?: string;
   /** Schema paths this form neither draws nor sends (the JSON route's `data.evidence_id`, which the upload route does not take). */

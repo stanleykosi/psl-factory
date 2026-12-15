@@ -42,7 +42,7 @@ type Layout = 'decide' | 'stale' | 'done' | 'read-only' | 'other';
 const BACK: Record<Layout, string> = { decide: 'Decisions', stale: 'Decisions', done: 'Decisions', 'read-only': 'Queue', other: 'Queue' };
 
 function DecideViewBody({ id, taskId }: { id: string; taskId: string | undefined }) {
-  const { view, claim, submit, uncertain, queue, commentState, comment, retry, retryClaim, decide, recheck, reviewCurrent } = useDecision(id, taskId);
+  const { view, claim, submit, uncertain, queue, commentState, comment, retry, retryClaim, decide, saveReference, recheck, reviewCurrent } = useDecision(id, taskId);
   const pathname = `/work/${encodeURIComponent(id)}/decide${taskId ? `?task=${encodeURIComponent(taskId)}` : ''}`;
   const stations = useReviewSteps(view.kind === 'item' || view.kind === 'unconfirmed' || view.kind === 'forbidden' ? view.read : null);
   const place = queuePlace(queue, liveId(id));
@@ -151,7 +151,7 @@ function DecideViewBody({ id, taskId }: { id: string; taskId: string | undefined
           </div>
         </div>
         <aside className="decide-aside">
-          <DecidePanel read={read} claim={claim} submit={submit} locked={unconfirmed} onDecide={(v, e, n) => void decide(v, e, n)} onRetryClaim={retryClaim} />
+          <DecidePanel read={read} claim={claim} submit={submit} locked={unconfirmed} onDecide={(v, e, n) => void decide(v, e, n)} onSaveReference={saveReference} onRetryClaim={retryClaim} />
         </aside>
       </div>
     </>

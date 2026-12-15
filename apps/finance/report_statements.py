@@ -71,14 +71,19 @@ def transactions(run):
                 if r['activity']:
                     ref = r['activity'].upper()
                     entry = run.activity.get(ref)
-                    if (not entry or ref in linked or not getattr(getattr(entry,'decision',None),'accepted',False)
-                            or entry.customer!=r['customer'] or entry.day.isoformat()!=r['date']):
-                        run.need(s,'Check the customer, date, approval and unique activity reference for '+r['reference']+'.')
+                    issue = ('This activity is already counted. Use it once.' if ref in linked
+                             else revenue.link_problem(entry,r))
+                    if issue:
+                        run.need(s,f"{r['reference']} · activity {ref}. {issue}")
                         run.coverage[s].discard(m)
                         continue
                     linked.add(ref)
                     value = Decimal(revenue.amount(entry))
-                    why = f"{entry.reference} · {entry.service} · {entry.quantity} × {entry.rate}"
+                    run.fee_links.append((r,entry,value))
+                    assignment = f"{entry.unit} · {entry.service} → {r['unit']} · {r['product']}"
+                    if r.get('classification_ref'):
+                        assignment += ' · '+r['classification_ref']
+                    why = f"{entry.reference} · {assignment} · {entry.quantity} × {entry.rate}"
                 else:
                     value = Decimal(money(Decimal(r['quantity'])*Decimal(r['rate'])))
                     why = r['customer']+' · '+r['quantity']+' × '+r['rate']
@@ -105,7 +110,11 @@ def bucket(rows,months,run,budget=False):
 
 
 def statements(run):
+    from .report_ledger import check_statement
     tx = transactions(run)
+    # Keep this as a comparison with customer evidence, never an extra source of sales.
+    run.posted_comparison = bucket(tx,[run.period],run)[0]
+    check_statement(run,tx)
     if run.kind=='units':
         units(run,tx)
         return
@@ -200,7 +209,7 @@ def position(run,ytd,values):
             return sum_known(Decimal(r['amount']) for r in rows if r['code']==code) if complete else None
         p = {i:amount(code) for i,code in POSITION.items()}
         p[8] = sum_known([amount('bank'),amount('placements')])
-        p[29] = ytd[29] if basis=='closing' else Decimal(0)
+        p[29] = ytd[29] if basis=='closing' else (Decimal(0) if complete else None)
         for n,parts in ((16,range(8,15)),(23,[20,21]),(33,range(26,32)),(35,[23,33])):
             p[n] = sum_known(p[k] for k in parts)
         names = POSITION|{8:'cash_and_placements',16:'total_assets',23:'total_liabilities',29:'year_profit_after_tax',
@@ -215,6 +224,8 @@ def position(run,ytd,values):
                 layout.set(sheet,column+str(n),signed(value,1/THOUSAND))
         run.check(basis.title()+' assets less liabilities and equity',p[16],p[35],'Check the trial balance, equity and profit for this year.')
         positions[basis] = p
+    from .report_ledger import check_position
+    check_position(run,positions)
     change = {k:sum_known([v,signed(positions['opening'][k],-1)]) for k,v in positions['closing'].items()}
     for k,v in change.items():
         layout.set(sheet,'E'+str(k),signed(v,1/THOUSAND))
@@ -265,7 +276,9 @@ def units(run,tx):
             run.need('split','Supply exact shares for '+unit+' in '+month+' including any rounding difference.')
             continue
         for u,value in split.items():
-            assigned[month,u].append((r['code'],value,(ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')))
+            # Retain the activity and Finance classification on direct sales.
+            trace = ref if r.get('activity') else (ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')
+            assigned[month,u].append((r['code'],value,trace))
         layout.row('Sheet2',n,[r['reference'],*[split.get(u) for u in UNITS],amount,month,unit])
     layout.row('Sheet2',1,['Source',*UNITS,'Total','Month','Original unit or pool'],True)
     totals = defaultdict(list)

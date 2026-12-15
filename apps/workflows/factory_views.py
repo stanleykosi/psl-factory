@@ -441,6 +441,24 @@ def _presentation(actor,work,*,focus=None,include_progress=False):
                 row.update(state='Original receipt recorded', blocker='', can_reconcile=True, needs_me=True,
                            recorded_invoice_receipt=True, next_action='Check the recorded invoice receipt before continuing')
         row['invoice_decisions']=InvoiceReview.objects.filter(invoice=work.invoice).select_related('actor').order_by('-pk')[:10]
+        # A confirmed issue is not the final receipt. Keep the same reservation
+        # visible while the worker delivers and checks it. A hold, expired lease
+        # or unknown outcome always belongs to the reconciliation controls.
+        if (jobs and work.status in ('ready','waiting') and not work.cancel_requested
+                and not work.finding.startswith('The source findings')
+                and all(j.status in ('pending','leased','confirmed') and not d.uncertain_job(j) for j in jobs)
+                and not any(t.status=='open' for t in tasks)
+                and getattr(getattr(work,'background_progress',None),'status',None) in ('queued','running','waiting')):
+            row.update(invoice_sending=True,needs_me=False,state='Confirming the invoice number',
+                       next_action='Checking the invoice register. Wait for the number before sending a client copy.')
+        if not jobs and work.status in ('ready', 'waiting') and row['invoice_decisions'] and row['invoice_decisions'][0].verdict == 'approve':
+            from .factory_progress import invoice_release_ready
+            try:
+                if d.invoices.invoice_lead(actor, work.case) and invoice_release_ready(work, actor):
+                    row.update(can_release_invoice=True, needs_me=True, state='Approved and ready to issue',
+                               owner=actor.get_full_name() or actor.username, next_action='Issue invoice')
+            except (ValidationError, PermissionDenied):
+                pass
         from .factory_routing import evaluate,task_authority_current
         row['routing']=evaluate(work)
         row['reviewer_findings']=sorted({r['summary'] for r in row['routing'].get('reviewer_findings',[])})
@@ -1415,13 +1433,15 @@ def _detail(request,work_id,focus=None):
             if request.method == 'POST' and request.POST.get('action') == 'invoice_comment':
                 row['comment_task'] = request.POST.get('task')
                 row['comment_draft'] = request.POST.get('comment', '')[:2000]
-    if work.definition == 'pmo-finance/v1' and focus is None and row['can_advance'] and not row['jobs']:
+    if focus is None and row.get('can_release_invoice'):
+        row.update(advance_label='Issue invoice', advance_action='release_invoice')
+    elif work.definition == 'pmo-finance/v1' and focus is None and row['can_advance'] and not row['jobs']:
         from .factory_progress import ACTIVE, invoice_release_ready
         from .models import FactoryProgress
         if not FactoryProgress.objects.filter(work=work, status__in=ACTIVE).exists():
             try:
                 if invoice_release_ready(work):
-                    row.update(advance_label='Issue and send invoice', advance_action='release_invoice',
+                    row.update(advance_label='Issue invoice', advance_action='release_invoice',
                                state='Approved; ready to send')
             except (ValidationError, PermissionDenied):
                 pass

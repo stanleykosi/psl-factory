@@ -25,6 +25,7 @@ import {
   type Column,
  PageGate } from '@/components';
 import { tagTone } from '@/features/workspace/labels';
+import { PrepareInvoiceButton } from '../PrepareInvoiceButton';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { usePhoneBack } from '@/shell/AppShell';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
@@ -54,6 +55,7 @@ import {
 } from './model';
 import type { InvoiceList, InvoiceQuery, InvoiceRow } from './types';
 import { usePayments } from './usePayments';
+import { InvoiceInbox } from './InvoiceInbox';
 
 import './payments.css';
 
@@ -107,14 +109,25 @@ function Reference({ row }: { row: InvoiceRow }) {
   );
 }
 
-/** Open the reminder, Record a payment, Review the payment: a plain link to the returned address, or its disabled form with the reason. */
+/** Recording and checking share one scoped screen. Its next action depends on the selected receipt. */
 function Actions({ row }: { row: InvoiceRow }) {
   const reasonId = `payments-why-${row.invoice_id}`;
+  const record = linkOf(row.record_payment_url);
+  const review = linkOf(row.review_payment_url);
+  const history = review ?? record;
+  if (row.status === 'paid' && history) {
+    return <span className="payments__actions"><a href={history}>View payment history</a></span>;
+  }
+  const shared = `${PAYMENTS_PATH}/${row.case_id}/invoices/${row.issue_id}/record`;
   const actions = [
     { key: 'reminder', label: 'Open the reminder', href: reminderLink(row), extra: row.has_reminder_draft ? 'Draft ready' : undefined },
-    { key: 'record', label: 'Record a payment', href: linkOf(row.record_payment_url) },
-    { key: 'review', label: 'Review the payment', href: linkOf(row.review_payment_url) },
-  ];
+    { key: 'record', label: 'Record a payment', href: record },
+    { key: 'review', label: 'Review the payment', href: review },
+  ].filter(({ key, href }) => {
+    if (key === 'review' && record === shared) return Boolean(href && href !== shared);
+    if (key === 'record' && review === shared) return Boolean(href);
+    return true;
+  });
   return (
     <span className="payments__actions">
       {actions.map((action) =>
@@ -303,6 +316,7 @@ function PaymentsViewBody() {
   };
 
   const items = state.status === 'ready' ? state.body.items : [];
+  const [showInbox, setShowInbox] = useState(false);
 
   useEffect(() => {
     if (focusRow.current !== null && state.status === 'ready' && items.length > focusRow.current) {
@@ -343,7 +357,9 @@ function PaymentsViewBody() {
         Nothing matches your search and filters.
       </EmptyState>
     ) : (
-      <EmptyState title="No invoices">No invoices to show yet.</EmptyState>
+      <EmptyState title="No issued invoices" action={<PrepareInvoiceButton />}>
+        <span>No invoices to show yet.</span> Issued invoices appear here for payment checks and follow-up.
+      </EmptyState>
     );
   } else {
     list = (
@@ -367,7 +383,13 @@ function PaymentsViewBody() {
         <PageTitle size={36} phoneSize={26}>
           {phone ? 'Payments' : 'Payments and follow-up'}
         </PageTitle>
+        {body && (
+          <Button kind="secondary" aria-expanded={showInbox} onClick={() => setShowInbox(open => !open)}>
+            Review and send invoices
+          </Button>
+        )}
       </div>
+      {body && showInbox && <InvoiceInbox />}
       {body && <Strip body={body} />}
       {sentence && <p className="payments__coverage">{sentence}</p>}
       <div className="payments__row">

@@ -8,6 +8,7 @@ from apps.core.services import lock_case,event,bump
 from apps.identity.services import require
 from apps.policy.services import active_component,reference_values,decision_authority,resolve
 from apps.pmo.services import subject
+from apps.identity.factory_access import finance_lead_membership as invoice_lead
 from .analysis import note,review_authority
 from .billing import exact,digest,ensure_current
 from .models import BillingPreparation,Invoice,InvoiceReview,InvoiceJob,InvoiceIssue
@@ -92,6 +93,21 @@ def review(actor,case_id,invoice_id,role,verdict,evidence_id,reason,expected,*,d
     authority=review_authority(actor,case,'invoice',role,verdict,i.actor_id,delegated=delegated,invoice=i)
     from apps.workflows.factory_routing import for_invoice
     for_invoice(i,actor,delegated=delegated)
+    if authority.get('invoice_finance_lead') and verdict == 'approve':
+        from .obligations import current as current_identity
+        current_identity(i)
+    if evidence_id is None:
+        if not authority.get('invoice_finance_lead'):
+            raise PermissionDenied('Choose the evidence supporting this invoice decision.')
+        import json
+        from apps.core.services import add_evidence
+        evidence_id = add_evidence(actor, case.pk, 'invoice_review', json.dumps({
+            'schema': 'finance-lead-invoice-decision/v1', 'invoice': i.pk, 'version': i.version,
+            'actor': actor.pk, 'packet_hash': digest(review_packet(i)), 'verdict': verdict, 'reason': reason,
+        }, sort_keys=True), f'role-work:finance:invoice:{i.pk}:decision', case.revision).pk
+        case.refresh_from_db(fields=['revision'])
+    elif case.evidence.filter(pk=evidence_id, source__startswith='role-work:finance:invoice:').exists():
+        raise ValidationError('A signed invoice decision cannot be reused as evidence for another decision.')
     record=InvoiceReview.objects.create(invoice=i,role=role,verdict=verdict,authority=authority,publication_packet=review_packet(i),evidence=subject(case,evidence_id,'invoice_review'),note=reason,actor=actor)
     event(actor,case,'invoice.reviewed',invoice=i.pk,review=record.pk,verdict=verdict);bump(case);return record
 
@@ -158,7 +174,8 @@ def factory_binding(actor,invoice,work_id):
     if not work:raise ValidationError('Factory execution scope differs from the invoice target')
     factory.access(actor,work.case,'factory.execute');config,value=factory.profile(work)
     if work.cancel_requested or work.status in ['cancelled','followup_needed','verified']:raise ValidationError('Factory execution is stopped; no new invoice dispatch is permitted')
-    if value['executor_id']!=actor.pk:raise PermissionDenied('Current separately configured invoice executor required')
+    if value['executor_id']!=actor.pk and not invoice_lead(actor, invoice.case):
+        raise PermissionDenied('Current invoice executor or Finance Lead required')
     packet=review_packet(invoice)
     refs=packet.get('factory_sources',{}).get('evidence',{})
     from apps.workflows.factory_invoice_intake import bound, check
@@ -201,7 +218,10 @@ def intent(actor,invoice,kind,role,correction_id=None,factory_work_id=None):
         obligation_identity=issue_pin(invoice)
         r=reviewed(invoice)
         if role not in adapter['issuer_roles']:raise PermissionDenied('Issuer role is not configured')
-        auth=decision_authority(actor,invoice.case,role)
+        lead = invoice_lead(actor, invoice.case) if role == 'Finance' else None
+        if r.authority.get('invoice_finance_lead') and not lead:
+            raise PermissionDenied('A Finance Lead must explicitly authorise sending this invoice.')
+        auth={'invoice_finance_lead': lead} if lead else decision_authority(actor,invoice.case,role)
         if adapter['require_due_date'] and invoice.due_date is None:raise ValidationError('Invoice due terms are not configured')
         if invoice.preparation.kind=='usage' and invoice.payload['usage_completeness']!='complete' and not adapter['allow_partial_usage']:raise ValidationError('Configured invoice policy does not allow incomplete usage coverage')
         value={'obligation_identity':obligation_identity,'policies':policies,'adapter':adapter,'identity':identity,'review':r.pk,'issuer_role':role,'issuer_authority':auth,'sha256':invoice.sha256}
@@ -211,8 +231,14 @@ def intent(actor,invoice,kind,role,correction_id=None,factory_work_id=None):
         if factory_work_id is not None:value['factory_execution']=factory_binding(actor,invoice,factory_work_id)
         return value
     if kind!='deliver':raise ValidationError('Unknown invoice effect')
-    reviewed(invoice)
+    review = reviewed(invoice)
     if not InvoiceIssue.objects.filter(invoice=invoice).exists():raise ValidationError('Proven invoice issuance is required before delivery')
+    if review.authority.get('invoice_finance_lead'):
+        issuance = InvoiceIssue.objects.select_related('job').get(invoice=invoice).job
+        if (issuance.actor_id != actor.pk or issuance.intent.get('review') != review.pk
+                or not issuance.intent['issuer_authority'].get('invoice_finance_lead')
+                or issuance.intent['issuer_authority']['invoice_finance_lead'] != invoice_lead(actor, invoice.case)):
+            raise PermissionDenied('The Finance Lead who authorised this exact invoice must still have sending authority.')
     from django.contrib.auth import get_user_model
     recipient=get_user_model().objects.get(pk=adapter['recipient_id']);require(recipient,invoice.case,'finance.invoice.receive')
     value={'policies':policies,'adapter':adapter,'identity':identity,'recipient':recipient.pk,'sha256':invoice.sha256,'delivery_hash':digest(delivery_payload(invoice))}

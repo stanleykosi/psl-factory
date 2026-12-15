@@ -20,7 +20,7 @@ from . import ppe_helpers, schedule_helpers
 from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
-LATEST = import_module('apps.workflows.migrations.0124_lines_11_to_18_guards')
+LATEST = import_module('apps.workflows.migrations.0138_finance_lead_receipts')
 INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 APPS = Path(__file__).resolve().parent.parent / 'apps'
 CALL = re.compile(r'psl_(?:ppe|schedules)_grants\([^;]*?ARRAY\[([^\]]*)\]')
@@ -28,7 +28,9 @@ PREPARATION = ['case.read', 'finance.read', 'ppe.read', 'ppe.capture', 'ppe.prep
                'factory.start', 'factory.execute', 'finance.calculate', 'schedules.read', 'schedules.prepare']
 REFUSED = ['ppe.review', 'schedules.review', 'finance.review', 'policy.configure', 'policy.activate', 'document.publish',
            'document.review_controlled', 'meeting.record', 'validation.accept', 'bu.publish', 'factory.manage',
-           'finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver', 'finance.publish']
+           'finance.billing.capture', 'finance.publish']
+INVOICE_ACTIONS = ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver',
+                   'finance.cash.record', 'finance.cash.verify', 'finance.cash.assign', 'finance.cash.allocate')
 
 
 def called_actions():
@@ -50,9 +52,9 @@ class FinanceLeadGuardListTests(TestCase):
     def test_the_migration_list_is_the_finance_lead_actions_the_guards_are_called_with(self):
         self.assertTrue((LEAD_ACTIONS['finance-lead'] & called_actions()).issubset(set(LATEST.FINANCE_LEAD_ACTIONS)))
 
-    def test_the_list_holds_no_review_decision_policy_or_publishing_action(self):
+    def test_the_list_holds_only_the_invoice_review_and_current_policy_reads(self):
         for action in LATEST.FINANCE_LEAD_ACTIONS:
-            if action == 'policy.read':   # 4 Dec 2026: department leads read the organisation's rules (read-only)
+            if action == 'policy.read' or action in INVOICE_ACTIONS:
                 continue
             self.assertNotRegex(action, r'review|policy|publish|approve|decide|accept|record|manage', action)
         self.assertFalse({'policy.configure', 'policy.activate'} & set(LATEST.FINANCE_LEAD_ACTIONS))
@@ -78,21 +80,24 @@ class FinanceLeadGuardTests(TestCase):
         for action in ('ledger.verify', 'ledger.review', 'ledger.resolve_review'):
             self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, capture + [action]), action)
 
-    def test_the_lead_drafts_an_invoice_but_does_not_review_issue_or_deliver_it(self):
+    def test_invoice_authority_is_specific_to_the_active_lead_and_the_schedules_guard(self):
         draft = ['case.read', 'finance.read', 'finance.invoice.draft']
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, draft))
         self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.member, draft))
-        for action in ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver'):
-            self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, draft + [action]), action)
+        for action in INVOICE_ACTIONS:
+            self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, draft + [action]), action)
+            self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.member, [action]), action)
+            self.assertFalse(guard('psl_ppe_grants', self.f['case'], self.lead, [action]), action)
 
-    def test_the_lead_holds_the_accounts_agent_step_and_invoice_draft_but_no_review(self):
+    def test_the_lead_holds_the_accounts_agent_and_invoice_permissions_only(self):
         from apps.identity.services import require
         case = self.f['case']
-        for action in ('agent.finance', 'finance.invoice.draft'):
+        for action in ('agent.finance', 'finance.invoice.draft', *INVOICE_ACTIONS):
             require(self.lead, case, action)
             with self.assertRaises(PermissionDenied):
                 require(self.member, case, action)
-        for action in ('finance.review', 'finance.publish', 'finance.invoice.review', 'finance.invoice.issue'):
+        for action in ('finance.review', 'finance.publish', 'finance.billing.capture', 'finance.cash.reverse',
+                       'finance.cash.successor.request', 'finance.invoice.correct'):
             with self.assertRaises(PermissionDenied):
                 require(self.lead, case, action)
 
@@ -139,7 +144,7 @@ class FinanceLeadGuardTests(TestCase):
         self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, ['finance.invoice.draft']))
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, ['ledger.capture']))
         with connection.schema_editor(atomic=False) as editor:
-            LATEST.forwards(None, editor)
+            LATEST.PRIOR.forwards(None, editor)
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, ['finance.invoice.draft']))
         with connection.schema_editor(atomic=False) as editor:
             MIGRATION.backwards(None, editor)
@@ -213,7 +218,7 @@ class FinanceLeadRunTests(TestCase):
         self.assertEqual(work.status, 'verified', work.finding)
         self.assertTrue(FactoryWork.objects.filter(pk=work.pk, actor=lead).exists())
 
-    def test_a_finance_lead_with_no_grants_drafts_the_completion_invoice_and_cannot_review_it(self):
+    def test_a_finance_lead_with_no_grants_drafts_and_can_claim_their_completion_invoice(self):
         from unittest.mock import patch
         from apps.workflows import factory as invoice_line
         from tests import factory_helpers
@@ -236,14 +241,13 @@ class FinanceLeadRunTests(TestCase):
         self.assertEqual(work.invoice.actor_id, lead.pk)
         self.assertNotIn('invoice draft', work.finding or '')
         self.assertNotEqual(work.status, 'verified')
-        # The drafter is never the reviewer: the Finance Lead holds no invoice review, issue or delivery.
+        # The current Finance Lead may claim their own draft, without sending it.
         from apps.workflows.models import HumanTask
         from apps.workflows.factory_routing import evaluate
         task = HumanTask.objects.filter(case=f['case'], kind='factory_review', status='open').first()
         self.assertIsNotNone(task, work.finding)
-        self.assertNotIn(lead.pk, evaluate(work)['eligible_principals'])
-        with self.assertRaises((PermissionDenied, Exception)):
-            factory.claim_task(lead, task.pk, task.revision)
+        self.assertIn(lead.pk, evaluate(work)['eligible_principals'])
+        self.assertEqual(factory.claim_task(lead, task.pk, task.revision).claimed_by, lead)
 
     def test_a_finance_lead_with_no_grants_runs_the_management_accounts_agent_step(self):
         from unittest.mock import patch

@@ -39,6 +39,14 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
         {row.current && row.state!=='submitted' && <Button kind="secondary" onClick={() => replace(row.kind)}>Update records or workbook</Button>}
       </div>
     </header>
+    <ol className="fr-steps" aria-label="Finance review progress">
+      {['Draft','Finance Lead review','Approved workbook'].map((label,i)=><li key={label}
+        aria-current={i===(row.state==='approved'?2:row.state==='submitted'?1:0)?'step':undefined}>{i+1}. {label}</li>)}
+    </ol>
+    <p>{row.state==='approved' ? 'Approved. Download the reviewed workbook above.' : row.state==='submitted'
+      ? 'The Finance Lead can approve this version once all checks pass or return it for corrections.'
+      : row.state==='returned' ? 'Returned for changes. Check the review note below before correcting the records.'
+      : 'Check the figures and send this version for Finance Lead review.'}</p>
     <p>Private copy · {row.sheets.length} source sheets with saved values and a review tab. Check access before sharing.</p>
     {(!row.current || row.stale) && <p role="alert">There is a newer version or newer evidence. Check the current report before relying on these figures.</p>}
     <div className="fr-grid">
@@ -47,6 +55,15 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
       <div className="fr-metric"><span>Evidence needed</span><strong>{row.pending}</strong></div>
       {row.activity!==null && <div className="fr-metric"><span>Accepted service fees</span><strong>{naira(row.activity)}</strong></div>}
     </div>
+    {row.preparation_steps && <details>
+      <summary>How Chidi prepared this version</summary>
+      <p>The coordinator chose the order below. PSL Factory calculated the figures from the saved records.</p>
+      <ol>{row.preparation_steps.map(step => <li key={step.step}>
+        <strong>{step.step === 'evidence' ? 'Check for missing records' : 'Check the calculations'}</strong>
+        <p>{step.records.length ? step.records.join(' · ') : step.step === 'evidence'
+          ? 'No records were missing at preparation.' : 'No amounts were available to calculate.'}</p>
+      </li>)}</ol>
+    </details>}
     <details open={fails.length>0}><summary>{fails.length ? 'Checks needing attention' : 'Show checks'}</summary>
       {row.checks.map((c,i) => <p key={i}><b>{c.label}</b> · {c.passed ? 'Matches' : naira(c.difference)+' — '+c.action}</p>)}
     </details>

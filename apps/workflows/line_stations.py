@@ -83,6 +83,26 @@ def verified(work, row):
 
 # --- the walk and the next step ----------------------------------------------------------------------------------------------
 
+def invoice_preparation_steps(work, row):
+    """Use the precise intake and release gate behind the three public stations."""
+    preparation = (row.get('preparation_selection') or getattr(work, 'request', None) or {}).get('preparation')
+    replacements = {}
+    if isinstance(preparation, dict):
+        usage = preparation.get('kind') == 'usage'
+        source = 'accepted usage' if usage else 'the billing preparation'
+        replacements['evidence'] = agent('evidence', f'Check {source}', 'Chidi', f'checking {source}')
+        replacements['match'] = agent('match', 'Check the billing terms', 'Chidi', f'matching {source} to the billing terms')
+        replacements['draft'] = agent('draft','Draft the invoice','Chidi',f'drafting the invoice from {source}')
+    if not row.get('jobs') and work.status in ('ready', 'waiting'):
+        decisions = row.get('invoice_decisions')
+        latest = decisions[0] if decisions else None
+        if row.get('can_release_invoice') or (latest and latest.verdict == 'approve' and (latest.authority or {}).get('invoice_finance_lead')):
+            replacements['issue'] = Station('issue', 'Confirm issue', PERSON, 'a Finance Lead',
+                                            'Choose Issue invoice to assign its number. Send the client copy separately.',
+                                            'confirm issue of the approved invoice')
+    return tuple(replacements.get(s.key, s) for s in INVOICE_STEPS)
+
+
 def progress(work, row):
     """The line's stations in order, each 'done', 'current', 'todo' or 'skipped', and the current key (None: all done).
     None for a line with no registered stations."""
@@ -116,6 +136,17 @@ def _step(text, for_you=False, target=None, button=None):
     return {'text': text, 'for_you': for_you, 'target': target, 'button': button}
 
 
+def invoice_check(work):
+    """Use the recorded wait reason, never assume that every wait means a human review."""
+    if work.definition != 'pmo-finance/v1' or work.status != 'waiting' or work.cancel_requested:
+        return None
+    return {
+        'Checking the source evidence.': 'checking',
+        'The source findings need a decision from the information reviewer.': 'review',
+        'A specialist report or coordinator check could not be verified. Check the current evidence before continuing.': 'paused',
+    }.get(work.finding)
+
+
 def next_step(work, row, current, panels, actor=None):
     """What this reader does now, in plain words: {text, for_you, target, button}. `panels` are the work page's panel keys.
 
@@ -126,6 +157,21 @@ def next_step(work, row, current, panels, actor=None):
         return _step('This work was stopped. Its history is kept below.')
     if work.status == 'followup_needed':
         return _step('This work was stopped after its result went out. Follow it up from the delivered record.')
+    check = invoice_check(work)
+    if check == 'review':
+        return _step('Invoice preparation is paused until the billing evidence is checked.')
+    if check == 'paused':
+        return _step('An invoice check could not finish. Review the reason before continuing.')
+    if check == 'checking':
+        return _step('Chidi is checking the billing evidence. This page will update when the checks finish.')
+    if work.definition == 'pmo-finance/v1' and current == 'prepare' and not row.get('jobs'):
+        from .factory import INVOICE_ISSUE_WAIT_STATES
+        if row.get('can_release_invoice'):
+            return _step('Review the approved amount, then choose Issue invoice to assign its number. Send the client copy separately.', True)
+        if getattr(work, 'finding', '') in INVOICE_ISSUE_WAIT_STATES:
+            return _step('Waiting for a Finance Lead to confirm issue to the PSL register.')
+    if row.get('invoice_sending') and not row.get('review_needs_update'):
+        return _step('Chidi is checking the invoice register. Wait for its number before sending a client copy.')
     if row.get('readiness_changed'):
         mine = bool(row.get('can_reassess') or row.get('needs_me'))
         return _step('A record this work relied on has changed. Check the change before the work goes on.' if mine
@@ -175,6 +221,11 @@ def next_step(work, row, current, panels, actor=None):
             return _step('Check Tola’s draft, then send it for review.' if mine else 'Waiting for the project’s PM to check the draft and send it for review.',
                          mine, target, 'Go to the draft' if target else None)
     mine = bool(row.get('needs_me'))
+    if (work.definition == 'pmo-finance/v1' and station.kind in (AGENT, AUTO)
+            and getattr(getattr(work, 'background_progress', None), 'status', None) in ('queued', 'running')):
+        mine = False
+    if work.definition == 'pmo-finance/v1' and current == 'issue' and station.kind == PERSON:
+        mine = bool(row.get('can_release_invoice'))
     if work.definition == 'engagement/v1':
         mine = current in (row.get('engagement') or {}).get('acts', ())   # 10 Dec 2026: the reader's turn on this very station
     if work.definition == 'planning/v1':
@@ -645,7 +696,8 @@ def invoice_step(work, row):
     except UNREADABLE:
         done = {}
     done['verify'] = verified(work, row)
-    return next((s for s in INVOICE_STEPS if done.get(s.key, False) not in (True, SKIP)), None)
+    steps = invoice_preparation_steps(work, row)
+    return next((s for s in steps if done.get(s.key, False) not in (True, SKIP)), None)
 
 
 @line('pmo-finance/v1',

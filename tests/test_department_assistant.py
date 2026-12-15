@@ -33,7 +33,7 @@ class DepartmentAssistantTests(TestCase):
         self.assertRedirects(response, reverse('assistant_thread', args=[key]), fetch_redirect_response=False)
         return AssistantConversation.objects.get(pk=key)
 
-    def test_all_staff_agents_request_5000_tokens_and_return_long_cited_answers_in_full(self):
+    def test_all_staff_agents_leave_generation_length_unset_and_return_long_cited_answers_in_full(self):
         self.client.force_login(self.actor)
         answer = 'This recorded project update is ready for the team to review. ' * 120
         payload = {'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(
@@ -47,7 +47,8 @@ class DepartmentAssistantTests(TestCase):
                 self.assertEqual(queued.status_code, 202, queued.content)
                 with patch('adapters.openrouter.urlopen', return_value=BytesIO(json.dumps(payload).encode())) as request:
                     self.assertTrue(assistant.worker_once())
-                self.assertEqual(json.loads(request.call_args.args[0].data)['max_tokens'], 5_000)
+                body = json.loads(request.call_args.args[0].data)
+                self.assertFalse({'max_tokens', 'max_completion_tokens', 'max_output_tokens'} & body.keys())
                 turn = self.client.get(url).json()['messages'][0]
                 self.assertEqual((turn['status'], turn['answer']), ('answered', answer.strip()))
                 self.assertEqual(len(turn['sources']), 1)

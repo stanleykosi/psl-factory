@@ -6,13 +6,13 @@ from django.test import TestCase
 from apps.agents import specialist_coordination
 from apps.agents.specialist_models import SpecialistCoordination
 from apps.pmo import rfp
-from apps.workflows import factory_progress, native_stations
+from apps.workflows import factory_progress
 from tests.helpers import rev
-from tests.native_station_helpers import start_station
+from tests.native_station_helpers import KeepsHandoffs, start_station
 from tests.test_rfp import fixture
 
 
-class CoordinatorBoundaries(TestCase):
+class CoordinatorBoundaries(KeepsHandoffs, TestCase):
     @patch.dict("os.environ", {"PSL_OPENROUTER_COORDINATION": "1"})
     def test_operational_source_permission_is_explicit_and_revocable(self):
         from types import SimpleNamespace
@@ -72,10 +72,41 @@ class CoordinatorBoundaries(TestCase):
         check = Draft202012Validator(schema)
         self.assertTrue(check.is_valid({'findings':[{'report':'8','line':'9','issue':'Check the source.'}]}))
         self.assertFalse(check.is_valid({'findings':[{'report':'8','line':'1','issue':'Wrong source.'}]}))
+        reply = {'findings': [{'report':'8','line':'9','issue':'The calculation differs. ' * 40}]}
+        self.assertTrue(check.is_valid(reply))
+        self.assertEqual(specialist_coordination.validated('review', reply, review), reply)
 
-    @patch.object(native_stations, "no_handoff_processes", new=lambda: frozenset())   # bid intake no longer hands off (11 Dec 2026); the mechanics are process-independent
     @patch.dict("os.environ", {"PSL_OPENROUTER_COORDINATION": "1"})
-    def test_uncertain_dispatch_waits_for_current_owner_and_charges_one_explicit_retry(self):
+    def test_live_claim_can_renew_but_expired_or_replaced_claim_cannot(self):
+        from datetime import timedelta
+        from uuid import uuid4
+        from django.utils import timezone
+        from apps.agents import model_lease
+
+        owner, case, proof, _, _ = fixture(record_intake=False)
+        intake = rfp.intake(owner, case.pk, "COORDINATOR-LEASE", proof["rfp_intake"].pk, timezone.now(),
+                            "not_stated", None, None, "Synthetic bid intake", rev(case))
+        work = start_station(self, "P45", intake)
+        factory_progress.run_once(work_id=work.pk)
+        job = specialist_coordination.claim()
+        self.assertEqual(job.packet.work_id, work.pk)
+        records = SpecialistCoordination.objects.filter(pk=job.pk)
+        soon = timezone.now() + timedelta(seconds=10)
+        records.update(available_at=soon)
+        self.assertTrue(model_lease.renew(job))
+        self.assertGreater(records.get().available_at, soon)
+        records.update(claim=uuid4())
+        self.assertFalse(model_lease.renew(job))
+        records.update(claim=job.claim, available_at=timezone.now() - timedelta(seconds=1))
+        self.assertFalse(model_lease.renew(job))
+        self.assertTrue(specialist_coordination.run_once())
+        self.assertFalse(specialist_coordination.run_once())
+        self.assertEqual(records.get().status, 'uncertain')
+        self.assertIn('expired', records.get().finding)
+        self.assertFalse(model_lease.renew(job))
+
+    @patch.dict("os.environ", {"PSL_OPENROUTER_COORDINATION": "1"})
+    def test_uncertain_dispatch_waits_for_current_owner_and_allows_one_explicit_retry(self):
         from django.utils import timezone
         from apps.identity.models import Grant
         from django.contrib.auth import get_user_model
@@ -110,7 +141,9 @@ class CoordinatorBoundaries(TestCase):
         work.refresh_from_db()
         self.assertEqual(job.status, "ready", job.finding)
         self.assertEqual(job.attempts, 2)
-        self.assertEqual(work.budget_used - spent, job.packet.members.first().token_limit)
+        self.assertEqual(work.budget_used, spent)
+        self.assertIsNone(job.packet.coordinator_token_limit)
+        self.assertFalse(job.packet.members.exclude(token_limit=0).exists())
         self.assertFalse(job.packet.members.exclude(status="queued").exists())
         first = job.packet.members.get(role=job.result["order"][0])
         allowed = specialist_coordination.memory.current(first, owner)

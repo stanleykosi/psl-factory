@@ -77,7 +77,7 @@ function ready() {
       },
     },
     prepare: { state: 'ready', doing: null, held: null, can_approve: true, approve_reason: null, can_refresh: false, replacement: false, approved: null, alerted_at: '2027-04-14T10:20:00Z' },
-    send: { email: { set_up: true, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: null, note: null, attachment: null }, can_email: false, email_reason: NOT_ISSUED, can_record: false, record_reason: NOT_ISSUED, how: HOW, sends: [], last_send_id: null },
+    send: { email: { set_up: true, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: null, note: null, attachment: null }, can_email: false, email_reason: NOT_ISSUED, can_record: false, record_reason: NOT_ISSUED, how: HOW, sends: [], delivery_revision: null, last_send_id: null },
     paid: {
       state: null,
       payments: [],
@@ -104,6 +104,7 @@ function issued(setUp = true) {
     prepare: { ...r.prepare, state: 'issued', can_approve: false, approve_reason: 'This invoice is already approved.', approved: { by: 'Ada Okafor', at: '2027-04-14T14:10:00Z' } },
     send: {
       ...r.send,
+      delivery_revision: 'c'.repeat(64),
       email: {
         set_up: setUp,
         to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' },

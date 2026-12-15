@@ -1,4 +1,4 @@
-"""An issued invoice as a one-page A4 PDF (PSL's invoice rules, design engineer, 14 Dec 2026).
+"""An issued invoice as an A4 PDF (PSL's invoice rules, design engineer, 14 Dec 2026).
 
 Shows the invoice number (PSL-INV-<year>-<number>), the issue and due dates, the client, the project and the signed stage
 billed, the stage amount, "Tax: not applied" (no tax line and never a zero tax amount, rule 6) and the total due. A
@@ -61,14 +61,41 @@ def render(document, *, copy=False):
     _text(c, WIDTH - MARGIN - 150, y, 'Amount', 9, colour=MUTED)
     y -= 20
     _text(c, MARGIN, y, document['description'], 10)
-    _text(c, WIDTH - MARGIN - 150, y, document['amount'], 10)
+    _text(c, WIDTH - MARGIN - 150, y, document.get('net') or document['amount'], 10)
     y -= 26
     c.line(MARGIN, y, WIDTH - MARGIN, y)
     y -= 20
-    _text(c, MARGIN, y, 'Tax: not applied', 10)
+    if document.get('tax') is None:
+        _text(c, MARGIN, y, 'Tax: not applied', 10)
+    else:
+        _text(c, MARGIN, y, 'Tax', 10)
+        _text(c, WIDTH - MARGIN - 150, y, document['tax'], 10)
     y -= 22
     _text(c, MARGIN, y, 'Total due', 11, BOLD)
     _text(c, WIDTH - MARGIN - 150, y, document['amount'], 11, BOLD)
+    # Only show the months actually billed. The usage summary never repeats
+    # a transaction ID, includes another customer or invents a unit price.
+    charges = document.get('usage') or []
+    for index, row in enumerate(charges):
+        if index == 0 or y < MARGIN + 105:
+            if y < MARGIN + 105:
+                c.showPage()
+                y = HEIGHT - MARGIN
+                _text(c, MARGIN, y, document['number'] + (' · COPY' if copy else ''), 12, BOLD)
+            y -= 33
+            _text(c, MARGIN, y, 'Service month and price', 9, BOLD)
+            _text(c, WIDTH - MARGIN - 150, y, 'Including tax', 9, BOLD)
+            y -= 18
+        line = f"{row['period']} · {row['quantity']} × {document['currency']} {row['rate']} per {row['unit']}"
+        _text(c, WIDTH - MARGIN - 150, y, f"{document['currency']} {row['total']}", 9)
+        while line:
+            end = min(len(line), 72)
+            while end > 1 and c.stringWidth(line[:end], SANS, 9) > WIDTH - 2 * MARGIN - 165:
+                end -= 1
+            _text(c, MARGIN, y, line[:end], 9)
+            line = line[end:]
+            y -= 13
+        y -= 4
     c.showPage()
     c.save()
     return out.getvalue()

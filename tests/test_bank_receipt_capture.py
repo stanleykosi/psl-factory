@@ -15,12 +15,12 @@ from apps.agents.models import CaseUpload
 from apps.core.evidence_access import public_evidence, public_timeline
 from apps.core.models import Audit
 from apps.finance import cash
-from apps.finance.bank_receipt_capture import PROOF, SOURCE_POLICY
+from apps.finance.bank_receipt_capture import ALLOCATION_POLICY, PROOF, SOURCE_POLICY, VERIFIER_POLICY
 from apps.finance.models import CashAllocation, CashReceipt, CashVerification, InvoiceShortPaymentDecision
 from apps.identity.models import Grant
 from apps.policy.services import active_component, reference_values
 from tests.billing_helpers import policy
-from tests.helpers import rev
+from tests.helpers import admit_department, rev
 from tests.obligation_helpers import issue_identified
 from tests.settlement_helpers import draft, fixture, receipt
 
@@ -34,6 +34,14 @@ def pdf_file(name, width=100):
 
 
 class BankReceiptCaptureTests(TestCase):
+    def test_payment_summary_serializes_exact_amounts_without_exponents(self):
+        from apps.core.factory_api.finance_operations import amount
+        self.assertIsNone(amount(None))
+        self.assertEqual(amount(Decimal('0E-8')), '0.00')
+        self.assertEqual(amount(Decimal(0)), '0.00')
+        self.assertEqual(amount(Decimal('32.25000000')), '32.25')
+        self.assertEqual(amount(Decimal('0.00000001')), '0.00000001')
+
     def setUp(self):
         self.actor,self.case,self.coverage,prep,proof=fixture()
         self.proofs=proof
@@ -55,10 +63,30 @@ class BankReceiptCaptureTests(TestCase):
         return self.client.post(receipt_url,fields)
 
     def test_api_report_verify_allocate_and_private_readback(self):
+        self.check_payment_journey()
+
+    def test_invited_finance_lead_has_a_payment_route_and_can_complete_each_step(self):
+        lead, member = admit_department(self.actor, self.case, 'finance-lead', member=True)
+        self.client.force_login(member)
+        api = f'/api/v1/projects/{self.case.pk}/invoices/{self.issue.pk}/payments'
+        self.assertFalse(self.client.get(api).json()['can_report'])
+        self.assertIsNone(self.client.get('/api/v1/payments').json()['items'][0]['record_payment_url'])
+        self.client.force_login(lead)
+        listing = self.client.get('/api/v1/payments').json()['items'][0]
+        self.assertEqual(listing['record_payment_url'],
+                         f'/finance/payments/{self.case.pk}/invoices/{self.issue.pk}/record')
+        self.check_payment_journey()
+        self.assertEqual(CashReceipt.objects.get(case=self.case).actor_id, lead.pk)
+        self.assertEqual(CashVerification.objects.get(receipt__case=self.case).actor_id, lead.pk)
+        self.assertEqual(CashAllocation.objects.get(issue=self.issue).actor_id, lead.pk)
+
+    def check_payment_journey(self):
         url = f'/api/v1/projects/{self.case.pk}/invoices/{self.issue.pk}/payments'
         initial = cash.open_amount(self.issue)
         options = self.client.get(url).json()
         self.assertTrue(options['can_report'])
+        self.assertEqual(options['reference'], self.issue.invoice.reference)
+        self.assertEqual(Decimal(options['remaining_due']), initial)
         with (patch('adapters.case_uploads.put', side_effect=self.objects.__setitem__),
               patch('adapters.case_uploads.read', side_effect=lambda proof: self.objects[proof.key])):
             receipt = self.client.post(url, {
@@ -90,6 +118,8 @@ class BankReceiptCaptureTests(TestCase):
             self.assertEqual(invoice.json()['payments_url'], url)
             checked = self.client.get(exact).json()
             self.assertEqual(Decimal(checked['remaining_cash']), 0)
+            self.assertTrue(checked['verification_url'].startswith(exact + '/proof/'))
+            self.assertEqual(Decimal(self.client.get(url).json()['remaining_due']), initial - 20)
             self.assertEqual(self.client.get(checked['verification_url']).status_code, 200)
             reader = get_user_model().objects.create_user(username='api-bank-read-only')
             Grant.objects.bulk_create(Grant(case=self.case, user=reader, action=action)
@@ -97,6 +127,61 @@ class BankReceiptCaptureTests(TestCase):
             self.client.force_login(reader)
             self.assertIsNone(self.client.get(exact).json()['report_url'])
             self.assertEqual(self.client.get(checked['verification_url']).status_code, 403)
+
+    def test_lead_permissions_do_not_override_independent_bank_checks(self):
+        lead, _ = admit_department(self.actor, self.case, 'finance-lead')
+        self.client.force_login(lead)
+        url = f'/api/v1/projects/{self.case.pk}/invoices/{self.issue.pk}/payments'
+        verify_rule = reference_values(active_component(VERIFIER_POLICY, self.case))[0]
+        allocate_rule = reference_values(active_component(ALLOCATION_POLICY, self.case))[0]
+        policy(self.actor, self.case, VERIFIER_POLICY, dict(verify_rule, allow_reporter_verify=False))
+        policy(self.actor, self.case, ALLOCATION_POLICY, dict(allocate_rule, allow_verifier_allocation=False))
+        with (patch('adapters.case_uploads.put', side_effect=self.objects.__setitem__),
+              patch('adapters.case_uploads.read', side_effect=lambda proof: self.objects[proof.key])):
+            posted = self.client.post(url, {
+                'revision': rev(self.case), 'customer': self.coverage.customer, 'amount': '20', 'currency': 'NGN',
+                'amount_basis': 'gross_including_tax', 'received_at': self.at, 'source': 'synthetic-bank',
+                'transaction_ref': 'SAMPLE-LEAD-PAY', 'locator': 'sample-statement', 'file': pdf_file('proof.pdf'),
+            })
+            self.assertEqual(posted.status_code, 201, posted.content)
+            detail = f"{url}/{posted.json()['receipt_id']}"
+            held = self.client.get(detail).json()
+            self.assertEqual(held['verification_roles'], [])
+            self.assertIn('another person', held['verification_hold'])
+            blocked = self.client.post(detail + '/verification', {
+                'revision': held['revision'], 'role': 'Finance', 'confirmed': 'on',
+            })
+            self.assertEqual(blocked.status_code, 403)
+            self.assertEqual(blocked.json()['message'], held['verification_hold'])
+            self.assertFalse(CashVerification.objects.exists())
+            policy(self.actor, self.case, VERIFIER_POLICY, dict(verify_rule, allow_reporter_verify=True))
+            checked = self.client.post(detail + '/verification', {
+                'revision': rev(self.case), 'role': 'Finance', 'confirmed': 'on',
+            })
+            self.assertEqual(checked.status_code, 201, checked.content)
+            held = self.client.get(detail).json()
+            self.assertEqual(held['allocation_roles'], [])
+            self.assertIn('other than the verifier', held['allocation_hold'])
+            blocked = self.client.post(detail + '/allocations', {
+                'revision': held['revision'], 'role': 'Finance', 'amount': '20', 'key': 'sample-alone',
+                'reason': 'One verifier is not allowed to allocate.',
+            }, content_type='application/json')
+            self.assertEqual(blocked.status_code, 403)
+            self.assertEqual(blocked.json()['message'], held['allocation_hold'])
+            self.assertFalse(CashAllocation.objects.exists())
+
+    def test_lead_verifies_a_team_receipt_after_its_recorder_confirms_the_unknown_amount(self):
+        from apps.finance import cash_reported_amount
+        from tests.test_cash_reported_amount import supplied_proof
+        lead, _ = admit_department(self.actor, self.case, 'finance-lead')
+        original, _ = receipt(self.actor, self.case, amount=None, verify=False)
+        proof = supplied_proof(self.actor, self.case, original)
+        cash_reported_amount.record(self.actor, self.case.pk, original.pk, proof.pk, 'Bank confirmed.', rev(self.case))
+        confirmation = supplied_proof(lead, self.case, original, kind='cash_verification')
+        lot = cash.verify(lead, self.case.pk, original.pk, 'Finance', confirmation.pk, rev(self.case))
+        self.assertEqual(lot.amount, Decimal('12.50'))
+        self.assertEqual(lot.actor, lead)
+        self.assertIn('cash_finance_lead', lot.authority)
 
     def test_report_verify_and_apply_retains_shortfall_and_private_statement(self):
         initial=cash.open_amount(self.issue)

@@ -5,6 +5,9 @@
 .payments__eyebrow { margin: 0; font-family: var(--font-mono); font-size: var(--text-eyebrow-size); color: var(--ink-muted); }
 .payments .cmp-page-title { overflow-wrap: anywhere; }
 .payments__plain { margin: 0; }
+.payments__inbox { list-style: none; margin: var(--space-2) 0; padding: 0; width: 100%; }
+.payments__inbox li { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) 0; border-top: 1px solid var(--ink-muted); overflow-wrap: anywhere; }
+.payments__inbox li span:last-child { margin-left: auto; color: var(--ink-muted); }
 /* the title row is as tall as the board's (its 50px button is held, Conflicts 1); "Updated" sits at its right */
 .payments__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--space-3); min-height: var(--control-lg); }
 .payments__updated { margin: 0; font-family: var(--font-mono); font-size: var(--text-small-size); color: var(--ink-muted); }
@@ -41,6 +44,14 @@
 .payments__toolbar { margin: 0; }
 .payments__table .psl-table { min-width: 900px; }
 .payments__table td { vertical-align: middle; }
+/* A wrapped reference needs one hit area, including the space between lines. */
+.payments__main a[data-invoice-row] {
+  display: inline-block;
+  max-width: 100%;
+  min-block-size: 24px;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
 .payments__refcell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 

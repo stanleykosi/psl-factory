@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
-import { headerOf, naira, paidState, type Readback } from '@/features/finance/invoice-stations/model';
+import { headerOf, naira, paidState, today, type Readback } from '@/features/finance/invoice-stations/model';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
@@ -22,7 +22,7 @@ const ID = 9301;
 const CASE = '5b0c2f8e-3c1d-4e55-9a51-1c2d3e4f5a60';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const me = { name: 'Ada Okafor', destinations: [], startable_lines: [], csrf_token: 't', assistant_agents: [] };
-const NOT_ISSUED = 'The invoice is sent once it is approved and has its number.';
+const NOT_ISSUED = 'The invoice can be sent once it is approved and has its number.';
 const HOW = [
   { value: 'email', label: 'Email' },
   { value: 'portal', label: 'Client portal' },
@@ -90,7 +90,7 @@ function ready(): Readback {
       },
     },
     prepare: { state: 'ready', doing: null, held: null, can_approve: true, approve_reason: null, can_refresh: false, replacement: false, approved: null, alerted_at: '2027-04-14T10:20:00Z' },
-    send: { email: { set_up: true, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: null, note: null, attachment: null }, can_email: false, email_reason: NOT_ISSUED, can_record: false, record_reason: NOT_ISSUED, how: HOW, sends: [], last_send_id: null },
+    send: { email: { set_up: true, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: null, note: null, attachment: null }, can_email: false, email_reason: NOT_ISSUED, can_record: false, record_reason: NOT_ISSUED, how: HOW, sends: [], delivery_revision: null, last_send_id: null },
     paid: {
       state: null,
       payments: [],
@@ -118,6 +118,7 @@ function issued(setUp = true): Readback {
     prepare: { ...r.prepare, state: 'issued', can_approve: false, approve_reason: 'This invoice is already approved.', approved: { by: 'Ada Okafor', at: '2027-04-14T14:10:00Z' } },
     send: {
       ...r.send,
+      delivery_revision: 'c'.repeat(64),
       email: { set_up: setUp, to: { name: 'Adaora Nwosu', email: 'adaora@harbourline.example' }, subject: 'Invoice PSL-INV-2027-0001', note: 'Dear Adaora Nwosu,\n\nPlease find attached invoice PSL-INV-2027-0001 from PSL.\n\nThank you.\n', attachment: 'PSL-INV-2027-0001.pdf' },
       can_email: setUp,
       email_reason: setUp ? null : 'Email sending isn’t set up yet. Download the PDF, send it yourself and record how it went.',
@@ -311,10 +312,10 @@ describe('Prepare', () => {
   it('ready: Chidi’s invoice, each value with its reason, no tax line, and Approve sends the two revisions', async () => {
     await open(ready(), 'Bill to');
     expect(screen.getByRole('group', { name: 'Client' }).textContent).toBe('Harbourline Fresh Foods Ltd');
-    expect(screen.getByRole('group', { name: 'Contact' }).textContent).toBe('Adaora Nwosu · Operations Director Named in the signed SOW for invoices and notices');
+    expect(screen.getByRole('group', { name: 'Contact' }).textContent).toBe('Adaora Nwosu · Operations Director Billing contact');
     expect(screen.getByRole('group', { name: 'Tax' }).textContent).toContain('Tax: not applied');
     expect(screen.queryByText(/₦0\b|Tax: ₦/)).toBeNull();
-    expect(screen.getByRole('group', { name: 'Invoice number' }).textContent).toContain('Draft · number given when you approve');
+    expect(screen.getByRole('group', { name: 'Invoice number' }).textContent).toContain('Draft · number assigned on issue');
     expect(screen.getByRole('group', { name: 'Payment instructions' }).textContent).toContain('PSL to confirm');
     fireEvent.click(screen.getByRole('button', { name: 'Why? Amount' }));
     expect(screen.getByText(/exactly as signed\. No tax is added\./)).toBeTruthy();
@@ -345,6 +346,21 @@ describe('Prepare', () => {
 });
 
 describe('Send', () => {
+  it('defaults delivery and payment to the Lagos business day, including at the year boundary', () => {
+    expect(today(new Date('2026-12-14T22:59:59Z'))).toBe('2026-12-14');
+    expect(today(new Date('2026-12-14T23:00:00Z'))).toBe('2026-12-15');
+    expect(today(new Date('2026-12-31T23:00:00Z'))).toBe('2027-01-01');
+  });
+
+  it('shows the reviewed usage tax on the PDF card when sending a service bill', async () => {
+    const r = issued();
+    const why = { ...r.invoice!.why, due: 'The due date on the billing record.' };
+    await open({ ...r, invoice: { ...r.invoice!, stage: null, due_basis: null, why, tax: 'Tax included · ₦150' } }, 'The email');
+    expect(within(receipt()).getByText(why.due)).toBeTruthy();
+    expect(screen.getByText('Invoice PDF · Tax included · ₦150')).toBeTruthy();
+    expect(screen.queryByText('Invoice PDF · Tax: not applied')).toBeNull();
+  });
+
   it('email set up: Send it from PSL Factory is chosen, shows Chidi’s email and the PDF, and Send invoice sends once', async () => {
     await open(issued(), 'The email');
     expect(screen.getByRole('radio', { name: /Send it from PSL Factory/ }).getAttribute('aria-checked')).toBe('true');
@@ -354,7 +370,7 @@ describe('Send', () => {
     fireEvent.click(within(receipt()).getByRole('button', { name: 'Send invoice' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(new URL(writes()[0][0].url).pathname).toBe(`/api/v1/work/${ID}/invoice-stations/email`);
-    expect(await body()).toEqual({ last_send_id: null });
+    expect(await body()).toEqual({ delivery_revision:'c'.repeat(64), last_send_id: null });
   });
 
   it('email not set up: it says so, I sent it myself is chosen, and Record as sent sends how, to whom and when', async () => {
@@ -370,7 +386,7 @@ describe('Send', () => {
     fireEvent.click(within(receipt()).getByRole('button', { name: 'Record as sent' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(new URL(writes()[0][0].url).pathname).toBe(`/api/v1/work/${ID}/invoice-stations/sent`);
-    expect(await body()).toEqual({ how: 'by_hand', sent_to: 'Client finance office', sent_on: '2027-04-15', last_send_id: null });
+    expect(await body()).toEqual({ how: 'by_hand', sent_to: 'Client finance office', sent_on: '2027-04-15', delivery_revision:'c'.repeat(64), last_send_id: null });
   });
 
   it('a refused send shows the server’s sentence', async () => {
