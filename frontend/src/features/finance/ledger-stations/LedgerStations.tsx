@@ -18,7 +18,7 @@ import type { LineActionsProps } from '@/features/workspace/adapter';
 import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { usePersonName } from '../who';
-import { naira } from './laterModel';
+import { naira } from '@/features/finance/naira';
 import { confirmHeld, decideHeld, FOUND_CHOICES, FOUND_WORDS, NOT_RECORDED, onlyEvidence, OUTCOME_WORDS, PSL_TO_CONFIRM, stationOf, working, type Station } from './model';
 
 import '@/features/stations/stations.css';
@@ -34,8 +34,8 @@ const known = (v: string | null | undefined) => (v && v.trim() !== '' ? v : NOT_
 const suppliedBy = (r: Readback) => `${r.supplied.by} · ${formatDayTime(r.supplied.at)}`;
 function amountWords(a: Readback['amount']): string {
   if (!a) return NOT_RECORDED;
-  const naira_ = (a.currency ?? 'NGN') === 'NGN' ? naira(a.value) : null;
-  return `${naira_ ?? `${a.currency ?? ''} ${a.value}`.trim()} · from QuickBooks`;
+  const naira_ = (a.currency ?? 'NGN') === 'NGN' ? naira(a.value, '') : '';
+  return `${naira_ || `${a.currency ?? ''} ${a.value}`.trim()} · from QuickBooks`;
 }
 function basisWords(r: Readback): string {
   const b = r.observation_basis;

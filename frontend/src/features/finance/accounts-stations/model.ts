@@ -2,6 +2,7 @@
 // Line up (Chidi's mapping, and its working state), Adjustments, Review (the Finance reviewer's decision), Notes, Balance sheet, Budget,
 // Income breakdown and Publish (the Finance Lead's decision, then the factory's sending and receipt check). Nothing here says who may act (the
 // reads' flags do); an unknown value reads "Not known yet" or "Not recorded", never 0, and a missing report line reads "Not matched".
+import { naira as nairaOf } from '@/features/finance/naira';
 import { accountingBoard } from '@/features/accounts-intake/publishModel';
 import type { Readback } from '@/features/accounts-intake/accountingAdapter';
 import type { MappingRow } from '@/features/accounts-intake/model';
@@ -58,12 +59,8 @@ export type StationsRead = {
   finance_lead: string | null;
 };
 
-/** ₦ with thousands grouped; a sign stays; an unknown figure is never 0. */
-export function naira(value: string | null | undefined): string {
-  if (value === null || value === undefined || !/^-?\d+(\.\d+)?$/.test(value)) return NOT_YET;
-  const [whole, frac] = value.replace('-', '').split('.');
-  return `${value.startsWith('-') ? '−' : ''}₦${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${frac ? `.${frac}` : ''}`;
-}
+/** ₦ with thousands grouped; an unknown figure is never 0. */
+export const naira = (value: string | null | undefined) => nairaOf(value, NOT_YET);
 
 /** The records saved so far, as station keys (the station row's "Done"). */
 export const savedStations = (s: StationsRead | null) => new Set(s ? (Object.keys(s.records) as (keyof StationsRead['records'])[]).filter((k) => s.records[k] !== null) : []);

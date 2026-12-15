@@ -8,9 +8,10 @@ import { useRef, useState } from 'react';
 
 import { Button, DateRangeField, DateRangePanel, useIsPhone, type DateRange } from '@/components';
 import { useOutsidePress } from '@/components/internal';
+import { naira, NOT_AVAILABLE } from '@/features/finance/naira';
 
 import {
-  asOfText, changeLabel, changeOf, changeTone, connectedSources, dayMonth, isPeriod, leftOut, listNames, naira, nairaShort, niceAxis, NOT_AVAILABLE,
+  asOfText, changeLabel, changeOf, changeTone, connectedSources, dayMonth, isPeriod, leftOut, listNames, nairaShort, niceAxis,
   PERIOD_TABS, previousLabel, rangeText, spread, weekdayDate, type FigureKey, type PeriodKey, type Point, type Revenue, type Source,
 } from './revenue';
 
