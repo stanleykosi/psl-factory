@@ -2,6 +2,14 @@
 
 ## 15 December 2026 · Finance evidence and corrections
 
+### Issued invoices in project work
+
+The Finance register, project stages, payment capture, recovery and reminders use the printed number when present. Search still accepts the original reference. Signed stages align with invoice links, and a service bill remains visible without a signed schedule. Finance can distinguish a registered charge from a confirmed send and a payment. The project summary withholds invoice details in a milestone-only view. Monetary display preserves exact nonzero fractions and distinguishes zero from unavailable evidence.
+
+A correction starts from the latest signed report. The worker checks the updated source versions and passes the result back to Finance for a new decision. An identical upload leaves the approved edition intact.
+
+### Reusing sales and invoice records
+
 In the two company reports, a Finance Lead can review a year-to-date sales sheet generated from the connected company's postings. Signed splits reconcile to each journal and to each monthly income account. Accepted rows feed the same report calculations and approved daily sales view as file intake. The sales worksheet joins the cost, position, customer debt and bank schedules as an alternative to preparing a separate source file. See [the operating guide](docs/lines/FINANCE-GENERATION.md).
 
 The company invoice register can now supply verified project invoices, allocations and corrections to receivables. A five-month cash forecast uses approved outstanding amounts. The payment record, external delivery and recognition of income are distinct decisions. External sources, historic allocations and confirmation of period adjustments are still needed for live reports.

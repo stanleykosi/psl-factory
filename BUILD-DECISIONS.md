@@ -2,6 +2,16 @@
 
 ## 15 December 2026 · One sales source and a signed predecessor
 
+### Registration, client send and payment
+
+Use the invoice number printed on a registered bill for all customer follow-up. Keep the draft reference for lookup, existing evidence and duplicate detection. Earlier bills keep their original reference when no number exists. Keep registration, confirmation of sending, a receipt and the allocation of that receipt separate. A later copy cannot change the registered due date or count as another bill. Show staff eligible to follow up without claiming message delivery.
+
+Restrict the project summary on the server and use the narrower view when the project and finance reads disagree. Preserve the original numeric evidence. Format available money in ordinary decimal notation without changing a nonzero fraction. A missing amount remains unknown.
+
+Treat container startup and application readiness separately. Use the public website root and the API database check for HTTP rollout checks. Keep the background worker private. Check the actual deployment settings after an upload. A restart of an older image can replay its prior configuration.
+
+### Which evidence supports the sales split
+
 Postings supply dated amounts. Delivery evidence, chargeable activity and Finance's review determine the customer, reporting unit, product and date earned. A journal description is a search aid only. Offer an exact match from a previous review as a suggestion. Do not guess rates, volumes, new business units or the effect of a classification conflict.
 
 Keep the approved workbook and its publication hash. Refreshing a signed report reads the books without a new model task or approval. A request for a corrected draft identifies the approved predecessor and checks the current Finance Lead again before committing work. New evidence needs a new human decision.
