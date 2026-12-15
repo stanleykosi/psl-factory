@@ -6,7 +6,7 @@
 // "Add a line" row, the floating "Changed · was …" tag, and the board's field rows (label, field, Why?, then × last).
 import { useState, type ReactNode } from 'react';
 
-import { Button, Icon } from '@/components';
+import { Button, DateField, Icon } from '@/components';
 
 import { useMoneyInput } from '../costing/moneyInput';
 
@@ -167,8 +167,13 @@ export function FieldRow({ label, bare = false, why, quote, changed = null, note
 }
 
 /** The one-line text input of a row: edit by clicking into it, keep by leaving it. */
-export function RowInput({ label, value, onChange, readOnly = false, inputMode, maxLength = 160, type }: { label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; inputMode?: 'numeric' | 'decimal' | 'text'; maxLength?: number; type?: 'date' | 'datetime-local' | 'email' }) {
+export function RowInput({ label, value, onChange, readOnly = false, inputMode, maxLength = 160, type }: { label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; inputMode?: 'numeric' | 'decimal' | 'text'; maxLength?: number; type?: 'email' }) {
   return <input className="psl-input st-input" aria-label={label} type={type} inputMode={inputMode} maxLength={maxLength} value={value} readOnly={readOnly} onChange={(e) => onChange(e.target.value)} />;
+}
+
+/** The date (or, with `time`, date and time) of a row, from the design system's calendar; the label is read, not drawn. */
+export function RowDate({ label, value, onChange, readOnly = false, time = false }: { label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; time?: boolean }) {
+  return <DateField hideLabel label={label} value={value} onChange={onChange} time={time} disabled={readOnly} fieldClassName="st-date" />;
 }
 
 /** A value the page shows but this step cannot change: plain words in the field's place. */

@@ -11,7 +11,7 @@ import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction
 
 import { call, liveApi } from '@/api/client';
 import { AgentAvatar, Button, Callout, FileUpload, formatDate, formatDateTime, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
-import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
+import { ChoiceGroup, ColHead, FieldRow, RowDate, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
@@ -489,7 +489,7 @@ function ActionsStation({ readback, phone, reference, people, kind, onKind, when
               <ChoiceGroup label="Kind of meeting" choices={KINDS} value={kind} onChange={onKind} />
             </FieldRow>
             <FieldRow label="When it was held">
-              <RowInput label="When it was held" type="datetime-local" value={when} onChange={onWhen} />
+              <RowDate time label="When it was held" value={when} onChange={onWhen} />
             </FieldRow>
             <FieldRow label="What the meeting was about">
               <RowInput label="What the meeting was about" maxLength={240} value={purpose} onChange={onPurpose} />
@@ -562,7 +562,7 @@ function ActionsStation({ readback, phone, reference, people, kind, onKind, when
                       </select>
                       {side && <Side side={side} />}
                     </span>
-                    <RowInput label={`Due date of action ${i + 1}`} type="date" readOnly={a.removed} value={a.due} onChange={(v) => onActions(set(actions, i, { due: v }))} />
+                    <RowDate label={`Due date of action ${i + 1}`} readOnly={a.removed} value={a.due} onChange={(v) => onActions(set(actions, i, { due: v }))} />
                     {choice === CLIENT_OWNER && !a.removed && (
                       <span className="mn-owner__name">
                         <RowInput label="Client attendee’s name" maxLength={160} value={a.client} onChange={(v) => onActions(set(actions, i, { client: v }))} />
@@ -952,7 +952,7 @@ function SendStation({ readback, phone, reference, state, record, reply }: Commo
                   <RowInput label="Where (address, link or place)" maxLength={300} value={record.where} onChange={record.onWhere} />
                 </FieldRow>
                 <FieldRow label="Date sent">
-                  <RowInput label="Date sent" type="date" value={record.sentOn} onChange={record.onSentOn} />
+                  <RowDate label="Date sent" value={record.sentOn} onChange={record.onSentOn} />
                 </FieldRow>
               </>
             )}
@@ -978,7 +978,7 @@ function SendStation({ readback, phone, reference, state, record, reply }: Commo
                   <textarea className="mn-area" aria-label="What the client said" maxLength={2000} value={reply.answer} onChange={(e) => reply.onAnswer(e.target.value)} />
                 </FieldRow>
                 <FieldRow label="Date of the answer">
-                  <RowInput label="Date of the answer" type="date" value={reply.answeredOn} onChange={reply.onAnsweredOn} />
+                  <RowDate label="Date of the answer" value={reply.answeredOn} onChange={reply.onAnsweredOn} />
                 </FieldRow>
               </>
             )}

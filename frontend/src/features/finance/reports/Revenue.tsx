@@ -1,6 +1,6 @@
 'use client';
 
-import { Select, TextField } from '@/components';
+import { Select, DateField } from '@/components';
 import { useCallback, useState } from 'react';
 import { naira, options, today, tracker, useData } from './service';
 import './reports.css';
@@ -15,7 +15,7 @@ export function Revenue() {
       <div className="fr-fields">
         {data && data.tracking.length > 1 && <Select label="Organisation via workspace" value={id} placeholder="Choose a workspace" onChange={setScope}
           options={data.tracking.map(s => ({value:s.id,label:s.name+(s.sample ? ' (sample)' : '')}))} />}
-        <TextField label="Activity date" type="date" max={today()} value={day} onChange={e => setDay(e.target.value)} />
+        <DateField label="Activity date" value={day} onChange={setDay} unavailable={iso => iso > today() ? 'That day has not happened yet.' : undefined} />
       </div>
     </header>
     {error && <p role="alert">{error}</p>}

@@ -6,7 +6,7 @@
 // shows something new. The result is told from the re-read, and "Delivered" only from a receipt that says so.
 import { useState } from 'react';
 
-import { Callout, Checkbox, RadioGroup, Select, TextArea, TextField } from '@/components';
+import { Callout, Checkbox, DateField, RadioGroup, Select, TextArea, TextField } from '@/components';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
 import { ProofSelect } from './IssueFields';
@@ -177,7 +177,7 @@ function ManualStep({ panel, begin, attest, role, evidence, begun, onBegun }: { 
           <ProofSelect {...proofProps(evidence)} value={form.proof} onChange={(v) => set('proof', v)} disabled={panel.busy} />
           <TextField label="Reference" maxLength={LIMITS.reference} value={form.reference} disabled={panel.busy} onChange={(ev) => set('reference', ev.target.value)} />
           <RadioGroup legend="Was it delivered?" options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} value={form.delivered || undefined} onChange={(v) => set('delivered', v)} disabled={panel.busy} />
-          <TextField label="When it was delivered" optional type="datetime-local" value={form.deliveredAt} disabled={panel.busy} onChange={(ev) => set('deliveredAt', ev.target.value)} />
+          <DateField time label="When it was delivered" optional value={form.deliveredAt} disabled={panel.busy} onChange={(when) => set('deliveredAt', when)} />
           <Checkbox label="I checked the source" checked={form.checked} disabled={panel.busy} onChange={() => set('checked', !form.checked)} />
           <div className="wr-buttons">
             <Press panel={panel} command={attest} label="Record what happened" held={held} onPress={() => held === null && void panel.run('attest', attest, attestInputs(role, form)).then((o) => o === 'sent' && setForm(emptyAttest()))} />

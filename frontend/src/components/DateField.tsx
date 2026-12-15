@@ -14,9 +14,9 @@ import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { cx, useKeepInView, useOutsidePress } from './internal';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const WEEKDAYS = [
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const WEEKDAYS = [
   ['M', 'Monday'],
   ['T', 'Tuesday'],
   ['W', 'Wednesday'],
@@ -26,24 +26,24 @@ const WEEKDAYS = [
   ['S', 'Sunday'],
 ];
 
-type Ymd = { y: number; m: number; d: number };
+export type Ymd = { y: number; m: number; d: number };
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const toIso = ({ y, m, d }: Ymd) => `${y}-${pad(m + 1)}-${pad(d)}`;
-const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+export const pad = (n: number) => String(n).padStart(2, '0');
+export const toIso = ({ y, m, d }: Ymd) => `${y}-${pad(m + 1)}-${pad(d)}`;
+export const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
 
-function fromIso(iso: string): Ymd | null {
+export function fromIso(iso: string): Ymd | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return null;
   return { y: Number(match[1]), m: Number(match[2]) - 1, d: Number(match[3]) };
 }
 
-function shift({ y, m, d }: Ymd, days: number): Ymd {
+export function shift({ y, m, d }: Ymd, days: number): Ymd {
   const at = new Date(Date.UTC(y, m, d + days));
   return { y: at.getUTCFullYear(), m: at.getUTCMonth(), d: at.getUTCDate() };
 }
 
-function shiftMonth({ y, m, d }: Ymd, months: number): Ymd {
+export function shiftMonth({ y, m, d }: Ymd, months: number): Ymd {
   const first = new Date(Date.UTC(y, m + months, 1));
   const ny = first.getUTCFullYear();
   const nm = first.getUTCMonth();
@@ -51,7 +51,7 @@ function shiftMonth({ y, m, d }: Ymd, months: number): Ymd {
 }
 
 /** "17 Nov 2026" for an ISO date; '' for '' (the field's text, not a display value). */
-function isoText(iso: string): string {
+export function isoText(iso: string): string {
   const ymd = fromIso(iso);
   return ymd ? `${ymd.d} ${MONTHS[ymd.m]} ${ymd.y}` : '';
 }
@@ -63,8 +63,12 @@ export function parseDate(text: string): { iso: string } | { error: string } {
   let m: number;
   let d: number;
   const numeric = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(clean);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
   const written = /^(\d{1,2})\s+([A-Za-z]+)\.?\s+(\d{4})$/.exec(clean);
-  if (numeric) {
+  if (iso) {
+    [y, m, d] = [Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])];
+    if (m < 0 || m > 11) return { error: 'Write the date as 17 Nov 2026.' };
+  } else if (numeric) {
     [d, m, y] = [Number(numeric[1]), Number(numeric[2]) - 1, Number(numeric[3])];
     if (m < 0 || m > 11) return { error: 'Write the date as 17 Nov 2026.' };
   } else if (written) {
@@ -80,7 +84,7 @@ export function parseDate(text: string): { iso: string } | { error: string } {
   return { iso: toIso({ y, m, d }) };
 }
 
-function todayYmd(): Ymd {
+export function todayYmd(): Ymd {
   const now = new Date();
   return { y: now.getFullYear(), m: now.getMonth(), d: now.getDate() };
 }

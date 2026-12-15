@@ -1,0 +1,31 @@
+<!-- @dsCard group="Forms" height=560 width=1100 subtitle="Month picker: one box, a year and a 4 by 3 grid of months" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MonthField</title>
+<style>
+.cmp-rangepop { display: flex; flex-direction: column; width: max-content; max-width: 100%; }
+.cmp-rangepop__body { display: flex; }
+.cmp-rangequick { display: flex; flex-direction: column; gap: 4px; padding: 8px; width: 152px; border-right: 1px solid var(--rule-soft); }
+.cmp-rangequick button { min-height: 44px; padding: 0 10px; text-align: left; font: inherit; font-size: 14px; border: none; background: none; color: var(--ink); }
+.cmp-rangequick button[aria-pressed="true"] { background: var(--ink); color: var(--on-strong); }
+.cmp-rangemonths { display: flex; }
+.cmp-rangemonths .psl-cal { width: 280px; }
+.cmp-rangemonths .psl-cal__grid { column-gap: 0; }
+.cmp-rangespace { width: 44px; height: 44px; }
+.psl-day.is-inrange, .psl-day.is-rangestart:not([aria-selected="true"]) { background: var(--action-tint); }
+.cmp-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--rule-soft); }
+.cmp-foot span { flex: 1; text-align: center; font-size: 13px; color: var(--ink-muted); }
+.cmp-monthpop { width: 280px; }
+.cmp-monthgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.cmp-monthgrid .psl-day { height: 44px; font-size: 13px; }
+@media (max-width: 719.98px) { .cmp-rangepop__body { flex-direction: column; } .cmp-rangequick { width: auto; flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--rule-soft); } .cmp-rangemonths .psl-cal { width: 100%; box-sizing: border-box; } .cmp-rangepop { width: 100%; } }
+</style>
+</head>
+<body class="ds psl">
+<div class="ds-grid" style="--ds-col: 250px;"><div class="ds-cell"><span class="ds-k">Placeholder</span><div class="psl-field" style="width: 100%;"><label class="psl-label">Report month</label><span class="psl-input psl-select is-placeholder"><span>Choose month</span><svg class="psl-icon psl-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M3.5 6.5L9 12l5.5-5.5"/></svg></span></div></div><div class="ds-cell"><span class="ds-k">Filled</span><div class="psl-field" style="width: 100%;"><label class="psl-label">Report month</label><span class="psl-input psl-select"><span>November 2026</span><svg class="psl-icon psl-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M3.5 6.5L9 12l5.5-5.5"/></svg></span></div></div><div class="ds-cell"><span class="ds-k">Open</span><div class="psl-field" style="width: 100%;"><label class="psl-label">Report month</label><span class="psl-input psl-select is-open"><span>November 2026</span><svg class="psl-icon psl-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M3.5 6.5L9 12l5.5-5.5"/></svg></span></div></div><div class="ds-cell"><span class="ds-k">Error</span><div class="psl-field" style="width: 100%;"><label class="psl-label">Report month</label><span class="psl-input psl-select is-error"><span>December 2026</span><svg class="psl-icon psl-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M3.5 6.5L9 12l5.5-5.5"/></svg></span></div></div><div class="ds-cell"><span class="ds-k">Disabled</span><div class="psl-field" style="width: 100%;"><label class="psl-label">Report month</label><span class="psl-input psl-select is-disabled"><span>November 2026</span><svg class="psl-icon psl-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M3.5 6.5L9 12l5.5-5.5"/></svg></span></div></div></div>
+<h3 class="ds-sec">Open: current month outlined, chosen month filled, later months struck through</h3><div class="psl-pop psl-cal cmp-monthpop" role="dialog" aria-label="Choose a month"><div class="psl-cal__head"><button type="button" class="psl-iconbtn psl-iconbtn--bare" aria-label="Previous year"><svg class="psl-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M11 3.5L5.5 9l5.5 5.5"/></svg></button><span>2026</span><button type="button" class="psl-iconbtn psl-iconbtn--bare" aria-label="Next year"><svg class="psl-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M6.5 3.5L12 9l-5.5 5.5"/></svg></button></div><div class="cmp-monthgrid"><button type="button" class="psl-day">Jan</button><button type="button" class="psl-day">Feb</button><button type="button" class="psl-day">Mar</button><button type="button" class="psl-day">Apr</button><button type="button" class="psl-day">May</button><button type="button" class="psl-day">Jun</button><button type="button" class="psl-day">Jul</button><button type="button" class="psl-day" aria-selected="true">Aug</button><button type="button" class="psl-day">Sep</button><button type="button" class="psl-day">Oct</button><button type="button" class="psl-day is-today">Nov</button><button type="button" class="psl-day" aria-disabled="true" title="Not happened yet">Dec</button></div></div>
+</body>
+</html>

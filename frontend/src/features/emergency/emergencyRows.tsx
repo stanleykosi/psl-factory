@@ -5,6 +5,8 @@
 // lines (what was done, a reason), a date and time, and a plain choice among records. They use the same box as RowInput (.st-input).
 import type { ReactNode } from 'react';
 
+import { DateField } from '@/components';
+
 import './emergency.css';
 
 /** A labelled field in the receipt (the board's right panel): the words above, the field under them. */
@@ -24,7 +26,7 @@ export function RowArea({ label, value, onChange, readOnly = false, maxLength = 
 
 /** A date and time as one box. `value` is "YYYY-MM-DDTHH:mm" in the reader's time, or empty. */
 export function RowDateTime({ label, value, onChange, max }: { label: string; value: string; onChange: (v: string) => void; max?: string }) {
-  return <input className="psl-input st-input em-when" aria-label={label} type="datetime-local" max={max} value={value} onChange={(e) => onChange(e.target.value)} />;
+  return <DateField time hideLabel label={label} value={value} onChange={onChange} unavailable={max ? (iso) => (iso > max.slice(0, 10) ? 'That day has not happened yet.' : undefined) : undefined} fieldClassName="st-date em-when" />;
 }
 
 /** One record out of those the read lists. */

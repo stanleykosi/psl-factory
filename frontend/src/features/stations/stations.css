@@ -15,6 +15,7 @@
 .st-row__field { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .st-row .psl-btn { white-space: nowrap; justify-self: start; min-height: 36px; }
 .st-input { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 8px; border: 2px solid var(--ink); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
+.st-date { flex: 1; min-width: 0; }
 .st-input[readonly] { border-color: var(--rule-soft); background: var(--surface-subtle); }
 .st-input:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
 /* "Changed · was …" floats on the field's top-right edge and never moves the layout */

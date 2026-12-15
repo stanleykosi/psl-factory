@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Select, TextField, FileUpload, SampleLabel, Tag } from '@/components';
+import { Button, Select, FileUpload, MonthField, SampleLabel, Tag } from '@/components';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -49,7 +49,7 @@ function ReportWorkspace() {
       <div className="fr-fields">
         <Select label="Finance workspace" placeholder="Choose a workspace" value={id} onChange={s=>selectPeriod(s,period)}
           options={(data?.finance??[]).map(s=>({value:s.id,label:s.name+(s.sample ? ' (sample)' : '')}))} />
-        <TextField label="Report month or forecast start" type="month" value={period} onChange={e => selectPeriod(id ?? '', e.target.value)} />
+        <MonthField label="Report month or forecast start" value={period} onChange={m => selectPeriod(id ?? '', m)} />
       </div>
     </header>
     {error && <p role="alert">{error}</p>}

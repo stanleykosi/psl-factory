@@ -112,7 +112,7 @@ describe('the row rules of Costing', () => {
     const rows = [...document.querySelectorAll('.st-row')];
     expect(rows.length).toBeGreaterThan(3);
     for (const row of rows) {
-      const why = row.querySelector('button[aria-expanded]');
+      const why = row.querySelector(':scope > button[aria-expanded]');
       if (why) expect(row.lastElementChild).toBe(why);
       expect(row.querySelector('.sl-source__chip')).toBeNull();
     }

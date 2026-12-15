@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
 import { AgentAvatar, Button, Callout, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
-import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText, type Changed } from '@/features/stations/rows';
+import { ChoiceGroup, ColHead, FieldRow, RowDate, RowInput, RowText, type Changed } from '@/features/stations/rows';
 import { useViewedStation } from '@/features/stations/viewing';
 import { useReference } from '@/features/stations/useReference';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
@@ -245,7 +245,7 @@ function DetailsStation({ model, commands, reference }: { model: Model; commands
             <RowText label="Contract value">{total ?? NOT_RECORDED}</RowText>
           </FieldRow>
           <FieldRow label="Planned start" changed={was(start, e.details?.planned_start ?? null)} why="Tola has no start date in the signed SOW. Enter the date the team plans to start; it stays tentative until the team confirms the plan.">
-            <RowInput label="Planned start" type="date" value={start} readOnly={!editable} onChange={set('start')} />
+            <RowDate label="Planned start" value={start} readOnly={!editable} onChange={set('start')} />
           </FieldRow>
           <FieldRow label="Project ID" changed={was(ref, baseRef)} why="This is the identifier Tola captured from the engagement source. The project-identifier rule checks it when the project is registered.">
             <RowInput label="Project ID" maxLength={VALUE_LIMIT} value={ref} readOnly={!editable} onChange={set('reference')} />

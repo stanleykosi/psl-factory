@@ -15,7 +15,7 @@ import { DisclosureForm } from '@/features/forecast/DisclosureForm';
 import { IDS as FC, reviewHeld, reviewInputs, showsActuals } from '@/features/forecast/forecastCommands';
 import { ReviewForm } from '@/features/forecast/ReviewForm';
 import { useForecastEvidence } from '@/features/forecast/useForecastEvidence';
-import { ColHead, FieldRow, MoneyBox, RowInput, RowText } from '@/features/stations/rows';
+import { ColHead, FieldRow, MoneyBox, RowDate, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import type { LineActionsProps } from '@/features/workspace/adapter';
@@ -181,7 +181,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                         why={`${KIND[i.kind] ?? i.kind} from ${i.owner}. ${i.amount === null && !x.amountChanged ? 'The source gives no amount, so it stays unknown and is left out of the totals.' : 'The amount is as the source gives it unless you change it.'}${i.original_due ? ` It was due ${day(i.original_due)}.` : ''}${i.uncertainty ? ` ${i.uncertainty}` : ''}`}
                       >
                         <MoneyBox label={`${i.key}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
-                        <RowInput label={`${i.key}, expected date`} type="date" value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={!st.can_record} />
+                        <RowDate label={`${i.key}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={!st.can_record} />
                         <span className="fls-aside">{KIND[i.kind] ?? i.kind} · {i.owner}</span>
                         {changed && <RowInput label={`${i.key}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={!st.can_record} />}
                       </FieldRow>
@@ -401,7 +401,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                           <label className="fls-aside">
                             <input type="checkbox" checked={on} onChange={(e) => putCarry(u.key, { on: e.target.checked })} disabled={!st.roll.can_roll || st.roll.done !== null} /> Carry forward
                           </label>
-                          {on && <RowInput label={`${u.key}, new date`} type="date" value={date} onChange={(v) => putCarry(u.key, { date: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
+                          {on && <RowDate label={`${u.key}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
                           {on && <RowInput label={`${u.key}, your reason`} value={c.why ?? saved?.why ?? ''} maxLength={WHY_LIMIT} onChange={(v) => putCarry(u.key, { why: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
                         </>
                       )}
@@ -410,7 +410,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                 })}
                 <ColHead title="The horizon" note="Yours to choose" />
                 <FieldRow label="New start" agent="Chidi" whyHeading="why this start." why="The day after the last week of this forecast. Change it if the next period starts on another day.">
-                  <RowInput label="New forecast start" type="date" value={start || rollStart} onChange={setStart} readOnly={!st.roll.can_roll || st.roll.done !== null} />
+                  <RowDate label="New forecast start" value={start || rollStart} onChange={setStart} readOnly={!st.roll.can_roll || st.roll.done !== null} />
                 </FieldRow>
                 <FieldRow label="Weeks" bare>
                   <RowInput label="Weeks in the new forecast" inputMode="numeric" value={st.roll.weeks !== null ? String(st.roll.weeks) : horizon} maxLength={2} onChange={setHorizon} readOnly={!st.roll.can_roll || st.roll.done !== null} />

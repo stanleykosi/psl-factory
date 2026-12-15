@@ -5,7 +5,7 @@
 import Link from 'next/link';
 import { useId, type ReactNode } from 'react';
 
-import { FileUpload, Icon, Segmented, Select, TextArea, TextField } from '@/components';
+import { DateField, FileUpload, Icon, Segmented, Select, TextArea, TextField } from '@/components';
 
 import { RecordPicker, type OptionSource } from '../RecordPicker';
 import { SourcePicker } from '../SourcePicker';
@@ -164,9 +164,16 @@ export function TextControl({ name, label, required, maxLength, date, multiline,
       </Field>
     );
   }
+  if (date) {
+    return (
+      <Field name={name}>
+        <DateField label={label} optional={!required} hint={hint} value={value} disabled={disabled} error={error} onChange={onChange} />
+      </Field>
+    );
+  }
   return (
     <Field name={name}>
-      <TextField label={label} type={date ? 'date' : undefined} optional={!required} maxLength={maxLength} hint={hint} value={value} readOnly={disabled} error={error} aria-required={required || undefined} onChange={(event) => onChange(event.target.value)} />
+      <TextField label={label} optional={!required} maxLength={maxLength} hint={hint} value={value} readOnly={disabled} error={error} aria-required={required || undefined} onChange={(event) => onChange(event.target.value)} />
     </Field>
   );
 }

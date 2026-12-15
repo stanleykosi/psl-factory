@@ -2,7 +2,7 @@
 
 // F-111B: the fields the issue page's forms share. A proof is chosen from the list the server serves (kind and version shown, the id
 // kept inside); nothing is preselected, there is no upload, and an empty list says so and holds the form.
-import { Select, TextField } from '@/components';
+import { DateField, Select, TextField } from '@/components';
 
 import { CHANNELS, LIMITS, NO_PROOF, type ReplyFields } from './issueFollowupCommands';
 
@@ -34,7 +34,7 @@ export function TeamFields({ form, set, disabled }: { form: ReplyFields; set: <K
     <>
       <TextField label="Who replied" maxLength={LIMITS.party} value={form.party} disabled={disabled} onChange={(ev) => set('party', ev.target.value)} />
       <Select label="How they replied" placeholder="Choose how" options={CHANNELS.map((c) => ({ value: c.value, label: c.label }))} value={form.channel || undefined} onChange={(v) => set('channel', v)} disabled={disabled} />
-      <TextField label="When they replied" optional type="datetime-local" value={form.respondedAt} disabled={disabled} onChange={(ev) => set('respondedAt', ev.target.value)} />
+      <DateField time label="When they replied" optional value={form.respondedAt} disabled={disabled} onChange={(when) => set('respondedAt', when)} />
       <TextField label="Source reference" maxLength={LIMITS.source} value={form.sourceRef} disabled={disabled} onChange={(ev) => set('sourceRef', ev.target.value)} />
     </>
   );
