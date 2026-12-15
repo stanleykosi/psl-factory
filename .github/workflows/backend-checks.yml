@@ -18,6 +18,7 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
       full: ${{ steps.changed.outputs.full }}
       parent: ${{ steps.key.outputs.parent }}
     steps:
@@ -64,24 +65,14 @@ jobs:
         run: |
           test -n "$DIGEST"
           echo "parent=pg16-py313-v1-$DIGEST" >> "$GITHUB_OUTPUT"
-
-  backend:
-    needs: scope
-    if: needs.scope.outputs.full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    name: backend · ${{ matrix.group }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - group: Upgrade and document workflows
-            verify: true
-            suites: >-
+      - id: plan
+        if: steps.changed.outputs.full == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARENT: ${{ steps.key.outputs.parent }}
+          SUITES: >-
               tests.test_factory_commercial tests.test_chat_line_sow
               tests.test_factory_rfp_canceled_publication tests.test_factory_rfp_recovery
-          - group: Access and history
-            suites: >-
               tests.test_request_a_change
               tests.test_pmo_schema_upgrade
               tests.test_design_consolidation tests.test_factory_console
@@ -96,8 +87,6 @@ jobs:
               tests.test_design_alerts tests.test_shared_workbench
               tests.test_chat_delivery_reassessment tests.test_factory_delivery
               tests.test_delivery_queue_reads tests.test_minutes_queue_reads
-          - group: Statements and signatures
-            suites: >-
               tests.test_chat_line_invoice_summary
               tests.test_psl_sow
               tests.test_issues tests.test_project_issue_register
@@ -108,8 +97,6 @@ jobs:
               tests.test_commercial_signatures tests.test_commercial_rework
               tests.test_independent_commercial_recording
               tests.test_chat_line_bid_intake tests.test_chat_line_bid_answers
-          - group: Accounts and ledgers
-            suites: >-
               tests.test_chat_line_invoice_state tests.test_invoicing_flow
               tests.test_report_editions tests.test_finance_generation
               tests.test_finance_report_ledger tests.test_business_units tests.test_receivable_comparison
@@ -124,8 +111,6 @@ jobs:
               tests.test_chat_template_workbook tests.test_chat_quickbooks_close
               tests.test_chat_ledger_pages
               tests.test_finance_stations
-          - group: Changes, minutes and bids
-            suites: >-
               tests.test_commercial_changes tests.test_factory_change
               tests.test_factory_emergency
               tests.test_factory_minutes tests.test_factory_minutes_console
@@ -135,8 +120,6 @@ jobs:
               tests.test_factory_rfp tests.test_factory_rfp_console_flow
               tests.test_factory_rfp_worker_expiry
               tests.test_factory_rfp_operator_recovery
-          - group: Preparation and invoicing
-            suites: >-
               tests.test_psl_invoice_rules tests.test_invoice_stations
               tests.test_lines_11_to_18_e2e
               tests.test_finance_usage_start tests.test_bank_receipt_capture.BankReceiptCaptureTests.test_invited_finance_lead_has_a_payment_route_and_can_complete_each_step
@@ -150,8 +133,6 @@ jobs:
               tests.test_contract_support tests.test_pmo_meeting_trackers
               tests.test_finance_lead_guards
               tests.test_chat_line_bid_reader tests.test_chat_line_notes
-          - group: Staff API and payments
-            suites: >-
               tests.test_chat_billing tests.test_chat_client_payments
               tests.test_chat_asset_journey
               tests.test_factory_api tests.test_api_only_surface
@@ -162,8 +143,6 @@ jobs:
               tests.test_payroll_identity tests.test_quickbooks_native_link
               tests.test_quickbooks_mcp_native tests.test_invoice_processing_seed
               tests.test_invoice_recipient_stale tests.test_invoice_walkthrough_stations
-          - group: Ledger recovery and pricing
-            suites: >-
               tests.test_finance_lead_invoice_permissions
               tests.test_rfp_submission_pack tests.test_chat_forecast_journey
               tests.test_ledger_agents tests.test_ledger_operations
@@ -180,8 +159,6 @@ jobs:
               tests.test_chat_finance_proposals tests.test_chat_accounting_journey
               tests.test_chat_station_records
               tests.test_chat_line_bid_prices tests.test_chat_line_bid_delivery
-          - group: Workflows and Finance
-            suites: >-
               tests.test_chat_line_stations tests.test_chat_line_responses
               tests.test_chat_line_support
               tests.test_chat_operations tests.test_chat_reports
@@ -197,6 +174,19 @@ jobs:
               tests.test_chat_processes
               tests.test_chat_line_retrospective
               tests.test_chat_line_pmo_requests tests.test_chat_release_preview
+        run: |
+          python3 .github/scripts/test_runner_plan.py
+          python3 .github/scripts/runner_plan.py backend
+
+  backend:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    name: backend · ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
     services:
       postgres:
         image: postgres:16
@@ -207,7 +197,7 @@ jobs:
         volumes: ['/tmp/psl-pg:/var/run/postgresql']
         options: >-
           --tmpfs /var/lib/postgresql/data:rw,size=2048m
-          --health-cmd "pg_isready -U psl" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U psl" --health-interval 1s --health-timeout 5s --health-retries 100
     env:
       PGDATABASE: psl
       PGUSER: psl

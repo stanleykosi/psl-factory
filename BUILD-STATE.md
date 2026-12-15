@@ -6,7 +6,7 @@ Dated month-close readiness uses the existing four-report pack. Current invoice 
 
 ## 17 December 2026 · GitHub check time
 
-Each full check uses nine backend jobs and one frontend job after scope discovery. The upgrade group checks a clean install against the upgraded parent in separate databases alongside workflow tests. A missing baseline triggers clean installs. This only changes CI and synthetic fixtures.
+Full checks choose a matrix after scope discovery. One change gets 16 backend jobs and three frontend jobs. Two overlapping changes get nine backend jobs and one frontend job each. The first backend group checks a clean install against the upgraded parent in separate databases on appended migrations. A missing baseline triggers clean installs. Policy validation and history reads also use the faster paths in the running application.
 
 ## 17 December 2026 · Automated main updates
 

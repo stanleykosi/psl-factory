@@ -184,12 +184,17 @@ def apply(actor, source_id, case_id, decision_id, bindings):
 
 
 def application_health(config, at=None, *, budget=None):
-    applications = ScopeApplication.objects.select_related('source__configuration__case', 'actor').filter(configuration=config)
+    applications = ScopeApplication.objects.filter(configuration=config)
+    # Most rules are local. Avoid joining the source, case and staff tables
+    # for them. Always check for an application again on the next lookup.
+    if not applications.exists():
+        return 'ACTIVE'
+    applications = applications.select_related('source__configuration__case', 'actor')
     if budget is not None:
         applications = applications.defer('bindings', 'source__binding_paths', 'source__configuration__envelope')
     application = applications.first()
     if not application:
-        return 'ACTIVE'
+        return 'INVALID'
     try:
         authorized(application.actor, config.case, 'policy.configure')
         authorized(application.actor, application.source.configuration.case, 'policy.read')

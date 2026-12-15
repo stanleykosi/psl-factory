@@ -117,6 +117,27 @@ class Phase2DatabaseIndexTests(TestCase):
 
 
 class Phase2CachingAndPoolingTests(SimpleTestCase):
+    def test_indexed_policy_errors_match_full_validator(self):
+        from jsonschema import Draft202012Validator, FormatChecker
+        from apps.policy.envelope_validation import envelope_errors, _guard
+        from apps.policy.registry import envelope_schema, components
+
+        full = Draft202012Validator(envelope_schema(), format_checker=FormatChecker())
+
+        def errors(iterator):
+            return [(list(e.path), e.validator, e.message) for e in iterator]
+
+        for component in [*components(), [], None, "unregistered"]:
+            with self.subTest(component=component):
+                data = {"component_id": component, "slot_id": "unknown",
+                        "component_schema_ref": "wrong", "value": {"bad": True}}
+                self.assertEqual(errors(envelope_errors(data)), errors(full.iter_errors(data)))
+        for data in ({}, None, [], {"component_id": "OPS.specialist_source_reading"}):
+            self.assertEqual(errors(envelope_errors(data)), errors(full.iter_errors(data)))
+        condition = {"properties": {"component_id": {"const": "A"}}}
+        self.assertIsNone(_guard({"if": condition, "then": {}, "else": False}))
+        self.assertIsNone(_guard({"if": {**condition, "required": ["other"]}, "then": {}}))
+
     def setUp(self):
         cache.clear()
         case_uploads._s3_client.cache_clear()

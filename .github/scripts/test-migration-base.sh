@@ -9,7 +9,8 @@ git config user.email ci@example.invalid
 mkdir -p apps/example/migrations config
 old=apps/example/migrations/0001_initial.py
 new=apps/example/migrations/0002_new.py
-touch "$old" requirements.lock requirements.deploy.txt config/settings.py
+echo original > "$old"
+touch requirements.lock requirements.deploy.txt config/settings.py
 git add .
 git commit -qm base
 base=$(git rev-parse HEAD)
@@ -24,7 +25,10 @@ check() {
 touch "$new"
 git add "$new"
 check append append=true
-test -f ".previous-schema/$old"
+test "$(cat ".previous-schema/$old")" = original
+test -f .previous-schema/config/settings.py
+test -f .previous-schema/requirements.lock
+test -f .previous-schema/requirements.deploy.txt
 test ! -e ".previous-schema/$new"
 mv .previous-schema exported
 echo changed > "$old"

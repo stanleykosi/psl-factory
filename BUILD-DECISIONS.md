@@ -8,6 +8,10 @@ Keep analytical questions in the model loop. Return the live close checklist dir
 
 ## 17 December 2026 · GitHub check time
 
+Allocate from a snapshot of active GitHub Actions events. Pair frontend and backend by event, branch and commit. Each workflow chooses independently and cannot reclaim running jobs. Fall back to the shared plan on API failure. Suite weights are rounded worker seconds from 50122851983 including class setup. They control order and grouping only. Selectors stay in the backend workflow. Frontend build and both complementary Vitest shards replace the combined job when solo.
+
+Index only exact component equality guards without an else. Evaluate every other rule unchanged. Never cache decisions, payloads or grants. PostgreSQL checks the newest state per revision before choosing a winner. Missing state takes precedence and commands re-read the winning state. Scoped applications still require live authorisation and origin checks.
+
 Budget ten concurrent test jobs per branch so two branches can share twenty slots. Keep event and ref in each concurrency key to protect other branches and distinct push and pull request checks. Only superseded runs on the same event and ref can be cancelled. Run migration verification with two Django workers on the same runner but separate databases. Both exit statuses must pass before the clean dump can be saved. Keep all 182 backend selections and frontend lint, type checks, tests and production build. This is a scheduling target, not reserved capacity.
 
 Eligibility requires added numbered migrations without modifications to earlier migrations or settings and lock inputs. Use the exact previous digest only. Compare both installation paths after backup and restore because PostgreSQL renders equivalent casts and boolean expressions differently after restoration. Keep constraints, indexes, triggers, functions, migration identities, content types and permissions in the comparison. Save only the fresh database before tests.
