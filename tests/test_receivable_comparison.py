@@ -1,9 +1,12 @@
 """Closed-month comparison. Synthetic amounts, real report services and posted entries."""
 from copy import deepcopy
 from decimal import Decimal
+from uuid import uuid4
 
 from django.test import SimpleTestCase
 from adapters import quickbooks_close, quickbooks_movements as movements, quickbooks_reports as qb
+from apps.agents import chat_reports
+from apps.agents.assistant_models import AssistantConversation
 from apps.finance import ledger_schedules, report_ledger
 from apps.finance.report_models import ReportLedgerReading
 from . import test_finance_report_ledger as reports
@@ -230,6 +233,19 @@ class DebtComparison(reports.LedgerReportCase):
         self.assertIn('2 unmatched in the schedule and 2 in the books',text)
         self.assertNotIn(reading.payload['movement_clues'][0]['controls'][0][1],str(row)+text)
         self.assertNotIn('private-sale',text)
+        chat = AssistantConversation.objects.create(case=self.case, actor=self.member, persona='chidi')
+        shown = chat_reports.handle(chat,'Show January 2026 receivables',{},str(uuid4()))
+        self.assertTrue(chat_reports.current(chat,shown.state))
+        self.assertIn('GL row 4 for income lines',shown.answer)
+        self.assertIn('Verify the bill references separately.',shown.answer)
+        self.assertNotIn('All 2 checks passed',shown.answer)
+        detail = chat_reports.handle(chat,'Explain the outstanding debt',shown.state,str(uuid4()))
+        self.assertEqual(detail.answer.count('GL row 5 for bank entries'),1)
+        note = chat_reports.handle(chat,'Submit for review',shown.state,str(uuid4()))
+        decision = chat_reports.handle(chat,'Customer receipts checked against the ledger',note.state,str(uuid4()))
+        self.assertEqual(decision.state['stage'],'confirm')
+        self.assertIn('GL row 4 for income lines',decision.answer)
+        self.assertNotIn('All 2 checks passed',decision.answer)
         book=self.review(row)
         self.assertEqual(book.value('Open invoices','H2'),650)
         self.assertEqual(book.label('GL','H4'),'Check sales entry')

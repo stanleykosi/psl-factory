@@ -721,13 +721,18 @@ def _focused(view, question, previous):
             return next((f for f in figures if f['key'] == figure), None)
 
 
-def _findings(view):
+def _findings(view, *, already_shown=''):
+    comparison = report_answers.movement_note(view)
     failed = [c for c in view['checks'] if not c['passed']]
     missing = [f for f in view['figures'] if f['gap'] and (not f['support'] or f['amount'] is None)]
     if not failed and not missing:
+        if comparison:
+            if comparison in already_shown:
+                return ''
+            return 'The balance checks agree. Verify the bill references separately.\n' + comparison
         count = len(view['checks'])
         return f'All {count} checks passed on this version.' if count else 'There are no outstanding checks on this version.'
-    issues = []
+    issues = [comparison] if comparison and comparison not in already_shown else []
     if failed:
         issues.append(f"{len(failed)} of {len(view['checks'])} checks still need attention.")
         for check in failed[:2]:
@@ -780,7 +785,9 @@ def _edition(case, request, key, view, question='', previous=None, *, refreshing
             state['figure'] = displayed[0][1]['key']
         else:
             lines.append('I couldn’t establish the headline figures from this version.')
-        lines.append(_findings(view))
+        findings = _findings(view, already_shown='\n'.join(lines))
+        if findings:
+            lines.append(findings)
         if view['state'] == 'returned':
             decision = next((h for h in reversed(view['history']) if h['action'] == 'returned'), None)
             if decision:

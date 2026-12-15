@@ -27,6 +27,16 @@ def selects(question):
             return kind
 
 
+def movement_note(view):
+    """Only a generated ledger trace may explain monthly movement coverage."""
+    if view.get('kind') != 'receivables' or 'Book comparison' not in view.get('sheets', ()):
+        return ''
+    control = next((f for f in view['figures'] if f['key'] == 'ledger'), None)
+    if control and control['basis'] == 'generated' and control['source'].startswith('SUMMARY!') and control['trace']:
+        return control['trace'][0]
+    return ''
+
+
 def reply(view,question,key=''):
     q = question.lower()
     rows = view['figures']
@@ -62,13 +72,10 @@ def reply(view,question,key=''):
     if not view['current'] or view['stale']:
         text.append('This version has changed or has newer evidence. Check the latest figures.')
     failed = [c for c in view['checks'] if not c['passed']]
-    comparison = None
-    if (view['kind']=='receivables' and not key and 'Book comparison' in view.get('sheets', ())
-            and re.search(r'summar|overview|explain|miss|need|gap|discrep|differ|reconcil|compar|match|movement|repeat|problem|wrong|why',q)):
-        control = next((f for f in rows if f['key']=='ledger'), None)
-        if control and control['basis']=='generated' and control['source'].startswith('SUMMARY!') and control['trace']:
-            comparison = control['trace'][0]
-            text.append(control['source']+' · '+comparison)
+    comparison = movement_note(view) if not key else ''
+    if comparison:
+        source = next(f['source'] for f in rows if f['key'] == 'ledger')
+        text.append(source+' · '+comparison)
     if not key and re.search(r'miss|need|gap|discrep|explain|differ|reconcile|wrong|problem|why',q):
         unresolved = [f for f in rows if f['gap'] and not f['support']]
         for check in failed[:12]:
