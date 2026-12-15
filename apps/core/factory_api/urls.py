@@ -193,6 +193,7 @@ ROUTES = (
     ('work/<int:work_id>/accounting', accounting_work.detail, accounting_work.command),
     ('work/<int:work_id>/accounting/corrected-extract', accounting_work.upload_correction),
     ('work/<int:work_id>/accounts-stations', accounts_stations.detail, accounts_stations.command),
+    ('work/<int:work_id>/accounts-stations/files', accounts_stations.attach),
     ('work/<int:work_id>/forecast', forecasting.detail, forecasting.command),
     ('work/<int:work_id>/forecast/disclosure', forecasting.disclosure),
     ('work/<int:work_id>/forecast/actuals/<str:month>', forecasting.month, forecasting.leave_unmatched),

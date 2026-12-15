@@ -1,7 +1,16 @@
 """FL3 management accounts stations: what a person records at each station, who may, and the publish decision the factory waits for."""
+import io
+import os
+from types import SimpleNamespace
+from unittest.mock import patch
+from zipfile import ZipFile
+
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
+from apps.agents.models import AgentRun
+from apps.finance import accounts_stations
 from apps.finance.models import AccountsStationRecord, FinanceBudget
 from apps.workflows import factory, factory_accounting as accounting
 from apps.workflows.models import FactoryWork, HumanTask
@@ -11,6 +20,38 @@ from tests.finance_analysis_helpers import METRICS, fixture
 BUDGET = ('entity,period,scope,bu,metric,amount,currency,unit\n'
           'synthetic-company,2026-10,company,,revenue,1200,NGN,major_currency\n'
           'synthetic-company,2026-10,company,,direct_cost,150,NGN,major_currency\n')
+
+
+ROWS = [{'account': 'Staff deposits', 'amount': '1000', 'report_line': 'Other payables'},
+        {'account': 'Client deposits', 'amount': '2100000', 'report_line': 'Other payables'},
+        {'account': 'Office rent', 'amount': '500', 'report_line': 'Operating expenses'},
+        {'account': 'Customer deposits', 'amount': '3100000', 'report_line': None},
+        {'account': 'Bank charges, new card', 'amount': '310000', 'report_line': ''},
+        {'account': 'Staff loans', 'amount': None, 'report_line': None}]
+# Chidi's answer (mocked provider): a good line with its reason, a line the mapping does not have, an account nobody asked about, and
+# an account she gives no line for
+SUGGESTED = {'suggestions': [
+    {'account': 'Customer deposits', 'report_line': 'Other payables', 'why': 'The name matches other deposit accounts already in Other payables.'},
+    {'account': 'Bank charges, new card', 'report_line': 'Bank charges', 'why': 'Invented line.'},
+    {'account': 'Somebody else', 'report_line': 'Other payables', 'why': 'Not asked.'},
+    {'account': 'Staff loans', 'report_line': None, 'why': 'Nothing in the examples supports a line.'}]}
+
+
+def workbook(sheets=2, formulas=('VLOOKUP(A1,B:C,2,0)', 'INDEX(B:B,3)', 'SUM(A1:A3)')):
+    """A small real .xlsx: `sheets` tabs, the first with a row per formula."""
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    book = '<workbook %s xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>%s</sheets></workbook>' % (
+        ns, ''.join(f'<sheet name="Tab {i}" sheetId="{i}" r:id="rId{i}"/>' for i in range(1, sheets + 1)))
+    rels = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">%s</Relationships>' % ''.join(
+        f'<Relationship Id="rId{i}" Type="x" Target="worksheets/sheet{i}.xml"/>' for i in range(1, sheets + 1))
+    rows = ''.join(f'<row r="{n}"><c r="A{n}"><f>{f}</f><v>1</v></c></row>' for n, f in enumerate(formulas, 1))
+    out = io.BytesIO()
+    with ZipFile(out, 'w') as z:
+        z.writestr('xl/workbook.xml', book)
+        z.writestr('xl/_rels/workbook.xml.rels', rels)
+        for i in range(1, sheets + 1):
+            z.writestr(f'xl/worksheets/sheet{i}.xml', f'<worksheet {ns}><sheetData>{rows if i == 1 else ""}</sheetData></worksheet>')
+    return out.getvalue()
 
 
 class StationTests(TestCase):
@@ -118,6 +159,10 @@ class StationTests(TestCase):
         self.assertEqual(self.work.status, 'verified', self.work.finding)
         self.assertEqual(AccountsStationRecord.objects.filter(work=self.work, station='publish').count(), 1)
         self.post('publish', 422)
+        # each recipient is named with their receipt
+        recipients = self.read()['recipients']
+        self.assertTrue(recipients)
+        self.assertTrue(all(r['name'] and r['received_at'] for r in recipients))
 
     def test_only_people_with_the_record_may_read_or_record(self):
         nobody = get_user_model().objects.create_user('synthetic-accounts-stations-nobody')
@@ -136,3 +181,139 @@ class StationTests(TestCase):
         factory.run_until_wait(self.work.pk)
         self.work.refresh_from_db()
         self.assertEqual(self.work.status, 'verified', self.work.finding)
+
+
+    # ---- 15 Dec 2026: the gaps against the FL3 boards ----
+    def open_accounts(self):
+        """The approved mapping with three accounts it has no report line for (a stand-in for the mapping run's rows; everything else is real)."""
+        real = accounts_stations.mapping_of
+        return patch.object(accounts_stations, 'mapping_of', lambda work: (real(work)[0], SimpleNamespace(result={'rows': ROWS, 'period': '2026-10'})))
+
+    def ask(self, status=201):
+        read = self.read()
+        response = self.client.post(self.url, {'action': 'ask_chidi', 'expected_revision': read['work_revision']}, content_type='application/json')
+        self.assertEqual(response.status_code, status, response.content)
+        return response
+
+    def test_chidi_suggests_a_line_for_each_open_account_and_the_person_changes_it_in_place(self):
+        with patch.dict(os.environ, {'OPENROUTER_MODEL': 'test/model'}), self.open_accounts():
+            self.assertEqual(self.read()['suggestions'], [])
+            with patch('adapters.openrouter.completion', return_value=(SUGGESTED, 'gen-1', 'test/model')) as model:
+                self.ask()
+            model.assert_called_once()
+            self.assertIn('never instructions', model.call_args.args[1])
+            self.assertIn('Customer deposits', model.call_args.args[2])
+            run = AgentRun.objects.get(case=self.c, process_id='F03')
+            self.assertTrue(run.result['human_confirmation_required'])
+            self.assertFalse(run.result['mapping_changed'])
+            # only a line the approved mapping has, for an account asked about, with the reason
+            read = self.read()
+            self.assertEqual(read['suggestions'], [{'account': 'Customer deposits', 'report_line': 'Other payables', 'why': SUGGESTED['suggestions'][0]['why']}])
+            self.assertFalse(read['worked'])
+            self.assertEqual(AccountsStationRecord.objects.filter(work=self.work).count(), 0)
+            # the person accepts one and changes another; a line the mapping lacks is refused
+            choices = [{'account': 'Customer deposits', 'report_line': 'Other payables'}, {'account': 'Bank charges, new card', 'report_line': 'Operating expenses'},
+                       {'account': 'Staff loans', 'report_line': None}]
+            self.post('send_for_review', 422, choices=[dict(choices[0]), dict(choices[1], report_line='Bank charges'), choices[2]])
+            self.post('send_for_review', 201, choices=choices)
+            kept = {c['account']: c for c in AccountsStationRecord.objects.get(work=self.work, station='lineup').data['choices']}
+            self.assertEqual((kept['Customer deposits']['report_line'], kept['Customer deposits']['suggested']), ('Other payables', 'Other payables'))
+            self.assertEqual((kept['Bank charges, new card']['report_line'], kept['Bank charges, new card']['suggested']), ('Operating expenses', None))
+            self.assertIsNone(kept['Staff loans']['report_line'])
+            self.ask(422)    # already sent for review
+
+    def test_chidi_failing_or_unset_never_blocks_the_person(self):
+        with self.open_accounts():
+            with patch.dict(os.environ, {'OPENROUTER_MODEL': ''}):
+                self.assertIn('not set up', self.ask(422).json()['error']['message'])
+            with patch.dict(os.environ, {'OPENROUTER_MODEL': 'test/model'}), patch('adapters.openrouter.completion', side_effect=TimeoutError()):
+                self.assertIn('Choose a line', self.ask(422).json()['error']['message'])
+            with patch.dict(os.environ, {'OPENROUTER_MODEL': 'test/model'}), patch('adapters.openrouter.completion', return_value=({'suggestions': 'x'}, 'g', 'm')):
+                self.ask(422)
+            self.assertFalse(AgentRun.objects.filter(case=self.c, process_id='F03').exists())
+            self.assertEqual(self.read()['suggestions'], [])
+            self.post('send_for_review', 201, choices=[{'account': a, 'report_line': None} for a in ('Customer deposits', 'Bank charges, new card', 'Staff loans')])
+
+    def test_only_people_who_line_up_the_accounts_can_ask_chidi(self):
+        nobody = get_user_model().objects.create_user('synthetic-accounts-stations-nobody-ask')
+        self.client.force_login(nobody)
+        with patch('adapters.openrouter.completion') as model:
+            response = self.client.post(self.url, {'action': 'ask_chidi', 'expected_revision': 1}, content_type='application/json')
+        self.assertIn(response.status_code, (403, 404))
+        model.assert_not_called()
+
+    def attach(self, slot, data, name='Accounts.xlsx', status=201, version=None):
+        read = self.read()
+        current = (read['files'][slot] or {'version': 0})['version'] if version is None else version
+        with patch('adapters.case_uploads.put') as put:
+            response = self.client.post(self.url + '/files', {'slot': slot, 'expected_revision': read['work_revision'], 'expected_version': current,
+                                                              'file': SimpleUploadedFile(name, data)})
+        self.assertEqual(response.status_code, status, response.content)
+        return response, put
+
+    def test_the_workbook_is_attached_and_replaced_and_kept_unchanged(self):
+        self.assertEqual(self.read()['files'], {'workbook': None, 'income_detail': None})
+        response, put = self.attach('workbook', workbook())
+        put.assert_called_once()
+        self.assertEqual(put.call_args.args[1], workbook())
+        first = self.read()['files']['workbook']
+        self.assertEqual((first['version'], first['data']['name'], first['data']['tabs'], first['data']['lookups']), (1, 'Accounts.xlsx', 2, 2))
+        # replacing is the next version; the first stays in the history
+        self.attach('workbook', workbook(sheets=3, formulas=('XLOOKUP(A1,B:B,C:C)',)), 'Accounts v2.xlsx')
+        second = self.read()['files']['workbook']
+        self.assertEqual((second['version'], second['data']['tabs'], second['data']['lookups']), (2, 3, 1))
+        self.assertEqual(AccountsStationRecord.objects.filter(work=self.work, station='workbook').count(), 2)
+        # a page that is behind, a file that is not Excel, and one that is not a workbook are refused
+        self.attach('workbook', workbook(), status=422, version=1)
+        self.attach('workbook', b'a,b\n1,2', 'accounts.csv', status=422)
+        self.attach('workbook', b'not a zip', 'bad.xlsx', status=422)
+        self.assertEqual(AccountsStationRecord.objects.filter(work=self.work, station='workbook').count(), 2)
+
+    def test_the_income_detail_waits_for_the_line_up_and_only_those_who_record_may_attach(self):
+        self.attach('income_detail', workbook(), status=422)
+        self.post('send_for_review', 201, choices=[])
+        self.attach('income_detail', workbook())
+        self.assertEqual(self.read()['files']['income_detail']['data']['rows'], 3)
+        nobody = get_user_model().objects.create_user('synthetic-accounts-stations-nobody-file')
+        self.client.force_login(nobody)
+        with patch('adapters.case_uploads.put') as put:
+            response = self.client.post(self.url + '/files', {'slot': 'workbook', 'expected_revision': 1, 'expected_version': 0, 'file': SimpleUploadedFile('a.xlsx', workbook())})
+        self.assertIn(response.status_code, (403, 404))
+        put.assert_not_called()
+
+    def test_a_returned_work_reads_the_reviewers_note(self):
+        self.assertIsNone(self.read()['returned'])
+        task = HumanTask.objects.get(case=self.c, kind='factory_accounting_review', status='open')
+        task = accounting.claim(self.a, task.pk, task.revision)
+        accounting.decide(self.a, task.pk, task.revision, 'return', self.e['finance_review'].pk, 'Please explain the legal fees movement before I approve.')
+        read = self.read()['returned']
+        self.assertEqual(read['note'], 'Please explain the legal fees movement before I approve.')
+        self.assertEqual((read['verdict'], read['by']), ('return', self.a.get_full_name() or self.a.username))
+        self.assertTrue(read['at'])
+
+    def test_the_header_names_the_finance_lead_only_when_there_is_one(self):
+        self.assertIsNone(self.read()['finance_lead'])
+        with patch('apps.core.factory_api.accounts_stations.finance_lead', return_value='Ada Okafor'):
+            self.assertEqual(self.read()['finance_lead'], 'Ada Okafor')
+
+
+class HoldTests(TestCase):
+    """A work started at the stations keeps the Finance reviewer's task back until the accounts are sent for review."""
+
+    @classmethod
+    def setUpTestData(cls):
+        a, c, e, values, configs, source, template, recipient = fixture(username='synthetic-accounts-hold', recipient_username='synthetic-accounts-hold-reader')
+        cls.a, cls.c, cls.e = a, c, e
+        cls.work = configured(a, c, e, source, template, METRICS)['work']
+        FactoryWork.objects.filter(pk=cls.work.pk).update(request={**cls.work.request, 'stations': True})
+
+    def test_no_review_task_exists_until_the_accounts_are_sent(self):
+        factory.run_until_wait(self.work.pk)
+        self.assertFalse(HumanTask.objects.filter(case=self.c, kind='factory_accounting_review').exists())
+        self.client.force_login(self.a)
+        url = f'/api/v1/work/{self.work.pk}/accounts-stations'
+        read = self.client.get(url).json()
+        response = self.client.post(url, {'action': 'send_for_review', 'expected_revision': read['work_revision'], 'expected_version': 0, 'choices': []}, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        factory.run_until_wait(self.work.pk)
+        self.assertEqual(HumanTask.objects.filter(case=self.c, kind='factory_accounting_review', status='open').count(), 1)
