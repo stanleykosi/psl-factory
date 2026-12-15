@@ -108,7 +108,7 @@ describe('three stations: Progress, Readiness decision, Record the release', () 
     expect(within(status).getByRole('radio', { name: 'Missing' }).getAttribute('aria-checked')).toBe('true');
     expect(within(status).getByRole('radio', { name: 'Ready' }).getAttribute('aria-checked')).toBe('false');
     // Ready and Missing are read only: the other choice is off, and setting one by hand reads PSL to confirm
-    expect((within(status).getByRole('radio', { name: 'Ready' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(status).getByRole('radio', { name: 'Ready' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText(/Setting a check by hand: PSL to confirm\./)).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Planning sources current, what Tola found' }).textContent).toBe('The record on file is not for the current scope');
     expect(screen.getByRole('group', { name: 'Issue register reviewed, what Tola found' }).textContent).toBe('Not checked yet');
@@ -188,7 +188,7 @@ describe('on a phone', () => {
     expect(screen.getByRole('radiogroup', { name: 'Planning exit decided, status' })).toBeTruthy();
     expect(readFileSync('src/features/delivery-release/release.css', 'utf8')).toMatch(/@media \(max-width: 719\.98px\)[^]*\.st-owner/);
     // every tap target is at least 44 high on a phone
-    expect(readFileSync('src/features/stations/stations.css', 'utf8')).toMatch(/\.st-choice \{ min-height: 44px/);
+    expect(readFileSync('src/features/stations/stations.css', 'utf8')).toMatch(/\.st-row \.psl-btn \{ min-width: 44px; min-height: 44px/);
   });
 });
 

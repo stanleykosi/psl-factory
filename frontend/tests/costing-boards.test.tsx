@@ -111,7 +111,7 @@ describe('the running costs', () => {
     expect(within(strip).getByText('Tola’s amounts')).toBeTruthy();
     const rows = strip.querySelectorAll('.sl-cost');
     expect([...rows].map((r) => r.querySelector('.sl-cost__label')?.textContent)).toEqual(['Cloud hosting', 'SMS/WhatsApp']);
-    expect([...rows].every((r) => r.querySelector('.sl-money input') && r.querySelector('.sl-money__sign')?.textContent === '₦')).toBe(true);
+    expect([...rows].every((r) => r.querySelector('.st-money input') && r.querySelector('.st-money .psl-affix')?.textContent === '₦')).toBe(true);
     expect((within(strip).getByRole('textbox', { name: /Cloud hosting/ }) as HTMLInputElement).value).toBe('250,000');
     fireEvent.click(within(strip).getByRole('button', { name: 'Show the 2 costs at ₦0' }));
     expect(strip.querySelectorAll('.sl-cost')).toHaveLength(4);
@@ -150,7 +150,7 @@ describe('a ₦ amount box', () => {
     const strip = await screen.findByRole('group', { name: 'Running costs' });
     fireEvent.click(within(strip).getByRole('button', { name: /Show the 2 costs/ }));
     const boxes = within(strip).getAllByRole('textbox');
-    expect(boxes.every((b) => b.closest('.sl-money') && b.getAttribute('inputmode') === 'decimal')).toBe(true);
+    expect(boxes.every((b) => b.closest('.st-money') && b.getAttribute('inputmode') === 'decimal')).toBe(true);
   });
 });
 

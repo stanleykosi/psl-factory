@@ -21,11 +21,15 @@ export type MoneyFieldProps = FieldText & {
   /** A contract amount: shown, not editable; the hint says where it came from. */
   readOnly?: boolean;
   disabled?: boolean;
+  /** The label is read but not drawn, where the layout already names the field. */
+  hideLabel?: boolean;
+  /** An example shown while the box is empty ("PSL to confirm"). */
+  placeholder?: string;
   id?: string;
   fieldClassName?: string;
 };
 
-export function MoneyField({ label, optional, hint, error, value, onChange, allowUnknown = false, readOnly = false, disabled = false, id, fieldClassName }: MoneyFieldProps) {
+export function MoneyField({ label, optional, hint, error, value, onChange, allowUnknown = false, readOnly = false, disabled = false, hideLabel = false, placeholder, id, fieldClassName }: MoneyFieldProps) {
   const ids = useFieldIds(id, { hint, error });
   const input = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
@@ -59,7 +63,7 @@ export function MoneyField({ label, optional, hint, error, value, onChange, allo
   if (value === null) {
     return (
       <div className={cx('psl-field', fieldClassName)}>
-        <FieldLabel id={ids.label} label={label} optional={optional} />
+        <FieldLabel id={ids.label} label={label} optional={optional} hidden={hideLabel} />
         <span className="psl-input is-readonly" role="group" aria-labelledby={ids.label} aria-describedby={ids.describedBy}>
           <span className="psl-unknown">Unknown</span>
         </span>
@@ -77,7 +81,7 @@ export function MoneyField({ label, optional, hint, error, value, onChange, allo
 
   return (
     <div className={cx('psl-field', fieldClassName)}>
-      <FieldLabel htmlFor={ids.control} id={ids.label} label={label} optional={optional} />
+      <FieldLabel htmlFor={ids.control} id={ids.label} label={label} optional={optional} hidden={hideLabel} />
       <span className={cx('psl-input psl-input--money cmp-wrapped', error && 'is-error', readOnly && 'is-readonly', disabled && 'is-disabled')}>
         <span className="psl-affix" aria-hidden="true">
           ₦
@@ -91,6 +95,7 @@ export function MoneyField({ label, optional, hint, error, value, onChange, allo
           value={group(value)}
           readOnly={readOnly}
           disabled={disabled}
+          placeholder={placeholder}
           aria-invalid={error ? true : undefined}
           aria-describedby={ids.describedBy}
           onChange={change}

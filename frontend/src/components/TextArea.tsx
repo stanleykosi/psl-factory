@@ -19,10 +19,12 @@ export type TextAreaProps = Omit<ComponentPropsWithRef<'textarea'>, 'children' |
     limit?: number;
     /** Start at one line, as the board draws it. */
     oneLine?: boolean;
+    /** The label is read but not drawn, where the layout already names the field. */
+    hideLabel?: boolean;
     fieldClassName?: string;
   };
 
-export function TextArea({ label, optional, hint, error, limit, oneLine = false, id, className, fieldClassName, value, ref: outer, ...rest }: TextAreaProps) {
+export function TextArea({ label, optional, hint, error, limit, oneLine = false, hideLabel = false, id, className, fieldClassName, value, ref: outer, ...rest }: TextAreaProps) {
   const ids = useFieldIds(id, { hint, error });
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const over = limit !== undefined && value.length > limit;
@@ -39,7 +41,7 @@ export function TextArea({ label, optional, hint, error, limit, oneLine = false,
 
   return (
     <div className={cx('psl-field', fieldClassName)}>
-      <FieldLabel htmlFor={ids.control} id={ids.label} label={label} optional={optional} />
+      <FieldLabel htmlFor={ids.control} id={ids.label} label={label} optional={optional} hidden={hideLabel} />
       <textarea
         {...rest}
         ref={(el) => {

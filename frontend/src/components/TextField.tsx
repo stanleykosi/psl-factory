@@ -11,14 +11,16 @@ export type TextFieldProps = Omit<ComponentPropsWithRef<'input'>, 'children'> &
   FieldText & {
     /** 48px with 15px text, for phone screens. */
     phone?: boolean;
+    /** The label is read but not drawn, where the layout already names the field. */
+    hideLabel?: boolean;
     fieldClassName?: string;
   };
 
-export function TextField({ label, optional, hint, error, phone = false, id, className, fieldClassName, type = 'text', ...rest }: TextFieldProps) {
+export function TextField({ label, optional, hint, error, phone = false, hideLabel = false, id, className, fieldClassName, type = 'text', ...rest }: TextFieldProps) {
   const ids = useFieldIds(id, { hint, error });
   return (
     <div className={cx('psl-field', fieldClassName)}>
-      <FieldLabel htmlFor={ids.control} id={ids.label} label={label} optional={optional} />
+      <FieldLabel htmlFor={ids.control} id={ids.label} label={label} optional={optional} hidden={hideLabel} />
       <input
         {...rest}
         id={ids.control}

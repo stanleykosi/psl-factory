@@ -176,10 +176,7 @@
 .sl-whyrow .sl-why { margin: 0; }
 .sl-why--agent { flex-direction: row; align-items: flex-start; gap: var(--space-3); }
 .sl-why__text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.sl-money { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; }
-.sl-money__sign { font-family: var(--font-mono); color: var(--ink-muted); }
-.sl-money input { box-sizing: border-box; width: 132px; height: 40px; padding: 0 var(--space-2); border: 2px solid var(--ink); background: var(--surface); color: var(--ink); font-family: var(--font-mono); font-size: 15px; font-variant-numeric: tabular-nums; text-align: right; }
-.sl-money input:focus-visible, .sl-ms input:focus-visible, .sl-stage .psl-input:focus-visible { outline: none; border-color: var(--focus); }
+.sl-ms input:focus-visible, .sl-stage .psl-input:focus-visible { outline: none; border-color: var(--focus); }
 .sl-costs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-6); margin: 0; padding: 0 var(--space-4); list-style: none; }
 .sl-costs[hidden] { display: none; }
 .sl-cost { display: flex; align-items: center; gap: var(--space-3); min-height: 56px; border-bottom: 1px solid var(--rule-soft); }
@@ -237,7 +234,6 @@
 }
 @media (max-width: 719.98px) {
   .sl-costs { padding: 0 var(--space-4); }
-  .sl-money input { height: 44px; width: 120px; }
   .sl-mslist .sl-ms { flex-wrap: wrap; padding-top: var(--space-2); padding-bottom: var(--space-2); }
   .sl-ms__name { flex: 1 1 100%; }
   .sl-price, .sl-stage, .sl-colhead--3, .sl-what { grid-template-columns: minmax(0, 1fr) auto; }
