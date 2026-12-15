@@ -109,9 +109,11 @@ class JourneyMixin:
                                                     owner.pk, self.rev(case))
         self.templates[key] = templates
         self.recipients[key] = recipient
-        # Demo value (10 Dec 2026, design engineer): no client-audience recipient, because a PSL user can never stand in for
-        # the client. Sending is not set up, so the PM records every client send (who, how, where, when). The setting
-        # rejects an empty list, so it stays unset here (the leadership step adds its own internal recipients later).
+        # The setting rejects an empty list, so the seed registers the demo's own client contact as the recipient while the
+        # bid is built. (10 Dec 2026: the live demo has the PM record every client send, see demo_pm_records_sends.)
+        ref = register_reference(self.admin, case.pk, f'psl-demo:recipient:{key}', 'schema:psl/document-recipient/v1',
+                                 {'audience': 'client', 'user_id': recipient.pk}, owner.pk)
+        self.activate(case, owner, 'D11.recipient_grant_refs', [ref.ref])
         self.artifact(case, owner, 'D11.template_storage_retention_rules', 'schema:psl/document-storage/v1', {
             'template_ids': [template.pk for template in templates.values()],
             'repository': 'internal-versioned', 'retention_days': 30})
