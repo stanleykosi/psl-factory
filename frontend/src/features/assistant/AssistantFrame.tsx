@@ -34,7 +34,8 @@ export function AssistantFrame({ children }: { children: ReactNode }) {
 function AuthorizedAssistant({ me, children }: { me: Me; children: ReactNode }) {
   const pathname = usePathname() ?? '/assistant';
   const phone = useIsPhone();
-  const list = useConversationList();
+  const [view, setView] = useState({ me, revision: 0 });
+  const list = useConversationList(view.revision);
   const [sheet, setSheet] = useState(false);
   const historyPicker = useRef<HTMLButtonElement>(null);
   const [creating, setCreating] = useState<{ agent?: AgentName }>();
@@ -42,11 +43,19 @@ function AuthorizedAssistant({ me, children }: { me: Me; children: ReactNode }) 
   const openNew = useCallback((preset?: { agent?: AgentName }) => setCreating(preset ?? {}), []);
   const [first, setFirst] = useState<{ owner: Me; data: Conversation }>();
   const handoff = useCallback((data?: Conversation) => setFirst(data && { owner: me, data }), [me]);
+  if (view.me !== me) {
+    // A different sign-in remounts the shell. On the same sign-in, keep the
+    // composer but re-read the list and thread, including their permissions.
+    setView({ me, revision: view.revision + 1 });
+    setCreating(undefined);
+    setSheet(false);
+    setFirst(undefined);
+  }
   const agents = me.assistant_agents;
   const value = useMemo(() => ({
-    me, agents: agents ?? [], list, openNew, showList, handoff,
+    me, viewRevision: view.revision, agents: agents ?? [], list, openNew, showList, handoff,
     first: first?.owner === me ? first.data : undefined,
-  }), [me, agents, list, openNew, showList, handoff, first]);
+  }), [me, view.revision, agents, list, openNew, showList, handoff, first]);
 
   const current = /^\/assistant\/([^/]+)/.exec(pathname)?.[1];
   const currentId = current ? decodeURIComponent(current) : undefined;

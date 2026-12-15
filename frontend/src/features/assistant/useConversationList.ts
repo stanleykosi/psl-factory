@@ -39,8 +39,12 @@ function reflects(row: ConversationRow, change: HistoryChange) {
   }
 }
 
-export function useConversationList() {
-  const [state, setState] = useState<ListState>({ status: 'loading' });
+export function useConversationList(viewRevision = 0) {
+  const [loaded, setLoaded] = useState<{ revision: number; data: ListState }>({
+    revision: viewRevision, data: { status: 'loading' },
+  });
+  const state: ListState = loaded.revision === viewRevision ? loaded.data : { status: 'loading' };
+  const revision = useRef(viewRevision);
   const [archived, setArchived] = useState(false);
   const [pending, setPending] = useState<string>();
   const current = useRef<ListState>({ status: 'loading' });
@@ -49,9 +53,10 @@ export function useConversationList() {
   const saving = useRef(false);
   const mounted = useRef(true);
   const publish = useCallback((next: ListState) => {
+    if (revision.current !== viewRevision) return;
     current.current = next;
-    setState(next);
-  }, []);
+    setLoaded({ revision: viewRevision, data: next });
+  }, [viewRevision]);
 
   const load = useCallback(async (more: boolean) => {
     const previous = current.current;
@@ -95,12 +100,14 @@ export function useConversationList() {
   const refresh = useCallback(() => load(false), [load]);
   useEffect(() => {
     mounted.current = true;
+    revision.current = viewRevision;
+    current.current = { status: 'loading' };
     void refresh();
     return () => {
       mounted.current = false;
       reading.current?.abort();
     };
-  }, [refresh]);
+  }, [refresh, viewRevision]);
 
   function select(next: boolean) {
     if (view.current.archived === next) return;
@@ -117,14 +124,14 @@ export function useConversationList() {
     setPending(id);
     try {
       const result = await organizeConversation(id, change);
-      if (!mounted.current) return UNSURE;
+      if (!mounted.current || revision.current !== viewRevision) return UNSURE;
       if (result.kind === 'refused') throw result.error;
       let updated = result.kind === 'ok' ? result.data : undefined;
       if (updated?.conversation_id !== id || !reflects(updated, change)) {
         // A lost reply is checked once, with no second write. Keep message
         // bodies and attachments out of the history list.
         const detail = await fetchConversation(id);
-        if (!mounted.current || detail.conversation_id !== id || !reflects(detail, change)) return UNSURE;
+        if (!mounted.current || revision.current !== viewRevision || detail.conversation_id !== id || !reflects(detail, change)) return UNSURE;
         updated = { ...row, pinned: detail.pinned, archived: detail.archived, can_rename: detail.can_rename,
           custom_title: detail.custom_title, topic: detail.topic, updated_at: detail.updated_at };
       }
@@ -137,7 +144,7 @@ export function useConversationList() {
       void refresh();
       return undefined;
     } catch (error) {
-      if (!mounted.current) return UNSURE;
+      if (!mounted.current || revision.current !== viewRevision) return UNSURE;
       if (error instanceof ApiError) {
         if (error.kind === 'unauthenticated') {
           reading.current?.abort();

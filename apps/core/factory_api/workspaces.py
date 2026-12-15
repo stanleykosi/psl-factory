@@ -4,6 +4,7 @@ from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.utils.dateparse import parse_datetime
 
 from apps.agents.assistant import PERSONAS, cases_for
@@ -49,7 +50,8 @@ def project_for(actor, case_id):
 @endpoint(response=obj({
     'name': TEXT, 'work_desk_url': TEXT, 'destinations': array(DESTINATION), 'startable_lines': array(TEXT),
     'csrf_token': TEXT, 'assistant_agents': array(choice(*PERSONAS)), 'positions': array(POSITION, limit=50),
-}), summary='Bootstrap the same-origin Django session')
+    'viewer_scope': TEXT,
+}, optional=('viewer_scope',)), summary='Bootstrap the same-origin Django session')
 @read_observation
 def me(request):
     from apps.core import client_directory
@@ -83,6 +85,11 @@ def me(request):
         'startable_lines': [line['definition'] for line in menu_lines(intake_options(actor),reports)] + [
             'finance-report-'+r['kind']+'/v1' for r in reports] + (['finance-payments/v1'] if reports else []),
         'csrf_token': get_token(request), 'assistant_agents': personas,
+        # A UI lifetime marker only. Never accepted as a credential or an
+        # authority. Another sign-in, including the same user, starts fresh.
+        'viewer_scope': salted_hmac(
+            'psl.viewer-scope.v1', f'{actor.pk}:{request.session.session_key or ""}', algorithm='sha256',
+        ).hexdigest(),
         # A person placed in several workspaces for one position (the PMO Lead on each escalation) shows it once.
         'positions': list({position['name']: position for position in reversed(positions)}.values())[::-1],
     }

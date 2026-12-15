@@ -117,7 +117,7 @@ def ledger_followup(question, previous):
 
 def saved_selection(question, previous):
     """Only a deliberate read can move a private preview to its separate saved version."""
-    if previous.get('stage') not in ('gaps', 'preview', 'interim', 'ledger'):
+    if previous.get('stage') not in ('gaps', 'preview', 'interim', 'ledger', 'template_match'):
         return None
     match = re.fullmatch(r'(?:please )?(?:open|show|inspect|view|read|select)(?: me)? (?:the )?(?:current )?'
                          r'saved (?:report|version|edition)(?: (?:v|version )?([1-9]\d{0,8}))?(?: please)?', text(question))
@@ -167,13 +167,19 @@ def briefing(question, previous):
                r'(?:in|to) (?:3|three|a few) (?:bullet points|bullets|sentences|lines)', q)
 
 
+def full_month(q, previous):
+    return bool(previous.get('cutoff') and previous.get('stage') in ('gaps', 'preview', 'interim', 'ready')
+                and re.fullmatch(r'(?:(?:please|now) )?(?:(?:check|show(?: me)?|use|what about|switch to|go back to) )?'
+                                 r'(?:the )?(?:full|whole|entire) month(?: please)?', q))
+
+
 def matches(question, previous):
     """Keep specialised controls from swallowing invoice work and free-form questions."""
     q = text(question)
     stage = previous.get('stage')
     if stage == 'cancelled':
         stage = None
-    if briefing(question, previous) or books_readiness(question) or saved_selection(question, previous) is not None:
+    if full_month(q, previous) or briefing(question, previous) or books_readiness(question) or saved_selection(question, previous) is not None:
         return True
     if stage and has(r'what do i have|what.s on my plate|my work|dashboard|to.do|start (?:a |the )?process', q) and not has(REPORT, q):
         return False
@@ -324,7 +330,7 @@ def confirmed(q, action):
     return q == text(CONFIRM[action])
 
 
-def intent(question, previous, hint=None):
+def intent(question, previous, hint=None, *, template=False):
     """Resolve navigation from user words. Hints may narrow a read but cannot trigger a command."""
     q = text(question)
     hint = hint or {}
@@ -364,7 +370,7 @@ def intent(question, previous, hint=None):
     if brief:
         action = 'brief'
         kind = name or ('accounts' if has('finance|financial', q) else kind or 'accounts')
-    elif books_readiness(question):
+    elif books_readiness(question) or full_month(q, previous):
         action = 'readiness'
     elif has(r"don['’]t|do not|never|cancel", q):
         action = 'summary'
@@ -378,7 +384,7 @@ def intent(question, previous, hint=None):
         action = 'upload_workbook'
     elif stage == 'comparison' and has('download|export|excel|copy|file link', q):
         action = 'download'
-    elif has(r'compare|comparison|versus|vs|what (?:has )?changed|month.?on.?month|month.?over.?month', q):
+    elif not template and has(r'compare|comparison|versus|vs|what (?:has )?changed|month.?on.?month|month.?over.?month', q):
         action = 'compare'
     elif has(r'watch|resume (?:when|once)|when the (?:data|inputs|records|files) arrive', q):
         action = 'watch'
@@ -432,11 +438,13 @@ def intent(question, previous, hint=None):
             month = hint['period']
     if has('latest|most recent|other month|different month|another month|change (?:the )?(?:month|period)', q) and not periods:
         month, cutoff = '', ''
+    if full_month(q, previous):
+        cutoff = ''
     if month == today.strftime('%Y-%m') and not cutoff and kind != 'forecast':
         cutoff = today.isoformat()
     return dict(action=action, kind=kind or '', period=month, cutoff=cutoff,
                 concise=action == 'brief' and has(r'shorter|short version|concise|three (?:lines|sentences)|3 lines', q),
-                day_explicit=bool(explicit_period[1] if explicit_period else previous.get('day_explicit')),
+                day_explicit=bool(cutoff and (explicit_period[1] if explicit_period else previous.get('day_explicit'))),
                 other=periods[1][0] if len(periods) == 2 else previous.get('other', '') if stage == 'workspace' else '',
                 other_cutoff=periods[1][1] if len(periods) == 2 else previous.get('other_cutoff', '') if stage == 'workspace' else '',
                 latest=has('latest|most recent', q), time_explicit=bool(explicit_period))

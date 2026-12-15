@@ -120,6 +120,53 @@ async function ask(id, text, pattern, kind) {
   assert(layout.reachable, 'composer out of reach');
   return {answer, reply};
 }
+// Exercise only this disposable browser context. Sign out the test user
+// from a second tab, then make the hidden tab recheck its real session.
+async function logoutSession() {
+  const token=await fetch('/api/v1/session').then(r=>r.json());
+  const csrf=token.csrf_token||token.csrf;
+  if(!csrf) return false;
+  const response=await fetch('/api/v1/session/logout',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:'{}'});
+  return response.ok;
+}
+
+async function privateTabCheck() {
+  current='tab resume';
+  const sent=turnPosts;
+  const draft='Keep this unsent while the tab is away.';
+  await input.fill(draft);
+  const before = await page.locator('.as-turn').count();
+  assert(before>0 && openedId);
+  // Headless Chromium does not change document visibility on tab focus.
+  const resume=()=>page.evaluate(()=>{document.dispatchEvent(new Event('visibilitychange'));});
+  const response=(path)=>page.waitForResponse(r=>new URL(r.url()).pathname===path && r.request().method()==='GET');
+  const [me, detail, history]=await Promise.all([
+    response('/api/v1/me'),response('/api/v1/assistant/conversations/'+openedId),
+    response('/api/v1/assistant/conversations'),resume(),
+  ]);
+  assert(me.ok() && detail.ok() && history.ok());
+  assert(/^[0-9a-f]{64}$/.test((await me.json()).viewer_scope));
+  await input.waitFor({state:'visible'});
+  assert.equal(await input.inputValue(), draft);
+  assert.equal(await page.locator('.as-turn').count(), Math.min(sent,30));
+  assert.equal(turnPosts,sent);
+  output(current,{sameDraft:true,checkedHistory:true,checkedThread:true});
+  current='other tab sign-out';
+  const other=await context.newPage();
+  await other.goto(origin+'/legal/privacy',{waitUntil:'domcontentloaded'});
+  assert.equal(new URL(other.url()).origin,origin);
+  assert(await other.evaluate(logoutSession));
+  signedIn=false;
+  const [check]=await Promise.all([response('/api/v1/me'),resume()]);
+  assert.equal(check.status(),401);
+  await page.getByRole('link',{name:'Sign in',exact:true}).first().waitFor();
+  assert.equal(await page.locator('.as-turn, .as-entry, .as__composer').count(),0);
+  assert.equal(turnPosts,sent);
+  await other.close();
+  output(current,{privateRows:0,additionalMessages:0});
+  output('logout',{ok:true});
+}
+
 async function organizeThisTest() {
   // Only the fresh conversation opened by this run may be renamed or archived.
   assert(/^[a-f0-9-]{36}$/.test(openedId));
@@ -462,6 +509,11 @@ try {
         await ask('ledger follow-up','Which account is missing a number?',/no linked number|every returned trial balance/i,'reports');
         await ask('explain report','Explain the profit',/income|profit|loss/i,'reports');
         await ask('interim report','Check management accounts as of today',/through|interim|month|inputs/i,'reports');
+        const dated=await ask('earlier cutoff','Check management accounts as of 15 '+lastMonth,/through|cutoff|interim/i,'reports');
+        assert(!dated.reply.started_work_id && dated.answer.includes('15 '+lastMonth));
+        const explanation=await ask('cutoff explanation','Explain the profit',/Full-month Finance figures are excluded/i,'reports');
+        assert(explanation.answer.includes('15 '+lastMonth));
+        assert(!explanation.reply.result.metrics.some(m=>m.detail?.startsWith('Finance · ')));
       }
       if(live && mode==='reports') {
         for(const [label,query] of [['units','Check the business unit report for last month'],
@@ -595,6 +647,7 @@ try {
     output(current,{earlier:turnPosts-30, readOnly:true});
   }
   if (live) await organizeThisTest();
+  if (live && !small && agent==='chidi' && mode==='full') await privateTabCheck();
   assert.equal(appErrors,0);
   output('complete',{ok:true});
 } catch(error) {
@@ -609,13 +662,7 @@ try {
   process.exitCode=1;
 } finally {
   if(signedIn) {
-    const closed=await page.evaluate(async()=>{
-      const token=await fetch('/api/v1/session').then(r=>r.json());
-      const csrf=token.csrf_token||token.csrf;
-      if(!csrf) return false;
-      const response=await fetch('/api/v1/session/logout',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:'{}'});
-      return response.ok;
-    }).catch(()=>false);
+    const closed=await page.evaluate(logoutSession).catch(()=>false);
     output('logout',{ok:closed});
     if(!closed) process.exitCode=1;
   }

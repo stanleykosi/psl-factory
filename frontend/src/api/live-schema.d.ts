@@ -8534,6 +8534,7 @@ export interface operations {
                             invite_url: string | null;
                             manage_url: string | null;
                         }[];
+                        viewer_scope?: string;
                     };
                 };
             };

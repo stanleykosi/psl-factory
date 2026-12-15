@@ -14,7 +14,7 @@ export type Attachment = {
   id: string; kind: 'document' | 'image'; name: string; src: string; caseId: string;
   state: 'uploading' | 'ready' | 'error'; error?: string; uploadId?: number;
 };
-export type Pending = { id: string; text: string; at: string; sending: boolean };
+export type Pending = { id: string; text: string; at: string; phase: 'sending' | 'checking' | 'received' };
 type Props = {
   working: boolean;
   listChanged: () => void;
@@ -113,7 +113,9 @@ export function useSend(props: Props) {
   useEffect(() => () => live.current.forEach(release), []);
 
   async function submit(again?: string) {
-    if (writing.current || busy || restricted || signedOut || (again === undefined ? !canSend : !again.trim())) return;
+    // Only the new-chat page has single-press, read-only starters. An existing
+    // conversation must always send the person's reviewed composer contents.
+    if (writing.current || busy || restricted || signedOut || (again === undefined ? !canSend : !home || !again.trim())) return;
     writing.current = true;
     setError(undefined);
     setSetup(false);
@@ -138,10 +140,11 @@ export function useSend(props: Props) {
     }
     const { id, key } = action.current;
     if (home && again !== undefined) setText(sent.text);
-    setPending({ id: key, text: sent.text, at: new Date().toISOString(), sending: true });
+    setPending({ id: key, text: sent.text, at: new Date().toISOString(), phase: 'sending' });
     try {
       home?.prepare(id);
       const result = await postMessage(id, { ...sent, idempotency_key: key });
+      if (!present.current) return;
       if (result.kind === 'refused') {
         const { kind, message } = result.error;
         if (kind === 'unauthenticated') return setSignedOut(true);
@@ -152,11 +155,13 @@ export function useSend(props: Props) {
       }
       const accepted = result.kind === 'ok' ? result.data : undefined;
       let message = accepted?.message?.id === key ? accepted.message : undefined;
+      const acknowledged = accepted?.message_id === key && (!accepted.message || !!message);
       let row = accepted?.conversation;
       if (home) {
         // Never hand another thread, agent or turn to the destination page. A lost
         // or incomplete acknowledgement can only be recovered through a read.
-        if (accepted?.message_id !== key || !isOpening(row, id, home.agent) || (accepted.message && !message)) {
+        if (!acknowledged || !isOpening(row, id, home.agent)) {
+          setPending((current) => current && { ...current, phase: 'checking' });
           try {
             const latest = await fetchConversation(id);
             if (!isOpening(latest, id, home.agent) || latest.messages?.[0]?.id !== key) return setError(OPEN_UNSURE);
@@ -169,25 +174,24 @@ export function useSend(props: Props) {
             return setError(OPEN_UNSURE);
           }
         }
-      } else if (result.kind === 'unsure' && 'reload' in props) {
+      } else if (!acknowledged && 'reload' in props) {
+        setPending((current) => current && { ...current, phase: 'checking' });
         const latest = await props.reload();
         if (!latest?.messages.some((item) => item.id === key)) return setError(SEND_UNSURE);
       }
       action.current = undefined;
-      if (again === undefined || home) {
-        // Preserve anything typed while this request was in flight.
-        const original = again === undefined ? text : sent.text;
-        setText((current) => current === original ? '' : current);
-        setSources([]);
-        images.forEach(release);
-        setImages([]);
-      }
+      // Preserve anything typed while this request was in flight.
+      const original = again === undefined ? text : sent.text;
+      setText((current) => current === original ? '' : current);
+      setSources([]);
+      images.forEach(release);
+      setImages([]);
       if (present.current && home && row) {
         home.open(row, message);
-      } else if (present.current && 'append' in props && result.kind === 'ok') {
+      } else if (present.current && 'append' in props && acknowledged) {
         if (message) props.append(message);
         else {
-          setPending((current) => current && { ...current, sending: false });
+          setPending((current) => current && { ...current, phase: 'received' });
           const updated = await props.reload();
           if (!updated?.messages.some((item) => item.id === key)) setError('Your question was received. Reload to see the answer.');
         }

@@ -16,7 +16,7 @@ from apps.core.models import Audit, Case
 from apps.finance import ledger_layout, report_ledger
 from apps.finance.report_books import Book
 from apps.finance.report_models import (
-    ReportEdition, ReportInput, ReportLedgerReading, ReportLedgerSource, ReportPreparation,
+    ReportAction, ReportEdition, ReportInput, ReportLedgerReading, ReportLedgerSource, ReportPreparation,
 )
 from apps.identity import teams
 from apps.identity.team_models import StaffMembership
@@ -40,6 +40,7 @@ class TemplateCheckChat(TestCase):
     setUpTestData = classmethod(sample.setUpTestData.__func__)
     post, url, supply = sample.post, sample.url, sample.supply
     snapshot, preview = sample.snapshot, sample.preview
+    operating, finances, generate = sample.operating, sample.finances, sample.generate
 
     def setUp(self):
         self.sample.setUp(self)
@@ -190,6 +191,50 @@ class TemplateCheckChat(TestCase):
         audit = Audit.objects.get(action='finance.chat_template_check_exported')
         self.assertEqual(audit.actor_id, self.lead.pk)
         self.assertEqual(audit.data['signature'], self.state(card)['reading'])
+        self.no_finance_writes()
+
+    def test_compare_to_template_uses_the_requested_month_and_rejects_two_named_periods(self):
+        self.match()
+        self.payload.update(period='2026-02', start='2026-02-01', through='2026-02-28')
+        for account in self.payload['accounts']:
+            if account['monthly']:
+                account['monthly'].append(None)
+        self.capture.side_effect = lambda *args: deepcopy(self.payload)
+        result = self.finish(self.send('Compare QuickBooks to the template for February 2026'))
+        self.assertEqual(self.capture.call_args.args[2], '2026-02')
+        self.assertEqual(self.state(result)['period'], '2026-02')
+        self.assertNotIn('other', self.state(result))
+        self.assertIn('2026-02-28', result['answer'])
+        self.assertIn('February 2026', self.download(result).label('Template check', 'A1'))
+        prompt = self.finish(self.send('Compare QuickBooks to the template for January and February 2026'))
+        self.assertEqual(self.state(prompt)['stage'], 'period')
+        self.assertEqual(self.capture.call_count, 2)
+        self.no_finance_writes()
+
+    def test_open_saved_report_suggestion_from_template_explicitly_selects_the_separate_edition(self):
+        self.finances()
+        draft = self.generate('accounts')
+        self.match()
+        blocked = self.finish(self.send('Can I approve this?'))
+        self.assertEqual(blocked['result']['status'], 'No decision taken')
+        self.assertIn('Open saved report v1', blocked['result']['suggestions'])
+        mismatch = self.finish(self.send('Open saved report v9'))
+        self.assertNotIn('edition', self.state(mismatch))
+        selected = self.finish(self.send('Open saved report v1'))
+        self.assertEqual(self.state(selected)['edition'], draft['id'])
+        self.assertEqual(self.state(selected)['stage'], 'edition')
+        self.assertEqual(selected['result']['status'], 'Draft')
+        self.assertFalse(ReportAction.objects.exists())
+        self.assertEqual(self.capture.call_count, 1)
+
+    def test_account_and_month_questions_do_not_recompute_unchanged_finance_figures(self):
+        first = self.match()
+        with patch('apps.finance.generation.Run.calculate', side_effect=AssertionError('unneeded calculation')):
+            for query in ('Which accounts did not match?', 'Show sales by month'):
+                reply = self.send(query)
+                self.assertEqual(self.state(reply)['reading'], self.state(first)['reading'])
+                self.assertEqual(reply['status'], 'answered')
+        self.assertEqual(self.capture.call_count, 1)
         self.no_finance_writes()
 
     def test_follow_ups_keep_same_date_and_workbook_without_calling_the_provider(self):

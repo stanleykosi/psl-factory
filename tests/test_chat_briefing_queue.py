@@ -4,6 +4,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 from apps.agents import chat_briefing
+from apps.core.project_list import _counts
 from apps.pmo import delivery, sow_sent
 from apps.workflows import factory, factory_views
 from tests import test_factory_delivery, test_factory_engagement, test_factory_planning
@@ -41,6 +42,11 @@ class PmoBriefing(SignedSow, TestCase):
             self.assertEqual(factory_views.exception_inbox_row(brief, work.status),
                              factory_views.exception_inbox_row(full, work.status))
             self.assertFalse(any(q['sql'].lstrip().startswith(('INSERT', 'UPDATE', 'DELETE')) for q in brief_reads))
+            with CaptureQueriesContext(connection) as counted_reads:
+                counts = _counts(f.actor, [work], with_decision)
+            self.assertEqual(counts, (int(bool(factory_views.decision_inbox_row(full))),
+                                      int(bool(factory_views.exception_inbox_row(full, work.status)))))
+            self.assertLess(len(counted_reads), len(full_reads))
         work.refresh_from_db()
         self.assertEqual(work.revision, revision)
 
@@ -54,6 +60,8 @@ class PmoBriefing(SignedSow, TestCase):
         with CaptureQueriesContext(connection) as brief_reads:
             self.assertTrue(chat_briefing._settled_pmo_line(actor, work))
         self.assertLess(len(brief_reads), len(full_reads))
+        with self.assertNumQueries(0):
+            self.assertEqual(_counts(actor, [work], False), (0, 0))
 
     def test_accepted_planning_outputs_are_quiet_only_after_verification(self):
         f = test_factory_planning.setup()

@@ -30,7 +30,7 @@ export function badgeState(lastStatus: string | null | undefined): BadgeState | 
 }
 
 export const HELD_TEXT = 'I couldn’t complete this. Try again, or check that you still have access to this project.';
-export const CHANGED_TEXT = 'The records changed since I answered. Ask again for a current answer.';
+export const CHANGED_TEXT = 'The records changed since I answered. Review your message before sending it again. Replies apply to the latest request.';
 export const CANT_TEXT = 'I can’t answer this.';
 
 export type MessageState =

@@ -1,1 +1,1 @@
-{"name":"Sample Person","work_desk_url":"/retired/","destinations":[],"startable_lines":[],"csrf_token":"mock-csrf-none","assistant_agents":[],"positions":[]}
+{"name":"Sample Person","work_desk_url":"/retired/","destinations":[],"startable_lines":[],"viewer_scope":"fixture-none-session","csrf_token":"mock-csrf-none","assistant_agents":[],"positions":[]}

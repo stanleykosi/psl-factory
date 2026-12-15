@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Revalidate identity and time boundaries
+
+Use an opaque, per-sign-in marker in the typed profile. A display name can belong to two people. Mask dialogs and conversation content during the check. A changed session cannot inherit a previous person’s draft. Keep user decisions explicit when the prior request may have reached the server. For a mid-month cutoff only matching dated observations can support amounts. Reading an existing edition is a separate action. Listing projects uses the same decision predicates and grants as the queue.
+
 ## 15 December 2026 · One sales source and a signed predecessor
 
 Postings supply dated amounts. Delivery evidence, chargeable activity and Finance's review determine the customer, reporting unit, product and date earned. A journal description is a search aid only. Offer an exact match from a previous review as a suggestion. Do not guess rates, volumes, new business units or the effect of a classification conflict.

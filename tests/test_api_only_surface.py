@@ -19,6 +19,27 @@ class ApiOnlySurfaceTests(TestCase):
         cls.actor, cls.case, cls.work = (data[key] for key in ('actor', 'case', 'work'))
         cls.outsider, _ = setup_case(username='api-only-outsider')
 
+    def test_shell_identifies_a_session_without_exposing_its_cookie_or_relying_on_a_display_name(self):
+        def read():
+            response = self.client.get('/api/v1/me')
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('no-store', response.headers['Cache-Control'])
+            value = response.json()
+            self.assertNotIn(self.client.session.session_key, response.content.decode())
+            self.assertRegex(value['viewer_scope'], r'^[0-9a-f]{64}$')
+            return value
+
+        self.client.force_login(self.actor)
+        opened = read()
+        refreshed = read()
+        self.assertNotEqual(opened['csrf_token'], refreshed['csrf_token'])
+        self.assertEqual(opened['viewer_scope'], refreshed['viewer_scope'])
+        self.client.logout()
+        self.client.force_login(self.actor)
+        self.assertNotEqual(opened['viewer_scope'], read()['viewer_scope'])
+        self.client.force_login(self.outsider)
+        self.assertNotEqual(opened['viewer_scope'], read()['viewer_scope'])
+
     def test_openapi_health_and_signed_inbox_are_available(self):
         self.assertEqual(self.client.get('/health/').status_code, 200)
         published = self.client.get('/api/v1/openapi.json')

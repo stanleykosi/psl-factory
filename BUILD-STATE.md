@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Session boundaries and dated report answers
+
+The assistant rechecks the private list and active conversation after a tab resumes. A different sign-in resets the entire workspace. Reviewing a stale question only copies it into an empty composer. An uncertain send checks once and preserves its original request and file identities. Chidi excludes later month-end records from interim explanations and workbooks. Tola and Chidi use the lighter release queue view when counting project decisions.
+
 ## 15 December 2026 · Finance evidence and corrections
 
 In the two company reports, a Finance Lead can review a year-to-date sales sheet generated from the connected company's postings. Signed splits reconcile to each journal and to each monthly income account. Accepted rows feed the same report calculations and approved daily sales view as file intake. The sales worksheet joins the cost, position, customer debt and bank schedules as an alternative to preparing a separate source file. See [the operating guide](docs/lines/FINANCE-GENERATION.md).

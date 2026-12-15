@@ -5,7 +5,7 @@ from decimal import Decimal
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
 
@@ -160,7 +160,8 @@ class ReportChatTests(TestCase):
 
     def test_quickbooks_observations_are_separate_from_unclassified_psl_totals(self):
         run = generation.Run(self.case, '2026-01', 'accounts', self.member).calculate()
-        synthetic = dict(available=True, as_of='2026-01-15', note='Synthetic observations',
+        synthetic = dict(available=True, start='2026-01-01', end='2026-01-15',
+                         as_of='2026-01-15', note='Synthetic observations',
                          figures=[dict(label='Income', amount=None, currency='NGN', source='P&L'),
                                   dict(label='Expenses', amount='550.01', currency='NGN', source='P&L'),
                                   dict(label='Cash', amount='0', currency='NGN', source='Cash flow')])
@@ -169,9 +170,64 @@ class ReportChatTests(TestCase):
         self.assertIsNone(book.value('QuickBooks observations', 'B5'))
         self.assertEqual(book.value('QuickBooks observations', 'B6'), Decimal('550.01'))
         self.assertEqual(book.value('QuickBooks observations', 'B7'), Decimal(0))
+        with self.assertRaises(ValidationError):
+            chat_report_book.preview(run, self.case, dict(as_of='2026-01-15', cutoff='2026-01-15',
+                                                           books=dict(synthetic, end='2026-01-31')))
         self.assertIsNone(book.value('Income statement', 'H9'))
         self.assertIsNone(book.value('Income statement', 'H27'))
         self.assertFalse(ReportEdition.objects.exists())
+
+    def test_interim_draft_and_explanation_never_use_later_sales_or_month_end_balances(self):
+        self.finances()
+        self.supply('sales', '2026-01-25,LATE25,LaterCustomer,baas,verification,BaaS,1,987654,,',
+                    prior=ReportInput.objects.get(source='sales').pk)
+        for kind, sheet in [('management accounts', 'Income statement'), ('business-unit financials', 'Income stat')]:
+            with self.subTest(kind=kind):
+                gaps = self.ask(f'Generate {kind} as of 15 January 2026')
+                preview = self.ask('Go ahead anyway', gaps)
+                explained = self.ask('Explain the profit', preview)
+                guide = self.ask('Where do I get the missing inputs?', preview)
+                for item in (gaps, preview, explained, guide):
+                    self.assertNotIn('figure', item.state)
+                    self.assertNotIn('987,654', item.answer)
+                    self.assertFalse(any(m['detail'].startswith('Finance · ') for m in item.metrics))
+                    self.assertNotIn('LATE25', item.answer)
+                self.assertIn('15 January 2026', explained.answer)
+                self.assertIn('Full-month Finance figures are excluded', explained.answer)
+                self.assertIn('Check the full month', preview.suggestions)
+                book = Book(chat.download(self.chat, preview.state)[1])
+                self.assertIn(sheet, book.paths)
+                self.assertNotIn('Sheet2', book.paths)
+                self.assertNotIn('BalanceSheet', book.paths)
+                for tab in book.paths:
+                    cells = book.read(tab)
+                    self.assertNotIn('LATE25', str(cells))
+                    self.assertFalse(any(isinstance(value, Decimal) for value, _ in cells.values()))
+                full = self.ask('Check the full month', explained)
+                self.assertNotIn('cutoff', full.state)
+                self.assertTrue(any(m['detail'].startswith('Finance · ') for m in full.metrics))
+                if kind == 'management accounts':
+                    self.assertIn('987,654.00', full.answer)
+        self.assertFalse(ReportEdition.objects.exists())
+        self.assertFalse(ReportPreparation.objects.exists())
+
+    def test_dated_debt_copy_omits_customer_rows_later_settlements_and_control_until_full_month(self):
+        self.bills()
+        request = self.ask('Generate receivables as of 5 January 2026')
+        preview = self.ask('Go ahead', request)
+        detail = self.ask('Explain the outstanding debt', preview)
+        for reply in (request, preview, detail):
+            self.assertNotIn('650.00', reply.answer)
+            self.assertNotIn('650.00', str(reply.metrics))
+        book = Book(chat.download(self.chat, preview.state)[1])
+        self.assertFalse({'GL', 'Invoice Report', 'Open invoices'}.intersection(book.paths))
+        self.assertNotIn('Example', str(book.read('SUMMARY')))
+        self.assertIsNone(book.value('SUMMARY', 'B168'))
+        self.assertIsNone(book.value('SUMMARY', 'B169'))
+        full = self.ask('What about the whole month?', detail)
+        self.assertNotIn('cutoff', full.state)
+        self.assertIn('650.00', full.answer)
+        self.assertFalse(ReportPreparation.objects.exists())
 
     def test_native_preparation_then_separate_review_and_verified_download(self):
         self.bills()
@@ -266,6 +322,24 @@ class ReportChatTests(TestCase):
         self.assertFalse(ReportAction.objects.filter(action='approved').exists())
         approved = self.ask('Confirm approval', decision, conversation=lead)
         self.assertEqual(approved.state['status'], 'approved')
+
+    def test_earlier_cutoff_after_viewing_saved_version_cannot_quote_its_figures_or_status(self):
+        self.bills()
+        saved = self.generate('receivables')
+        draft = self.ask('Show January 2026 receivables')
+        self.assertIn('650.00', draft.answer)
+        dated = self.ask('What is missing as of 15 January 2026?', draft)
+        self.assertEqual(dated.state['stage'], 'gaps')
+        self.assertNotIn('650.00', dated.answer)
+        status = self.ask('Check report status', dated)
+        self.assertEqual(status.status, 'Interim check')
+        self.assertIn('15 January 2026', status.answer)
+        self.assertNotIn('edition', status.state)
+        self.assertIn('Open saved report v1', status.suggestions)
+        reopened = self.ask('Open saved report v1', status)
+        self.assertEqual(reopened.state['edition'], saved['id'])
+        self.assertNotIn('cutoff', reopened.state)
+        self.assertFalse(ReportAction.objects.exists())
 
     def test_direct_interim_review_requires_opening_the_monthly_edition(self):
         self.bills()

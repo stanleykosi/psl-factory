@@ -62,7 +62,8 @@ def matches(question, previous=None):
 
 def request_for(question, previous):
     scope = {k: previous[k] for k in ('kind', 'period', 'case_id', 'cutoff', 'day_explicit') if previous.get(k)}
-    request = language.intent(question, scope)
+    # "Compare to the template" has one period. Do not infer a second period from the last turn.
+    request = language.intent(question, scope, template=True)
     request['action'] = ACTION
     request['kind'] = request.get('kind') or scope.get('kind') or 'accounts'
     return request
@@ -259,14 +260,16 @@ def follow_up(question, state):
 def _open(conversation, case, state):
     scope, _, tag, layout, grant = _access(conversation, case)
     actor, period, kind = conversation.actor, state['period'], state['kind']
-    if scope != state['template_scope']:
+    if kind not in KINDS or scope != state['template_scope']:
         raise PermissionDenied
     try:
         payload = json.loads(intuit_connection.vault(grant).decrypt(state['snapshot'].encode('ascii')))
     except (InvalidToken, ValueError, TypeError, KeyError):
         raise Http404 from None
     read = _reading(actor, case, period, tag, payload)
-    run = generation.Run(case, period, kind, actor).calculate()
+    # Validate input identity and native invoice permissions on every open.
+    # Account matches and monthly totals already exist in the sealed reading.
+    run = generation.Run(case, period, kind, actor)
     if read.fingerprint != state['reading'] or run.pin != state['input_pin']:
         raise Http404
     return read, layout, run
@@ -319,7 +322,7 @@ def detail(conversation, case, previous, key, action):
             lines.extend(controls)
         else:
             lines.append('I couldn’t verify the balance sheet and cash flow checks.')
-        gaps = [item for item in run.checklist() if item['status'] != 'received']
+        gaps = [item for item in run.calculate().checklist() if item['status'] != 'received']
         if gaps:
             lines.append('Outstanding Finance inputs')
             for item in gaps:
@@ -338,7 +341,7 @@ def download(conversation, case, state):
     from .chat_template_workbook import render
     actor, period, kind = conversation.actor, state['period'], state['kind']
     read, layout, run = _open(conversation, case, state)
-    data = render(read, layout, kind, run.checklist(), state['observed'])
+    data = render(read, layout, kind, run.calculate().checklist(), state['observed'])
     if (_access(conversation, case)[0] != state['template_scope']
             or generation.Run(case, period, kind, actor).pin != run.pin):
         raise Http404

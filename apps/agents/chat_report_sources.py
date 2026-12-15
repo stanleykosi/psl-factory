@@ -68,7 +68,10 @@ def guide(conversation, previous, key):
     notes = _notes(conversation, case, state)
     source = [reports._source(state)]
     messages = {}
+    partial = workbook.interim(run.kind, state.get('cutoff'))
     lines = [f"{reports._label(case)} · {TITLES[run.kind]} · {month_label(run.period)}"]
+    if partial:
+        lines.append('This list describes the full month. I’ve excluded individual records and month-end amounts.')
     if notes:
         state['guide_pin'] = notes.pin
         messages = {item['source']: item['message'] for item in notes.view['guidance']}
@@ -84,7 +87,7 @@ def guide(conversation, previous, key):
     for i, item in enumerate(missing, 1):
         code = item['source']
         detail = workbook.NEXT[code]
-        if item['status'] == 'incomplete' and item['gaps']:
+        if not partial and item['status'] == 'incomplete' and item['gaps']:
             detail = item['gaps'][0] + ' ' + detail
         elif code in messages:
             detail = messages[code].replace(' below.', ' in the ledger review.')

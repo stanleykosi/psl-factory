@@ -17,7 +17,7 @@ import { processPrompt } from '@/shell/staffHref';
 import { useAssistant } from './AssistantContext';
 import { TalkTo } from './Chrome';
 import { ComposerBar } from './ComposerBar';
-import { HOME_ABILITY, hello, NO_AGENTS } from './labels';
+import { CHECKING_DELIVERY, HOME_ABILITY, hello, NO_AGENTS } from './labels';
 import { SidePanel } from './SidePanel';
 import type { AgentName } from './types';
 import { useSend } from './useSend';
@@ -124,7 +124,11 @@ function HomeFor({ agent, me, project, prompt }: { agent: AgentName; me: Me; pro
             {agent !== 'zainab' && (
               <>
                 <ComposerBar agent={agent} inputRef={input} send={send} pathname="/assistant" />
-                {send.pending && <div role="status" className="as-opening"><BusySquares />Sending your question to {who.name}…</div>}
+                {send.pending && (
+                  <div role="status" className="as-opening"><BusySquares />
+                    {send.pending.phase === 'checking' ? CHECKING_DELIVERY : `Sending your question to ${who.name}…`}
+                  </div>
+                )}
                 <div className="as-starters" role="group" aria-label="Try a question">
                   {suggestions[agent].map((item) => {
                     const immediate = item.read && !send.text.trim();

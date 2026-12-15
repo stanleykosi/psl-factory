@@ -37,6 +37,7 @@ export const NOT_FOUND = 'We could not find that conversation.';
 export const RESTRICTED = 'You can’t open this conversation.';
 export const REFRESH_FAILED = 'Couldn’t refresh this answer. Check your connection.';
 export const SENDING = 'Sending…';
+export const CHECKING_DELIVERY = 'Checking whether your message arrived…';
 export const NOT_PROVIDED = 'Not provided';
 export const SETUP_MISSING = 'The assistant isn’t set up yet.';
 export const SETUP_MISSING_DETAIL = 'Ask an admin to finish setting it up. Your question is still in the box.';

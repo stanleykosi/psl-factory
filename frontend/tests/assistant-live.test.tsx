@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import type { Me } from '@/api/types';
+import { READ_TIMEOUT_MS, SEND_TIMEOUT_MS } from '@/features/assistant/api';
 import { AssistantContext } from '@/features/assistant/AssistantContext';
 import { AssistantHome } from '@/features/assistant/AssistantHome';
 import { ConversationList } from '@/features/assistant/ConversationList';
@@ -41,6 +42,9 @@ const sent = async (path?: RegExp) =>
       .map(async ([r]) => ({ path: new URL(r.url).pathname, body: r.headers.get('content-type')?.includes('json') ? (JSON.parse(await r.clone().text()) as Record<string, unknown>) : {} })),
   );
 const reads = (path: RegExp) => fetchStub.mock.calls.filter(([r]) => r.method === 'GET' && path.test(new URL(r.url).pathname));
+const fakes = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+// An unresponsive transport can even ignore the browser's cancellation signal.
+const stall = () => new Promise<Response>(() => {});
 
 beforeEach(() => {
   resetAssistantLive();
@@ -465,15 +469,18 @@ describe('reading a thread', () => {
     expect(document.activeElement).toBe(box());
     cleanup();
     thread(id(7));
-    expect(await screen.findByText('The records changed since I answered. Ask again for a current answer.')).toBeTruthy();
+    expect(await screen.findByText(/The records changed since I answered.*Replies apply to the latest request/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ask a different question' })).toBeNull();
-    // Ask again sends the same question once more, with a new key and no sources; the composer stays as it was.
     type('half-typed words');
-    fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    const [again] = await sent(/messages$/);
-    expect(again.body).toEqual({ text: 'Summarise the plan.', idempotency_key: expect.stringMatching(KEY), source_keys: [], image_upload_ids: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Return to draft' }));
     expect(box().value).toBe('half-typed words');
+    expect(document.activeElement).toBe(box());
+    type('');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose sources' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Workspace' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Return to draft' }));
+    expect(box().value).toBe('');
+    expect(writes()).toHaveLength(0);
     cleanup();
     override = (_r, url) => {
       if (url.pathname !== `/api/v1/assistant/conversations/${id(1)}`) return undefined;
@@ -534,7 +541,6 @@ describe('polling (AC8)', () => {
   };
   const detail = (status: string) => json(200, { ...assistantLive({ method: 'get', url: new URL(`http://x/api/v1/assistant/conversations/${id(11)}`), persona: 'pm' })[1], conversation_id: id(2), agent: 'chidi', messages: [{ id: turn(2), question: 'Q?', status, answer: status === 'answered' ? 'Done.' : null, sources: [], at: '2026-11-26T09:00:00Z', started_at: null, finished_at: null, image_upload_ids: [], started_work_id: null, draft_url: null, transfer_url: null }] });
   const conversationReads = () => reads(/(conversations|turns)\/[^/]+$/).length;
-  const fakes = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
 
   it('polls only the active message within a second, then stops when the answer arrives', async () => {
     fakes();
@@ -549,6 +555,32 @@ describe('polling (AC8)', () => {
     expect(reads(/turns\/[^/]+$/)).toHaveLength(3);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(conversationReads()).toBe(4);
+  });
+
+  it('releases a stalled turn read, reports the interruption and recovers on the slower poll without another write', async () => {
+    fakes();
+    let firstPoll = true;
+    override = async (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(2))) return detail('running');
+      if (!url.pathname.endsWith('/turns/' + turn(2))) return;
+      if (firstPoll) {
+        firstPoll = false;
+        return stall();
+      }
+      return json(200, (await detail('answered').json()).messages[0]);
+    };
+    thread(id(2));
+    await screen.findByText('Working on it');
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + 800);
+    await screen.findByText('Couldn’t refresh this answer. Check your connection.');
+    expect(reads(/turns\//)).toHaveLength(1);
+    expect(reads(/turns\//)[0][0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(3100);
+    await screen.findByText('Done.');
+    expect(screen.queryByText(/Couldn’t refresh this answer/)).toBeNull();
+    expect(reads(/conversations\//)).toHaveLength(1);
+    expect(reads(/turns\//)).toHaveLength(2);
+    expect(writes()).toHaveLength(0);
   });
 
   it('waits while the tab is hidden and reads when it is visible again', async () => {
@@ -686,6 +718,20 @@ describe('asking (AC6, AC11, AC12)', () => {
     expect(assistantLiveLog().filter((e: { op: string }) => e.op === 'ask')).toHaveLength(1);
   }, 15_000);
 
+  it('treats an acknowledgement for another message as uncertain and keeps the existing thread draft', async () => {
+    thread(id(11));
+    await screen.findByRole('textbox', { name: /Message/ });
+    override = (_request, url) => url.pathname.endsWith('/messages')
+      ? json(202, { message_id: turn(2), status: 'answered', message: { id: turn(2), answer: 'Unrelated answer' } }) : undefined;
+    type('Show my priorities');
+    send();
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(box().value).toBe('Show my priorities');
+    expect(screen.queryByText('Unrelated answer')).toBeNull();
+    expect(writes()).toHaveLength(1);
+    expect(reads(/conversations\//)).toHaveLength(2);
+  });
+
   it('the assistant not being set up reads plainly, not as an error, and keeps the question', async () => {
     thread(id(11));
     await screen.findByRole('textbox', { name: /Message/ });
@@ -758,6 +804,37 @@ describe('images (AC13, AC14)', () => {
     send();
     await waitFor(async () => expect(await sent(/messages$/)).toHaveLength(1));
     expect((await sent(/messages$/))[0].body.image_upload_ids).toEqual([9651, 9652]);
+  });
+
+  it('keeps the text, sources, uploaded file and message key for one explicit retry after a send timeout', async () => {
+    const make = await useNodeUploads();
+    thread(id(7));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose sources' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Workspace' }));
+    attach([make('plan.png')]);
+    type('Check this plan.');
+    const button = screen.getByRole('button', { name: 'Send' });
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBeNull());
+    const initial = reads(/conversations\//).length;
+    fakes();
+    override = (_request, url) => url.pathname.endsWith('/messages') ? stall() : undefined;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS + 100);
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(reads(/conversations\//)).toHaveLength(initial + 1);
+    expect(await sent(/messages$/)).toHaveLength(1);
+    expect(box().value).toBe('Check this plan.');
+    expect(screen.getByRole('button', { name: 'Remove plan.png' })).toBeTruthy();
+    override = undefined;
+    send();
+    await screen.findByText('Working on it');
+    const attempts = await sent(/messages$/);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0].body).toEqual({ text: 'Check this plan.', idempotency_key: expect.stringMatching(KEY),
+      source_keys: ['k'.repeat(63) + 'a'], image_upload_ids: [9651] });
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(uploads()).toHaveLength(1);
   });
 
   it('a 415 shows the server’s message on that chip, does not count, and its id is not sent', async () => {
@@ -1019,6 +1096,25 @@ describe('actionable chat', () => {
     expect(hello('tola', 'tola_demo')).toBe('What should we move forward?');
   });
 
+  it('copies a stale confirmation for review without replaying it against the current proposal', async () => {
+    const previous = { ...first(), status: 'source_changed', question: 'Yes', answer: null, sources: [] };
+    const current = { ...first(), id: turn(2), question: 'Prepare another report', answer: 'Proceed with these gaps?',
+      result: { ...report(turn(2)), status: 'Your confirmation', links: [] } };
+    override = (_request, url) => url.pathname.endsWith('/conversations/' + id(1))
+      ? json(200, { ...detail(), messages: [previous, current] }) : undefined;
+    thread(id(1));
+    await screen.findByText('Your confirmation');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit before sending' }));
+    expect(box().value).toBe('Yes');
+    expect(document.activeElement).toBe(box());
+    expect(writes()).toHaveLength(0);
+    type('Which records are missing?');
+    send();
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const [reviewed] = await sent(/messages$/);
+    expect(reviewed.body).toEqual({ text: 'Which records are missing?', idempotency_key: expect.stringMatching(KEY), source_keys: [], image_upload_ids: [] });
+  });
+
   it('navigates earlier questions without sending them again or disturbing the draft', async () => {
     override = (_r, url) => {
       if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
@@ -1125,6 +1221,34 @@ describe('actionable chat', () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]).toEqual(calls[0]);
     expect(assistantLiveLog().map((entry: { op: string }) => entry.op)).toEqual(['create', 'ask']);
+  });
+
+  it('times out a stalled opening and its compact check, then reuses both IDs only when Send is pressed again', async () => {
+    fakes();
+    home('chidi');
+    override = stall;
+    type('Which reports are ready?');
+    send();
+    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS + 100);
+    await screen.findByText('Checking whether your message arrived…');
+    expect(screen.queryByText(/Sending your question/)).toBeNull();
+    expect(nav.push).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    await screen.findByText(/couldn’t confirm it was sent/);
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0][0].signal.aborted).toBe(true);
+    const checks = reads(/conversations\//);
+    expect(checks).toHaveLength(1);
+    expect(checks[0][0].signal.aborted).toBe(true);
+    expect(new URL(checks[0][0].url).searchParams.get('compact')).toBe('1');
+    expect(box().value).toBe('Which reports are ready?');
+    expect(nav.push).not.toHaveBeenCalled();
+    override = undefined;
+    send();
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    const calls = await sent();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
   });
 
   it('uses a new opening and message key when the question changes after an uncertain write', async () => {

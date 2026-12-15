@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Private matching and tab safety
+
+Production 81a24f514 passed 60 desktop Finance turns including synthetic voice, 12 mobile Finance report turns, eight mobile comparison turns and 11 phone PMO turns. Chromium verified 26 QuickBooks record types, three attachments, 143 of 149 account matches, 282 reconciled sales lines, a private four-sheet comparison and a separate 14-sheet draft with six missing inputs. The first desktop inventory took 2.22 s and its cached repeat took 0.59 s. The full template check took 10.99 s on desktop and 13.97 s on mobile. No live approval, distribution or accounting write was tested. During API cutover a single health probe saw HTTP 502. The post-deploy route checks passed.
+
+All 369 tests across 49 assistant modules completed on the Railway PostgreSQL service after the terminal connection dropped. The server logs recorded four passing groups of 73, 131, 49 and 116. GitHub’s ten checks passed on 81a24f514. Follow-up Railway runs passed 90 Finance tests, 25 API tests, eight directory and queue tests, 162 component tests and 16 Chromium scenarios using the contract mock. The first full frontend run found three duplicate poll reads under fixtures missing the new session marker. The 281 focused cases then passed with correctly identified fixture sessions. The TypeScript check passed on a separate run with an explicit 4 GB heap. Lint passed.
+
 ## 15 December 2026 · Finance integration evidence
 
 GitHub PR 360 passed 6,245 frontend tests and both backend suites. PR 374 passed 6,247 frontend tests, 225 backend checks and 35 additional regressions. Both passed GitGuardian. Railway on 6d3e44d passed 81 PostgreSQL tests, type checking and 310 frontend tests. The combined register and chat snapshot ad18443c1 passed 113 tests on PostgreSQL 16, migration drift, type checking and 353 frontend tests across 14 suites.

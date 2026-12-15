@@ -9,6 +9,8 @@ import type { useConversationList } from './useConversationList';
 
 export type AssistantContextValue = {
   me: Me;
+  /** A new /me read on return to this tab invalidates historical projections. */
+  viewRevision?: number;
   /** E-ME `assistant_agents`, in the order returned; nothing else decides who may be talked to. */
   agents: AgentName[];
   list: ReturnType<typeof useConversationList>;

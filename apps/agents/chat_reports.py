@@ -388,6 +388,9 @@ def current(conversation, state):
             for target in (state, state.get('comparison', {})):
                 if target.get('edition') and not _same(_view(conversation, target)[1], target):
                     return False
+            if state.get('books') and not state.get('other_books') and not workbook.covers_cutoff(
+                    state['kind'], state['period'], state.get('cutoff'), state['books']):
+                return False
             for observation in (state.get('books'), state.get('other_books')):
                 if not observation:
                     continue
@@ -446,9 +449,10 @@ def _book_headlines(kind, evidence):
     return sorted(workbook.observed(evidence), key=lambda f: order.get(f['label'], len(order)))
 
 
-def _ready_metrics(run, evidence):
-    known = [(label, f) for label, f in workbook.headlines(run.kind, run.result['figures'])
-             if f['amount'] is not None]
+def _ready_metrics(run, evidence, *, interim):
+    known = [] if interim else [
+        (label, f) for label, f in workbook.headlines(run.kind, run.result['figures']) if f['amount'] is not None
+    ]
     projected = _book_headlines(run.kind, evidence)
     metrics = [metric(label, report_answers.display(f['amount']), f"Finance · {f['source']}")
                for label, f in known[:2]]
@@ -456,7 +460,8 @@ def _ready_metrics(run, evidence):
                    for item in projected[:3 - len(metrics)])
     if not metrics:
         received = sum(item['status'] == 'received' for item in run.checklist())
-        metrics.append(metric('Inputs complete', f'{received} of {len(run.batches)}', 'Selected reporting period'))
+        metrics.append(metric('Month-end inputs' if interim else 'Inputs complete', f'{received} of {len(run.batches)}',
+                              'Whole-month coverage only' if interim else 'Selected reporting period'))
     return metrics
 
 
@@ -471,16 +476,18 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
     evidence = evidence or {}
     questions = run.checklist()
     missing = [item for item in questions if item['status'] != 'received']
-    differences = [c for c in run.result['checks'] if c['difference'] is not None and not c['passed']]
     cutoff = request.get('cutoff')
     interim = workbook.interim(kind, cutoff)
+    differences = [] if interim else [c for c in run.result['checks']
+                                      if c['difference'] is not None and not c['passed']]
     issues = bool(missing or differences or interim)
     state = _context(request, key, 'preview' if preview else 'gaps' if issues else 'ready',
                      input_pin=run.pin, as_of=timezone.localtime(timezone=language.ZONE).strftime('%Y-%m-%d %H:%M WAT'))
     if evidence:
         state['books'] = evidence
-    metrics = _ready_metrics(run, evidence)
-    focus = next((f['key'] for _, f in workbook.headlines(kind, run.result['figures']) if f['amount'] is not None), None)
+    metrics = _ready_metrics(run, evidence, interim=interim)
+    focus = None if interim else next((f['key'] for _, f in workbook.headlines(kind, run.result['figures'])
+                                       if f['amount'] is not None), None)
     if focus:
         state['figure'] = focus
     known = _book_headlines(kind, evidence)
@@ -516,8 +523,9 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
             lines.append(f'For {_label(case)}, {count} of {len(questions)} Finance inputs are complete for {month_label(month)}.')
     if interim:
         lines.append(f'You asked for figures through {date.fromisoformat(cutoff).strftime("%d %B %Y")}. '
-                     'The Finance templates cover a calendar month. I’ve kept monthly records separate from the interim figures.')
-    if any(run.batches.values()):
+                     'Only QuickBooks figures through that date can be shown. Month-end Finance amounts and '
+                     'individual records are excluded. The input checklist covers the full month.')
+    if not interim and any(run.batches.values()):
         received = [f"{r['title']} v{r['version']}" for r in questions if r['status'] == 'received']
         if received and missing:
             lines.append('Already in Finance · ' + ', '.join(received) + '.')
@@ -550,14 +558,16 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
                          + workbook.NEXT[first['source']])
         else:
             lines.append('I still need these records\n' + '\n'.join(
-                '• ' + row['title'] + ' — ' + _input_gap(run, row) for row in missing))
+                '• ' + row['title'] + ' — ' + (workbook.input_window(run, row) if interim else _input_gap(run, row))
+                for row in missing))
             lines.append(workbook.NEXT[first['source']])
     activity_prompt = ''
     if missing and kind in ('accounts', 'units'):
         from .chat_service_activity import preflight
-        guidance, activity_prompt = preflight(run, conversation.actor)
-        if guidance:
-            lines.append(guidance)
+        if not interim:
+            guidance, activity_prompt = preflight(run, conversation.actor)
+            if guidance:
+                lines.append(guidance)
         candidates = uploads.sales_candidates(run, cutoff)
         if candidates:
             count = 'one checked fee' if len(candidates) == 1 else f'{len(candidates):,} checked fees'
@@ -575,6 +585,8 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
         lines.append('Should I make an incomplete Excel draft with the available figures and mark the gaps?' if data
                      else 'I can prepare the Excel checklist now and leave unsupported figures blank.')
         suggestions.append(PREVIEW if data else 'Prepare the checklist anyway')
+    if interim and month < language.today_local().strftime('%Y-%m'):
+        suggestions.append('Check the full month')
     if activity_prompt:
         suggestions.append(activity_prompt)
     if (kind in template_check.KINDS and evidence.get('pin') and not interim and not waiting
@@ -869,10 +881,11 @@ def _control_comparison(conversation, case, request, previous, question, key):
                 return None
             cutoff, other_cutoff = (f'{p}-{day:02}' for p in (month, other))
     first = _books(conversation, dict(request, cutoff=cutoff), previous, question)
-    if not first.get('available'):
+    if not first.get('available') or not workbook.covers_cutoff(request['kind'], month, cutoff, first):
         return None
     second = _books(conversation, dict(request, period=other, cutoff=other_cutoff), previous, question)
-    if not second.get('available') or second.get('pin') != first['pin']:
+    if (not second.get('available') or second.get('pin') != first['pin']
+            or not workbook.covers_cutoff(request['kind'], other, other_cutoff, second)):
         return None
     earlier, later = sorted((first, second), key=lambda x: x['end'])
     pairs = analysis.movements(earlier, later)
@@ -1065,9 +1078,12 @@ def handle(conversation, question, previous, key, *, hint=None):
     if previous.get('attachments'):
         return _upload(conversation, previous, question, key)
     if not hint and (focus := template_check.follow_up(question, previous)):
-        if not current(conversation, previous):
+        # Opening the snapshot rechecks the company, consent, layout, sources
+        # and invoice access. Do not perform the identical read twice here.
+        try:
+            return template_check.detail(conversation, _workspace(conversation, previous['case_id']), previous, key, focus)
+        except (PermissionDenied, ValidationError, Http404, ValueError, KeyError):
             return _changed()
-        return template_check.detail(conversation, _workspace(conversation, previous['case_id']), previous, key, focus)
     if sources_guide.matches(question, previous):
         return sources_guide.guide(conversation, previous, key)
     match = template_check.matches(question, previous) and not hint
@@ -1248,7 +1264,7 @@ def handle(conversation, question, previous, key, *, hint=None):
         if action == 'review_info':
             return _edition(case, request, key, view, message=_review_info(view))
         return _review(conversation, case, request, previous, key, question, view)
-    if (view and action == 'readiness' and previous.get('edition') == view['id']
+    if (view and not interim and action == 'readiness' and previous.get('edition') == view['id']
             and has(r'what.s missing|what is missing|what.s still missing|which figures|support|gaps', q)
             and not has(r'input|inputs|records|files|again|refresh', q)):
         return _edition(case, dict(request, action='explain'), key, view, question, previous)
@@ -1272,6 +1288,17 @@ def handle(conversation, question, previous, key, *, hint=None):
                      'for that period.', state=_context(request, key, 'ready'), title='Comparison unavailable',
                      suggestions=[REFRESH, 'Show my latest reports'])
     if action == 'status':
+        if interim:
+            day = date.fromisoformat(request['cutoff']).strftime('%d %B %Y')
+            suggestions = [REFRESH]
+            if view:
+                suggestions.insert(0, f"Open saved report v{view['version']}")
+            if period < today.strftime('%Y-%m'):
+                suggestions.append('Check the full month')
+            return Reply(f'The cutoff is {day}. Finance tracks preparation and approval for the full calendar month. '
+                         'The dated check has no separate approval status.',
+                         state=_context(request, key, 'interim'), title=TITLES[kind], status='Interim check',
+                         suggestions=suggestions)
         progress = preparation.check(actor, case.pk, period, kind)
         if progress['state'] != 'idle':
             return _progress_reply(conversation, case, request, key, progress)
@@ -1279,12 +1306,11 @@ def handle(conversation, question, previous, key, *, hint=None):
             return _edition(case, request, key, view)
         return Reply(f"There’s no active preparation for {_label(case)} in {month_label(period)}.",
                      state=_context(request, key, 'ready'), title=TITLES[kind], suggestions=['Generate it', REFRESH])
-    if view and (not private and action in ('explain', 'summary', 'download', 'brief') or
-                 action in ('generate', 'watch') and (view['state'] in ('approved', 'submitted') or
-                                                     view['state'] == 'draft' and not view['stale'])):
-        if not interim or (action != 'brief' and not request.get('time_explicit')
-                           and previous.get('stage') not in ('gaps', 'preview')):
-            return _edition(case, request, key, view, question, previous)
+    if view and not interim and (
+            not private and action in ('explain', 'summary', 'download', 'brief') or
+            action in ('generate', 'watch') and (view['state'] in ('approved', 'submitted') or
+                                                view['state'] == 'draft' and not view['stale'])):
+        return _edition(case, request, key, view, question, previous)
     if action == 'watch' and not interim:
         progress = preparation.request_run(actor, case.pk, period, kind)
         return _progress_reply(conversation, case, request, key, progress)
@@ -1294,6 +1320,8 @@ def handle(conversation, question, previous, key, *, hint=None):
         progress = preparation.request_run(actor, case.pk, period, kind)
         return _progress_reply(conversation, case, request, key, progress)
     evidence = _books(conversation, request, previous, question) if missing or interim else {}
+    if not workbook.covers_cutoff(kind, period, request.get('cutoff'), evidence):
+        evidence = {'note': 'The QuickBooks dates do not match this cutoff. Ask me to refresh the inputs.'}
     if (missing or interim) and not evidence and has(r'quick[\s-]*books?|qbo', q):
         evidence = {'note': 'I couldn’t use company-wide QuickBooks records for this workspace. '
                             'They require Finance Lead access in the connected organisation home.'}
@@ -1304,8 +1332,11 @@ def handle(conversation, question, previous, key, *, hint=None):
     answer = _readiness(conversation, case, request, key, run, evidence=evidence, preview=preview and not changed,
                         message='The source selection changed. Please check these inputs first.' if changed else '')
     if action == 'explain' and not changed:
-        focus = _focused(dict(kind=kind, figures=run.result['figures']), question, previous)
+        focus = None if interim else _focused(dict(kind=kind, figures=run.result['figures']), question, previous)
         explanation, metrics = analysis.explain(run, evidence, question, focus)
+        if interim:
+            day = date.fromisoformat(request['cutoff']).strftime('%d %B %Y')
+            explanation = f'Through {day} · Full-month Finance figures are excluded.\n' + explanation
         if focus:
             answer.state['figure'] = focus['key']
         answer.answer = f'{_label(case)} · {answer.title} · {answer.status}\n\n{explanation}'

@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Rehearse the private comparison and protect repeat visits
+
+Combined Finance through 47f352f96. Rechecked a November reading in the production browser, reopened the private Excel evidence and compared its row counts to Chidi’s answer. Ported the project directory walkthrough from the retired page to live endpoints. Removed work that could not affect project review counts. Added a session check, explicit stale-message review, request deadlines, earlier-cutoff guards and a read-only calculation shortcut for account and month questions.
+
 ## 15 December 2026 · Sales and invoice handoffs
 
 Linked issued invoices across the company to receivables with project access, an explicit coverage decision, duplicate checks, versioned sources and a new check on applied cash. Retained the existing invoice list address and added a route back from the document. Verified the register and subsequent forecast in the design application.

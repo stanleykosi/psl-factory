@@ -1,5 +1,32 @@
 /* The frame's own layout. Token variables only; no bundle class is restyled. */
 
+/* This also covers dialogs portalled directly into body. */
+body.shell-check-session > :not(.shell-session-check) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.shell-session-check {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.shell-session-check button {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  padding: 0.625rem 1rem;
+  cursor: pointer;
+}
+
 /* (a) top bar from 720px, phone bar below */
 .shell-topbar { display: none; }
 .shell-phone { position: relative; }

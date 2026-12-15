@@ -16,6 +16,7 @@ import { destinationForPath, visibleDestinations } from './destinations';
 import { ForbiddenState, LoadErrorState, NoSectionsState, SignedOutState } from './FrameStates';
 import { PhoneBar, type PhoneBack } from './PhoneBar';
 import { TopNav } from './TopNav';
+import { SessionCheck } from './SessionCheck';
 import { useRoleWords } from './useRoleWords';
 
 type MeState = { status: 'loading' } | { status: 'ready'; me: Me } | { status: 'error'; error: ApiError };
@@ -68,7 +69,23 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function FramedShell({ pathname, children }: { pathname: string; children: ReactNode }) {
   const [state, setState] = useState<MeState>({ status: 'loading' });
-  const [phoneBack, setPhoneBack] = useState<PhoneBack | null>(null);
+  const [generation, setGeneration] = useState(0);
+  const scope = useRef<string | null>(null);
+  const accept = useCallback((fresh: Me) => {
+    // Even two people with the same name and role must never share a mounted
+    // draft, transcript, alert feed or conversation. Older servers fail closed.
+    if (scope.current !== null && (!fresh.viewer_scope || scope.current !== fresh.viewer_scope)) {
+      setGeneration((n) => n + 1);
+    }
+    scope.current = fresh.viewer_scope ?? '';
+    setCsrfToken(fresh.csrf_token);
+    setState({ status: 'ready', me: fresh });
+  }, []);
+  const denied = useCallback((error: ApiError) => {
+    setCsrfToken(null);
+    setGeneration((n) => n + 1);
+    setState({ status: 'error', error });
+  }, []);
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -86,15 +103,14 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
         // csrf: call() has already refreshed the token. One more read, never more.
         me = await call(liveApi.GET('/api/v1/me'));
       }
-      setCsrfToken(me.csrf_token);
-      setState({ status: 'ready', me });
+      accept(me);
     } catch (error) {
       const apiError = error instanceof ApiError ? error : networkError();
       // Signed out and csrf keep the token the session read just stored.
       if (apiError.kind !== 'unauthenticated' && apiError.kind !== 'csrf') setCsrfToken(null);
       setState({ status: 'error', error: apiError });
     }
-  }, []);
+  }, [accept]);
 
   useEffect(() => {
     // One /me call per page load; the effect only starts the request.
@@ -102,31 +118,18 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
     void load();
   }, [load]);
 
-  // Silently re-check /me when returning to a background tab so another tab's sign-out or account switch updates the shell.
-  useEffect(() => {
-    let active = true;
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      void call(liveApi.GET('/api/v1/me'))
-        .then((fresh) => {
-          if (!active) return;
-          setCsrfToken(fresh.csrf_token);
-          setState({ status: 'ready', me: fresh });
-        })
-        .catch((error: unknown) => {
-          if (!active) return;
-          if (error instanceof ApiError && error.kind === 'unauthenticated') {
-            setState({ status: 'error', error });
-          }
-        });
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      active = false;
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, []);
+  return (
+    <>
+      {state.status === 'ready' && <SessionCheck accept={accept} denied={denied} />}
+      <SessionFrame key={generation} pathname={pathname} state={state} load={load}>{children}</SessionFrame>
+    </>
+  );
+}
 
+function SessionFrame({ pathname, children, state, load }: {
+  pathname: string; children: ReactNode; state: MeState; load: () => Promise<void>;
+}) {
+  const [phoneBack, setPhoneBack] = useState<PhoneBack | null>(null);
   const roleWords = useRoleWords();
   const me = state.status === 'ready' ? state.me : null;
   const destinations = me ? visibleDestinations(me.destinations) : [];

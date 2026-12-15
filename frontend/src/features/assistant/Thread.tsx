@@ -13,8 +13,8 @@ import { fetchTurn, transferTurn } from './api';
 import { DraftPanel } from './DraftPanel';
 import { EarlierMessages } from './EarlierMessages';
 import { SourceEvidence } from './SourceEvidence';
-import { imagesAttached, NO_QUESTIONS, SENDING, TRANSFER_REFUSED, watWords, WRITE_UNSURE } from './labels';
-import { activity, handoff, messageState, questionsOnly, workHref } from './model';
+import { CHECKING_DELIVERY, imagesAttached, NO_QUESTIONS, SENDING, TRANSFER_REFUSED, watWords, WRITE_UNSURE } from './labels';
+import { activity, handoff, isWorking, messageState, questionsOnly, workHref } from './model';
 import type { AgentName, Conversation, Message } from './types';
 import type { Pending } from './useSend';
 
@@ -133,18 +133,20 @@ function EarlierReport({ chat, source }: { chat: Conversation; source: Message }
   );
 }
 
-export const Thread = memo(function Thread({ conversation, agents, pending, onAskDifferent, onAskAgain, onReload, onSuggest }: {
+export const Thread = memo(function Thread({ conversation, agents, pending, hasDraft, onAskDifferent, onAskAgain, onReload, onSuggest }: {
   conversation: Conversation;
   agents: AgentName[];
   pending?: Pending;
+  hasDraft?: boolean;
   onAskDifferent: () => void;
   onSuggest: (question: string) => void;
-  /** Re-asks the same question (records changed since it was answered). */
+  /** Copies a previous message for review without sending it. */
   onAskAgain: (question: string) => void;
   onReload: () => Promise<unknown>;
 }) {
   const agent = conversation.agent;
   const limited = questionsOnly(conversation);
+  const busy = !!pending || isWorking(conversation.messages);
   // A pending message the server has not listed yet is shown last.
   const listed = pending ? conversation.messages.some((m) => m.id === pending.id) : true;
   return (
@@ -187,8 +189,8 @@ export const Thread = memo(function Thread({ conversation, agents, pending, onAs
                     )}
                     {!limited && state.kind === 'cant' &&
                       (state.askAgain ? (
-                        <Button kind="secondary" size="sm" disabled={pending !== undefined} onClick={() => onAskAgain(message.question)}>
-                          Ask again
+                        <Button kind="secondary" size="sm" disabled={busy} onClick={hasDraft ? onAskDifferent : () => onAskAgain(message.question)}>
+                          {hasDraft ? 'Return to draft' : 'Edit before sending'}
                         </Button>
                       ) : (
                         <Button kind="secondary" size="sm" onClick={onAskDifferent}>
@@ -221,10 +223,10 @@ export const Thread = memo(function Thread({ conversation, agents, pending, onAs
       })}
       {pending && !listed && (
         <div className="as-turn">
-          <ChatMessage from="person" note={pending.sending ? SENDING : undefined}>
+          <ChatMessage from="person" note={pending.phase === 'checking' ? CHECKING_DELIVERY : pending.phase === 'sending' ? SENDING : undefined}>
             {pending.text}
           </ChatMessage>
-          {!pending.sending && (
+          {pending.phase === 'received' && (
             <ChatMessage from="agent" agent={agent} steps={<Working phase="waiting" at={pending.at} />}>
               {undefined}
             </ChatMessage>

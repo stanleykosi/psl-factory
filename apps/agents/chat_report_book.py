@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 
 from apps.core.presentation import workspace_name
 from apps.finance.report_books import Book
-from apps.finance.report_calculations import TITLES, period_start
+from apps.finance.report_calculations import PL, TITLES, UNITS, period_start
 
 from .chat_report_layout import STATEMENT_TABS, Workpaper
 
@@ -41,6 +41,18 @@ def interim(kind, cutoff):
         return False
     when = date.fromisoformat(cutoff)
     return when.day != calendar.monthrange(when.year, when.month)[1]
+
+
+def covers_cutoff(kind, period, cutoff, evidence):
+    """An interim snapshot needs the same first and last day as its source figures."""
+    if not interim(kind, cutoff) or not any(evidence.get(k) for k in ('available', 'figures', 'accounts', 'statements')):
+        return True
+    start = period + '-01'
+    if evidence.get('start') != start or evidence.get('end') != cutoff:
+        return False
+    ledger = evidence.get('accounts') or {}
+    return all(item.get('start', start) == start and item.get('end', cutoff) == cutoff
+               for item in [ledger, *evidence.get('figures', []), *evidence.get('statements', [])])
 
 
 def headlines(kind, figures):
@@ -309,9 +321,9 @@ def _observations(layout, evidence, period, cutoff):
     return controls
 
 
-def _guide(layout, run):
+def _guide(layout, run, *, partial):
     tab = 'Inputs and checks'
-    layout.section(tab, 1, 'Finance preparation', 'Coverage', 'Status', 'Version', 'Records')
+    layout.section(tab, 1, 'Month-end inputs' if partial else 'Finance preparation', 'Coverage', 'Status', 'Version', 'Records')
     n = layout.note(tab, 2, 'From chat', 'Choose an input below. Request its blank Excel template, then attach one complete extract per input.')
     n = layout.note(tab, n, 'Before saving', 'Confirm coverage for the listed dates and check any version the new file replaces.')
     source_gaps = set()
@@ -319,14 +331,18 @@ def _guide(layout, run):
         source = item['source']
         n = layout.section(tab, n + 1, item['title'], input_window(run, item), item['status'].capitalize(),
                            f"v{item['version']}" if item['version'] else '—',
-                           str(item['count']) if item['version'] else 'Unknown')
+                           'Withheld' if partial else str(item['count']) if item['version'] else 'Unknown')
         n = layout.note(tab, n, 'Prepare', NEXT[source])
         n = layout.note(tab, n, 'Ask Chidi', 'Upload ' + item['title'].lower())
         n = layout.note(tab, n, 'Headings in order', ', '.join(item['columns']))
+        if partial:
+            continue
         for gap in item['gaps']:
             source_gaps.add(gap)
             if gap and gap != item['help'].split(' Codes — ')[0] and not gap.startswith('Use the reporting unit'):
                 n = layout.note(tab, n, 'Check the source', gap)
+    if partial:
+        return
     findings = [c for c in run.result['checks'] if not c['passed'] and c['action'] not in source_gaps]
     if findings:
         n = layout.section(tab, n + 1, 'Check to resolve', 'Difference in NGN', 'Finding')
@@ -336,10 +352,30 @@ def _guide(layout, run):
             n = layout.note(tab, n + 1, 'Next step', check['action'])
 
 
+def _blank_month(layout, run, cutoff):
+    """Keep the primary template's headings, never its monthly calculations or transaction sheets."""
+    tab, headers = {'accounts': (PL, (5,)), 'units': (UNITS, (2, 3)), 'receivables': ('SUMMARY', (3,))}[run.kind]
+    layout.row(tab, 1, [TITLES[run.kind], 'Through', cutoff, 'Month-end figures withheld'], True)
+    rows = run.layout.sheets[tab]
+    for n in headers:
+        for column, value in rows[n].items():
+            layout.set(tab, f'{column}{n}', value)
+        if (tab, n) in run.layout.heading:
+            layout.heading.add((tab, n))
+    if run.kind != 'receivables':
+        # Statement column A is a fixed measure label. In receivables it can be a customer name.
+        for n, row in rows.items():
+            if n > max(headers) and 'A' in row:
+                layout.set(tab, f'A{n}', row['A'])
+
+
 def preview(run, case, state):
     """Render pinned Finance calculations and accounting observations without a network or ledger write."""
     evidence = state.get('books', {})
     cutoff = state.get('cutoff', '')
+    partial = interim(run.kind, cutoff)
+    if not covers_cutoff(run.kind, run.period, cutoff, evidence):
+        raise ValidationError('The QuickBooks dates have changed. Ask for a fresh reading through the requested date.')
     sheet = 'Draft and coverage'
     layout = Workpaper()
     schedules = statements(run.kind, evidence)
@@ -351,8 +387,9 @@ def preview(run, case, state):
     requirements = run.result['requirements']
     received = sum(row['status'] == 'received' for row in requirements)
     n = layout.note(sheet, n + 1, f'{received} of {len(requirements)} inputs complete', BOUNDARIES[run.kind])
-    if interim(run.kind, cutoff):
-        n = layout.note(sheet, n, 'Interim read', 'The requested cutoff applies to QuickBooks. Finance schedules cover a calendar month.')
+    if partial:
+        n = layout.note(sheet, n, 'Interim read', 'Only dated QuickBooks observations are shown. The input checklist covers '
+                        'the full month. Month-end calculations and transaction details are withheld.')
     controls = {}
     ledger = ledger_coverage(evidence) if run.kind == 'accounts' else ''
     if evidence.get('available') or ledger or schedules:
@@ -383,10 +420,10 @@ def preview(run, case, state):
         n = layout.note(sheet, n + 1, 'QuickBooks', evidence['note'])
         for gap in evidence.get('gaps', [])[:2]:
             n = layout.note(sheet, n, 'Follow up', gap)
-    n = layout.section(sheet, n + 1, 'Finance inputs', 'Coverage', 'State', 'Records', 'Version')
+    n = layout.section(sheet, n + 1, 'Month-end inputs' if partial else 'Finance inputs', 'Coverage', 'State', 'Records', 'Version')
     for item in requirements:
         layout.row(sheet, n, [item['title'], input_window(run, item), item['status'].capitalize(),
-                              str(item['count']) if item['version'] else 'Unknown',
+                              'Withheld' if partial else str(item['count']) if item['version'] else 'Unknown',
                               f"v{item['version']}" if item['version'] else '—'])
         n += 1
     first = next((i for i in requirements if i['status'] != 'received'), None)
@@ -395,23 +432,28 @@ def preview(run, case, state):
     n = layout.note(sheet, n, 'In chat', 'See Inputs and checks for precise headings, coverage dates and the next request to make.')
     n = layout.section(sheet, n + 1, 'Finance template', 'Amount in NGN', 'Source cell', 'Basis')
     for label, figure in headlines(run.kind, run.result['figures']):
-        layout.row(sheet, n, [label, amount(figure), figure['source'],
-                              'Awaiting evidence' if figure['amount'] is None else figure['basis'].capitalize()])
+        if partial:
+            layout.row(sheet, n, [label, None, None, 'Month-end only'])
+        else:
+            layout.row(sheet, n, [label, amount(figure), figure['source'],
+                                  'Awaiting evidence' if figure['amount'] is None else figure['basis'].capitalize()])
         n += 1
     n = layout.note(sheet, n, 'Amounts', 'A blank means unknown. The Finance template may display figures in thousands of naira.')
     layout.note(sheet, n, 'Approval', 'Resolve outstanding checks and run Finance preparation before submitting a version for review.')
-    _guide(layout, run)
+    _guide(layout, run, partial=partial)
 
-    # Reuse the four native templates. Do not produce speculative payment or open-bill
-    # columns from incomplete linked data, even on an unapproved schedule.
-    if run.kind == 'receivables' and any(x['source'] in ('bills', 'settlements')
-                                         and x['status'] != 'received' for x in requirements):
-        for name in ('GL', 'Open invoices'):
-            run.layout.sheets.pop(name, None)
-    if run.kind == 'accounts' and not run.batches['position']:
-        run.layout.set('BalanceSheet', 'D29', None)
-    layout.sheets.update(run.layout.sheets)
-    layout.heading.update(run.layout.heading)
+    if partial:
+        _blank_month(layout, run, cutoff)
+    else:
+        # Do not produce speculative payments or open bills from incomplete linked data.
+        if run.kind == 'receivables' and any(x['source'] in ('bills', 'settlements')
+                                             and x['status'] != 'received' for x in requirements):
+            for name in ('GL', 'Open invoices'):
+                run.layout.sheets.pop(name, None)
+        if run.kind == 'accounts' and not run.batches['position']:
+            run.layout.set('BalanceSheet', 'D29', None)
+        layout.sheets.update(run.layout.sheets)
+        layout.heading.update(run.layout.heading)
     data = layout.render()
     check = Book(data)
     if check.label(sheet, 'C1') != title:

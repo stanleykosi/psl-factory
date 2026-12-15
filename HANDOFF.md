@@ -1,5 +1,9 @@
 ## 15 December 2026 · Finance from signed postings to reviewed reports
 
+## 15 December 2026 · Current chat integration
+
+Use the same production identities and follow the chat demo guide after each release. Include a prior-month cutoff and a second-tab sign-out. The private template analysis is separate from creating a Finance input or requesting sign-off. Current Queue and Finance grants still apply, even to a downloaded earlier answer. The next integration includes the registered invoice number throughout project balances and reminder conversations.
+
 See [Finance generation](docs/lines/FINANCE-GENERATION.md) for the six Start work choices, the sales worksheet, invoice handoff and corrections. Use the company workspace as Finance Lead for the connected books. The review sits within management accounts and business-unit financials. One accepted sales breakdown feeds both. A later correction needs a separate draft, review and approval. Keep the private input pack and the April comparisons outside the repository.
 
 Before a real close, obtain the source owners’ sales splits, delivery evidence, payroll totals, shared-cost weights, monthly targets, cash adjustments, outside invoices, applications of payments and the dated spending and collections plan. Review account differences against the signed close. The accounting provider cannot decide these classifications. No provider write, client email or real report approval is part of this acceptance.

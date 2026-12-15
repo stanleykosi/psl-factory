@@ -30,7 +30,7 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
   conversation: Conversation;
   refreshFailed: boolean;
 } & Pick<ReturnType<typeof useConversation>, 'reload' | 'loadSources' | 'append' | 'gaveUp'>) {
-  const { agents, list } = useAssistant();
+  const { agents, list, viewRevision } = useAssistant();
   const router = useRouter();
   const phone = useIsPhone();
   const pathname = usePathname() ?? '/assistant';
@@ -93,7 +93,13 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
   useLayoutEffect(() => { controls.current = send; }, [send]);
   const askDifferent = useCallback(() => input.current?.focus(), []);
   const askAgain = useCallback((question: string) => {
-    if (input.current && !input.current.readOnly) void controls.current.askAgain(question);
+    const field = input.current;
+    const draft = controls.current;
+    if (!field || field.readOnly || draft.busy) return;
+    // Even a short reply like "yes" could authorize a different proposal now.
+    // Copy only into an empty composer and always leave Send to the person.
+    if (!draft.text && !draft.images.length && !draft.sources.length) draft.setText(question);
+    field.focus();
   }, []);
   const suggest = useCallback((question: string) => {
     if (!input.current || input.current.readOnly || controls.current.busy) return;
@@ -112,7 +118,8 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
           </Link>
         </div>
         <div className="as__scroll" ref={scroller} onScroll={trackScroll}>
-          <Thread conversation={conversation} agents={agents} pending={send.pending} onAskDifferent={askDifferent} onAskAgain={askAgain} onReload={reload} onSuggest={suggest} />
+          <Thread key={viewRevision} conversation={conversation} agents={agents} pending={send.pending} hasDraft={!!(send.text || send.images.length || send.sources.length)}
+            onAskDifferent={askDifferent} onAskAgain={askAgain} onReload={reload} onSuggest={suggest} />
           {gaveUp && (
             <div className="as-working" role="status">
               <strong>{STILL_WORKING}</strong>
@@ -146,10 +153,10 @@ export function ThreadPage({ id }: { id: string }) {
 }
 
 function ConversationPage({ id }: { id: string }) {
-  const { agents, list, first, handoff } = useAssistant();
+  const { agents, list, first, handoff, viewRevision } = useAssistant();
   const router = useRouter();
   const pathname = usePathname() ?? '/assistant';
-  const { state, reload, retry, gaveUp, append, loadSources } = useConversation(id, list.refresh, first);
+  const { state, reload, retry, gaveUp, append, loadSources } = useConversation(id, list.refresh, first, viewRevision);
   useEffect(() => {
     if (first) handoff?.();
   }, [first, handoff]);

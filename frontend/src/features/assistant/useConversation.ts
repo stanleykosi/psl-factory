@@ -39,7 +39,7 @@ function activeMessage(messages: Message[]) {
   return latest?.status === 'answered' && latest.result?.refresh ? latest : undefined;
 }
 
-export function useConversation(id: string, onSettled?: () => void, first?: Conversation) {
+export function useConversation(id: string, onSettled?: () => void, first?: Conversation, viewRevision = 0) {
   // Only the navigation that created this conversation may use the server's POST
   // response. Later opens and reloads always recheck the conversation on the server.
   const initial = first?.conversation_id === id ? first : null;
@@ -114,7 +114,7 @@ export function useConversation(id: string, onSettled?: () => void, first?: Conv
     if (firstOpen.current !== id) void read();
     firstOpen.current = undefined;
     return cancelRead;
-  }, [id, read, cancelRead]);
+  }, [id, read, cancelRead, viewRevision]);
 
   const current = state.status === 'ready' ? activeMessage(state.data.messages) : undefined;
   const idToPoll = current?.id;

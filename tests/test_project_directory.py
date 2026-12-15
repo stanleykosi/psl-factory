@@ -1,16 +1,14 @@
-from datetime import date
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from apps.core import workbench
 from apps.core.models import Case
 from apps.identity.models import Grant
-from apps.policy.services import active_component, transition
+from apps.policy.services import transition
 from apps.workflows import factory, factory_reporting
 from tests import settlement_helpers, test_engagement_intake, test_factory_reporting
 from tests.billing_helpers import policy, stage_policy
@@ -19,6 +17,15 @@ from tests.test_factory_planning import setup as setup_planning
 
 
 class ProjectDirectoryTests(TestCase):
+    def project_rows(self, **filters):
+        response = self.client.get('/api/v1/projects', filters)
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()
+        self.assertTrue(data['as_of'])
+        self.assertIsNone(data['next_cursor'])
+        self.assertEqual(data['totals']['all'], len(data['items']))
+        return {item['case_id']: item for item in data['items']}
+
     def test_native_manager_and_milestone_are_independently_scoped_and_current(self):
         self.assertEqual(connection.vendor, 'postgresql')
         maker, engagement, *_ = test_engagement_intake.EngagementIntakeTests().ready('directory-pm')
@@ -40,36 +47,40 @@ class ProjectDirectoryTests(TestCase):
             (engagement, ['case.read', 'engagement.read']), (agreement, ['case.read', 'finance.read']),
             (plain, ['case.read']),
         ) for action in actions])
-        url = reverse('workspace_overview')
+        project, contract, unseen = map(str, (engagement.pk, agreement.pk, plain.pk))
+        self.assertEqual(self.client.get('/api/v1/projects').status_code, 401)
         self.client.force_login(viewer)
-        response = self.client.get(url, {'kind': 'project'})
-        rows = {item['case'].pk: item for item in response.context['project_rows']}
-        self.assertContains(response, 'Next milestone')
-        self.assertContains(response, 'Recorded PM')
-        self.assertContains(response, 'Recorded acceptance milestone')
-        self.assertContains(response, '02 Dec 2026')
-        self.assertEqual(rows[engagement.pk]['manager'], 'Recorded PM')
-        self.assertEqual(rows[agreement.pk]['milestone'], {'name': 'Recorded acceptance milestone', 'due': date(2026, 12, 2)})
-        for key in ('manager', 'milestone', 'phase', 'lifecycle', 'reviews', 'exceptions'):
-            self.assertIsNone(rows[plain.pk][key])
+        rows = self.project_rows()
+        self.assertCountEqual(rows, [project, contract, unseen])
+        self.assertEqual(rows[project]['manager'], 'Recorded PM')
+        self.assertIsNone(rows[project]['next_milestone'])
+        milestone = {'name': 'Recorded acceptance milestone', 'due': '2026-12-02'}
+        self.assertEqual(rows[contract]['next_milestone'], milestone)
+        self.assertIsNone(rows[contract]['manager'])
+        for key in ('manager', 'next_milestone', 'phase', 'lifecycle', 'reviews', 'exceptions'):
+            self.assertIsNone(rows[unseen][key])
 
         viewer_grant = Grant.objects.get(case=agreement, user=viewer, action='finance.read')
         Grant.objects.filter(pk=viewer_grant.pk).update(active=False)
-        restricted = self.client.get(url, {'kind': 'project'})
-        self.assertIn(agreement, restricted.context['cases'])
-        self.assertNotContains(restricted, 'Recorded acceptance milestone')
+        restricted = self.project_rows()
+        self.assertIsNone(restricted[contract]['next_milestone'])
+        self.assertEqual(restricted[project]['manager'], 'Recorded PM')
+        self.assertNotIn(milestone['name'], str(restricted))
         Grant.objects.filter(pk=viewer_grant.pk).update(active=True)
+        self.assertEqual(self.project_rows(q=contract)[contract]['next_milestone'], milestone)
         Grant.objects.filter(case=engagement, user=maker, action='engagement.assign').update(active=False)
         transition(owner, current_terms.pk, 'revoked')
-        stale = self.client.get(url, {'kind': 'project'})
-        self.assertNotContains(stale, 'Recorded PM')
-        self.assertNotContains(stale, 'Recorded acceptance milestone')
-        self.assertContains(stale, 'Unknown')
+        stale = self.project_rows()
+        self.assertIsNone(stale[project]['manager'])
+        self.assertIsNone(stale[contract]['next_milestone'])
+        self.assertNotIn('Recorded PM', str(stale))
+        self.assertNotIn(milestone['name'], str(stale))
         Grant.objects.filter(case=engagement, user=viewer, action='case.read').update(active=False)
-        remaining = self.client.get(url, {'kind': 'project'})
-        self.assertNotIn(engagement, remaining.context['cases'])
-        self.assertNotIn('project_rows', self.client.get(url).context)
-        self.assertNotIn('project_rows', self.client.get(url, {'kind': 'project', 'area': 'finance'}).context)
+        self.assertCountEqual(self.project_rows(), [contract, unseen])
+        self.assertEqual(self.project_rows(q=project), {})
+        self.assertEqual(self.client.get(f'/api/v1/projects/{project}').status_code, 404)
+        self.assertNotIn('project_rows', workbench.discover(viewer))
+        self.assertNotIn('project_rows', workbench.discover(viewer, kind='project', area='finance'))
 
     def test_counts_use_native_review_and_exception_conditions_and_respect_budget(self):
         weekly = test_factory_reporting.FactoryReportingTests()
@@ -83,6 +94,10 @@ class ProjectDirectoryTests(TestCase):
         Grant.objects.bulk_create([Grant(user=weekly.actor, case=other, action=action)
                                    for action in ('case.read', 'factory.read', 'planning.read')])
 
+        # Exercise a cold read. A cached count needs no SQL and cannot demonstrate the read limit.
+        with patch('apps.core.project_list.PAGE_QUERIES', 0):
+            budget = workbench.discover(weekly.actor, kind='project', q=str(other.pk))['project_rows']
+        self.assertEqual((budget[0]['reviews'], budget[0]['exceptions']), (None, None))
         with patch.object(factory_reporting, 'inventory', wraps=factory_reporting.inventory) as inventory:
             with CaptureQueriesContext(connection) as queries:
                 records = workbench.discover(weekly.actor, kind='project')['project_rows']
@@ -98,9 +113,6 @@ class ProjectDirectoryTests(TestCase):
         with patch('apps.core.project_list.WORK_LIMIT', 0):
             limited = workbench.discover(weekly.actor, kind='project', q=str(other.pk))['project_rows']
         self.assertEqual((limited[0]['reviews'], limited[0]['exceptions']), (None, None))
-        with patch('apps.core.project_list.PAGE_QUERIES', 0):
-            budget = workbench.discover(weekly.actor, kind='project', q=str(other.pk))['project_rows']
-        self.assertEqual((budget[0]['reviews'], budget[0]['exceptions']), (None, None))
 
     def test_quiet_project_page_paginates_without_one_query_per_case(self):
         viewer, _ = setup_case(username='directory-paginated-reader')
@@ -108,12 +120,19 @@ class ProjectDirectoryTests(TestCase):
             kind='project', synthetic=True) for index in range(27)])
         Grant.objects.bulk_create([Grant(case=case, user=viewer, action=action) for case in projects
                                    for action in ('case.read', 'factory.read', 'delivery.read')])
-        with CaptureQueriesContext(connection) as queries:
+        # Use separate request principals so cached role lookups on the first user cannot
+        # make the short second page artificially cheaper. Membership checks are batched.
+        next_viewer = get_user_model().objects.get(pk=viewer.pk)
+        with CaptureQueriesContext(connection) as first_queries:
             first = workbench.discover(viewer, tenant='directory-page', kind='project')
-            next_page = workbench.discover(viewer, tenant='directory-page', kind='project', cursor=first['next_cursor'])
-        self.assertLessEqual(len(queries), 14)
+        with CaptureQueriesContext(connection) as next_queries:
+            next_page = workbench.discover(next_viewer, tenant='directory-page', kind='project', cursor=first['next_cursor'])
+        self.assertEqual(len(first_queries), len(next_queries))
+        self.assertLessEqual(len(first_queries), 14)
         self.assertEqual(len(first['project_rows']), 25)
         self.assertEqual(len(next_page['project_rows']), 2)
         seen = [item['case'].pk for page in (first, next_page) for item in page['project_rows']]
         self.assertCountEqual(seen, [case.pk for case in projects])
-        self.assertTrue(all(item['reviews'] == 0 and item['exceptions'] == 0 for item in first['project_rows']))
+        self.assertIsNone(next_page['next_cursor'])
+        self.assertTrue(all(item['reviews'] == 0 and item['exceptions'] == 0
+                            for page in (first, next_page) for item in page['project_rows']))
