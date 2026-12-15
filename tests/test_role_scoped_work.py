@@ -447,6 +447,35 @@ class RoleScopedWorkTests(TestCase):
             return turn
         return ask
 
+    def test_chat_pages_open_assignments_by_person_and_rechecks_old_team_cards(self):
+        from apps.agents import chat_briefing
+
+        member, peer = self.admitted(), self.admitted()
+        lead = StaffMembership.objects.get(team=self.team, mode='lead', active=True)
+        rows = [self.assign(member, f'Inspect draft number {n}') for n in range(4)]
+        self.assign(peer, 'Check another handoff')
+        ask = self.ask_assignment(member)
+        first = ask('Show my assignments')
+        self.assertIn('Inspect draft number 3', first.answer)
+        self.assertNotIn('Inspect draft number 0', first.answer)
+        self.assertNotIn('Check another handoff', first.answer)
+        self.assertIn('Next assignments', first.operation['result']['suggestions'])
+        more = ask('Next assignments')
+        self.assertIn('Inspect draft number 0', more.answer)
+        self.assertIn('Previous assignments', more.operation['result']['suggestions'])
+        previous = ask('Previous assignments')
+        self.assertIn('Inspect draft number 3', previous.answer)
+        self.assertNotIn('Check another handoff', ask('Show team assignments').answer)
+        team = self.ask_assignment(lead)('Show my team assignments')
+        self.assertIn('Check another handoff', team.answer)
+        self.assertIn('Inspect draft number 3', team.answer)
+        page = ask("What's assigned to me?")
+        self.assertTrue(chat_briefing.current(page.conversation, page.operation['state']))
+        role_work.transfer(self.admin, self.case.pk, rows[-1].pk, peer.pk, 'Reassigned project review', rev(self.case))
+        self.assertFalse(chat_briefing.current(page.conversation, page.operation['state']))
+        self.assertIn('changed', ask('Next assignments').answer)
+        self.assertNotIn('Inspect draft number 3', ask('List my open assignments').answer)
+
     def test_assignment_chat_requires_a_current_exact_preview_and_only_the_owner_can_act(self):
         member, peer = self.admitted(), self.admitted()
         lead = StaffMembership.objects.get(team=self.team, mode='lead', active=True)
@@ -503,6 +532,10 @@ class RoleScopedWorkTests(TestCase):
         recorded = ask(f'Confirm completion for assignment number {first.pk}.')
         self.assertEqual(recorded.operation['result']['status'], 'Recorded', recorded.answer)
         self.assertEqual(role_work.entry_for(finance.user, first.pk).action.current.status, 'completed')
+        now = ask('Show my assignments')
+        self.assertIn('Verify register access', now.answer)
+        self.assertNotIn('Check customer references', now.answer)
+        self.assertIn('Completed', {row['state'] for row in role_work.dashboard(finance.user, 1)['actions']})
 
     def test_01_pmo_member_peer_lead_transfer_and_native_action(self):
         first, second = self.admitted(), self.admitted()

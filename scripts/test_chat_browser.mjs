@@ -377,6 +377,14 @@ try {
   await screen('briefing');
   if(audio) await dictate(true);
   if(live && running('natural')){
+    for(const [label, question, heading] of [
+      ['assigned to me', 'Show my assignments', 'Your assignments'],
+      ['team assignments', 'Show team assignments', 'Team assignments'],
+    ]) {
+      const list=await ask(label,question,/assignment/i,'briefing');
+      assert(!list.reply.started_work_id);
+      assert.equal(list.reply.result.title,heading);
+    }
     const projects=await ask('project overview','Show me our projects',/project/i,'briefing');
     assert.equal(projects.reply.result.title,'Project overview');
     assert.equal(projects.reply.result.links.length, Math.min(Number(projects.reply.result.metrics[0].value),6));
@@ -602,6 +610,14 @@ try {
     }
   }else{
     if(live && running('natural')){
+      const pending=await ask('escalation queue','What escalations are waiting for me?',/active escalations/i,'lines');
+      assert(!pending.reply.started_work_id);
+      const pasted=await ask('pasted issue preview','Log an issue from this email: Please check the sample note before the demo.',/wording|pasted|project|sample note/i,'lines');
+      assert(!pasted.reply.started_work_id);
+      await ask('cancel pasted issue','Cancel',/cancel|aside|unchanged/i);
+      const change=await ask('pasted change preview','Create a change request from this email: Show a total on a sample screen.',/wording|pasted|project|total on a sample/i,'lines');
+      assert(!change.reply.started_work_id);
+      await ask('cancel pasted change','Cancel',/cancel|aside|unchanged/i);
       const openIssues=await ask('unresolved issues','How many unresolved issues do I have?',/unresolved|issue register/i,'briefing');
       assert(!openIssues.reply.started_work_id);
       const release=await ask('release readiness','Are we ready to go live?',/release|readiness|work|project/i,'lines');

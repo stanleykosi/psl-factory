@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Make the full active assignment queue reachable
+
+Reused the dashboard assignment reader for scoped personal and team pages. The assistant no longer loads unrelated approval desk links just to check assignments. Added Next assignments and Previous assignments, plus a current-access check on history. Extended Chromium checks for both department leads.
+
 ## 15 December 2026 · Connect staff assignments and client escalations to chat
 
 Moved the remaining role guard, admission and assigned-work checks in this release from retired staff pages to the signed-in API and native services. Reused the PMO queue summaries for weekly reports, releases and minutes. Corrected historical project membership handling, the closure authority fallback and the missing weekly source check. Extended the private two-person rehearsal through a separate assignment.

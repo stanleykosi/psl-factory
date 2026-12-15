@@ -14,12 +14,12 @@ from apps.core.workbench import granted
 from apps.documents.contracts import digest
 from apps.identity import role_work
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases
-from . import chat_assignments
+from . import chat_assignment_list, chat_assignments
 from . import chat_issue_overview as issues, chat_payment_overview as payments, chat_project_overview as projects
 from .chat_types import Reply, link, metric
 from .department_context import work_definitions
 
-OVERVIEWS = {'issues': issues, 'balances': payments, 'projects': projects}
+OVERVIEWS = {'assignments': chat_assignment_list, 'issues': issues, 'balances': payments, 'projects': projects}
 NEXT = {'more', 'next', 'next items', 'show more', 'the rest', 'what else', 'show the rest'}
 SIZE = 6
 
@@ -33,6 +33,8 @@ def first_name(actor):
 
 def _intent(question, previous, persona=''):
     q = ' '.join(re.sub(r"[^\w#]+", ' ', question.casefold()).split())
+    if chat_assignment_list.request(q, previous):
+        return 'assignments'
     if persona == 'tola' and issues.request(q, previous):
         return 'issues'
     if persona == 'chidi' and payments.request(q, previous):
@@ -172,7 +174,7 @@ def _lines(conversation, cases, items):
 
 
 def _assignments(conversation, allowed, items):
-    queue = role_work.dashboard(conversation.actor, 1, positions=[], include_workspace_decisions=False)
+    queue = role_work.assignment_page(conversation.actor, 1, active_scope=(PERSONA_ROLES[conversation.persona], allowed))
     for field in ('decisions', 'actions', 'team_decisions'):
         for card in queue[field]:
             if (card['role'] != PERSONA_ROLES[conversation.persona] or str(card['case_id']) not in allowed
@@ -422,6 +424,8 @@ def handle(conversation, question, previous, key, *, hint=None):
     coverage = f"{spaces} workspace{'s' if spaces != 1 else ''} · {checked} line{'s' if checked != 1 else ''} checked"
     lines.append(coverage + (' · Partial results. My work has the full queues.' if limited else
         (' · Assignments, reports and invoice records checked.' if finance else ' · Assignments and bids checked.')))
+    if any(row['kind'] == 'assigned' for row in items) and limited:
+        lines.append('For separate lists, ask “Show my assignments” or “Show team assignments”.')
     if not links or limited:
         links.append(link('My work', '/my-work'))
     state = dict(pin=pin, mode=mode, offset=offset)

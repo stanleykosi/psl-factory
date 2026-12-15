@@ -167,7 +167,10 @@ async function run() {
   const complete = 'Complete assignment #' + id;
   const confirmAction = 'Confirm completion for assignment #' + id;
   const briefing = await say('briefing', 'What do I have left to do?');
-  const action = await say('open', open, briefing);
+  check(briefing.message.result.suggestions.includes(open));
+  const list = await say('active assignments', 'Show my assignments');
+  check(list.message.answer.includes('Review the export checklist'));
+  const action = await say('open', open, list);
   check(action.message.answer.includes('Review the export checklist'));
   await say('propose', complete, action);
   const held = await say('preview', 'Note First draft');
@@ -181,6 +184,8 @@ async function run() {
   check(completed.message.result.status === 'Recorded');
   const recheck = await say('readback', open, completed);
   check(recheck.message.answer.includes('Verified the export checklist'));
+  const remaining = await say('remaining assignments', 'Show my assignments');
+  check(!remaining.message.answer.includes('Review the export checklist'));
   stage = 'browser cleanup';
   await home.close();
   check(pageErrors === 0);

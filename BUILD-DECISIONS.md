@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Apply the assignment scope before paging
+
+A list of all staff assignments can have completed work or another department occupying the first page. Use one native queue for the staff dashboard and chat. Apply the narrower scope and active statuses before selecting the chat page. Retain the service’s decision checks and limit on queries. A list never supplies authority to act.
+
 ## 15 December 2026 · Bind each confirmation to the evidence shown
 
 Recheck the person, workspace, task, role, source sections and revisions when the person confirms. A changed review, an expired grant or a transfer cancels the old proposal. Quoted email supplies only editable text. Reuse minute-long queue summaries only for matching actor, project, grant, task, work and policy state. The detailed review and command still read the current records.

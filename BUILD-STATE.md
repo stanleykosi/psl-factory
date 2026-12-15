@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Personal and team assignments in chat
+
+Use Show my assignments or Show team assignments in either department. Active work is filtered by the person’s current role and workspaces before paging. Tola and Chidi can go forward and back through those lists. Open a numbered item to see the full review, record a note and confirm. A change of assignee invalidates the earlier view. The signed-in dashboard retains completed work.
+
 ## 15 December 2026 · Working from the assigned queue
 
 Chidi and Tola can open an assignment in the current workspace. The assignee can propose an action, give a note, cancel or explicitly confirm the exact action. A decision shows the evidence and current role. Weekly approvals carry the current source check. Tola also starts an issue or change from quoted email, lists up to five recent active escalations and keeps client decisions and message review separate. These paths use the same services that staff use on the work pages.

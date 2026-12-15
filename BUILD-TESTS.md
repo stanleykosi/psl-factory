@@ -1,8 +1,14 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Production report rehearsal and active assignments
+
+With 9f9f896f0 in both environments, the production Chromium rehearsal passed 62 Finance desktop turns, 14 Finance mobile report turns, eight mobile template turns and 16 PMO phone turns. It checked the full PMO priorities and escalation view, cancelled both quoted intake previews and verified the pre-existing release record. Chidi’s median visible desktop answer was 820 ms. Inspected all three listed QuickBooks files. The workbook download checks covered 14 sheets, three statements and explicit missing inputs. The private draft answer appeared in 826 ms on desktop and 560 ms at phone width. Those times exclude the subsequent download. Tola’s first priority turn took 5,360 ms and the project list took 1,570 ms. No live posting, decision or delivery was requested.
+
+Ten Railway PostgreSQL checks passed for assignment paging, team visibility, transfer, completion, dashboard retention and current briefing sources. The two-person browser test on a new empty PostgreSQL database also passed, including opening the exact item from the list, cancelling the first proposal, completing with a revised note and checking it left the active list.
+
 ## 15 December 2026 · Role access and confirmed work in chat
 
-Railway PostgreSQL passed 20 queue and cache checks, 67 API checks, 50 role and membership checks, 84 chat checks and seven intake checks in overlapping runs. The final two-person Chromium exercise ran on an empty migrated Railway PostgreSQL database. It covered editing an issue before confirmation, the owner's response, reading back an open issue, denial in the wrong workspace, cancellation and a confirmed assignment start. Only the test database received those writes. All eight escalation checks passed, including revoked access, a changed note, an explicit decision role, a returned draft and an independent message review.
+Railway PostgreSQL passed 20 queue and cache checks, 67 API checks, 50 role and membership checks, 84 chat checks and seven intake checks in overlapping runs. The final two-person Chromium exercise ran on an empty migrated Railway PostgreSQL database. It covered editing an issue before confirmation, the owner's response, reading back an open issue, denial in the wrong workspace, cancellation and a confirmed assignment completion. Only the test database received those writes. All eight escalation checks passed, including revoked access, a changed note, an explicit decision role, a returned draft and an independent message review.
 
 After the PMO read change in 4b697e3b7, all 11 phone-width Tola turns passed against production with complete priority coverage. The initial priority reply took 5,162 ms including 3,362 ms on the server. The next rehearsal will measure the shared queue reads.
 

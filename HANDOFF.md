@@ -1,5 +1,9 @@
 ## 15 December 2026 · Finance from signed postings to reviewed reports
 
+## 15 December 2026 · Present the live Finance and PMO paths
+
+Use docs/runbooks/agent-chat-demo.md. On the presenting laptop, set up dictation before screen sharing. Follow What do I have left to do? with Show my assignments or Show team assignments to separate the queues. The private November draft has unresolved input groups. Keep it labelled incomplete. Use the Railway rehearsal script to repeat both role journeys after a release.
+
 ## 15 December 2026 · Check the demo identities after deployment
 
 The previous 11-turn production PMO phone rehearsal now shows the complete queue. Use docs/runbooks/agent-chat-demo.md to repeat the signed-in Finance report and Tola priority checks after deploying the assignment changes. Keep write rehearsals on the disposable Railway database. Finance still needs to resolve the outstanding inputs before a formal report can be reviewed.
