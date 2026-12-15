@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Compare equivalent periods and amounts
+
+A relative follow-up uses the previous reading as its anchor. Last month stays relative to the Lagos calendar. Chidi requests dates when an accounting period is unclear and never invents fiscal boundaries. The ageing calculation requires matching date, currency, basis and displayed names. It uses the signed open balances, excludes subtotals and leaves missing evidence unresolved. A matching total establishes arithmetic agreement only.
+
 ## 15 December 2026 · Bounded reads and exact corrections
 
 Use one short jittered retry only when every result of an eligible read failed through a temporary transport error. Never retry a throttled, unauthorised or partially successful batch automatically. Reuse minutes facts within a single read only. Do not cache a permission decision across commands. Round-trip the original time with the offset and full precision when the manager edits other fields. A blank end date is permitted only by a schema allowing null.

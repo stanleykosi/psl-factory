@@ -6,9 +6,9 @@
     "inputs": "Customer sales, delivery and rates, payroll totals, shared costs, budgets, period adjustments, customer allocations, spendable accounts and future commitments need business confirmation."
   },
   "operations_chat_20261214": {
-    "implemented": "Finance and PMO chat with role-aware work, process starts, invoice controls, plan and service-activity confirmation, report readiness and missing input guidance, dated QuickBooks analyses, incomplete workbooks, corrections, on-device dictation, monthly leadership briefings, authorised delivery reassessment and personal history with read-only older messages, bounded QuickBooks retries and receipt-aware background controls.",
+    "implemented": "Finance and PMO chat with role-aware work, process starts, invoice controls, plan and service-activity confirmation, report readiness and missing input guidance, dated QuickBooks analyses, incomplete workbooks, corrections, on-device dictation, monthly leadership briefings, authorised delivery reassessment and personal history with read-only older messages, bounded QuickBooks retries, receipt-aware background controls, explicit calendar comparisons and open balance checks.",
     "tested": "Live Finance and PMO rehearsal covered 26 QuickBooks record types, attachments, private drafts, editable voice, source controls, 45 Finance and 63 PMO process choices. PostgreSQL and browser results are recorded in BUILD-TESTS.md.",
-    "next": "Verify full PMO coverage, general guidance, private Excel downloads, on-device dictation and earlier messages on the shared release. Confirm missing source records with the Finance Lead before using the draft as an input to review.",
+    "next": "Bring the company invoice handoff into Chidi and repeat the live register, ageing and calendar checks. Confirm missing source records with the Finance Lead before using the draft as an input to review.",
     "limits": "No report is certified by an assistant response. Source-only events and role-dependent decisions remain governed by the native services."
   },
   "finance_generation_20261213": {

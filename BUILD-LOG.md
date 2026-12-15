@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Chidi checks the dates and signed entries
+
+Added follow-up periods, calendar quarters and exact date ranges to QuickBooks reads. Chidi checks both the overall ageing balance and the detail grouped by displayed name. The private workbook recomputes the same check from the original reports. The browser exercise now reads the calculated rows back from the downloaded file.
+
 ## 15 December 2026 · One reading per work item and receipt recovery
 
 The production rehearsal exposed a PMO briefing that exceeded its time limit, a brief QuickBooks interruption and an OpenRouter reply with an extra text note. Reused the native signed-response check. Simplified queue reads for delivery and minutes. Added a single retry for eligible reads and validated plain-text qualifications on general advice. Moved the related minutes, delayed receipt and policy tests to active APIs and native records.

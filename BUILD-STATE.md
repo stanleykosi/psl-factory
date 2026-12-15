@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · What makes up a balance
+
+Ask who owes the company or who the company owes, then ask “Show entries and offsets”. Chidi checks the open balance column for each entry against the ageing summary. It distinguishes negative entries and zero net totals. Ask for the previous month after a single monthly reading, or specify a calendar quarter. The separate Finance report templates remain monthly.
+
 ## 15 December 2026 · Priorities, corrections and safe continuation
 
 Finance and PMO use the signed-in person’s queue. Delivery lists check both planning prerequisites and the first held condition. The work item and its decisions still use the full evidence. Tola keeps the manager’s confirmed time when minutes are returned for edits. A paused publication with outstanding delivery evidence must reconcile its original operation before continuing. The staff API and agent investigation both check access to the source of a policy.

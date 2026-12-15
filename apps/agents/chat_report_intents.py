@@ -183,7 +183,7 @@ def matches(question, previous):
         return False
     if stage in ('workspace', 'note') and not has(r'what do i have|my work|dashboard|to.do|hello|good morning', q):
         return True
-    if stage and (has(FOLLOW + '|' + EXPLAIN + '|' + APPROVAL + '|' + GENERATE, q)
+    if stage and (has(FOLLOW + '|' + EXPLAIN + '|' + APPROVAL + '|' + GENERATE + '|' + RELATIVE_MONTH, q)
                   or references_books(question, previous)
                   or has(MONTH + r'|today|yesterday|current|this month|next month|to date|20\d\d[-/]\d{1,2}|\d{1,2}[-/]20\d\d', q)
                   or selection(q, 12) is not None or re.fullmatch(CANCEL, q)):
@@ -203,12 +203,57 @@ def today_local():
     return timezone.localdate(timezone=ZONE)
 
 
+# Resolve conversational language against a dated reading, never against the model's clock.
+RELATIVE_MONTH = (r'(?:previous|prior|preceding) month|month before(?: that| last)?|'
+                  r'(?:\d+|[a-z]+) months? ago|same (?:month|period) (?:last year|a year ago)|'
+                  r'(?:same|equivalent) period (?:last month|a month earlier)')
+SPOKEN_MONTHS = 'one two three four five six seven eight nine ten eleven twelve'.split()
+
+
+def month_words(q, today, anchor='', cutoff=''):
+    """Resolve month-only turns. 'Last month' stays relative to today, 'before that' uses the last reading."""
+    if not has(RELATIVE_MONTH, q):
+        return q
+    if anchor and has(MONTH + r'|20\d\d(?:[-/]\d{1,2})?|today|this month|last month|month to date|mtd', q):
+        anchor, cutoff = '', ''
+    reference = date.fromisoformat(anchor + '-01') if anchor else today
+
+    def replace(match):
+        phrase = match[0]
+        count = re.fullmatch(r'(\d+|[a-z]+) months? ago', phrase)
+        if count:
+            word = count[1]
+            if word in SPOKEN_MONTHS:
+                offset = SPOKEN_MONTHS.index(word) + 1
+            elif word.isdecimal() and len(word) <= 3 and 1 <= int(word) <= 120:
+                offset = int(word)
+            else:
+                raise ValueError
+            return period_after(today, -offset)
+        if phrase == 'month before last':
+            return period_after(today, -2)
+        target = period_after(reference, -12 if 'year' in phrase else -1)
+        if (cutoff or phrase.startswith(('same', 'equivalent'))) and not has('whole|full|entire', q):
+            end = date.fromisoformat(cutoff) if cutoff else today if not anchor else None
+            if end and end.day < calendar.monthrange(end.year, end.month)[1]:
+                month = date.fromisoformat(target + '-01')
+                return target + f'-{min(end.day, calendar.monthrange(month.year, month.month)[1]):02}'
+        return target
+
+    return re.sub(r'\b(?:' + RELATIVE_MONTH + r')\b', replace, q)
+
+
 def dates(q, today, kind):
     """Return (calendar month, optional exact cutoff) pairs in question order."""
     if re.fullmatch(r'(?:the )?(?:current|present|now)(?: one| month| period)?(?: please)?', q):
         q = 'this month'
     q = re.sub(r'\b(?:last|previous|prior) (?:full |calendar |completed |closed )month\b|\bone month ago\b',
                'last month', q)
+    # A single year qualifying a pair of named months belongs to both months.
+    # Keep explicit years and unqualified conversational years separate.
+    years = set(re.findall(r'\b20\d\d\b', q))
+    common_year = int(next(iter(years))) if len(years) == 1 and len(
+        re.findall(r'\b(?:' + MONTH + r')\b', q)) == 2 else None
     found = []
     consumed = []
     def add(m, month, day=None):
@@ -237,7 +282,7 @@ def dates(q, today, kind):
         if m[2] == 'may' and not any([m[1], m[3], m[4]]) and q[m.end():].lstrip().startswith(('i ', 'we ', 'you ')):
             continue
         month = MONTHS[m[2]]
-        year = int(m[4]) if m[4] else today.year - int(month > today.month and kind != 'forecast')
+        year = int(m[4]) if m[4] else common_year or today.year - int(month > today.month and kind != 'forecast')
         if has('last year', q) and not m[4]:
             year = today.year - 1
         day = m[1] or m[3]
@@ -353,15 +398,17 @@ def intent(question, previous, hint=None):
         action = 'readiness'
     today = today_local()
     try:
-        periods = dates(q, today, kind)
+        resolved = month_words(q, today, previous.get('period', ''), previous.get('cutoff', ''))
+        periods = dates(resolved, today, kind)
     except ValueError:
         return {'action': action, 'kind': kind, 'invalid_date': True}
-    if not periods and has(r'\d{1,2}/\d{1,2}/\d{4}|q[1-4]|quarter|this week|last week|last year|this year|annual|yearly', q):
+    if (has(r'q[1-4]|quarter|this week|last week|fiscal year|annual|yearly', q)
+            or not periods and has(r'\d{1,2}/\d{1,2}/\d{4}|last year|this year', q)):
         return {'action': action, 'kind': kind, 'invalid_date': True}
     if len(periods) > 2 or len(periods) > 1 and (action != 'compare' or periods[0][0] == periods[1][0]):
         return {'action': action, 'kind': kind, 'invalid_date': True}
-    if action == 'compare' and previous.get('period') and has('previous month|prior month', q) and len(periods) == 1:
-        periods = [(previous['period'], previous.get('cutoff', '')), (period_after(period_start(previous['period']), -1), '')]
+    if action == 'compare' and previous.get('period') and has(RELATIVE_MONTH, q) and len(periods) == 1:
+        periods.insert(0, (previous['period'], previous.get('cutoff', '')))
     if action == 'compare' and len(periods) == 1 and previous.get('period') and (
             has('with|against|how (?:about|does)', q) or periods[0][0] != previous['period'] and not name):
         periods.insert(0, (previous['period'], previous.get('cutoff', '')))

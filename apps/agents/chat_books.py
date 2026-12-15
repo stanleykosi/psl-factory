@@ -14,7 +14,8 @@ from apps.finance.report_layout import Layout
 from apps.finance.revenue import ZONE
 from .chat_types import Reply, link, metric
 from .chat_report_book import ledger_accounts
-from .chat_report_intents import dates, has, ledger_query, text
+from . import chat_book_balances as balances, chat_book_periods as book_periods
+from .chat_report_intents import has, ledger_query, text
 from .chat_report_analysis import ledger_answer
 
 # The row identity is Intuit's group, never a guessed account-name mapping.
@@ -77,13 +78,10 @@ ENTITY_TERMS = [
 ]
 INSPECT = r'inspect|open|read|scan|summari[sz]\w*|what.s (?:in|inside)|inside|contents?|what do .+ (?:say|contain)'
 REFRESH = r'refresh|check again|recheck|reload|pull again|force (?:a )?live'
-COMPARE = r'compar\w*|versus|vs|change\w*|difference|trend|previous period|how did .+ do against'
 TOP = r'top|largest|highest|biggest|what drove|break(?: it)? down|breakdown|explain|why|detail\w*|drivers?'
-MONTH = r'(?:last|this|prior|current|previous) month|today|yesterday|20\d\d-\d{1,2}|to date|ytd'
 INVENTORY = r'inventory|what (?:can you see|is available|do we have|do you see|records|data|is in)|everything|all records|what.s (?:available|in)|connection|connected|access'
 ADVICE = r'what (?:would you|should (?:we|i)|do you) (?:do|check|recommend|suggest|look at)|action plan|red flags?|risks?|what (?:stands|stood) out|what.s worrying|next steps?|where (?:should|do) (?:we|i) start|what does (?:that|this) mean|your (?:take|advice|view|recommendations?)|what about (?:these|those) numbers'
 OVERVIEW = r'overview|summari[sz]\w*|summary|snapshot|how (?:did|are|is)|financial health|how.s|performance|headlines?|brief\w*|highlights?'
-DATE_WORDS = '|'.join(w.casefold() for w in [*calendar.month_name, *calendar.month_abbr] if w)
 
 
 def can_read(conversation):
@@ -250,9 +248,11 @@ def matches(conversation, question, previous=None):
     q = text(question)
     if has(QB, q) or has(RECEIVABLES_DETAIL + '|' + PAYABLES_DETAIL, q) or ledger_query(question):
         return True
+    if previous and any(previous.get('view') in pair for pair in AGEING) and has(balances.FOLLOW_UP, q):
+        return True
     if previous and previous.get('view') == 'Attachable' and has(INSPECT, q):
         return True
-    if previous and (has(TOP + '|' + ADVICE + '|' + MONTH + '|' + DATE_WORDS + '|' + REFRESH + '|' + COMPARE +
+    if previous and (has(TOP + '|' + ADVICE + '|' + book_periods.WHEN + '|' + REFRESH + '|' + book_periods.COMPARE +
                          r'|next page|more|excel|export|download|what about|drill down|which|how much|repeat|again|what else', q)
                      or any(has(phrase, q) for _, phrase in REPORT_TERMS + ENTITY_TERMS)):
         return True
@@ -284,11 +284,13 @@ def _kind(q, previous, hint):
         return 'summary'
     if names:
         return names[0]
+    if any(previous.get('view') in pair for pair in AGEING) and has(balances.FOLLOW_UP, q):
+        return previous['view']
     if has(OVERVIEW, q):
         return 'summary'
     if has(ADVICE, q):
         return previous['view'] if previous.get('view') in qb.REPORTS else 'summary'
-    if has(INVENTORY, q):
+    if has(INVENTORY, q) and not has(book_periods.WHEN, q):
         return 'inventory'
     for name, pattern in ENTITY_TERMS:
         if has(pattern, q):
@@ -296,57 +298,14 @@ def _kind(q, previous, hint):
     if hint.get('report') in (*qb.REPORTS, *qb.ENTITIES, 'summary', 'inventory'):
         return hint['report']
     if previous and not has(QB, q):
+        if previous.get('view') == 'inventory' and has(book_periods.WHEN, q):
+            return 'summary'
         return previous.get('view', 'summary')
-    return 'summary' if has(MONTH + '|' + DATE_WORDS, q) else 'inventory'
+    return 'summary' if has(book_periods.WHEN, q) else 'inventory'
 
 
 def _bounds(q, previous):
-    today = _day()
-    # 'Compare with the previous month' refers to the month before the one just read.
-    if previous.get('start') and has(COMPARE, q) and not has(DATE_WORDS + r'|20\d\d|this month|today', q):
-        q = re.sub(r'\b(?:the )?(?:previous|preceding|prior) month\b', 'the prior period', q)
-    pairs = dates(q, today, 'accounts')
-    if len(pairs) > 2:
-        raise ValueError
-    if has(r'year.to.date|ytd|this year|last year|calendar year', q) and not has(DATE_WORDS, q):
-        year = today.year - int(has('last year', q) and not has(r'year.to.date|ytd|this year', q))
-        end = today if year == today.year else date(year, 12, 31)
-        periods = [(date(year, 1, 1).isoformat(), end.isoformat())]
-        if has(COMPARE, q):
-            last_day = min(end.day, calendar.monthrange(year - 1, end.month)[1])
-            periods.append((f'{year-1}-01-01', date(year-1, end.month, last_day).isoformat()))
-        return periods
-    if not pairs and re.search(r'\b20\d\d\b', q):
-        year = int(re.search(r'\b20\d\d\b', q)[0])
-        if year > today.year:
-            raise ValueError
-        return [(f'{year}-01-01', today.isoformat() if year == today.year else f'{year}-12-31')]
-    if not pairs and previous.get('start') and not has(r'as of now|current|latest|now', q):
-        periods = [(previous['start'], previous['end'])]
-    else:
-        periods = [period_bounds(*p) for p in pairs] or [period_bounds(today.strftime('%Y-%m'))]
-    if (len(periods) == 2 and has(COMPARE, q) and has('this month|month to date|mtd', q)
-            and has('last month|previous month|prior month', q) and not has('whole|full|entire', q)):
-        periods = [(a, date.fromisoformat(b).replace(day=min(today.day, date.fromisoformat(b).day)).isoformat())
-                   for a, b in periods]
-    if len(periods) == 2 and has(r'from|through|until|between', q) and not has(COMPARE, q):
-        return [(min(p[0] for p in periods), max(p[1] for p in periods))]
-    if has(COMPARE, q) and len(periods) == 1:
-        if pairs and previous.get('start') and previous['start'] != periods[0][0]:
-            periods.insert(0, (previous['start'], previous['end']))
-        else:
-            begin, finish = map(date.fromisoformat, periods[0])
-            before = begin - timedelta(days=1)
-            if begin.month == 1 and finish.month != 1:
-                prior_day = min(calendar.monthrange(begin.year-1, finish.month)[1], finish.day)
-                periods.append((f'{begin.year-1}-01-01', date(begin.year-1, finish.month, prior_day).isoformat()))
-            elif begin.month != finish.month:
-                raise ValueError('Choose an explicit comparison period for a range.')
-            else:
-                if finish.day < calendar.monthrange(finish.year, finish.month)[1]:
-                    before = before.replace(day=min(before.day, finish.day))
-                periods.append((before.replace(day=1).isoformat(), before.isoformat()))
-    return list(dict.fromkeys(periods))
+    return book_periods.bounds(q, previous, _day(), period_bounds)
 
 
 def _snapshot(conversation, requests, fresh, cache_only):
@@ -496,7 +455,7 @@ def _inspect_files(conversation, key, previous, q, fresh, cache_only):
 def _listing(conversation, key, entity, periods, previous, q, fresh, cache_only):
     start, end = periods[0]
     if entity not in qb.TRANSACTIONS or has('all time|all dates|ever|on file', q) or (
-            not has(MONTH + '|' + DATE_WORDS + r'|20\d\d|this year|last year|recent', q) and
+            not has(book_periods.WHEN + '|recent', q) and
             not (previous.get('start') and previous.get('view') == entity)):
         start = end = ''
     offset = previous.get('offset', 1) if previous.get('view') == entity else 1
@@ -733,6 +692,8 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
     if isinstance(result, Reply):
         return result
     metrics, lines, details, lists, titles = [], [], [], [], []
+    balance_check = None
+    expand = bool(ageing and len(periods) == 1 and has(balances.FOLLOW_UP, q))
     start, end = periods[0]
     for i, (first, last) in enumerate(periods):
         label = _label(first, last)
@@ -766,7 +727,7 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
             shown = [by_label[name] for name in order if name in by_label]
         else:
             shown = figures
-        if shown:
+        if shown and not expand:
             basis = sorted({r['basis'] for r in reports.values() if r and r['basis']})
             lines.append(label + (' · ' + ', '.join(basis) if basis else '') + '\n' +
                          '\n'.join('• ' + f['label'] + '  ' + _number(f) for f in shown))
@@ -777,9 +738,23 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
             if ageing:
                 totals, entries = ageing
                 subject = 'customer' if totals == 'AgedReceivables' else 'supplier'
-                lines.append(_detail(reports[totals], q, group=subject))
-                if view == entries or has(TOP, q) or not reports[totals]:
-                    lines.append(_detail(reports[entries], q))
+                if len(periods) == 1:
+                    try:
+                        balance_check = balances.check(reports[totals], reports[entries])
+                        lines.insert(0, balance_check.explanation(_money, expand=expand))
+                        if expand and balance_check.matches:
+                            amounts = balance_check.all
+                            metrics = [metric('Net open', _money(amounts.net, balance_check.currency),
+                                              'As of ' + balance_check.date),
+                                       metric('Positive entries', str(amounts.above_zero), 'By open amount'),
+                                       metric('Negative entries', str(amounts.below_zero), 'By open amount'),
+                                       metric('Names matched', str(len(balance_check.expected)), 'Summary and detail')]
+                    except balances.MissingEvidence as exc:
+                        lines.insert(0, str(exc))
+                if not (expand and balance_check and balance_check.matches):
+                    lines.append(_detail(reports[totals], q, group=subject))
+                    if view == entries or has(TOP, q) or not reports[totals]:
+                        lines.append(_detail(reports[entries], q))
             elif view in reports and (not figures or has(TOP, q)):
                 lines.append(_detail(reports[view], q))
         for report in reports.values():
@@ -809,6 +784,14 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
         suggestions = ['QuickBooks payables detail', 'Compare with the previous month', 'Show QuickBooks cash flow']
         if view in AGEING[0]:
             suggestions = ['QuickBooks receivables detail', 'Prepare receivables for ' + start[:7], 'Show QuickBooks cash flow']
+    if not start.endswith('-01') or start[:7] != end[:7]:
+        suggestions = ['Compare with the same period last year', 'Show my biggest expenses', 'QuickBooks this month']
+    if has(book_periods.QUARTER, q):
+        lines.insert(0, 'I used calendar quarters. ' + ' compared with '.join(titles) + '.')
+    if balance_check:
+        state['balance_check'] = True
+        if not expand and balance_check.matches:
+            suggestions.insert(0, 'Show entries and offsets')
     if view == 'summary':
         if len(periods) == 1 and details and start.endswith('-01') and start[:7] == end[:7]:
             suggestions[1] = 'What should I tell the CEO?'
@@ -846,8 +829,9 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
     try:
         periods = _bounds(q, previous)
     except ValueError:
-        return Reply('Which period should I check? I can read through today, or look back at a specific month.',
-                     suggestions=['QuickBooks this month', 'QuickBooks last month'])
+        return Reply('Which dates should I check? Give me a month or an exact range, such as “from 2026-10-05 to 2026-10-18”. '
+                     'For a fiscal period, use its actual start and end dates.',
+                     state={'view': view}, suggestions=['This month', 'Last month', 'Last calendar quarter'])
     if view in qb.ENTITIES:
         return _listing(conversation, key, view, periods, previous, q, fresh, cache_only)
     return _summarise(conversation, key, view, periods, q, fresh, cache_only, original=question)
@@ -904,6 +888,9 @@ def download(conversation, state):
             layout.row(tab, i, [*prefix, *cells], row['total'])
         layout.row(sheet, 5 + n, [name, report['start'] or 'As of', report['end'], report['currency'],
                                   'No data' if report['empty'] else str(len(report['rows'])) + ' lines'])
+    if state.get('balance_check') and len(state.get('reports', [])) == 2:
+        # Rebuild from the exact two authorised reports used on the turn, never a newer balance.
+        balances.check(*state['reports']).write(layout)
     blob = layout.render()
     if not current(conversation, state):
         raise PermissionDenied

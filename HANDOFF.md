@@ -1,3 +1,7 @@
+## 15 December 2026 · Check the dates and the open balance
+
+After asking Chidi about customer or supplier balances, try “Show entries and offsets”. Open the Balance check sheet and compare with the source detail. Negative entries are not evidence of a payment. Use the month and exact cutoff shown in the reply when planning an independent Finance review.
+
 ## 15 December 2026 · Presenting a complete reading
 
 Use docs/runbooks/agent-chat-demo.md. Check coverage on the opening question. If Intuit limits requests, wait at least one minute. A missing statement or source means its value is unknown. Demonstrate the issue workflow with two assigned people on disposable records. In production, stop before committing customer work. Never use Resume or Continue to bypass an unresolved delivery. Reconcile the original receipt.

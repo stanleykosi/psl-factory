@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Live coverage and dated QuickBooks checks
+
+Production 27eba35d1 passed 35 desktop Finance turns, 12 mobile Finance turns and six mobile PMO turns on Railway Chromium. Both priority checks were complete. The first QuickBooks inventory took 3.12 seconds and a repeat took 0.36 seconds. All three files were inspected, five comparison pairs displayed and a 14-sheet private draft had six unknown inputs and 140 codes for 141 ledger entries. Dictation used a synthetic microphone and sent no transcription request. Reopening, the five earlier messages, rename, pin, archive, restore and logout passed. The first production PMO check took 2.68 seconds with full coverage. Type checking, lint and 6,421 frontend tests passed. The 12 progress and recovery cases also passed.
+
+Railway PostgreSQL passed 78 Finance, report and register-adjacent tests and 61 chat operation and report tests, with overlap. Source fixtures include negative entries, a zero balance, missing amounts, two matching totals with the wrong names, a revoked grant, a leap year and precise calendar quarter cutoffs.
+
 ## 15 December 2026 · Recovery, work queues and browser follow-up
 
 Railway PostgreSQL 16 passed 28 delivery and reassessment cases, 73 report and accounting source cases, 42 chat and minutes confirmation cases, 54 minutes and recovery cases, 17 transcript and PMO control cases and 62 staff API, policy and reporting cases. Some suites overlap. These include revoked source grants, an original delayed receipt with no second send, rework preserving a six-digit fraction in the time and an open-ended policy with independent activation. Browser rehearsals on the private service used an assigned manager and a different owner to verify an issue follow-up, leaving the issue open. The frontend passed 6,419 tests before adding two time cases, then all 12 minutes editor cases in Lagos and Kathmandu. Type checking, lint, system checks and migration drift passed.

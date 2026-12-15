@@ -194,6 +194,76 @@ class ReadContractTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             books._bounds('january 2027', {})
 
+    @patch.object(books, '_day', return_value=date(2026, 12, 15))
+    def test_exact_windows_and_relative_words_use_the_verified_reading(self, _):
+        previous = dict(start='2026-11-01', end='2026-11-30', view='ProfitAndLoss')
+        checks = {
+            'and the month before': [('2026-10-01', '2026-10-31')],
+            'how about the previous month': [('2026-10-01', '2026-10-31')],
+            'two months ago': [('2026-10-01', '2026-10-31')],
+            'the month before last': [('2026-10-01', '2026-10-31')],
+            'compare with the same period last year': [('2026-11-01', '2026-11-30'), ('2025-11-01', '2025-11-30')],
+            'from november 3 to november 12': [('2026-11-03', '2026-11-12')],
+            'since 2026-11-04': [('2026-11-04', '2026-12-15')],
+            'between 2026-05-31 and 2026-06-12': [('2026-05-31', '2026-06-12')],
+            'compare november and october 2025': [('2025-11-01', '2025-11-30'), ('2025-10-01', '2025-10-31')],
+            'q1 2026': [('2026-01-01', '2026-03-31')],
+            'last quarter': [('2026-07-01', '2026-09-30')],
+            'this calendar quarter': [('2026-10-01', '2026-12-15')],
+            'second quarter of 2025': [('2025-04-01', '2025-06-30')],
+            'compare this quarter with last quarter': [('2026-10-01', '2026-12-15'), ('2026-07-01', '2026-09-15')],
+            'q1 2026 vs q4 2025': [('2026-01-01', '2026-03-31'), ('2025-10-01', '2025-12-31')],
+        }
+        for q, spans in checks.items():
+            with self.subTest(question=q):
+                self.assertEqual(books._bounds(q, previous), spans)
+        for q in ['q3 2028', 'q5', 'last week', 'last 3 months', 'fiscal q2', 'from 2026-10-14 to 2026-09-20',
+                  'from 2026-11-07 to 2026-12-21']:
+            with self.subTest(question=q), self.assertRaises(ValueError):
+                books._bounds(q, previous)
+        self.assertEqual(books._bounds('same month last year', dict(start='2024-02-01', end='2024-02-29')),
+                         [('2023-02-01', '2023-02-28')])
+        self.assertEqual(books._bounds('the preceding month', dict(start='2026-01-01', end='2026-01-13')),
+                         [('2025-12-01', '2025-12-13')])
+
+    def test_offsets_check_open_balances_instead_of_face_amounts_or_subtotals(self):
+        from copy import deepcopy
+        from apps.agents.chat_book_balances import check, MissingEvidence
+
+        def row(*cells, total=False):
+            return dict(total=total, group='GrandTotal' if total else '', cells=cells)
+        scope = dict(currency='NGN', end='2026-11-30', basis='', empty=False)
+        summary = dict(scope, name='AgedReceivables', columns=[('', 'Customer'), ('Total', 'Money')],
+                       rows=[row('A', '8.10'), row('B', '0'), row('Grand', '8.10', total=True)])
+        detail = dict(scope, name='AgedReceivableDetail',
+                      columns=[('Customer', 'String'), ('Amount', 'Money'), ('Open Balance', 'Money')],
+                      rows=[row('A', '400', '90.40'), row('A', '1', '-82.30'), row('B', '50', '0'),
+                            row('Subtotal', '', '8.10', total=True)])
+        valid = check(summary, detail)
+        self.assertTrue(valid.matches)
+        self.assertEqual((valid.all.count, valid.all.below_zero, valid.all.above_zero), (3, 1, 1))
+        self.assertEqual(str(valid.all.net), '8.10')
+        text = valid.explanation(books._money, expand=True)
+        self.assertIn('1 positive, 1 at zero and 0 negative', text)
+        self.assertIn('₦90.40', text)
+        self.assertIn('−₦82.30', text)
+        self.assertIn('did not specify an accounting basis', text)
+        swapped = dict(summary, rows=[row('A', '0'), row('B', '8.10'), summary['rows'][-1]])
+        self.assertFalse(check(swapped, detail).matches)  # Same overall balance, wrong names.
+        changed = deepcopy(detail)
+        changed['rows'][1] = row('A', '1', '-80.01')
+        self.assertFalse(check(summary, changed).matches)
+        for other in [dict(detail, currency='USD'), dict(detail, end='2026-11-29'), dict(detail, basis='Accrual'),
+                      dict(detail, name='AgedPayableDetail'), dict(detail, columns=detail['columns'] * 2),
+                      dict(detail, rows=[row('A', '3', None)]), dict(detail, rows=[row('A', '2', '8.10')]),
+                      dict(detail, rows=[row('Unknown', '2', '8.10')]), None]:
+            with self.assertRaises(MissingEvidence):
+                check(summary, other)
+        for other in [dict(summary, rows=summary['rows'][:-1]), dict(summary, rows=summary['rows']*2),
+                      dict(summary, rows=summary['rows']+[row('B', '0')])]:
+            with self.assertRaises(MissingEvidence):
+                check(other, detail)
+
     def test_attachment_scanner_ignores_text_instructions_and_denies_foreign_hosts(self):
         from adapters.quickbooks_file_preview import inspect
         from apps.finance.report_layout import Layout
@@ -466,6 +536,29 @@ class OperationTests(TestCase):
             self.assertIn('file list has changed', changed['answer'])
             self.assertEqual(transport.call_count, 1)
 
+    @patch.object(books, '_day', return_value=date(2026, 12, 15))
+    def test_natural_follow_ups_and_a_quarter_reach_exact_quickbooks_requests(self, _):
+        self.connected()
+        first = self.complete(self.ask('How much did we make last month?'))
+        self.assertIn('November 2026', first['answer'])
+        earlier = self.complete(self.ask('And the month before?'))
+        self.assertEqual(earlier['result']['kind'], 'books')
+        self.assertIn('October 2026', earlier['answer'])
+        year = self.complete(self.ask('Compare with the same month last year'))
+        self.assertEqual(year['result']['comparison']['previous'], 'October 2025')
+        self.transport.reset_mock()
+        clarify = self.complete(self.ask('QuickBooks cash flow for the last fiscal quarter'))
+        self.assertIn('Which dates', clarify['answer'])
+        self.assertFalse(self.transport.called)
+        result = self.complete(self.ask('Last calendar quarter'))
+        self.assertIn('calendar quarter', result['answer'])
+        self.assertIn('01 Jul – 30 Sep 2026', result['answer'])
+        self.assertEqual(self.transport.call_args.args[2:], (
+            'reports/CashFlow', {'start_date': '2026-07-01', 'end_date': '2026-09-30'}))
+        self.assertFalse(any('2026-07' in item for item in result['result']['suggestions']))
+        self.assertFalse(ReportAction.objects.exists())
+        self.assertFalse(ReportPreparation.objects.exists())
+
     def test_summary_comparison_and_blank_are_not_zero(self):
         self.connected()
         current = self.complete(self.ask('Summarise QuickBooks for November 2026'))
@@ -532,6 +625,21 @@ class OperationTests(TestCase):
             if party == 'customer':
                 self.assertIn('no invoice records', reply['answer'])
             self.assertEqual(len(self.chat.turns.get(pk=reply['id']).operation['state']['reports']), 2)
+            self.assertIn('Show entries and offsets', reply['result']['suggestions'])
+            calls = self.transport.call_count
+            check = self.complete(self.ask('Show entries and offsets'))
+            self.assertEqual(self.transport.call_count, calls)
+            self.assertIn('Net open balance  ₦45.95', check['answer'])
+            self.assertIn('1 open entry matches', check['answer'])
+            self.assertEqual(check['result']['metrics'][0]['value'], '₦45.95')
+            download = self.client.get(check['result']['links'][0]['url'])
+            self.assertEqual(download.status_code, 200)
+            result = Book(download.content)
+            self.assertEqual(result.label('Balance check', 'A5'), label)
+            self.assertEqual(str(result.value('Balance check', 'E5')), '45.95')
+            self.assertEqual(result.value('Balance check', 'G5'), 0)
+            self.assertEqual(result.value('Balance check', 'G6'), 0)
+        self.assertFalse(ReportAction.objects.exists())
 
     def test_statement_schedule_does_not_infer_a_ledger_code_from_a_label(self):
         self.connected()

@@ -20,6 +20,18 @@ from . import test_finance_generation as fixtures
 
 
 class IntentTests(SimpleTestCase):
+    @patch.object(language, 'today_local', return_value=date(2026, 12, 15))
+    def test_earlier_month_changes_only_the_reading_and_annual_requests_need_clarification(self, _):
+        previous = dict(stage='gaps', kind='accounts', period='2026-11')
+        for question in ['And the month before?', 'The previous month', 'Two months ago']:
+            self.assertTrue(language.matches(question, previous))
+            result = language.intent(question, previous)
+            self.assertEqual((result['period'], result['action']), ('2026-10', 'summary'))
+        self.assertEqual(language.intent('Same month last year', previous)['period'], '2025-11')
+        self.assertEqual(language.intent('What about the prior month?', dict(previous, cutoff='2026-11-10'))['cutoff'],
+                         '2026-10-10')
+        self.assertTrue(language.intent('Generate management accounts for Q1 2026', previous)['invalid_date'])
+
     def test_calendar_boundaries(self):
         today = date(2026, 1, 2)
         for phrase, expected in [

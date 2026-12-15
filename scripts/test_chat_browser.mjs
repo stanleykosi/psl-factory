@@ -56,8 +56,10 @@ page.on('response', async response => {
   }
 });
 const date = new Intl.DateTimeFormat('en-GB', {timeZone:'Africa/Lagos',month:'long',year:'numeric'});
-const stamp = new Date();
-const lastMonth = date.format(new Date(Date.UTC(stamp.getUTCFullYear(), stamp.getUTCMonth() - 1, 15)));
+const monthParts = new Intl.DateTimeFormat('en-GB', {timeZone:'Africa/Lagos',month:'numeric',year:'numeric'}).formatToParts(new Date());
+const part = key => Number(monthParts.find(p=>p.type===key).value);
+const monthsBack = n => date.format(new Date(Date.UTC(part('year'),part('month')-1-n,15)));
+const lastMonth = monthsBack(1);
 async function screen(label) {
   if (label === 'home' || (label === 'briefing' && !small)) {
     const portrait = page.locator(small ? '.as__idle:visible' : '.as__pose img:visible');
@@ -204,7 +206,7 @@ async function copy() {
   assert(length>20);
   output(current, {copied:true, size:length});
 }
-async function download(expectBooks, report) {
+async function download(expectBooks, report, balances=false) {
   current = report ? 'report workbook' : 'accounting workbook';
   const ready = page.waitForEvent('download');
   await message.getByRole('button',{name:/download/i}).first().click();
@@ -236,6 +238,18 @@ async function download(expectBooks, report) {
     '    ledger=fromstring(z.read(f"xl/worksheets/sheet{page}.xml"))',
     '    rows=[row for row in ledger.findall(".//{*}row") if int(row.attrib.get("r"))>4]',
     '    info.update(entries=len(rows), linked=sum(any(c.attrib.get("r","").startswith("A") and any(c.itertext()) for c in row) for row in rows))',
+    'if "Balance check" in tabs:',
+    '    from decimal import Decimal',
+    '    grid=sheet("Balance check")',
+    '    assert "Matches" in "".join(grid.findall(".//{*}row")[1].itertext())',
+    '    rows=[r for r in grid.findall(".//{*}row") if int(r.attrib["r"])>=5]',
+    '    assert len(rows)>=2',
+    '    def values(row):return [Decimal(e.find("{*}v").text) for e in row if e.attrib["r"][0] in "BCDEFG"]',
+    '    for row in rows:',
+    '        count,pos,neg,net,reported,delta=values(row)',
+    '        assert count>0 and pos>=0 and neg<=0 and pos+neg==net==reported and delta==0',
+    '    assert [sum(c) for c in zip(*[values(row) for row in rows[:-1]])]==values(rows[-1])',
+    '    info.update(balanceCheck=True,names=len(rows)-1,openLines=int(values(rows[-1])[0]))',
     'print(json.dumps(info))',
   ].join('\n'), await file.path()], {encoding:'utf8'});
   await file.delete();
@@ -243,6 +257,7 @@ async function download(expectBooks, report) {
   const info=JSON.parse(verified.stdout);
   output(current, info);
   assert(!expectBooks || info.quickbooks);
+  if (balances) assert(info.balanceCheck, 'expected matched summary and signed open amounts');
   assert(!report || (info.income && info.private));
   if(live && report && expectBooks) {
     assert(info.entries>0 && info.linked>0 && info.linked<=info.entries, 'expected verified ledger details');
@@ -320,10 +335,28 @@ try {
       await message.getByRole('button',{name:'Show bars'}).click();
       assert.equal(await message.locator('.as-measure').count(),comparison.reply.result.comparison.rows.length*2);
       output(current,{matched:true,pairs:comparison.reply.result.comparison.rows.length});
+      if (running('insights')) {
+        const earlier=await ask('previous follow-up','And the month before?',/income|expenses|no report rows/i,'books');
+        assert(earlier.answer.includes(monthsBack(2)));
+        const year=await ask('prior year follow-up','Same month last year',/QuickBooks/i,'books');
+        assert(year.answer.includes(monthsBack(14)));
+        await ask('fiscal clarification','Show QuickBooks cash flow for the last fiscal quarter',/which dates/i,'books');
+        const range=await ask('calendar quarter','Last calendar quarter',/calendar quarter/i,'books');
+        assert(range.answer.includes('QuickBooks'));
+      }
       const now=await ask('current','How are we doing in QuickBooks this month?',/income|expenses/i,'books');
       assert(now.reply.result.metrics.length>=2);
       await ask('aging','Who owes us in QuickBooks?',/open balances by customer/i,'books');
+      if (running('insights')) {
+        const net = await ask('customer offsets','Show entries and offsets',/net open balance/i,'books');
+        assert(net.answer.includes('ageing summary') && net.reply.result.metrics.some(m=>m.label==='Names matched'));
+        await download(true,false,true);
+      }
       await ask('payables','Who do we owe?',/open balances by supplier/i,'books');
+      if (running('insights')) {
+        await ask('supplier entry check','Do the open entries add up?',/net open balance/i,'books');
+        await download(true,false,true);
+      }
       await ask('expenses','Show my biggest expenses in QuickBooks for last month',/expenses/i,'books');
       const repeat=await ask('cache','Summarise QuickBooks for last month',/income|expenses/i,'books');
       assert(repeat.reply.result.status.includes('Cached'), 'cache did not hit');
