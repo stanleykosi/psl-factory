@@ -136,7 +136,7 @@ export function stageRows(billing: readonly BillingStage[], items: readonly Mone
 
 export type StateTone = 'ready' | 'draft' | 'sent' | 'overdue' | 'paid' | 'waiting';
 
-const TONES: Record<InvoiceState['code'], StateTone> = { waiting: 'waiting', ready: 'ready', draft: 'draft', sent: 'sent', overdue: 'overdue', part_paid: 'sent', paid: 'paid', voided: 'waiting', unknown: 'waiting' };
+const TONES: Record<InvoiceState['code'], StateTone> = { waiting: 'waiting', ready: 'ready', draft: 'draft', issued: 'waiting', sent: 'sent', overdue: 'overdue', part_paid: 'sent', paid: 'paid', voided: 'waiting', unknown: 'waiting' };
 
 /** The tag for an invoice state: the API's own label, with the due date on a sent invoice and the days on an overdue one. */
 export function stateTag(state: InvoiceState, paidOn?: string | null): { tone: StateTone; text: string } {
@@ -144,7 +144,7 @@ export function stateTag(state: InvoiceState, paidOn?: string | null): { tone: S
   const days = state.days_overdue;
   if (state.code === 'paid' && paidOn) return { tone, text: `${state.label} · ${formatDayMonth(paidOn)}` };
   if (state.code === 'overdue' && days !== null) return { tone, text: `${state.label} · ${days} ${days === 1 ? 'day' : 'days'}` };
-  if ((state.code === 'sent' || state.code === 'part_paid') && state.due_date) return { tone, text: `${state.label} · due ${formatDayMonth(state.due_date)}` };
+  if ((state.code === 'issued' || state.code === 'sent' || state.code === 'part_paid') && state.due_date) return { tone, text: `${state.label} · due ${formatDayMonth(state.due_date)}` };
   return { tone, text: state.label };
 }
 

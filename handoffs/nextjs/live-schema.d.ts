@@ -14773,7 +14773,7 @@ export interface operations {
                         paid: {
                             state: {
                                 /** @enum {string} */
-                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                code: "waiting" | "ready" | "draft" | "issued" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
                                 label: string;
                                 detail: string;
                                 due_date: string | null;
@@ -14854,7 +14854,7 @@ export interface operations {
                                 invoice_reference: string | null;
                                 state: {
                                     /** @enum {string} */
-                                    code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                    code: "waiting" | "ready" | "draft" | "issued" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
                                     label: string;
                                     detail: string;
                                     due_date: string | null;
@@ -15235,7 +15235,7 @@ export interface operations {
                         owed: string;
                         state: {
                             /** @enum {string} */
-                            code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                            code: "waiting" | "ready" | "draft" | "issued" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
                             label: string;
                             detail: string;
                             due_date: string | null;
@@ -32239,7 +32239,7 @@ export interface operations {
                             has_reminder_draft: boolean;
                             invoice_state?: {
                                 /** @enum {string} */
-                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                code: "waiting" | "ready" | "draft" | "issued" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
                                 label: string;
                                 detail: string;
                                 due_date: string | null;
@@ -32546,7 +32546,7 @@ export interface operations {
                                     invoice_reference: string | null;
                                     state: {
                                         /** @enum {string} */
-                                        code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                        code: "waiting" | "ready" | "draft" | "issued" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
                                         label: string;
                                         detail: string;
                                         due_date: string | null;
@@ -32663,7 +32663,7 @@ export interface operations {
                                 api_url: string;
                                 state?: {
                                     /** @enum {string} */
-                                    code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                    code: "waiting" | "ready" | "draft" | "issued" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
                                     label: string;
                                     detail: string;
                                     due_date: string | null;
@@ -32693,7 +32693,7 @@ export interface operations {
                             }[];
                             state?: {
                                 /** @enum {string} */
-                                code: "waiting" | "ready" | "draft" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
+                                code: "waiting" | "ready" | "draft" | "issued" | "sent" | "overdue" | "part_paid" | "paid" | "voided" | "unknown";
                                 label: string;
                                 detail: string;
                                 due_date: string | null;

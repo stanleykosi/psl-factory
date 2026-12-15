@@ -12,6 +12,7 @@ from apps.core.workbench import granted
 from apps.identity.services import active_case_grants, require
 from apps.policy.services import reference_values, resolve
 
+from . import invoice_numbers, signed_billing
 from .fixed_charge import preparation_access
 from .models import BillingPreparation, Invoice, InvoiceIssue, InvoiceJob, PaymentReminderDraft
 from .project_money import balance
@@ -39,14 +40,15 @@ def invoice_rows(cases, search, before):
         'case', 'invoiceissue', 'preparation__coverage',
     ).only('id', 'reference', 'due_date', 'amount', 'currency', 'amount_basis', 'case__title', 'case__kind',
            'case__tenant', 'case__synthetic', 'case__revision', 'invoiceissue__id', 'preparation__coverage__customer',
-           'preparation__coverage__contract', 'invoiceissue__created_at', 'preparation__kind')
+           'preparation__coverage__contract', 'invoiceissue__created_at', 'invoiceissue__number__number', 'preparation__kind')
     if search:
-        rows = rows.filter(Q(reference__icontains=search) | Q(case__title__icontains=search)
+        rows = rows.filter(Q(reference__icontains=search) | Q(invoiceissue__number__number__icontains=search)
+                           | Q(case__title__icontains=search)
                            | Q(preparation__coverage__customer__icontains=search)
                            | Q(preparation__coverage__contract__icontains=search))
     if before is not None:
         rows = rows.filter(pk__lt=before)
-    return rows.order_by('-pk')
+    return invoice_numbers.with_register(rows).order_by('-pk')
 
 
 def case_scope(actor, case, budget):
@@ -75,7 +77,7 @@ def observation(invoice, scope, as_of, budget):
     issue = getattr(invoice, 'invoiceissue', None)
     coverage = invoice.preparation.coverage
     row = {'invoice_id': invoice.pk, 'issue_id': issue.pk if issue else None, 'case_id': invoice.case_id,
-           'reference': invoice.reference, 'workspace': invoice.case.title, 'customer': coverage.customer,
+           'reference': invoice_numbers.reference(invoice), 'workspace': invoice.case.title, 'customer': coverage.customer,
            'contract': coverage.contract, 'currency': invoice.currency, 'basis': invoice.amount_basis,
            'records': f'/finance/invoices/{invoice.case_id}/{invoice.pk}' if issue else scope['settlement'], 'record_payment': None,
            'age_days': None, 'paid': None, 'owed': None, 'face': None}
@@ -95,8 +97,9 @@ def observation(invoice, scope, as_of, budget):
     if invoice.correction_unverified or owed is None:
         reason = 'A correction is still being verified.' if invoice.correction_unverified else 'The recorded allocations need reconciliation.'
         return {**row, 'key': 'unknown', 'issued': True, 'reason': reason, 'paid': paid}
-    if scope['ageing'] and invoice.due_date is not None:
-        age_days = max((as_of - invoice.due_date).days, 0) if owed > 0 else 0
+    due = signed_billing.due(invoice, issue)
+    if scope['ageing'] and due is not None:
+        age_days = max((as_of - due).days, 0) if owed > 0 else 0
     key = 'voided' if voided else 'paid' if owed == 0 else 'part-paid' if paid > 0 else 'overdue' if age_days else 'issued'
     reminder = f'/finance/payments/{invoice.case_id}/invoices/{issue.pk}/reminder' if scope['reminders'] and owed > 0 else None
     draft = PaymentReminderDraft.objects.filter(issue=issue).order_by('-number').values_list(

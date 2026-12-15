@@ -242,7 +242,8 @@ class InvoicingFlowTests(SignedSow, TransactionTestCase):
         return work
 
     def send(self, f, work):
-        """The Finance Lead approves the exact invoice; the line then sends it (the synthetic delivery adapter) and verifies it."""
+        """Record an internal issue followed by the client's separate delivery evidence."""
+        from apps.finance import invoice_sends, invoice_state
         import tempfile
 
         from adapters.factory_invoices import MockFactoryInvoiceAdapter
@@ -254,7 +255,11 @@ class InvoicingFlowTests(SignedSow, TransactionTestCase):
             factory.run_until_wait(work.pk, adapter=MockFactoryInvoiceAdapter(directory))
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
-        return work.invoice
+        invoice = work.invoice
+        self.assertEqual(invoice_state.of_invoice(invoice)['code'], 'issued')
+        invoice_sends.record_sent(f['actor'], invoice.case_id, invoice.invoiceissue.pk, 'by_hand',
+                                  'Test client', timezone.localdate())
+        return invoice
 
     def alert_rows(self, f, kind):
         from apps.core import alerts

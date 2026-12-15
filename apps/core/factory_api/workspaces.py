@@ -14,7 +14,7 @@ from apps.core.models import ClientContactRevision
 from apps.core.presentation import workspace_name
 from apps.core.read_observation import read_observation
 from apps.identity.factory_access import project_actions, project_cases
-from apps.finance import hr_workspace, month_end, project_money
+from apps.finance import hr_workspace, invoice_numbers, month_end, project_money
 from apps.identity.services import active_case_grants
 from apps.policy.role_assignments import invoice_delegation_source
 from apps.workflows.factory_definitions import DEFINITIONS
@@ -354,7 +354,7 @@ def billing_invoice(request, case_id, invoice_id):
     issue = getattr(row, 'invoiceissue', None)
     delivery = getattr(row, 'invoicedelivery', None)
     root = f'/api/v1/projects/{case.pk}'
-    return {'document': invoice_document(row), 'id': row.pk, 'reference': row.reference, 'version': row.version, 'currency': row.currency,
+    return {'document': invoice_document(row), 'id': row.pk, 'reference': invoice_numbers.reference(row), 'version': row.version, 'currency': row.currency,
             'printable': invoice_dispatch.printable(actor,row,issue),
             'issued_at': issue.created_at if issue else None, 'delivered_at': delivery.created_at if delivery else None,
             'amount': str(row.amount), 'paid': str(paid) if paid is not None else None,

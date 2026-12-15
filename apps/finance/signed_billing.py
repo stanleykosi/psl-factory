@@ -389,12 +389,12 @@ def ensure_current(row):
 
 
 def due(invoice, issue=None):
-    """When a stage invoice is due: its date, or the day it was sent if that is later (no payment window)."""
+    """The registered due date stays fixed when Finance later dispatches a copy."""
     issue = issue if issue is not None else InvoiceIssue.objects.filter(invoice=invoice).first()
-    sent = timezone.localdate(issue.created_at) if issue else None
-    if invoice.preparation.kind != KIND or sent is None:
+    issued = timezone.localdate(issue.created_at) if issue else None
+    if invoice.preparation.kind != KIND or issued is None:
         return invoice.due_date
-    return max(invoice.due_date, sent) if invoice.due_date else sent
+    return max(invoice.due_date, issued) if invoice.due_date else issued
 
 
 def invoices_by_stage(coverage, invoices):
@@ -486,5 +486,7 @@ def stage_invoice(invoice):
 
 def latest_invoices(coverage):
     """Every invoice of this record's stages, newest first (for readers who see no invoice list of their own)."""
-    return list(Invoice.objects.filter(case=coverage.case, preparation__coverage=coverage, preparation__kind=KIND)
-                .select_related('preparation', 'invoiceissue').order_by('-pk')[:40])
+    from .invoice_numbers import with_register
+
+    rows = Invoice.objects.filter(case=coverage.case, preparation__coverage=coverage, preparation__kind=KIND)
+    return list(with_register(rows).select_related('preparation').order_by('-pk')[:40])

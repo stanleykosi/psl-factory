@@ -13,7 +13,7 @@ from apps.identity.services import require
 from apps.pmo.models import Baseline, Milestone
 from apps.policy.services import reference_values, resolve
 
-from . import cash, corrections
+from . import cash, corrections, invoice_numbers
 from .fixed_charge import preparation_access
 from .models import BillingCoverage, Invoice, InvoiceIssue
 
@@ -52,13 +52,13 @@ def terms(case):
 
 def invoice_rows(actor, case, budget):
     issued = InvoiceIssue.objects.filter(obligation_key=OuterRef('obligation_key'))
-    current = Invoice.objects.filter(case=case).select_related(
-        'preparation__coverage', 'preparation__handoff__milestone', 'invoiceissue', 'invoicedelivery',
+    current = invoice_numbers.with_register(Invoice.objects.filter(case=case)).select_related(
+        'preparation__coverage', 'preparation__handoff__milestone',
     ).filter(invoiceissue__isnull=False)
     drafts = Invoice.objects.filter(case=case).annotate(known_issue=Exists(issued)).filter(known_issue=False)
     # Draft versions are per reference. The newest draft for the obligation wins across references.
     current_draft_ids = drafts.order_by('obligation_key', '-pk').distinct('obligation_key').values('pk')
-    drafts = Invoice.objects.filter(pk__in=current_draft_ids).select_related('preparation__coverage', 'preparation__handoff__milestone')
+    drafts = invoice_numbers.with_register(Invoice.objects.filter(pk__in=current_draft_ids)).select_related('preparation__coverage', 'preparation__handoff__milestone')
     result = []
     for invoice in budget.take(current.order_by('-pk'), 35) + budget.take(drafts.order_by('-pk'), 35):
         try:
@@ -136,14 +136,14 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
         lines = []
         for invoice in attached:
             paid, owed, corrections_used, allocations = balance(invoice, budget)
-            # 13 Dec 2026: the one plain invoice state, from these same records.
-            lines.append({'reference': invoice.reference, 'version': invoice.version, 'at': invoice.created_at,
+            reference = invoice_numbers.reference(invoice)
+            state_now = invoice_state.of_invoice(invoice, as_of, balance=(paid, owed, corrections_used))
+            lines.append({'reference': reference, 'version': invoice.version, 'at': invoice.created_at,
                           'currency': invoice.currency, 'paid': paid, 'owed': owed, 'invoice': invoice,
-                          'status': 'Delivered' if hasattr(invoice, 'invoicedelivery') else 'Issued' if paid is not None else 'Draft',
-                          'state': invoice_state.of_invoice(invoice, as_of, balance=(paid, owed, corrections_used))})
+                          'status': state_now['label'], 'state': state_now})
             if key == figure:
-                sources = sources + [{'label': f'Invoice {invoice.reference} · version {invoice.version}', 'url': finance_url,
-                                      'record_kind': 'invoice', 'record_id': invoice.pk, 'reference': invoice.reference,
+                sources = sources + [{'label': f'Invoice {reference} · version {invoice.version}', 'url': finance_url,
+                                      'record_kind': 'invoice', 'record_id': invoice.pk, 'reference': reference,
                                       'issue_id': invoice.invoiceissue.pk if hasattr(invoice, 'invoiceissue') else None}]
                 sources += [{'label': f'Accepted {item.correction.kind} · {item.correction.reference}',
                              'url': f'/projects/{case.pk}/accounts', 'record_kind': 'correction',
@@ -211,18 +211,17 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
         auto, value = signed_billing.record(case)
         stage_rows = signed_billing.stages(auto, value) if auto else []
         staged = signed_billing.invoices_by_stage(auto, invoices) if auto else {}
-        grouped.update({('stage', position): attached for position, attached in staged.items()})
         signed_source = [{'label': 'From the signed SOW', 'url': contract_url, 'at': auto.created_at, 'record_kind': 'agreement',
                           'record_id': value['signature']['id']}] if auto else []
         for row in stage_rows:
             if row['on_signing']:
                 attached = staged.get(row['position'], [])
                 add(f'stage-{auto.pk}-{row["position"]}', row['name'], Decimal(row['amount']), value['currency'], None, attached,
-                    signed_source, due_date=row['plan_date'], contract_stage=True, expected_name=None,
+                    signed_source, due_date=row['plan_date'], contract_stage=True, position=row['position']+1,
                     billing_stage={key: row[key] for key in ('name', 'percent', 'trigger')},
                     state=None if attached else invoice_state.of_stage(row, None, value['currency'], as_of))
         by_planned = {row['planned'].pk: row for row in stage_rows if row['planned']}
-        for number, planned in enumerate(confirmed_milestones(case), start=1):
+        for planned in confirmed_milestones(case):
             stage = planned.billing_stage
             # The signed SOW's split row for this milestone's billing stage; a milestone with no billing stage keeps no amount.
             share = next((row for row in (signed or {}).get('split', []) if stage and all(row[key] == stage.get(key) for key in ('name', 'percent', 'trigger'))), None)
@@ -235,13 +234,15 @@ def build(case, records, baseline, cover, invoices, figure, budget, configuratio
                 done.filter(name=planned.name).order_by('-pk').first(), attached,
                 sources or (signed_source if row else []), contract_stage=True, due_date=row['plan_date'] if row else None,
                 missing_reason=None if row else 'PSL to confirm: the amount comes from the reviewed stage terms of the signed agreement.' if stage else 'No billing stage',
-                expected_name=planned.name, billing_stage=stage and {key: stage.get(key) for key in ('name', 'percent', 'trigger')}, position=number,
+                expected_name=planned.name, billing_stage=stage and {key: stage.get(key) for key in ('name', 'percent', 'trigger')},
+                position=row['position']+1 if row else None,
                 state=None if attached or not row else invoice_state.of_stage(row, None, value['currency'], as_of))
 
-    grouped_ids = {item.pk for values in grouped.values() for item in values}
+    # Keep invoices visible even if a revised plan no longer carries that stage.
+    grouped_ids = {line['invoice'].pk for row in rows for line in row['invoices']}
     for invoice in invoices:
         if invoice.pk not in grouped_ids:
-            add(f'invoice-{invoice.pk}', invoice.reference, invoice.amount, invoice.currency, None, [invoice],
+            add(f'invoice-{invoice.pk}', invoice_numbers.reference(invoice), invoice.amount, invoice.currency, None, [invoice],
                 [{'label': 'Recorded billing preparation', 'url': f'/projects/{case.pk}/money',
                   'record_kind': 'preparation', 'record_id': invoice.preparation_id}])
     if figure and selected is None:

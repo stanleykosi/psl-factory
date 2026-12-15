@@ -19,7 +19,7 @@ from apps.pmo.services import subject
 from apps.policy.reminder_validators import COMPONENT
 from apps.policy.services import active_component, reference_values
 
-from . import corrections
+from . import corrections, invoice_numbers, signed_billing
 from .fixed_charge import preparation_access
 from .models import InvoiceIssue
 from .reminder_models import (PaymentReminderDraft, PaymentReminderDispatch, PaymentReminderMailboxMessage,
@@ -30,7 +30,7 @@ from .rules import number
 def exact(actor, case, issue_id):
     require(actor, case, 'finance.reminder.read')
     authorize(actor, case, 'billing')
-    issue = InvoiceIssue.objects.select_related('invoice__preparation__coverage', 'invoice__preparation__fixed_charge').filter(
+    issue = InvoiceIssue.objects.select_related('number', 'invoice__preparation__coverage', 'invoice__preparation__fixed_charge').filter(
         pk=issue_id, invoice__case=case).first()
     if issue is None:
         raise ValidationError('Choose an issued invoice from this workspace.')
@@ -49,14 +49,15 @@ def facts(issue):
     with localcontext() as precision:
         precision.prec = 512
         owed = Decimal(state['face']) - sum((Decimal(amount) for _, amount in state['allocations']), Decimal(0))
-    return {'issue': issue.pk, 'source_sha256': digest(state), 'due_date': str(issue.invoice.due_date or ''),
+    return {'issue': issue.pk, 'source_sha256': digest(state), 'due_date': str(signed_billing.due(issue.invoice, issue) or ''),
             'currency': issue.invoice.currency, 'amount_basis': issue.invoice.amount_basis, 'owed': number(owed)}
 
 
 def suggested(issue, balance):
+    reference = invoice_numbers.reference(issue.invoice)
     return (
-        f'Payment follow-up for invoice {issue.invoice.reference}',
-        f'Hello,\n\nWe are following up on invoice {issue.invoice.reference}, due {balance["due_date"] or "on the date in your invoice"}. '
+        f'Payment follow-up for invoice {reference}',
+        f'Hello,\n\nWe are following up on invoice {reference}, due {balance["due_date"] or "on the date in your invoice"}. '
         f'Our records show an outstanding balance of {balance["currency"]} {balance["owed"]}. '
         'If you have already paid, please share the payment reference so we can reconcile our records.\n\nThank you.',
     )
@@ -120,7 +121,7 @@ def _bound_content(actor, case, issue, item):
 
 
 def reminder_dates(issue, values):
-    due = issue.invoice.due_date
+    due = signed_billing.due(issue.invoice, issue)
     deliveries = PaymentReminderDispatch.objects.filter(draft__issue=issue)
     earlier = PaymentReminderReceipt.objects.filter(dispatch__in=deliveries, delivered=True).order_by('-created_at').first()
     due_on = due + timedelta(days=values['days_after_due']) if due else None

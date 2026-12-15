@@ -682,7 +682,9 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
         ? doc(`Part-paid · ${client} has paid part of ${inv.stage?.name ?? 'this invoice'}`)
         : shown.kind === 'voided'
           ? doc(`Voided${r.paid.correction.replaced_by ? ` · replaced by ${r.paid.correction.replaced_by}` : ''}`)
-          : doc(`Sent, not paid${inv.due_date ? ` · due ${shortDay(inv.due_date)}` : ''}`);
+          : shown.kind === 'unknown'
+            ? doc('Check the payment records')
+            : doc(`${sent ? 'Sent, not paid' : 'Issued · awaiting payment'}${inv.due_date ? ` · due ${shortDay(inv.due_date)}` : ''}`);
   const badge =
     shown.kind === 'paid' ? (
       <Tag tone="done">{r.texts.paid ?? 'Paid in full'}</Tag>
@@ -729,7 +731,9 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
       </p>
     ) : null;
 
-  const receiptTitle = shown.kind === 'paid' ? 'Invoice · paid in full' : shown.kind === 'part_paid' ? 'Invoice · part-paid' : shown.kind === 'overdue' ? 'Invoice · overdue' : shown.kind === 'voided' ? 'Invoice · voided' : 'Invoice · sent';
+  const receiptTitle = shown.kind === 'paid' ? 'Invoice · paid in full' : shown.kind === 'part_paid' ? 'Invoice · part-paid' :
+    shown.kind === 'overdue' ? 'Invoice · overdue' : shown.kind === 'voided' ? 'Invoice · voided' :
+      shown.kind === 'unknown' ? 'Invoice · check payments' : sent ? 'Invoice · sent' : 'Invoice · issued';
   const primary: PrimaryAction | undefined =
     shown.kind === 'paid' || shown.kind === 'voided'
       ? { label: 'Back to invoices', reason: null, onClick: () => router.push(PAYMENTS_PATH) }
@@ -779,7 +783,8 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
             </>
           ) : (
             <>
-              {(shown.kind === 'sent' || shown.kind === 'overdue') && <SentRows r={r} inv={inv} />}
+              {sent && (shown.kind === 'sent' || shown.kind === 'overdue') && <SentRows r={r} inv={inv} />}
+              {!sent && shown.kind === 'issued' && <p>{state.detail}</p>}
               {payments.length > 0 && <Payments r={r} inv={inv} single={shown.kind === 'paid' && payments.length === 1} />}
               {shown.kind === 'part_paid' && (
                 <>
@@ -827,7 +832,9 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
                     ? 'A part payment never closes the invoice or clears what is owed. Each payment stays in History with who recorded it.'
                     : shown.kind === 'voided'
                       ? 'A voided invoice stays in History with the reason, who approved it and when.'
-                      : 'It stays red on Finance’s invoices, the Money tab and the PM’s project page until it is marked paid.'}
+                      : shown.overdue
+                        ? 'Finance can follow up on the outstanding balance.'
+                        : sent ? 'Record the payment when the funds have arrived.' : 'Check delivery before following up with the client.'}
               </p>
             </>
           )}
