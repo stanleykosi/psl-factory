@@ -125,3 +125,16 @@ Where: apps/finance/forecast.py:337 `review_authority(..., run.actor_id)`.
 ## General
 - 24 · CEO and Ada see no Finance work in the queue by default (queue "needs_me" only); the 404s above are the real gap.
 - Frontend station pages not loaded (no vitest run; nothing looked wrong in the API).
+
+## Production re-test, 17 Dec (API 1.142.0, signed in as Finance Lead)
+
+✅ Invoice line (work 15, Ogun Fresh Farms "Contract signed"): approved, issued PSL-INV-2026-0001, tax not applied, send recorded, two payments, Paid in full. Contract panel shows ₦9,034,200 left to invoice.
+
+**P1 · The new Finance station lines can't be started on production** (DESIGN, with the backend developer)
+- Why: Start work offers Finance Lead six report choices (management accounts, BU financials, receivables, cash forecast, prepare invoice, review invoices). "Generate management accounts" opens the older Finance reports page (/finance/reports, preparation revision 4), not a work item with the FL3 stations. Ledger, Fixed assets, Schedules and Payroll aren't offered at all. /api/v1/work lists only commercial and invoice lines for this user.
+- Where: apps/core/factory_api/intake.py `menu_lines()` deliberately drops every `finance-*` line from the launcher when the person has report choices ("Keep native supporting tools available to existing work, off the Finance launcher"; backend developer, 14 Dec, fe46567b2). Role rules (apps/identity/factory_access.py ROLE_LINES) do allow finance-lead to start all of them.
+- What: agree with the backend developer whether the Finance launcher starts the station lines (as the FL boards draw) or the report choices hand off into them. Until then the FL2–FL8 stations are only reachable by API.
+
+**P2 · Production's Finance team is one person** (SETUP)
+- Why: Setup → Your team → Finance shows only the Finance Lead. Every step that needs a second reviewer (ledger review, accounts review, forecast release) will wait forever.
+- What: invite at least one Finance member for testing and real use.
