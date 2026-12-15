@@ -11,7 +11,7 @@ from django.db import DatabaseError, transaction
 from adapters import case_uploads
 from apps.core.models import Audit
 from apps.core.services import event
-from apps.finance import ledger
+from apps.finance import ledger, ledger_check_facts as facts
 from apps.identity.services import require
 from . import factory, factory_ledger as flow
 from .factory_ppe_opening import pdf_bytes
@@ -19,6 +19,8 @@ from .models import FactoryWork
 
 
 ATTACHED = 'factory.ledger_observation_proof_attached'
+BASIS = 'factory.ledger_observation_basis'
+READ, FILE = 'quickbooks_read', 'proof_file'
 LOGGER = logging.getLogger(__name__)
 
 
@@ -55,6 +57,7 @@ def key_prefix(work, check):
 
 
 def record(actor, work_id, revision, case_revision, target, evidence, outcome, uploaded):
+    """The server decides whether a proof file is needed: only when QuickBooks was not read for this exact reference, never on the client's word."""
     if outcome not in {'found','not_found','unknown','multiple'}:
         raise ValidationError('Select the exact outcome described in the structured observation.')
     key = None
@@ -64,13 +67,19 @@ def record(actor, work_id, revision, case_revision, target, evidence, outcome, u
                 pk=work_id, definition=flow.DEFINITION)
             factory.access(actor,work.case,'ledger.verify',flow.DEFINITION)
             require(actor,work.case,'evidence.add')
-            name, data = proof_bytes(uploaded)
+            seen = facts.amount(work.case,flow.lineage(work))
+            if uploaded is None and seen is None:
+                raise ValidationError('QuickBooks couldn’t be read for this reference, so attach one PNG or PDF proof of the record.')
+            name, data = proof_bytes(uploaded) if uploaded is not None else (None, None)
             check = flow.command(actor,work.pk,revision,case_revision,'observe',target,evidence,outcome=outcome)
-            key = key_prefix(work,check) + secrets.token_hex(24)
-            event(actor,work.case,ATTACHED,work=work.pk,source_head=work.source_head_id,lineage=check.lineage_id,
-                  check=check.pk,observation_evidence=check.evidence_id,observation_sha256=check.evidence.sha256,
-                  name=name,storage_key=key,sha256=hashlib.sha256(data).hexdigest(),size=len(data))
-            case_uploads.put(key,data)
+            key = key_prefix(work,check) + secrets.token_hex(24) if data is not None else None
+            event(actor,work.case,BASIS,work=work.pk,lineage=check.lineage_id,check=check.pk,
+                  basis=READ if seen else FILE,read_at=seen and seen['at'],amount=seen and seen['value'],currency=seen and seen['currency'])
+            if data is not None:
+                event(actor,work.case,ATTACHED,work=work.pk,source_head=work.source_head_id,lineage=check.lineage_id,
+                      check=check.pk,observation_evidence=check.evidence_id,observation_sha256=check.evidence.sha256,
+                      name=name,storage_key=key,sha256=hashlib.sha256(data).hexdigest(),size=len(data))
+                case_uploads.put(key,data)
         return check
     except Exception as exc:
         if key:
@@ -82,6 +91,12 @@ def record(actor, work_id, revision, case_revision, target, evidence, outcome, u
         if isinstance(exc,OSError):
             raise ValidationError('Private proof storage is unavailable. Try again later.') from exc
         raise
+
+
+def basis_for(work, check):
+    """How this check was backed: a QuickBooks read (with its time and figure) or a proof file; None for a check made before this was recorded."""
+    return Audit.objects.filter(case=work.case,action=BASIS,data__work=work.pk,data__lineage=check.lineage_id,data__check=check.pk
+        ).values_list('data',flat=True).first()
 
 
 def attachment_for(actor, work, check):

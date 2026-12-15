@@ -37,6 +37,12 @@ function amountWords(a: Readback['amount']): string {
   const naira_ = (a.currency ?? 'NGN') === 'NGN' ? naira(a.value) : null;
   return `${naira_ ?? `${a.currency ?? ''} ${a.value}`.trim()} · from QuickBooks`;
 }
+function basisWords(r: Readback): string {
+  const b = r.observation_basis;
+  if (!b) return NOT_RECORDED;
+  if (b.kind === 'proof_file') return r.has_attachment ? 'A proof file the person attached' : 'A proof file (not available to you)';
+  return `QuickBooks read${b.read_at ? ` · ${formatDayTime(b.read_at)}` : ''}${b.amount ? ` · ${amountWords({ value: b.amount, currency: b.currency, at: b.read_at ?? '' })}` : ''}`;
+}
 const changedWords = (r: Readback) =>
   r.changed === null
     ? 'Nothing: this is the first capture'
@@ -134,10 +140,10 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
   const lines: ReceiptLine[] = [
     { key: 'ref', label: 'Reference', value: known(s.source_reference), sub: 'As supplied' },
     { key: 'seen', label: 'Found in QuickBooks', value: seen === '' ? 'Not chosen yet' : FOUND_WORDS[seen], sub: open ? 'What you saw' : 'What was seen' },
-    { key: 'proof', label: 'Proof', value: r.has_attachment ? 'Attached' : file ? file.name : 'Not attached yet' },
+    { key: 'proof', label: 'Proof', value: r.has_attachment ? 'Attached' : !r.proof_required ? 'Not needed' : file ? file.name : 'Not attached yet', sub: !r.proof_required ? 'QuickBooks was read' : undefined },
     { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
   ];
-  const action = open && w.observe ? { label: 'Confirm what I saw', reason: lock ?? held, busy: w.starting || w.send.pending === w.observe.id, busyLabel: 'Working…', disabled: !w.idle, onClick: () => seen !== '' && file && void w.recordObservation(seen, file) } : undefined;
+  const action = open && w.observe ? { label: 'Confirm what I saw', reason: lock ?? held, busy: w.starting || w.send.pending === w.observe.id, busyLabel: 'Working…', disabled: !w.idle, onClick: () => seen !== '' && void w.recordObservation(seen, r.proof_required ? file : null) } : undefined;
   return (
     <StationLayout
       id="station-incumbent-reference"
@@ -179,8 +185,9 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
           <FieldRow label="Found in QuickBooks" why="Chidi can’t see QuickBooks, so it has not chosen an answer for you.">
             <ChoiceGroup label="Found in QuickBooks" choices={FOUND_CHOICES} value={seen === '' ? null : seen} onChange={(v) => setFound(v as State)} readOnly={!open} />
           </FieldRow>
-          {open && (
+          {open && r.proof_required && (
             <div className="lg-block">
+              <p className="st-line" style={{ minHeight: 0 }}>QuickBooks couldn’t be read, so attach a screenshot or PDF of the record.</p>
               <FileUpload
                 label="Proof of what you saw"
                 accept={PROOF_ACCEPT}
@@ -279,6 +286,9 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
             <RowText label="Seen in QuickBooks">
               {o ? `${FOUND_WORDS[o.state]}${o.observed_at ? ` · ${formatDayTime(o.observed_at)}` : ''}` : NOT_RECORDED}
             </RowText>
+          </FieldRow>
+          <FieldRow label="Backed by" why="How the check was backed: QuickBooks' own figure from a read of this record, or the proof file the person attached.">
+            <RowText label="Backed by">{basisWords(r)}</RowText>
           </FieldRow>
           <FieldRow label="Independent" why="The reviewer must be someone other than the person who confirmed the check.">
             <RowText label="Independent">{mine ? 'You confirmed it. You can’t review your own confirmation.' : 'You didn’t confirm it'}</RowText>

@@ -72,6 +72,8 @@ const base = (patch = {}) => ({
   review_options: [],
   can_observe: false,
   has_attachment: false,
+  proof_required: true,
+  observation_basis: null,
   verification_evidence: [],
   review_evidence: [],
   verified: null,

@@ -3565,7 +3565,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record the exact incumbent observation and its private PNG or PDF proof */
+        /** Record the exact incumbent observation; its private PNG or PDF proof is required unless QuickBooks was read for this reference */
         post: operations["ledger_observe_file"];
         delete?: never;
         options?: never;
@@ -29779,6 +29779,14 @@ export interface operations {
                             /** Format: date-time */
                             at: string;
                         } | null;
+                        proof_required: boolean;
+                        observation_basis: {
+                            /** @enum {string} */
+                            kind: "quickbooks_read" | "proof_file";
+                            read_at: string | null;
+                            amount: string | null;
+                            currency: string | null;
+                        } | null;
                         changed: {
                             field: string;
                             was: string;
@@ -29909,7 +29917,7 @@ export interface operations {
                     /** @enum {string} */
                     outcome: "found" | "not_found" | "unknown" | "multiple";
                     /** Format: binary */
-                    file: string;
+                    file?: string;
                 };
             };
         };
