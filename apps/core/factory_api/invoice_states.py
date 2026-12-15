@@ -1,5 +1,6 @@
 """The one plain invoice state in the API (13 Dec 2026, design engineer), derived by apps.finance.invoice_state."""
 from apps.finance.invoice_state import LABELS
+from apps.finance.rules import amount_text
 
 from .http import ID, TEXT, array, choice, nullable, obj
 
@@ -24,7 +25,7 @@ def text(value):
 
 
 def payload(value):
-    return {**value, 'paid': text(value['paid']), 'owed': text(value['owed'])}
+    return {**value, 'paid': amount_text(value['paid']), 'owed': amount_text(value['owed'])}
 
 
 def stages(rows):

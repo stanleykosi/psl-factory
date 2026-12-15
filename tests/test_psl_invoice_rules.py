@@ -227,7 +227,11 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual(project_stage(2)['state']['code'],'issued')
         self.assertIsNone(invoice_state.billing(c)[0][1]['sent_on'])
         def project_facts():
-            return self.client.get(f'/api/v1/projects/{c.pk}').json()['facts']['finance']
+            response = self.client.get(f'/api/v1/projects/{c.pk}')
+            self.assertEqual(response.status_code, 200, response.content[:240])
+            facts = response.json()['facts']
+            self.assertIsNone(facts['engagement']['reference'])
+            return facts['finance']
         self.assertTrue(project_facts()['can_read_invoices'])
         self.assertEqual(project_facts()['delivered'], 0)
 

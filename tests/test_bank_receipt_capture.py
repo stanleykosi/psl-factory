@@ -84,7 +84,8 @@ class BankReceiptCaptureTests(TestCase):
         initial = cash.open_amount(self.issue)
         options = self.client.get(url).json()
         self.assertTrue(options['can_report'])
-        self.assertEqual(options['reference'], self.issue.invoice.reference)
+        self.assertNotEqual(self.issue.invoice.reference, self.issue.number.number)
+        self.assertEqual(options['reference'], self.issue.number.number)
         self.assertEqual(Decimal(options['remaining_due']), initial)
         with (patch('adapters.case_uploads.put', side_effect=self.objects.__setitem__),
               patch('adapters.case_uploads.read', side_effect=lambda proof: self.objects[proof.key])):
@@ -113,6 +114,8 @@ class BankReceiptCaptureTests(TestCase):
             invoice = self.client.get(invoice_url)
             self.assertEqual(invoice.status_code, 200, invoice.content)
             self.assertEqual(invoice.json()['issue_id'], self.issue.pk)
+            self.assertEqual(invoice.json()['reference'], options['reference'])
+            self.assertEqual(invoice.json()['paid'], '20.00')
             self.assertEqual(Decimal(invoice.json()['owed']), initial - 20)
             self.assertEqual(invoice.json()['payments_url'], url)
             checked = self.client.get(exact).json()

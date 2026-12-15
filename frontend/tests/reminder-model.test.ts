@@ -39,6 +39,8 @@ describe('the address', () => {
 describe('the facts', () => {
   it('owed is the amount with its currency and basis; anything unknown reads Unknown, never 0', () => {
     expect(owedText(get(7501).balance)).toBe('₦6,800,000.00 outstanding');
+    expect(owedText({ ...get(7501).balance, amount_basis: 'gross_including_tax', owed: '2150.00000000' })).toBe('₦2,150.00 including tax');
+    expect(owedText({ ...get(7501).balance, amount_basis: 'net_excluding_tax', owed: '32.25' })).toBe('₦32.25 excluding tax');
     expect(owedText({ due_date: null, currency: 'NGN', amount_basis: 'outstanding', owed: null as never })).toBe('Unknown');
     expect(owedText({ due_date: null, currency: 'NGN', amount_basis: 'outstanding', owed: '' })).toBe('Unknown');
     expect(owedText({ due_date: null, currency: 'NGN', amount_basis: 'outstanding', owed: '12' })).toBe('Unknown');

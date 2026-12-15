@@ -166,12 +166,15 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.assertFalse(money[0]['contract_stage'])
         self.assertEqual(money[0]['invoices'][0]['reference'],registered)
         self.assertEqual(money[0]['invoices'][0]['status'],'Issued')
+        for shown in (detail, money[0]['invoices'][0], money[0]['invoices'][0]['state']):
+            self.assertEqual((shown['paid'], shown['owed']), ('0.00', '20.00'))
         self.assertIn(registered,[s['reference'] for s in money[0]['sources'] if s['kind']=='invoice'])
         issue_url = f'{path}/invoices/{issue.pk}'
         self.assertEqual(self.client.get(issue_url+'/payments').json()['reference'], registered)
         Grant.objects.get_or_create(case=case,user=owner,action='finance.reminder.read')
         reminder = self.client.get(issue_url+'/reminder')
         self.assertEqual(reminder.status_code,200,reminder.content[:240])
+        self.assertIn('outstanding balance of NGN 20.00. ',reminder.json()['suggested_message'])
         for key in ('reference','suggested_subject','suggested_message'):
             self.assertIn(registered,reminder.json()[key])
             self.assertNotIn(work.invoice.reference,reminder.json()[key])

@@ -10,6 +10,7 @@ from apps.core.workbench import granted
 from apps.core.models import Case
 from apps.core.read_budget import ReadLimit
 from apps.finance import month_end, payments_overview
+from apps.finance.rules import amount_text as amount
 
 from . import invoice_states
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
@@ -33,17 +34,6 @@ TOTAL = obj({'currency': TEXT, 'basis': TEXT, 'owed': MONEY, 'overdue': MONEY,
 CASH_COVERAGE = obj({'month': MONTH, 'scope': choice('workspaces_in_results'), 'workspaces_read': COUNT,
     'workspaces_unknown': COUNT, 'last_received_at': nullable(DATETIME), 'last_verified_at': nullable(DATETIME),
     'totals': array(obj({'currency': TEXT, 'basis': TEXT, 'amount': TEXT}))})
-
-
-def amount(number):
-    # A balanced eight-place amount is Decimal('0E-8'). Decimal(0) can
-    # also be the initial aggregate. Neither is a missing balance.
-    if number is None:
-        return None
-    if number == 0:
-        return '0.00'
-    whole, _, fraction = format(number, 'f').partition('.')
-    return whole + '.' + fraction.rstrip('0').ljust(2, '0')
 
 
 def receipt_coverage(actor, rows, as_of):

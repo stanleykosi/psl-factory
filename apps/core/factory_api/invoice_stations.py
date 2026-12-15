@@ -22,6 +22,7 @@ from apps.core.models import Evidence
 from apps.core.services import add_evidence
 from apps.finance import invoice_sends, invoice_state, invoice_stations as stations, payment_records, signed_billing
 from apps.finance.invoice_numbers import of_issue, of_invoice
+from apps.finance.rules import amount_text as _text
 from apps.finance.models import InvoiceCorrection, InvoiceReview, InvoiceSend
 from apps.identity.services import can, require
 from apps.workflows import factory
@@ -116,13 +117,8 @@ def _money(currency, amount):
     return money(currency, Decimal(amount)) if amount is not None else None
 
 
-def _text(value):
-    """A money amount as the API writes it: a decimal string with two places ("8316000.00"); unknown stays null."""
-    return format(Decimal(value).quantize(Decimal('0.01')), 'f') if value is not None else None
-
-
-def _state(value):
-    return {**payload(value), 'paid': _text(value['paid']), 'owed': _text(value['owed'])}
+# Use the same exact available balances as Project Money and the payment register.
+_state = payload
 
 
 def _contact(invoice):
@@ -185,10 +181,10 @@ def _invoice(work, invoice, issue, value, stage, finance, *, printable, billing)
                        if milestone else 'This stage is billed on signing, so no milestone is needed.' if stage['on_signing'] else None),
             line='What the invoice PDF prints: the project, the stage and its share of the signed fee.',
             amount=(f'{stage["percent"]}% of the signed SOW’s {total}, exactly as signed. No tax is added.' if finance else None),
-            due=({'signing': f'Billed on signing, so it is due on the signing date, {signed}, or the day it is sent if that is later.',
-                  'planned_end': f'{planned or "The milestone"} was planned to end {_day(signed_billing._day(snapshot.get("plan_date")))}; '
-                                 'sent after that, it is due the day it is sent.',
-                  'sent': 'The plan gives no earlier date, so it is due the day it is sent.'}.get(basis)),
+            due=({'signing': f'Due on the signing date, {signed}, or the issue date if later.',
+                  'planned_end': f'{planned or "The milestone"} was planned to end {_day(signed_billing._day(snapshot.get("plan_date")))}. '
+                                 'If the invoice is issued later, it is due on the issue date.',
+                  'sent': 'This invoice is due on its issue date.'}.get(basis)),
             number=(f'Given when the invoice is approved and issued: PSL-INV, the year and the next running number.' if not number
                     else f'Replaces {replaced and of_invoice(replaced) or "the voided invoice"}.' if replaced else
                     'Given when the invoice was issued: PSL-INV, the year and the running number.'),
@@ -295,8 +291,7 @@ def _payments(issue):
 
 
 def _alerted(case):
-    """Who Finance's overdue alert reaches on this project: the people who prepare invoices here (finance.read and
-    finance.billing.prepare), as invoice_state.alerts finds them."""
+    """Who can follow up now. Delivery to a recipient needs separate evidence."""
     from django.contrib.auth import get_user_model
 
     from apps.identity.models import Grant
@@ -304,10 +299,10 @@ def _alerted(case):
 
     users = get_user_model().objects.filter(is_active=True)
     ids = set(Grant.objects.filter(case=case, active=True).order_by().values_list('user_id', flat=True).distinct()[:200])
-    ids |= set(StaffMembership.objects.filter(active=True, case__tenant=case.tenant, role__startswith='finance')
-               .order_by().values_list('user_id', flat=True).distinct()[:50])
-    roles = dict(StaffMembership.objects.filter(active=True, user_id__in=ids, role__startswith='finance')
-                 .values_list('user_id', 'role'))
+    finance = StaffMembership.objects.filter(active=True, case__tenant=case.tenant,
+                                             case__synthetic=case.synthetic, role__startswith='finance')
+    ids |= set(finance.order_by('user_id').values_list('user_id', flat=True).distinct()[:50])
+    roles = dict(finance.filter(user_id__in=ids).values_list('user_id', 'role'))
     out = []
     for user in users.filter(pk__in=ids).order_by('first_name', 'username')[:50]:
         if can(user, case, 'finance.read') and can(user, case, 'finance.billing.prepare'):
@@ -358,11 +353,11 @@ def _events(work, invoice, issue, value, stage, approved, sends, payments, state
                      'on': None, 'detail': f'By {_name(milestone.completed_by)}'})
         handoff = getattr(milestone, 'handoff', None)
         if handoff:
-            rows.append({'key': 'alerted', 'label': 'Finance alerted', 'tone': 'done', 'at': handoff.received_at, 'on': None,
+            rows.append({'key': 'alerted', 'label': 'Handed to Finance', 'tone': 'done', 'at': handoff.received_at, 'on': None,
                          'detail': f'{milestone.name} is complete. The invoice is ready to prepare.'})
     if approved:
         rows.append({'key': 'approved', 'label': 'Approved', 'tone': 'done', 'at': approved['at'], 'on': None,
-                     'detail': f'Chidi filled it in; {approved["by"]} approved it'})
+                     'detail': f'Approved by {approved["by"]}'})
     if issue:
         number = of_issue(issue)
         rows.append({'key': 'issued', 'label': f'Issued as {number.number}' if number else 'Issued', 'tone': 'done',
@@ -380,12 +375,12 @@ def _events(work, invoice, issue, value, stage, approved, sends, payments, state
         paid_on = payments and payments[-1]['received_on']
         if state['code'] == 'overdue' or (paid_on and paid_on > due.isoformat()):
             rows.append({'key': 'overdue', 'label': 'Overdue', 'tone': 'alert', 'at': None, 'on': overdue_from.isoformat(),
-                         'detail': f'Not marked paid by {_day(due)}. Finance alerted the next morning'})
+                         'detail': f'A balance remained after {_day(due)}.'})
     for row in payments:
         rows.append({'key': f'payment-{row["id"]}', 'label': 'Payment recorded', 'tone': 'done', 'at': row['recorded_at'], 'on': None,
                      'detail': f'{_money(row["currency"], row["amount"])} received' + (f' by {row["how"].lower()}' if row['how'] else '')
                                + f' · recorded by {row["recorded_by"]}'})
-    if state and state['code'] == 'paid' and rows:
+    if state and state['code'] == 'paid' and payments:
         rows[-1] = {**rows[-1], 'label': 'Paid in full'}
     if state and state['code'] == 'voided':
         rows.append({'key': 'voided', 'label': 'Voided', 'tone': 'alert', 'at': None, 'on': None,
@@ -459,7 +454,7 @@ def read(request, work_id):
                 billing['check'] = check
     send = _send(actor, case, issue, invoice, printable)
     payments = _payments(issue) if issue else []
-    paid_reason = (('Payments are recorded once the invoice is sent.' if issue is None else None)
+    paid_reason = (('Payments are recorded once the invoice is issued.' if issue is None else None)
                    or ('This invoice was voided by a correction; record the payment against its replacement.'
                        if state and state['code'] == 'voided' else None)
                    or ('Nothing is owed on this invoice.' if state and state['code'] == 'paid' else None)
