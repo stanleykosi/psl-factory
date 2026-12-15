@@ -81372,6 +81372,34 @@
                               },
                               "maxItems": 100
                             },
+                            "your_call": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "unit": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "unit",
+                                  "amount"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 100
+                            },
                             "source_total": {
                               "anyOf": [
                                 {
@@ -81464,6 +81492,7 @@
                             "status",
                             "held",
                             "units",
+                            "your_call",
                             "source_total",
                             "allocated_total",
                             "company_only",
@@ -81847,6 +81876,225 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "business_units": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "confirmed": {
+                              "type": "boolean"
+                            },
+                            "count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "connected": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "period": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "units": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "line_title": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "connected": {
+                                    "type": "boolean"
+                                  },
+                                  "revenue": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "line": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "projects": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          },
+                                          "first": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "last": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "invoiced": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "received": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "invoices": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "reference": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                "amount": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                "day": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                }
+                                              },
+                                              "required": [
+                                                "reference",
+                                                "amount",
+                                                "day"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            "maxItems": 1500
+                                          },
+                                          "payments": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "reference": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                "amount": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                },
+                                                "day": {
+                                                  "type": "string",
+                                                  "minLength": 1
+                                                }
+                                              },
+                                              "required": [
+                                                "reference",
+                                                "amount",
+                                                "day"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            "maxItems": 1500
+                                          },
+                                          "left_out": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          },
+                                          "other_currency": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          },
+                                          "limited": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "line",
+                                          "projects",
+                                          "first",
+                                          "last",
+                                          "invoiced",
+                                          "received",
+                                          "invoices",
+                                          "payments",
+                                          "left_out",
+                                          "other_currency",
+                                          "limited"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "staff_cost": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "line_title",
+                                  "connected",
+                                  "revenue",
+                                  "staff_cost"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 12
+                            },
+                            "shared_split": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "confirmed",
+                            "count",
+                            "connected",
+                            "period",
+                            "units",
+                            "shared_split"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -81868,7 +82116,8 @@
                     "saved",
                     "returned",
                     "chidi_is",
-                    "waiting"
+                    "waiting",
+                    "business_units"
                   ],
                   "additionalProperties": false
                 }
@@ -85042,6 +85291,68 @@
                         }
                       ]
                     },
+                    "proof_required": {
+                      "type": "boolean"
+                    },
+                    "observation_basis": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "quickbooks_read",
+                                "proof_file"
+                              ]
+                            },
+                            "read_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "amount": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "currency": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "read_at",
+                            "amount",
+                            "currency"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "changed": {
                       "anyOf": [
                         {
@@ -85110,6 +85421,8 @@
                     "verified",
                     "supplied",
                     "amount",
+                    "proof_required",
+                    "observation_basis",
                     "changed",
                     "finance_lead"
                   ],
@@ -85423,7 +85736,7 @@
     },
     "/api/v1/work/{work_id}/incumbent-reference/observations": {
       "post": {
-        "summary": "Record the exact incumbent observation and its private PNG or PDF proof",
+        "summary": "Record the exact incumbent observation; its private PNG or PDF proof is required unless QuickBooks was read for this reference",
         "operationId": "ledger_observe_file",
         "parameters": [
           {
@@ -85590,8 +85903,7 @@
                   "case_revision",
                   "lineage_id",
                   "evidence_id",
-                  "outcome",
-                  "file"
+                  "outcome"
                 ],
                 "additionalProperties": false
               }
@@ -139054,6 +139366,587 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setup/{case_id}/business-units": {
+      "get": {
+        "summary": "Read PSL Group\u2019s business units and the revenue lines they connect to",
+        "operationId": "business_unit_setup_business_units",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organisation": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "version": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confirmed": {
+                      "type": "boolean"
+                    },
+                    "units": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "pm-projects",
+                                  "baas",
+                                  "subscriptions"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "line_title": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "connected": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "line",
+                          "line_title",
+                          "connected"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 12
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "pm-projects",
+                              "baas",
+                              "subscriptions"
+                            ]
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "connected": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "title",
+                          "connected"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 3
+                    },
+                    "set_by": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "set_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "can_edit": {
+                      "type": "boolean"
+                    },
+                    "max_units": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "history": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "set_by": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "set_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "units": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "maxItems": 12
+                          }
+                        },
+                        "required": [
+                          "version",
+                          "set_by",
+                          "set_at",
+                          "units"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 10
+                    }
+                  },
+                  "required": [
+                    "organisation",
+                    "version",
+                    "confirmed",
+                    "units",
+                    "lines",
+                    "set_by",
+                    "set_at",
+                    "can_edit",
+                    "max_units",
+                    "history"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Save PSL Group\u2019s business units as the next version (administrators only)",
+        "operationId": "business_unit_setup_save_business_units",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "organisation": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "version": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confirmed": {
+                      "type": "boolean"
+                    },
+                    "units": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "pm-projects",
+                                  "baas",
+                                  "subscriptions"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "line_title": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "connected": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "line",
+                          "line_title",
+                          "connected"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 12
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "pm-projects",
+                              "baas",
+                              "subscriptions"
+                            ]
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "connected": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "title",
+                          "connected"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 3
+                    },
+                    "set_by": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "set_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "can_edit": {
+                      "type": "boolean"
+                    },
+                    "max_units": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "history": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "set_by": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "set_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "units": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "maxItems": 12
+                          }
+                        },
+                        "required": [
+                          "version",
+                          "set_by",
+                          "set_at",
+                          "units"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 10
+                    }
+                  },
+                  "required": [
+                    "organisation",
+                    "version",
+                    "confirmed",
+                    "units",
+                    "lines",
+                    "set_by",
+                    "set_at",
+                    "can_edit",
+                    "max_units",
+                    "history"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "units": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "line": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "pm-projects",
+                                "baas",
+                                "subscriptions"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "line"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 12,
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "version",
+                  "units"
+                ],
+                "additionalProperties": false
               }
             }
           }
