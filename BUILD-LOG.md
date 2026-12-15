@@ -1,5 +1,9 @@
 # Build progress log
 
+## 17 December 2026 · GitHub check time
+
+Rebalanced GitHub checks across 17 Django groups and three frontend jobs. Kept the 181 backend selections, both frontend test shards, migration drift and production checks.
+
 ## 17 December 2026 · Automated main updates
 
 Connected both environments through Railway's native GitHub integration. Set the worker Dockerfile and frontend root explicitly. Removed deployment logic from the scheduled task.
