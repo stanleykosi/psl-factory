@@ -105,23 +105,33 @@ def checked_steps(edition):
                  records=[report_inputs.SPECS[key][0] for key in priority[role]]) for role in order]
 
 
-def queue(job,reason):
+def queue(job,reason, *, request=None):
     job.state = 'queued'
     job.revision += 1
-    job.findings = {}
+    # A source replacement can supersede a running request. Keep the approved
+    # predecessor binding, but never grant that capability to a later edition.
+    if request is None:
+        request = correction_context(job)
+    job.findings = request
     job.available = timezone.now()
     job.save()
     log(job,'queued',trigger=reason)
 
 
+def correction_context(job):
+    if job.edition_id and job.findings.get('corrects')==str(job.edition_id):
+        return {'corrects':str(job.edition_id)}
+    return {}
+
+
 @transaction.atomic
-def request_run(actor,case_id,period,kind,*,refresh_books=False):
+def request_run(actor,case_id,period,kind,*,refresh_books=False,corrects=None):
     case = scope(actor,case_id,period,kind,lock=True)
     if refresh_books:
         report_ledger.grant(actor,case)
     job = ReportPreparation.objects.select_for_update().filter(case=case,period=period,kind=kind).first()
-    current = ReportEdition.objects.filter(case=case,period=period,kind=kind).order_by('-version').first()
-    if current:
+    current = reports.correction_target(actor,case,period,kind,corrects)
+    if current and not corrects:
         view = reports.read(actor,current)
         if view['state'] in ('submitted','approved') or (
                 not refresh_books and not view['stale'] and view['state']=='draft'):
@@ -130,18 +140,29 @@ def request_run(actor,case_id,period,kind,*,refresh_books=False):
         if current.actor_id!=actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
             raise PermissionDenied()
     if job and job.state in ('running','queued'):
+        if corrects and (job.findings.get('corrects')!=corrects or job.actor_id!=actor.pk or
+                         bool(job.findings.get('refresh_books'))!=refresh_books):
+            raise ValidationError('STALE_VERSION: Another check is in progress. Reopen the current report.')
         return describe(job)
-    if job and job.state == 'waiting' and not refresh_books:
+    if corrects and not refresh_books:
+        # The signed version is immutable. A new approval requires changed source evidence.
+        run = generation.Run(case,period,kind,actor)
+        if current.result.get('source_pin') == run.pin:
+            raise ValidationError('The approved figures already use these records. Check or update a source first.')
+    if job and job.state == 'waiting' and not (refresh_books or corrects):
         if not report_ledger.needs_check(actor, case, period, kind):
             return describe(job)
     if not job:
         job = ReportPreparation(actor=actor,case=case,period=period,kind=kind,revision=0)
     job.actor = actor
     job.edition = current
-    queue(job,'requested')
+    request = {'corrects':corrects} if corrects else {}
     if refresh_books:
-        job.findings = {'refresh_books':True}
-        job.save(update_fields=['findings'])
+        request['refresh_books'] = True
+    queue(job,'requested',request=request)
+    if corrects:
+        log(job,'correction_requested',edition=current.pk,refresh_only=refresh_books)
+    if refresh_books:
         log(job,'books_requested')
     return describe(job)
 
@@ -155,6 +176,10 @@ def _working(case,kinds):
 
 def _wake(jobs,reason):
     for job in jobs.select_for_update().order_by('pk'):
+        # Looking at the books after approval never subscribes the signed
+        # report to automatic changes. The Lead requests a new draft separately.
+        if correction_context(job) and job.findings.get('refresh_books'):
+            continue
         queue(job,reason)
 
 
@@ -247,7 +272,25 @@ def claim():
 def permitted(job):
     if not job.actor.is_active:
         raise PermissionDenied()
-    scope(job.actor,job.case_id,job.period,job.kind)
+    case = scope(job.actor,job.case_id,job.period,job.kind)
+    if job.findings.get('corrects'):
+        reports.correction_target(job.actor,case,job.period,job.kind,job.findings['corrects'])
+
+
+@transaction.atomic
+def finish_recheck(claimed):
+    """Complete a requested ledger refresh without re-issuing a signed workbook."""
+    Case.objects.select_for_update().get(pk=claimed.case_id)
+    job = ReportPreparation.objects.select_for_update().filter(pk=claimed.pk,revision=claimed.revision,state='running').first()
+    if not job:
+        return
+    permitted(job)
+    if not correction_context(job) or not job.findings.get('refresh_books'):
+        raise ValidationError('Reopen the approved report to refresh its sources.')
+    job.state = 'approved'
+    job.findings = {}
+    job.save(update_fields=['state','findings'])
+    log(job,'correction_checked',edition=job.edition_id)
 
 
 @transaction.atomic
@@ -264,7 +307,9 @@ def finish(claimed,pin,routing):
         queue(job,'evidence_changed')
         return
     old = ReportEdition.objects.filter(case=job.case,period=job.period,kind=job.kind).order_by('-version').first()
-    if old and (old.pk!=job.edition_id or reports.status(old) in ('submitted','approved')):
+    correction = correction_context(job)
+    if old and (old.pk!=job.edition_id or reports.status(old)=='submitted' or
+                (reports.status(old)=='approved' and not correction)):
         # A concurrent manual preparation or review wins. Never overwrite it.
         job.state = reports.status(old)
         job.edition = old
@@ -285,13 +330,16 @@ def finish(claimed,pin,routing):
         job.save(update_fields=['state','findings'])
         log(job,'failed',error='unverified_provider',**job.findings)
         return
-    job.findings = {'gaps':[{'source':x['source']} for x in result['gaps']]}
+    job.findings = {**correction, 'gaps':[{'source':x['source']} for x in result['gaps']]}
     job.state = 'waiting'
     if not result['gaps'] and any(run.batches.values()):
         row = generation.generate(job.actor,job.case_id,job.period,job.kind,
             {'pin':pin,'prior':str(old.pk if old else 0)})
         job.edition = row
         job.state = reports.status(row)
+        if correction and row.pk!=old.pk:
+            job.findings = {}
+            log(job,'correction_drafted',edition=row.pk,previous=old.pk)
     job.save()
     log(job,job.state,edition=job.edition_id,pin=pin)
 
@@ -304,6 +352,9 @@ def process():
     try:
         permitted(job)
         report_ledger.obtain(job)
+        if correction_context(job) and job.findings.get('refresh_books'):
+            finish_recheck(job)
+            return True
         if not ReportPreparation.objects.filter(pk=job.pk,state='running',revision=job.revision).exists():
             return True
         permitted(job)

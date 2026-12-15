@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.129.0",
+    "version": "1.130.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -1883,6 +1883,11 @@
                       "additionalProperties": false
                     },
                     "maxItems": 1000
+                  },
+                  "corrects": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$",
+                    "description": "Current approved edition ID. Include only when updating a signed report as Finance Lead."
                   }
                 },
                 "required": [
@@ -2182,6 +2187,11 @@
                   "coverage": {
                     "type": "string",
                     "const": "all-postings-reviewed"
+                  },
+                  "corrects": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$",
+                    "description": "Current approved edition ID. Include only when updating a signed report as Finance Lead."
                   }
                 },
                 "required": [
@@ -2781,6 +2791,11 @@
                     },
                     "register": {
                       "type": "boolean"
+                    },
+                    "corrects": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$",
+                      "description": "Current approved edition ID. Include only when updating a signed report as Finance Lead."
                     }
                   },
                   "required": [
@@ -3356,7 +3371,7 @@
         }
       },
       "post": {
-        "summary": "Prepare a report once and resume on new evidence or open the current review",
+        "summary": "Prepare a report, refresh its books or start a corrected draft from changed evidence",
         "operationId": "finance_reports_coordinate",
         "parameters": [
           {
@@ -3514,6 +3529,11 @@
                 "properties": {
                   "refresh_books": {
                     "type": "boolean"
+                  },
+                  "corrects": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$",
+                    "description": "Current approved edition ID. Include only when updating a signed report as Finance Lead."
                   }
                 },
                 "required": [],

@@ -208,9 +208,7 @@ def accept(actor, case_id, period, kind, file, data):
         read = review.read
         require(read.payload['complete'],'Wait until the period is closed to confirm sales.')
         require(data['prior']==review.prior,'STALE_VERSION: Review the latest sales file.')
-        active = reports.active(read.case,period).get(kind)
-        require(not active or reports.status(active) not in ('submitted','approved'),
-                'Return this report or start a new version before replacing sales.')
+        reports.correction_target(actor,read.case,period,kind,data.get('corrects'),editing=True)
         records = review.classify(rows)
         # Store the reviewed facts, not the uploaded worksheet or the optional descriptions.
         clean = json.dumps(dict(format='psl.posted-sales/1',period=period,reading=read.fingerprint,
@@ -219,5 +217,6 @@ def accept(actor, case_id, period, kind, file, data):
         source = ReportLedgerSource.objects.create(batch=batch,reading=read,reason=data['note'].strip(),
             selection=[dict(ref=r['ref'],signature=signature(r),code=r['code']) for r in review.rows])
         event(actor,read.case,'finance.ledger_schedule_confirmed',reading=read.pk,source='sales',
-              batch=batch.pk,version=batch.version,postings=len(review.rows),records=len(records),decision=source.pk)
+              batch=batch.pk,version=batch.version,postings=len(review.rows),records=len(records),decision=source.pk,
+              corrects=data.get('corrects'))
     return batch

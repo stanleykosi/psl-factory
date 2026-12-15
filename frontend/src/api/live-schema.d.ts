@@ -187,7 +187,7 @@ export interface paths {
         /** Track Finance preparation without creating work */
         get: operations["finance_reports_progress"];
         put?: never;
-        /** Prepare a report once and resume on new evidence or open the current review */
+        /** Prepare a report, refresh its books or start a corrected draft from changed evidence */
         post: operations["finance_reports_coordinate"];
         delete?: never;
         options?: never;
@@ -7209,6 +7209,8 @@ export interface operations {
                         code: string;
                         unit: string;
                     }[];
+                    /** @description Current approved edition ID. Include only when updating a signed report as Finance Lead. */
+                    corrects?: string;
                 };
             };
         };
@@ -7326,6 +7328,8 @@ export interface operations {
                     note: string;
                     /** @constant */
                     coverage: "all-postings-reviewed";
+                    /** @description Current approved edition ID. Include only when updating a signed report as Finance Lead. */
+                    corrects?: string;
                 };
             };
         };
@@ -7478,6 +7482,8 @@ export interface operations {
                             }[];
                         };
                         register?: boolean;
+                        /** @description Current approved edition ID. Include only when updating a signed report as Finance Lead. */
+                        corrects?: string;
                     };
                 };
             };
@@ -7671,6 +7677,8 @@ export interface operations {
             content: {
                 "application/json": {
                     refresh_books?: boolean;
+                    /** @description Current approved edition ID. Include only when updating a signed report as Finance Lead. */
+                    corrects?: string;
                 };
             };
         };

@@ -181,6 +181,93 @@ class PostedSales(TestCase):
         self.assertNotEqual(self.post(self.sheet,pin=self.pin,descriptions=False).status_code,200)
         self.assertFalse(ReportInput.objects.filter(case=self.case).exists())
 
+    def approved_report(self):
+        self.finances()
+        origin=self.generate('accounts')
+        path=self.base+'/edition/'+str(origin['id'])
+        response=self.post(path,pin=origin['pin'],action='submitted',note='Full register checked')
+        self.assertEqual(response.status_code,200,response.content[:160])
+        result=self.post(path,pin=response.json()['pin'],action='approved',note='Closing version')
+        self.assertEqual(result.status_code,200,result.content[:160])
+        return origin,path
+
+    def test_recheck_uses_signed_edition_while_new_sales_need_a_separate_draft(self):
+        from apps.finance import preparation
+        from apps.finance.report_models import ReportAction, ReportEdition
+        origin,path=self.approved_report()
+        prior=str(origin['id'])
+        url=self.url('accounts')
+        request=url.replace('/generate/','/coordinate/')
+        signed=self.client.get(path+'/file').content
+        self.assertEqual(self.client.get(url).json()['corrects'],prior)
+        self.assertEqual(self.post(request).json()['edition'],origin['id'])
+        self.assertEqual(self.post(request,corrects=prior).status_code,422)
+        self.assertEqual(self.post(request,corrects=str(origin['id']+1)).status_code,409)
+        self.client.force_login(self.member)
+        self.assertNotIn('corrects',self.client.get(url).json())
+        self.assertEqual(self.post(request,corrects=prior).status_code,403)
+        self.client.force_login(self.lead)
+        first=self.post(request,refresh_books=True,corrects=prior)
+        self.assertEqual(first.json()['state'],'queued')
+        self.assertEqual(self.post(request,refresh_books=True,corrects=prior).json(),first.json())
+        claimed,expired=preparation.claim()
+        self.assertFalse(expired)
+        self.assertEqual(self.post(request,corrects=prior).status_code,409)
+        # A new controlled test reading arrives during the refresh. Completing
+        # the read cannot itself generate a report or repeat a paid review.
+        self.snapshot(changed=True)
+        preparation.finish_recheck(claimed)
+        self.assertEqual(self.client.get(request).json()['state'],'approved')
+        self.assertEqual(ReportEdition.objects.count(),1)
+        self.assertEqual(self.client.get(path+'/file').content,signed)
+        self.pin=self.preview()['pin']
+        entries=self.reviewed()
+        previous=str(ReportInput.objects.get(source='sales').pk)
+        self.assertEqual(self.confirm(entries,prior=previous).status_code,422)
+        self.assertEqual(self.confirm(entries,prior=previous,corrects=str(origin['id']+1)).status_code,409)
+        response=self.confirm(entries,prior=previous,corrects=prior)
+        self.assertEqual(response.status_code,201,response.content[:180])
+        self.assertEqual(self.client.get(request).json()['state'],'approved')
+        self.assertEqual(self.post(request,corrects=prior).json()['state'],'queued')
+        self.assertTrue(preparation.process())
+        draft=self.client.get(request).json()
+        self.assertEqual(draft['state'],'draft',draft)
+        self.assertNotEqual(draft['edition'],origin['id'])
+        new_path=self.base+'/edition/'+str(draft['edition'])
+        row=self.client.get(new_path).json()
+        self.assertEqual(row['version'],2)
+        self.assertNotIn('approved',row['allowed'])
+        self.assertIn('submitted',row['allowed'])
+        self.assertEqual(self.post(request,corrects=prior).status_code,409)
+        self.assertEqual(self.client.get(path+'/file').content,signed)
+        self.assertEqual(self.client.get(path).json()['state'],'approved')
+        self.assertEqual(ReportAction.objects.filter(action='approved').count(),1)
+        self.assertEqual(Audit.objects.filter(action='finance.preparation_correction_drafted').count(),1)
+
+    def test_account_replacements_use_the_same_approval_guard(self):
+        origin,path=self.approved_report()
+        endpoint,body=base.LedgerReports.choices(self,'accounts','costs')
+        self.assertEqual(self.post(endpoint,**body).status_code,422)
+        wrong=str(origin['id']+1)
+        self.assertEqual(self.post(endpoint,corrects=wrong,**body).status_code,409)
+        saved=self.post(endpoint,corrects=str(origin['id']),**body)
+        self.assertEqual(saved.status_code,201,saved.content[:220])
+        self.assertEqual(saved.json()['version'],2)
+        self.assertEqual(self.client.get(path).json()['state'],'approved')
+
+    def test_only_current_authority_can_finish_a_signed_recheck(self):
+        from apps.finance import preparation
+        from django.core.exceptions import PermissionDenied
+        origin,path=self.approved_report()
+        request=self.url('accounts').replace('/generate/','/coordinate/')
+        self.assertEqual(self.post(request,corrects=str(origin['id']),refresh_books=True).status_code,200)
+        claimed,_=preparation.claim()
+        self.lead.is_active=False
+        self.lead.save(update_fields=['is_active'])
+        with self.assertRaises(PermissionDenied):
+            preparation.finish_recheck(claimed)
+        self.assertFalse(Audit.objects.filter(action='finance.preparation_correction_checked').exists())
+
     def test_changed_activity_does_not_override_the_share_checked_by_finance(self):
         lines = self.reviewed()
         lines[1][10]='NOT-IN-REGISTER'

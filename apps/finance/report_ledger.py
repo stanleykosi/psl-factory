@@ -410,9 +410,7 @@ def accept(actor, case_id, period, kind, body):
     past = previous_choices(case,period,tag,schedules.SOURCES[kind])
     if body['pin'] != pin(read,layout,active,past):
         raise ValidationError('STALE_VERSION: Reload the latest accounts and review the changes.')
-    current = reports.active(case,period).get(kind)
-    if current and reports.status(current) in ('submitted','approved'):
-        raise ValidationError('Return the current report or start a new version before changing the records.')
+    reports.correction_target(actor,case,period,kind,body.get('corrects'),editing=True)
     note = body['note'].strip()
     if not note or not body['confirmed']:
         raise ValidationError('Confirm the accounts and give your review reference.')
@@ -421,7 +419,8 @@ def accept(actor, case_id, period, kind, body):
                            new_provenance=True)
     ReportLedgerSource.objects.create(batch=batch,reading=read,selection=selected,reason=note)
     event(actor,case,'finance.ledger_schedule_confirmed',reading=read.pk,source=source,
-          batch=batch.pk,version=batch.version,layout=layout.pk if layout else None,records=len(batch.records))
+          batch=batch.pk,version=batch.version,layout=layout.pk if layout else None,records=len(batch.records),
+          corrects=body.get('corrects'))
     return batch
 
 

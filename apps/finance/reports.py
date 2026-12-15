@@ -17,6 +17,22 @@ from .report_models import ReportEdition, ReportAction, ReportPreparation
 from . import revenue
 
 
+def correction_target(actor, case, period, kind, expected, *, editing=False):
+    """Bind a correction to the current signed version. Caller holds the case lock."""
+    current = ReportEdition.objects.filter(case=case,period=period,kind=kind).order_by('-version').first()
+    state = status(current) if current else None
+    if expected is not None:
+        if not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
+            raise PermissionDenied()
+        if not current or str(current.pk)!=expected or state!='approved':
+            raise ValidationError('STALE_VERSION: Open the current approved report before preparing changes.')
+        # Retain project-specific permissions for invoices feeding an approved report.
+        read(actor,current)
+    elif editing and state in ('submitted','approved'):
+        raise ValidationError('Return the submitted report or choose Update records on the approved version.')
+    return current
+
+
 def active(case,period):
     return {row.kind:row for row in ReportEdition.objects.filter(case=case,period=period)
             .order_by('kind','-version').distinct('kind').select_related('case').prefetch_related('actions')}

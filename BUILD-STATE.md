@@ -1,5 +1,11 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Finance evidence and corrections
+
+In the two company reports, a Finance Lead can review a year-to-date sales sheet generated from the connected company's postings. Signed splits reconcile to each journal and to each monthly income account. Accepted rows feed the same report calculations and approved daily sales view as file intake. The sales worksheet joins the cost, position, customer debt and bank schedules as an alternative to preparing a separate source file. See [the operating guide](docs/lines/FINANCE-GENERATION.md).
+
+The company invoice register can now supply verified project invoices, allocations and corrections to receivables. A five-month cash forecast uses approved outstanding amounts. The payment record, external delivery and recognition of income are distinct decisions. External sources, historic allocations and confirmation of period adjustments are still needed for live reports.
+
 ## 14 December 2026 · Finance and project integration
 
 ### Accounting source connected to report preparation

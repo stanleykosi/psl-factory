@@ -1,5 +1,11 @@
 # Build decisions
 
+## 15 December 2026 · One sales source and a signed predecessor
+
+Postings supply dated amounts. Delivery evidence, chargeable activity and Finance's review determine the customer, reporting unit, product and date earned. A journal description is a search aid only. Offer an exact match from a previous review as a suggestion. Do not guess rates, volumes, new business units or the effect of a classification conflict.
+
+Keep the approved workbook and its publication hash. Refreshing a signed report reads the books without a new model task or approval. A request for a corrected draft identifies the approved predecessor and checks the current Finance Lead again before committing work. New evidence needs a new human decision.
+
 ## 14 December 2026 · Usage invoice evidence
 
 ### A ledger is a control and a reviewed source

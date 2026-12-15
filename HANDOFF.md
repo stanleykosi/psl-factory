@@ -1,3 +1,9 @@
+## 15 December 2026 · Finance from signed postings to reviewed reports
+
+See [Finance generation](docs/lines/FINANCE-GENERATION.md) for the six Start work choices, the sales worksheet, invoice handoff and corrections. Use the company workspace as Finance Lead for the connected books. The review sits within management accounts and business-unit financials. One accepted sales breakdown feeds both. A later correction needs a separate draft, review and approval. Keep the private input pack and the April comparisons outside the repository.
+
+Before a real close, obtain the source owners’ sales splits, delivery evidence, payroll totals, shared-cost weights, monthly targets, cash adjustments, outside invoices, applications of payments and the dated spending and collections plan. Review account differences against the signed close. The accounting provider cannot decide these classifications. No provider write, client email or real report approval is part of this acceptance.
+
 ## 14 December 2026 · Combined Finance and project work
 
 Start with [Finance generation](docs/lines/FINANCE-GENERATION.md) and [connection operations](docs/runbooks/quickbooks-connection.md). The Finance Lead chooses four reports, invoice preparation or invoice review and payments. An organisation report asks the worker to check the current accounting connection. Confirm only the schedules that agree. A signed source decision, a generated draft and a final approval are separate records. Nothing here posts to the accounting provider.

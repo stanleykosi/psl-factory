@@ -46,10 +46,16 @@ def progress(request,case_id,period,kind):
     return preparation.check(request.user,case_id,period,kind)
 
 
-@endpoint(method='POST',request=obj(dict(refresh_books=BOOLEAN),optional=('refresh_books',)),response=PREPARATION,
-          summary='Prepare a report once and resume on new evidence or open the current review')
+CORRECTS = {'type':'string','pattern':'^[1-9][0-9]{0,18}$',
+            'description':'Current approved edition ID. Include only when updating a signed report as Finance Lead.'}
+
+
+@endpoint(method='POST',request=obj(dict(refresh_books=BOOLEAN,corrects=CORRECTS),
+          optional=('refresh_books','corrects')),response=PREPARATION,
+          summary='Prepare a report, refresh its books or start a corrected draft from changed evidence')
 def coordinate(request,case_id,period,kind,*,body):
-    return preparation.request_run(request.user,case_id,period,kind,refresh_books=body.get('refresh_books',False))
+    return preparation.request_run(request.user,case_id,period,kind,refresh_books=body.get('refresh_books',False),
+                                   corrects=body.get('corrects'))
 
 
 PRIOR = {'type':'string','pattern':'^[0-9]+$'}
@@ -77,7 +83,7 @@ BOOKS = obj(dict(state=choice('pending','failed','ready'),message=TEXT,**LEDGER_
 
 
 @endpoint(method='POST',request=obj(dict(pin=TEXT,prior=PRIOR,source=LEDGER_SOURCE,note=NOTE,
-          confirmed=BOOLEAN,selection=array(SELECTION,limit=1000))),
+          confirmed=BOOLEAN,selection=array(SELECTION,limit=1000),corrects=CORRECTS),optional=('corrects',)),
           response=obj(dict(id=ID,version=ID,sha256=TEXT)),status=201,
           summary='Confirm an exact company ledger schedule without changing the books')
 def confirm_books(request,case_id,period,kind,*,body):
@@ -111,7 +117,8 @@ def sales_sheet(request,case_id,period,kind,*,body):
 
 @endpoint(method='POST',multipart=True,path_parameters=SALES_REPORT,
           request=obj(dict(file={'type':'string','format':'binary'},pin=TEXT,prior=PRIOR,
-                           note=NOTE,coverage={'type':'string','const':'all-postings-reviewed'})),
+                           note=NOTE,coverage={'type':'string','const':'all-postings-reviewed'},corrects=CORRECTS),
+                       optional=('corrects',)),
           response=obj(dict(id=ID,version=ID,sha256=TEXT)),status=201,
           summary='Confirm a complete sales split against each exact posting as Finance Lead')
 def sales_review(request,case_id,period,kind):
@@ -139,8 +146,8 @@ def link_invoices(request,case_id,period,*,body):
     return report_register.attach(request.user,case_id,period,body)
 
 
-@endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK),books=BOOKS,register=BOOLEAN),
-                       optional=('books','register')),
+@endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK),books=BOOKS,register=BOOLEAN,
+                            corrects=CORRECTS), optional=('books','register','corrects')),
           summary='Find required input files, missing periods and unresolved checks before generation')
 def readiness(request,case_id,period,kind):
     return generation.plan(request.user,case_id,period,kind)
