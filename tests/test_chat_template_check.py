@@ -344,7 +344,10 @@ class TemplateCheckChat(TestCase):
         self.assertEqual(replay['status'], 'answered')
         self.assertTrue(replay['answer'] == card['answer'])
         self.download(replay)
-        again = self.match(remote=False)
+        again = self.send(JANUARY)
+        self.assertEqual(again['status'], 'answered')
+        self.assertIsNone(assistant.claim_turn(again['id']))
+        self.assertTrue(self.state(again)['reading'] == self.state(card)['reading'])
         self.assertIn('Cached reading', again['answer'])
         self.assertEqual(self.token.call_count, 1)
         fresh = self.match(REFRESH)
@@ -388,6 +391,63 @@ class TemplateCheckChat(TestCase):
         self.assertEqual((state['stage'], state['kind'], state['period'], state['case_id']),
                          ('gaps', 'units', PERIOD, str(self.case.pk)))
         self.assertEqual(self.capture.call_count, 1)
+        self.no_finance_writes()
+
+    def checked_statements(self):
+        from urllib.parse import parse_qs, urlsplit
+        from .test_chat_quickbooks_close import statement
+
+        def response(request):
+            url = urlsplit(request.full_url)
+            name = url.path.rsplit('/', 1)[-1]
+            if name == 'query':
+                return {'QueryResponse': {'totalCount': 0, 'Account': []}}
+            args = parse_qs(url.query)
+            return statement(name, args['start_date'][0], args['end_date'][0])
+
+        transport = self.enterContext(patch.object(quickbooks_reports, '_json_response', side_effect=response))
+        self.token.return_value = 'synthetic-only'
+        initial = self.finish(self.send('Check report inputs for January 2026 management accounts'))
+        state = self.state(initial)
+        self.assertEqual((state['stage'], state['period']), ('gaps', PERIOD))
+        self.assertTrue(state['books']['available'])
+        self.assertEqual(transport.call_count, 6)
+        self.match(MATCH)
+        return state['books'], transport
+
+    def test_private_draft_after_template_match_reuses_complete_read_without_worker_or_external_access(self):
+        original, transport = self.checked_statements()
+        turn = self.send('Go ahead anyway')
+        self.assertEqual(turn['status'], 'answered')
+        self.assertIsNone(assistant.claim_turn(turn['id']))
+        state = self.state(turn)
+        self.assertEqual((state['stage'], state['period']), ('preview', PERIOD))
+        self.assertTrue(state['books']['statements'] == original['statements'])
+        self.assertEqual(state['books']['pin'], original['pin'])
+        self.assertIn('Cached', state['books']['note'])
+        self.download(turn)
+        self.assertEqual(transport.call_count, 6)
+        self.no_finance_writes()
+
+    def test_one_expired_statement_queues_a_fresh_check_before_drafting(self):
+        _, transport = self.checked_statements()
+        earliest = AssistantBookCache.objects.order_by('expires_at').first()
+        AssistantBookCache.objects.filter(pk=earliest.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+        turn = self.send('Generate the incomplete draft')
+        self.assertEqual(turn['status'], 'queued')
+        self.assertEqual(transport.call_count, 6)
+        self.assertEqual(self.state(self.finish(turn))['stage'], 'preview')
+        self.assertEqual(transport.call_count, 7)
+        self.no_finance_writes()
+
+    def test_template_preview_cannot_reuse_statements_after_reconnection(self):
+        _, transport = self.checked_statements()
+        self.consent.generation = uuid4()
+        self.consent.save(update_fields=['generation'])
+        turn = self.finish(self.send('Go ahead anyway'))
+        self.assertNotIn('books', self.state(turn))
+        self.assertEqual(self.client.get(f"{TURNS}/{turn['id']}/download").status_code, 404)
+        self.assertEqual(transport.call_count, 6)
         self.no_finance_writes()
 
     def test_unverifiable_read_never_falls_back_to_the_old_ledger_or_a_cached_download(self):

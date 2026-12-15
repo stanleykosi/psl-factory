@@ -168,7 +168,7 @@ def _summary(read, layout, checklist, *, observed, cached):
     return '\n\n'.join(lines), metrics
 
 
-def handle(conversation, case, request, question, key):
+def handle(conversation, case, request, question, key, *, cache_only=False):
     from . import chat_reports as chat
     actor, period, kind = conversation.actor, request['period'], request['kind']
     if kind not in KINDS:
@@ -189,7 +189,7 @@ def handle(conversation, case, request, question, key):
         run = generation.Run(case, period, kind, actor).calculate()
         result = book_observations.observe(
             conversation, {'template': ('company_close', period, today.isoformat())},
-            fresh=has('refresh|recheck|again|reload', text(question)))
+            fresh=has('refresh|recheck|again|reload', text(question)), cache_only=cache_only)
         final_scope, current_access, tag, layout, grant = _access(conversation, case)
     except BLOCKED:
         return Reply('I can match the company books only for a current Finance Lead in the connected '

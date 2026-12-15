@@ -11,6 +11,7 @@ const args = JSON.parse(readFileSync(0, 'utf8'));
 const agent = args.agent;
 const live = args.live === true;
 const mode = args.mode || 'full';
+if (mode === 'demo' && (!live || agent !== 'chidi')) throw Error('The short rehearsal requires live Finance.');
 const running = (...names) => mode === 'full' || names.includes(mode);
 const origin = live ? 'https://psl-factory.up.railway.app' : 'http://127.0.0.1:8981';
 const small = args.phone === true;
@@ -396,6 +397,31 @@ try {
     }
   }
   if(agent==='chidi'){
+    if (mode === 'demo') {
+      // Run on a previously checked, incomplete reporting month. Never confirm a saved report.
+      await ask('choose report', 'Can you generate a report for me?', /which report/i, 'reports');
+      await ask('choose period', 'Management accounts', /which period/i, 'reports');
+      const inputs = await ask('last month', 'Last month', /missing|checklist|not supplied|inputs|gaps/i, 'reports');
+      assert(inputs.answer.includes(lastMonth) && /QuickBooks/i.test(inputs.answer));
+      assert(['Inputs needed', 'Waiting for records'].includes(inputs.reply.result.status));
+      assert(!inputs.reply.started_work_id);
+      const match = await ask('template match', 'Match QuickBooks to the template',
+        /matched|available ledger|verify/i, 'reports');
+      assert.equal(match.reply.result.status, 'Private analysis');
+      assert.equal(match.reply.result.title, 'Template check · ' + lastMonth);
+      assert(!match.reply.started_work_id);
+      const comparison = await download(false, false, false, false, true);
+      const metrics = Object.fromEntries(match.reply.result.metrics.map(m => [m.label, m.value.replaceAll(',', '')]));
+      assert.equal(metrics['Template matches'], comparison.matched + ' of ' + comparison.rows);
+      output('template coverage', {
+        matchedRows: comparison.matched, ledgerRows: comparison.rows, sales: comparison.sales,
+      });
+      const draft = await ask('private draft', 'Go ahead anyway', /checklist|incomplete/i, 'reports');
+      assert(!draft.reply.started_work_id && draft.reply.result.status === 'Incomplete draft');
+      output('preview delivery', {immediate: !draft.reply.started_at, dated: /Cached reading/i.test(draft.answer)});
+      await copy();
+      await download(true, true);
+    }
     if(live && running('finance')) {
       for(const [id, question, expected, title] of [
         ['late PSL', "What’s overdue?", /PSL payment records/i, 'Overdue invoices'],

@@ -416,7 +416,7 @@ def _reuse_books(previous, request, question):
             not has(r'refresh|recheck|again|reload|update|force (?:a )?live|workspace|project', text(question)))
 
 
-def _books(conversation, state, previous, question):
+def _books(conversation, state, previous, question, *, cache_only=False):
     if state['case_id'] != _home(conversation):
         return {}
     from .chat_books import can_read, evidence_current, report_evidence
@@ -430,7 +430,8 @@ def _books(conversation, state, previous, question):
             return evidence
         return {'note': 'The QuickBooks connection changed. Ask me to refresh the inputs.', 'available': False}
     fresh = has(r'refresh|recheck|check (?:report inputs )?again|reload|force (?:a )?live', text(question))
-    evidence = report_evidence(conversation, state['kind'], state['period'], cutoff=state.get('cutoff', ''), fresh=fresh)
+    evidence = report_evidence(conversation, state['kind'], state['period'], cutoff=state.get('cutoff', ''),
+                               fresh=fresh, cache_only=cache_only)
     if not evidence.get('pin') and any(evidence.get(k) for k in ('available', 'figures', 'accounts', 'statements')):
         return {'note': 'I couldn’t confirm the source of the QuickBooks figures.', 'available': False}
     return evidence
@@ -1056,7 +1057,19 @@ def _upload(conversation, previous, question, key):
                      status='Needs attention', upload_case_id=str(case.pk), suggestions=[REFRESH, 'Cancel'])
 
 
-def handle(conversation, question, previous, key, *, hint=None):
+def cached_reply(conversation, question, previous, key):
+    """Reuse a complete, unexpired reading only for another comparison or its private preview."""
+    if previous.get('stage') != template_check.ACTION or previous.get('attachments'):
+        return None
+    from apps.finance.book_observations import ReadRequired
+    try:
+        return handle(conversation, question, previous, key, cache_only=True)
+    except ReadRequired:
+        # Keep the saved turn queued. The worker rechecks the source and caller before reading Intuit.
+        return None
+
+
+def handle(conversation, question, previous, key, *, hint=None, cache_only=False):
     """Handle one authenticated message, with compact, server-owned context for the next question."""
     previous = previous or {}
     if conversation.persona != 'chidi' or not (matches(conversation, question, previous) or hint):
@@ -1111,6 +1124,10 @@ def handle(conversation, question, previous, key, *, hint=None):
         scope = {k: previous[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if previous.get(k)}
         request = language.intent(question, scope)
         request['action'] = action = history.ACTION
+    if cache_only and (action not in ('preview', template_check.ACTION) or not all(
+            request.get(field, '') == previous.get(field, '') for field in ('kind', 'period', 'cutoff'))
+            or has(r'workspace|project|switch|refresh|recheck|again|reload|update|live', q)):
+        return None
     if action == history.ACTION:
         try:
             request['signed_version'] = history.version(question, previous, request)
@@ -1195,8 +1212,10 @@ def handle(conversation, question, previous, key, *, hint=None):
         return target
     case = target
     request['case_id'] = str(case.pk)
+    if cache_only and previous.get('case_id') != request['case_id']:
+        return None
     if match:
-        return template_check.handle(conversation, case, request, question, key)
+        return template_check.handle(conversation, case, request, question, key, cache_only=cache_only)
     if change:
         return corrections.handle(conversation, case, request, previous, question, key)
     if action == history.ACTION:
@@ -1326,7 +1345,7 @@ def handle(conversation, question, previous, key, *, hint=None):
     if not missing and not interim and action == 'generate':
         progress = preparation.request_run(actor, case.pk, period, kind)
         return _progress_reply(conversation, case, request, key, progress)
-    evidence = _books(conversation, request, previous, question) if missing or interim else {}
+    evidence = _books(conversation, request, previous, question, cache_only=cache_only) if missing or interim else {}
     if not workbook.covers_cutoff(kind, period, request.get('cutoff'), evidence):
         evidence = {'note': 'The QuickBooks dates do not match this cutoff. Ask me to refresh the inputs.'}
     if (missing or interim) and not evidence and has(r'quick[\s-]*books?|qbo', q):

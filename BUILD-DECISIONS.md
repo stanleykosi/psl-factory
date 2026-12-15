@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Keep the private draft on the same evidence
+
+Use the existing two-minute encrypted cache for read-only follow-ups to a template match. A request for a fresh read, a different workspace or another cutoff cannot take that shortcut. Never contact Intuit or renew a token while the conversation is locked. A miss leaves the original turn queued for a fresh access and source check. Do not infer a monthly statement from a year-to-date account match. An incomplete copy cannot replace a saved report or authorise a review.
+
 ## 15 December 2026 · Keep Finance observations separate from confirmed effects
 
 Use a confirmed delivery receipt to count a reminder. A draft, scheduled release or pending dispatch is insufficient. A QuickBooks payment is a separate observation until Finance confirms its allocation. Group amounts by currency and amount basis. Omit uncertain ages from overdue subtotals and label incomplete pages. A suggestion to follow up sorts the checked records and never contacts a client. Before starting invoice preparation, check the stage, signed terms, PMO handoff, actor and existing obligation again. Require the issuing and delivery steps independently.

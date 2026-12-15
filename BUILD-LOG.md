@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Verify the template-to-draft handoff
+
+Rehearsed the six questions through copy and Excel download using the production Finance Lead. The slow handoff after the template comparison was queuing a worker even with a complete statement cache. Added a read-only path for the same comparison and private preview, along with expiry and reconnection tests. Made the same six-turn presentation available in the repository browser rehearsal. Moved URL loading into each staff server process, preserving the independent recovery application. Checked that the staff service cannot load the retired login, work, invoice or upload screens.
+
 ## 15 December 2026 · Connect signed billing questions to preparation and collection records
 
 Reused the native stage, handoff, invoice, correction, payment and reminder services. Added client and month follow-ups, voice-friendly number lookup, approval-safe accounting requests and the recheck of the exact chosen billing stage. Added production browser checks for the new questions. The PMO project list shares repeated checks for the duration of one observation. The historical staff Django archive and page switch were removed during the preceding release. The active website uses the staff application and the JSON API.

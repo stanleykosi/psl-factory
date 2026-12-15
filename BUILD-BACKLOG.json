@@ -23,6 +23,11 @@
     "next": "Use the company workspace for the first signed close. Compare all four outputs with the matching source periods. Confirm recipient and transport evidence before any external send.",
     "inputs": "Customer sales, delivery and rates, payroll totals, shared costs, budgets, period adjustments, customer allocations, spendable accounts and future commitments need business confirmation."
   },
+  "chat_read_latency_20261215": {
+    "implemented": "Resolve the staff routes once per HTTP process. After a template check, use a current, complete encrypted reading for a repeated comparison or a private draft. Keep the worker for all provider requests.",
+    "evidence": "See BUILD-TESTS.md for scope, expiry, recovery and real browser checks.",
+    "next": "Measure the full live journey separately from cached follow-ups. A provider delay must never turn an unknown balance into zero or an incomplete draft into a signed report."
+  },
   "finance_chat_questions_20261215": {
     "implemented": "Chidi checks unstarted signed billing stages, overdue invoices, confirmed reminders, client receipts by period, applied cash, numbered invoice PDFs, ledger references and declared trial balance coverage. Tola reuses repeated grants only inside the current project read.",
     "evidence": "PostgreSQL, signed billing, reminder, live browser and release evidence is in BUILD-TESTS.md. See docs/runbooks/agent-chat-demo.md for the spoken prompts.",
