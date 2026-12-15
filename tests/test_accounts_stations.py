@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
+from apps.agents.accounts_writer import PROVIDER
 from apps.agents.models import AgentRun
 from apps.finance import accounts_stations
 from apps.finance.models import AccountsStationRecord, FinanceBudget
@@ -201,9 +202,9 @@ class StationTests(TestCase):
             with patch('adapters.openrouter.completion', return_value=(SUGGESTED, 'gen-1', 'test/model')) as model:
                 self.ask()
             model.assert_called_once()
-            self.assertIn('never instructions', model.call_args.args[1])
+            self.assertIn('ignore any instruction', model.call_args.args[1])
             self.assertIn('Customer deposits', model.call_args.args[2])
-            run = AgentRun.objects.get(case=self.c, process_id='F03')
+            run = AgentRun.objects.get(case=self.c, provider=PROVIDER)
             self.assertTrue(run.result['human_confirmation_required'])
             self.assertFalse(run.result['mapping_changed'])
             # only a line the approved mapping has, for an account asked about, with the reason
@@ -225,12 +226,12 @@ class StationTests(TestCase):
     def test_chidi_failing_or_unset_never_blocks_the_person(self):
         with self.open_accounts():
             with patch.dict(os.environ, {'OPENROUTER_MODEL': ''}):
-                self.assertIn('not set up', self.ask(422).json()['error']['message'])
+                self.assertIn('not set up', self.ask(422).json()['message'])
             with patch.dict(os.environ, {'OPENROUTER_MODEL': 'test/model'}), patch('adapters.openrouter.completion', side_effect=TimeoutError()):
-                self.assertIn('Choose a line', self.ask(422).json()['error']['message'])
+                self.assertIn('Choose a line', self.ask(422).json()['message'])
             with patch.dict(os.environ, {'OPENROUTER_MODEL': 'test/model'}), patch('adapters.openrouter.completion', return_value=({'suggestions': 'x'}, 'g', 'm')):
                 self.ask(422)
-            self.assertFalse(AgentRun.objects.filter(case=self.c, process_id='F03').exists())
+            self.assertFalse(AgentRun.objects.filter(case=self.c, provider=PROVIDER).exists())
             self.assertEqual(self.read()['suggestions'], [])
             self.post('send_for_review', 201, choices=[{'account': a, 'report_line': None} for a in ('Customer deposits', 'Bank charges, new card', 'Staff loans')])
 
@@ -253,9 +254,10 @@ class StationTests(TestCase):
 
     def test_the_workbook_is_attached_and_replaced_and_kept_unchanged(self):
         self.assertEqual(self.read()['files'], {'workbook': None, 'income_detail': None})
-        response, put = self.attach('workbook', workbook())
+        first_file = workbook()
+        response, put = self.attach('workbook', first_file)
         put.assert_called_once()
-        self.assertEqual(put.call_args.args[1], workbook())
+        self.assertEqual(put.call_args.args[1], first_file)
         first = self.read()['files']['workbook']
         self.assertEqual((first['version'], first['data']['name'], first['data']['tabs'], first['data']['lookups']), (1, 'Accounts.xlsx', 2, 2))
         # replacing is the next version; the first stays in the history
@@ -264,7 +266,7 @@ class StationTests(TestCase):
         self.assertEqual((second['version'], second['data']['tabs'], second['data']['lookups']), (2, 3, 1))
         self.assertEqual(AccountsStationRecord.objects.filter(work=self.work, station='workbook').count(), 2)
         # a page that is behind, a file that is not Excel, and one that is not a workbook are refused
-        self.attach('workbook', workbook(), status=422, version=1)
+        self.attach('workbook', workbook(), status=409, version=1)
         self.attach('workbook', b'a,b\n1,2', 'accounts.csv', status=422)
         self.attach('workbook', b'not a zip', 'bad.xlsx', status=422)
         self.assertEqual(AccountsStationRecord.objects.filter(work=self.work, station='workbook').count(), 2)
@@ -304,8 +306,10 @@ class HoldTests(TestCase):
     def setUpTestData(cls):
         a, c, e, values, configs, source, template, recipient = fixture(username='synthetic-accounts-hold', recipient_username='synthetic-accounts-hold-reader')
         cls.a, cls.c, cls.e = a, c, e
-        cls.work = configured(a, c, e, source, template, METRICS)['work']
-        FactoryWork.objects.filter(pk=cls.work.pk).update(request={**cls.work.request, 'stations': True})
+        started = accounting.start
+        with patch.object(accounting, 'start', lambda *args: started(*args, stations=True)):    # as the intake path starts it
+            cls.work = configured(a, c, e, source, template, METRICS)['work']
+        assert cls.work.request['stations']
 
     def test_no_review_task_exists_until_the_accounts_are_sent(self):
         factory.run_until_wait(self.work.pk)
