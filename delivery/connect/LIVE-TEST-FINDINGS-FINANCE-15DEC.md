@@ -1,0 +1,127 @@
+# Finance lines end-to-end test, 15 Dec 2026 (overnight)
+
+Tested on a local copy (database psl_fin_e2e) built from main at c1a2964e0 (includes #395). Driven through the real staff API as the seeded people; only external providers are outside the test. Chidi's step was run with the app's own worker. Tags: BUG, SETUP, PSL, DESIGN.
+
+**Read first.** Main moved on 17 Dec: commit 28348422e ("Retire the local PSL sample company") deleted the whole PSL demo seed. PR #399 (the seed fix) now conflicts and has nothing left to fix. I did not merge it. Recommend closing #399. Results below are from the main I tested; #396/#397 landed after.
+The seed needed two fixes on main at the time: empty recipient list (rejected), then the bid step needs a client recipient. Both are in #399.
+
+Two simplifications: the demo "preparer" accounts hold nearly every permission, so several independence checks pass in the demo and need a re-test with real people. Passwords were not printed.
+
+## Invoice line (pmo-finance/v1) work 29
+✅ Prepare: Chidi's draft read; approval by a person; invoice numbered and filed (PSL-INV-2026-0002); work verified. Access: CEO sees nothing (404); the PM cannot start an invoice (404 "This record is unavailable").
+Stopped at Send.
+
+**1 · Send and Paid are dead ends for any invoice not made from a signed SOW** (PSL / SETUP)
+Why: after issue, Send says "Check the approved tax breakdown before sending a client copy." and the PDF refuses with the same words. Nobody can act on it. The demo invoice shows "Tax breakdown needs confirmation".
+Where: apps/finance/invoice_sends.py:73 (`_issue`).
+What: say who confirms the tax and where; PSL to give the rule. Demo has no signed SOW (`create_signed_billing_records` finds 0), so stage invoices cannot be tested.
+
+**2 · Wrong message when a payment is refused** (BUG)
+Why: recording a payment says "Choose the issued invoice this payment is for." The real reason is the invoice is not a signed-SOW stage invoice.
+Where: apps/finance/payment_records.py:66.
+What: give the real reason in plain words.
+
+**3 · The Finance Lead cannot record a payment** (SETUP)
+Why: Ada gets "Only Finance records payments." The demo has no Finance member, only the no-login preparer.
+What: add a Finance member to the demo cast.
+
+**4 · The preparer approved their own invoice** (SETUP, verify)
+Why: the demo preparer holds Finance Lead approval; approval is attributed to "Invoice preparer (automated)". Re-test with real roles.
+
+**5 · Demo invoice has placeholder content** (SETUP): client "client-example", service "api-usage", no contact, amount 42.
+
+## FL2 Ledger (finance-ledger/v1) work 34
+✅ Reference check: preparer observed the supplied QuickBooks record; Ada refused ("You do not have permission for this action."); preparer cannot review own check (review hold shown); independent reviewer rejected with a reason; recheck, new observation, approved; Chidi's step then verified the work. Trial balance: file added, Chidi's sums match, unknown amounts left out (never 0), accepted. Transactions file added; a row with a blank amount is refused ("Chidi does not treat an unknown amount as 0").
+Stopped at "Send unit totals".
+
+**6 · Unit list not set, so units cannot be sent or reviewed** (PSL / SETUP)
+Why: "PSL to confirm the business units. Nothing is sent until the unit list is set." Correctly holds only this step. The demo has no unit list for the ledger's company and month.
+Where: apps/finance/ledger_stations.py `unit_list`.
+What: add a labelled demo unit list.
+
+**7 · Trial balance accepted although debits and credits differ** (BUG, verify)
+Why: file totals 750,000.00 debit and 750,000.01 credit were accepted with no warning. The check only compares the file's totals with Chidi's sums.
+Where: apps/finance/ledger_stations.py `accept_held`.
+What: also flag debit not equal to credit.
+
+**8 · After a reject the page still says "rejected" once the recheck is open; "restart" says "Refresh settled cancelled work"** (BUG, wording)
+Where: apps/core/factory_api/ledger.py. What: plain wording; show the open recheck.
+
+**9 · Reviewer shown by sign-in name** (SETUP): "ledger-independent-reviewer-ledger@psl-demo.test" instead of a person's name (also on FL4, FL5).
+
+## FL3 Management accounts (finance-accounts/v1) work 30
+✅ Chidi's step ran and stopped at the Finance review task. PSL holds shown on the stations (accounting basis, allowed difference, budget owner, recipients). Ada cannot claim the review.
+
+**10 · The preparer claimed and approved their own accounts review, and the work went to verified** (BUG)
+Why: preparer-accounts claimed the task and approved ("work_state: ready"); next worker run set the work verified. Independence expected.
+Where: apps/workflows/factory_accounting.py:393 `decide` (no preparer-versus-reviewer check); apps/core/factory_api/work.py `claim`.
+What: refuse claim and decision by the person who prepared; show can_claim false.
+
+**11 · Stations lock once the work verifies, before any station was filled in or published** (BUG)
+Why: after verification every station command says "This work is stopped." while the page reads "publish_ready false: Save every station before publishing".
+What: do not verify before the stations and publish are done, or keep them open.
+
+**12 · Station held list contradicts the header** (DESIGN): "Accounting basis" held on lineup while the header shows basis "accrual".
+
+## FL4 Fixed assets (finance-ppe/v1) work 31
+✅ Chidi's step ran and stopped for the schedule review. The preparer and Ada were refused review. The reviewer returned the schedule with a note (shown on the page).
+Stopped at the redo.
+
+**13 · Redo after a return gets stuck on codes** (BUG)
+Why: a correction with the same register stuck on `ledger_note_required`; with a ledger note it moved to "PPE source/output superseded; create a reviewed successor" and "Action needed", with no button or control. I may have given the wrong inputs; a person would not know which to give.
+Where: apps/finance/ppe.py:268; apps/workflows/factory_ppe.py:164 `correct`.
+What: say in plain words what is missing and give a control for it.
+
+**14 · An undated asset has a depreciation charge and "ready, no findings"** (BUG, verify)
+Why: register lists A1 as undated, yet the schedule shows charge 100.00 and book value 500.00 known.
+What: hold the charge (unknown) until a date is given.
+
+**15 · Review needs an evidence id, with a jargon refusal** (BUG, wording): picking the wrong evidence gives "Evidence must match this case and required kind" (apps/pmo/services.py:20).
+
+## FL5 Schedules (finance-schedules/v1) work 32
+✅ Chidi's step ran and stopped for review. Preparer refused self-review. Reviewer returned with a note; resubmitting a row worked.
+Stopped at the redo.
+
+**16 · After a return the work shows codes and cannot complete** (BUG)
+Why: finding reads "duplicate_unresolved:a; child_parent_difference", then "child_parent_difference" after resolving. Not reached approval.
+Where: apps/core/factory_api/schedule_work.py; apps/workflows/factory_schedules.py.
+What: plain words and the next action. The second row resubmit failed with the vague "This isn't a value that can be used here." (generic oneOf message, apps/core/factory_api/http.py).
+
+**17 · The station page is blank where the schedule page has data** (BUG)
+Why: /schedules-stations returns entity and period null and no schedules; /finance-schedule returns entity "synthetic-company", period 2026-10 and two rows. Ada also sees "Schedule values require report access."
+Where: apps/core/factory_api/finance_stations.py (schedules_read).
+
+**18 · "Who to ask" lists unrelated system accounts** (SETUP/BUG): the people list shows many "Leadership report inbox/preparer (automated)" accounts.
+
+## FL6 Payroll costs (finance-payroll/v1) work 36
+Not driven end to end (ran out of night time). Read only: Ada sees "Totals only"; HR members see "Payroll inputs need review". Restricted-reader access works as designed (CEO and PMs get 404).
+
+## FL7 Business-unit report (finance-bu/v1) work 35
+✅ Result review: preparer refused self-decision; reviewer returned with a note; calculate again; reviewer approved. Report: year-to-date and chart saved; preparer refused to review own report; return without a note refused ("Tell the Finance Lead what to change."); approved; published.
+Stopped at recipient receipt.
+
+**19 · The report's recipient cannot open the work, so cannot confirm receipt** (BUG/SETUP)
+Why: BU manager (the configured recipient) gets 404 on the work and on the stations; "receive" is refused. Ada (Finance Lead) and the CEO also get 404.
+Where: work visibility for BU work.
+What: let named recipients and the Finance Lead see it.
+
+**20 · Currency shows "TEST"** (SETUP): result currency is TEST, not NGN.
+
+## FL8 Cash forecast (finance-forecast/v1) work 33
+✅ Chidi's step ran; the 7-week and 2-month figures calculate. Ada refused review and release. Review returned, then approved, release recorded, publication job confirmed with 1 receipt; work verified.
+Passed, with two points.
+
+**21 · Review form has nothing to attach** (BUG)
+Why: the page's evidence list (history?kind=evidence) is empty and nothing creates a "forecast_review" record, so the first review is refused "Evidence must match this case and required kind". I made one by hand to continue.
+Where: apps/finance/forecast.py:341; frontend useForecastEvidence.ts.
+What: let the reviewer record the review without choosing evidence, or offer one.
+
+**22 · The preparer approved their own forecast** (BUG, verify)
+Why: the configured Finance approver is "Cash forecast preparer (automated)", the same person who prepared; approval and release both accepted.
+Where: apps/finance/forecast.py:337 `review_authority(..., run.actor_id)`.
+
+**23 · Published with no recipients set** (PSL): recipients list is empty yet one receipt was confirmed. Recipients are a PSL decision.
+
+## General
+- 24 · CEO and Ada see no Finance work in the queue by default (queue "needs_me" only); the 404s above are the real gap.
+- Frontend station pages not loaded (no vitest run; nothing looked wrong in the API).
