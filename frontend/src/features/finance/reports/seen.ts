@@ -28,17 +28,19 @@ export function compare(before: Reading, hub: Hub): Change[] {
     .map(i => ({ key: i.key, title: i.title, before: before[i.key].plain, now: now[i.key].full }));
 }
 
-/** The changes since this browser last read this month; they stay while the same reading is drawn again. */
+function stash(scope: string, period: string): Reading | undefined {
+  try {
+    const last = window.localStorage.getItem(stored(scope, period));
+    return last ? JSON.parse(last) as Reading : undefined;
+  } catch { return undefined; }
+}
+
+/** The changes since this browser last read this month, as it stood when the page opened; they stay while the page polls. */
 export function useChanges(scope: string, period: string, hub: Hub | undefined): Change[] {
-  const [changes, setChanges] = useState<Change[]>([]);
+  const [opened] = useState(() => stash(scope, period));
   useEffect(() => {
     if (!hub) return;
-    try {
-      const last = window.localStorage.getItem(stored(scope, period));
-      const found = last ? compare(JSON.parse(last) as Reading, hub) : [];
-      if (found.length) setChanges(found);
-      window.localStorage.setItem(stored(scope, period), JSON.stringify(read(hub)));
-    } catch { /* storage unavailable: no comparison */ }
+    try { window.localStorage.setItem(stored(scope, period), JSON.stringify(read(hub))); } catch { /* storage unavailable: no comparison */ }
   }, [scope, period, hub]);
-  return changes;
+  return opened && hub ? compare(opened, hub) : [];
 }

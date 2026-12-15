@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { Button, Checkbox } from '@/components';
+import { Button, Callout, Checkbox, Disclosure, Loading } from '@/components';
 import { errorText, invoiceRegister, linkInvoices, naira, useData, type RegisterPage } from './service';
 
 type Props = { scope:string; period:string; disabled:boolean; saved:(text:string)=>void };
@@ -22,8 +22,8 @@ function Page({scope,period,disabled,saved,before,move}:Props & { before?:number
   const [recorded,setRecorded] = useState(false);
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState('');
-  if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p role="status">Checking the invoice register…</p>;
+  if (error) return <Callout kind="problem" announce={false}>{error}</Callout>;
+  if (!data) return <Loading>Checking the invoice register…</Loading>;
 
   const locked = disabled || busy;
   const confirm = data.can_confirm && (chosen.length>0 || (data.linked>0 && !data.confirmed));
@@ -84,21 +84,17 @@ function Page({scope,period,disabled,saved,before,move}:Props & { before?:number
     {(!!chosen.length || recorded) && <>
       <Checkbox label="I checked the invoice list for this period." disabled={locked}
         checked={checked} onChange={()=>setChecked(v=>!v)} />
-      <Button kind="secondary" disabled={locked || !checked} onClick={()=>void save(data)}>
+      <Button kind="primary" disabled={locked || !checked} onClick={()=>void save(data)}>
         {busy?'Saving…':chosen.length?'Add selected invoices':'Confirm payment coverage'}
       </Button>
     </>}
-    {notice && <p role="alert">{notice}</p>}
+    {notice && <Callout kind="problem">{notice}</Callout>}
   </div>;
 }
 
 export function InvoiceRegister(props:Props) {
   const [before,setBefore] = useState<number>();
-  const [open,setOpen] = useState(false);
-  return <section className="fr-books-schedule" aria-label="Issued invoices">
-    <Button kind="bare" disabled={props.disabled} aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
-      <strong>Use issued invoices</strong><span>{open?'Close −':'Choose from the register +'}</span>
-    </Button>
-    {open && <Page key={before??'first'} {...props} before={before} move={setBefore} />}
-  </section>;
+  return <Disclosure summary="Use issued invoices · choose from the register" className="fr-register">
+    <Page key={before??'first'} {...props} before={before} move={setBefore} />
+  </Disclosure>;
 }
