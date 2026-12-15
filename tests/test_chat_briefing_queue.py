@@ -1,11 +1,11 @@
 """The assistant should return the same human decisions as the underlying PMO queue."""
 from django.core.exceptions import PermissionDenied
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from apps.agents import chat_briefing
-from apps.core.project_list import _counts
+from apps.core.project_list import _counts, briefing_markers
 from apps.core.read_observation import observation_scope
 from apps.identity.models import Grant
 from apps.identity.services import require
@@ -49,6 +49,36 @@ class BriefingAccess(TestCase):
 
 
 class PmoBriefing(SignedSow, TestCase):
+    @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+                                            'LOCATION': 'briefing-shared-counts'}})
+    def test_projects_reuse_current_priority_rows_without_extending_their_lifetime(self):
+        f = test_factory_delivery.setup()
+        factory.run_until_wait(f.work.pk)
+        f.work.refresh_from_db()
+        work, actor = f.work, f.actor
+        marker = briefing_markers(actor, [work])[work.case_id]
+        tasks, policy, grants = marker
+        view = factory_views.listed_presentation(actor, work, decision_marker=marker)
+        self.assertEqual(work.status, 'waiting')
+        expected = (int(bool(factory_views.decision_inbox_row(view))),
+                    int(bool(factory_views.exception_inbox_row(view, work.status))))
+
+        def counts(task_marker=tasks, policy_marker=policy, actor_grants=grants):
+            return _counts(actor, [work], 'delivery.planning_decide' in actor_grants, case=work.case,
+                           task_marker=task_marker, policy_marker=policy_marker, actor_grants=actor_grants)
+
+        # Only the current actor's stored grants and memberships are read again.
+        with self.assertNumQueries(2):
+            self.assertEqual(counts(), expected)
+        for changed in ({'task_marker': (tasks[0] + 1, tasks[1] + 1)},
+                        {'policy_marker': policy + 1}, {'actor_grants': grants + ('changed',)}):
+            with CaptureQueriesContext(connection) as reads:
+                self.assertEqual(counts(**changed), expected)
+            self.assertGreater(len(reads), 2)
+        Grant.objects.filter(case=work.case, user=actor, action='factory.read').update(active=False)
+        with self.assertRaises(PermissionDenied):
+            counts()
+
     def test_release_queue_keeps_authority_and_holds_without_rendering_evidence_panels(self):
         f = test_factory_delivery.setup()
         work = f.work

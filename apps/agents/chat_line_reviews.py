@@ -219,6 +219,15 @@ def document_action(f, action):
     pk = f.state['work_id']
     panel = f.read(PANELS[line], pk)
     steps = []
+    if line == ESCALATION:
+        from . import chat_line_escalations as requests
+        if action in requests.ACTIONS and action not in (*VERDICTS, 'preview', 'rewrite_escalation'):
+            return requests.decision(f, action, panel)
+        if not panel.get('communication') and action in ('preview', *VERDICTS):
+            return requests.decision(f, 'escalation_details', panel)
+        steps.append(requests.SHOW)
+        if (panel.get('rework') or {}).get('can_write_again') and panel.get('communication'):
+            steps.append(requests.REWRITE)
     if line in (WEEKLY, LEADERSHIP):
         from . import chat_line_reports
         if action in chat_line_reports.STEPS:
@@ -251,6 +260,16 @@ def document_action(f, action):
         copy.append(label.replace('_', ' ').capitalize() + '\n' + section['text'])
     checks = panel.get('source_checks') or {}
     warnings = [x['text'] for x in panel.get('review_notes', [])] + list(checks.get('details', []))
+    if line == ESCALATION:
+        recipients = document['recipients']
+        audience = ('Recipients unavailable' if recipients is None else
+                    ', '.join(recipients) if recipients else 'No recipients configured')
+        copy.insert(0, f"Message for request #{panel['id']} · {panel['target']} · version {document['version']}\n"
+                       f"Recipients · {audience}")
+        if returned := panel.get('rework'):
+            warnings.append(f"Returned by {returned['by']} · {returned['note']}")
+        if action in VERDICTS and (not parts or sum(map(len, copy)) + 2 * len(parts) > 16000):
+            raise Unavailable('I can’t show the full message here. Review the complete version in the linked work item.')
     if panel.get('return_note'):
         warnings.insert(0, panel['return_note'])
     if f.state.get('export') and not panel.get('deck_url'):
@@ -284,6 +303,10 @@ def document_action(f, action):
         if len(text) > 16000:
             text = text[:16000] + '\n\nThis is an excerpt. Check the complete linked version before deciding.'
         f.facts.append(('Review text', text))
+    if line == ESCALATION and action == 'rewrite_escalation':
+        for warning in warnings:
+            f.facts.append(('Check', display(warning)))
+        return requests.rewrite(f, panel)
     if action == 'request_review':
         body = dict(**versions(panel), version_id=version)
         if line == MINUTES and document.get('can_request_review'):

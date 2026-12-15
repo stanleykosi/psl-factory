@@ -208,14 +208,14 @@ def transition(q, persona='tola', previous=None):
                 return COMMERCIAL, step if step in VERDICTS else 'preview'
         return '', ''
     from . import chat_line_bid_answers as answers, chat_line_bid_delivery as dispatch, chat_line_bid_prices as prices, chat_line_bid_review as bid
-    from . import chat_line_emergency as emergency, chat_line_changes as changes
+    from . import chat_line_emergency as emergency, chat_line_changes as changes, chat_line_escalations as escalations
     from .chat_line_reports import WEEKLY_STEPS, LEADERSHIP_STEPS
     from .chat_line_chasing import ACTIONS as messages
     from . import chat_line_delivery as delivery, chat_line_closure as closure, chat_line_archive as archive
     bid_steps = {**answers.ACTIONS, **prices.ACTIONS, **bid.ACTIONS, **dispatch.ACTIONS}
     for name, operations in {ISSUE: messages, WEEKLY: WEEKLY_STEPS, LEADERSHIP: LEADERSHIP_STEPS,
                              RFP: bid_steps, COMMERCIAL: costing, emergency.LINE: emergency.ACTIONS,
-                             changes.LINE: changes.ACTIONS, closure.LINE: closure.ACTIONS,
+                             changes.LINE: changes.ACTIONS, closure.LINE: closure.ACTIONS, escalations.LINE: escalations.ACTIONS,
                              archive.LINE: archive.ACTIONS, **delivery.ACTIONS, **TRANSITIONS}.items():
         for action, pattern in operations.items():
             if re.search(r'\b(?:' + pattern + r')\b', q):
@@ -346,6 +346,10 @@ def current(conversation, state):
         row = bound(conversation, state['work_id'])
         if state.get('line') != row.definition or state.get('case_id') != str(row.case_id):
             return False
+        if state.get('escalation_decision'):
+            if row.definition != 'pmo-escalation/v1':
+                return False
+            require(conversation.actor, row.case, 'issue.escalation_decide')
         if 'invoice_target' in state and state.get('flow') == 'track':
             from .chat_line_invoice_summary import current_target
             if row.definition != INVOICE or state['invoice_target'] != current_target(conversation, row):
@@ -564,6 +568,7 @@ def track_bound(conversation, state, row, *, history=False):
     if row.definition == MINUTES and not facts['drafted'] and not facts['verified']:
         suggestions.append('Check meeting details')
     station_links = {RFP: 'Show bid review', 'pmo-emergency/v1': 'Show emergency', 'pmo-change/v1': 'Show change impact',
+                     'pmo-escalation/v1': 'Show escalation decision',
                      'delivery-go-live/v1': 'Show go-live report', 'delivery-hypercare/v1': 'Show stability',
                      'delivery-closure/v1': 'Show closure checklist', 'delivery-archive/v1': 'Show archive files',
                      'commercial/v1': 'Show costing', 'engagement/v1': 'Show engagement details', 'planning/v1': 'Show project plan',
@@ -611,6 +616,9 @@ def control(f, action, data):
 
 
 def apply(f):
+    if f.state.get('action') == 'escalation_queue' and f.state.get('line') == 'pmo-escalation/v1':
+        from .chat_line_escalations import queue
+        return queue(f, scope(f.conversation, f.state['line']))
     row = select(f)
     action = f.state.get('action')
     if not action:

@@ -14,6 +14,7 @@ from apps.core.workbench import granted
 from apps.documents.contracts import digest
 from apps.identity import role_work
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases
+from . import chat_assignments
 from . import chat_issue_overview as issues, chat_payment_overview as payments, chat_project_overview as projects
 from .chat_types import Reply, link, metric
 from .department_context import work_definitions
@@ -39,6 +40,8 @@ def _intent(question, previous, persona=''):
     if projects.request(q, previous):
         return 'projects'
     if previous.get('pin') and q in NEXT:
+        if previous.get('mode') == 'assignment':
+            return 'work'
         return previous['mode'] if previous.get('mode') in OVERVIEWS else 'more'
     if re.fullmatch(r'(?:hi|hey|hello|good (?:morning|afternoon|evening)|thanks|thank you|help)'
                     r'(?: there| chidi| tola| so much)?', q):
@@ -124,6 +127,7 @@ def _settled_pmo_line(actor, work):
 def _lines(conversation, cases, items):
     from apps.core.design_views import discoverable_work
     from apps.core.factory_api.work import queue_observations, titled
+    from apps.core.project_list import briefing_markers
     from apps.workflows import factory_views as factory
 
     actor = conversation.actor
@@ -136,13 +140,14 @@ def _lines(conversation, cases, items):
     # PMO combines meetings, weekly reports and delivery checks across projects.
     # Bound the whole read, keeping the per-line limit and partial-coverage notice.
     deadline = monotonic() + (8 if conversation.persona == 'tola' else 3)
+    markers = briefing_markers(actor, work[:50])
     for row in work[:50]:
         try:
             with limit_queries(1400, deadline=deadline):
                 if conversation.persona == 'tola' and _settled_pmo_line(actor, row):
                     checked += 1
                     continue
-                view = factory.listed_presentation(actor, row)
+                view = factory.listed_presentation(actor, row, decision_marker=markers.get(row.case_id))
                 mine = view['needs_me']
                 if mine and row.status != 'verified' and factory.decision_inbox_row(view):
                     group = 'Review'
@@ -177,8 +182,9 @@ def _assignments(conversation, allowed, items):
             due = card['due']
             timing = ' · due ' + due.strftime('%d %b %Y') if due else ''
             owner = '' if card['mine'] else f" · {card['owner']}"
-            items.append(_item(group, f"{card['title']} · {card['workspace']}{timing}{owner}",
-                               url='/my-work', mine=card['mine'], kind='assigned'))
+            pk = card['id']
+            items.append(_item(group, f"{card['title']} · {card['workspace']}{timing}{owner} · Assignment #{pk}",
+                               url='/my-work', action=f'Open assignment #{pk}', mine=card['mine'], kind='assigned'))
     return queue['limited'] or queue['has_next']
 
 
@@ -313,6 +319,8 @@ def _snapshot(conversation):
 
 
 def current(conversation, state):
+    if state.get('mode') in ('assignment', 'assignment_receipt'):
+        return chat_assignments.current(conversation, state)
     if not state.get('pin'):
         return True
     if view := OVERVIEWS.get(state.get('mode')):
@@ -334,6 +342,8 @@ def _ideas(conversation):
 
 
 def handle(conversation, question, previous, key, *, hint=None):
+    if chat_assignments.matches(question, previous):
+        return chat_assignments.handle(conversation, question, previous)
     mode = _intent(question, previous, conversation.persona) or 'work'
     if view := OVERVIEWS.get(mode):
         q = ' '.join(re.sub(r"[^\w#]+", ' ', question.casefold()).split())

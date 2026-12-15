@@ -70,7 +70,7 @@ async function staff(identity, project, role) {
   page.on('request', request => {
     if (request.method() === 'POST' && request.url() === endpoint) writes++;
   });
-  async function ask(label, question, proposal) {
+  async function ask(label, question, proposal, kind = 'lines') {
     stage = role + ' ' + label;
     const prior = writes;
     if (proposal) {
@@ -86,7 +86,7 @@ async function staff(identity, project, role) {
     const body = reply.request().postDataJSON();
     const {message, message_id} = await reply.json();
     check(body.text === question && !body.open_with && message_id === body.idempotency_key);
-    check(message.id === message_id && message.status === 'answered' && message.result?.kind === 'lines');
+    check(message.id === message_id && message.status === 'answered' && message.result?.kind === kind);
     const turn = page.locator('#as-turn-' + message_id);
     await turn.locator('.cmp-chat--agent .as-answer').first().waitFor();
     check(writes === prior + 1);
@@ -154,10 +154,37 @@ async function run() {
   check(final.message.started_work_id === work && final.message.result.status === 'Verified');
   check((await final.turn.locator('.cmp-chat--agent').innerText()).includes('QA and PM closure are separate checks'));
   await final.turn.locator('a[href="' + path + '"]').waitFor();
-  stage = 'browser cleanup';
+  const assignment = await checkpoint('verified readback');
+  const id = assignment.assignment;
+  check(Number.isInteger(id) && id > 0);
+  const open = 'Open assignment #' + id;
+  const denied = await owner.ask('other project', open, null, 'briefing');
+  check(!denied.message.answer.includes('Review the export checklist'));
   await owner.close();
+
+  const home = await staff(fixture.owner, assignment.home, 'assigned');
+  const say = (label, text, from) => home.ask(label, text, from?.turn, 'briefing');
+  const complete = 'Complete assignment #' + id;
+  const confirmAction = 'Confirm completion for assignment #' + id;
+  const briefing = await say('briefing', 'What do I have left to do?');
+  const action = await say('open', open, briefing);
+  check(action.message.answer.includes('Review the export checklist'));
+  await say('propose', complete, action);
+  const held = await say('preview', 'Note First draft');
+  await say('cancel', 'Cancel', held);
+  const again = await say('reopen', open);
+  await say('select', complete, again);
+  const preview = await say('edited preview', 'Note Verified the export checklist');
+  check(preview.message.answer.includes('Verified the export checklist'));
+  check((await checkpoint('assignment check')).confirm);
+  const completed = await say('confirm', confirmAction, preview);
+  check(completed.message.result.status === 'Recorded');
+  const recheck = await say('readback', open, completed);
+  check(recheck.message.answer.includes('Verified the export checklist'));
+  stage = 'browser cleanup';
+  await home.close();
   check(pageErrors === 0);
-  signal({step:'verified readback'});
+  signal({step:'assignment complete'});
 }
 
 try {

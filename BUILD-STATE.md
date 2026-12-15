@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Working from the assigned queue
+
+Chidi and Tola can open an assignment in the current workspace. The assignee can propose an action, give a note, cancel or explicitly confirm the exact action. A decision shows the evidence and current role. Weekly approvals carry the current source check. Tola also starts an issue or change from quoted email, lists up to five recent active escalations and keeps client decisions and message review separate. These paths use the same services that staff use on the work pages.
+
 ## 15 December 2026 · Current priorities and private conversation history
 
 After Finance #377, both staff deployments and their APIs matched the combined release. A Finance conversation now has a live regression check for two pages of earlier messages, personal organisation and sign-out from a second tab. PMO priority reads still check each native decision and exception. Within one read, repeated checks can reuse the active actor and plain case grants. Scope changes, commands and later observations get fresh checks.

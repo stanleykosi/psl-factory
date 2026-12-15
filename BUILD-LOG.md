@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Connect staff assignments and client escalations to chat
+
+Moved the remaining role guard, admission and assigned-work checks in this release from retired staff pages to the signed-in API and native services. Reused the PMO queue summaries for weekly reports, releases and minutes. Corrected historical project membership handling, the closure authority fallback and the missing weekly source check. Extended the private two-person rehearsal through a separate assignment.
+
 ## 15 December 2026 · Check long conversations and investigate incomplete PMO priorities
 
 The browser now pages back to the beginning even when more than 30 older messages remain. Traced the cold workload to weekly reports, releases and minutes. Bounded the combined PMO read at eight seconds and removed repeated actor and plain grant lookups from a single read. Signed-in workspace access replaces the former staff profile URL in the account restoration check.

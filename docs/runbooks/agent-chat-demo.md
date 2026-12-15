@@ -2,7 +2,32 @@
 
 Use an authorised test identity in the correct organisation. Start with [Chidi, the Finance assistant](https://psl-factory.up.railway.app/assistant?agent=chidi). On a shared display, check the audience is cleared to see real records before opening the books. Turn off notifications outside the application. Leave the speaker's microphone untouched until they choose dictation.
 
-## Two minutes with Chidi
+## A short live demo
+
+Run the microphone setup on the presenting laptop before sharing the screen. The first use can include a speech pack download. Dictate the first question, stop and review the editable text before sending.
+
+| Say or type | What to show |
+| --- | --- |
+| **What do I have left to do?** | Start with the personal work list. Point out how much Chidi checked and any gaps in the review. |
+| **Can you generate a report for me?** | Let Chidi ask what to prepare. |
+| **Management accounts** | Show the period choices. |
+| **Last month** | Show the exact dates and the missing inputs. If a workspace is requested, choose the authorised company workspace. |
+| **Match QuickBooks to the template** | Show the matched accounts and outstanding checks. The year-to-date lookup can take a few seconds. |
+| **Go ahead anyway** | When inputs are incomplete, copy the answer and download the private Excel draft. Open **Inputs and checks** before the statements. |
+
+Avoid reciting a fixed account count or balance. The result follows the current ledger and signed-in role. Leave real approvals, postings and client communication out of the rehearsal.
+
+For a PMO handoff, sign in as the PMO lead and [open Tola](https://psl-factory.up.railway.app/assistant?agent=tola). Try **Show me our projects**, **How many unresolved issues do I have?**, then **Start a weekly client report**. Stop at the project or week selection.
+
+## Working on an assignment
+
+Ask **What do I have left to do?** Use the actual number in **Open assignment #42**. The assistant shows the current work, any evidence and the actions you can take. To try a proposal without changing the record, ask **Start assignment #42** and then say **Cancel**. To make the change on a practice assignment, give the requested note and use the exact confirmation shown. A different person must use their own assignment. A transfer or a changed review calls for a fresh check.
+
+In Tola, put **Log an issue from this email** or **Create a change request from this email** on the first line. Paste the subject and short message below it in the same turn. Review the suggested wording and choose the project, owner and required evidence yourself. Text in the email cannot approve a change or choose a recipient.
+
+Ask **What escalations are waiting for me?** to check up to five recent active escalations. On an escalation, ask **Show escalation decision**. Check who raised the issue, their reason and the decision role. A person can only act with current authority. An approved escalation still needs a separate review of the message. Ask **Show escalation message** to inspect the draft.
+
+## More questions for Chidi
 
 1. Ask **What do I have left to do?** Chidi checks the signed-in person’s work. Show the number of workspaces, any coverage warning and one suggested action. If the queue is empty and Chidi mentions last month’s records, ask **What’s missing?** Chidi checks those inputs without assigning work.
 2. Ask **What can you see in QuickBooks?** Use the organisation-wide chat as Finance Lead. Look at the active account count and dated record counts. Switch to **Who owes us in QuickBooks?** Ageing may show outstanding balances even when the invoice list is empty. Ask **Show QuickBooks files** and **Inspect QuickBooks files** to see the difference between file metadata and a bounded content check. Do not infer a reporting period from a file date.
@@ -92,7 +117,7 @@ Run the isolated PostgreSQL suites for chat operations, reports, process navigat
 
 The real-browser rehearsal is in `scripts/test_chat_browser.mjs`. It reads sign-in fields through a private standard-input pipe, checks the fixed destination, exercises the application as a staff member, verifies workbook structure, archives the new test conversation and signs out. Live mode records timings and coverage only. It deliberately does not publish, send, approve, alter QuickBooks or save production screenshots. The optional microphone test requires the private Railway browser service and a fixed synthetic WAV file.
 
-For the two-person PMO rehearsal, use the private Railway checks service with a migrated, empty disposable PostgreSQL database named `test_chat_browser_<number>`, connected on the local socket. Build the Next.js app there against `http://127.0.0.1:3212`. With that database selected, run `python scripts/test_chat_issue_browser.py` in `/app`. It starts the local API and app, signs in as two synthetic staff, checks an edited issue proposal, verifies the owner’s follow-up and leaves the issue open. Never run this write exercise on a company database.
+For the two-person PMO rehearsal, use the private Railway checks service with a migrated, empty disposable PostgreSQL database named `test_chat_browser_<number>`, connected on the local socket. Build the Next.js app there against `http://127.0.0.1:3212`. With that database selected, run `python scripts/test_chat_issue_browser.py` in `/app`. It starts the local API and app, signs in as two synthetic staff, checks an edited issue proposal, verifies the owner’s follow-up and leaves the issue open. It then checks the assignment workspace, cancellation and a confirmed start. Never run this write exercise on a company database.
 
 ## Design and integration references
 

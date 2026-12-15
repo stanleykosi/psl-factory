@@ -9,7 +9,6 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import DatabaseError, connection, transaction
 from django.http import Http404
 from django.test import Client, TestCase
-from django.urls import reverse
 from django.utils import timezone
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -99,8 +98,12 @@ class RoleScopedWorkTests(TestCase):
             self.admitted(mode='lead', team=self.peer_team)
         chat = open_conversation(lead.user, 'tola', self.case, uuid4(), 'department')
         turn = assistant.reserve(lead.user, chat.pk, uuid4(), 'What does Other synthetic project require?')
-        with patch('adapters.openrouter.answer', return_value={'answer':'North handover needs a review.', 'citations':['S2'],
-                                                              'next_work':''}) as provider:
+
+        def answer(model, persona, question, records, *args, **kwargs):
+            handover = next(row for row in records if 'North handover' in row['fact'])
+            return {'answer': 'North handover needs a review.', 'citations': [handover['handle']], 'next_work': ''}
+
+        with patch('adapters.openrouter.answer', side_effect=answer) as provider:
             assistant.answer_claim(assistant.claim_turn(turn.pk), 'scope-test-model')
         turn.refresh_from_db()
         self.assertEqual(turn.status, 'answered')
@@ -108,9 +111,15 @@ class RoleScopedWorkTests(TestCase):
         self.assertIn('North handover', facts)
         self.assertNotIn('Outside organisation', facts)
         self.client.force_login(lead.user)
-        self.assertContains(self.client.get(turn.sources[0]['url']), 'North handover')
+        thread = f'/assistant/conversations/{chat.pk}'
+        current = self.checked(self.api(thread), '/assistant/conversations/{conversation_id}')
+        [message] = current['messages']
+        self.assertEqual(message['answer'], 'North handover needs a review.')
+        self.assertEqual(message['sources'][0]['django_url'], f'/projects/{self.other.pk}/documents')
+        self.assertEqual(self.api(f'/projects/{self.other.pk}').status_code, 200)
         self.client.force_login(member.user)
-        self.assertEqual(self.client.get(turn.sources[0]['url']).status_code, 404)
+        self.assertEqual(self.api(thread).status_code, 404)
+        self.assertEqual(self.api(f'/projects/{self.other.pk}').status_code, 404)
         # 2 Dec 2026: the PMO Lead reads Finance (the invoice line's source); Finance preparation stays closed.
         with self.assertRaises(PermissionDenied):
             require(lead.user, self.other, 'finance.billing.prepare')
@@ -120,13 +129,11 @@ class RoleScopedWorkTests(TestCase):
         self.assertIn('live HR system is not connected', str(assistant.tool_context(hr_chat)))
         teams.revoke(self.admin, self.case.pk, lead.pk, 'Administrator changed the PMO head')
         self.client.force_login(lead.user)
-        self.assertEqual(self.client.get(reverse('assistant_thread', args=[chat.pk])).status_code, 404)
+        self.assertEqual(self.api(thread).status_code, 404)
         self.assertTrue(self.admitted(mode='lead', team=self.peer_team).active)
 
-    @patch.dict(os.environ, {'OPENROUTER_MODEL': 'scope-test-model'})
     def test_operational_role_can_ask_without_per_project_approval(self):
         from apps.agents import assistant
-        from apps.agents.assistant_presentation import open_conversation
 
         tenant = 'operational-role-fixture'
         intake.provision(self.root, self.admin, tenant, {**self.delegation_value, 'classification':'operational'},
@@ -138,27 +145,67 @@ class RoleScopedWorkTests(TestCase):
         person = staff.accept(token, PASSWORD)
         project = intake.create_case(self.admin, tenant, 'new-incoming', 'Incoming project', 'project')
         self.client.force_login(person)
-        url = reverse('assistant_start', args=['tola'])
-        self.assertContains(self.client.get(url), 'All your projects')
-        chat = open_conversation(person, 'tola', project, uuid4(), 'department')
-        turn = assistant.reserve(person, chat.pk, uuid4(), 'Which projects are visible?')
-        with patch('adapters.openrouter.answer', return_value={'answer':'Incoming project and Account workspace',
-                   'citations':['S1'], 'next_work':''}):
-            assistant.answer_claim(assistant.claim_turn(turn.pk), 'scope-test-model')
-        turn.refresh_from_db()
-        self.assertEqual(turn.status, 'answered')
-        self.assertContains(self.client.get(reverse('assistant_thread', args=[chat.pk])), 'Incoming project and Account workspace')
+        opened = self.checked(self.api('/assistant/conversations', {
+            'agent': 'tola', 'scope': 'department', 'idempotency_key': str(uuid4()),
+        }), '/assistant/conversations', 'post')
+        self.assertEqual(opened['scope'], 'department')
+        self.assertEqual(opened['agent'], 'tola')
+        self.assertEqual(opened['title'], 'All your projects')
+        path = f"/assistant/conversations/{opened['conversation_id']}"
+        self.assertIn(project, assistant.cases_for(person, 'tola'))
+        sent = self.checked(self.api(path + '/messages', {
+            'text': 'Which projects can I see?', 'idempotency_key': str(uuid4()),
+        }), '/assistant/conversations/{conversation_id}/messages', 'post', status=202)
+        self.assertEqual(sent['status'], 'answered')
+        thread = self.checked(self.api(path), '/assistant/conversations/{conversation_id}')
+        [message] = thread['messages']
+        self.assertEqual(message['id'], sent['message_id'])
+        self.assertIn(project.title, message['answer'])
+        self.assertIn(case.title, message['answer'])
+        self.assertNotIn(self.case.title, message['answer'])
+        self.assertNotIn(self.other.title, message['answer'])
+        self.assertIsNone(message['started_work_id'])
 
     def api(self, path, data=None, *, client=None):
         client = client or self.client
         return client.get('/api/v1'+path) if data is None else client.post('/api/v1'+path, data, content_type='application/json')
 
-    def checked(self, response, path, method='get'):
-        self.assertEqual(response.status_code, 200, response.content[:500])
+    def checked(self, response, path, method='get', *, status=200):
+        self.assertEqual(response.status_code, status, response.content[:500])
         self.assertIn('no-store', response['Cache-Control'])
-        schema = contract()['paths']['/api/v1'+path][method]['responses']['200']['content']['application/json']['schema']
+        schema = contract()['paths']['/api/v1'+path][method]['responses'][str(status)]['content']['application/json']['schema']
         Draft202012Validator(schema, format_checker=FormatChecker()).validate(response.json())
         return response.json()
+
+    def sign_in(self, client, username):
+        session = self.checked(self.api('/session', {'username': username, 'password': PASSWORD}, client=client),
+                               '/session', 'post')
+        self.assertTrue(session['signed_in'])
+        self.assertEqual(session['next_url'], '/my-work')
+
+    def join(self, client, token, role, mode, team):
+        preview = self.checked(self.api('/accounts/invitations/preview', {'token': token}, client=client),
+                               '/accounts/invitations/preview', 'post')
+        access = preview['workspaces'][0]['access']
+        self.assertIn(teams.scope_label(role, mode), access)
+        self.assertIn(teams.MODE_LABELS[mode], access)
+        if team:
+            self.assertIn(team.name, access)
+        result = self.checked(self.api('/accounts/invitations/accept', {
+            'token': token, 'password': PASSWORD, 'confirm': PASSWORD,
+        }, client=client), '/accounts/invitations/accept', 'post', status=201)
+        self.assertTrue(result['complete'])
+        self.assertEqual(result['next_url'], '/sign-in')
+
+    def invitation_options(self, team=None):
+        path = f'/setup/{self.case.pk}/invitations'
+        query = f'?team_id={team.pk}' if team else ''
+        options = self.checked(self.api(path + query), '/setup/{case_id}/invitations')
+        if team:
+            self.assertEqual(options['teams'], [{'id': team.pk, 'name': team.name}])
+            self.assertEqual(options['lead_role'], team.role)
+        pins = {key: options[key] for key in ('authority_id', 'membership_id', 'revision')}
+        return path, pins
 
     def test_admin_lands_on_my_work_without_business_approval_access(self):
         user = get_user_model().objects.create_user('staff-only-administrator',password=PASSWORD)
@@ -166,19 +213,22 @@ class RoleScopedWorkTests(TestCase):
                  'initial_actions':['case.read','action.manage','evidence.add']}
         intake.provision(self.root,user,'synthetic-staff-start',value,self.expiry,True,'Synthetic staff-only role')
         case = intake.create_case(user,'synthetic-staff-start','starter','Starter workspace','project')
-        response = self.client.post(reverse('login'),{'username':user.username,'password':PASSWORD})
-        self.assertRedirects(response,reverse('home'),fetch_redirect_response=False)
-        page = self.client.get(reverse('home'))
-        self.assertContains(page,'<h1>Admin</h1>',html=True)
-        self.assertContains(page,'Manage teams and assignments')
-        for label in ('Projects', 'Overview', 'Assistant', 'Start work', 'Menu'):
-            self.assertContains(page, label)
-        self.assertNotContains(page,self.case.title)
+        self.sign_in(self.client, user.username)
+        profile = self.checked(self.api('/me'), '/me')
+        self.assertEqual(profile['work_desk_url'], '/my-work')
+        self.assertEqual(profile['positions'][0]['name'], 'Admin')
+        self.assertTrue({'my_work', 'projects', 'assistant', 'overview', 'setup'} <=
+                        {destination['key'] for destination in profile['destinations']})
+        projects = self.checked(self.api('/projects'), '/projects')
+        self.assertEqual([item['case_id'] for item in projects['items']], [str(case.pk)])
+        self.assertEqual(self.api(f'/projects/{self.case.pk}').status_code, 404)
         dashboard = self.checked(self.api('/role-dashboard'),'/role-dashboard')
         self.assertEqual([(item['role'],item['mode']) for item in dashboard['positions']],[('admin','administrator')])
         self.assertEqual(dashboard['decisions'],[])
         self.assertEqual(dashboard['approval_desks'],[])
-        self.assertEqual(self.client.get(dashboard['positions'][0]['manage_url']).status_code,200)
+        self.assertEqual(dashboard['positions'][0]['manage_url'], '/setup/your-team')
+        roster = self.checked(self.api(f'/setup/{case.pk}/teams'), '/setup/{case_id}/teams')
+        self.assertEqual(roster['teams'], [])
         for action in ('finance.read','finance.invoice.review','issue.escalation_decide'):
             with self.assertRaises(PermissionDenied):
                 require(user,case,action)
@@ -188,52 +238,62 @@ class RoleScopedWorkTests(TestCase):
                                             rev(case),role=role,mode='lead',team_id=team.pk)
             staff.accept(token,PASSWORD,role_required=True)
             client = Client()
-            client.post(reverse('login'),{'username':f'staff-start-{role}','password':PASSWORD})
-            lead_page = client.get(reverse('home'))
-            self.assertContains(lead_page,f'<h1>{label}</h1>',html=True)
-            self.assertContains(lead_page,'Invite a teammate')
-            self.assertNotContains(lead_page,'Manage teams and assignments')
+            self.sign_in(client, f'staff-start-{role}')
+            [position] = self.checked(self.api('/me', client=client), '/me')['positions']
+            self.assertEqual(position['name'], label)
+            self.assertEqual(position['invite_url'], '/setup/your-team')
+            self.assertIsNone(position['manage_url'])
+            [managed] = self.checked(self.api('/setup/my-teams', client=client), '/setup/my-teams')['teams']
+            self.assertEqual(managed['team_id'], team.pk)
+            self.assertTrue(managed['can_invite'])
+            self.assertEqual(self.api(f'/setup/{case.pk}/teams', client=client).status_code, 403)
 
     def test_role_accounts_keep_the_full_factory_shell_and_scoped_destinations(self):
         finance_team = teams.create_team(self.admin, self.case.pk, 'finance-lead', 'Finance')
         hr_team = teams.create_team(self.admin, self.case.pk, 'hr', 'People')
         positions = [
             (self.admitted(mode='lead'), ['tola'], 'engagement/v1'),
-            (self.admitted('finance-lead', 'lead', finance_team), ['chidi'], 'finance-accounts/v1'),
+            (self.admitted('finance-lead', 'lead', finance_team), ['chidi'], 'finance-report-accounts/v1'),
             (self.admitted('hr', 'lead', hr_team), ['zainab'], None),
             (self.admitted('cto', 'standalone'), [], None),
-            # The CEO's role starts every line (CEO_ACTIONS, D-217).
             (self.admitted('ceo', 'standalone'), [], 'engagement/v1'),
             (self.admitted(), ['tola'], None),
         ]
         for position, agents, starter in positions:
             with self.subTest(role=position.role, mode=position.mode):
                 self.client.force_login(position.user)
-                page = self.client.get(reverse('home'))
-                self.assertContains(page, f'<h1>{teams.scope_label(position.role, position.mode)}</h1>', html=True)
-                self.assertNotContains(page, 'Role dashboard')
-                if position.mode == 'lead':
-                    invite_url = reverse('staff_team_invite', args=[self.case.pk, position.team_id])
-                    self.assertContains(page, invite_url)
-                    self.assertContains(self.client.get(invite_url), f'href="{reverse("home")}"')
-                else:
-                    self.assertNotContains(page, 'Invite a teammate')
-                for label in ('My work', 'Projects', 'Overview', 'Assistant', 'Start work', 'Menu'):
-                    self.assertContains(page, label)
                 profile = self.checked(self.api('/me'), '/me')
+                [scope] = profile['positions']
+                self.assertEqual(scope['name'], teams.scope_label(position.role, position.mode))
+                self.assertEqual(profile['work_desk_url'], '/my-work')
+                managed = self.checked(self.api('/setup/my-teams'), '/setup/my-teams')['teams']
+                if position.mode == 'lead':
+                    self.assertEqual(scope['invite_url'], '/setup/your-team')
+                    self.assertEqual([team['team_id'] for team in managed if team['can_invite']], [position.team_id])
+                else:
+                    self.assertIsNone(scope['invite_url'])
+                    self.assertEqual(managed, [])
                 keys = {entry['key'] for entry in profile['destinations']}
                 self.assertTrue({'my_work', 'projects', 'overview', 'assistant', 'setup'} <= keys)
                 self.assertNotIn('role_dashboard', keys)
                 self.assertEqual(profile['assistant_agents'], agents)
                 self.assertFalse(Grant.objects.filter(user=position.user, case=self.case, active=True).exists())
-                for route in ('workspace_overview', 'design_overview', 'design_agents', 'factory_intake', 'design_setup'):
-                    self.assertEqual(self.client.get(reverse(route)).status_code, 200)
-                chooser = self.client.get(reverse('factory_intake'))
-                # D-217: the chooser shows the lines of the person's base role only.
-                pmo = position.role in ('pmo-lead', 'ceo')
-                finance = position.role in ('finance-lead', 'ceo')
-                (self.assertContains if pmo else self.assertNotContains)(chooser, 'Engagement identity and planning handoff')
-                (self.assertContains if finance else self.assertNotContains)(chooser, 'Accounting preparation and reviewed reports')
+                self.checked(self.api('/overview'), '/overview')
+                self.checked(self.api('/work'), '/work')
+                self.checked(self.api('/assistant/conversations'), '/assistant/conversations')
+                chooser = self.checked(self.api('/lines'), '/lines')
+                # D-217 requires both an eligible role and the line's project-specific actions.
+                offered = {item['key'] for item in chooser['items']}
+                self.assertEqual('engagement/v1' in offered, position.role == 'ceo' or
+                                 (position.role == 'pmo-lead' and position.mode == 'lead'))
+                reports = {item['kind'] for item in chooser['report_lines']}
+                if position.role == 'finance-lead':
+                    self.assertEqual(reports, {'accounts', 'units', 'receivables', 'forecast'})
+                    self.assertIn('finance-report-accounts/v1', profile['startable_lines'])
+                    self.assertNotIn('finance-accounts/v1', profile['startable_lines'])
+                else:
+                    self.assertEqual(reports, set())
+                self.assertEqual('finance-accounts/v1' in offered, position.role == 'ceo')
                 projects = self.checked(self.api('/projects'), '/projects')['items']
                 management = position.mode == 'standalone' or (
                     position.mode == 'lead' and position.role in ('pmo-lead', 'finance-lead'))
@@ -241,13 +301,15 @@ class RoleScopedWorkTests(TestCase):
                 if management:
                     expected.add(str(self.other.pk))
                 self.assertEqual({row['case_id'] for row in projects}, expected)
-                self.assertEqual(self.client.get(reverse('design_project', args=[self.other.pk])).status_code,
-                                 200 if management else 404)
-                self.assertEqual(self.client.get(reverse('case', args=[self.case.pk])).status_code,
-                                 302 if management else 404)
+                self.assertEqual(self.api(f'/projects/{self.other.pk}').status_code, 200 if management else 404)
+                home = self.checked(self.api(f'/projects/{self.case.pk}'), '/projects/{case_id}')
+                self.assertEqual([entry['agent'] for entry in home['assistant']], agents)
                 if starter:
                     self.assertIn(starter, profile['startable_lines'])
-                    self.assertContains(self.client.get(reverse('factory_create'), {'definition': starter}), self.case.pk)
+                    # Finance launches the report, and authorised projects still expose its accounting inputs.
+                    line = 'finance-accounts/v1' if position.role == 'finance-lead' else starter
+                    options = self.checked(self.api('/lines/projects?line=' + line), '/lines/projects')
+                    self.assertIn(str(self.case.pk), {item['case_id'] for item in options['items']})
                 else:
                     self.assertEqual(profile['startable_lines'], [])
 
@@ -261,19 +323,25 @@ class RoleScopedWorkTests(TestCase):
         member = self.admitted()
         evidence = add_evidence(self.admin, self.case.pk, 'engagement_source', 'Synthetic client request', 'client brief')
         self.client.force_login(preparer.user)
-        response = self.client.post(reverse('factory_create'), {
-            'definition': 'engagement/v1', 'case': self.case.pk, 'key': 'role-navigation-engagement',
-            'route': 'B', 'evidence': evidence.pk, 'reference': 'TEST-NEW-ENGAGEMENT', 'revision': rev(self.case),
-        })
-        self.assertEqual(response.status_code, 302, response.content[:1000])
+        started = self.checked(self.api('/work', {
+            'line': 'engagement/v1', 'case_id': str(self.case.pk), 'case_revision': rev(self.case),
+            'idempotency_key': 'role-navigation-engagement', 'background': False,
+            'intake': {'route': 'B', 'evidence_id': evidence.pk},
+        }), '/work', 'post')
         work = FactoryWork.objects.get(case=self.case, actor=preparer.user, definition='engagement/v1')
-        self.assertRedirects(response, reverse('factory_detail', args=[work.pk]))
-        self.assertContains(self.client.get(reverse('home'), {'queue': 'mine'}), 'TEST-NEW-ENGAGEMENT')
+        self.assertEqual(started['work_id'], work.pk)
+        queue = self.checked(self.api('/work?queue=mine'), '/work')
+        [created] = [item for item in queue['items'] if item['id'] == work.pk]
+        self.assertEqual(created['django_url'], f'/work/{work.pk}')
+        self.assertEqual(created['reference'], work.request['reference'])
         for position, available in ((preparer, True), (teammate, True), (outsider, False), (member, True)):
             self.client.force_login(position.user)
             self.assertEqual(self.api(f'/work/{work.pk}').status_code, 200 if available else 404)
         require(preparer.user, self.case, 'delivery.planning_decide')
-        for action in ('factory.execute', 'finance.billing.prepare', 'document.review'):
+        require(preparer.user, self.case, 'factory.execute')
+        with self.assertRaises(PermissionDenied):
+            require(member.user, self.case, 'factory.execute')
+        for action in ('finance.billing.prepare', 'finance.invoice.review', 'document.review'):
             with self.assertRaises(PermissionDenied):
                 require(preparer.user, self.case, action)
         teams.revoke(self.admin, self.case.pk, teammate.pk, 'Synthetic membership ended')
@@ -283,7 +351,6 @@ class RoleScopedWorkTests(TestCase):
 
     @patch.dict(os.environ, {'OPENROUTER_MODEL': 'synthetic', 'OPENROUTER_API_KEY': 'synthetic'})
     def test_lead_can_review_own_file_draft_without_case_wide_document_review(self):
-        from apps.agents.models import AgentJob
         from apps.agents.upload_jobs import run_once
         from apps.documents.models import Review
 
@@ -292,27 +359,33 @@ class RoleScopedWorkTests(TestCase):
         other = self.admitted('finance-lead', 'lead', finance)
         source = b'Synthetic confirmed meeting date.'
         self.client.force_login(lead.user)
+        files = f'/cases/{self.case.pk}/files'
         with patch('adapters.case_uploads.put'):
-            response = self.client.post(reverse('case_uploads', args=[self.case.pk]), {
-                'action': 'upload',
+            upload = self.checked(self.client.post('/api/v1' + files, {
                 'file': SimpleUploadedFile('brief.txt', source, content_type='text/plain'),
-            })
-        self.assertEqual(response.status_code, 302, response.content[:500])
-        from apps.agents.models import CaseUpload
-        from apps.agents.upload_views import queue_draft
-        job = queue_draft(lead.user, CaseUpload.objects.get(actor=lead.user, case=self.case), 'A01')
-        files = reverse('case_uploads', args=[self.case.pk])
-        download = reverse('case_upload_download', args=[self.case.pk, job.upload_id])
+            }), '/cases/{case_id}/files', 'post')
+        job = self.checked(self.api(f"{files}/{upload['upload_id']}/drafts", {'role': 'A01'}),
+                           '/cases/{case_id}/files/{upload_id}/drafts', 'post', status=202)
+        self.assertEqual(job['upload_id'], upload['upload_id'])
+        path = f"/cases/{self.case.pk}/file-drafts/{job['job_id']}"
         with patch('adapters.case_uploads.read', return_value=source), patch('adapters.openrouter.review',
                 return_value={'summary': 'Synthetic meeting', 'quotes': ['1'], 'gaps': []}):
             self.assertTrue(run_once())
-        self.assertContains(self.client.get(files), 'Synthetic meeting')
+        listing = self.checked(self.api(files), '/cases/{case_id}/files')
+        [item] = listing['jobs']
+        self.assertEqual(item['job_id'], job['job_id'])
+        draft = item['draft']
+        self.assertEqual(draft['summary'], 'Synthetic meeting')
+        review = {'summary': draft['summary'], 'draft': draft['pin'], 'gaps': draft['questions'], 'note': 'Read original'}
         self.client.force_login(other.user)
-        self.assertEqual(self.client.get(download).status_code, 404)
-        self.assertEqual(self.client.post(files, {'action': 'review', 'job': job.pk, 'note': 'Other lead'}).status_code, 404)
+        self.assertEqual(self.client.get(upload['download_url']).status_code, 404)
+        self.assertEqual(self.api(path).status_code, 404)
+        self.assertEqual(self.api(path + '/review', review).status_code, 404)
         self.client.force_login(lead.user)
-        self.assertEqual(self.client.post(files, {'action': 'review', 'job': job.pk, 'note': 'Read original'}).status_code, 302)
-        self.assertTrue(Review.objects.filter(actor=lead.user, evidence__kind='agent_review_note').exists())
+        reviewed = self.checked(self.api(path + '/review', review), '/cases/{case_id}/file-drafts/{job_id}/review', 'post')
+        self.assertEqual(reviewed['status'], 'reviewed')
+        self.assertTrue(Review.objects.filter(actor=lead.user, evidence_id=reviewed['reviewed_evidence_id'],
+                                              evidence__kind='agent_review_note').exists())
         with self.assertRaises(PermissionDenied):
             require(lead.user, self.case, 'document.review')
 
@@ -340,11 +413,96 @@ class RoleScopedWorkTests(TestCase):
                 'case_expected':detail['case_revision'],'token':detail['review']['token']}
         return self.checked(self.api(path+'/decision',body), '/role-work/{assignment_id}/decision', 'post')
 
+    def assert_scoped_review_revocation(self, admin, row, decision_id):
+        member = row.membership
+        self.assertFalse(Grant.objects.filter(case_id=row.case_id, user_id=member.user_id, active=True).exists())
+
+        def current(work_id):
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT psl_staff_factory_review_current(%s, %s, %s, %s, %s)',
+                               [row.case_id, member.user_id, row.factory_kind, decision_id, work_id])
+                return cursor.fetchone()[0]
+
+        self.assertTrue(current(row.work_id))
+        self.assertFalse(current(-1))
+        teams.revoke(admin, row.case_id, member.pk, 'Synthetic reviewer left after the completed decision')
+        self.assertFalse(current(row.work_id))
+
     def add_nomination(self, actor, case, evidence, member, role):
         ref = register_reference(actor,case.pk,f'factory-review-scope:{member.pk}','schema:psl/role-assignment/v1',
                                  {'role':role,'user_id':member.user_id},evidence.pk)
         previous = active_component('D05.role_principal_assignments',case)
         return activate(actor,case,'D05.role_principal_assignments',[*previous.envelope['value'],ref.ref],evidence)
+
+    def ask_assignment(self, member, agent='tola'):
+        from apps.agents import assistant
+        from apps.agents.assistant_presentation import open_conversation
+
+        chat = open_conversation(member.user, agent, None, uuid4(), 'department')
+
+        def ask(question, key=None):
+            turn = assistant.reserve(member.user, chat.pk, key or uuid4(), question)
+            self.assertEqual(turn.status, 'answered', question)
+            self.assertEqual(turn.operation['tool'], 'briefing')
+            return turn
+        return ask
+
+    def test_assignment_chat_requires_a_current_exact_preview_and_only_the_owner_can_act(self):
+        member, peer = self.admitted(), self.admitted()
+        lead = StaffMembership.objects.get(team=self.team, mode='lead', active=True)
+        task = self.assign(member, 'Check the release notes')
+        ask = self.ask_assignment(member)
+        opened = f'Open assignment #{task.pk}'
+        start = f'Start assignment #{task.pk}'
+        confirm = f'Confirm start for assignment #{task.pk}'
+        self.assertIn(opened, ask('What do I have left to do?').operation['result']['suggestions'])
+        self.assertNotIn('Check the release notes', self.ask_assignment(peer)(opened).answer)
+        oversight = self.ask_assignment(lead)(opened)
+        self.assertIn('Check the release notes', oversight.answer)
+        self.assertNotIn(start, oversight.operation['result']['suggestions'])
+        self.assertNotIn('Check the release notes', self.ask_assignment(peer)(confirm).answer)
+        self.assertIn('Review required', ask(confirm).operation['result']['title'])
+        self.assertIn(start, ask(opened).operation['result']['suggestions'])
+        self.assertIn('Note', ask(start).answer)
+        self.assertIn(confirm, ask('Note: Read the approved release notes').operation['result']['suggestions'])
+        self.assertIn('Nothing changed', ask('Cancel').answer)
+        self.assertIn('Review required', ask(confirm).operation['result']['title'])
+        self.assertEqual(role_work.entry_for(member.user, task.pk).action.current.status, 'open')
+        ask(opened)
+        ask(start)
+        ask('Note I checked the approved release notes')
+        key = uuid4()
+        recorded = ask(confirm, key)
+        self.assertEqual(recorded.operation['result']['status'], 'Recorded')
+        self.assertEqual(ask(confirm, key).pk, recorded.pk)
+        self.assertEqual(role_work.entry_for(member.user, task.pk).action.current.status, 'in_progress')
+        ask(opened)
+        ask(f'Complete assignment #{task.pk}')
+        ask('Note Release notes verified against the signed source')
+        role_work.transfer(self.admin, self.case.pk, task.pk, peer.pk, 'Changed reviewer', rev(self.case))
+        denied = ask(f'Confirm completion for assignment #{task.pk}')
+        self.assertNotIn('Recorded', denied.answer)
+        task.action.refresh_from_db()
+        self.assertNotEqual(task.action.current.status, 'completed')
+
+    def test_chidi_action_note_stays_private_and_cannot_be_swapped_between_assignments(self):
+        finance = self.admitted('finance-lead', 'lead', teams.create_team(self.admin, self.case.pk, 'finance-lead', 'Accounts'))
+        first = self.assign(finance, 'Check customer references')
+        second = self.assign(finance, 'Verify register access')
+        ask = self.ask_assignment(finance, 'chidi')
+        ask(f'Open assignment {first.pk}')
+        ask(f'Complete assignment {first.pk}')
+        note = 'Reconciled with QuickBooks and the November report'
+        preview = ask('My note is ' + note)
+        self.assertIn(note, preview.answer)
+        ask(f'Confirm completion for assignment {second.pk}')
+        self.assertEqual(role_work.entry_for(finance.user, second.pk).action.current.status, 'open')
+        ask(f'Open assignment {first.pk}')
+        ask(f'Complete assignment {first.pk}')
+        ask('Note ' + note)
+        recorded = ask(f'Confirm completion for assignment number {first.pk}.')
+        self.assertEqual(recorded.operation['result']['status'], 'Recorded', recorded.answer)
+        self.assertEqual(role_work.entry_for(finance.user, first.pk).action.current.status, 'completed')
 
     def test_01_pmo_member_peer_lead_transfer_and_native_action(self):
         first, second = self.admitted(), self.admitted()
@@ -353,14 +511,15 @@ class RoleScopedWorkTests(TestCase):
         outsider = self.admitted('finance-lead', 'lead', finance)
         one, two = self.assign(first, 'Review planning milestones'), self.assign(second, 'Prepare risk follow-up')
         hidden = self.assign(outsider, 'Other team work')
-        path = reverse('role_work_detail', args=[one.pk])
+        path = f'/role-work/{one.pk}'
         self.client.force_login(first.user)
         own = self.checked(self.api('/role-dashboard'), '/role-dashboard')
         self.assertEqual([row['id'] for row in own['actions']], [one.pk])
-        self.assertContains(self.client.get(path), 'Start work')
-        self.assertEqual(self.client.get(reverse('role_work_detail', args=[two.pk])).status_code, 404)
+        item = self.checked(self.api(path), '/role-work/{assignment_id}')
+        self.assertTrue(item['mine'])
+        self.assertIn('start', item['operations'])
         self.assertEqual(self.api(f'/role-work/{two.pk}').status_code, 404)
-        self.assertEqual(self.client.get(reverse('case', args=[self.case.pk])).status_code, 404)
+        self.assertEqual(self.api(f'/projects/{self.other.pk}').status_code, 404)
         self.assertEqual(self.api(f'/projects/{self.case.pk}').status_code, 200)
         with self.assertRaises(PermissionDenied):
             require(first.user, self.case, 'action.work')
@@ -374,18 +533,20 @@ class RoleScopedWorkTests(TestCase):
         dashboard = self.checked(self.api('/role-dashboard'), '/role-dashboard')
         self.assertTrue(dashboard['has_teams'])
         self.assertEqual({row['id'] for row in dashboard['actions']}, {one.pk,two.pk})
-        home = self.client.get(reverse('home'))
-        self.assertContains(home, one.action.current.description)
-        self.assertContains(home, two.action.current.description)
-        self.assertNotContains(home, hidden.action.current.description)
-        self.assertRedirects(self.client.get('/my-role/?page=2'),
-                             reverse('home') + '?assignments_page=2#assignments', fetch_redirect_response=False)
-        self.assertNotContains(self.client.get(path), 'Mark complete')
+        self.assertCountEqual([item['title'] for item in dashboard['actions']],
+                              [one.action.current.description, two.action.current.description])
+        self.assertNotIn(hidden.action.current.description, str(dashboard))
+        next_page = self.checked(self.api('/role-dashboard?page=2'), '/role-dashboard')
+        self.assertEqual(next_page['page'], 2)
+        self.assertEqual(next_page['actions'], [])
+        supervised = self.checked(self.api(path), '/role-work/{assignment_id}')
+        self.assertFalse(supervised['mine'])
+        self.assertEqual(supervised['operations'], [])
         self.assertEqual(self.update(one, 'complete').status_code, 403)
         self.assertEqual(self.api(f'/role-work/{hidden.pk}').status_code, 404)
         role_work.transfer(self.admin, self.case.pk, one.pk, second.pk, 'Reviewed handover to peer', rev(self.case))
         self.client.force_login(first.user)
-        self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(self.api(path).status_code, 404)
         self.client.force_login(second.user)
         self.assertEqual(self.update(one, 'complete').json()['state'], 'completed')
         one.action.refresh_from_db()
@@ -418,9 +579,10 @@ class RoleScopedWorkTests(TestCase):
         self.assertEqual(self.api(f'/role-work/{entry.pk}').status_code, 404)
 
         self.client.force_login(reviewer.user)
-        self.assertEqual([row['id'] for row in self.api('/role-dashboard').json()['decisions']], [entry.pk])
-        self.assertContains(self.client.get(reverse('home'), {'queue': 'decisions'}),
-                            reverse('role_work_detail', args=[entry.pk]))
+        [decision] = self.checked(self.api('/role-dashboard'), '/role-dashboard')['decisions']
+        self.assertEqual(decision['id'], entry.pk)
+        self.assertEqual(decision['url'], '/my-work')
+        self.assertTrue(decision['mine'])
         view = self.checked(self.api(f'/role-work/{entry.pk}'), '/role-work/{assignment_id}')
         self.assertEqual(view['review']['verdicts'], ['approve'])
         self.assertNotIn('PRIVATE TRACE', str(view))
@@ -446,48 +608,45 @@ class RoleScopedWorkTests(TestCase):
                 mode = 'standalone' if standalone else 'member'
                 row, token = self.invitation(role, mode, team)
                 invite = Client()
-                accept = reverse('staff_accept_invite')
-                page = invite.post(accept, {'action':'preview','token':token})
-                self.assertContains(page, teams.scope_label(role, mode))
-                self.assertContains(page, teams.MODE_LABELS[mode])
-                if team:
-                    self.assertContains(page, team.name)
-                result = invite.post(accept, {'action':'accept','token':token,'password':PASSWORD,'confirm':PASSWORD})
-                self.assertRedirects(result, reverse('login'), fetch_redirect_response=False)
+                self.join(invite, token, role, mode, team)
                 member = StaffMembership.objects.select_related('user').get(invitation=row)
                 self.assertEqual(member.role, role)
                 self.assign(member, f'Own sample {role} assignment')
-                target = invite.post(reverse('login'), {'username':row.username,'password':PASSWORD})
-                self.assertRedirects(target, reverse('home'), fetch_redirect_response=False)
+                self.sign_in(invite, row.username)
                 value = self.checked(self.api('/role-dashboard', client=invite), '/role-dashboard')
                 self.assertEqual(value['positions'][0]['role'], role)
                 self.assertEqual([item['title'] for item in value['actions']], [f'Own sample {role} assignment'])
                 self.assertEqual(value['decisions'], [])
                 self.assertFalse(Grant.objects.filter(user=member.user, case=self.case, active=True).exists())
-                self.assertEqual(invite.get(reverse('staff_teams', args=[self.case.pk])).status_code, 404)
-                page = invite.get(reverse('home'))
-                self.assertContains(page, f'<h1>{teams.scope_label(role, mode)}</h1>', html=True)
-                self.assertContains(page, f'Own sample {role} assignment')
+                self.assertEqual(value['positions'][0]['name'], teams.scope_label(role, mode))
+                self.assertIsNone(value['positions'][0]['manage_url'])
+                # Administration members have only the assigned task. Other roles can see the
+                # project, but a role alone cannot grant administrator privileges.
+                team_list = self.api(f'/setup/{self.case.pk}/teams', client=invite)
+                self.assertEqual(team_list.status_code, 404 if role == 'admin' else 403)
                 with self.assertRaises(ValidationError):
                     staff.accept(token, PASSWORD)
 
-    def test_04_admin_invite_form_pins_role_and_current_delegation(self):
+    def test_04_admin_invitation_pins_role_and_current_delegation(self):
         self.client.force_login(self.admin)
-        url = reverse('staff_invites', args=[self.case.pk])
-        page = self.client.get(url)
-        self.assertContains(page, 'Role and work scope')
-        posts = {**page.context['form'].initial,'username':'synthetic-invited-lead','name':'Synthetic lead',
-                 'email':'synthetic-invited-lead@example.test', 'base_role':'pmo-lead','role_mode':'lead','team':self.team.pk}
-        pending = self.client.post(url, posts)
-        self.assertContains(pending, 'Invitation is ready')
-        link = pending.context['invitation_link']
-        token = link.split('#')[1]
+        url, pins = self.invitation_options()
+        self.assertEqual(pins['authority_id'], self.delegation.pk)
+        self.assertIsNone(pins['membership_id'])
+        posts = {**pins, 'username': 'synthetic-invited-lead', 'name': 'Synthetic lead',
+                 'email': 'synthetic-invited-lead@example.test', 'role': 'pmo-lead', 'mode': 'lead',
+                 'team_id': self.team.pk, 'preceding_id': None}
+        pending = self.checked(self.api(url, posts), '/setup/{case_id}/invitations', 'post', status=201)
+        self.assertEqual(pending['invitation']['role'], 'pmo-lead')
+        self.assertTrue(pending['join_url'].startswith('/staff/join#'))
+        token = pending['join_url'].split('#')[1]
         self.assertEqual(staff.pending(token).role_scope['team_id'], self.team.pk)
         intake.provision(self.root, self.admin, self.case.tenant, self.delegation_value, self.expiry,
                          True, 'Superseded synthetic invitation authority')
         with self.assertRaises(ValidationError):
             staff.accept(token, PASSWORD)
-        self.assertNotContains(self.client.post(url, {**posts,'username':'synthetic-stale-invite'}), 'Invitation is ready')
+        stale = self.api(url, {**posts, 'revision': rev(self.case), 'username': 'synthetic-stale-invite'})
+        self.assertEqual(stale.status_code, 409)
+        self.assertFalse(StaffInvitation.objects.filter(username='synthetic-stale-invite').exists())
 
     def test_05_bad_scope_and_cross_project_assignment_are_rejected(self):
         other = teams.create_team(self.admin, self.other.pk, 'pmo-lead', 'Outside team')
@@ -577,13 +736,12 @@ class RoleScopedWorkTests(TestCase):
         query = {'role':'pmo-lead','mode':'member','team_id':self.team.pk}
         url = f'/setup/{self.case.pk}/people/{person.pk}/team-scope'
         self.client.force_login(self.admin)
-        page = self.client.get(reverse('staff_scope_move',args=[self.case.pk,person.pk]),query)
-        self.assertContains(page,'Carry my PMO work')
-        self.assertContains(page,'View the workspace')
         preview = self.checked(self.api(url+'?role=pmo-lead&mode=member&team_id='+str(self.team.pk)),
                                '/setup/{case_id}/people/{person_id}/team-scope')
         self.assertCountEqual(preview['removed'],accesses)
-        self.assertEqual(preview['carried_actions'][0]['id'],item.pk)
+        [carried] = preview['carried_actions']
+        self.assertEqual((carried['id'], carried['title']), (item.pk, 'Carry my PMO work'))
+        self.assertEqual(preview['django_url'], f'/setup/staff/{person.pk}')
         pin = {'fingerprint':preview['fingerprint'],'operation':str(uuid4()),'reason':'Reviewed synthetic team transition','confirmed':True}
         intake.change_access(self.admin,self.case.pk,person.pk,'report.read',True,'Changed the current access record')
         self.assertEqual(self.api(url,{**query,**pin}).status_code,409)
@@ -647,7 +805,12 @@ class RoleScopedWorkTests(TestCase):
         invoice = next(item for item in facts if item.get('record', {}).get('field') == 'invoice')
         self.assertIn(f'{work.invoice.currency} {work.invoice.amount}', invoice['fact'])
         self.assertIn('Paid: unknown', invoice['fact'])
-        self.assertContains(self.client.get(invoice['url']), work.invoice.reference)
+        self.assertEqual(invoice['url'], f'/finance/invoices/{case.pk}/{work.invoice_id}')
+        record = self.checked(self.api(f'/projects/{case.pk}/billing-invoices/{work.invoice_id}'),
+                              '/projects/{case_id}/billing-invoices/{invoice_id}')
+        self.assertEqual(record['reference'], work.invoice.reference)
+        self.assertIsNone(record['issue_id'])
+        self.assertIsNone(record['issued_at'])
         result = self.decide(row,'approve')
         self.assertEqual(invoices.reviewed(work.invoice).pk,result['review_id'])
         self.assertFalse(InvoiceJob.objects.filter(invoice=work.invoice).exists())
@@ -737,6 +900,7 @@ class RoleScopedWorkTests(TestCase):
         factory.run_until_wait(f.work.pk)
         f.work.refresh_from_db()
         self.assertEqual(factory_closure.verify(f.work)['decision'],result['review_id'])
+        self.assert_scoped_review_revocation(f.actor, row, result['review_id'])
 
     def test_14_scoped_go_live_document_review_keeps_signoff_separate(self):
         from apps.documents.controlled import validate_review
@@ -783,6 +947,11 @@ class RoleScopedWorkTests(TestCase):
         f.advance()
         row = role_factory_decisions.assign(f.a,f.c.pk,member.pk,work.pk,'escalation',f.r.pk,None,rev(f.c))
         self.client.force_login(member.user)
+        packet = self.api(f'/role-work/{row.pk}').json()['review']
+        self.assertEqual(packet['role'], 'Head of PMO')
+        facts = {part['heading']: part['text'] for part in packet['sections']}
+        self.assertEqual(facts['Reason'], f.r.note)
+        self.assertIn('sends nothing', facts['Decision scope'])
         result = self.decide(row,'approve')
         self.assertEqual(escalations.approved_request(f.c,f.r).pk,result['review_id'])
         f.advance()
@@ -790,6 +959,7 @@ class RoleScopedWorkTests(TestCase):
         self.assertFalse(Publication.objects.filter(factory_work=f.w).exists())
         f.review()
         self.assertEqual(f.finish()['decision'],result['review_id'])
+        self.assert_scoped_review_revocation(f.a, row, result['review_id'])
 
     def test_16_my_work_links_only_current_specialist_desks_in_that_workspace(self):
         reviewer = get_user_model().objects.create_user(username='synthetic-specialist-desk-reviewer')
@@ -801,14 +971,13 @@ class RoleScopedWorkTests(TestCase):
             for action in ('case.read','rfp.review','finance.forecast.review')
         ])
         self.client.force_login(reviewer)
-        url = reverse('payment_controls',args=[self.case.pk])
+        url = f'/projects/{self.case.pk}/money'
         response = self.checked(self.api('/role-dashboard'),'/role-dashboard')
         self.assertEqual([desk['url'] for desk in response['approval_desks']],[url])
         [desk] = response['approval_desks']
         self.assertEqual(desk['api_url'], f'/api/v1/projects/{self.case.pk}/payment-controls')
         self.assertEqual(self.client.get(desk['api_url']).status_code, 200)
-        self.assertContains(self.client.get(reverse('home'), {'queue': 'decisions'}),url)
-        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertEqual(self.api(f'/projects/{self.other.pk}/payment-controls').status_code, 403)
         Grant.objects.filter(user=reviewer,case=self.case,action='payment.exception.decide').update(active=False)
         self.assertEqual(self.checked(self.api('/role-dashboard'),'/role-dashboard')['approval_desks'],[])
 
@@ -828,53 +997,76 @@ class RoleScopedWorkTests(TestCase):
         self.assertIsNotNone(version,f.work.finding)
         row = role_factory_decisions.assign(f.actor,f.case.pk,member.pk,work.pk,'document',version.pk,None,rev(f.case))
         self.client.force_login(member.user)
-        page = self.client.get(reverse('role_work_detail',args=[row.pk]))
-        self.assertContains(page,f.narrative['status'])
-        self.assertNotContains(page,'PRIVATE DIAGNOSIS')
+        packet = self.checked(self.api(f'/role-work/{row.pk}'), '/role-work/{assignment_id}')
+        self.assertIn(f.narrative['status'], str(packet['review']['sections']))
+        self.assertNotIn('PRIVATE DIAGNOSIS', str(packet))
+        self.assertEqual(packet['review']['sections'][-1]['heading'], 'Source checks for approval')
+        self.assertIn('Read the report against the project records', packet['review']['sections'][-1]['text'])
+        self.assertNotIn('source_check', packet['review'])
+        wrong = self.api(f'/role-work/{row.pk}/decision', {
+            'expected': packet['revision'], 'case_expected': packet['case_revision'],
+            'token': '0' * 64, 'note': 'Review from a different source reading', 'verdict': 'approve'})
+        self.assertIn(wrong.status_code, (409, 422))
+        self.assertFalse(StaffReviewUse.objects.filter(assignment=row).exists())
         self.assertEqual(self.api(f'/work/{work.pk}').status_code,200)
         require(member.user,f.case,'meeting.read')
         with self.assertRaises(PermissionDenied):
             require(member.user,f.case,'finance.billing.prepare')
-        result = self.decide(row,'approve')
+        ask = self.ask_assignment(member)
+        preview = ask(f'Open assignment #{row.pk}')
+        self.assertIn('Source checks for approval', preview.answer)
+        self.assertNotIn('PRIVATE DIAGNOSIS', preview.answer)
+        self.assertNotIn(packet['review']['token'], preview.answer)
+        ask(f'Approve assignment #{row.pk}')
+        confirm = f'Confirm approval for assignment #{row.pk}'
+        checked = ask('Note I compared the client wording with this week’s project records')
+        self.assertIn(confirm, checked.operation['result']['suggestions'])
+        self.assertFalse(StaffReviewUse.objects.filter(assignment=row).exists())
+        receipt_turn = ask(confirm)
+        self.assertEqual(receipt_turn.operation['result']['status'], 'Recorded', receipt_turn.answer)
+        result = {'review_id': StaffReviewUse.objects.get(assignment=row).review_id}
         f.advance()
         receipt = PublicationReceipt.objects.get(publication__version=version)
         self.assertEqual(receipt.publication.review_id,result['review_id'])
         self.assertEqual(factory_reporting.verify(f.work)['receipt_ids'],[receipt.pk])
+        self.assertTrue(f.case.audit.filter(action='report.weekly_checks_not_run', actor=member.user,
+                                             data__review=result['review_id']).exists())
+        self.assert_scoped_review_revocation(f.actor, row, result['review_id'])
 
     def test_18_pmo_finance_and_hr_leads_invite_only_their_team_members(self):
         for role, label in (('pmo-lead','PMO'),('finance-lead','Finance'),('hr','HR')):
             team = teams.create_team(self.admin,self.case.pk,role,label)
             lead = self.admitted(role,'lead',team)
             self.client.force_login(lead.user)
-            url = reverse('staff_team_invite',args=[self.case.pk,team.pk])
-            dashboard = self.checked(self.api('/role-dashboard'),'/role-dashboard')
-            self.assertEqual(dashboard['positions'][0]['invite_url'],url)
-            other_team = self.peer_team if role=='pmo-lead' else self.team
-            self.assertEqual(self.client.get(reverse('staff_team_invite',args=[self.case.pk,other_team.pk])).status_code,404)
-            self.assertEqual(self.client.get(reverse('staff_invites',args=[self.case.pk])).status_code,404)
-            page = self.client.get(url)
-            post = {**page.context['form'].initial,'username':f'synthetic-managed-{role}','name':label+' Test Member',
-                    'email':f'{role}-member@example.test'}
-            self.assertNotContains(self.client.post(url,{**post,'base_role':'ceo'}),'Invitation is ready')
+            dashboard = self.checked(self.api('/role-dashboard'), '/role-dashboard')
+            self.assertEqual(dashboard['positions'][0]['invite_url'], '/setup/your-team')
+            url, pins = self.invitation_options(team)
+            self.assertEqual(pins['membership_id'], lead.pk)
+            other_team = self.peer_team if role == 'pmo-lead' else self.team
+            self.assertEqual(self.api(f'{url}?team_id={other_team.pk}').status_code, 404)
+            self.assertEqual(self.api(url).status_code, 403)
+            post = {**pins, 'username': f'synthetic-managed-{role}', 'name': label + ' Test Member',
+                    'email': f'{role}-member@example.test', 'role': role, 'mode': 'member',
+                    'team_id': team.pk, 'preceding_id': None}
+            self.assertEqual(self.api(url, {**post, 'role': 'ceo'}).status_code, 403)
+            self.assertFalse(StaffInvitation.objects.filter(username=post['username']).exists())
             with self.assertRaises(PermissionDenied):
                 staff.invite_person(lead.user,self.case.pk,post['username'],post['name'],post['email'],rev(self.case),
                                     role='finance-lead' if role!='finance-lead' else 'hr',mode='member',team_id=team.pk)
-            response = self.client.post(url,post)
-            self.assertContains(response,'Invitation is ready')
-            token = response.context['invitation_link'].split('#')[1]
-            join = reverse('staff_accept_invite')
-            recipient = Client()
-            self.assertContains(recipient.post(join,{'action':'preview','token':token}),team.name)
-            self.assertEqual(recipient.post(join,{'token':token,'password':PASSWORD,'confirm':PASSWORD}).status_code,302)
+            response = self.checked(self.api(url, post), '/setup/{case_id}/invitations', 'post', status=201)
+            token = response['join_url'].split('#')[1]
+            self.join(Client(), token, role, 'member', team)
             member = StaffMembership.objects.get(user__username=post['username'])
             self.assertEqual((member.role,member.mode,member.team_id),(role,'member',team.pk))
             self.assertEqual(member.invitation.inviting_membership_id,lead.pk)
             self.assertFalse(Grant.objects.filter(user=member.user,case=self.case).exists())
             self.client.force_login(member.user)
-            self.assertEqual(self.client.get(url).status_code,404)
+            self.assertEqual(self.api(f'{url}?team_id={team.pk}').status_code, 404)
             self.client.force_login(self.admin)
-            self.assertContains(self.client.get(reverse('staff_roster'),{'q':post['username']}),post['name'])
-            self.assertContains(self.client.get(reverse('staff_person',args=[member.user_id])),team.name)
+            roster = self.checked(self.api('/staff?q=' + post['username']), '/staff')
+            self.assertIn(post['name'], [person['name'] for person in roster['people']])
+            details = self.checked(self.api(f'/staff/{member.user_id}'), '/staff/{person_id}')
+            self.assertIn(team.name, details['workspaces'][0]['access'])
 
     def test_api_team_invitation_renewal_admits_only_the_reviewed_role_and_team(self):
         lead = self.admitted(mode='lead')
@@ -911,7 +1103,6 @@ class RoleScopedWorkTests(TestCase):
         self.assertEqual(admitted.invitation.inviting_membership_id, lead.pk)
 
     def test_19_unscoped_links_and_revoked_lead_links_cannot_create_accounts(self):
-        join = reverse('staff_accept_invite')
         _,old_token = staff.invite(self.admin,self.case.pk,'earlier-pending','Earlier colleague',
                                     'legacy@example.test',['case.read'],rev(self.case))
         lead = self.admitted(mode='lead')
@@ -919,9 +1110,14 @@ class RoleScopedWorkTests(TestCase):
                                            rev(self.case),role='pmo-lead',mode='member',team_id=self.team.pk)
         teams.revoke(self.admin,self.case.pk,lead.pk,'Synthetic lead handover')
         for code in (old_token, token):
-            self.assertContains(self.client.post(join,{'action':'preview','token':code}),'invitation is unavailable')
-            response = self.client.post(join,{'token':code,'password':PASSWORD,'confirm':PASSWORD})
-            self.assertContains(response,'invitation',status_code=200)
+            preview = self.api('/accounts/invitations/preview', {'token': code})
+            self.assertEqual(preview.status_code, 422)
+            self.assertEqual(preview.json()['code'], 'invitation_unavailable')
+            response = self.api('/accounts/invitations/accept', {
+                'token': code, 'password': PASSWORD, 'confirm': PASSWORD,
+            })
+            self.assertEqual(response.status_code, 422)
+            self.assertNotIn('next_url', response.json())
         self.assertFalse(get_user_model().objects.filter(username__in=['earlier-pending','pending-member']).exists())
         with self.assertRaises(PermissionDenied):
             staff.invite_person(self.admin,self.case.pk,'blocked-admin','Blocked Admin','blocked@example.test',
@@ -933,9 +1129,12 @@ class RoleScopedWorkTests(TestCase):
                 actor=lead.user,authority=self.delegation,inviting_membership=lead)
         next_lead = self.admitted(mode='lead')
         self.client.force_login(next_lead.user)
-        path = reverse('staff_team_renew',args=[self.case.pk,self.team.pk,pending.pk])
-        form = self.client.get(path).context['form']
-        response = self.client.post(path,form.initial)
-        self.assertContains(response,'Invitation is ready')
+        path, pins = self.invitation_options(self.team)
+        self.assertEqual(pins['membership_id'], next_lead.pk)
+        response = self.checked(self.api(path, {
+            **pins, 'username': pending.username, 'name': pending.name, 'email': pending.email,
+            'role': next_lead.role, 'mode': 'member', 'team_id': self.team.pk, 'preceding_id': pending.pk,
+        }), '/setup/{case_id}/invitations', 'post', status=201)
+        self.assertEqual(response['invitation']['status'], 'pending')
         current = StaffInvitation.objects.get(case=self.case,username=pending.username,number=2)
         self.assertEqual(current.inviting_membership_id,next_lead.pk)

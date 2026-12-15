@@ -81,10 +81,14 @@ def starters(conversation):
 
 
 def _route(conversation, question, active, state, files):
-    from . import chat_briefing, chat_books, chat_guidance, chat_lines, chat_processes, chat_reports
+    from . import chat_assignments, chat_briefing, chat_books, chat_guidance, chat_lines, chat_processes, chat_reports
     q = question.casefold().strip()
     if files:
         return active if active in ('reports', 'lines', 'accounting', 'ledger_sales') else ''
+    if chat_lines.pasted.match(conversation, question):
+        return 'lines'
+    if chat_assignments.matches(question, state if active == 'briefing' else {}):
+        return 'briefing'
     if conversation.persona == 'chidi':
         from . import chat_ledger_sales, chat_report_ledger, chat_report_register, chat_service_activity
         if (chat_reports.corrections.command(question, state if active == 'reports' else {})

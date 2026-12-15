@@ -253,7 +253,7 @@ def presentation(actor,work,*,focus=None,include_progress=False,queue=False):
 
 LIST_ROW_SECONDS=60
 
-def listed_presentation(actor,work):
+def listed_presentation(actor,work,*,decision_marker=None):
     """presentation() for a queue or count row, remembered for a minute (reads only; the work page stays uncached).
 
     My work and its counts present up to 50 rows per poll, about a second each. The key holds the reader, the work
@@ -264,13 +264,13 @@ def listed_presentation(actor,work):
     from apps.identity.models import Grant, StaffMembership
     # The reader's access is the same for every row of one read, so a list or count asks for it once.
     access=observed_value(('listed-access',actor.pk),lambda:[
-        list(Grant.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk',flat=True)),
-        list(StaffMembership.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','mode','role'))])
+        list(Grant.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','case_id','action')),
+        list(StaffMembership.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','case_id','team_id','mode','role'))])
     # A new delivery source, issue fix or report can change the decision before
     # the worker next updates its own revision.
     release = work.definition == 'delivery-release/v1'
     uses_project_sources = release or work.definition in ('pmo-weekly-report/v1', 'pmo-minutes/v1')
-    source_revision = str(work.case.revision) if uses_project_sources else ''
+    source_revision = repr((work.case_id, work.case.revision, work.status, decision_marker)) if uses_project_sources else ''
     key='work-row:'+hashlib.sha256('|'.join([str(actor.pk),str(work.pk),str(work.revision),source_revision,
         work.updated_at.isoformat() if work.updated_at else '',repr(access)]).encode()).hexdigest()
     row=cache.get(key)

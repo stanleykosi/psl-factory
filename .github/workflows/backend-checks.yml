@@ -125,11 +125,15 @@ jobs:
             suites: >-
               tests.test_assistant_history tests.test_department_assistant
               tests.test_assistant_payroll_aggregate tests.test_assistant_payroll_aggregate_walkthrough
-              tests.test_chat_briefing_queue
+              tests.test_chat_briefing_queue tests.test_listed_row_cache
               tests.test_project_directory tests.test_project_directory_seed
               tests.test_design_alerts tests.test_shared_workbench
               tests.test_chat_delivery_reassessment tests.test_factory_delivery
               tests.test_delivery_queue_reads tests.test_minutes_queue_reads
+          - group: Assigned reviews
+            suites: >-
+              tests.test_role_scoped_work tests.test_staff_access_api tests.test_chat_line_escalations
+              tests.test_role_guard tests.test_role_eligibility
           - group: Meeting corrections and recovery
             suites: >-
               tests.test_factory_minutes tests.test_factory_minutes_console tests.test_minutes_line

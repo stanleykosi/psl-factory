@@ -82,7 +82,8 @@ def main():
     from django.db import connection, transaction
     from apps.agents.assistant_models import AssistantTurn
     from apps.core.models import Case
-    from apps.identity import teams
+    from apps.identity import role_work, teams
+    from apps.identity.team_models import StaffMembership
     from apps.identity.services import require
     from apps.pmo.models import Issue, IssueFollowUp
     from apps.workflows import factory, factory_issues
@@ -177,8 +178,22 @@ def main():
         check(proof['verified'] and proof['issue_id'] == issue.pk and proof['issue_resolution_verified'] is False,
               'incorrect verification scope')
         advance('verified readback', {'verified': True})
+        # A separate assignment in the owner's home project must not be
+        # available in the issue project, even to the same signed-in person.
+        home.refresh_from_db()
+        member = StaffMembership.objects.get(case=home, user=owner, active=True)
+        item = role_work.assign_action(admin, home.pk, member.pk, reference='QA-REVIEW-EXPORT',
+                                      description='Review the export checklist', reason='Synthetic rehearsal',
+                                      expected=home.revision)
+        advance('assignment check', {'assignment': item.pk, 'home': str(home.pk)})
+        item.action.refresh_from_db()
+        check(item.action.current.status == 'open', 'preview or cancelled approval changed an action')
+        advance('assignment complete', {'confirm': True})
+        item.action.refresh_from_db()
+        check(item.action.current.status == 'completed' and item.action.current.reason == 'Verified the export checklist',
+              'the action confirmation did not produce the expected record')
         check(ui.wait(timeout=20) == 0, 'browser cleanup failed')
-        print('PASS: one Tola issue, one verified owner follow-up. No resolution or closure.', flush=True)
+        print('PASS: verified owner follow-up and separately confirmed assigned action. The issue stays open.', flush=True)
 
 
 if __name__ == '__main__':

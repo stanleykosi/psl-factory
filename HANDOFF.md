@@ -1,5 +1,9 @@
 ## 15 December 2026 · Finance from signed postings to reviewed reports
 
+## 15 December 2026 · Check the demo identities after deployment
+
+The previous 11-turn production PMO phone rehearsal now shows the complete queue. Use docs/runbooks/agent-chat-demo.md to repeat the signed-in Finance report and Tola priority checks after deploying the assignment changes. Keep write rehearsals on the disposable Railway database. Finance still needs to resolve the outstanding inputs before a formal report can be reviewed.
+
 ## 15 December 2026 · Verify both roles on the merged Finance branch
 
 Production Finance rehearsal passed desktop history, sign-out, dictation and both mobile reporting paths. Check the Tola phone journey for complete coverage after the change to the PMO queue. Keep the two Railway environments on matching sources with separate data. Treat the live company comparison as a private working draft until Finance resolves missing inputs and its controls pass.

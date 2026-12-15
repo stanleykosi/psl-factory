@@ -13,7 +13,7 @@ from apps.workflows import factory, factory_views
 
 from . import assistant, chat_line_actions as actions, chat_line_billing as billing
 from . import chat_line_payments as payments, chat_line_projects as projects, chat_line_bid_reader as bid_reader
-from . import chat_service_activity as activity
+from . import chat_service_activity as activity, chat_pasted_intake as pasted
 from .chat_line_inputs import (
     BID, INVOICE, ISSUE, LEADERSHIP, MENU, PMO_ANSWERS, PMO_MENUS, RELEASE, WEEKLY,
     bid_scope, catalogue, pmo_menu, project_candidates, start,
@@ -101,6 +101,8 @@ def identify(conversation, q):
 
 def independent_menu(conversation, question, previous):
     """An explicit new PMO menu needs no evidence, permissions or inputs from a prior work item."""
+    if pasted.match(conversation, question):
+        return True
     if (conversation.persona != 'tola' or previous.get('attachments') or
             previous.get('asking') not in (None, 'line') and not (
                 previous.get('asking') == 'work' and previous.get('readiness_question'))):
@@ -301,6 +303,24 @@ def seed(flow, line, hint):
 
 
 def route(conversation, question, previous, key, hint):
+    if request := pasted.match(conversation, question):
+        if previous.get('attachments'):
+            return Reply('Please use a pasted message on its own. I haven’t applied the attachment.')
+        line, fields = pasted.proposed(question, request)
+        if not fields:
+            return Reply('Send the request and the pasted message together, with the text on the next line. For a change, use up to 400 characters. '
+                         'You can also start without pasting the message.', suggestions=[MENU[line][0], 'Cancel'])
+        flow = Flow(conversation, MENU[line][0], {'flow': 'start', 'line': line}, key)
+        flow.raw.update(fields)
+        try:
+            return start(flow)
+        except Stop as step:
+            result = step.args[0]
+            if result.status == 'Your input':
+                quotes = '\n'.join(f'{k.title()} · “{v}”' for k, v in fields.items())
+                result.answer = ('Here’s the wording I picked up from the pasted message. You can edit it before confirming.\n'
+                                 + quotes + '\n\n' + result.answer)
+            return result
     readiness = conversation.persona == 'tola' and READINESS_QUESTION.fullmatch(normal(command_text(question)))
     question = pmo_followup(conversation, question, previous)
     if previous.get('asking') in (None, 'work', 'project', 'line', 'recheck'):

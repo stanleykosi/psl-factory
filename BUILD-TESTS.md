@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Role access and confirmed work in chat
+
+Railway PostgreSQL passed 20 queue and cache checks, 67 API checks, 50 role and membership checks, 84 chat checks and seven intake checks in overlapping runs. The final two-person Chromium exercise ran on an empty migrated Railway PostgreSQL database. It covered editing an issue before confirmation, the owner's response, reading back an open issue, denial in the wrong workspace, cancellation and a confirmed assignment start. Only the test database received those writes. All eight escalation checks passed, including revoked access, a changed note, an explicit decision role, a returned draft and an independent message review.
+
+After the PMO read change in 4b697e3b7, all 11 phone-width Tola turns passed against production with complete priority coverage. The initial priority reply took 5,162 ms including 3,362 ms on the server. The next rehearsal will measure the shared queue reads.
+
 ## 15 December 2026 · Live report downloads, session isolation and the PMO read budget
 
 Railway PostgreSQL passed 47 briefing, project directory and operations checks and 25 delivery and meeting checks. The new cases exercise grant revocation, actor deactivation and isolation between people and projects. The previous production build returned a partial PMO queue in two cold browser runs. The live seven-line dataset took longer than its three-second limit. A new rehearsal is required after rollout.

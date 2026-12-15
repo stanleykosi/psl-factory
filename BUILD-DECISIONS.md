@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Bind each confirmation to the evidence shown
+
+Recheck the person, workspace, task, role, source sections and revisions when the person confirms. A changed review, an expired grant or a transfer cancels the old proposal. Quoted email supplies only editable text. Reuse minute-long queue summaries only for matching actor, project, grant, task, work and policy state. The detailed review and command still read the current records.
+
 ## 15 December 2026 · Keep permission reuse inside one read
 
 Reuse only plain grants for the same actor and case in a read-only observation. Subject-bound checks, department roles, named readers, managed projects and assigned preparers retain their existing per-action checks. Keep query and line bounds, with a visible warning whenever coverage is partial. Do not keep a cross-request cache of work permissions.
