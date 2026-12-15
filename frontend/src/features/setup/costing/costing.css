@@ -6,8 +6,7 @@
 .crule-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-5); }
 .crule-head__text { display: flex; flex-direction: column; gap: var(--space-6px); min-width: 0; }
 .crule-head__side { display: flex; align-items: center; gap: var(--space-10px); flex: none; }
-.crule-crumb { margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); }
-.crule-title { margin: 0; font-family: var(--font-display); font-stretch: 112%; font-weight: 800; font-size: 32px; line-height: 1.05; }
+.crule-title { margin: 0; font-family: var(--font-display); font-stretch: 112%; font-weight: 800; font-size: 22px; line-height: 1.1; }
 .crule-sub { margin: 0; font-size: 14px; color: var(--ink-muted); }
 .crule-label { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em; color: var(--ink-muted); }
 .crule-hint { font-size: 12px; color: var(--ink-muted); }

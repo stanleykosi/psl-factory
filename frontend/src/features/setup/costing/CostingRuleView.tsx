@@ -9,7 +9,7 @@
 // panel against the rates in use, then uses it; the page says which file is in use and marks the rates that upload changed.
 import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-import { Button, Callout, Drawer, formatDayTime, MenuButton, PageGate, Tabs, Tag, TextField, useIsPhone, useToast, VisuallyHidden } from '@/components';
+import { Button, Callout, Drawer, formatDayTime, MenuButton, Tabs, Tag, TextField, useIsPhone, useToast, VisuallyHidden } from '@/components';
 import { useMoneyInput } from '@/features/costing/moneyInput';
 import { safeHref } from '@/features/work-item/live/model';
 import { SampleLabel } from '@/shell/SampleLabel';
@@ -18,7 +18,7 @@ import { useMe } from '@/shell/AppShell';
 import { OutcomeNotice, type Notice } from '../Notice';
 import { useRead } from '../read';
 import { SetupReadState } from '../ReadStates';
-import { SetupGate, useKeptQuery, useSetupPhoneBack } from '../SetupFrame';
+import { useSetupPhoneBack, useSetupRead } from '../SetupFrame';
 import { ScopedPage } from '../SetupScope';
 import { failureNotice, isUncertain, useSetupWrite } from '../writes';
 import { checkCostingWorkbook, readCostingRule, sendCommand, uploadCostingWorkbook, type Confirmation, type CostingRuleRead, type WorkbookCheck } from './api';
@@ -28,21 +28,18 @@ import './costing.css';
 
 export function CostingRulePageView() {
   return (
-    <SetupGate>
-      <PageGate key="costing-rule">
-        <Suspense>
-          <div className="crule-scope">
-            <ScopedPage home>{({ caseId }) => <CostingBody caseId={caseId} />}</ScopedPage>
-          </div>
-        </Suspense>
-      </PageGate>
-    </SetupGate>
+    <Suspense>
+      <div className="crule-scope">
+        <ScopedPage home>{({ caseId }) => <CostingBody caseId={caseId} />}</ScopedPage>
+      </div>
+    </Suspense>
   );
 }
 
 function CostingBody({ caseId }: { caseId: string }) {
   const { state, retry, refresh } = useRead(() => readCostingRule(caseId));
   useSetupPhoneBack();
+  useSetupRead(state.status === 'error' ? 'ready' : state.status);
   if (state.status !== 'ready') return <SetupReadState state={state} retry={() => void retry()} what="the costing rule" />;
   return <RulePage caseId={caseId} read={state.data} refresh={refresh} />;
 }
@@ -52,7 +49,6 @@ type View = 'overview' | 'history';
 function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRuleRead; refresh: () => Promise<unknown> }) {
   const phone = useIsPhone();
   const me = useMe();
-  const query = useKeptQuery();
   const [view, setView] = useState<View>('overview');
   const status = ruleStatus(read);
   const editor = useEditor(caseId, read, refresh);
@@ -69,7 +65,7 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
         {phone ? (
           <div className="crule-head__phone">
             <div>
-              <h1 className="crule-title">Costing rule</h1>
+              <h2 className="crule-title">Costing rule</h2>
               <p className="crule-sub">
                 For all of PSL · {status.phone} · {me.name}
                 {role ? ` · ${role}` : ''} <SampleLabel />
@@ -80,10 +76,7 @@ function RulePage({ caseId, read, refresh }: { caseId: string; read: CostingRule
         ) : (
           <>
             <div className="crule-head__text">
-              <p className="psl-crumb crule-crumb">
-                <a href={`/setup/rules${query}`}>SETUP</a> › COSTING RULE · FOR ALL OF PSL
-              </p>
-              <h1 className="crule-title">Costing rule</h1>
+              <h2 className="crule-title">Costing rule</h2>
               <p className="crule-sub">One rule for the whole organisation. Estimates, costing and the price split read from it. {status.sentence}</p>
             </div>
             <div className="crule-head__side">

@@ -12,6 +12,7 @@ import { setCsrfToken } from '@/api/client';
 import type { CostingRuleRead } from '@/features/setup/costing/api';
 import { CostingRulePageView } from '@/features/setup/costing/CostingRuleView';
 import { cardFrom, draftFrom, fractionToPercent, naira, percentToFraction, roleKey, ruleStatus, sameCard } from '@/features/setup/costing/model';
+import { SetupLayoutFrame } from '@/features/setup/SetupFrame';
 import { SetupScopeProvider } from '@/features/setup/SetupScope';
 import { AppShell } from '@/shell/AppShell';
 
@@ -119,10 +120,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const open = () => render(<AppShell><SetupScopeProvider><CostingRulePageView /></SetupScopeProvider></AppShell>);
+const open = () => render(<AppShell><SetupScopeProvider><SetupLayoutFrame><CostingRulePageView /></SetupLayoutFrame></SetupScopeProvider></AppShell>);
 const posts = () => sent.filter((c) => c.method === 'POST').map((c) => c.body);
 
 describe('the costing rule page', () => {
+  it('draws inside the Setup frame with its own tab selected and no title or crumb of its own', async () => {
+    open();
+    await screen.findByLabelText('Daily rate for Developer');
+    expect(screen.getByText('SETUP')).toBeTruthy();
+    const tab = screen.getByRole('tab', { name: 'Costing rule' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(tab.getAttribute('href')).toBe('/setup/costing-rule');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.queryByText(/COSTING RULE · FOR ALL OF PSL/)).toBeNull();
+  });
+
   it('shows the daily rates, margins, the server’s sample check and that Finance approves', async () => {
     open();
     expect(((await screen.findByLabelText('Daily rate for Developer')) as HTMLInputElement).value).toBe('100,000');
