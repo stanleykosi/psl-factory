@@ -158,7 +158,8 @@
 @media (max-width: 719.98px) {
   .psl-pop.cmp-rangepop, .psl-pop.cmp-monthpop { width: 100%; min-width: 0; box-sizing: border-box; }
   .cmp-rangepop__body { flex-direction: column; }
-  .cmp-rangequick { width: auto; flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: var(--rule-thin) solid var(--rule-soft); }
+  .cmp-rangequick { width: auto; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; border-right: none; border-bottom: var(--rule-thin) solid var(--rule-soft); }
+  .cmp-rangequick__item { flex: none; white-space: nowrap; }
   .cmp-rangemonth.psl-cal { width: 100%; box-sizing: border-box; }
   .cmp-rangemonths { width: 100%; }
   /* D-158: on a phone the calendar takes the panel's width and the hour and minute lists sit side by side under it */
