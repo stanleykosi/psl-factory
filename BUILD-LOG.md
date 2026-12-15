@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Cash forecast and Schedules gaps
+
+Cash forecast: the inputs and the opening cash are editable in place (each change keeps what it was and the person's reason, and the summary recalculates), the review chart is weekly (a week that cannot be known stays blank), the internal release needs the approver Setup names (the page says PSL to confirm who approves the forecast when none is named, and the factory holds only the sending), and Roll forward records the items carried with new dates and reasons. Schedules: each request is delivered to its owner as an in-app alert with a receipt, reminders are delivered too, and an owner's reply on the request is kept as evidence and picked up by the waiting station.
+
 ## 16 December 2026 · Finance journeys
 
 Production recheck confirmed six choices and one-turn signed billing preparation. Linked verified allocations were visible in ordinary language. A combined billing question opened a form, so the invoice tool now reads available stages alongside allocations.
