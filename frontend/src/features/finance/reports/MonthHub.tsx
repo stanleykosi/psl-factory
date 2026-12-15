@@ -8,9 +8,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import { Button, buttonClass, Callout, Panel, Tag, type TagTone } from '@/components';
+import { Button, buttonClass, Callout, FileUpload, type FileState, Panel, RadioGroup, Tag, type TagTone } from '@/components';
 
-import { hubRemind, hubStart, errorText, type Month } from './service';
+import { hubRemind, hubSource, hubStart, errorText, type Month } from './service';
 import './hub.css';
 
 type Hub = NonNullable<Month['hub']>;
@@ -34,17 +34,27 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
   const router = useRouter();
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<{ text: string; problem: boolean }>();
-  async function act(item: HubItem) {
+  async function begin(item: HubItem, source?: string) {
+    const result = await hubStart(scope, period, item.key, source);
+    reload();
+    router.push(result.url);
+  }
+  // A file added here becomes the month's source; when it is then the only one, the line starts from it at once.
+  async function add(item: HubItem, file: File) {
+    setBusy(item.key); setNotice(undefined);
+    try {
+      const added = await hubSource(scope, period, item.key, file);
+      await begin(item, added.source);
+    } catch (e) { setNotice({ text: errorText(e), problem: true }); setBusy(''); }
+  }
+  async function act(item: HubItem, source?: string) {
     const action = item.action;
     if (!action || busy) return;
     if (action.kind === 'report') { onReport(item.key, action.report ?? 0); return; }
     setBusy(item.key); setNotice(undefined);
     try {
-      if (action.kind === 'start') {
-        const result = await hubStart(scope, period, item.key);
-        reload();
-        router.push(result.url);
-      } else if (action.kind === 'remind') {
+      if (action.kind === 'start') await begin(item, source);
+      else if (action.kind === 'remind') {
         const result = await hubRemind(scope, period, item.key);
         setNotice({ text: 'Reminder sent to ' + result.sent.join(', ') + '.', problem: false });
         reload();
@@ -84,7 +94,12 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
           {waiting.progress && <a href="#mh-inputs">Inputs this month · {waiting.progress.ready} of {waiting.progress.total} ready</a>}</p></div>}
       <p className="mh-note">Company and unit reports share sales, costs and staff totals. Only supply what is missing or corrected. The Finance Lead checks and approves the figures.</p>
     </Panel>
-    {needing?.needs && <Needs item={needing} hub={hub} monthName={monthName} busy={busy === needing.key} onAct={() => void act(needing)} />}
+    {needing?.needs && <Needs item={needing} hub={hub} monthName={monthName} busy={busy === needing.key}
+      onPick={ref => void act({ ...needing, action: { ...needing.action!, kind: 'start' } }, ref)} onFile={file => void add(needing, file)} />}
+    {hub.changes.length > 0 && <Panel kind="readonly" head="What just changed" headingLevel={2} className="mh-panel" bodyClassName="mh-body">
+      <ul className="mh-changes">{hub.changes.map(c => <li key={c.who + c.what + c.at}><span>{c.who} {c.what}</span><time dateTime={c.at}>{when(c.at)}</time></li>)}</ul>
+      <p className="mh-note">The page updates when a station finishes.</p>
+    </Panel>}
     {reviewing?.review && <Review item={reviewing} monthName={monthName} busy={busy === reviewing.key} onAct={() => void act(reviewing)} />}
   </div>;
 }
@@ -113,12 +128,20 @@ function Card({ item, busy, onAct }: { item: HubItem; busy: boolean; onAct: () =
   </article>;
 }
 
-function Needs({ item, hub, monthName, busy, onAct }: { item: HubItem; hub: Hub; monthName: string; busy: boolean; onAct: () => void }) {
+function Needs({ item, hub, monthName, busy, onPick, onFile }: {
+  item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => void;
+}) {
   const needs = item.needs!;
+  const [picked, setPicked] = useState('');
+  const [file, setFile] = useState<FileState>({ status: 'empty' });
   const holding = hub.reports.filter(r => r.holds.includes(item.title));
   return <div className="mh-split">
-    <Panel head={<span className="mh-head">{item.title} · what Chidi needs<Tag tone="neutral">{item.state_label}</Tag></span>} headingLevel={2} className="mh-panel" bodyClassName="mh-body">
-      <Callout kind="info" plain><p><strong>One input is missing.</strong> {needs.text}</p></Callout>
+    <Panel id="mh-needs" head={<span className="mh-head">{item.title} · what Chidi needs<Tag tone="neutral">{item.state_label}</Tag></span>} headingLevel={2} className="mh-panel" bodyClassName="mh-body">
+      <Callout kind="info" plain><p><strong>{needs.choices.length ? 'More than one record fits.' : 'One input is missing.'}</strong> {needs.text}</p></Callout>
+      {needs.choices.length > 0 && <RadioGroup legend="Which one should Chidi use?" cards disabled={busy} value={picked || undefined} onChange={setPicked}
+        options={needs.choices.map(c => ({ value: c.ref, label: c.title, detail: `Added by ${c.by}, ${when(c.at)}` }))} />}
+      {needs.upload && <FileUpload label={needs.upload.label} accept={needs.upload.accept} maxBytes={1_000_000} state={file} pending={busy}
+        onFile={f => { setFile({ status: 'uploaded', name: f.name, size: f.size }); onFile(f); }} onRemove={() => setFile({ status: 'empty' })} />}
       <ul className="mh-needs">{needs.items.map(row => <li key={row.title}>
         <Tag tone={row.state === 'have' ? 'done' : row.state === 'confirm' ? 'waiting' : 'person'}>{row.state === 'have' ? 'Have it' : row.state === 'confirm' ? 'PSL to confirm' : 'Missing'}</Tag>
         <span><strong>{row.title}</strong><small>{row.text}</small></span></li>)}</ul>
@@ -128,8 +151,8 @@ function Needs({ item, hub, monthName, busy, onAct }: { item: HubItem; hub: Hub;
       <ol className="mh-steps">{needs.stations.map((s, n) => <li key={s.label} aria-current={s.status === 'current' ? 'step' : undefined}>
         <strong>{n + 1} {s.label}</strong><small>{s.role}</small></li>)}</ol>
       {!!holding.length && <><p className="mh-label">This holds up</p><p>{holding.map(r => <Tag key={r.key} tone="neutral">{r.title}</Tag>)}</p></>}
-      {item.action && item.action.url && <Link href={item.action.url} className={buttonClass('start', 'md', true)}>{item.action.label}</Link>}
-      {item.action && !item.action.url && <Button kind="start" block busy={busy} onClick={onAct}>{item.action.label}</Button>}
+      {needs.choices.length > 0 && <Button kind="start" block busy={busy} disabled={!picked} reason={!picked ? 'Choose one first.' : undefined} onClick={() => onPick(picked)}>Start from this one</Button>}
+      {!needs.choices.length && !needs.upload && item.action && item.action.url && <Link href={item.action.url} className={buttonClass('start', 'md', true)}>{item.action.label}</Link>}
       <p className="mh-small">{monthName}. Nothing is posted to the books.</p>
     </Panel>
   </div>;

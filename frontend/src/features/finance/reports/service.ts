@@ -13,8 +13,15 @@ export const tracker = (case_id: string, day: string) =>
 
 export type Options = Awaited<ReturnType<typeof options>>;
 export type Month = Awaited<ReturnType<typeof month>>;
-export const hubStart = (case_id: string, period: string, key: HubKey) =>
-  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/start', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
+export const hubStart = (case_id: string, period: string, key: HubKey, source?: string) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/start', { params: { path: { case_id, period, key }, ...csrfHeader }, body: source ? { source } : {} }));
+/** Adds the missing source record for the month right on the page; the start that follows picks it up. */
+export const hubSource = (case_id: string, period: string, key: HubKey, file: File) => {
+  const form = new FormData();
+  form.append('file', file);
+  return call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/source', {
+    params: { path: { case_id, period, key }, ...csrfHeader }, body: { file: '' }, bodySerializer: () => form }));
+};
 export const hubRemind = (case_id: string, period: string, key: HubKey) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/remind', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
 export type Report = Awaited<ReturnType<typeof report>>;

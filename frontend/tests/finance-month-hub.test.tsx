@@ -17,15 +17,16 @@ const item = (over: Partial<HubItem>): HubItem => ({ ...base, ...over });
 const hub = (over: Partial<Hub> = {}): Hub => ({
   books: { state: 'ready', provider: 'QuickBooks', company: 'PSL Group · Lagos', message: '', checked_at: '2026-12-15T09:12:00Z', through: '2026-11-30', accounts: 141, entries: 282, complete: true },
   headline: { tone: 'danger', label: '2 inputs missing' },
+  changes: [{ who: 'Adaeze Nwosu', what: 'reviewed the ledger checks', at: '2026-12-12T14:05:00Z' }, { who: 'Bisi Ade', what: 'started the fixed asset schedule', at: '2026-12-11T16:40:00Z' }],
   inputs: [
     item({ key: 'ledger', title: 'Ledger checks', text: 'Trial balance checked. Reviewed by Adaeze Nwosu, 4 Dec 11:10. Prepared by Bisi Ade.', work_id: 4,
       action: { kind: 'open', label: 'Open', url: '/work/4', enabled: true, why: null, report: null } }),
     item({ key: 'ppe', title: 'Fixed asset schedule', state: 'not_started', state_label: 'Not started', tone: 'neutral',
       text: 'No register for November yet. Chidi needs it to work out depreciation.', why: 'Chidi does not guess depreciation.',
       needs: { title: 'A fixed asset register for November 2026', text: 'There is no fixed asset register for November 2026 yet.',
-        items: [{ state: 'missing', title: 'A fixed asset register for November 2026', text: 'What PSL owns.' }], where: { label: 'Open the Finance workspace', url: '/projects/p1' },
+        items: [{ state: 'missing', title: 'A fixed asset register for November 2026', text: 'What PSL owns.' }], where: null, choices: [], upload: { label: 'Add the fixed asset register', accept: ['.json'] },
         stations: [{ label: 'Register', role: 'you or a Finance preparer', status: 'current' }, { label: 'Review the register', role: 'someone else', status: 'todo' }] },
-      action: { kind: 'where', label: 'Add it in the Finance workspace', url: '/projects/p1', enabled: true, why: null, report: null } }),
+      action: { kind: 'upload', label: 'Add the fixed asset register', url: '#mh-needs', enabled: true, why: null, report: null } }),
     item({ key: 'schedules', title: 'Schedules', state: 'not_started', state_label: 'Not started', tone: 'neutral', text: 'Chidi has what it needs to start.',
       start: { where: 'Opens Schedules, station 1 of 5, Prepare.' }, action: { kind: 'start', label: 'Prepare the schedules', url: null, enabled: true, why: null, report: null } }),
     item({ key: 'payroll', title: 'Payroll costs', state: 'waiting_hr', state_label: 'Waiting on HR', tone: 'info', text: 'HR starts this from Start work. Not started yet.',
@@ -70,14 +71,47 @@ it('shows what Chidi read, four inputs and four reports with one action each', (
   expect(document.body.textContent).not.toMatch(/evidence_id|work_id|\bid:/);
 });
 
-it('says what is needed and where, never an id field, for a missing source', () => {
+it('says what is needed and adds the file right there, never an id field', async () => {
+  const fetcher = vi.fn(async (r: Request) => new URL(r.url).pathname.endsWith('/source') ? reply({ source: 'r7' }, 201) : reply({ work_id: 9, url: '/work/9', created: true }));
+  vi.stubGlobal('fetch', fetcher);
   render(<MonthHub {...props(hub())} />);
   expect(screen.getByRole('heading', { name: /Fixed asset schedule · what Chidi needs/ })).toBeTruthy();
   expect(screen.getAllByText('A fixed asset register for November 2026').length).toBeGreaterThan(0);
   expect(screen.getByText('Missing')).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'What happens next' })).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
-  expect(screen.getAllByRole('link', { name: 'Add it in the Finance workspace' })[0].getAttribute('href')).toBe('/projects/p1');
+  const input = document.querySelector('input[type=file]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [new File(['{}'], 'register.json', { type: 'application/json' })] } });
+  await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/9'));
+  const paths = fetcher.mock.calls.map(c => new URL((c as unknown as [Request])[0].url).pathname);
+  expect(paths).toEqual(['/api/v1/finance/reports/case-1/month/2026-11/hub/ppe/source', '/api/v1/finance/reports/case-1/month/2026-11/hub/ppe/start']);
+  expect(await (fetcher.mock.calls[1] as unknown as [Request])[0].json()).toEqual({ source: 'r7' });
+});
+
+it('lists several matching sources with who added them and starts from the one chosen', async () => {
+  const fetcher = vi.fn(async () => reply({ work_id: 9, url: '/work/9', created: true }));
+  vi.stubGlobal('fetch', fetcher);
+  const value = hub();
+  const ppe = value.inputs[1];
+  ppe.needs = { ...ppe.needs!, title: 'Choose the fixed asset schedule source for November 2026', text: 'More than one record matches November 2026. Choose the one to use.', items: [], upload: null,
+    choices: [{ ref: 'r1', title: 'Fixed asset register for November 2026, version 1', at: '2026-12-10T09:00:00Z', by: 'Bisi Ade' },
+              { ref: 'r2', title: 'Fixed asset register for November 2026, version 2', at: '2026-12-11T10:30:00Z', by: 'Ada Okafor' }] };
+  ppe.action = { kind: 'pick', label: 'Choose the source', url: '#mh-needs', enabled: true, why: null, report: null };
+  render(<MonthHub {...props(value)} />);
+  expect(screen.getByText(/Added by Bisi Ade/)).toBeTruthy();
+  const start = screen.getByRole('button', { name: 'Start from this one' });
+  expect((start as HTMLButtonElement).disabled || start.getAttribute('aria-disabled') === 'true').toBe(true);
+  fireEvent.click(screen.getByRole('radio', { name: /version 2/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start from this one' }));
+  await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/9'));
+  expect(await (fetcher.mock.calls[0] as unknown as [Request])[0].json()).toEqual({ source: 'r2' });
+});
+
+it('lists what just changed, who and when', () => {
+  render(<MonthHub {...props(hub())} />);
+  const list = screen.getByRole('heading', { name: 'What just changed' }).closest('section')!;
+  expect(within(list).getByText('Adaeze Nwosu reviewed the ledger checks')).toBeTruthy();
+  expect(within(list).getAllByRole('listitem')).toHaveLength(2);
 });
 
 it('starts a line for the month and opens its work page', async () => {

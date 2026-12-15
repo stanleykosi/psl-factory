@@ -7,7 +7,7 @@ import { nextMonthUpdate } from '@/features/finance/reports/service';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 afterEach(cleanup);
-const noHub: Month['hub'] = { books:null, headline:null, inputs:[], reports:[], ready:{ inputs:0, reports:0 }, setting:'finance-month-hub/v1' };
+const noHub: Month['hub'] = { books:null, headline:null, changes:[], inputs:[], reports:[], ready:{ inputs:0, reports:0 }, setting:'finance-month-hub/v1' };
 
 it('refreshes pending Finance checks, backs off while waiting for inputs, and stops on failure or completion',()=>{
   const board: Month = { reports:[],recent:[],checks:[],activity:[],hub:noHub };
