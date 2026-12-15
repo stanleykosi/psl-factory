@@ -110,8 +110,8 @@ class JourneyMixin:
         self.templates[key] = templates
         self.recipients[key] = recipient
         # Demo value (10 Dec 2026, design engineer): no client-audience recipient, because a PSL user can never stand in for
-        # the client. Sending is not set up, so the PM records every client send (who, how, where, when).
-        self.activate(case, owner, 'D11.recipient_grant_refs', [])
+        # the client. Sending is not set up, so the PM records every client send (who, how, where, when). The setting
+        # rejects an empty list, so it stays unset here (the leadership step adds its own internal recipients later).
         self.artifact(case, owner, 'D11.template_storage_retention_rules', 'schema:psl/document-storage/v1', {
             'template_ids': [template.pk for template in templates.values()],
             'repository': 'internal-versioned', 'retention_days': 30})
