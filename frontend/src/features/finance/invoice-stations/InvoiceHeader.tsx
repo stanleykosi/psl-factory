@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react';
 
 import { Tag, type MenuItem } from '@/components';
+import { PAYMENTS_PATH } from '../payments/model';
 
 import { headerOf, type Readback } from './model';
 
@@ -25,7 +26,7 @@ export function invoiceHeading(r: Readback, correcting: boolean, turn: boolean |
       {turn ? 'YOUR TURN' : 'WAITING'}
     </Tag>
   );
-  return { title: head.title, subtitle: head.subtitle, crumbs: [{ label: 'Invoices', href: '/finance/invoices' }], current: head.crumb, badge, tabs: !correcting };
+  return { title: head.title, subtitle: head.subtitle, crumbs: [{ label: 'Invoices', href: PAYMENTS_PATH }], current: head.crumb, badge, tabs: !correcting };
 }
 
 /** "Correct this invoice" in the More menu on every invoice (the boards draw "…" on each); off, with why, until it is sent. */

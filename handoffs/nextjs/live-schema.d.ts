@@ -73,6 +73,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finance/reports/{case_id}/month/{period}/invoice-register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review issued invoices through the receivables cutoff as Finance Lead */
+        get: operations["finance_reports_register"];
+        put?: never;
+        /** Link selected issued invoices and their verified allocations to the current receivables schedule */
+        post: operations["finance_reports_link_invoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finance/reports/{case_id}/ledger-template": {
         parameters: {
             query?: never;
@@ -7049,6 +7067,134 @@ export interface operations {
             };
         };
     };
+    finance_reports_register: {
+        parameters: {
+            query?: {
+                before?: number;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: number;
+                            number: string;
+                            numbered: boolean;
+                            pin: string;
+                            customer: string;
+                            project: string;
+                            currency: string;
+                            amount: string;
+                            /** Format: date */
+                            date: string;
+                            due: string | null;
+                            /** @enum {string} */
+                            state: "ready" | "linked" | "review" | "overlap";
+                        }[];
+                        before: number | null;
+                        prior: string;
+                        payments: string;
+                        linked: number;
+                        can_confirm: boolean;
+                        confirmed: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_link_invoices: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    prior: string;
+                    payments: string;
+                    checked: boolean;
+                    all_recorded: boolean;
+                    items: {
+                        id: number;
+                        pin: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        version: number;
+                        added: number;
+                        confirmed: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     finance_reports_reference_layout: {
         parameters: {
             query?: never;
@@ -7273,6 +7419,7 @@ export interface operations {
                                 message: string;
                             }[];
                         };
+                        register?: boolean;
                     };
                 };
             };

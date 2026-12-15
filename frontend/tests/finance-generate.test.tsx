@@ -52,6 +52,43 @@ it.each(['accounts','units','receivables','forecast'] as const)('generates %s fr
   expect(calls).toEqual([{prior:'64',pin:'v2'}]);
 });
 
+it('carries only the reviewed invoice selection and coverage into receivables', async()=>{
+  setCsrfToken('synthetic-csrf');
+  const writes:unknown[]=[];
+  vi.stubGlobal('fetch', async(r:Request)=>{
+    if(r.method==='POST'){
+      expect(r.headers.get('X-CSRFToken')).toBe('synthetic-csrf');
+      expect(r.url.endsWith('/invoice-register')).toBe(true);
+      writes.push(await r.json());
+      return reply({added:1,confirmed:true,version:3});
+    }
+    if(r.url.endsWith('/invoice-register')) return reply({
+      prior:'12',payments:'0',linked:0,can_confirm:true,confirmed:false,before:null,
+      items:['ready','overlap','linked'].map((state,i)=>({
+        state, id:i+51, numbered:true, number:'PSL-INV-2026-000'+(i+1),pin:'a'.repeat(64),project:'Test project',customer:'Sample',
+        currency:'NGN',date:'2026-01-10',due:'2026-01-28',amount:'2150.00',
+      })),
+    });
+    return reply({pin:'x',register:true,checks:[],inputs:[
+      {title:'Invoices',source:'bills',version:2,count:1,status:'received',gaps:[]},
+      {title:'Payments',source:'settlements',version:0,columns:['date'],gaps:['Check payments'],status:'missing'},
+    ]});
+  });
+  render(<Generate scope="test" period="2026-01" kind="receivables" prior={0} submitted={false} open={vi.fn()}/>);
+  fireEvent.click(await screen.findByRole('button',{name:/Use issued invoices/}));
+  fireEvent.click(await screen.findByRole('checkbox',{name:'PSL-INV-2026-0001'}));
+  expect(screen.getByText('Already included')).toBeTruthy();
+  expect(screen.queryByRole('checkbox',{name:'PSL-INV-2026-0002'})).toBeNull();
+  const add=screen.getByRole('button',{name:'Add selected invoices'}) as HTMLButtonElement;
+  expect(add.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox',{name:/All payments/}));
+  fireEvent.click(screen.getByRole('checkbox',{name:/I checked the invoice list/}));
+  fireEvent.click(add);
+  expect(await screen.findByText(/One invoice added/)).toBeTruthy();
+  expect(writes).toEqual([{prior:'12',payments:'0',checked:true,all_recorded:true,
+    items:[{id:51,pin:'a'.repeat(64)}]}]);
+});
+
 it('explains the missing file before any report exists',async ()=>{
   vi.stubGlobal('fetch',async ()=>reply({pin:'v1',checks:[],inputs:[
     {title:'Sales earned',source:'sales',version:0,columns:['date','reference'],status:'missing',gaps:['Supply January.']},

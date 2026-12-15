@@ -88,7 +88,7 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False):
     native = report_invoices.native_selection(active.get('bills'))
     invoice_data = None
     if native:
-        manual_numbers = {r['invoice'] for r in records(active['bills']) if r['type']!='factory'}
+        manual_numbers = {r['invoice'] for r in records(active['bills']) if r['type'] not in report_invoices.NATIVE}
         manual_numbers.update(r['invoice'] for r in records(active.get('settlements')))
         invoice_data = report_invoices.compiled(case,period,native,manual_numbers=manual_numbers)
         links['factory'] = digest(invoice_data)
@@ -115,7 +115,10 @@ class Run:
     def __init__(self,case,period,kind,actor):
         self.batches,self.activity,self.debt,self.pin,native = sources(case,period,kind)
         protected = bool(native or (self.debt and self.debt.result.get('native')))
-        report_invoices.check_access(actor,case,protected)
+        projects = report_invoices.project_ids(self.batches.get('bills'))
+        if self.debt:
+            projects.update(self.debt.result.get('invoice_projects', ()))
+        report_invoices.check_access(actor, case, protected, projects)
         self.kind,self.period = kind,period
         self.start = period_start(period)
         self.months = [period[:4]+f'-{m:02d}' for m in range(1,self.start.month+1)]
@@ -129,6 +132,8 @@ class Run:
         self.coverage = {}
         self.result = dict(figures=[],checks=[],generated={},source_pin=self.pin,native=protected,
                            input_ids={s:b.pk for s,b in self.batches.items() if b})
+        if projects:
+            self.result['invoice_projects'] = sorted(projects)
         self.fee_links = []
         if kind in ('accounts','units'):
             self.result['activity_rules'] = ACTIVITY_RULES
@@ -162,9 +167,14 @@ class Run:
             self.result['ledger_sources'] = {source:dict(reading=link.reading_id,review=link.pk,
                 through=link.reading.payload['through'],fingerprint=link.reading.fingerprint)
                 for source,link in self.ledger.items()}
+        settlements = self.batches.get('settlements')
+        if settlements:
+            bound = settlements.records[0].get('registered_for')
+            if bound and bound != getattr(self.batches.get('bills'), 'pk', None):
+                self.need('settlements', 'The invoice list changed. Confirm payment coverage again or supply a payment file.')
         if native:
             bills,events,problems = native
-            manual = [r for r in self.rows['bills'] if r['type']!='factory']
+            manual = [r for r in self.rows['bills'] if r['type'] not in report_invoices.NATIVE]
             self.rows['bills'] = manual+bills
             self.rows['settlements'].extend(events)
             for issue in problems:
@@ -232,15 +242,15 @@ class Run:
         for s,b in self.batches.items():
             if not b or s in self.withheld_ledger:
                 continue
-            names = inputs.columns(s)
-            for index,r in enumerate(b.records):
+            names, source_rows = report_invoices.source_rows(s,b,inputs.columns(s),self.rows[s])
+            for index,r in enumerate(source_rows):
                 page,offset = divmod(index,5000)
                 n = offset+3
                 if not offset:
                     sheet = 'Source '+s+(' '+str(page+1) if page else '')
                     self.layout.row(sheet,1,[inputs.SPECS[s][0],f'v{b.version}',b.sha256],True)
                     self.layout.row(sheet,2,names,True)
-                self.layout.row(sheet,n,[Decimal(r[k]) if r.get(k) and k in ('amount','tax','quantity','rate','received','weight')
+                self.layout.row(sheet,n,[Decimal(r[k]) if r.get(k) and k in ('amount','tax','quantity','rate','received','weight','issued_gross')
                                          else r.get(k,'') for k in names])
         # The linked amount is already included in sales. Keep its calculation
         # and the two classifications on a supporting sheet for the reviewer.
@@ -271,6 +281,10 @@ def plan(actor,case_id,period,kind):
     books = report_ledger.present(actor,case,period,kind,run.batches,earned=run.posted_comparison)
     if books:
         result['books'] = books
+    if kind=='receivables':
+        from .report_register import issues
+        if issues(actor,case,period).exists():
+            result['register'] = True
     return result
 
 

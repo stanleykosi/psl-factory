@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LedgerPanel } from './LedgerPanel';
+import { InvoiceRegister } from './InvoiceRegister';
 import { Button, Checkbox, FileUpload } from '@/components';
 import { coordinate, progress, readiness, receive, generate, errorText, naira, useData, type Kind, type Source, type Preparation } from './service';
 
@@ -75,6 +76,8 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
   const busy = job?.state==='running' || job?.state==='queued';
   const accountsFor = (s:Source) => data.books?.schedules?.find(r=>r.source===s.source);
   const suggestion = data.books?.guidance?.find(r=>r.source===first?.source)?.message;
+  const register = kind==='receivables' && data.register;
+  const fromRegister = register && (first?.source==='bills' || first?.source==='settlements');
   const issues = data.checks.filter(c=>!c.passed && !data.inputs.some(s=>s.gaps.includes(c.action)));
   const update = async () => {
     if (!file || !source || !attested || working) return;
@@ -95,9 +98,10 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
   return <div className="fr-generate">
     <div className="fr-chidi" aria-live="polite">
       <strong>Chidi · Finance</strong>
-      <p>{first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
+      <p>{fromRegister ? 'Choose issued invoices below. I’ll use their recorded payments and check the balance against the books.'
+        : first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
       {job && <p>{job.message}</p>}
-      {first && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {first.title.toLowerCase()}</Button>}
+      {first && !fromRegister && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {first.title.toLowerCase()}</Button>}
       {monitor && (!automatic || notice) && <Button kind="secondary" disabled={working || !!file}
         onClick={async()=>{setWorking(true);setNotice('');try {
           const result=await coordinate(scope,period,kind);
@@ -127,16 +131,21 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
           else {setJob(next);setWatch(true);setRetry(n=>n+1);}
         } catch(e){setNotice(errorText(e));} finally {setWorking(false);}
       }} saved={refresh} />}
+    {register && <InvoiceRegister key={scope+period} scope={scope} period={period}
+      disabled={working || submitted || !!file} saved={refresh} />}
     <div className="fr-source-grid">{data.inputs.map(s=>
       <Button type="button" kind="bare" className="fr-source" key={s.source} aria-pressed={source?.source===s.source}
         disabled={working || !!file} onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>
         <strong>{s.title}</strong>
         <span>{s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version
-          : accountsFor(s) ? 'Review the books or add a file' : 'File needed'}</span>
+          : accountsFor(s) ? 'Review the books or add a file' :
+            register && (s.source==='bills' || s.source==='settlements') ? 'Use the register or add a file' : 'File needed'}</span>
         {s.gaps.length ? <small>{s.gaps[0]}</small> : <small>Received</small>}
       </Button>)}</div>
     {source && <div className="fr-source-form">
       <h3>{source.title}</h3>
+      {register && source.source==='bills' && source.version>0 &&
+        <p>A new file replaces this list. Add any issued invoices again after replacing it.</p>}
       <p>{source.help?.split(' Codes — ')[0]}</p>
       {source.help?.includes(' Codes — ') && <details><summary>File format and accepted labels</summary>
         <p>{source.help.split(' Codes — ')[1]}</p></details>}

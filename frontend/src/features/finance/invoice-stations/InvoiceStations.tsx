@@ -45,6 +45,7 @@ import {
   type Station,
 } from './model';
 import { useInvoiceView } from './view';
+import { PAYMENTS_PATH } from '../payments/model';
 
 import '@/features/stations/stations.css';
 import './invoice-stations.css';
@@ -731,7 +732,7 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
   const receiptTitle = shown.kind === 'paid' ? 'Invoice · paid in full' : shown.kind === 'part_paid' ? 'Invoice · part-paid' : shown.kind === 'overdue' ? 'Invoice · overdue' : shown.kind === 'voided' ? 'Invoice · voided' : 'Invoice · sent';
   const primary: PrimaryAction | undefined =
     shown.kind === 'paid' || shown.kind === 'voided'
-      ? { label: 'Back to invoices', reason: null, onClick: () => router.push('/finance/invoices') }
+      ? { label: 'Back to invoices', reason: null, onClick: () => router.push(PAYMENTS_PATH) }
       : recording
         ? submit
         : r.paid.can_record
