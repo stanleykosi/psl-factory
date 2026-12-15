@@ -618,6 +618,10 @@
                                     "ready"
                                   ]
                                 },
+                                "provider": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
                                 "company": {
                                   "type": "string",
                                   "minLength": 1
@@ -661,6 +665,7 @@
                               },
                               "required": [
                                 "state",
+                                "provider",
                                 "company",
                                 "message"
                               ],

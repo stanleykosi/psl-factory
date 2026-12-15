@@ -7,9 +7,10 @@ import { nextMonthUpdate } from '@/features/finance/reports/service';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 afterEach(cleanup);
+const noHub: Month['hub'] = { books:null, headline:null, inputs:[], reports:[], ready:{ inputs:0, reports:0 }, setting:'finance-month-hub/v1' };
 
 it('refreshes pending Finance checks, backs off while waiting for inputs, and stops on failure or completion',()=>{
-  const board: Month = { reports:[],recent:[],checks:[],activity:[] };
+  const board: Month = { reports:[],recent:[],checks:[],activity:[],hub:noHub };
   const follow = (state:NonNullable<Month['preparations']>[number]['state']) =>
     nextMonthUpdate({...board,preparations:[{kind:'accounts',revision:1,state}]});
   expect(follow('queued')).toBe(3000);
@@ -26,7 +27,7 @@ const activity:Month['activity'][number] = {
 };
 
 function show(entry:Month['activity'][number]) {
-  const board:Month = { reports:[], recent:[], checks:[], activity:[entry] };
+  const board:Month = { reports:[], recent:[], checks:[], activity:[entry], hub:noHub };
   render(<ActivityForm data={options} board={board} scope="sample" period="2026-01" reload={vi.fn()} />);
 }
 

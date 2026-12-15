@@ -30,6 +30,7 @@ from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSou
                      PayrollRun, ScheduleReview, ScheduleWork)
 from .report_calculations import period_start
 
+PROVIDER = 'QuickBooks'
 REMINDER = 'finance.month_hub_reminder'
 SETUP_TEAM = '/setup/your-team'
 
@@ -492,13 +493,13 @@ def books(actor, case, period):
         return None
     _, tag, read = current
     if not read:
-        return {'state': 'none', 'company': case.title, 'message': f'Chidi has not read the books for {month_label(period)} yet. Prepare a report to read them.'}
+        return {'state': 'none', 'provider': PROVIDER, 'company': case.title, 'message': f'Chidi has not read the books for {month_label(period)} yet. Prepare a report to read them.'}
     if not report_ledger.usable(read, tag):
-        return {'state': 'failed', 'company': case.title,
+        return {'state': 'failed', 'provider': PROVIDER, 'company': case.title,
                 'message': report_ledger.ERRORS.get(read.payload.get('error'), report_ledger.ERRORS['unavailable'])}
     data = read.payload
     totals = data['counts']
-    return {'state': 'ready', 'company': case.title, 'message': '', 'checked_at': read.created_at, 'through': data['through'],
+    return {'state': 'ready', 'provider': PROVIDER, 'company': case.title, 'message': '', 'checked_at': read.created_at, 'through': data['through'],
             'accounts': totals.get('trial'), 'entries': totals.get('JournalEntry'), 'complete': bool(data['complete'])}
 
 

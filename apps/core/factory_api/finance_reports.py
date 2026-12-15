@@ -210,7 +210,7 @@ HUB_ITEM = obj(dict(key=HUB_KEY,kind=choice('input','report'),title=TEXT,state=H
                     ask=nullable(obj(dict(name=nullable(TEXT),role=TEXT,also=array(TEXT),asked=nullable(obj(dict(by=nullable(TEXT),at=DATETIME)))))),
                     needs=HUB_NEED,review=HUB_REVIEW,progress=nullable(obj(dict(ready=COUNT,total=COUNT))),why=nullable(TEXT),
                     action=HUB_ACTION,holds=array(TEXT),start=nullable(obj(dict(where=TEXT))),edition=nullable(ID)))
-HUB_BOOKS = nullable(obj(dict(state=choice('none','failed','ready'),company=TEXT,message=STR,checked_at=DATETIME,through=DATE,
+HUB_BOOKS = nullable(obj(dict(state=choice('none','failed','ready'),provider=TEXT,company=TEXT,message=STR,checked_at=DATETIME,through=DATE,
                               accounts=nullable(COUNT),entries=nullable(COUNT),complete=BOOLEAN),
                          optional=('checked_at','through','accounts','entries','complete')))
 HUB = obj(dict(books=HUB_BOOKS,headline=nullable(obj(dict(tone=HUB_TONE,label=TEXT))),inputs=array(HUB_ITEM,limit=4),

@@ -7174,6 +7174,7 @@ export interface operations {
                             books: {
                                 /** @enum {string} */
                                 state: "none" | "failed" | "ready";
+                                provider: string;
                                 company: string;
                                 message: string;
                                 /** Format: date-time */
