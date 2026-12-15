@@ -167,62 +167,108 @@ def _evidence(case, kind, period, field):
 
 
 def _need(title, text, items=None):
-    return {'title': title, 'text': text, 'items': items or [], 'where': None, 'stations': []}
+    return {'title': title, 'text': text, 'items': items or [], 'where': None, 'stations': [], 'choices': [], 'upload': None}
 
 
-def source_for(case, period, key):
-    """(the typed inputs the line's start takes, None) or (None, what is missing). Never an id the person has to type."""
+def _who(user):
+    return name(user) or 'someone'
+
+
+def _choice(ref, title, at, user, inputs):
+    return {'ref': ref, 'title': title, 'at': at, 'by': _who(user), 'inputs': inputs}
+
+
+UPLOADS = {'ledger': 'the ledger reading', 'ppe': 'the fixed asset register', 'schedules': 'the income detail'}
+
+
+def candidates(case, period, key):
+    """Every record that could be this month's source for the line, newest first, each with the typed inputs its start takes."""
     label = month_label(period)
+    found = []
     if key == 'ledger':
-        row = _evidence(case, 'ledger_source', period, 'accounting_period')
-        if row:
-            return {'evidence_id': row.pk, 'predecessor_id': None}, None
-        return None, _need(f'A ledger check file for {label}', f'No supplied QuickBooks reading for {label} has been added to this workspace yet.',
-                           [{'state': 'missing', 'title': f'The ledger reading for {label}', 'text': 'The supplied read of the books for the month, with its treatment and posting evidence.'}])
-    if key == 'ppe':
-        rows = ScheduleWork.objects.filter(case=case, kind='ppe_register').order_by('-version', '-pk')
-        register = next((r for r in rows if str(r.payload.get('period_end', ''))[:7] == period), None)
-        if register is None:
-            return None, _need(f'A fixed asset register for {label}', f'There is no fixed asset register for {label} yet, so Chidi cannot work out depreciation.',
-                               [{'state': 'missing', 'title': f'A fixed asset register for {label}', 'text': 'What PSL owns, what each item cost, when it was bought and anything sold or scrapped.'}])
+        for row in Evidence.objects.filter(case=case, kind='ledger_source').select_related('created_by').order_by('-pk')[:30]:
+            if str(_body(row).get('accounting_period', ''))[:7] == period:
+                found.append(_choice(f'e{row.pk}', f'Ledger reading for {label}', row.created_at, row.created_by, {'evidence_id': row.pk, 'predecessor_id': None}))
+    elif key == 'ppe':
         mapping = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk')[:20] if r.result.get('period') == period), None)
-        return {'register_id': register.pk, 'prior_id': None, 'ledger_id': mapping.pk if mapping else None}, None
-    if key == 'schedules':
+        seen = set()
+        for row in ScheduleWork.objects.filter(case=case, kind='ppe_register').select_related('actor').order_by('-version', '-pk'):
+            if row.reference in seen or str(row.payload.get('period_end', ''))[:7] != period:
+                continue
+            seen.add(row.reference)
+            found.append(_choice(f'r{row.pk}', f'Fixed asset register for {label}, version {row.version}', row.created_at, row.actor,
+                                 {'register_id': row.pk, 'prior_id': None, 'ledger_id': mapping.pk if mapping else None}))
+    elif key == 'schedules':
         mapping = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk')[:20] if r.result.get('period') == period), None)
-        detail = _evidence(case, 'income_detail', period, 'period')
-        if mapping and detail:
-            return {'kind': 'income', 'parent_id': mapping.pk, 'evidence_id': detail.pk, 'payload': None}, None
-        inventory = _evidence(case, 'schedule_inventory', period, 'period')
-        if inventory:
-            return {'kind': 'inventory', 'parent_id': None, 'evidence_id': inventory.pk, 'payload': None}, None
-        return None, _need(f'The income detail for {label}', f'There is no income detail or schedule inventory for {label} yet, so Chidi has nothing to build the schedules from.',
-                           [{'state': 'missing', 'title': f'Income detail for {label}', 'text': 'The sales detail the schedules are built from, with the checked mapping of the accounts.'}])
-    if key == 'accounts':
-        source = next((s for s in FinanceSource.objects.filter(case=case).order_by('-pk')[:20]
-                       if s.extracted_at.strftime('%Y-%m') in (period, str(period_start(period).replace(day=28) + timedelta(days=5))[:7])), None)
-        if source is None:
-            return None, _need(f'Accounting records for {label}', f'No accounting extract has been read for {label} yet.',
-                               [{'state': 'missing', 'title': f'An accounting extract for {label}', 'text': 'The trial balance and entries the accounts are built from.'}])
-        return {'source_id': source.pk, 'adjustment_ids': sorted(FinanceAdjustment.objects.filter(source=source).values_list('pk', flat=True))}, None
-    if key == 'forecast':
-        scenarios = ForecastScenario.objects.filter(case=case).order_by('-number', '-pk')
-        scenario = next((s for s in scenarios[:30] if (s.payload.get('months') or [''])[0] == period), None)
-        if scenario is None:
-            return None, _need(f'A forecast scenario starting {label}', f'No cash forecast scenario starts in {label} yet.',
-                               [{'state': 'missing', 'title': f'A scenario starting {label}', 'text': 'Opening balances, expected receipts and spending.'}])
-        from apps.workflows.factory_forecast_sources import PROTOCOL as FORECAST
+        for kind, evidence_kind in (('income', 'income_detail'), ('inventory', 'schedule_inventory')):
+            if kind == 'income' and mapping is None:
+                continue
+            for row in Evidence.objects.filter(case=case, kind=evidence_kind).select_related('created_by').order_by('-pk')[:30]:
+                if str(_body(row).get('period', ''))[:7] == period:
+                    found.append(_choice(f'{"n" if kind == "income" else "v"}{row.pk}', ('Income detail' if kind == 'income' else 'Schedule inventory') + f' for {label}', row.created_at,
+                                         row.created_by, {'kind': kind, 'parent_id': mapping.pk if kind == 'income' else None, 'evidence_id': row.pk, 'payload': None}))
+    elif key == 'accounts':
+        following = (period_start(period).replace(day=28) + timedelta(days=5)).strftime('%Y-%m')
+        for row in FinanceSource.objects.filter(case=case).select_related('actor').order_by('-pk')[:30]:
+            if row.extracted_at.strftime('%Y-%m') in (period, following):
+                found.append(_choice(f's{row.pk}', f'{row.entity}, extracted {row.extracted_at.strftime("%-d %b")}', row.created_at, row.actor,
+                                     {'source_id': row.pk, 'adjustment_ids': sorted(FinanceAdjustment.objects.filter(source=row).values_list('pk', flat=True))}))
+    elif key == 'forecast':
         from apps.finance.forecast_workbook import source_ids
-        payload = scenario.payload
-        ids = sorted({scenario.evidence_id, *source_ids(scenario), *(i['evidence_id'] for i in payload['openings'] + payload['items'])})
-        return {'value': {'protocol': FORECAST, 'scenario_id': scenario.pk, 'as_of': payload['as_of'], 'months': payload['months'],
-                          'source_ids': ids, 'template_id': None, 'audience': 'internal'}}, None
-    if key == 'units':
-        run = next((r for r in PayrollRun.objects.filter(request__case=case, kind='match').select_related('request').order_by('-pk')[:20]
-                    if r.request.metadata.get('period') == period), None)
-        if run is None:
-            return None, _need(f'Published payroll costs for {label}', f'The Business-unit report needs the payroll costs HR publishes for {label}.')
-        return {'inputs': {'mode': 'staff', 'payroll_id': run.pk, 'source_id': None, 'rule_ids': [], 'comparison': None}}, None
-    return None, _need(TITLES[key], 'This is not started from this page.')
+        from apps.workflows.factory_forecast_sources import PROTOCOL as FORECAST
+        seen = set()
+        for row in ForecastScenario.objects.filter(case=case).select_related('actor').order_by('-number', '-pk')[:30]:
+            if row.reference in seen or (row.payload.get('months') or [''])[0] != period:
+                continue
+            seen.add(row.reference)
+            payload = row.payload
+            ids = sorted({row.evidence_id, *source_ids(row), *(i['evidence_id'] for i in payload['openings'] + payload['items'])})
+            found.append(_choice(f'f{row.pk}', f'Forecast scenario starting {label}, version {row.number}', row.created_at, row.actor,
+                                 {'value': {'protocol': FORECAST, 'scenario_id': row.pk, 'as_of': payload['as_of'], 'months': payload['months'],
+                                            'source_ids': ids, 'template_id': None, 'audience': 'internal'}}))
+    elif key == 'units':
+        for row in PayrollRun.objects.filter(request__case=case, kind='match').select_related('request', 'actor').order_by('-pk')[:20]:
+            if row.request.metadata.get('period') == period:
+                found.append(_choice(f'p{row.pk}', f'Published payroll costs for {label}', row.created_at, row.actor,
+                                     {'inputs': {'mode': 'staff', 'payroll_id': row.pk, 'source_id': None, 'rule_ids': [], 'comparison': None}}))
+    return found
+
+
+MISSING = {
+    'ledger': lambda label: ('A ledger reading for ' + label, f'No supplied reading of the books for {label} has been added yet.',
+                             'The supplied read of the books for the month, with its treatment and posting evidence.'),
+    'ppe': lambda label: ('A fixed asset register for ' + label, f'There is no fixed asset register for {label} yet, so Chidi cannot work out depreciation.',
+                          'What PSL owns, what each item cost, when it was bought and anything sold or scrapped.'),
+    'schedules': lambda label: ('The income detail for ' + label, f'There is no income detail or schedule inventory for {label} yet, so Chidi has nothing to build the schedules from.',
+                                'The sales detail the schedules are built from, with the checked mapping of the accounts.'),
+    'accounts': lambda label: ('Accounting records for ' + label, f'No accounting extract has been read for {label} yet.',
+                               'The trial balance and entries the accounts are built from.'),
+    'forecast': lambda label: ('A forecast scenario starting ' + label, f'No cash forecast scenario starts in {label} yet.', 'Opening balances, expected receipts and spending.'),
+    'units': lambda label: ('Published payroll costs for ' + label, f'The Business-unit report needs the payroll costs HR publishes for {label}.', ''),
+}
+
+
+def source_for(case, period, key, chosen=None):
+    """(the typed inputs the line's start takes, None) or (None, what is needed). One match is used; several are listed for the person to
+    pick; none says what to add (with an upload where the line takes a supplied file). Never an id the person has to type."""
+    label = month_label(period)
+    found = candidates(case, period, key)
+    if chosen is not None:
+        match = next((c for c in found if c['ref'] == chosen), None)
+        if match is None:
+            raise ValidationError('That record is not available for this month. Choose again.')
+        return match['inputs'], None
+    if len(found) == 1:
+        return found[0]['inputs'], None
+    title, text, detail = MISSING[key](label)
+    if found:
+        need = _need(f'Choose the {TITLES[key].lower()} source for {label}', f'More than one record matches {label}. Choose the one to use.')
+        need['choices'] = [{k: v for k, v in c.items() if k != 'inputs'} for c in found]
+        return None, need
+    need = _need(title, text, [{'state': 'missing', 'title': title, 'text': detail}] if detail else [])
+    if key in UPLOADS:
+        need['upload'] = {'label': 'Add ' + UPLOADS[key], 'accept': ['.json']}
+    return None, need
 
 
 # --- reading one item ---------------------------------------------------------------------------------------------------------------
@@ -411,6 +457,18 @@ def input_item(actor, case, period, key):
     return _unstarted(actor, case, period, key, item)
 
 
+def _needing(case, item, need):
+    """What the item still needs: a choice to make, a file to add here, or (where the line takes no file) where to add it."""
+    item['needs'] = need
+    if need['choices']:
+        item['action'] = _action('pick', 'Choose the source', url='#mh-needs')
+    elif need['upload']:
+        item['action'] = _action('upload', need['upload']['label'], url='#mh-needs')
+    else:
+        need['where'] = {'label': 'Open the Finance workspace', 'url': f'/projects/{case.pk}'}
+        item['action'] = _action('where', 'Add it in the Finance workspace', url=f'/projects/{case.pk}')
+
+
 def _unstarted(actor, case, period, key, item):
     inputs, need = source_for(case, period, key)
     stations = line_stations.LINES.get(LINE[key])
@@ -418,10 +476,8 @@ def _unstarted(actor, case, period, key, item):
     permitted = may_start(actor, LINE[key])
     if inputs is None:
         _set(item, 'not_started', text=need['text'])
-        need['where'] = {'label': 'Open the Finance workspace', 'url': f'/projects/{case.pk}'}
         need['stations'] = [{'label': s.label, 'role': s.role, 'status': 'current' if n == 0 else 'todo'} for n, s in enumerate(stations[0])] if stations else []
-        item['needs'] = need
-        item['action'] = _action('where', 'Add it in the Finance workspace', url=f'/projects/{case.pk}', enabled=True)
+        _needing(case, item, need)
         return item
     first = stations[0][0] if stations else None
     where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station 1 of {len(stations[0])}, {first.label}' if first else '')
@@ -473,8 +529,7 @@ def report_item(actor, case, period, key, ready, editions, preparations):
     inputs_for, need = source_for(case, period, key)
     if inputs_for is None:
         _set(item, 'ready_to_start' if key == 'forecast' else 'not_started', text=need['text'])
-        item['needs'] = {**need, 'where': {'label': 'Open the Finance workspace', 'url': f'/projects/{case.pk}'}}
-        item['action'] = _action('where', 'Add it in the Finance workspace', url=f'/projects/{case.pk}')
+        _needing(case, item, need)
         return item
     _set(item, 'ready_to_start', text='All inputs are in.' if needs else 'Starts from the checked ledger balances.')
     if key == 'forecast':
@@ -523,7 +578,7 @@ def board(actor, case, period, editions, preparations):
     else:
         head = None
     count = lambda group: sum(i['state'] == 'ready' for i in group.values())
-    return {'books': books(actor, case, period), 'headline': head, 'inputs': list(inputs.values()), 'reports': list(reports.values()),
+    return {'books': books(actor, case, period), 'headline': head, 'changes': changes(case, period, [*inputs.values(), *reports.values()]), 'inputs': list(inputs.values()), 'reports': list(reports.values()),
             'ready': {'inputs': count(inputs), 'reports': count(reports)}, 'setting': PROTOCOL}
 
 
@@ -533,7 +588,7 @@ def _case(actor, case_id):
     return get_object_or_404(revenue.finance_cases(actor), pk=case_id)
 
 
-def start(actor, case_id, period, key):
+def start(actor, case_id, period, key, chosen=None):
     """Open the line's work for the month: the existing one, or a new one started with the month's own source records."""
     from apps.core.factory_api import intake
     period_start(period)
@@ -547,7 +602,7 @@ def start(actor, case_id, period, key):
             _remember(actor, case, period, key, existing)
         return existing, False
     require_line(actor, line)
-    inputs, need = source_for(case, period, key)
+    inputs, need = source_for(case, period, key, chosen)
     if inputs is None:
         raise ValidationError(need['text'])
     case = intake.start_projects(actor, line).filter(pk=case.pk).first()
@@ -564,6 +619,82 @@ def start(actor, case_id, period, key):
         _remember(actor, case, period, key, work)
     intake.progress_result(actor, work, True)
     return work, True
+
+
+UPLOAD_LIMIT = 1_000_000
+
+
+@transaction.atomic
+def upload(actor, case_id, period, key, file):
+    """Add the missing source record for the month right here, through the services the line already uses, and say which it is.
+
+    The file is the line's own supplied record (strict JSON); it must name this month, so a file for another month is refused."""
+    from apps.core.services import add_evidence
+    period_start(period)
+    if key not in UPLOADS:
+        raise ValidationError('This source is not added from the monthly page.')
+    case = _case(actor, case_id)
+    if file.size > UPLOAD_LIMIT:
+        raise ValidationError('Choose a file under 1 MB.')
+    try:
+        text = file.read().decode('utf-8')
+        body = json.loads(text)
+    except (UnicodeDecodeError, ValueError):
+        raise ValidationError('Choose the supplied file as UTF-8 JSON.') from None
+    if not isinstance(body, dict):
+        raise ValidationError('Choose the supplied file as UTF-8 JSON.')
+    label = month_label(period)
+    wrong = ValidationError(f'This file is not for {label}. Choose the file for that month.')
+    source = f'hub-upload:{period}:{file.name[:60]}'
+    if key == 'ledger':
+        from apps.finance import ledger as native
+        native.readable(actor, case)
+        if str(body.get('accounting_period', ''))[:7] != period:
+            raise wrong
+        row = add_evidence(actor, case.pk, 'ledger_source', json.dumps(body, sort_keys=True), source, case.revision)
+        return f'e{row.pk}'
+    if key == 'ppe':
+        from apps.finance import ppe
+        if str(body.get('period_end', ''))[:7] != period:
+            raise wrong
+        row = add_evidence(actor, case.pk, 'ppe_register', json.dumps(body, sort_keys=True), source, case.revision)
+        case.refresh_from_db(fields=['revision'])
+        register = ppe.capture(actor, case.pk, f'asset-register-{period}', row.pk, case.revision)
+        return f'r{register.pk}'
+    if str(body.get('period', ''))[:7] != period:
+        raise wrong
+    row = add_evidence(actor, case.pk, 'income_detail', json.dumps(body, sort_keys=True), source, case.revision)
+    return f'n{row.pk}'
+
+
+CHANGES = 5
+
+
+def changes(case, period, items):
+    """The last few things that happened for the month: who finished or started what, and who was reminded, newest first."""
+    events = []
+    for link in FinanceMonthWork.objects.filter(case=case, period=period).select_related('actor'):
+        title = TITLES[link.input].lower()
+        events.append({'who': _who(link.actor), 'what': f'started the {title}', 'at': link.created_at})
+    for item in items:
+        done = item['finished']
+        if done and done['by']:
+            events.append({'who': done['by'], 'what': f'reviewed the {item["title"].lower()}', 'at': done['at']})
+        elif done:
+            events.append({'who': done['prepared_by'] or 'Someone', 'what': f'finished the {item["title"].lower()}', 'at': done['at']})
+    for audit in Audit.objects.filter(case=case, action=REMINDER, data__period=period).select_related('actor').order_by('-pk')[:5]:
+        events.append({'who': _who(audit.actor), 'what': f'reminded someone about the {TITLES[audit.data["input"]].lower()}', 'at': audit.created_at})
+    events.sort(key=lambda e: e['at'], reverse=True)
+    return events[:CHANGES]
+
+
+def payroll_hint(actor):
+    """For HR: the month Finance is waiting on payroll costs for, once Finance has reminded them and nothing is published."""
+    for audit in Audit.objects.filter(action=REMINDER, data__to=actor.pk, data__input='payroll').select_related('case').order_by('-pk')[:10]:
+        work = work_for(audit.case, audit.data['period'], 'payroll')
+        if work is None or work.status != 'verified':
+            return f'{month_label(audit.data["period"])} · Finance is waiting for this'
+    return None
 
 
 def remind(actor, case_id, period, key):

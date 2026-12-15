@@ -294,9 +294,12 @@ def lines(request):
 
     lead = is_report_lead(request.user)
     reports = report_choices(request.user)
+    # 17 Dec 2026 (FL1 board 5): HR's Payroll costs tile says Finance is waiting, once Finance has reminded HR and nothing is published
+    from apps.finance.month_hub import payroll_hint
+    waiting = payroll_hint(request.user) if request.user.is_authenticated else None
 
     return {'items': [
-        {'key': item['definition'], **LINE_WORDS.get(item['definition'], {'title': item['title'], 'description': item['description']}),
+        {'key': item['definition'], **LINE_WORDS.get(item['definition'], {'title': item['title'], 'description': waiting if waiting and item['definition'] == 'finance-payroll/v1' else item['description']}),
          'can_submit_via_api': item['definition'] in STARTS or item['definition'] == factory_views.rfp_fresh_intake.LINE,
          'django_url': '/my-work',
          'project_options_url': '/api/v1/lines/projects?line=' + item['definition'] if item['definition'] in STARTS else None,

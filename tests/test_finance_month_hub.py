@@ -3,11 +3,15 @@
 Real services and PostgreSQL; nothing external is mocked. The fixed asset schedule line stands for the lines the hub starts (its register is
 a real captured register); the reviewer wording of a line in review is checked on a work whose review stage is read as the line reports it.
 """
+import copy
+import json
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
 
@@ -21,7 +25,7 @@ from apps.workflows import factory, factory_ppe as ppe_flow
 from apps.workflows.models import FactoryWork
 
 from .helpers import admit_department
-from .ppe_helpers import fixture as ppe_fixture, review as ppe_review
+from .ppe_helpers import dated, fixture as ppe_fixture, review as ppe_review
 
 PERIOD = '2026-10'
 
@@ -69,7 +73,7 @@ class HubTests(TestCase):
         self.assertEqual((ppe['state_label'], ppe['action']['kind'], ppe['action']['label']), ('Not started', 'start', 'Prepare it'))
         self.assertIn('station 1 of 5', ppe['start']['where'])
         ledger = item(hub, 'ledger')
-        self.assertEqual(ledger['action']['kind'], 'where')
+        self.assertEqual(ledger['action']['kind'], 'upload')
         self.assertIn('October 2026', ledger['needs']['title'])
         self.assertNotRegex(ledger['action']['label'] + ledger['needs']['title'] + ledger['needs']['text'], r'\bid\b|_id')
         payroll = item(hub, 'payroll')
@@ -139,6 +143,13 @@ class HubTests(TestCase):
         mine = [a for a in alerts if a['title'] == 'Finance is waiting for payroll costs']
         self.assertEqual(len(mine), 1)
         self.assertEqual(mine[0]['subject'], self.case.title)
+        # HR's Start work tile for payroll says Finance is waiting, and HR can start the line from it (offered where the
+        # payroll access rule names them; that rule is covered by test_lines_by_role, so it is named here directly)
+        with patch('apps.identity.factory_access._named_reader_cases', lambda actor, roles, component: [self.case.pk] if 'hr' in roles else []):
+            lines = self.client.get('/api/v1/lines').json()['items']
+        payroll = next(line for line in lines if line['key'] == 'finance-payroll/v1')
+        self.assertEqual(payroll['description'], 'October 2026 · Finance is waiting for this')
+        self.assertTrue(payroll['can_submit_via_api'])
         # the finance person now sees who was asked
         shown = item(self.board(self.lead), 'payroll')
         self.assertEqual(shown['ask']['name'], 'Funke Adebayo')
@@ -199,3 +210,125 @@ class HubTests(TestCase):
                                       role='hr', mode='lead', team_id=team.pk)
         user = staff.accept(token, 'synthetic-department-password')
         return user
+
+
+    def register_file(self, name='register.json'):
+        body = copy.deepcopy(self.f['ppe']['body'])
+        dated(self.f, body)
+        return SimpleUploadedFile(name, json.dumps(body).encode())
+
+    def test_one_match_is_used_several_are_listed_and_none_asks_for_the_file(self):
+        # exactly one register matches the month: the line starts from it without asking
+        one = item(self.board(self.lead), 'ppe')
+        self.assertEqual(one['action']['kind'], 'start')
+        self.assertEqual(one['needs'], None)
+        # a month with no register: the panel offers the upload in place, and a file for another month is refused
+        self.client.force_login(self.lead)
+        none = self.client.get(f'/api/v1/finance/reports/{self.case.pk}/month/2026-09').json()['hub']
+        empty = item(none, 'ppe')
+        self.assertEqual(empty['action']['kind'], 'upload')
+        self.assertEqual(empty['needs']['upload']['label'], 'Add the fixed asset register')
+        self.assertEqual(empty['needs']['choices'], [])
+        refused = self.client.post(f'/api/v1/finance/reports/{self.case.pk}/month/2026-09/hub/ppe/source', {'file': self.register_file()})
+        self.assertEqual(refused.status_code, 422)
+        self.assertIn('not for September 2026', refused.content.decode())
+        # a second register for the month is added right there: now two match and Finance picks
+        added = self.client.post(f'{self.base}/hub/ppe/source', {'file': self.register_file()})
+        self.assertEqual(added.status_code, 201, added.content[:400])
+        many = item(self.board(self.lead), 'ppe')
+        self.assertEqual(many['action']['kind'], 'pick')
+        self.assertEqual(len(many['needs']['choices']), 2)
+        self.assertTrue(all(c['by'] and c['title'] and c['at'] for c in many['needs']['choices']))
+        self.assertEqual(self.post('ppe/start').status_code, 422)
+        chosen = added.json()['source']
+        started = self.client.post(f'{self.base}/hub/ppe/start', {'source': chosen}, content_type='application/json')
+        self.assertEqual(started.status_code, 200, started.content[:400])
+        work = FactoryWork.objects.get(pk=started.json()['work_id'])
+        self.assertEqual(work.definition, 'finance-ppe/v1')
+        # the work is for the register that was picked
+        self.assertEqual(work.request['register_reference'], f'asset-register-{PERIOD}')
+        self.assertEqual(self.client.post(f'{self.base}/hub/ppe/start', {'source': 'r999999'}, content_type='application/json').status_code, 200)
+
+    def test_ledger_and_schedule_sources_follow_the_same_rule(self):
+        from apps.core.services import add_evidence
+        from tests.helpers import rev
+        case = self.case
+        for key, kind, field in (('ledger', 'ledger_source', 'accounting_period'), ('schedules', 'schedule_inventory', 'period')):
+            inputs, need = month_hub.source_for(case, PERIOD, key)
+            self.assertIsNone(inputs)
+            self.assertEqual((need['choices'], bool(need['upload'])), ([], key == 'ledger' or key == 'schedules'))
+            first = add_evidence(self.f['actor'], case.pk, kind, json.dumps({field: PERIOD, 'n': 1}), 'test', rev(case))
+            inputs, need = month_hub.source_for(case, PERIOD, key)
+            self.assertIsNone(need)
+            self.assertEqual(inputs['evidence_id'], first.pk)
+            add_evidence(self.f['actor'], case.pk, kind, json.dumps({field: PERIOD, 'n': 2}), 'test', rev(case))
+            inputs, need = month_hub.source_for(case, PERIOD, key)
+            self.assertIsNone(inputs)
+            self.assertEqual(len(need['choices']), 2)
+            # a record for another month never counts
+            add_evidence(self.f['actor'], case.pk, kind, json.dumps({field: '2026-08'}), 'test', rev(case))
+            self.assertEqual(len(month_hub.source_for(case, PERIOD, key)[1]['choices']), 2)
+
+    def test_what_just_changed_lists_who_did_what(self):
+        self.post('ppe/start')
+        hub = self.board(self.lead)
+        self.assertEqual(len(hub['changes']), 1)
+        self.assertEqual(hub['changes'][0]['what'], 'started the fixed asset schedule')
+        self.assertEqual(hub['changes'][0]['who'], self.lead.get_full_name() or self.lead.username)
+
+    def test_accounts_and_business_unit_sources_follow_the_same_rule(self):
+        from apps.core.services import add_evidence
+        from apps.finance.models import PayrollRequest, PayrollRun
+        from tests.helpers import rev
+        case, actor = self.case, self.f['actor']
+
+        # a supplied accounting source needs the database's unit envelope (covered by the analysis suites), so these rows are stood in
+        rows = []
+
+        class Query(list):
+            def select_related(self, *a): return self
+            def order_by(self, *a): return Query(sorted(self, key=lambda r: -r.pk))
+            def filter(self, **k): return self
+            def values_list(self, *a, **k): return []
+
+        class Manager:
+            def filter(self, **k): return Query(rows)
+
+        class Stub:
+            objects = Manager()
+
+        def source(day):
+            row = SimpleNamespace(pk=len(rows) + 1, entity=f'psl-{day}', actor=actor, created_at=timezone.now(),
+                                  extracted_at=timezone.now().replace(year=2026, month=10, day=day))
+            rows.append(row)
+            return row
+
+        def payroll(n, period):
+            proof = add_evidence(actor, case.pk, 'payroll_request', f'request {n}', 'test', rev(case))
+            request = PayrollRequest.objects.create(case=case, reference=f'pay-{n}', version=1, metadata={'period': period}, evidence=proof, actor=actor)
+            return PayrollRun.objects.create(request=request, kind='match', operation_key=f'k{n}', sha256='x' * 64, metadata={}, result={},
+                                             retain_until=timezone.now() + timedelta(days=30), actor=actor)
+
+        with patch.object(month_hub, 'FinanceSource', Stub), patch.object(month_hub, 'FinanceAdjustment', Stub):
+            self.three_cases(source, payroll)
+
+    def three_cases(self, source, payroll):
+        case = self.case
+        for key, make in (('accounts', source), ('units', None)):
+            # none: nothing to use, so the panel says what is needed (no choices)
+            inputs, need = month_hub.source_for(case, PERIOD, key)
+            self.assertIsNone(inputs)
+            self.assertEqual(need['choices'], [])
+            # one: used without asking
+            first = make(10) if make else payroll(1, PERIOD)
+            inputs, need = month_hub.source_for(case, PERIOD, key)
+            self.assertIsNone(need)
+            self.assertEqual(inputs['source_id'] if make else inputs['inputs']['payroll_id'], first.pk)
+            # several: a pick list with plain names, who added it and when
+            make(11) if make else payroll(2, PERIOD)
+            inputs, need = month_hub.source_for(case, PERIOD, key)
+            self.assertIsNone(inputs)
+            self.assertEqual(len(need['choices']), 2)
+            self.assertTrue(all(c['by'] and c['title'] and c['at'] for c in need['choices']))
+            picked = month_hub.source_for(case, PERIOD, key, need['choices'][1]['ref'])
+            self.assertIsNone(picked[1])
