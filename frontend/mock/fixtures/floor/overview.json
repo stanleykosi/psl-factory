@@ -26,5 +26,317 @@
       "title": "A line added later",
       "total": 5
     }
-  ]
+  ],
+  "revenue": {
+    "period": {
+      "key": "30d",
+      "from": "2026-10-25",
+      "to": "2026-11-23",
+      "days": 30,
+      "previous_from": "2026-09-25",
+      "previous_to": "2026-10-24"
+    },
+    "as_of": "2026-11-23T09:30:00Z",
+    "coverage": {
+      "connected": 1,
+      "total": 3,
+      "workspaces": 5,
+      "other_currency_left_out": 0
+    },
+    "totals": {
+      "received": {
+        "value": "8700000.00",
+        "previous": "6100000.00"
+      },
+      "invoiced": {
+        "value": "33840000.00",
+        "previous": "14800000.00"
+      },
+      "still_owed": {
+        "value": "25140000.00",
+        "previous": "11900000.00"
+      },
+      "overdue": {
+        "value": "17640000.00",
+        "previous": null
+      },
+      "signed": {
+        "value": "42000000.00",
+        "previous": "18500000.00"
+      },
+      "invoices_sent": 7,
+      "overdue_clients": 2,
+      "contracts_won": 2
+    },
+    "series": [
+      {
+        "day": "2026-10-25",
+        "received": "0.00",
+        "invoiced": "0.00",
+        "previous_received": "200000.00"
+      },
+      {
+        "day": "2026-10-26",
+        "received": "0.00",
+        "invoiced": "0.00",
+        "previous_received": "400000.00"
+      },
+      {
+        "day": "2026-10-27",
+        "received": "0.00",
+        "invoiced": "0.00",
+        "previous_received": "600000.00"
+      },
+      {
+        "day": "2026-10-28",
+        "received": "0.00",
+        "invoiced": "0.00",
+        "previous_received": "800000.00"
+      },
+      {
+        "day": "2026-10-29",
+        "received": "0.00",
+        "invoiced": "0.00",
+        "previous_received": "1000000.00"
+      },
+      {
+        "day": "2026-10-30",
+        "received": "450000.00",
+        "invoiced": "1033333.00",
+        "previous_received": "1233333.00"
+      },
+      {
+        "day": "2026-10-31",
+        "received": "900000.00",
+        "invoiced": "2066667.00",
+        "previous_received": "1466667.00"
+      },
+      {
+        "day": "2026-11-01",
+        "received": "1350000.00",
+        "invoiced": "3100000.00",
+        "previous_received": "1700000.00"
+      },
+      {
+        "day": "2026-11-02",
+        "received": "1800000.00",
+        "invoiced": "4133333.00",
+        "previous_received": "1933333.00"
+      },
+      {
+        "day": "2026-11-03",
+        "received": "2250000.00",
+        "invoiced": "5166667.00",
+        "previous_received": "2166667.00"
+      },
+      {
+        "day": "2026-11-04",
+        "received": "2700000.00",
+        "invoiced": "6200000.00",
+        "previous_received": "2400000.00"
+      },
+      {
+        "day": "2026-11-05",
+        "received": "3150000.00",
+        "invoiced": "7800000.00",
+        "previous_received": "2700000.00"
+      },
+      {
+        "day": "2026-11-06",
+        "received": "3600000.00",
+        "invoiced": "9400000.00",
+        "previous_received": "3000000.00"
+      },
+      {
+        "day": "2026-11-07",
+        "received": "4050000.00",
+        "invoiced": "11000000.00",
+        "previous_received": "3300000.00"
+      },
+      {
+        "day": "2026-11-08",
+        "received": "4500000.00",
+        "invoiced": "12600000.00",
+        "previous_received": "3600000.00"
+      },
+      {
+        "day": "2026-11-09",
+        "received": "4950000.00",
+        "invoiced": "14200000.00",
+        "previous_received": "3900000.00"
+      },
+      {
+        "day": "2026-11-10",
+        "received": "5400000.00",
+        "invoiced": "15800000.00",
+        "previous_received": "4200000.00"
+      },
+      {
+        "day": "2026-11-11",
+        "received": "5950000.00",
+        "invoiced": "18806667.00",
+        "previous_received": "4433333.00"
+      },
+      {
+        "day": "2026-11-12",
+        "received": "6500000.00",
+        "invoiced": "21813333.00",
+        "previous_received": "4666667.00"
+      },
+      {
+        "day": "2026-11-13",
+        "received": "7050000.00",
+        "invoiced": "24820000.00",
+        "previous_received": "4900000.00"
+      },
+      {
+        "day": "2026-11-14",
+        "received": "7600000.00",
+        "invoiced": "27826667.00",
+        "previous_received": "5133333.00"
+      },
+      {
+        "day": "2026-11-15",
+        "received": "8150000.00",
+        "invoiced": "30833333.00",
+        "previous_received": "5366667.00"
+      },
+      {
+        "day": "2026-11-16",
+        "received": "8700000.00",
+        "invoiced": "33840000.00",
+        "previous_received": "5600000.00"
+      },
+      {
+        "day": "2026-11-17",
+        "received": "8700000.00",
+        "invoiced": "33840000.00",
+        "previous_received": "5671429.00"
+      },
+      {
+        "day": "2026-11-18",
+        "received": "8700000.00",
+        "invoiced": "33840000.00",
+        "previous_received": "5742857.00"
+      },
+      {
+        "day": "2026-11-19",
+        "received": "8700000.00",
+        "invoiced": "33840000.00",
+        "previous_received": "5814286.00"
+      },
+      {
+        "day": "2026-11-20",
+        "received": "8700000.00",
+        "invoiced": "33840000.00",
+        "previous_received": "5885714.00"
+      },
+      {
+        "day": "2026-11-21",
+        "received": "8700000.00",
+        "invoiced": "33840000.00",
+        "previous_received": "5957143.00"
+      },
+      {
+        "day": "2026-11-22",
+        "received": "8700000.00",
+        "invoiced": "33840000.00",
+        "previous_received": "6028571.00"
+      },
+      {
+        "day": "2026-11-23",
+        "received": "8700000.00",
+        "invoiced": "33840000.00",
+        "previous_received": "6100000.00"
+      }
+    ],
+    "sources": [
+      {
+        "key": "pm-projects",
+        "title": "PM projects",
+        "subtitle": "Milestone invoices",
+        "connected": true,
+        "href": "/clients",
+        "setup_href": "/setup",
+        "figures": {
+          "received": {
+            "value": "8700000.00",
+            "previous": "6100000.00"
+          },
+          "invoiced": {
+            "value": "33840000.00",
+            "previous": "14800000.00"
+          },
+          "still_owed": {
+            "value": "25140000.00",
+            "previous": "11900000.00"
+          },
+          "overdue": {
+            "value": "17640000.00",
+            "previous": null
+          },
+          "signed": {
+            "value": "42000000.00",
+            "previous": "18500000.00"
+          },
+          "invoices_sent": 7,
+          "overdue_clients": 2,
+          "contracts_won": 2,
+          "clients": 5,
+          "projects": 5,
+          "workspaces": 5,
+          "other_currency": 0,
+          "limited": false,
+          "invoices_left_out": 0
+        },
+        "weekly": [
+          {
+            "week_start": "2026-10-26",
+            "received": "0.00",
+            "partial": false
+          },
+          {
+            "week_start": "2026-11-02",
+            "received": "2700000.00",
+            "partial": false
+          },
+          {
+            "week_start": "2026-11-09",
+            "received": "3600000.00",
+            "partial": false
+          },
+          {
+            "week_start": "2026-11-16",
+            "received": "2400000.00",
+            "partial": false
+          },
+          {
+            "week_start": "2026-11-23",
+            "received": "0.00",
+            "partial": true
+          }
+        ]
+      },
+      {
+        "key": "baas",
+        "title": "BaaS",
+        "subtitle": "Banking-as-a-service fees",
+        "connected": false,
+        "href": null,
+        "setup_href": "/setup",
+        "figures": null,
+        "weekly": []
+      },
+      {
+        "key": "subscriptions",
+        "title": "Product subscriptions",
+        "subtitle": "Recurring plans",
+        "connected": false,
+        "href": null,
+        "setup_href": "/setup",
+        "figures": null,
+        "weekly": []
+      }
+    ]
+  }
 }

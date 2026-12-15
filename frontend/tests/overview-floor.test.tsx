@@ -25,7 +25,7 @@ vi.mock('@/features/floor/support', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/floor/support')>()),
   webglAvailable: () => true,
 }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/overview', useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/overview', useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));
 
 const read = (path: string) => JSON.parse(readFileSync(join(__dirname, '../mock/fixtures', path), 'utf8'));
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

@@ -12,8 +12,10 @@ import { AppShell } from '@/shell/AppShell';
 
 process.env.TZ = 'Africa/Lagos';
 
+const nav = vi.hoisted(() => ({ search: '' }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/overview',
+  useSearchParams: () => new URLSearchParams(nav.search),
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }),
 }));
 
@@ -37,6 +39,7 @@ let calls: URL[];
 let media: Record<string, boolean>;
 
 beforeEach(() => {
+  nav.search = '';
   persona = 'finance_lead';
   overview = () => json(200, OVERVIEW);
   counts = () => json(200, COUNTS);
@@ -100,16 +103,16 @@ describe('success, with the live fixtures', () => {
     await open();
     expect(overviewCalls()).toHaveLength(1);
     expect(countsCalls()).toHaveLength(1);
-    expect(overviewCalls()[0].search).toBe('');
+    expect(overviewCalls()[0].search).toBe('?period=30d');
     expect(countsCalls()[0].search).toBe('');
   });
 
   it('shows UPDATED, the as_of time with WAT, floors in order with their open work, and each line with its total', async () => {
     await open();
-    const eyebrow = document.querySelector('.overview__eyebrow')!;
-    expect(eyebrow.textContent).toBe('FACTORY FLOOR · UPDATED 23 Nov 10:30 WAT');
-    expect(eyebrow.querySelector('time')!.getAttribute('datetime')).toBe('2026-11-23T09:30:00Z');
-    expect(screen.getByRole('heading', { level: 1, name: 'Factory floor' })).toBeTruthy();
+    const work = screen.getByRole('region', { name: 'Work in progress' });
+    expect(work.querySelector('.ov-foot')!.textContent).toContain('as of 23 Nov 10:30 WAT');
+    expect(work.querySelector('time')!.getAttribute('datetime')).toBe('2026-11-23T09:30:00Z');
+    expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
     expect(floorBlocks().map((b) => [b.querySelector('.overview__name')!.textContent, b.querySelector('.overview__open-total')!.textContent])).toEqual([
       ['Pre-sale', '4 open work'],
       ['Invoices', '4 open work'],
@@ -142,9 +145,9 @@ describe('success, with the live fixtures', () => {
       ['IN PROGRESS', '10'],
       ['NEED A PERSON', '4'],
       ['STOPPED', '1'],
-      ['VERIFIED THIS MONTH', '3'],
+      ['VERIFIED', '3'],
     ]);
-    expect(document.querySelector('.overview__total small')!.textContent).toBe('Nov 2026');
+    expect(screen.getByText('outputs checked, Nov 2026')).toBeTruthy();
     expect(screen.getByText('Counted from all 15 items you can see')).toBeTruthy();
     expect(screen.getByText(/^Open work is work you can see that isn’t verified or cancelled\. Station figures come from your most recent items and can be lower than the total\./)).toBeTruthy();
   });
@@ -191,7 +194,7 @@ describe('success, with the live fixtures', () => {
     await open();
     const place = screen.getByRole('region', { name: 'All exceptions · everyone’s' });
     expect(within(place).getByRole('link', { name: 'See all exceptions' }).getAttribute('href')).toBe('/exceptions');
-    expect(linesSection()!.nextElementSibling).toBe(place);
+    expect(place.compareDocumentPosition(linesSection()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -409,7 +412,7 @@ describe('staying current', () => {
     await act(async () => releaseA());
     for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => realImmediate(r)));
     expect(tiles()[0]).toEqual(['IN PROGRESS', '99']);
-    expect(document.querySelector('.overview__eyebrow')!.textContent).toBe('FACTORY FLOOR · UPDATED 23 Nov 10:31 WAT');
+    expect(screen.getByRole('region', { name: 'Work in progress' }).querySelector('time')!.getAttribute('datetime')).toBe('2026-11-23T09:31:00Z');
   });
 });
 
@@ -429,39 +432,34 @@ describe('the 3D option follows reduced motion, WebGL and width', () => {
     expect(screen.getByText('This device can’t show the 3D floor, so it’s shown flat.')).toBeTruthy();
   });
 
-  it('phone: the Updated line above the title, two-figure summary, coverage, rows, no switch and no hint', async () => {
+  it('phone: the title and subtitle, the lines as cards, no switch and no hint', async () => {
     media['(max-width: 719.98px)'] = true;
     await open();
     expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
     expect(document.querySelector('.overview__hint')).toBeNull();
-    const h1 = screen.getByRole('heading', { level: 1 });
-    expect(h1.closest('header')!.nextElementSibling!.textContent).toBe('10 in progress · 4 need a person');
-    expect(h1.closest('header')!.nextElementSibling!.nextElementSibling!.textContent).toBe('Counted from all 15 items you can see');
-    expect(tiles()).toHaveLength(0);
-    expect(h1.closest('header')!.previousElementSibling!.textContent).toBe('FACTORY FLOOR · UPDATED 23 Nov 10:30 WAT');
+    expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
+    expect(tiles()).toHaveLength(4);
     expect(lineRows()).toHaveLength(5);
   });
 
-  it('phone, limited: the summary reads "at least N"', async () => {
+  it('phone, limited: the totals read "at least N"', async () => {
     media['(max-width: 719.98px)'] = true;
     counts = () => json(200, { ...COUNTS, limited: true, evaluated: 50 });
     await open();
-    expect(document.querySelector('.overview__summary')!.textContent).toBe('at least 10 in progress · at least 4 need a person');
+    expect(tiles().map(([, v]) => v)).toEqual(['at least 10', 'at least 4', 'at least 1', 'at least 3']);
   });
 
-  it('phone, counts failed: the summary is replaced by "Totals are not available yet."', async () => {
+  it('phone, counts failed: the totals are replaced by "Totals are not available yet."', async () => {
     media['(max-width: 719.98px)'] = true;
     counts = () => json(503, ERR);
     await open();
-    expect(document.querySelector('.overview__summary')).toBeNull();
+    expect(tiles()).toHaveLength(0);
     expect(screen.getByText(NOT_YET)).toBeTruthy();
   });
 
-  it('desktop: the eyebrow shows above the title and the View switch shows with Flat checked', async () => {
+  it('desktop: the title row carries the subtitle and the View switch shows with Flat checked', async () => {
     await open();
-    const eyebrow = document.querySelector('.overview__eyebrow')!;
-    const h1 = screen.getByRole('heading', { level: 1 });
-    expect(eyebrow.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/^Leadership and Finance · every revenue source/)).toBeTruthy();
     const [flat, floor] = within(screen.getByRole('radiogroup', { name: 'View' })).getAllByRole('radio');
     expect([flat.textContent, floor.textContent, flat.getAttribute('aria-checked')]).toEqual(['Flat', '3D floor', 'true']);
   });
