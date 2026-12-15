@@ -16,8 +16,8 @@ Choose the organisation workspace and a month as Finance Lead. In **Prepare repo
 
 | Report | The system can use | Still needs review or another source |
 | --- | --- | --- |
-| Management accounts | Opening and closing trial balances, signed monthly income and expenses, balance sheet and historical cash controls | Customer sales, payroll split, targets and the split of actual cash movements. Confirm positions and expense groups in the report. |
-| Business-unit financials | The same sales checks, confirmed expenses and salary controls | Which unit earned each sale, which unit carried a cost and how each shared amount is divided |
+| Management accounts | Signed monthly sales and costs, opening and closing balances, balance sheet and historical cash checks | Confirm the sales breakdown, positions and expenses. Provide team pay, monthly targets and cash adjustments. |
+| Business-unit financials | The same reviewed sales, confirmed expenses and salary controls | Which unit earned each sale, which unit carried a cost and how each shared amount is divided |
 | Receivables | Candidate customer control balances, counts of invoices, payments, credits and ageing details | Select the control accounts and match the outstanding bills and settlements by customer and invoice. A deposit or a journal entry does not prove that a particular bill was settled. |
 | Cash forecast | The bank balances at the close of the day before the plan begins | Select the spendable accounts and supply dated plans for five months. Link confirmed receivables for collections already in the system. |
 
@@ -26,6 +26,22 @@ Choose the organisation workspace and a month as Finance Lead. In **Prepare repo
 A closed schedule can replace a file for the same input. Its version records the account choices, reading, source fingerprint and reviewer. Confirmation restarts the affected work. The workbook records the source version. A changed read withholds stale amounts until checked again. A newer manual extract can replace that schedule. An unavailable provider does not prevent file intake.
 
 Posted income checks the sales breakdown. Adding both would count the same work twice. The company cash flow statement checks past bank movements, while the management report also tracks placements. The next five months still need expected dates. Chidi can explain a missing input before a draft is ready. The external model receives source types and coverage states for preparation. The scoped Finance service computes the amounts and checks.
+
+### Confirm posted sales once
+
+Use **Connected books → Sales by customer and unit**. The private sheet is available when every year-to-date income posting matches a unique report line and the signed postings agree with each account in each month. A line with no supported breakdown stays open. The ordinary complete sales file remains available for adjusting entries, empty months and sources outside the books.
+
+1. Download the sheet for the intended period. Include descriptions only if needed for your private review. Check those descriptions against the source records. They do not establish a customer, team or delivery date.
+2. Confirm customer, product, business unit and date earned. Use the lists in columns G and H. The displayed posting date is a starting point. If a sale belongs in another month, use the complete adjusted sales file.
+3. To split a posting, copy the row and divide **Share NGN** between the copies. Preserve the journal, line, date posted, original amount and reference. Every part must have the original sign. The shares must add back exactly, including reductions.
+4. A checked fee can support one share. Enter its reference under **Activity**. If the operational team differs from the reporting unit, give the supporting classification reference in column M. A fee mismatch blocks the dependent figures.
+5. Upload the completed sheet in **Confirm the breakdown** and record what you checked. This creates one reviewed sales source for management accounts and unit financials. The **Source sales** tab traces it to journal lines. An identical posting can carry the last checked customer split forward for confirmation. A changed entry requires a new check.
+
+### Correct a signed report
+
+Select **Update records** on the latest approved copy. For connected books, **Refresh books** rechecks the underlying data. This action alone cannot issue a replacement or call the model for another review. Confirm changed schedules, link missing invoices or replace a complete file. **Prepare corrected draft** uses the current evidence and requires submission and a fresh approval. An unchanged source set cannot issue another edition. The approved file remains in **Report history**.
+
+A submitted report must be returned before its approval can continue with corrections. A correction to customer balances may change next month's forecast. Recheck that plan against the latest approved receivables. Check related company and unit figures together.
 
 ## Invoice checks
 

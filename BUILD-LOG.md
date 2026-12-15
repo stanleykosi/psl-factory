@@ -1,5 +1,11 @@
 # Build progress log
 
+## 15 December 2026 · Sales and invoice handoffs
+
+Linked issued invoices across the company to receivables with project access, an explicit coverage decision, duplicate checks, versioned sources and a new check on applied cash. Retained the existing invoice list address and added a route back from the document. Verified the register and subsequent forecast in the design application.
+
+Added signed sales from balanced journal entries, a complete monthly comparison, a private review workbook, carry-forward of unchanged splits and a single shared input. Kept descriptions optional and out of the saved sales rows. Updated the live contract, client types and handoff. Separated reading the books after approval from preparing a replacement. An approved version stays immutable.
+
 ## 14 December 2026 · Accepted usage and signed project billing
 
 ### Finance close, sales attribution and invoice handoff
