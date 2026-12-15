@@ -100,6 +100,7 @@ def compiled(case,period,selected,*,manual_numbers=()):
         if r['type']=='registered':
             from .invoice_sends import amounts
             bill['breakdown'] = amounts(inv)
+            bill['work_reference'] = inv.reference
         bills.append(bill)
 
     def amount_event(issue_id,when,ref,signed,kind):
@@ -121,3 +122,24 @@ def compiled(case,period,selected,*,manual_numbers=()):
             Q(cashreversal__created_at__lt=end)|Q(lot__cashreversal__created_at__lt=end)).order_by('pk'):
         amount_event(item.issue_id,item.created_at,f'Auto allocation {item.pk}',item.amount,'receipt')
     return bills,events,problems
+
+
+def source_rows(source, batch, columns, resolved):
+    """Keep the selection digest, but show what the register actually contributed."""
+    if source=='settlements' and batch.records[0].get('registered_for'):
+        # The marker means "no other file". It says nothing about money paid.
+        return columns, resolved or [dict(date=batch.records[0]['date'],
+            reference='No applied payments or accepted corrections in the selected records')]
+    if source!='bills' or not project_ids(batch):
+        return columns, batch.records
+    issued = {r['issue_id']:r for r in resolved if r['type']=='registered'}
+    rows = []
+    for row in batch.records:
+        item = issued.get(row.get('issue_id'))
+        if item is None:
+            rows.append(row)
+            continue
+        detail = item['breakdown']
+        rows.append(dict(row, due=item['due'], amount=detail['net'], tax=detail['tax'],
+                         issued_gross=item['amount'], work_reference=item['work_reference']))
+    return columns + ['issued_gross','work_reference'], rows

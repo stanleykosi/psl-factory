@@ -87,6 +87,13 @@ class CompanyRegisterTests(TestCase):
         self.assertEqual(run.rows['settlements'][0]['amount'],'10.00')
         self.assertFalse(all(c['passed'] for c in run.result['checks']))
         self.assertEqual(run.result['debts'][0]['amount'],money(self.issue.invoice.amount-Decimal('10')))
+        run.render()
+        payment = run.layout.sheets['Source settlements'][3]
+        self.assertEqual(payment['B'], run.rows['settlements'][0]['reference'])
+        self.assertEqual(payment['F'], Decimal('10.00'))
+        row = run.layout.sheets['Source bills'][3]
+        self.assertEqual(row['I'],self.issue.invoice.amount)
+        self.assertEqual(row['J'],self.issue.invoice.reference)
 
     def test_access_is_checked_for_listing_replay_edition_export_and_forecast(self):
         data=self.selection()
