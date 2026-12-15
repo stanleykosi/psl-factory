@@ -76,6 +76,37 @@ class ConsentTests(GrantFixture, TestCase):
             self.assertEqual(self.client.post(BASE + path, {}, content_type='application/json').status_code, 403)
         self.assertEqual(self.client.get(BASE).status_code, 403)
 
+    def test_status_records_only_what_the_connection_and_reads_hold(self):
+        status = self.client.get(BASE).json()
+        self.assertEqual((status['status'], status['can_manage'], status['sample']), ('disconnected', True, True))
+        for key in ('company_name', 'connected_by', 'connected_at', 'access_until', 'disconnected_at', 'reads'):
+            self.assertIsNone(status[key])
+        self.assertFalse(status['waiting_at_intuit'])
+        self.start()
+        self.assertTrue(self.client.get(BASE).json()['waiting_at_intuit'])
+        self.connect()
+        status = self.client.get(BASE).json()
+        self.assertEqual((status['company_name'], status['connected_by']), ('Sample', self.admin.get_full_name() or self.admin.username))
+        self.assertTrue(status['access_until'])
+        self.assertTrue(status['connected_at'])
+        self.assertFalse(status['waiting_at_intuit'])
+        self.assertEqual(status['reads'], {'invoices': None, 'company': None, 'receivables': None})
+        with patch.object(provider, 'fetch', return_value={}):
+            gone = self.client.post(BASE + '/disconnect', {}, content_type='application/json').json()
+        self.assertEqual((gone['status'], gone['company_name'], gone['connected_at'], gone['reads']), ('disconnected', None, None, None))
+        self.assertEqual(gone['disconnected_by'], status['connected_by'])
+        self.assertTrue(gone['disconnected_at'])
+
+    def test_a_member_who_is_not_an_admin_reads_status_but_cannot_change_it(self):
+        self.connect()
+        with patch.object(oauth.primary_roles, 'is_admin', return_value=False):
+            status = self.client.get(BASE).json()
+            self.assertEqual((status['can_manage'], status['status'], status['company_name']), (False, 'connected', 'Sample'))
+            self.assertEqual((status['redirect_uri'], status['missing']), (None, []))
+            for path in ('/authorize', '/disconnect'):
+                self.assertEqual(self.client.post(BASE + path, {}, content_type='application/json').status_code, 403)
+        self.assertEqual(IntuitConnection.objects.get().status, 'connected')
+
     def test_missing_key_is_an_explicit_hold(self):
         with patch.dict('os.environ', {'PSL_QBO_CLIENT_SECRET': ''}):
             self.assertEqual(self.client.get(BASE).json()['missing'], ['PSL_QBO_CLIENT_SECRET'])
