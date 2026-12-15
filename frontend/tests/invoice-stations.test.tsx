@@ -84,7 +84,7 @@ function ready(): Readback {
         milestone: 'Pilot live was marked complete by Camala Chelsea.',
         line: 'What the invoice PDF prints.',
         amount: '40% of the signed SOW’s ₦28,600,000.00, exactly as signed. No tax is added.',
-        due: 'Pilot live was planned to end Fri 16 Apr 2027; sent after that, it is due the day it is sent.',
+        due: 'Pilot live was planned to end Fri 16 Apr 2027. If the invoice is issued later, it is due on the issue date.',
         number: 'Given when the invoice is approved and issued.',
         payment_instructions: 'PSL’s bank details for client payments are not set yet.',
       },
@@ -426,14 +426,15 @@ describe('Paid', () => {
     expect(screen.getAllByText(/PSL to confirm what happens to an overpayment/).length).toBeGreaterThan(0);
   });
 
-  it('overdue: red with the days, who was alerted, and a reminder to draft', async () => {
+  it('overdue: red with the days, who can follow up, and a reminder to draft', async () => {
     forYou = true;
     await open(sent('overdue'), /Sent, not paid/);
     expect(screen.getAllByText('OVERDUE · 3 DAYS').length).toBeGreaterThan(0);
     expect(within(bar()).getAllByRole('listitem')[2].textContent).toBe('03PaidOverdue · 3 days');
-    expect(screen.getByText('Who has been told · The day after it was due'.split(' · ')[0])).toBeTruthy();
+    expect(screen.getByText('Who can follow up')).toBeTruthy();
+    expect(screen.queryByText(/Finance was alerted|Who has been told/)).toBeNull();
     expect(screen.getByText('Bisi Ade · Finance')).toBeTruthy();
-    expect(screen.getAllByText(/PSL-INV-2027-0001 for ₦11,440,000 was due Fri 16 Apr and isn’t marked paid/).length).toBe(2);
+    expect(screen.getAllByText(/PSL-INV-2027-0001 was due Fri 16 Apr\. ₦11,440,000 is still owed/).length).toBe(2);
     fireEvent.click(within(receipt()).getByRole('button', { name: 'Draft a reminder' }));
     expect(push).toHaveBeenCalledWith(`/finance/payments/${CASE}/invoices/77/reminder`);
   });

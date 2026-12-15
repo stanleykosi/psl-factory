@@ -66,7 +66,7 @@ def work_timeline(works, page_number):
 
 def finance_facts(actor, case, *, milestones_only=False):
     """Contract stages, invoices delivered and the next milestone. With milestones_only (D-213: the PMO Lead, who
-    completes milestones, sees the stage count and the next milestone), it needs milestone.complete and reads no invoices."""
+    completes milestones, sees the stage count and the next milestone), it needs milestone.complete and shows no invoice numbers, payment dates or amounts."""
     from apps.core.read_budget import ReadBudget
     from apps.finance.models import BillingCoverage
     from apps.finance.project_money import STAGES, expected_milestone, invoice_rows, terms
@@ -77,7 +77,8 @@ def finance_facts(actor, case, *, milestones_only=False):
         with limit_queries(260):
             stages, _, coverage_id, _ = terms(case)
             coverage = BillingCoverage.objects.filter(case=case, pk=coverage_id).first() if coverage_id else None
-            delivered = None if milestones_only else sum(hasattr(item, 'invoicedelivery') for item in invoice_rows(actor, case, ReadBudget()))
+            delivered = None if milestones_only else sum(
+                item.client_sent_on is not None for item in invoice_rows(actor, case, ReadBudget()))
             next_milestone = None
             if coverage:
                 completions = Milestone.objects.filter(case=case, evidence__in=public_evidence(case.evidence.all()))
@@ -125,7 +126,9 @@ def engagement_facts(actor, case):
             return {}
     except (ValidationError, PermissionDenied):
         return {}
-    facts = {'route': source.data['route'], 'reference': source.data['reference']}
+    # Earlier captures can have a route without a separate project reference.
+    # Keep a missing identifier unknown without losing the other project facts.
+    facts = {'route': source.data.get('route') or None, 'reference': source.data.get('reference') or None}
     try:
         assignment = engagement.current_assignment(case)
         if public_evidence(case.evidence.filter(pk=assignment.evidence_id)).exists():

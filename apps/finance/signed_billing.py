@@ -7,8 +7,8 @@ service writes the record with its own audit event ("created automatically from 
 
 Each billing stage is one invoice. The stage billed on signing is ready to prepare as soon as the record exists; every other
 stage is ready when PMO completes the milestone the confirmed plan puts it on, and only those milestones reach Finance.
-An invoice is due on its milestone's planned end date (the date Planning shows), or on the day it is sent when that is later;
-a stage billed on signing is due on the signing date, or the send date if later. There is no payment window, payment term
+An invoice is due on its milestone's planned end date (the date Planning shows), or on the issue date if later.
+A stage billed on signing is due on the signing date, or the issue date if later. There is no payment window, payment term
 or late fee (design engineer, 13 Dec 2026). The invoice bills the signed amount exactly and adds no tax.
 
 Finance still prepares the invoice, the Finance Lead approves it, and recording payment stays Finance's.
@@ -327,8 +327,8 @@ def _result(coverage, value, snapshot):
             findings.append(f'“{stage["name"]}” is billed on signing; it has no milestone hand-off.')
     elif snapshot['handoff'] is None or snapshot['stage_milestone'] is None:
         findings.append(f'“{stage["name"]}” bills when its milestone is complete; choose that milestone from Finance’s inbox.')
-    # Due on the planned date (the signing for the stage billed on signing), or on the day it is prepared and sent if later.
-    # No planned start on the engagement leaves no planned date: the invoice is then due on the day it is sent.
+    # 'sent' is the historical stored basis for a date floored at issue.
+    # Keep the stored key stable. A later copy does not move the due date.
     due = max(plan, prepared) if plan else prepared
     basis = 'signing' if stage['on_signing'] and plan >= prepared else 'planned_end' if plan and plan >= prepared else 'sent'
     return {'status': 'held' if findings else 'prepared', 'findings': findings,
@@ -389,12 +389,12 @@ def ensure_current(row):
 
 
 def due(invoice, issue=None):
-    """When a stage invoice is due: its date, or the day it was sent if that is later (no payment window)."""
+    """The registered due date stays fixed when Finance later dispatches a copy."""
     issue = issue if issue is not None else InvoiceIssue.objects.filter(invoice=invoice).first()
-    sent = timezone.localdate(issue.created_at) if issue else None
-    if invoice.preparation.kind != KIND or sent is None:
+    issued = timezone.localdate(issue.created_at) if issue else None
+    if invoice.preparation.kind != KIND or issued is None:
         return invoice.due_date
-    return max(invoice.due_date, sent) if invoice.due_date else sent
+    return max(invoice.due_date, issued) if invoice.due_date else issued
 
 
 def invoices_by_stage(coverage, invoices):
@@ -486,5 +486,7 @@ def stage_invoice(invoice):
 
 def latest_invoices(coverage):
     """Every invoice of this record's stages, newest first (for readers who see no invoice list of their own)."""
-    return list(Invoice.objects.filter(case=coverage.case, preparation__coverage=coverage, preparation__kind=KIND)
-                .select_related('preparation', 'invoiceissue').order_by('-pk')[:40])
+    from .invoice_numbers import with_register
+
+    rows = Invoice.objects.filter(case=coverage.case, preparation__coverage=coverage, preparation__kind=KIND)
+    return list(with_register(rows).select_related('preparation').order_by('-pk')[:40])

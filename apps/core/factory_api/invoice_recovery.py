@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.evidence_access import INVOICE_MILESTONE_PROOF
+from apps.finance import invoice_numbers
 from apps.identity.services import require
 from apps.workflows import factory, factory_invoice_cancellation as cancellation, factory_invoice_information as information
 from apps.workflows import factory_invoice_intake as intake
@@ -173,7 +174,7 @@ def attach_proof(http, work_id, *, body):
 
 
 def issued_payload(invoice, at):
-    return {'id': invoice.pk, 'reference': invoice.reference, 'issued_at': at}
+    return {'id': invoice.pk, 'reference': invoice_numbers.reference(invoice), 'issued_at': at}
 
 
 @endpoint(response=obj({'revision': REVISION, 'case_revision': REVISION, 'can_stop': BOOLEAN,

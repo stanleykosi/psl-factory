@@ -14,7 +14,8 @@ from apps.core.models import ClientContactRevision
 from apps.core.presentation import workspace_name
 from apps.core.read_observation import read_observation
 from apps.identity.factory_access import project_actions, project_cases
-from apps.finance import hr_workspace, month_end, project_money
+from apps.finance import hr_workspace, invoice_numbers, month_end, project_money
+from apps.finance.rules import amount_text
 from apps.identity.services import active_case_grants
 from apps.policy.role_assignments import invoice_delegation_source
 from apps.workflows.factory_definitions import DEFINITIONS
@@ -124,8 +125,8 @@ COUNTS = {'type': 'integer', 'minimum': 0}
 TAB_LINK = obj({**LINK['properties'], 'api_url': TEXT})
 JOURNEY_FACTS = obj({'total': COUNTS, 'waiting': COUNTS, 'stopped': COUNTS,
     'finance': nullable(obj({'stages': nullable(COUNTS), 'delivered': nullable(COUNTS),
-        'next': nullable(TEXT), 'limited': BOOLEAN, 'billing': invoice_states.STAGES,
-        'record': nullable(invoice_states.RECORD)}, optional=('billing', 'record'))),
+        'next': nullable(TEXT), 'limited': BOOLEAN, 'can_read_invoices': BOOLEAN, 'billing': invoice_states.STAGES,
+        'record': nullable(invoice_states.RECORD)}, optional=('billing', 'record', 'can_read_invoices'))),
     'engagement': nullable(obj({'route': TEXT, 'reference': TEXT, 'manager': nullable(TEXT)}))})
 
 
@@ -154,7 +155,7 @@ def project(request, case_id):
         'next_page': page.next_page_number() if page.has_next() else None, 'as_of': journey['as_of'],
         'facts': {**{key: journey[key] for key in ('total', 'waiting', 'stopped')},
                   'finance': {**{key: finance.get(key) for key in ('stages', 'delivered', 'next')},
-                              'limited': finance.get('limited', False),
+                              'limited': finance.get('limited', False), 'can_read_invoices': 'finance.read' in grants,
                               'billing': invoice_states.stages(finance.get('billing', [])),
                               'record': invoice_states.record(finance.get('record'))} if finance is not None else None,
                   'engagement': {**engagement, 'manager': engagement.get('manager')} if engagement else None},
@@ -288,9 +289,9 @@ def money(request, case_id):
          'completed_at': row['completion'].completed_at if row['completion'] else None,
          'missing_reason': row['missing_reason'], 'invoices': [
              {**{field: invoice[field] for field in ('reference', 'version', 'currency', 'at', 'status')},
-              'id': invoice['invoice'].pk, 'paid': str(invoice['paid']) if invoice['paid'] is not None else None,
+              'id': invoice['invoice'].pk, 'paid': amount_text(invoice['paid']),
               'api_url': f"/api/v1/projects/{case.pk}/billing-invoices/{invoice['invoice'].pk}",
-              'owed': str(invoice['owed']) if invoice['owed'] is not None else None,
+              'owed': amount_text(invoice['owed']),
               'state': invoice_states.payload(invoice['state'])}
              for invoice in row['invoices']
          ], 'sources': [money_source(case, source) for source in row['sources']],
@@ -350,11 +351,11 @@ def billing_invoice(request, case_id, invoice_id):
     issue = getattr(row, 'invoiceissue', None)
     delivery = getattr(row, 'invoicedelivery', None)
     root = f'/api/v1/projects/{case.pk}'
-    return {'document': invoice_document(row), 'id': row.pk, 'reference': row.reference, 'version': row.version, 'currency': row.currency,
+    return {'document': invoice_document(row), 'id': row.pk, 'reference': invoice_numbers.reference(row), 'version': row.version, 'currency': row.currency,
             'printable': invoice_dispatch.printable(actor,row,issue),
             'issued_at': issue.created_at if issue else None, 'delivered_at': delivery.created_at if delivery else None,
-            'amount': str(row.amount), 'paid': str(paid) if paid is not None else None,
-            'owed': str(owed) if owed is not None else None, 'preparation_id': row.preparation_id,
+            'amount': amount_text(row.amount), 'paid': amount_text(paid),
+            'owed': amount_text(owed), 'preparation_id': row.preparation_id,
             'issue_id': issue.pk if issue else None, 'delivery_id': delivery.pk if delivery else None,
             'payments_url': f'{root}/invoices/{issue.pk}/payments' if issue else None,
             'corrections_url': f'{root}/financial-corrections'}

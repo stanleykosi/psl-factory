@@ -14,6 +14,18 @@ def decimal(value,*,nonnegative=False,positive=False):
 
 def number(n):return None if n is None else format(n,'f')
 
+
+def amount_text(value):
+    """Display exact money without exponents or rounding. Keep signed evidence unchanged."""
+    if value is None:
+        return None
+    value = Decimal(value)
+    if value == 0:
+        return '0.00'
+    whole, _, fraction = format(value, 'f').partition('.')
+    return whole + '.' + fraction.rstrip('0').ljust(2, '0')
+
+
 def total(values):
     values=list(values)
     if not values or any(v is None for v in values):return None

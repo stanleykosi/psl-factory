@@ -5,13 +5,13 @@ from django.utils import timezone
 from apps.core.services import lock_case,event,bump
 from .billing import digest
 from .rules import number
-from . import cash
+from . import cash, invoice_numbers, signed_billing
 from .models import Invoice,InvoiceIssue,InvoiceJob,CashReceipt,CashVerification,CashAssignment,CashAllocation,CashReversal,ReceivableSnapshot
 from apps.policy.services import resolve,reference_values
 
 
 def facts(case):
-    issues=list(InvoiceIssue.objects.filter(invoice__case=case).select_related('invoice__preparation__coverage'))
+    issues=list(InvoiceIssue.objects.filter(invoice__case=case).select_related('invoice__preparation__coverage','number'))
     receipts=list(CashReceipt.objects.filter(case=case));lots=list(CashVerification.objects.filter(receipt__case=case).select_related('receipt'))
     assignments=list(CashAssignment.objects.filter(receipt__case=case).order_by('pk'));allocs=list(CashAllocation.objects.filter(lot__receipt__case=case))
     reversals=list(CashReversal.objects.filter(actor__isnull=False).filter(lot__receipt__case=case))+list(CashReversal.objects.filter(allocation__lot__receipt__case=case))
@@ -47,10 +47,11 @@ def calculate(case,as_of):
             g=group(cov.customer,cov.contract,i.currency,i.amount_basis)
             if open_ is None:g['receivable']=None
             elif g['receivable'] is not None:g['receivable']+=open_
-            overdue=None if not overdue_enabled or i.due_date is None or open_ is None else open_ if i.due_date<as_of else Decimal(0)
+            due=signed_billing.due(i,issue)
+            overdue=None if not overdue_enabled or due is None or open_ is None else open_ if due<as_of else Decimal(0)
             if overdue is None:g['overdue']=None
             elif g['overdue'] is not None:g['overdue']+=overdue
-            rows.append({'invoice':i.pk,'issue':issue.pk,'reference':i.reference,'face':number(i.amount),'adjusted_face':number(face),'voided':state(issue)['voided'],'allocated':number(applied),'open':number(open_),'overdue':number(overdue),'due_date':i.due_date.isoformat() if i.due_date else None,'currency':i.currency,'amount_basis':i.amount_basis})
+            rows.append({'invoice':i.pk,'issue':issue.pk,'reference':invoice_numbers.reference(i),'face':number(i.amount),'adjusted_face':number(face),'voided':state(issue)['voided'],'allocated':number(applied),'open':number(open_),'overdue':number(overdue),'due_date':due.isoformat() if due else None,'currency':i.currency,'amount_basis':i.amount_basis})
         unmatched=[]
         for lot in lots:
             v=cash.lot_payload(lot);active=lot.pk not in reversed_lots;value=lot.amount if active else Decimal(0)

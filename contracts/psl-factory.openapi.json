@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.130.0",
+    "version": "1.131.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -28065,6 +28065,7 @@
                                     "waiting",
                                     "ready",
                                     "draft",
+                                    "issued",
                                     "sent",
                                     "overdue",
                                     "part_paid",
@@ -28635,6 +28636,7 @@
                                           "waiting",
                                           "ready",
                                           "draft",
+                                          "issued",
                                           "sent",
                                           "overdue",
                                           "part_paid",
@@ -29717,6 +29719,7 @@
                             "waiting",
                             "ready",
                             "draft",
+                            "issued",
                             "sent",
                             "overdue",
                             "part_paid",
@@ -93694,6 +93697,7 @@
                                   "waiting",
                                   "ready",
                                   "draft",
+                                  "issued",
                                   "sent",
                                   "overdue",
                                   "part_paid",
@@ -94962,6 +94966,9 @@
                                 "limited": {
                                   "type": "boolean"
                                 },
+                                "can_read_invoices": {
+                                  "type": "boolean"
+                                },
                                 "billing": {
                                   "type": "array",
                                   "items": {
@@ -95028,6 +95035,7 @@
                                               "waiting",
                                               "ready",
                                               "draft",
+                                              "issued",
                                               "sent",
                                               "overdue",
                                               "part_paid",
@@ -95653,6 +95661,7 @@
                                         "waiting",
                                         "ready",
                                         "draft",
+                                        "issued",
                                         "sent",
                                         "overdue",
                                         "part_paid",
@@ -95885,6 +95894,7 @@
                                       "waiting",
                                       "ready",
                                       "draft",
+                                      "issued",
                                       "sent",
                                       "overdue",
                                       "part_paid",

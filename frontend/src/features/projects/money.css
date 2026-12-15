@@ -102,3 +102,26 @@
 /* F-71: one line per invoice in the invoice and paid cells */
 .money__block { display: block; }
 .money__doc { display: block; font-size: var(--text-hint-size); }
+
+/* Keep project invoices outside the signed agreement's totals. */
+.money__body + .money__register { margin-top: var(--space-4); }
+.money__register .money__recordhead { flex-wrap: wrap; font-size: 14px; }
+.money__bill {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-14px);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.money__bill + .money__bill { border-top: var(--rule-thin) solid var(--rule-soft); }
+.money__billname, .money__billstate, .money__billvalue { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.money__billname, .money__billvalue { font-weight: 600; }
+.money__bill .money__sub { font-family: var(--font-sans); font-weight: 400; }
+.money__billvalue { align-items: flex-end; font-family: var(--font-mono); text-align: right; }
+.money__billstate .money__tag { white-space: normal; }
+@media (max-width: 719.98px) {
+  .money__bill { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .money__billvalue { align-items: flex-start; text-align: left; }
+}

@@ -142,6 +142,43 @@ class ServiceInvoiceJourney(TransactionTestCase):
         self.assertIn('NGN 2 per request',summary)
         self.assertIn('NGN 20.00',summary)
         self.assertNotIn('U1-C2',summary)
+        # All downstream reads use the number from the PDF. The original
+        # reference remains searchable and the immutable preparation stays intact.
+        from apps.finance import invoice_numbers, payments_overview
+        self.client.force_login(owner)
+        registered = issue.number.number
+        self.assertNotEqual(registered, work.invoice.reference)
+        path = f'/api/v1/projects/{case.pk}'
+        for term in (work.invoice.reference, registered.lower()):
+            payment_list = self.client.get('/api/v1/payments',{'q':term})
+            self.assertEqual(payment_list.status_code,200,payment_list.content[:250])
+            matched, = payment_list.json()['items']
+            self.assertEqual((matched['reference'],matched['issue_id']), (registered,issue.pk))
+            self.assertEqual(matched['invoice_state']['code'], 'issued')
+        with self.assertNumQueries(1):
+            listed = list(payments_overview.invoice_rows(Case.objects.filter(pk=case.pk),registered,None))
+            self.assertEqual([(invoice_numbers.reference(i),invoice_numbers.sent_on(i)) for i in listed],[(registered,None)])
+        detail = self.client.get(f'{path}/billing-invoices/{work.invoice_id}').json()
+        self.assertEqual(detail['reference'], registered)
+        self.assertEqual(detail['printable']['number'],registered)
+        money = self.client.get(path+'/money',{'figure':f'invoice-{work.invoice_id}'}).json()['items']
+        self.assertEqual(len(money),1)
+        self.assertFalse(money[0]['contract_stage'])
+        self.assertEqual(money[0]['invoices'][0]['reference'],registered)
+        self.assertEqual(money[0]['invoices'][0]['status'],'Issued')
+        for shown in (detail, money[0]['invoices'][0], money[0]['invoices'][0]['state']):
+            self.assertEqual((shown['paid'], shown['owed']), ('0.00', '20.00'))
+        self.assertIn(registered,[s['reference'] for s in money[0]['sources'] if s['kind']=='invoice'])
+        issue_url = f'{path}/invoices/{issue.pk}'
+        self.assertEqual(self.client.get(issue_url+'/payments').json()['reference'], registered)
+        Grant.objects.get_or_create(case=case,user=owner,action='finance.reminder.read')
+        reminder = self.client.get(issue_url+'/reminder')
+        self.assertEqual(reminder.status_code,200,reminder.content[:240])
+        self.assertIn('outstanding balance of NGN 20.00. ',reminder.json()['suggested_message'])
+        for key in ('reference','suggested_subject','suggested_message'):
+            self.assertIn(registered,reminder.json()[key])
+            self.assertNotIn(work.invoice.reference,reminder.json()[key])
+        self.client.force_login(self.preparer)
 
         coverage = self.coverages[0]
         payment = json.dumps(dict(source='synthetic-bank', transaction_ref='usage-deposit',
