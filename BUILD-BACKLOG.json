@@ -1,4 +1,10 @@
 {
+  "finance_document_links_20261215": {
+    "completed": "The same printed invoice number connects the PDF, Project Money, payment capture, follow-up and recovery. Preparation references remain searchable. Approved report corrections retain the earlier copy. Finance Lead has six starts. Milestone-only access withholds private billing details.",
+    "current": "Use the connected company and confirm the sales breakdown once for both reports. Tie each selected invoice and its applied cash to the debt schedule before bringing open amounts into the cash plan.",
+    "next": "Obtain the signed month-end adjustments, service and project evidence, shared-cost splits, staff totals, targets, outside debt and dated cash plans. Reconcile with Finance before the first real close.",
+    "evidence": "See BUILD-TESTS.md for the browser, Railway, live provider and read-only ledger checks. The private input pack and source differences remain outside Git."
+  },
   "finance_sales_sources_20261215": {
     "completed": "A single reviewed year-to-date journal split can supply sales to two reports. Issued invoices and applied cash flow into receivables and the next forecast. Each source and signed report has a separate history.",
     "current": "Recheck changed books using the signed edition, validate the corrected source and request a new draft. Preserve the first publication and route changed figures for review.",

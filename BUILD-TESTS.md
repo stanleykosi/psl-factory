@@ -2,6 +2,22 @@
 
 ## 15 December 2026 · Finance integration evidence
 
+### Posted numbers, corrected balances and project money
+
+GitHub PR 376 passed 6,251 frontend tests, the 225 and 35 backend suites and GitGuardian. A Finance Lead submitted and approved the corrected spending plan in the design browser. Chidi explained how a ₦250 increase reduced January closing cash from ₦14,275 to ₦14,025 and May from ₦10,000 to ₦9,750. Both approved copies retained their own hashes.
+
+The first invoice pass exposed frontend expectations for the old reference and two backend failures involving a missing engagement reference and a registered number. The corrected PR 377 build passed 6,255 frontend tests, the 225 and 35 backend suites and GitGuardian. On Railway the combined Finance and chat snapshot `dfa864760` passed 160 PostgreSQL tests, 463 frontend tests across 18 suites, type checking and migration drift checks. A separate four-suite run passed 99 tests after including the tracked v7 OpenAPI fixture. The suites overlap.
+
+In Codex’s in-app browser a Finance Lead saw exactly six choices. Searching by the draft reference and the printed number returned the same issued bill. Project Money, invoice, payment capture and reminder agreed on ₦2,150 including tax. Two paid invoices showed zero outstanding, including a ₦32.25 payment. A registered bill without a send remained unconfirmed. The register, project and reminder fit the desktop viewport. No customer email was sent.
+
+The in-app file chooser disconnected before the upload could be completed there. In Railway design the live HTTPS upload accepted identical source bytes with the current version and refused an older reference with HTTP 409. An isolated Chromium run signed in through the website, verified the approved download, selected the same seven-row file, confirmed coverage and submitted it once. The version and approved workbook digest stayed unchanged. The page fit widths of 1,280 and 390 pixels. The browser signed out. A database check found two plan versions and two approved forecast editions including the correction. The two rehearsal identities were disabled and the temporary Finance service was removed.
+
+Both websites and APIs passed their configured HTTP startup checks and all six application deployments succeeded. During a fresh design upload the API answered 38 of 38 probes. The website answered 37 of 38 with one transport timeout. No sustained outage was observed.
+
+After deployment the production read-only adapter checked April management accounts, November unit financials, June receivables and the opening of the December forecast in memory. Both income sheets reopened with one row per posting and all nine accounting checks passed for each period. The two other reads returned control and bank candidates. No company input, report job, reading or edition count changed. The real month remains open for Finance decisions.
+
+### Register, connected books and correction preparation
+
 GitHub PR 360 passed 6,245 frontend tests and both backend suites. PR 374 passed 6,247 frontend tests, 225 backend checks and 35 additional regressions. Both passed GitGuardian. Railway on 6d3e44d passed 81 PostgreSQL tests, type checking and 310 frontend tests. The combined register and chat snapshot ad18443c1 passed 113 tests on PostgreSQL 16, migration drift, type checking and 353 frontend tests across 14 suites.
 
 The design browser started from an independent debt control and waited for missing input. A Finance Lead selected three synthetic invoices. Applied cash reduced ₦11,825 to ₦5,375. Only the two unpaid invoices contributed to January's cash plan. Receivables passed both checks and the forecast passed all four. Finance submitted, approved and downloaded both workbooks. Both publication hashes matched. Six unique live OpenRouter receipts covered O01, A03 and A05 across the two runs. During a parallel deployment a changed source blocked review. Restoring the exact register restored the checks.

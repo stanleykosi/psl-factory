@@ -1,3 +1,9 @@
+## 15 December 2026 · From Project Money to collections
+
+A Finance Lead has four report choices and two invoicing choices in Start work. Follow [the Finance guide](docs/lines/FINANCE-GENERATION.md) for connected books, corrections and invoice tracking. Search by either the issued number or the preparation reference. Project Money distinguishes an issued invoice from one confirmed sent to the client. A fully settled bill shows zero owed. Users with milestone access alone receive progress without invoice numbers, contact details, payment amounts or payment dates.
+
+Finance code through PR 377 is on main. The two Railway environments also ran the separately managed operations chat changes. Preserve that work and compare all six deployed services before any further release. A green deployment by itself says nothing about report approval. Use private comparisons to resolve the real differences with Finance. Keep account details, templates containing company data and provider responses out of Git.
+
 ## 15 December 2026 · Finance from signed postings to reviewed reports
 
 See [Finance generation](docs/lines/FINANCE-GENERATION.md) for the six Start work choices, the sales worksheet, invoice handoff and corrections. Use the company workspace as Finance Lead for the connected books. The review sits within management accounts and business-unit financials. One accepted sales breakdown feeds both. A later correction needs a separate draft, review and approval. Keep the private input pack and the April comparisons outside the repository.

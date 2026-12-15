@@ -2,6 +2,14 @@
 
 ## 15 December 2026 · Sales and invoice handoffs
 
+### Follow one invoice across the Factory
+
+Checked a synthetic service charge from the PDF back to its payment and project records. Fixed missing project rows, inconsistent invoice references and the difference between registration and sending. Added tests for an older engagement without a reference, retry after a failed read, redacted milestone progress and a genuine zero balance. Reused the payment register's decimal formatting and plain tax descriptions. Kept exact ledger values and signed evidence intact.
+
+Investigated one failed search during an overlapping release. Railway reported a refused connection to a starting API. The same search recovered without changing the invoice. Set HTTP readiness checks for the API and website. A fresh upload of the tracked source applied the checks in both environments. The host’s production volume still requires a handover.
+
+### From sales to receivables
+
 Linked issued invoices across the company to receivables with project access, an explicit coverage decision, duplicate checks, versioned sources and a new check on applied cash. Retained the existing invoice list address and added a route back from the document. Verified the register and subsequent forecast in the design application.
 
 Added signed sales from balanced journal entries, a complete monthly comparison, a private review workbook, carry-forward of unchanged splits and a single shared input. Kept descriptions optional and out of the saved sales rows. Updated the live contract, client types and handoff. Separated reading the books after approval from preparing a replacement. An approved version stays immutable.
