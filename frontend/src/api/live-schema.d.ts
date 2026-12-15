@@ -28887,6 +28887,8 @@ export interface operations {
                         trial: {
                             file: {
                                 name: string;
+                                /** @enum {string} */
+                                format: "csv" | "xlsx";
                                 rows: number;
                                 fingerprint: string;
                                 by: string;
@@ -28938,6 +28940,8 @@ export interface operations {
                         units: {
                             file: {
                                 name: string;
+                                /** @enum {string} */
+                                format: "csv" | "xlsx";
                                 by: string;
                                 /** Format: date-time */
                                 at: string;
@@ -29045,7 +29049,8 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     filename: string;
-                    csv: string;
+                    csv?: string;
+                    xlsx?: string;
                     company: string;
                     period: string;
                 } | {
@@ -29067,7 +29072,8 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     filename: string;
-                    csv: string;
+                    csv?: string;
+                    xlsx?: string;
                 } | {
                     /** @constant */
                     action: "send_units";
@@ -29503,6 +29509,23 @@ export interface operations {
                             /** @constant */
                             posting_performed: false;
                         } | null;
+                        supplied: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                        };
+                        amount: {
+                            value: string;
+                            currency: string | null;
+                            /** Format: date-time */
+                            at: string;
+                        } | null;
+                        changed: {
+                            field: string;
+                            was: string;
+                            now: string;
+                        }[] | null;
+                        finance_lead: string | null;
                     };
                 };
             };

@@ -1,8 +1,8 @@
 'use client';
 
 // 14 Dec 2026 (FL2 Ledger boards): the work page's header on the ledger line. FINANCE / LEDGER · NOVEMBER 2026 above "Ledger", the company, the month
-// and what the work covers under it, and the one tag: DONE, YOUR TURN or WAITING. The boards also name the Finance Lead; no ledger record holds
-// one, so it is left out rather than guessed.
+// and what the work covers under it, and the one tag: DONE, YOUR TURN or WAITING. The boards also name the Finance Lead: the person assigned
+// when they hold that role (the read's `finance_lead`), else it is left out rather than guessed.
 import { Tag } from '@/components';
 import type { InvoiceHeading } from '@/features/finance/invoice-stations/InvoiceHeader';
 import type { Readback } from '@/features/ledger-source/labels';
@@ -20,7 +20,7 @@ export function ledgerHeading(r: Readback | undefined, turn: boolean | null, fin
   const entity = r?.source.entity?.trim() ? r.source.entity : null;
   return {
     title: 'Ledger',
-    subtitle: [entity, month, 'Ledger checks and trial balance'].filter(Boolean).join(' · '),
+    subtitle: [entity, month, 'Ledger checks and trial balance', r?.finance_lead ? `Finance Lead ${r.finance_lead}` : null].filter(Boolean).join(' · '),
     crumbs: [{ label: 'Finance', href: '/finance/payments' }],
     current: month ? `Ledger · ${month}` : 'Ledger',
     badge: finished ? <Tag tone="done" className="work-state">DONE</Tag> : turn === null ? null : <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>,
