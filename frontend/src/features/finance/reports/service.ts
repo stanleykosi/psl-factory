@@ -42,6 +42,16 @@ export function installLayout(case_id:string, file:File) {
     params:{path:{case_id}, ...csrfHeader},body:{file:file.name},bodySerializer:()=>form,
   }));
 }
+export const invoiceRegister = (case_id:string, period:string, before?:number) =>
+  call(liveApi.GET('/api/v1/finance/reports/{case_id}/month/{period}/invoice-register', {
+    params:{path:{case_id,period},query:before ? {before}:{}},
+  }));
+export type RegisterPage = Awaited<ReturnType<typeof invoiceRegister>>;
+type Selection = operations['finance_reports_link_invoices']['requestBody']['content']['application/json'];
+export const linkInvoices = (case_id:string, period:string, body:Selection) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/invoice-register', {
+    params:{path:{case_id,period},...csrfHeader},body,
+  }));
 export const generate = (case_id: string, period: string, kind: Kind, prior: number, pin: string) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/generate/{kind}', {
     params: { path: { case_id, period, kind }, ...csrfHeader }, body: { prior: String(prior), pin },

@@ -456,8 +456,9 @@ describe('Paid', () => {
     expect(screen.getAllByText('DONE').length).toBeGreaterThan(0);
     expect(screen.getByText('Paid in full · 20 Apr. Nothing is owed on this invoice.')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Bank reference' }).textContent).toContain('TRF-0420-558213');
+    expect(screen.getByRole('link', { name: /^invoices$/i }).getAttribute('href')).toBe('/finance/payments');
     fireEvent.click(within(receipt()).getByRole('button', { name: 'Back to invoices' }));
-    expect(push).toHaveBeenCalledWith('/finance/invoices');
+    expect(push).toHaveBeenCalledWith('/finance/payments');
   });
 });
 

@@ -31,6 +31,9 @@ def receivables(run):
         bills[key] = dict(gross=gross,paid=Decimal(0),held=Decimal(0),adjust=Decimal(0),row=row)
         ledger.append((row,gross))
         detail = [Decimal(row['amount']),Decimal(row['tax'])] if row['type']=='invoice' else [None,None]
+        breakdown = row.get('breakdown')
+        if breakdown and breakdown['basis']=='itemised':
+            detail = [Decimal(breakdown['net']), Decimal(breakdown['tax'])]
         layout.row('Invoice Report',len(bills)+1,[row['date'],*key,row['reference'],row['type'],*detail,gross])
     for row in sorted(run.rows['settlements'],key=lambda r:r['date']):
         key = row['customer'],row['invoice']

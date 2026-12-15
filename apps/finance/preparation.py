@@ -166,23 +166,37 @@ def invoice_changed(case,issue_ids,when,reason):
     """Only the most recent bill selection in each open month subscribes to an invoice."""
     if not issue_ids:
         return
+    from apps.policy.organisation_rules import current_set
     from .models import InvoiceIssue
     month = when.astimezone(revenue.ZONE).strftime('%Y-%m')
-    jobs = _working(case,['receivables']).filter(period__gte=month)
-    if not jobs.exists():
-        return
-    numbers = InvoiceIssue.objects.filter(pk__in=issue_ids,invoice__case=case).values_list(
-        'invoice__reference','number__number')
-    refs = {ref for pair in numbers for ref in pair if ref}
-    if not refs:
-        return
-    bills = ReportInput.objects.filter(case=case,source='bills')
-    newer = bills.filter(period=OuterRef('period'),version__gt=OuterRef('version'))
-    current = bills.filter(period=OuterRef('period')).exclude(Exists(newer))
-    selected = Q()
-    for ref in sorted(refs):
-        selected |= Q(records__contains=[{'type':'factory','invoice':ref}])
-    _wake(jobs.filter(Exists(current.filter(selected))),reason)
+    organisation = current_set(case.tenant, case.synthetic)
+    destinations = [case]
+    if organisation and organisation.home_id != case.pk:
+        # A project writer can wait for the receiving review. A report reader
+        # never locks the originating project, so the reverse order cannot occur.
+        destinations.append(organisation.home)
+    for target in destinations:
+        bills = ReportInput.objects.filter(case=target,source='bills', period__gte=month)
+        if not bills.exists():
+            continue
+        if target.pk != case.pk:
+            Case.objects.select_for_update().get(pk=target.pk)
+        jobs = _working(target,['receivables']).filter(period__gte=month)
+        if not jobs.exists():
+            continue
+        matches = InvoiceIssue.objects.filter(pk__in=issue_ids,invoice__case=case).values_list(
+            'pk','invoice__reference','number__number')
+        selected = Q()
+        for pk, ref, number in matches:
+            selected |= Q(records__contains=[{'type':'registered','issue_id':pk,'project_id':str(case.pk)}])
+            if target.pk == case.pk:
+                for alias in (ref, number):
+                    if alias:
+                        selected |= Q(records__contains=[{'type':'factory','invoice':alias}])
+        if selected:
+            newer = bills.filter(period=OuterRef('period'),version__gt=OuterRef('version'))
+            current = bills.filter(period=OuterRef('period')).exclude(Exists(newer))
+            _wake(jobs.filter(Exists(current.filter(selected))),reason)
 
 
 def fee_changed(entry,reviewed=False):

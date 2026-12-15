@@ -152,7 +152,7 @@ describe('ask for a link', () => {
     await screen.findByRole('heading', { name: 'Check your email.' });
     expect(second.container.innerHTML.replace('unknown@psl.example', 'X')).toBe(known);
     expect(screen.getByText('If unknown@psl.example has an account, a link is on its way. It won’t say whether the account exists, to keep accounts private.')).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Check your email.' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Check your email.' })));
   });
 
   it('"Use a different email" returns to the form with the address kept', async () => {
@@ -332,7 +332,7 @@ describe('choose a new password', () => {
     expect(screen.getByText('Sign in with your new password.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in');
     expect(document.querySelector('.psl-callout')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Your password is changed.' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Your password is changed.' })));
     expect(fetchStub.mock.calls.some(([r]) => /\/me/.test(new URL(r.url).pathname))).toBe(false);
     expect(screen.queryByLabelText('New password')).toBeNull();
   });

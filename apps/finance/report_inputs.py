@@ -270,6 +270,14 @@ def replace(actor,case_id,period,source,file,prior,*,new_provenance=False):
     if str(before.pk if before else 0)!=prior:
         raise ValidationError('STALE_VERSION: Reload before replacing another input.')
     records = parse(source,period,file,raw)
+    return save_batch(actor,case,period,source,before,raw,records)
+
+
+def save_batch(actor,case,period,source,before,raw,records):
+    """Store an already validated batch under the caller's locked Finance scope."""
+    if not records or len(records) > 10000 or not raw or len(raw) > case_uploads.LIMIT:
+        raise ValidationError('Use up to 10,000 records and 5 MB for one Finance source.')
+    sha = hashlib.sha256(raw).hexdigest()
     key = digest(['finance-input/v1',str(case.pk),source,period,sha])
     try:
         case_uploads.put(key,raw)

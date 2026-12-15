@@ -6,6 +6,7 @@ import type { operations } from '@/api/live-schema';
 import type { LiveInvoice } from '@/api/types';
 import { Button, Dialog, Select, TextField } from '@/components';
 import { documentModel } from './model';
+import { today } from '../calendar';
 
 type Command = operations['invoice_dispatch_dispatch']['requestBody']['content']['application/json'];
 type Method = Extract<Command,{action:'record'}>['how'];
@@ -32,6 +33,11 @@ export function ClientDelivery({caseId,invoice,reload}:{
   const delivery = info.delivery;
   const last = delivery?.latest;
   const model = documentModel(invoice);
+  const issued = invoice.issued_at ? new Date(invoice.issued_at) : null;
+  const earliest = issued && Number.isFinite(issued.getTime()) ? today(issued) : undefined;
+  const latest = today();
+  const dateError = day && earliest && day < earliest ? 'Enter the issue date or later.'
+    : day > latest ? 'The delivery date cannot be in the future.' : '';
   const name = delivery?.copy ? 'copy' : 'invoice';
   const locked = busy || uncertain;
   const check = async () => {
@@ -96,14 +102,16 @@ export function ClientDelivery({caseId,invoice,reload}:{
       <Button kind="secondary" disabled={busy} onClick={()=>setManual(!manual)}>{manual ? 'Close form' : 'Record a send outside PSL Factory'}</Button>
       {manual && <form className="invdoc-toolbar" onSubmit={e=>{
         e.preventDefault();
+        if (!day || dateError || !recipient.trim() || busy) return;
         void submit({action:'record',revision:delivery.revision,how:method,recipient,address,date:day});
       }}>
         <Select label="Sent by" placeholder="Choose how you sent the invoice" value={method} onChange={v=>setMethod(v as Method)}
           options={Object.entries(methods).map(([value,label])=>({value,label}))} />
         <TextField label="Sent to" value={recipient} maxLength={160} onChange={e=>setRecipient(e.target.value)} />
         <TextField label="Address or portal reference" value={address} maxLength={300} onChange={e=>setAddress(e.target.value)} />
-        <TextField label="Date sent" type="date" value={day} onChange={e=>setDay(e.target.value)} />
-        <Button type="submit" disabled={busy || !recipient.trim() || !day}>Record delivery</Button>
+        <TextField label="Date sent" type="date" value={day} min={earliest} max={latest} onChange={e=>setDay(e.target.value)} />
+        {dateError && <p role="alert">{dateError}</p>}
+        <Button type="submit" disabled={busy || !recipient.trim() || !day || !!dateError}>Record delivery</Button>
       </form>}
       {dialog && <Dialog title={`Email this ${name}?`} actionLabel={`Email ${name}`} cancelLabel="Cancel" busy={busy}
         onCancel={()=>setDialog(false)} onAction={()=>void submit({action:'email',revision:delivery.revision})}>
