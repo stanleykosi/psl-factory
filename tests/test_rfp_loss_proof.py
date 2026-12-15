@@ -7,7 +7,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -37,8 +36,7 @@ class RFPLossProofTests(TestCase):
 
     def setUp(self):
         self.actor, self.case, self.proofs = self.data['actor'], self.data['case'], self.data['evidence']
-        self.url = reverse('factory_work_response', args=[self.work.pk])
-        self.settings = reverse('factory_rfp_outcome_configuration', args=[self.case.pk])
+        self.url = f'/api/v1/work/{self.work.pk}/bid-outcomes'
         self.client.force_login(self.actor)
 
     def meeting(self, version_of=None, *, kind='retrospective', occurred_at=None):
@@ -58,9 +56,12 @@ class RFPLossProofTests(TestCase):
 
     def command(self, **extras):
         self.work.refresh_from_db()
-        return {'action': 'outcome', 'revision': self.work.revision, 'case_revision': rev(self.case),
-            'target': self.submission.pk, 'verdict': 'lost', 'observed_at': timezone.now().isoformat(),
-            'role': 'Client', 'evidence': self.proofs['rfp_outcome'].pk, 'note': 'Actual synthetic customer loss.', **extras}
+        return {'expected_revision': self.work.revision, 'case_revision': rev(self.case),
+            'submission_id': self.submission.pk, 'verdict': 'lost', 'observed_at': timezone.now().isoformat(),
+            'role': 'Client', 'evidence_id': self.proofs['rfp_outcome'].pk, 'note': 'Actual synthetic customer loss.', **extras}
+
+    def post(self, body):
+        return self.client.post(f'/api/v1/work/{self.work.pk}/rfp-outcome', body, content_type='application/json')
 
     def test_loss_note_can_be_written_and_read_without_a_catalogue(self):
         root = f'/api/v1/work/{self.work.pk}'
@@ -78,22 +79,22 @@ class RFPLossProofTests(TestCase):
         self.assertEqual(read['outcome']['note'], note)
 
     def test_typed_catalog_and_actual_debrief_survive_verified_archive(self):
-        entry = {'action': 'draft_loss_catalog', 'loss-revision': rev(self.case), 'loss-base': 0,
-                 'loss-evidence': self.proofs['policy_decision'].pk}
-        self.assertContains(self.client.post(self.settings, {**entry, 'loss-names': 'Sample timing\nsample timing'}),
-                            'Enter each loss reason once.')
+        with self.assertRaises(ValidationError):
+            draft_operator_policy(self.actor, self.case.pk, COMPONENT, {'reasons': [
+                {'key': 'sample', 'label': 'Sample timing'}, {'key': 'sample', 'label': 'Duplicate'}]},
+                self.proofs['policy_decision'].pk, timezone.now())
         self.assertFalse(Configuration.objects.filter(case=self.case, component=COMPONENT).exists())
-        self.assertEqual(self.client.post(self.settings, {**entry, 'loss-names': 'Sample delivery timing'}).status_code, 302)
-        configuration = Configuration.objects.get(case=self.case, component=COMPONENT)
-        self.assertNotContains(self.client.get(self.url, {'outcome': 'lost'}), 'name="loss_reason"')
-        for action in ['validated', 'active']:
-            self.assertEqual(self.client.post(self.settings, {'action': action, 'configuration': configuration.pk}).status_code, 302)
+        configuration = draft_operator_policy(self.actor, self.case.pk, COMPONENT,
+            {'reasons': [{'key': 'sample', 'label': 'Sample delivery timing'}]},
+            self.proofs['policy_decision'].pk, timezone.now())
+        self.assertFalse(self.client.get(self.url).json()['loss_reasons'])
+        for action in ('validated', 'active'):
+            transition(self.actor, configuration.pk, action)
         reason = reference_values(configuration)[0]['reasons'][0]
         version = self.meeting()
-        offered = self.client.get(self.url, {'outcome': 'lost'})
+        offered = self.client.get(self.url)
         self.assertContains(offered, reason['label'])
-        self.assertContains(offered, 'Recorded debrief (optional)')
-        self.assertNotContains(self.client.get(self.url, {'outcome': 'won'}), 'name="loss_reason"')
+        self.assertIn(version.pk, [row['version_id'] for row in offered.json()['debriefs']])
         root = f'/api/v1/work/{self.work.pk}'
         outcome = self.client.get(root + '/bid-outcomes').json()
         recorded = self.client.post(root + '/rfp-outcome', {
@@ -117,32 +118,28 @@ class RFPLossProofTests(TestCase):
 
         self.meeting(version.meeting_id)
         self.catalog('Revised sample reason')
-        authorized = self.client.get(self.url)
-        self.assertContains(authorized, 'Recorded debrief proof')
-        self.assertContains(authorized, 'Original debrief lesson')
-        self.assertNotContains(authorized, 'Revised debrief lesson')
-        self.assertContains(authorized, 'Sample delivery timing')
+        proof = rfp_loss.debrief_proof(self.actor, self.case, loss)
+        self.assertEqual(proof['summary'], 'Original debrief lesson')
+        self.assertEqual(loss.loss_reason['label'], 'Sample delivery timing')
         reader = get_user_model().objects.create_user(username='sample-loss-no-meeting-access')
         Grant.objects.bulk_create([Grant(case=self.case, user=reader, action=action)
                                    for action in ['case.read', 'factory.read', 'rfp.read']])
         self.client.force_login(reader)
         with CaptureQueriesContext(connection) as captured:
-            restricted = self.client.get(self.url)
-        self.assertNotContains(restricted, 'Recorded debrief proof')
-        self.assertNotContains(restricted, 'Original debrief lesson')
+            restricted = rfp_loss.debrief_proof(reader, self.case, loss)
+        self.assertIsNone(restricted)
         self.assertFalse(any('"pmo_meetingversion"."summary"' in query['sql'] for query in captured))
-        self.assertContains(restricted, 'Sample delivery timing')
+        self.assertNotContains(self.client.get(self.url), 'Original debrief lesson')
 
     def test_stale_catalog_and_forged_debrief_refuse_without_changing_status(self):
         initial = self.catalog('Sample original timing')
         current = self.catalog('Sample current timing')
-        stale = self.command(loss_reason='sample-timeline', loss_catalog=initial.pk)
-        self.assertContains(self.client.post(self.url, stale), 'The loss reasons changed')
-        unknown = self.command(loss_reason='sample-unlisted', loss_catalog=current.pk)
-        self.assertContains(self.client.post(self.url, unknown), 'current reviewed loss list')
+        stale = self.command(loss_reason_key='sample-timeline', loss_catalog_id=initial.pk)
+        self.assertIn(self.post(stale).status_code, (409, 422))
+        unknown = self.command(loss_reason_key='sample-unlisted', loss_catalog_id=current.pk)
+        self.assertEqual(self.post(unknown).status_code, 422)
         wrong_type = self.meeting(kind='status')
-        self.assertContains(self.client.post(self.url, self.command(debrief_version=wrong_type.pk)),
-                            'current recorded debrief')
+        self.assertEqual(self.post(self.command(debrief_version_id=wrong_type.pk)).status_code, 422)
         debrief = self.meeting(wrong_type.meeting_id)
         Grant.objects.filter(case=self.case, user=self.actor, action='meeting.read').update(active=False)
         with self.assertRaises(PermissionDenied):
@@ -157,7 +154,7 @@ class RFPLossProofTests(TestCase):
                 role='Client', authority={}, evidence=self.proofs['rfp_outcome'], actor=self.actor,
                 debrief_version=debrief)
         self.assertFalse(self.submission.outcomes.exists())
-        self.assertEqual(self.client.post(self.url, self.command()).status_code, 302)
+        self.assertEqual(self.post(self.command()).status_code, 200)
         legacy = RFPOutcome.objects.get(submission=self.submission)
         self.assertEqual(legacy.loss_reason, {})
         self.assertIsNone(legacy.debrief_version_id)
@@ -185,6 +182,6 @@ class RFPLossProofTests(TestCase):
         with self.assertRaises(PermissionDenied):
             rfp_loss.catalog(local_reader, self.case)
         scopes.transition(self.actor, shared.pk, 'revoked')
-        posted = self.client.post(self.url, self.command(loss_reason='sample-shared', loss_catalog=local.pk))
-        self.assertContains(posted, 'The loss reasons changed')
+        posted = self.post(self.command(loss_reason_key='sample-shared', loss_catalog_id=local.pk))
+        self.assertIn(posted.status_code, (409, 422))
         self.assertFalse(self.submission.outcomes.exists())

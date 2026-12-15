@@ -90,8 +90,9 @@ def inspect(actor, work):
     if response and response.intake_id == selected['intake'] and all(
             response.commercial.sources.get(key) == source for key, source in selected['sources'].items()):
         revision = response.commercial
+        roles = set(commercial.RFP_ROLES).union(commercial.PMO_STEP_ALIASES)
         decisions = {decision.role: decision for decision in revision.decisions.filter(
-            role__in=[role for role, _ in APPROVERS]).order_by('pk').defer('note')}
+            role__in=roles).select_related('actor', 'revision__dossier__case').order_by('pk').defer('note')}
     else:
         decisions = {}
     current = False
@@ -103,7 +104,7 @@ def inspect(actor, work):
         else:
             current = True
     for role, label in APPROVERS:
-        decision = decisions.get(role)
+        decision = commercial.decision_for_role(decisions, role)
         status = 'Not yet recorded'
         if decision:
             status = {'approve': 'Approved', 'return': 'Returned', 'reject': 'Rejected',

@@ -1,11 +1,11 @@
 """F02 supplied-file entry into native accounting, with explicit local receipts."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.test import TestCase, Client
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Audit, Case, Evidence
 from apps.core.services import add_evidence
@@ -27,7 +27,7 @@ class AccountingSuppliedIntakeTests(TestCase):
     def test_workspace_selector_uses_named_batched_exact_grants(self):
         actor, case, *_ = self.data
         self.client.force_login(actor)
-        url = reverse('factory_create') + '?definition=finance-accounts/v1'
+        url='/api/v1/lines/projects?line=finance-accounts/v1'
         listed = self.client.get(url)
         self.assertNotContains(listed, 'Case object')
         with CaptureQueriesContext(connection) as baseline:
@@ -39,13 +39,14 @@ class AccountingSuppliedIntakeTests(TestCase):
             for index in range(24)
         ])
         Grant.objects.bulk_create([Grant(case=item, user=actor, action=action) for item in workspaces
-                                   for action in ('case.read', 'factory.start', 'finance.read', 'evidence.add')])
+                                   for action in ('case.read', 'factory.start', 'finance.read', 'finance.calculate', 'evidence.add')])
         with CaptureQueriesContext(connection) as expanded:
             listed = self.client.get(url)
         self.assertLessEqual(len(expanded), len(baseline) + 2)
         self.assertContains(listed, 'SAMPLE accounting selector 23')
         self.assertNotContains(listed, hidden.title)
-        self.assertEqual(self.client.get(url + '&case=' + str(hidden.pk)).status_code, 404)
+        denied=factory_api.read(self,f'projects/{hidden.pk}/intake-sources',status=404,query={'line':'finance-accounts/v1'})
+        self.assertEqual(denied['code'],'not_found')
 
     def supplied(self,body=None,with_units=False):
         a,c,e,values,configs,source,template,recipient=self.data
@@ -143,26 +144,27 @@ class AccountingSuppliedIntakeTests(TestCase):
         self.assertEqual(held['status'], 'source_units_needed')
         import_count = FinancialImport.objects.count()
         self.client.force_login(a)
-        start = reverse('factory_create') + f'?definition=finance-accounts/v1&case={c.pk}'
-        form_url = start + f"&units={held['receipt']}"
-        self.assertContains(self.client.get(start), 'Confirm file units')
-        self.assertContains(self.client.get(form_url), 'Confirm units and resubmit')
-        payload = {'action': 'confirm_units', 'unit': 'major_currency', 'proof': evidence['finance_source'].pk,
-                   'note': 'The synthetic export header confirms amounts are in currency units.', 'revision': rev(c)}
-        response = self.client.post(form_url, payload)
+        start=f'projects/{c.pk}/accounting-intake'
+        option=next(row for row in factory_api.read(self,start)['submissions'] if row['id']==held['receipt'])
+        self.assertTrue(option['can_confirm_units'])
+        payload={'action':'confirm_units','unit':'major_currency','evidence_id':evidence['finance_source'].pk,
+                 'note':'The synthetic export header confirms amounts are in currency units.','case_revision':rev(c)}
+        response=factory_api.send(self,f"{start}/{held['receipt']}",payload)
         link = Audit.objects.get(action=intake.UNITS_CONFIRMED, data__previous=held['receipt'])
         successor = Audit.objects.get(pk=link.data['successor'], action=intake.RECEIPT)
         current = intake.latest(successor)
         self.assertEqual(current['status'], 'started')
-        self.assertRedirects(response, reverse('factory_detail', args=[current['work']]), fetch_redirect_response=False)
+        self.assertEqual(response['work_id'],current['work'])
         self.assertEqual(successor.data['request']['evidence_id'], source_file.pk)
         self.assertEqual(successor.data['request']['sha256'], source_file.sha256)
         self.assertEqual(current['batch'], held['batch'])
         self.assertEqual(FinancialImport.objects.count(), import_count)
         self.assertEqual(intake.latest(Audit.objects.get(pk=held['receipt'])), held)
         self.assertFalse(FinanceRun.objects.exists())
-        self.assertNotContains(self.client.get(start), 'Confirm file units')
-        repeated = intake.confirm_units(a, c.pk, held['receipt'], payload['unit'], payload['proof'], payload['note'], rev(c))
+        original=next(row for row in factory_api.read(self,start)['submissions'] if row['id']==held['receipt'])
+        self.assertFalse(original['can_confirm_units'])
+        self.assertEqual(original['successor_id'],response['id'])
+        repeated=intake.confirm_units(a,c.pk,held['receipt'],payload['unit'],payload['evidence_id'],payload['note'],rev(c))
         self.assertEqual(repeated, current)
         self.assertEqual(Audit.objects.filter(action=intake.UNITS_CONFIRMED).count(), 1)
 
@@ -308,15 +310,15 @@ class AccountingSuppliedIntakeTests(TestCase):
         original_rows = source.batch.rows
         import_count = FinancialImport.objects.count()
         self.client.force_login(actor)
-        start = reverse('factory_create') + f'?definition=finance-accounts/v1&case={case.pk}'
-        units_form = start + f"&units={original.pk}"
-        self.assertContains(self.client.get(units_form), '<option value="millions_currency">Millions</option>', html=True)
+        start=f'projects/{case.pk}/accounting-intake'
+        option=next(row for row in factory_api.read(self,start)['submissions'] if row['id']==original.pk)
+        self.assertTrue(option['can_confirm_units'])
 
         proof = evidence['finance_source']
         reason = 'The supplied synthetic footer states the amounts are in millions.'
-        response = self.client.post(units_form, {'action': 'confirm_units', 'unit': 'millions_currency',
-            'proof': proof.pk, 'note': reason, 'revision': rev(case)})
-        self.assertRedirects(response, start, fetch_redirect_response=False)
+        response=factory_api.send(self,f'{start}/{original.pk}',{'action':'confirm_units','unit':'millions_currency',
+            'evidence_id':proof.pk,'note':reason,'case_revision':rev(case)})
+        self.assertEqual(response['status'],'source_units_needed')
         confirmation = Audit.objects.get(case=case, action=intake.UNITS_CONFIRMED, data__previous=original.pk)
         successor = Audit.objects.get(pk=confirmation.data['successor'], action=intake.RECEIPT)
         result = intake.latest(successor)
@@ -343,7 +345,9 @@ class AccountingSuppliedIntakeTests(TestCase):
         self.assertEqual(intake.latest(original), held)
         self.assertFalse(FactoryWork.objects.exists())
         self.assertFalse(FinanceRun.objects.exists())
-        self.assertContains(self.client.get(start), 'File units: Millions. Calculation needs a reviewed conversion for this source.')
+        held_row=next(row for row in factory_api.read(self,start)['submissions'] if row['id']==successor.pk)
+        self.assertFalse(held_row['can_confirm_units'])
+        self.assertIsNone(held_row['work_id'])
         self.assertEqual(intake.confirm_units(actor, case.pk, original.pk, 'millions_currency', proof.pk,
                                              reason, rev(case)), result)
         self.assertEqual(Audit.objects.filter(case=case, action=intake.UNITS_CONFIRMED).count(), 1)
@@ -356,17 +360,20 @@ class AccountingSuppliedIntakeTests(TestCase):
         value.update(information_resolver_id=a.pk,executor_id=a.pk,template_id=template.pk,bu_metrics=METRICS)
         profile=draft_operator_policy(a,c.pk,'OPS.factory_accounting_execution',value,e['policy_decision'].pk,timezone.now())
         transition(a,profile.pk,'validated');transition(a,profile.pk,'active')
-        evidence,context=self.supplied(with_units=True);client=Client();client.force_login(a)
-        url=reverse('factory_create')+'?definition=finance-accounts/v1&case='+str(c.pk)
+        evidence,context=self.supplied(with_units=False)
+        client=Client()
+        client.force_login(a)
+        url=f'projects/{c.pk}/accounting-intake'
         before=(Audit.objects.count(),FinancialImport.objects.count(),FinanceSource.objects.count())
-        response=client.get(url);self.assertContains(response,'Start from a supplied trial balance')
+        self.assertIn(evidence.pk,[row['id'] for row in factory_api.read(self,url,client=client)['extracts']])
         self.assertEqual(before,(Audit.objects.count(),FinancialImport.objects.count(),FinanceSource.objects.count()))
-        data={'action':'supplied','supplied-key':'http-intake','supplied-evidence':evidence.pk,
-              'supplied-source_evidence':context.pop('source_evidence_id'),'supplied-reference':'Supplied report',
-              'supplied-unit_declaration':json.dumps(context.pop('unit_declaration')),
-              'supplied-revision':rev(c),'supplied-inventory_confirmed':'on',
-              **{'supplied-'+k:(v.isoformat() if hasattr(v,'isoformat') else v) for k,v in context.items()}}
-        response=client.post(url,data);self.assertEqual(response.status_code,302)
+        context['extracted_at']=context['extracted_at'].isoformat()
+        held=factory_api.send(self,url,{'case_revision':rev(c),'idempotency_key':'http-intake',
+            'reference':'Supplied-report','evidence_id':evidence.pk,'context':context},client=client,status=201)
+        self.assertTrue(held['can_confirm_units'])
+        started=factory_api.send(self,f"{url}/{held['id']}",{'action':'confirm_units','case_revision':held['case_revision'],
+            'unit':'major_currency','evidence_id':e['finance_source'].pk,'note':'The source file uses currency units.'},client=client)
+        self.assertEqual(started['status'],'started')
         work=FactoryWork.objects.get();self.assertNotEqual(work.request['source'],old_source.pk)
         factory.run_until_wait(work.pk)
         # Native source review is mandatory; the intake does not confer approval.
@@ -398,12 +405,12 @@ class AccountingSuppliedIntakeTests(TestCase):
 
     def test_http_missing_inventory_and_csrf_do_not_capture(self):
         a,c,*_=self.data;evidence,context=self.supplied();client=Client();client.force_login(a)
-        url=reverse('factory_create')+'?definition=finance-accounts/v1&case='+str(c.pk)
-        data={'action':'supplied','supplied-key':'missing-inventory','supplied-evidence':evidence.pk,
-              'supplied-source_evidence':context.pop('source_evidence_id'),'supplied-reference':'Report','supplied-revision':rev(c),
-              **{'supplied-'+k:(v.isoformat() if hasattr(v,'isoformat') else v) for k,v in context.items()}}
-        response=client.post(url,data);self.assertEqual(response.status_code,200)
-        self.assertIn('inventory_confirmed',response.context['supplied_form'].errors)
+        url=f'projects/{c.pk}/accounting-intake'
+        context['extracted_at']=context['extracted_at'].isoformat()
+        body={'case_revision':rev(c),'idempotency_key':'missing-inventory','evidence_id':evidence.pk,
+              'reference':'Report','context':context}
+        factory_api.csrf_denied(self,a,url,body)
+        del context['completeness']
+        invalid=factory_api.send(self,url,body,client=client,status=422)
+        self.assertEqual(invalid['code'],'invalid_input')
         self.assertFalse(Audit.objects.filter(action=intake.RECEIPT).exists())
-        secure=Client(enforce_csrf_checks=True);secure.force_login(a)
-        self.assertEqual(secure.post(url,data).status_code,403)

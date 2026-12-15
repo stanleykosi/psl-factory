@@ -2,12 +2,10 @@
 import json
 import os
 from datetime import timedelta
-from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -68,8 +66,8 @@ def prepare():
                        for name in (WRONG_ROLE_USER, VALID_ROLE_USER)]
     start = timezone.now().replace(microsecond=0) + timedelta(hours=2)
     return {
-        'case': str(case.pk), 'rules': reverse('workspace_settings', args=[case.pk]) + '?area=rules',
-        'delegation': reverse('design_delegation', args=[case.pk]) + '?' + urlencode({'role': ROLE}),
+        'case': str(case.pk), 'rules': f'/api/v1/setup/{case.pk}/rules',
+        'delegation': f'/api/v1/setup/{case.pk}/delegations',
         'principal': actor.pk, 'wrong_person': wrong.pk, 'valid_person': delegate.pk,
         'role': ROLE, 'evidence': proof.pk, 'starts': start.isoformat(),
         'invalid_end': (start - timedelta(hours=1)).isoformat(), 'valid_end': (start + timedelta(hours=1)).isoformat(),

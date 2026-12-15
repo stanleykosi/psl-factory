@@ -2,13 +2,11 @@
 import json
 import os
 from pathlib import Path
-from urllib.parse import urlencode
 from unittest.mock import patch
 from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -101,9 +99,8 @@ def prepare(invitation_id, user_id):
         raise RuntimeError('Leave work, review and publication for the browser.')
     if work and work.actor_id != maker.pk:
         raise RuntimeError('Only the named admitted maker may submit this specimen.')
-    path = reverse('factory_create')
     return {**data, 'case': str(case.pk), 'preserved': not created, 'work': work.pk if work else None,
-            'reference': REFERENCE, 'path': f'{path}?{urlencode({"definition": flow.DEFINITION, "case": str(case.pk)})}'}
+            'reference': REFERENCE, 'path': f'/projects/{case.pk}/payroll'}
 
 
 def run(invitation_id, user_id):

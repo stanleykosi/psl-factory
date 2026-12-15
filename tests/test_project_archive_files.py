@@ -7,7 +7,6 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, transaction
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.project_archive import SyntheticObjectArchive
@@ -83,15 +82,9 @@ class ArchiveFileTests(TestCase):
         self.assertEqual(observation.result['file_archive']['plan_id'],plan.pk)
         self.assertEqual(len(observation.result['file_archive']['unconfirmed_file_ids']),3)
         self.client.force_login(f.actor)
-        url = reverse('factory_detail', args=[f.work.pk])
-        self.assertContains(self.client.get(url), '3 files queued for copying.')
+        self.assertEqual([file['job']['state'] for file in self.client.get(api).json()['files']], ['pending'] * 3)
 
         def check_progress(adapter, file, data):
-            page = self.client.get(url)
-            self.assertContains(page, 'Copying 1 file to the synthetic acceptance store.')
-            self.assertContains(page, 'Wait for the selected file receipts')
-            self.assertNotContains(page, '<p role="status">Confirm the original file receipts')
-            self.assertContains(page, 'data-work-watch')
             copying = self.client.get(api).json()
             [active] = [row for row in copying['files'] if row['job']['state'] == 'leased']
             self.assertEqual(active['id'], file.pk)
@@ -121,12 +114,9 @@ class ArchiveFileTests(TestCase):
         self.assertFalse(verified['external_bytes_verified'])
         self.assertEqual(verified['verification_scope'],'synthetic_project_file_archive_byte_readback')
         self.client.force_login(f.actor)
-        page = self.client.get(reverse('factory_detail', args=[f.work.pk]))
-        self.assertContains(page, 'Open Support handover')
-        self.assertNotContains(page, 'queued for copying')
-        self.assertNotContains(page, 'Copying 1 file')
-        self.assertContains(page, 'synthetic acceptance store')
-        self.assertNotContains(page, 'from the private file store')
+        completed = self.client.get(api).json()
+        self.assertTrue(completed['verified'])
+        self.assertTrue(all(row['receipt'] for row in completed['files']))
         with self.assertRaises(DatabaseError), transaction.atomic():
             plan.files.update(sha256='0' * 64)
         with self.assertRaises(DatabaseError), transaction.atomic():
@@ -142,13 +132,12 @@ class ArchiveFileTests(TestCase):
         with self.assertRaises(ValidationError):
             archive_transfer.retry_missing(f.actor, job.pk, job.revision)
         self.client.force_login(f.actor)
-        url = reverse('factory_detail', args=[f.work.pk])
+        url = f'/api/v1/work/{f.work.pk}/archive-files'
         lookup_in_store = SyntheticObjectArchive.lookup
 
         def check_lookup_progress(adapter, file):
-            page = self.client.get(url)
-            self.assertContains(page, 'Checking 1 original file copy.')
-            self.assertNotContains(page, 'Copying 1 file')
+            files = self.client.get(url).json()['files']
+            self.assertEqual([row['id'] for row in files if row['job']['state'] == 'leased'], [file.pk])
             return lookup_in_store(adapter, file)
 
         with patch.object(SyntheticObjectArchive, 'lookup', new=check_lookup_progress):
@@ -167,15 +156,14 @@ class ArchiveFileTests(TestCase):
         archive_transfer.run_once(job.pk, adapter=MissingCopyResponse())
         job.refresh_from_db()
         self.client.force_login(f.actor)
-        url = reverse('factory_detail', args=[f.work.pk])
-        page = self.client.post(url, {'action': 'archive_file_lookup', 'job': job.pk,
-            'job_revision': job.revision, 'revision': f.work.revision})
-        self.assertRedirects(page, url)
+        url = f'/api/v1/work/{f.work.pk}/archive-files'
+        page = self.client.post(url + f'/{job.pk}/recovery', {'action': 'lookup', 'revision': job.revision}, content_type='application/json')
+        self.assertEqual(page.status_code, 200, page.content)
         job.refresh_from_db()
         self.assertEqual(job.status, 'missing')
-        page = self.client.get(url)
-        self.assertContains(page, 'Retry missing file')
-        self.assertContains(page, 'File not found')
+        missing = next(row for row in self.client.get(url).json()['files'] if row['job']['id'] == job.pk)
+        self.assertIn('retry', missing['actions'])
+        self.assertEqual(missing['job']['state'], 'missing')
         Grant.objects.get_or_create(case=f.case,user=f.operator,action='delivery.archive_files')
         other=archive_transfer.projection(f.operator,f.work)
         other_file=next(file for file in other['files'] if file.job.pk==job.pk)
@@ -209,9 +197,9 @@ class ArchiveFileTests(TestCase):
         self.assertFalse(SyntheticArchiveObject.objects.filter(file=jobs[1].file).exists())
         self.assertTrue(ArchiveCopyReceipt.objects.filter(pk=receipt.pk).exists())
         self.client.force_login(f.actor)
-        page = self.client.get(reverse('factory_detail', args=[f.work.pk]))
-        self.assertNotContains(page, 'Prepare file archive</button>')
-        self.assertNotContains(page, 'Check original file</button>')
+        page = self.client.get(f'/api/v1/work/{f.work.pk}/archive-files').json()
+        self.assertFalse(page['can_reserve'])
+        self.assertFalse(any(row['actions'] for row in page['files']))
         transition(f.actor, f.transfer_policy.pk, 'revoked')
         self.assertFalse(archive_transfer.projection(f.actor, f.work)['verified'])
 
@@ -239,20 +227,18 @@ class ArchiveFileTests(TestCase):
         job = plan.files.order_by('pk').first().job
         archive_transfer.run_once(job.pk, adapter=LostCopyResponse())
         self.client.force_login(f.actor)
-        url = reverse('factory_detail', args=[f.work.pk])
+        url = f'/api/v1/work/{f.work.pk}/archive-files'
         with CaptureQueriesContext(connection) as captured:
             page = self.client.get(url)
         self.assertEqual(page.status_code, 200)
-        self.assertContains(page, 'Check original file')
+        self.assertTrue(any('lookup' in row['actions'] for row in page.json()['files']))
         print('PSL_ARCHIVE_DETAIL_QUERIES=' + str(len(captured)), flush=True)
         self.assertLess(len(captured), 1800)
         job.refresh_from_db()
-        self.assertRedirects(self.client.post(url, {'action': 'archive_file_lookup', 'job': job.pk,
-            'job_revision': job.revision, 'revision': f.work.revision}), url)
+        self.assertEqual(self.client.post(url + f'/{job.pk}/recovery', {'action': 'lookup', 'revision': job.revision}, content_type='application/json').status_code, 200)
         self.assertEqual(job.attempts.filter(operation='lookup').count(), 1)
         Grant.objects.filter(case=f.case, user=f.actor, action='delivery.archive_files').update(active=False)
-        denied = self.client.post(url, {'action': 'archive_file_lookup', 'job': job.pk,
-            'job_revision': job.revision, 'revision': f.work.revision})
+        denied = self.client.post(url + f'/{job.pk}/recovery', {'action': 'lookup', 'revision': job.revision}, content_type='application/json')
         self.assertEqual(denied.status_code, 403)
         self.assertEqual(job.attempts.filter(operation='lookup').count(), 1)
 
@@ -299,12 +285,13 @@ class ArchiveFileTests(TestCase):
         transition(f.actor,f.transfer_policy.pk,'revoked')
         f.work.refresh_from_db()
         self.client.force_login(f.actor)
-        page=self.client.post(reverse('factory_detail',args=[f.work.pk]),{
-            'action':'archive_files','revision':f.work.revision,'case_revision':rev(f.case),
-            'sources':[str(pk) for pk in f.inventory.values()]})
-        self.assertContains(page,'Review the archive store and designated operator rules before copying files.')
-        self.assertNotContains(page,'OPS.archive_file_transfer: MISSING')
-        self.assertContains(page,'Prepare archive store rules for owner review')
+        url = f'/api/v1/work/{f.work.pk}/archive-files'
+        options = self.client.get(url).json()
+        self.assertFalse(options['can_reserve'])
+        self.assertTrue(options['finding'])
+        page = self.client.post(url, {'expected_revision': f.work.revision, 'case_revision': rev(f.case),
+                               'source_ids': list(f.inventory.values())}, content_type='application/json')
+        self.assertEqual(page.status_code, 422, page.content)
         self.assertFalse(ArchiveCopyJob.objects.exists())
         self.assertIsNotNone(delivery_closure.current_archive(f.d))
 

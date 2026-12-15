@@ -1,10 +1,10 @@
 """P44 native factory diagnostics. Only publication transport is fault-injected."""
+from tests import current_factory_checks as factory_api
 import json
 import uuid
 from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,connection
@@ -156,21 +156,20 @@ class FactoryEscalationTests(TestCase):
         check_investigation_progress(self, self.a, self.w, 'Investigating the blocker and who needs to decide.')
         self.advance()
         self.client.force_login(self.a)
-        url = reverse('factory_detail', args=[self.w.pk])
         # 9 Dec 2026 (line 9): declining is the assigned decider's own call; it no longer waits for a decision-action matrix rule.
         api = f'/api/v1/work/{self.w.pk}/escalation'
         note = 'The synthetic dependency can be handled internally.'
-        self.assertContains(self.client.get(url), 'Decline client communication', count=1)
         options = self.client.get(api).json()
+        self.assertTrue(any('reject' in item['verdicts'] for item in options['client_decisions']))
         declined = self.client.post(api, {'action': 'decide_client_action', 'request_id': self.r.pk,
             'role': 'Head of PMO', 'verdict': 'reject', 'note': note, 'delegated': False,
             'expected_revision': options['expected_revision'], 'case_revision': options['case_revision']},
             content_type='application/json')
         self.assertEqual(declined.status_code, 200, declined.content)
-        page = self.client.get(url)
-        self.assertContains(page, 'Not escalated')
-        self.assertContains(page, 'No recorded communication receipt.')
-        self.assertNotContains(page, 'Approve client communication')
+        page = self.client.get(api).json()
+        self.assertEqual(page['client_decisions'], [])
+        self.assertEqual(page['receipts'], [])
+        self.assertIsNone(page['communication'])
         self.assertEqual(self.r.decisions.get().verdict, 'reject')
         self.advance()
         self.assertIsNone(domain.document(self.w))
@@ -231,20 +230,31 @@ class FactoryEscalationTests(TestCase):
         with self.assertRaises(ValidationError):domain.verify(self.w)
         self.assertTrue(domain.projection(self.a,self.w)['readiness_changed']);self.assertEqual(PublicationReceipt.objects.get().pk,receipt.pk);self.w.refresh_from_db();self.assertEqual(self.w.budget_used,spent)
     def test_primary_http_intake_decisions_review_and_get_preserves_rows(self):
-        self.start();self.client.force_login(self.a);url=reverse('factory_detail',args=[self.w.pk]);self.advance()
-        count=FactoryAttempt.objects.count();revision=self.w.revision;self.assertContains(self.client.get(url),'Client communication decision');self.assertEqual(FactoryAttempt.objects.count(),count);self.w.refresh_from_db();self.assertEqual(self.w.revision,revision)
-        self.assertEqual(self.client.post(url,{'action':'decision','revision':self.w.revision,'case_revision':rev(self.c),'request':self.r.pk,'role':'Head of PMO','verdict':'approve','note':'Human approves client communication'}).status_code,302)
+        self.start()
+        self.client.force_login(self.a)
+        url = f'work/{self.w.pk}/escalation'
+        self.advance()
+        count, revision = FactoryAttempt.objects.count(), self.w.revision
+        page = factory_api.read(self, url)
+        self.assertIn('Head of PMO', [item['role'] for item in page['client_decisions']])
+        self.assertEqual(FactoryAttempt.objects.count(), count)
+        self.w.refresh_from_db()
+        self.assertEqual(self.w.revision, revision)
+        factory_api.send(self, url, {
+            'action': 'decide_client_action', **factory_api.versions(self.w), 'request_id': self.r.pk,
+            'role': 'Head of PMO', 'verdict': 'approve', 'delegated': False, 'note': 'Human approves client communication',
+        })
         self.advance();v=domain.document(self.w)
         self.assertEqual(connection.vendor,'postgresql')
         self.assertIsNotNone(v,self.w.finding)
         self.assertFalse(HumanTask.objects.filter(version=v).exists())
         self.assertFalse(Publication.objects.filter(factory_work=self.w).exists())
-        response=self.client.get(url)
-        self.assertContains(response,'Note drafted')
-        self.assertContains(response,'Send for review',count=1)
-        self.assertNotContains(response,'Approve exact communication')
-        review={'action':'review','revision':self.w.revision,'case_revision':rev(self.c),'version':v.pk,'verdict':'approve','note':'Human approves exact projection'}
-        self.assertContains(self.client.post(url,review),'no open human review task')
+        response = factory_api.read(self, url)
+        self.assertEqual(response['document_version_id'], v.pk)
+        self.assertTrue(response['can_request_communication_review'])
+        self.assertEqual(response['review_verdicts'], [])
+        review = {'version_id': v.pk, 'verdict': 'approve', 'note': 'Human approves exact projection'}
+        factory_api.review(self, self.w, 'document', status=422, **review)
         background=factory_progress.set_progress(self.a,self.w.pk,self.w.revision,True)
         for _ in range(8):
             factory_progress.run_once();background.refresh_from_db()
@@ -252,40 +262,43 @@ class FactoryEscalationTests(TestCase):
         self.assertEqual(background.status,'waiting')
         self.assertTrue(background.observation)
         self.w.refresh_from_db()
-        submit={'action':'request_review','revision':self.w.revision,'case_revision':rev(self.c),'version':v.pk}
-        self.assertRedirects(self.client.post(url,submit),url)
+        submit = {'action': 'request_communication_review', **factory_api.versions(self.w), 'version_id': v.pk}
+        factory_api.send(self, url, submit)
         task=HumanTask.objects.get(version=v)
         self.assertEqual((task.created_by_id,task.status,task.required_role),(self.a.pk,'open','PMO Lead'))
         background.refresh_from_db()
         self.assertEqual((background.status,background.observation),('waiting',''))
         self.assertFalse(Publication.objects.filter(factory_work=self.w).exists())
-        self.assertContains(self.client.post(url,dict(submit,case_revision=rev(self.c))),'already requested')
-        response=self.client.get(url);self.assertContains(response,'Waiting for the PMO Lead’s review of the note');self.assertIn('no-store',response['Cache-Control'])
-        self.assertNotContains(response,'Send for review')
-        self.assertEqual(self.client.post(url,dict(review,revision=self.w.revision,case_revision=rev(self.c))).status_code,302)
-        self.finish();self.assertContains(self.client.get(url),'Issue resolution is tracked separately')
-        self.assertContains(self.client.get(reverse('factory_configuration',args=[self.c.pk])+'?definition=pmo-escalation/v1'),'Existing escalation communication preparer')
-        Grant.objects.filter(case=self.c,user=self.a,action='issue.read').update(active=False);self.assertEqual(self.client.get(url).status_code,404)
+        factory_api.send(self, url, dict(submit, case_revision=rev(self.c)), status=422)
+        response = factory_api.read(self, url)
+        self.assertFalse(response['can_request_communication_review'])
+        self.assertIn('approve', response['review_verdicts'])
+        factory_api.review(self, self.w, 'document', **review)
+        self.finish()
+        self.assertIn('Issue resolution is tracked separately', factory_api.read(self, url)['next_action'])
+        self.assertEqual(factory.profile(self.w)[1]['preparer_id'], self.a.pk)
+        Grant.objects.filter(case=self.c, user=self.a, action='issue.read').update(active=False)
+        factory_api.read(self, url, status=404)
 
     def test_cannot_submit_without_exact_current_preparer_work_case_and_source(self):
         self.start();self.decision();self.advance();version=domain.document(self.w)
-        url=reverse('factory_detail',args=[self.w.pk])
-        submit={'action':'request_review','revision':self.w.revision,'case_revision':rev(self.c),'version':version.pk}
+        url = f'work/{self.w.pk}/escalation'
+        submit = {'action': 'request_communication_review', **factory_api.versions(self.w), 'version_id': version.pk}
         reader=get_user_model().objects.create_user(username='escalation-submission-reader')
         Grant.objects.bulk_create([Grant(case=self.c,user=reader,action=action)
             for action in ('case.read','issue.read','factory.read','document.request_review')])
         self.client.force_login(reader)
-        self.assertNotContains(self.client.get(url),'Send for review')
-        self.assertEqual(self.client.post(url,submit).status_code,403)
+        self.assertFalse(factory_api.read(self, url)['can_request_communication_review'])
+        factory_api.send(self, url, submit, status=403)
 
         self.client.force_login(self.a)
-        self.assertContains(self.client.post(url,dict(submit,revision=self.w.revision+1)),'Refresh the current escalation')
-        self.assertContains(self.client.post(url,dict(submit,case_revision=submit['case_revision']+1)),'Stale revision')
-        self.assertContains(self.client.post(url,dict(submit,version=version.pk+1)),'Select the exact current communication draft')
-        self.assertContains(self.client.post(url,dict(submit,version=0)),'Select the current work, project and draft versions')
+        factory_api.send(self, url, dict(submit, expected_revision=self.w.revision + 1), status=422)
+        factory_api.send(self, url, dict(submit, case_revision=submit['case_revision'] + 1), status=409)
+        factory_api.send(self, url, dict(submit, version_id=version.pk + 1), status=422)
+        factory_api.send(self, url, dict(submit, version_id=0), status=422)
         profile(self.a,self.c,self.state,self.e,'client_dependent',True)
-        self.assertContains(self.client.post(url,dict(submit,case_revision=rev(self.c))),'Issue or escalation facts changed')
-        self.assertNotContains(self.client.get(url),'Send for review')
+        factory_api.send(self, url, dict(submit, case_revision=rev(self.c)), status=422)
+        self.assertFalse(factory_api.read(self, url)['can_request_communication_review'])
         self.assertFalse(HumanTask.objects.filter(version=version).exists())
         self.assertFalse(Publication.objects.filter(factory_work=self.w).exists())
     def test_role_assignment_change_preserves_generic_grant_but_rejects_current_publication(self):
@@ -338,7 +351,8 @@ class FactoryEscalationTests(TestCase):
                     result[name]=cur.fetchone()
             return result
         before=rows();domain.projection(self.a,self.w)
-        self.assertContains(self.client.get(reverse('factory_detail',args=[self.w.pk])),'Issue resolution is tracked separately')
+        detail = factory_api.read(self, f'work/{self.w.pk}/escalation')
+        self.assertIn('Issue resolution is tracked separately', detail['next_action'])
         self.assertEqual(rows(),before)
     def test_unknown_original_cannot_be_cancelled_to_allow_a_replacement(self):
         self.ready();v=domain.document(self.w);p=reserve_publication(self.a,self.c.pk,v.pk,rev(self.c),factory_work_id=self.w.pk)

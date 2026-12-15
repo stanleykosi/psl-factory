@@ -2,7 +2,6 @@ from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.identity.models import Grant
@@ -74,8 +73,9 @@ class StudioCostingTests(TestCase):
         with self.assertRaises(PermissionDenied):
             run(project)
         self.client.force_login(project['actor'])
-        page = self.client.get(reverse('costing', args=[project['case'].pk]))
-        self.assertNotContains(page, 'Studio calculator used by this project')
+        page = self.client.get(f"/api/v1/projects/{project['case'].pk}/costing")
+        self.assertEqual(page.json()['rules'], [])
+        self.assertEqual(page.json()['oracles'], [])
 
     def test_original_owner_authority_is_revalidated_in_the_source_scope(self):
         project = self.project
@@ -100,17 +100,18 @@ class StudioCostingTests(TestCase):
     def test_project_ui_selects_exact_studio_source_and_keeps_activation_separate(self):
         project = self.project
         self.client.force_login(project['actor'])
-        url = reverse('costing', args=[project['case'].pk])
-        self.assertContains(self.client.get(url), 'Use a reviewed studio calculator')
-        response = self.client.post(url, {'action': 'studio_policy',
-            'revision': rev(project['case']), 'studio_source': self.source.pk,
-            'evidence': project['sources']['policy_decision'].pk,
-            'effective_from': (timezone.now() - timedelta(seconds=1)).isoformat()})
-        self.assertEqual(response.status_code, 302)
+        url = f"/api/v1/projects/{project['case'].pk}/costing"
+        self.assertIn('draft_studio', self.client.get(url).json()['actions'])
+        response = self.client.post(url, {'action': 'draft_studio',
+            'revision': rev(project['case']), 'studio_source_id': self.source.pk,
+            'evidence_id': project['sources']['policy_decision'].pk,
+            'effective_from': (timezone.now() - timedelta(seconds=1)).isoformat()}, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
         with self.assertRaises(ValidationError):
             run(project)
-        self.apply()
-        self.assertContains(self.client.get(url), 'Studio calculator used by this project')
+        transition(project['actor'], response.json()['id'], 'validated')
+        transition(project['actor'], response.json()['id'], 'active')
+        self.assertEqual(run(project).rule_id, self.studio['rule'].pk)
 
     def test_explicit_studio_pins_cannot_substitute_different_rule_or_examples(self):
         project = self.project

@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
 from apps.core.models import Audit, Case
@@ -141,7 +140,7 @@ def prepare(scenario='original'):
               reader=reader.pk)
     work = pinned(reader, scenario=scenario)
     return {'case': str(sample.home), 'contributor': str(sample.second), 'work': work.pk, 'source': work.source_head_id,
-            'step': STEP, 'path': reverse('factory_detail', args=[work.pk]), 'preserved': not created}
+            'step': STEP, 'path': f'/work/{work.pk}', 'preserved': not created}
 
 
 class ObserveDrafting(SyntheticFactoryCoordinator):

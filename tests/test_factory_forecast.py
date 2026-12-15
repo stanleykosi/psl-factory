@@ -1,10 +1,10 @@
 """Connected forecast tests against the actual accepted predecessor migration graph."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from django.test import TestCase
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import connection, DatabaseError, transaction
-from django.urls import reverse
 from django.utils import timezone
 from adapters.publications import InternalPublicationAdapter
 from apps.workflows import factory, factory_forecast as service
@@ -150,11 +150,10 @@ class ForecastFactoryTests(TestCase):
                'amount':'15','occurred_on':timezone.localdate().isoformat()}
         proof=evidence(self.actor,self.case,'forecast_actual',json.dumps(value))
         self.client.force_login(self.actor)
-        response=self.client.post(reverse('factory_work_response',args=[self.work.pk]),{
-            'action':'actual','work_revision':self.work.revision,'revision':rev(self.case),
-            'selected_scenario':self.scenario.pk,'evidence':proof.pk,
-        })
-        self.assertEqual(response.status_code,302)
+        factory_api.send(self, f'work/{self.work.pk}/forecast', {
+            **factory_api.versions(self.work), 'action': 'actual', 'scenario_id': self.scenario.pk,
+            'evidence_id': proof.pk, 'lot_id': None,
+        }, status=201)
         a=ForecastActual.objects.get(case=self.case,evidence=proof)
         self.advance();self.assertEqual(service.calculation(self.work,self.actor).pk,old.pk)
         self.assertEqual(service.report(self.work,self.actor)['stage'],'rework')
@@ -182,8 +181,10 @@ class ForecastFactoryTests(TestCase):
     def test_work_console_get_is_read_only_and_separates_selection_and_pin(self):
         self.start();self.advance();self.client.force_login(self.actor)
         before=self.work.revision;case_before=rev(self.case)
-        response=self.client.get(reverse('factory_detail',args=[self.work.pk]))
-        self.assertContains(response,'Selected sources');self.assertContains(response,'Calculation pin');self.assertContains(response,'Human Finance decisions')
+        detail = factory_api.read(self, f'work/{self.work.pk}/forecast')
+        self.assertEqual(detail['scenario_id'], self.selected['scenario_id'])
+        self.assertEqual(detail['run_id'], service.calculation(self.work, self.actor).pk)
+        self.assertIn('Finance', detail['review_roles'])
         self.work.refresh_from_db();self.assertEqual(self.work.revision,before);self.assertEqual(rev(self.case),case_before)
 
     def test_lost_delivery_reconciles_original_before_source_correction(self):
@@ -214,13 +215,14 @@ class ForecastFactoryTests(TestCase):
         self.assertTrue(run_publication_once(job_id=job.pk))
         job.refresh_from_db();self.assertEqual(job.status,'unknown')
         self.work.refresh_from_db();self.client.force_login(self.actor)
-        url=reverse('factory_invoice_recovery',args=[self.work.pk])
-        page=self.client.get(url)
-        self.assertContains(page,'Delivery uncertain')
-        self.assertContains(page,'Reconcile original delivery')
-        self.assertNotContains(page,'Cancel original delivery')
-        response=self.client.post(url,{'action':'reconcile','revision':self.work.revision})
-        self.assertEqual(response.status_code,302)
+        path = f'work/{self.work.pk}/forecast'
+        page = factory_api.read(self, path)
+        original = next(item for item in page['jobs'] if item['id'] == job.pk)
+        self.assertEqual(original['status'], 'unknown')
+        self.assertFalse(original['can_retry'])
+        factory_api.send(self, path + '/lifecycle', {
+            'action': 'lookup', 'expected_revision': self.work.revision, 'job_id': job.pk,
+        })
         job.refresh_from_db();self.assertEqual(job.status,'unknown')
         self.work.refresh_from_db();self.assertEqual(self.work.status,'waiting_effect')
         api = self.client.get(f'/api/v1/work/{self.work.pk}')
@@ -244,7 +246,7 @@ class ForecastFactoryTests(TestCase):
         with self.assertRaises(ValidationError):service.verify(self.work,self.actor)
         self.assertTrue(service.projection(self.actor,self.work)['readiness_changed'])
         self.client.force_login(self.actor)
-        self.assertContains(self.client.get(reverse('home')+'?queue=exceptions'),self.work.request['reference'])
+        factory_api.changed_after_verification(self, self.work)
         self.assertNotIn(a.evidence_id,self.selected['source_ids'])
         self.assertEqual(service.calculation(self.work,self.actor).pk,old.pk)
         spent=self.work.budget_used
@@ -267,10 +269,11 @@ class ForecastFactoryTests(TestCase):
 
     def test_operating_configuration_and_intake_pages_render(self):
         self.client.force_login(self.actor)
-        response=self.client.get(reverse('factory_configuration',args=[self.case.pk])+'?definition=finance-forecast/v1')
-        self.assertContains(response,'Existing native forecast preparer')
-        response=self.client.get(reverse('factory_create')+'?definition=finance-forecast/v1&case='+str(self.case.pk))
-        self.assertContains(response,'Exact ordered month horizon')
+        from apps.policy.services import reference_values
+
+        self.assertEqual(reference_values(self.profile)[0]['preparer_id'], self.actor.pk)
+        selection = factory_api.read(self, f'projects/{self.case.pk}/forecast-scenarios/{self.scenario.pk}/intake')
+        self.assertEqual(selection['months'], self.selected['months'])
 
     def rowsets(self):
         """Exact all-table observation fingerprint, including audit, tasks and sessions."""
@@ -284,8 +287,9 @@ class ForecastFactoryTests(TestCase):
     def test_all_rowsets_unchanged_by_detail_queue_and_configuration_gets(self):
         self.start();self.advance();self.client.force_login(self.actor)
         before=self.rowsets()
-        for url in [reverse('factory_detail',args=[self.work.pk]),reverse('home'),reverse('factory_configuration',args=[self.case.pk])+'?definition=finance-forecast/v1']:
-            response=self.client.get(url);self.assertEqual(response.status_code,200,url)
+        factory_api.read(self, f'work/{self.work.pk}/forecast')
+        factory_api.queue(self, 'needs_me')
+        factory_api.read(self, f'setup/{self.case.pk}/policy-configurations', query={'component': self.profile.component})
         self.assertEqual(self.rowsets(),before)
 
     def held_publication(self):
@@ -304,32 +308,31 @@ class ForecastFactoryTests(TestCase):
         with self.assertRaisesMessage(ValidationError,'stopped'):
             service.operate(self.actor,self.work.pk,self.work.revision,rev(self.case),job.pk,'retry','Attempt retry after stop')
         self.client.force_login(self.actor)
-        response=self.client.post(reverse('factory_detail',args=[self.work.pk]),{'action':'operate_delivery','revision':self.work.revision,'case_revision':rev(self.case),'job':job.pk,'operation':'retry','reason':'Attempt retry after stop'})
-        self.assertEqual(response.status_code,200);self.assertContains(response,'stopped')
+        factory_api.send(self, f'work/{self.work.pk}/forecast/lifecycle', {
+            **factory_api.versions(self.work), 'action': 'operate', 'job_id': job.pk,
+            'operation': 'retry', 'reason': 'Attempt retry after stop',
+        }, status=422)
         job.refresh_from_db();self.assertEqual(job.status,'held');self.assertFalse(PublicationReceipt.objects.filter(publication=job.publication).exists())
 
     def test_http_native_human_review_uses_exact_work_pin(self):
         self.start();self.advance();r=service.calculation(self.work,self.actor)
         proof=evidence(self.actor,self.case,'forecast_review','Human checked exact native calculation')
         self.client.force_login(self.actor)
-        decision=reverse('factory_invoice_decision',args=[self.work.pk])
-        response_url=reverse('factory_work_response',args=[self.work.pk])
-        recovery=reverse('factory_invoice_recovery',args=[self.work.pk])
-        command={'action':'review','work_revision':self.work.revision,'selected_scenario':self.scenario.pk,'revision':rev(self.case),'run':r.pk,'role':'Finance','verdict':'approve','evidence':proof.pk,'reason':'Actual configured human approval'}
-        page=self.client.get(decision)
-        self.assertContains(page,'Human Finance decisions')
-        self.assertNotContains(page,'<h2>Actual cash and matching</h2>',html=True)
-        self.assertNotContains(page,'Apply exact source selection')
-        self.assertContains(self.client.get(response_url),'<h2>Actual cash and matching</h2>',html=True)
-        refused=self.client.post(response_url,command)
-        self.assertContains(refused,'Choose an available action on this page.')
+        url = f'work/{self.work.pk}/forecast'
+        page = factory_api.read(self, url)
+        self.assertIn('Finance', page['review_roles'])
+        self.assertEqual(page['run_id'], r.pk)
+        command = {'action': 'review', **factory_api.versions(self.work), 'scenario_id': self.scenario.pk,
+                   'run_id': r.pk, 'role': 'Finance', 'verdict': 'approve', 'evidence_id': proof.pk,
+                   'reason': 'Actual configured human approval'}
+        factory_api.send(self, url + '/lifecycle', command, status=422)
         self.assertFalse(ForecastReview.objects.filter(run=r).exists())
-        response=self.client.post(decision,command)
-        self.assertEqual(response.status_code,302)
+        factory_api.send(self, url, command, status=201)
         self.assertEqual(ForecastReview.objects.get(run=r).actor_id,self.actor.pk)
         self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         receipt=PublicationReceipt.objects.get(publication__factory_work=self.work)
-        self.assertContains(self.client.get(recovery),f'Aggregate delivery receipt {receipt.pk}')
+        jobs = factory_api.read(self, url)['jobs']
+        self.assertIn(receipt.pk, [pk for job in jobs for pk in job['receipt_ids']])
 
     def test_database_rejects_audited_but_inexact_source_inventory(self):
         from apps.core.services import add_evidence,event
@@ -382,7 +385,9 @@ class ForecastFactoryTests(TestCase):
         self.assertFalse(FactoryWork.objects.exists())
 
     def restart_post(self):
-        return dict(self.selected,action='restart',revision=self.work.revision,case_revision=rev(self.case),configuration=self.profile.pk,reason='Explicit fresh preparation instruction',months=json.dumps(self.selected['months']))
+        return {'action': 'restart', **factory_api.versions(self.work),
+                'configuration_id': self.profile.pk, 'selection': self.selected,
+                'reason': 'Explicit fresh preparation instruction'}
 
     def test_settled_restart_preserves_identity_history_and_allowance_via_service_and_http(self):
         self.start();self.advance();spent=self.work.budget_used;limit=self.work.budget_limit;head=self.work.source_head_id;history=self.work.activities.count()
@@ -392,17 +397,21 @@ class ForecastFactoryTests(TestCase):
         self.assertEqual(self.work.budget_used,spent);self.assertEqual(self.work.budget_limit,limit);self.assertEqual(self.work.activities.count(),history)
         self.assertEqual(FactoryWork.objects.count(),1)
         self.advance();service.cancel(self.actor,self.work.pk,self.work.revision);self.work.refresh_from_db()
-        self.client.force_login(self.actor);url=reverse('factory_detail',args=[self.work.pk]);self.assertContains(self.client.get(url),'Fresh preparation instruction')
+        self.client.force_login(self.actor)
+        url = f'work/{self.work.pk}/forecast'
+        self.assertTrue(factory_api.read(self, url)['can_restart'])
         before=self.work.source_head_id;spent=self.work.budget_used
-        response=self.client.post(url,self.restart_post());self.assertEqual(response.status_code,302)
+        factory_api.send(self, url + '/lifecycle', self.restart_post())
         self.work.refresh_from_db();self.assertEqual(self.work.status,'ready');self.assertNotEqual(self.work.source_head_id,before);self.assertEqual(self.work.budget_used,spent)
 
     def test_restart_refuses_wrong_policy_revision_and_unsettled_or_delivered_work(self):
         self.start();self.advance();service.cancel(self.actor,self.work.pk,self.work.revision);self.work.refresh_from_db()
         with self.assertRaisesMessage(ValidationError,'policy'):
             service.restart(self.actor,self.work.pk,self.work.revision,rev(self.case),self.selected,self.profile.pk+999,'Wrong exact policy selection')
-        self.client.force_login(self.actor);data=self.restart_post();data['revision']=self.work.revision-1
-        response=self.client.post(reverse('factory_detail',args=[self.work.pk]),data);self.assertEqual(response.status_code,200)
+        self.client.force_login(self.actor)
+        data = self.restart_post()
+        data['expected_revision'] -= 1
+        factory_api.send(self, f'work/{self.work.pk}/forecast/lifecycle', data, status=409)
         self.work.refresh_from_db();self.assertTrue(self.work.cancel_requested)
         service.restart(self.actor,self.work.pk,self.work.revision,rev(self.case),self.selected,self.profile.pk,'Fresh exact instruction')
         self.advance();review(self.actor,self.case,service.calculation(self.work,self.actor));self.advance();self.assertEqual(self.work.status,'verified')
@@ -415,7 +424,7 @@ class ForecastFactoryTests(TestCase):
         with self.assertRaises(ValidationError):
             service.restart(self.actor,self.work.pk,self.work.revision,rev(self.case),self.selected,self.profile.pk,'Cannot restart held original effect')
         self.client.force_login(self.actor)
-        response=self.client.post(reverse('factory_detail',args=[self.work.pk]),self.restart_post());self.assertEqual(response.status_code,200)
+        factory_api.send(self, f'work/{self.work.pk}/forecast/lifecycle', self.restart_post(), status=422)
         self.assertFalse(PublicationReceipt.objects.filter(publication__factory_work=self.work).exists())
         service.operate(self.actor,self.work.pk,self.work.revision,rev(self.case),job.pk,'cancel','Human settles undispatched original effect');self.work.refresh_from_db()
         spent=self.work.budget_used

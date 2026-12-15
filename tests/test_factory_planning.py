@@ -1,7 +1,7 @@
+from tests import current_factory_checks as factory_api
 import json,copy
 from pathlib import Path
 from django.test import TestCase
-from django.urls import reverse
 from django.db import connection,transaction,DatabaseError
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.utils import timezone
@@ -57,29 +57,29 @@ class FactoryPlanningTests(TestCase):
         used=w.budget_used;factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.budget_used,used)
         self.assertFalse(HumanTask.objects.filter(case=f['c']).exists())
         self.client.force_login(f['a'])
-        page=self.client.get(reverse('factory_detail',args=[w.pk]))
-        self.assertContains(page,'Owner configuration required')
-        self.assertNotContains(page,'None:')
-        settings = reverse('workspace_settings', args=[f['c'].pk])
-        self.assertContains(page, settings + '?area=roles')
-        rules = self.client.get(settings, {'area': 'roles'})
-        item = next(row for row in rules.context['items'] if row['label'] == 'Department approval routes')
-        self.assertEqual(item['status'], 'MISSING')
+        from apps.policy.approval_validators import ROUTES
+
+        row = factory_api.row(f['a'], w)
+        self.assertTrue(row['department_requests'])
+        self.assertTrue(all(item['status'] == 'configuration_required' for item in row['department_requests']))
+        self.assertNotIn('None:', row['blocker'])
+        settings = f"setup/{f['c'].pk}/policy-configurations"
+        self.assertEqual(factory_api.read(self, settings, query={'component': ROUTES})['items'], [])
         Grant.objects.filter(case=f['c'], user=f['a'], action='policy.read').update(active=False)
-        self.assertNotContains(self.client.get(reverse('factory_detail', args=[w.pk])), settings + '?area=roles')
-        self.assertEqual(self.client.get(settings, {'area': 'roles'}).status_code, 403)
+        factory_api.read(self, f'work/{w.pk}')
+        factory_api.read(self, settings, query={'component': ROUTES}, status=403)
 
     def test_exact_department_panel_records_only_native_owner_observation(self):
         f=setup();w=f['work'];factory.run_until_wait(w.pk)
         receipt,proof=supplied_observation(f,'scope');other,wrong=supplied_observation(f,'estimates')
-        self.client.force_login(f['owners']['scope']);url=reverse('factory_detail',args=[w.pk])
-        page=self.client.get(url);self.assertContains(page,'Product Owner source review');self.assertNotContains(page,'Engineering Lead source review')
+        self.client.force_login(f['owners']['scope'])
         w.refresh_from_db();revision=w.revision
         with self.assertRaises(PermissionDenied):factory_planning.observe_department(f['owners']['scope'],w.pk,revision,receipt.request_id,receipt.pk,wrong.pk)
         api = f'/api/v1/work/{w.pk}/planning-owner-requests'
         options = self.client.get(api)
         self.assertEqual(options.status_code, 200, options.content)
-        self.assertEqual([row['receipt_id'] for row in options.json()['requests']], [receipt.pk])
+        self.assertEqual([(row['receipt_id'], row['role']) for row in options.json()['requests']],
+                         [(receipt.pk, 'Product Owner')])
         data = {'expected_revision': revision, 'request_id': receipt.request_id, 'receipt_id': receipt.pk, 'evidence_id': proof.pk}
         self.assertEqual(self.client.post(api, data | {'evidence_id': wrong.pk}, content_type='application/json').status_code, 403)
         response = self.client.post(api, data, content_type='application/json')
@@ -87,7 +87,7 @@ class FactoryPlanningTests(TestCase):
         observation=receipt.observations.get();self.assertEqual(observation.actor_id,f['owners']['scope'].pk)
         self.assertEqual(observation.evidence_id,proof.pk);self.assertFalse(HumanTask.objects.filter(case=f['c']).exists())
         with self.assertRaises(ValidationError):factory_planning.observe_department(f['owners']['scope'],w.pk,revision,receipt.request_id,receipt.pk,proof.pk)
-        self.assertNotContains(self.client.get(url),'Product Owner source review')
+        self.assertEqual(self.client.get(api).json()['requests'], [])
         self.assertFalse(other.observations.exists());self.assertFalse(DeliverySource.objects.filter(dossier__case=f['c']).exists())
 
     def test_connected_owner_wait_then_current_readiness_and_delivery_handoff(self):
@@ -134,7 +134,7 @@ class FactoryPlanningTests(TestCase):
         same=factory_planning.start(f['a'],f['c'].pk,'NEW-FORM',successor.pk,'Revised planning',rev(f['c']))
         self.assertEqual(same.pk,w.pk)
         factory.run_until_wait(w.pk);w.refresh_from_db()
-        self.assertEqual(w.source_head_id,successor.pk);self.assertEqual(w.budget_limit,20000);self.assertGreater(w.budget_used,spent)
+        self.assertEqual(w.source_head_id,successor.pk);self.assertEqual(w.budget_limit, f['profile_values']['max_tokens']);self.assertGreater(w.budget_used,spent)
         self.assertEqual(w.request['packet'],f['packet'].pk);self.assertEqual(w.status,'waiting',w.finding)
         self.assertEqual(ApprovalRequest.objects.filter(case=f['c']).count(),4)
         with self.assertRaises(DatabaseError),transaction.atomic():FactoryWork.objects.filter(pk=w.pk).update(source_head=f['packet'])
@@ -166,28 +166,36 @@ class FactoryPlanningTests(TestCase):
         f=setup();factory.run_until_wait(f['work'].pk)
         self.assertFalse(public_evidence(Evidence.objects.filter(case=f['c'])).filter(kind__startswith='planning_').exists())
         self.assertFalse(public_timeline(f['c']).filter(action__startswith='factory.').exists())
+        from apps.agents import specialists
         from apps.agents.models import AgentRun
-        for run in AgentRun.objects.filter(case=f['c'],provider='synthetic_factory_v1'):
-            self.assertNotIn(run.evidence.kind,planning.KINDS.values());self.assertEqual(set(run.result),{'activity','citations'})
-        self.client.force_login(f['a']);response=self.client.get(reverse('factory_detail',args=[f['work'].pk]))
-        self.assertEqual(response.status_code,200)
-        self.assertContains(response,'Department-owned decisions')
+        runs = AgentRun.objects.filter(case=f['c'], provider='synthetic_factory_v1').select_related('evidence')
+        self.assertTrue(runs.exists())
+        for run in runs:
+            self.assertNotIn(run.evidence.kind, planning.KINDS.values())
+            self.assertEqual(set(run.result), {'activity', 'citations', 'assignment'})
+            self.assertEqual(run.result['assignment'], specialists.assignment(run.process_id, run.result['activity']))
+        self.client.force_login(f['a'])
+        self.assertTrue(factory_api.row(f['a'], f['work'])['department_requests'])
         Grant.objects.filter(case=f['c'],user=f['a'],action='planning.read').update(active=False)
-        self.assertEqual(self.client.get(reverse('factory_detail',args=[f['work'].pk])).status_code,404)
+        factory_api.read(self, f"work/{f['work'].pk}", status=404)
 
     def test_history_does_not_disclose_another_department_through_investigation(self):
         f=setup();observe(f);factory.run_until_wait(f['work'].pk)
         run=FactoryAttempt.objects.get(activity__work=f['work'],activity__kind='ACT04',phase='observed')
         self.assertIn('readiness_inputs',run.result['investigation']) # The durable native fact is retained.
         self.client.force_login(f['owners']['scope'])
-        response=self.client.get(reverse('factory_detail',args=[f['work'].pk]))
-        self.assertEqual(response.status_code,200)
-        self.assertNotContains(response,'readiness_inputs');self.assertNotContains(response,'owner_observations')
-        self.assertContains(response,'Some department sources are outside your current access.')
+        path = f"work/{f['work'].pk}/history"
+        history = factory_api.read(self, path)
+        self.assertNotIn('readiness_inputs', json.dumps(history))
+        self.assertNotIn('owner_observations', json.dumps(history))
+        report = planning.report(f['owners']['scope'], f['c'].pk)
+        self.assertIn('Some department sources are outside your current access.', report['finding'])
         Grant.objects.filter(case=f['c'],user=f['a'],action='planning.coordinate').update(active=False)
-        response=self.client.get(reverse('factory_detail',args=[f['work'].pk]))
-        self.assertNotContains(response,f['packet'].body,html=False)
-        self.assertContains(response,'current authority and provenance review')
+        history = factory_api.read(self, path)
+        self.assertNotIn(f['packet'].body, str(history))
+        report = planning.report(f['owners']['scope'], f['c'].pk)
+        self.assertEqual(report['status'], 'dependent_readiness_held')
+        self.assertNotIn('readiness_inputs', report)
 
     def test_malicious_activity_cannot_record_owner_acceptance(self):
         f=setup()
@@ -199,16 +207,22 @@ class FactoryPlanningTests(TestCase):
     def test_planning_ui_and_profile_are_available_without_finance_grant(self):
         f=setup();Grant.objects.filter(case=f['c'],user=f['a'],action='finance.read').update(active=False)
         self.client.force_login(f['a'])
-        for url,text in [(reverse('home')+'?queue=active','Start work'),(reverse('factory_create')+'?definition=planning/v1&case='+str(f['c'].pk),'Current planning packet'),(reverse('factory_configuration',args=[f['c'].pk])+'?definition=planning/v1','Planning and delivery handoff')]:
-            response=self.client.get(url);self.assertContains(response,text);self.assertNotContains(response,'Case object (')
+        self.assertIn('planning/v1', [item['key'] for item in factory_api.read(self, 'lines')['items']])
+        choices = factory_api.sources(self, f['c'], 'planning/v1', 'packet_id')
+        self.assertEqual([item['id'] for item in choices], [f['packet'].pk])
+        self.assertNotIn('Case object (', choices[0]['label'])
+        self.assertEqual(factory.profile(f['work'])[0].pk, f['profile'].pk)
 
     def test_department_owner_sees_own_wait_in_primary_queue(self):
         f=setup();factory.run_until_wait(f['work'].pk)
         owner=f['owners']['scope'];self.client.force_login(owner)
-        response=self.client.get(reverse('home')+'?queue=needs_me')
-        self.assertContains(response,'Planning factory example');self.assertContains(response,'record your own observation')
-        observe(f);response=self.client.get(reverse('home')+'?queue=decisions')
-        self.assertNotContains(response,'Planning factory example')
+        self.assertIn(f['work'].pk, [item['id'] for item in factory_api.queue(self, 'needs_me')])
+        self.assertIn('record your own observation', factory_api.row(owner, f['work'])['next_action'])
+        observe(f)
+        self.assertFalse(factory_api.row(owner, f['work'])['department_wait'])
+        # The queue is keyed to the work revision. Let the worker consume the department observations.
+        factory.run_until_wait(f['work'].pk)
+        self.assertNotIn(f['work'].pk, [item['id'] for item in factory_api.queue(self, 'decisions')])
 
     def test_lost_internal_route_response_reconciles_same_receipt_without_approval(self):
         f=setup();w=f['work']
@@ -254,7 +268,7 @@ class FactoryPlanningTests(TestCase):
         self.assertEqual(job.status,'held');self.assertFalse(ApprovalRouteReceipt.objects.filter(job=job).exists())
         w.refresh_from_db();spent=w.budget_used
         factory.adopt_profile(f['a'],w.pk,w.revision,p.pk,'Synthetic reviewed execution profile successor')
-        w.refresh_from_db();self.assertEqual(w.budget_used,spent);self.assertEqual(w.budget_limit,20000)
+        w.refresh_from_db();self.assertEqual(w.budget_used,spent);self.assertEqual(w.budget_limit, f['profile_values']['max_tokens'])
 
     def test_cancelled_factory_cannot_dispatch_reserved_department_requests(self):
         f=setup();w=f['work'];factory.run_once(w.pk);factory.run_once(w.pk);w.refresh_from_db()
@@ -280,19 +294,20 @@ class FactoryPlanningTests(TestCase):
         with self.assertRaises(ValidationError):factory_planning.reassess(f['a'],w.pk,w.revision,'No changes')
         successor=planning.capture(f['a'],f['c'].pk,f['payload'],f['packet'].pk)
         self.client.force_login(f['a'])
-        self.assertContains(self.client.get(reverse('home')+'?queue=exceptions'),'Prior handoff needs recheck')
-        self.assertNotContains(self.client.get(reverse('home')+'?queue=verified'),'Planning factory example')
-        self.assertNotContains(self.client.get(reverse('factory_detail',args=[w.pk])),'Current readiness evidence is recorded in delivery dossier')
-        self.assertContains(self.client.get(reverse('factory_detail',args=[w.pk])),'Reassess changed planning evidence')
+        factory_api.changed_after_verification(self, w)
+        self.assertEqual(factory_api.row(f['a'], w)['state'], 'Prior handoff needs recheck')
+        row = factory_api.row(f['a'], w)
+        self.assertTrue(row['readiness_changed'])
+        self.assertTrue(row['can_reassess'])
         factory_planning.reassess(f['a'],w.pk,w.revision,'Review exact successor planning packet')
         factory.run_until_wait(w.pk);w.refresh_from_db()
         self.assertEqual(w.source_head_id,successor.pk);self.assertEqual(w.status,'waiting',w.finding)
-        self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit,20000)
+        self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit, f['profile_values']['max_tokens'])
         for purpose,meeting in f['meetings'].items():planning.align(f['a'],f['c'].pk,successor.pk,purpose,meeting.pk)
         f['pair']=planning.open_requests(f['a'],f['c'].pk,successor.pk);observe(f)
         factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.status,'verified',w.finding)
         self.assertEqual(DeliverySource.objects.filter(dossier__case=f['c']).count(),2)
-        self.assertContains(self.client.get(reverse('home')+'?queue=verified'),'Planning factory example')
+        self.assertIn(w.pk, [item['id'] for item in factory_api.queue(self, 'verified')])
         self.assertEqual(FactoryWork.objects.filter(case=f['c']).count(),1)
 
 from django.test import TransactionTestCase

@@ -2,7 +2,6 @@ from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.documents.models import PublicationReceipt
@@ -19,31 +18,39 @@ class ReleaseEnvironmentTests(TestCase):
     def setUpTestData(cls):
         cls.sample = setup(configure=False)
 
-    def test_hypercare_form_records_exact_environment_and_preserves_go_live_receipt(self):
+    def test_hypercare_api_records_exact_environment_and_preserves_go_live_receipt(self):
         self.assertEqual(connection.vendor, 'postgresql')
         f = self.sample
         ready = f.ready()
         released_at = timezone.now()
         proof = f.e['completion']
-        url = reverse('factory_detail', args=[f.work.pk])
+        url = f'/api/v1/work/{f.work.pk}/stability/events'
         environment = 'Preview · Synthetic tenant'
-        payload = {'action': 'hypercare_observation', 'kind': 'release', 'revision': f.work.revision,
-            'case_revision': rev(f.case), 'readiness': ready.pk, 'released_at': released_at.isoformat(),
-            'reference': 'SAMPLE-ACTUAL-RELEASE-LOG', 'evidence': proof.pk, 'note': 'Exact sample observation'}
+        payload = {'action': 'release', 'private_log_id': None, 'expected_revision': f.work.revision,
+            'case_revision': rev(f.case), 'readiness_id': ready.pk, 'released_at': released_at.isoformat(),
+            'reference': 'SAMPLE-ACTUAL-RELEASE-LOG', 'evidence_id': proof.pk, 'note': 'Exact sample observation'}
         reader = get_user_model().objects.create_user(username='release-evidence-reader')
         Grant.objects.bulk_create([Grant(case=f.case, user=reader, action=action)
             for action in ('case.read', 'delivery.read', 'factory.read')])
         self.client.force_login(reader)
-        self.assertNotContains(self.client.get(url), 'name="deployment_environment"')
-        self.assertEqual(self.client.post(url, dict(payload, deployment_environment=environment)).status_code, 403)
+        def submit(value):
+            return self.client.post(url, dict(payload, environment=value), content_type='application/json')
+
+        view = self.client.get(url)
+        self.assertEqual(view.status_code, 200, view.content)
+        self.assertFalse(view.json()['can_record_release'])
+        for field in ('readiness_ids', 'private_logs', 'release_evidence'):
+            self.assertEqual(view.json()[field], [])
+        self.assertEqual(submit(environment).status_code, 403)
 
         self.client.force_login(f.actor)
-        self.assertContains(self.client.get(url), 'name="deployment_environment"')
+        self.assertTrue(self.client.get(url).json()['can_record_release'])
         for invalid in ('x' * 161, 'Two\nlines'):
-            response = self.client.post(url, dict(payload, deployment_environment=invalid))
-            self.assertContains(response, 'Enter a release environment in plain text, up to 160 characters.')
+            response = submit(invalid)
+            self.assertEqual(response.status_code, 422, response.content)
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='release_outcome').exists())
-        self.assertRedirects(self.client.post(url, dict(payload, deployment_environment=f' {environment} ')), url)
+        saved = submit(f' {environment} ')
+        self.assertEqual(saved.status_code, 201, saved.content)
         release = delivery.valid_release(f.d)
         self.assertEqual(release.data['deployment_environment'], environment)
         self.assertEqual(release.evidence_id, proof.pk)
@@ -51,11 +58,14 @@ class ReleaseEnvironmentTests(TestCase):
         self.assertFalse(release.snapshot['deployment_dispatched'])
 
         self.client.force_login(reader)
-        page = self.client.get(url)
-        for value in (f.candidate.reference, environment, payload['reference'], f'Evidence {proof.pk} · version {proof.version}'):
-            self.assertContains(page, value)
-        self.assertEqual(page.context['row']['hypercare']['release_observation']['released_at'], released_at)
-        self.assertNotContains(page, 'Record actual release evidence')
+        view = self.client.get(url)
+        self.assertEqual(view.status_code, 200, view.content)
+        self.assertFalse(view.json()['can_record_release'])
+        self.assertNotContains(view, payload['reference'])
+        facts = delivery.release_observations(f.case, [f.d.pk])[f.d.pk]
+        self.assertEqual(facts['environment'], environment)
+        self.assertEqual(facts['released_at'], released_at)
+        self.assertIn(payload['reference'], str(facts))
 
         inputs = {key: f.evidence(kind).pk for key, kind in [('checklist', 'deployment_checklist'),
             ('incident_reporting', 'incident_reporting'), ('rollback', 'rollback_plan')]}
@@ -70,12 +80,8 @@ class ReleaseEnvironmentTests(TestCase):
 
     def test_native_entry_unchanged_for_historical_absence_and_bounded_readback(self):
         f = self.sample
-        url = reverse('delivery', args=[f.case.pk])
-        self.client.force_login(f.actor)
-        self.assertContains(self.client.get(url), 'name="deployment_environment"')
-        self.assertRedirects(self.client.post(url, {'action': 'release', 'revision': rev(f.case), 'dossier': f.d.pk,
-            'released_at': timezone.now().isoformat(), 'external_ref': 'SAMPLE-HISTORICAL-RELEASE',
-            'evidence': f.e['completion'].pk, 'note': 'Legacy entry without a reported environment'}), url)
+        delivery.capture_release(f.actor, f.case.pk, f.d.pk, None, timezone.now(), 'SAMPLE-HISTORICAL-RELEASE',
+                                 f.e['completion'].pk, 'Legacy entry without a reported environment', rev(f.case))
         release = DeliveryRecord.objects.get(dossier=f.d, kind='release_outcome')
         self.assertNotIn('deployment_environment', release.data)
         self.assertFalse(release.snapshot['readiness_preceded'])
@@ -83,8 +89,6 @@ class ReleaseEnvironmentTests(TestCase):
             facts = delivery.release_observations(f.case, [f.d.pk])
         self.assertEqual(len(captured), 1)
         self.assertIsNone(facts[f.d.pk]['environment'])
-        self.assertContains(self.client.get(url), '<dd>Not recorded</dd>', html=True)
-        self.assertContains(self.client.get(reverse('factory_detail', args=[f.work.pk])), '<dd>Not recorded</dd>', html=True)
 
     def test_protected_release_proof_keeps_environment_and_reference_out_of_both_views(self):
         f = self.sample
@@ -95,5 +99,5 @@ class ReleaseEnvironmentTests(TestCase):
         self.assertEqual(release.data['deployment_environment'], marker)
         self.assertEqual(delivery.release_observations(f.case, [f.d.pk]), {})
         self.client.force_login(f.actor)
-        for route, key in [('delivery', f.case.pk), ('factory_detail', f.work.pk)]:
-            self.assertNotContains(self.client.get(reverse(route, args=[key])), marker)
+        for path in (f'/api/v1/projects/{f.case.pk}/delivery-overview', f'/api/v1/work/{f.work.pk}/stability'):
+            self.assertNotContains(self.client.get(path), marker)

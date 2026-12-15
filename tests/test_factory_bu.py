@@ -1,4 +1,5 @@
 """Connected BU scope, actual native reviews and aggregate-only receipts."""
+from tests import current_factory_checks as factory_api
 import json
 from datetime import timedelta
 from decimal import Decimal
@@ -8,7 +9,6 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import connection,transaction,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
@@ -111,36 +111,38 @@ class FactoryBUTests(TestCase):
         self.start('event',False);self.advance();self.assertIsNone(bu.result(self.work));self.assertEqual(bu.report(self.work)['stage'],'source_review')
     def test_focused_staff_reviews_publication_and_private_recipient_receipt(self):
         self.start(approved=False);self.advance();f=self.f
-        decision=reverse('factory_invoice_decision',args=[self.work.pk])
-        publication=reverse('factory_work_response',args=[self.work.pk])
-        recovery=reverse('factory_invoice_recovery',args=[self.work.pk])
-        self.client.force_login(f['reviewer']);self.assertContains(self.client.get(decision),'Review exception rule')
-        self.assertNotContains(self.client.get(decision),'Publish exact aggregate')
-        command={'action':'review','revision':self.work.revision,'case_revision':rev(f['case']),
-                 'work_id':self.rule.pk,'purpose':'rule','verdict':'approve','operation_key':'http-staff-rule',
-                 'evidence_id':f['e']['bu_review'].pk}
-        self.assertContains(self.client.post(publication,command),'Choose an available action on this page.')
+        path = f'work/{self.work.pk}'
+        url = path + '/business-units'
+        self.client.force_login(f['reviewer'])
+        detail = factory_api.read(self, url)
+        self.assertFalse(detail['can_publish'])
+        self.assertIn(self.rule.pk, [item['id'] for item in detail['review_subjects'] if 'rule' in item['purposes']])
+        command = {'work_id': self.rule.pk, 'purpose': 'rule', 'verdict': 'approve',
+                   'operation_key': 'http-staff-rule', 'evidence_id': f['e']['bu_review'].pk}
+        factory_api.send(self, url, {**factory_api.versions(self.work), **command, 'action': 'review'}, status=422)
         self.assertFalse(self.rule.reviews.exists())
-        self.assertEqual(self.client.post(decision,command).status_code,302)
-        self.advance();result=bu.result(self.work)
-        self.assertContains(self.client.get(decision),'Review business-unit totals')
-        self.assertEqual(self.client.post(decision,{**command,'revision':self.work.revision,'case_revision':rev(f['case']),
-                         'work_id':result.pk,'purpose':result.kind,'operation_key':'http-staff-result'}).status_code,302)
+        factory_api.review(self, self.work, 'business_unit', **command)
+        self.advance()
+        result = bu.result(self.work)
+        self.assertIn(result.pk, [item['id'] for item in factory_api.read(self, url)['review_subjects']])
+        factory_api.review(self, self.work, 'business_unit', **{
+            **command, 'work_id': result.pk, 'purpose': result.kind, 'operation_key': 'http-staff-result',
+        })
         self.client.force_login(f['preparer'])
-        self.assertContains(self.client.get(publication),'Publish exact aggregate')
-        self.assertEqual(self.client.post(publication,{'action':'publish','revision':self.work.revision,
-                         'case_revision':rev(f['case'])}).status_code,302)
-        report=bu.publication(self.work)
-        self.assertContains(self.client.get(recovery),'Waiting for recipient receipts')
+        self.assertTrue(factory_api.read(self, url)['can_publish'])
+        factory_api.send(self, url, {'action': 'publish', **factory_api.versions(self.work)}, status=201)
+        report = bu.publication(self.work)
+        self.assertEqual(factory_api.read(self, url)['receipt_ids'], [])
         self.client.force_login(f['manager'])
-        page=self.client.get(recovery);self.assertContains(page,'Acknowledge receipt as myself')
-        self.assertNotContains(page,'Inspect restricted subject')
-        self.assertEqual(self.client.get(decision).status_code,403)
+        page = factory_api.read(self, url)
+        self.assertTrue(page['recipient_only'])
+        self.assertIsNone(page['receipt_id'])
+        self.assertIsNone(page['inputs'])
+        self.assertEqual(page['review_subjects'], [])
         FactoryWork.objects.filter(pk=self.work.pk).update(revision=self.work.revision+1,lease_until=timezone.now()+timedelta(minutes=1))
         queued=FactoryProgress.objects.create(work=self.work,requested_by=f['preparer'],status='waiting',
                                              available_at=timezone.now()+timedelta(minutes=2),observation='awaiting-receipt')
-        self.assertEqual(self.client.post(recovery,{'action':'receive','revision':self.work.revision,
-                         'case_revision':rev(f['case']),'publication_id':report.pk}).status_code,302)
+        factory_api.send(self, path + '/aggregate-receipt', {'publication_id': report.pk})
         self.assertEqual(BUReceipt.objects.get(report=report).actor,f['manager'])
         previous_due=queued.available_at;queued.refresh_from_db()
         self.assertLess(queued.available_at,previous_due);self.assertEqual(queued.observation,'')
@@ -150,9 +152,9 @@ class FactoryBUTests(TestCase):
         f=self.f;policy(f,DISCLOSE,dict(f['bu_config']['disclosure'],minimum_staff=10))
         self.start();self.advance();review(f,bu.result(self.work));self.advance()
         self.client.force_login(f['preparer'])
-        url=reverse('factory_work_response',args=[self.work.pk]);page=self.client.get(url)
-        self.assertContains(page,'Small-group protection holds the whole report')
-        self.assertNotContains(page,'Publish exact aggregate')
+        panel = factory_api.row(f['preparer'], self.work)['bu']
+        self.assertFalse(panel['can_publish'])
+        self.assertIsNotNone(bu.result(self.work))
         self.assertFalse(BUReport.objects.exists())
         projection = self.client.get(f'/api/v1/work/{self.work.pk}/business-units')
         self.assertEqual(projection.status_code, 200, projection.content)
@@ -182,10 +184,9 @@ class FactoryBUTests(TestCase):
         f = self.f
         sample_event = source(f)
         self.client.force_login(f['preparer'])
-        url = reverse('factory_create') + '?definition=' + bu.DEFINITION + '&case=' + str(f['case'].pk)
-        available = self.client.get(url)
-        self.assertContains(available, f'Payroll match {f["match"].pk}')
-        self.assertContains(available, f'Accepted event source {sample_event.pk}')
+        available = factory_api.read(self, f"projects/{f['case'].pk}/business-unit-intake")
+        self.assertIn(f['match'].pk, [row['id'] for row in available['payroll']])
+        self.assertIn(sample_event.pk, [row['id'] for row in available['events']])
         later = timezone.now() + timedelta(days=90)
         with patch('apps.finance.payroll.timezone.now', return_value=later):
             # Simulate source age at the form boundary without expiring the test login session.
@@ -202,11 +203,15 @@ class FactoryBUTests(TestCase):
     def test_factory_read_does_not_grant_source_access(self):
         self.start();f=self.f
         with self.assertRaises(PermissionDenied):bu.source(self.work,f['manager'])
-        self.client.force_login(f['manager']);self.assertIn(self.client.get(reverse('factory_detail',args=[self.work.pk])).status_code,[403,404])
+        self.client.force_login(f['manager'])
+        factory_api.read(self, f'work/{self.work.pk}', status=404)
     def test_revoked_private_reader_denies_detail_and_execution(self):
         self.start();f=self.f;Grant.objects.filter(case=f['case'],user=f['preparer'],action='bu.private.read').update(active=False)
         with self.assertRaises(PermissionDenied):bu.source(self.work,f['preparer'])
-        self.client.force_login(f['preparer']);self.assertIn(self.client.get(reverse('factory_detail',args=[self.work.pk])).status_code,[403,404]);self.advance();self.assertNotEqual(self.work.status,'verified')
+        self.client.force_login(f['preparer'])
+        factory_api.read(self, f'work/{self.work.pk}', status=404)
+        self.advance()
+        self.assertNotEqual(self.work.status, 'verified')
     def test_cancel_restart_preserves_identity_spend_and_historical_activity(self):
         self.start(approved=False);self.advance();f=self.f;spent=self.work.budget_used;head=self.work.source_head_id;pk=self.work.pk
         bu.cancel(f['preparer'],pk,self.work.revision);self.work.refresh_from_db();self.assertEqual(self.work.status,'cancelled')
@@ -254,8 +259,21 @@ class FactoryBUTests(TestCase):
             content_type='application/json')
         self.assertEqual(approved.status_code, 200, approved.content)
     def test_primary_intake_form_is_typed_and_rejects_extra_fields(self):
-        f=self.f;self.client.force_login(f['preparer']);url=reverse('factory_create')+'?definition='+bu.DEFINITION+'&case='+str(f['case'].pk)
-        response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertContains(response,'Exceptions to exclude');self.assertNotContains(response,'JSON')
+        f = self.f
+        self.client.force_login(f['preparer'])
+        available = factory_api.read(self, f"projects/{f['case'].pk}/business-unit-intake")
+        self.assertIn('rules', available)
+        line = next(item for item in factory_api.read(self, 'lines')['items'] if item['key'] == bu.DEFINITION)
+        inputs = line['request_schema']['properties']['intake']['properties']['inputs']
+        self.assertIn('rule_ids', inputs['properties'])
+        self.assertFalse(inputs['additionalProperties'])
+        supplied = {'mode': 'staff', 'payroll_id': f['match'].pk, 'source_id': None,
+                    'rule_ids': [], 'comparison': None, 'approved': True}
+        refused = factory_api.start(self, f['case'], available['case_revision'], bu.DEFINITION,
+                                    'BU-EXTRA-FIELD', {'inputs': supplied}, status=422)
+        self.assertEqual(refused['code'], 'invalid_input')
+        self.assertFalse(FactoryWork.objects.filter(case=f['case'], definition=bu.DEFINITION).exists())
+
     def test_typed_rule_preparation_requires_explicit_weights_and_actual_review(self):
         self.start();f=self.f
         from apps.workflows.factory_bu_views import RuleForm
@@ -355,9 +373,17 @@ class FactoryBUPublishedTests(TestCase):
         self.assertEqual(bu.verify(self.work)['publication'],p.pk)
 
     def test_recipient_own_receipt_http_and_repeat_are_idempotent(self):
-        p=self.pipeline();f=self.f;self.client.force_login(f['manager']);url=reverse('factory_detail',args=[self.work.pk]);response=self.client.get(url);self.assertContains(response,'Acknowledge receipt as myself');self.assertNotContains(response,'Inspect restricted subject')
-        data={'action':'receive','revision':self.work.revision,'case_revision':rev(f['case']),'publication_id':p.pk};self.assertEqual(self.client.post(url,data).status_code,302)
-        data['case_revision']=rev(f['case']);self.assertEqual(self.client.post(url,data).status_code,302);self.assertEqual(BUReceipt.objects.filter(report=p).count(),1);self.assertContains(self.client.get(url),'Your receipt is recorded')
+        p = self.pipeline()
+        self.client.force_login(self.f['manager'])
+        url = f'work/{self.work.pk}'
+        detail = factory_api.read(self, url)
+        self.assertIsNone(detail['aggregate']['receipt_id'])
+        self.assertEqual(detail['actions'], [])
+        receipt = factory_api.send(self, url + '/aggregate-receipt', {'publication_id': p.pk})
+        replayed = factory_api.send(self, url + '/aggregate-receipt', {'publication_id': p.pk})
+        self.assertEqual(receipt['receipt_id'], replayed['receipt_id'])
+        self.assertEqual(BUReceipt.objects.filter(report=p).count(), 1)
+        self.assertEqual(factory_api.read(self, url)['aggregate']['receipt_id'], receipt['receipt_id'])
 
     def test_preparer_cannot_impersonate_recipient(self):
         p=self.pipeline();f=self.f
@@ -365,9 +391,14 @@ class FactoryBUPublishedTests(TestCase):
         self.assertFalse(BUReceipt.objects.exists())
 
     def test_get_preserves_all_application_rows_for_preparer_and_recipient(self):
-        p=self.pipeline();f=self.f;url=reverse('factory_detail',args=[self.work.pk])
+        self.pipeline()
+        f = self.f
+        url = f'work/{self.work.pk}'
         for actor in [f['preparer'],f['manager']]:
-            self.client.force_login(actor);before=self.rowsets();self.assertEqual(self.client.get(url).status_code,200,actor.username);self.assertEqual(before,self.rowsets())
+            self.client.force_login(actor)
+            before = self.rowsets()
+            factory_api.read(self, url)
+            self.assertEqual(before, self.rowsets())
 
     def test_review_revocation_invalidates_verified_output_without_erasing_receipt(self):
         p=self.pipeline();self.finish(p);review(self.f,bu.result(self.work),'revoke')
@@ -385,19 +416,27 @@ class FactoryBUPublishedTests(TestCase):
         f=self.f;actor=get_user_model().objects.create_user(username='ordinary-bu-outsider',password='synthetic-only')
         for action in ['case.read','factory.read','finance.read']:Grant.objects.create(case=f['case'],user=actor,action=action)
         self.assertFalse(visible(actor).filter(pk=self.work.pk).exists())
-        self.client.force_login(actor);self.assertEqual(self.client.get(reverse('factory_detail',args=[self.work.pk])).status_code,404)
+        self.client.force_login(actor)
+        factory_api.read(self, f'work/{self.work.pk}', status=404)
     def test_bu_reader_without_native_recipient_or_private_grant_cannot_inspect(self):
         from django.contrib.auth import get_user_model
         from apps.workflows.factory_bu_views import presentation
         f=self.f;actor=get_user_model().objects.create_user(username='nonrecipient-bu-reader',password='synthetic-only')
         for action in ['case.read','factory.read','bu.read','bu.report.read','bu.receive']:Grant.objects.create(case=f['case'],user=actor,action=action)
         panel=presentation(actor,self.work);self.assertEqual(panel['bu'],{'restricted':True})
-        self.client.force_login(actor);response=self.client.get(reverse('factory_detail',args=[self.work.pk]));self.assertEqual(response.status_code,403)
-        for private in ['E900','E002','BASIC','standard_pool_ref','weight_0','Inspect restricted subject']:self.assertNotIn(private,response.content.decode())
+        self.client.force_login(actor)
+        denied = factory_api.read(self, f'work/{self.work.pk}', status=404)
+        for private in ['E900', 'E002', 'BASIC', 'standard_pool_ref', 'weight_0']:
+            self.assertNotIn(private, json.dumps(denied))
         with self.assertRaises(PermissionDenied):bu.human_action(actor,self.work.pk,self.work.revision,rev(f['case']),'receive',{'publication_id':self.saved_publication.pk})
         self.assertFalse(BUReceipt.objects.filter(report=self.saved_publication,actor=actor).exists())
     def test_native_recipient_get_has_no_private_business_fields_and_is_read_only(self):
-        f=self.f;self.client.force_login(f['manager']);before=self.rowsets();response=self.client.get(reverse('factory_detail',args=[self.work.pk]));self.assertEqual(response.status_code,200)
-        self.assertEqual(before,self.rowsets());self.assertContains(response,'Inspect your aggregate report')
-        self.assertContains(response,'Received aggregate report');self.assertNotContains(response,self.work.request['reference'])
-        for private in ['E900','E002','BASIC','standard_pool_ref','weight_0','Inspect restricted subject','source_id','payroll_id','rule_ids','comparison_id']:self.assertNotContains(response,private)
+        self.client.force_login(self.f['manager'])
+        before = self.rowsets()
+        response = factory_api.read(self, f'work/{self.work.pk}')
+        self.assertEqual(before, self.rowsets())
+        self.assertEqual(response['title'], 'Received aggregate report')
+        self.assertEqual(response['aggregate']['report_id'], self.saved_publication.pk)
+        self.assertNotIn(self.work.request['reference'], json.dumps(response))
+        for private in ['E900', 'E002', 'BASIC', 'standard_pool_ref', 'weight_0', 'source_id', 'payroll_id', 'rule_ids', 'comparison_id']:
+            self.assertNotIn(private, json.dumps(response))

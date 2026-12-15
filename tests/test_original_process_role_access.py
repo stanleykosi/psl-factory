@@ -7,7 +7,6 @@ receipts have their own domain acceptance suites.
 from importlib import import_module
 
 from django.test import Client, TestCase, override_settings
-from django.urls import reverse
 
 from apps.identity.models import Grant
 from apps.identity.team_models import StaffMembership
@@ -100,12 +99,11 @@ class OriginalProcessRoleAccessTests(TestCase):
     def check_work(self, work, *processes, restricted=False, dispatched=False, investigation=None, roles=None):
         self.assertTrue(work.case.synthetic)
         self.assertTrue(set(processes) <= set(PROCESS_IDS[work.definition]))
-        ui = reverse('factory_detail', args=[work.pk])
+        ui = f'/work/{work.pk}'
         api = f'/api/v1/work/{work.pk}'
         roles = roles or role_accounts(work.case)
         owner = Client()
         owner.force_login(work.actor)
-        self.assertEqual(owner.get(ui).status_code, 200, work.definition)
         owner_api = owner.get(api)
         self.assertEqual(owner_api.status_code, 200, owner_api.content[:400])
         self.assertEqual(owner_api.json()['line'], work.definition)
@@ -113,10 +111,8 @@ class OriginalProcessRoleAccessTests(TestCase):
         outcomes = {}
         for role, user in roles.items():
             self.client.force_login(user)
-            page = self.client.get(ui)
             detail = self.client.get(api)
             if role in (department + '_head', department + '_member') and not restricted:
-                self.assertEqual(page.status_code, 200, (role, work.definition))
                 self.assertEqual(detail.status_code, 200, (role, detail.content[:400]))
                 result = detail.json()
                 self.assertEqual((result['id'], result['line'], result['django_url']), (work.pk, work.definition, ui))
@@ -124,19 +120,18 @@ class OriginalProcessRoleAccessTests(TestCase):
                 self.assertFalse(any(task['can_decide'] or task['can_claim'] for task in result['tasks']))
                 outcomes[role] = 'read'
             else:
-                self.assertIn(page.status_code, (403, 404), (role, work.definition))
                 self.assertEqual(detail.status_code, 404, (role, work.definition))
                 self.assertNotIn('line', detail.json())
                 outcomes[role] = 'restricted'
         if restricted:
             self.client.force_login(roles['finance_member'])
             reference = work.request['reference']
-            self.assertNotContains(self.client.get(reverse('home'), {'queue': 'active', 'line': work.definition}), reference)
-            self.assertEqual(self.client.get('/api/v1/work', {'queue':'active','line':work.definition}).json()['items'], [])
-            register = self.client.get(reverse('department_records', args=['chidi', work.case_id]),
-                                       {'group': 'work', 'id': work.pk})
-            self.assertEqual(register.status_code, 200)
-            self.assertEqual(register.context['entries'], [])
+            queue = self.client.get('/api/v1/work', {'queue': 'active', 'line': work.definition})
+            self.assertNotContains(queue, reference)
+            self.assertEqual(queue.json()['items'], [])
+            scoped = self.client.get('/api/v1/work', {'queue': 'active', 'line': work.definition,
+                                                        'project': str(work.case_id), 'q': reference})
+            self.assertEqual(scoped.json()['items'], [])
         attempts = FactoryAttempt.objects.filter(activity__work=work, phase='observed')
         stages = set(attempts.filter(result__specialist__has_key='process')
                      .values_list('result__specialist__process', flat=True))
@@ -315,8 +310,9 @@ class OriginalProcessRoleAccessTests(TestCase):
         f.setUpTestData()
         f.pipeline()
         self.client.force_login(f.f['manager'])
-        received = self.client.get(reverse('factory_detail', args=[f.work.pk]))
-        self.assertContains(received, 'Received aggregate report')
+        received = self.client.get(f'/api/v1/work/{f.work.pk}')
+        self.assertEqual(received.json()['title'], 'Received aggregate report')
+        self.assertIsNotNone(received.json()['aggregate']['receipt_id'])
         self.assertNotContains(received, f.work.request['reference'])
         self.check_work(f.work, 'F16', 'F17', 'F18', restricted=True, dispatched=True)
 
@@ -361,9 +357,9 @@ class OriginalProcessRoleAccessTests(TestCase):
             self.assertEqual(project.status_code, 200, project.content[:400])
             completions = [row for section in project.json()['sections'] for row in section['items']]
             completion = next(row for row in completions if row['title'] == milestone.name)
-            self.assertEqual(completion['django_url'],
-                             reverse('department_records', args=['tola', work.case_id]) + f'?group=milestone&id={milestone.pk}')
-            self.assertContains(self.client.get(completion['django_url']), milestone.name)
+            self.assertEqual(completion['api_url'], f'/api/v1/projects/{work.case_id}/milestones/{milestone.pk}')
+            exact = self.client.get(completion['api_url']).json()
+            self.assertEqual((exact['id'], exact['name']), (milestone.pk, milestone.name))
         with TemporaryDirectory() as directory:
             adapter = MockFactoryInvoiceAdapter(directory)
             factory.run_until_wait(work.pk, adapter=adapter)
@@ -403,13 +399,10 @@ class OriginalProcessRoleAccessTests(TestCase):
             for action in ('case.read', 'engagement.read', 'factory.read'):
                 Grant.objects.create(user=actor, case=other['c'], action=action)
             self.client.force_login(actor)
-            ui = reverse('factory_detail', args=[other_work.pk])
             api = f'/api/v1/work/{other_work.pk}'
-            self.assertEqual(self.client.get(ui).status_code, 404)
             self.assertEqual(self.client.get(api).status_code, 404)
             self.assertFalse(visible_cases(actor).filter(pk=other['c'].pk).exists())
             membership = StaffMembership.objects.get(user=actor, case=f['c'])
             revoke(membership.invitation.actor, f['c'].pk, membership.pk, 'Appointment ended in synthetic test.')
             self.assertFalse(visible_cases(actor).filter(pk=other['c'].pk).exists())
-            self.assertEqual(self.client.get(ui).status_code, 404)
             self.assertEqual(self.client.get(api).status_code, 404)

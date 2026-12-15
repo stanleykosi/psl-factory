@@ -33,6 +33,8 @@ def integration(f):
   j=rw.reserve(a,c.pk,contract.pk,kind,kind);rw.run_once(case_id=c.pk);j.refresh_from_db();assert j.status=='confirmed'
  r=rd.assess(a,c.pk,contract.pk,'ready');rd.review(b,c.pk,r.pk,'confirm','ready',evidence(f,'integration_review','Synthetic independent capability review').pk);rd.select(a,c.pk,contract.pk,evidence(f,'integration_selection','Synthetic explicit provider selection').pk)
  data=dict(json.loads((settings.BASE_DIR/'fixtures/agent-data.json').read_text(encoding='utf-8'))['rules'],contract_id=contract.pk,evidence_ids=[f['projection'].evidence_id],process_ids=['F01'],purpose=f['native_rules']['purpose'],sender_id=a.pk,sender_role='Finance',reviewer_id=b.pk,reviewer_role='Finance')
+ # Cross-workspace evidence checks can exceed 30 seconds on a busy PostgreSQL test clone.
+ if 'foreign_case' in f:data['lease_seconds']=120
  f['data_rules']=data;f['data_policy']=activate(f,DATA,data);return contract
 
 def extracted(f):

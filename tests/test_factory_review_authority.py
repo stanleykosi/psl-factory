@@ -1,13 +1,13 @@
 """Recorded native Finance authority must stay current through the human decision."""
+from tests import current_factory_checks as factory_api
 from copy import deepcopy
 from pathlib import Path
 import tempfile
-from django.test import TestCase,TransactionTestCase,Client
+from django.test import TestCase,TransactionTestCase
 from django.db import close_old_connections,connection,transaction
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 import time
-from django.urls import reverse
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.utils import timezone
 from apps.policy.services import active_component,reference_values
@@ -65,8 +65,10 @@ class FactoryReviewAuthorityTests(TransactionTestCase):
         self.assertEqual(attempt.result['retired_review_tasks'],[obsolete.pk])
         spent=w.budget_used;self.assertFalse(factory.run_once(w.pk));w.refresh_from_db()
         self.assertEqual(w.budget_used,spent);self.assertEqual(TaskEvent.objects.filter(task=obsolete,action='factory.packet_superseded').count(),1)
-        response=self.page(f);self.assertEqual(response.context['row']['state'],'Verified')
-        self.assertNotContains(response,'Update Finance review');self.assertNotContains(response,'Claim task')
+        row = self.work_row(f)
+        self.assertEqual(row['state'], 'Verified')
+        self.assertFalse(row['review_needs_update'])
+        self.assertFalse(any(t.can_claim for t in row['tasks']))
         return f
 
     def test_restored_valid_rule_closes_obsolete_wait_after_verified_receipts(self):
@@ -85,42 +87,47 @@ class FactoryReviewAuthorityTests(TransactionTestCase):
         return f,task
 
     def test_restored_valid_review_points_to_agent_continuation_not_another_decision(self):
-        f,task=self.restored_wait();original=deepcopy(task.context);response=self.page(f);row=response.context['row']
+        f, task = self.restored_wait()
+        original = deepcopy(task.context)
+        row = self.work_row(f)
         self.assertEqual(row['state'],'Finance approval available');self.assertTrue(row['review_ready'])
         self.assertFalse(row['review_needs_update']);self.assertEqual(row['owner'],f['actor'].username)
-        self.assertTrue(row['needs_me']);self.assertContains(response,'<button>Continue approved invoice work</button>')
-        self.assertNotContains(response,'Approve exact packet');self.assertNotContains(response,'Claim task')
-        for queue in ['decisions','exceptions']:
-            self.assertEqual(self.client.get(reverse('home'),{'queue':queue}).context['rows'],[])
-        rows=self.client.get(reverse('home'),{'queue':'needs_me'}).context['rows']
-        self.assertEqual([r['work'].pk for r in rows],[f['work'].pk])
+        self.assertTrue(row['needs_me'])
+        self.assertTrue(row['can_advance'])
+        self.assertEqual(row['advance_label'], 'Continue approved invoice work')
+        self.assertFalse(any(t.can_claim or t.can_decide for t in row['tasks']))
+        for queue in ['decisions', 'exceptions']:
+            self.assertEqual(factory_api.queue(self, queue), [])
+        self.assertEqual([item['id'] for item in factory_api.queue(self, 'needs_me')], [f['work'].pk])
         task.refresh_from_db();self.assertEqual(task.status,'open');self.assertEqual(task.context,original)
         self.assertEqual(InvoiceReview.objects.count(),1);self.assertFalse(InvoiceIssue.objects.exists())
 
     def test_read_only_account_can_inspect_restored_approval_without_execution_control(self):
         f,task=self.restored_wait();Grant.objects.filter(case=f['case'],user=f['actor'],action='factory.execute').update(active=False)
-        response=self.page(f);row=response.context['row'];self.assertTrue(row['review_ready'])
+        row = self.work_row(f)
+        self.assertTrue(row['review_ready'])
         self.assertFalse(row['needs_me']);self.assertFalse(row['can_advance'])
-        self.assertContains(response,'Inspect the current approval; execution is not permitted for this account')
-        self.assertNotContains(response,'<button>Continue approved invoice work</button>')
+        self.assertEqual(row['next_action'], 'Inspect the current approval; execution is not permitted for this account')
         self.assertEqual(InvoiceReview.objects.count(),1);task.refresh_from_db();self.assertEqual(task.status,'open')
 
     def test_restored_approval_does_not_override_current_original_pending_job(self):
         f,task=self.restored_wait(identity=True);w=f['work'];w.refresh_from_db()
         job=invoices.reserve(f['actor'],f['case'].pk,w.invoice_id,'issue','Finance',rev(f['case']),factory_work_id=w.pk)
-        response=self.page(f);self.assertFalse(response.context['row']['review_ready']);job.refresh_from_db()
+        self.assertFalse(self.work_row(f)['review_ready'])
+        job.refresh_from_db()
         self.assertEqual(job.status,'pending');self.assertEqual(job.attempts,0);self.assertFalse(InvoiceIssue.objects.exists())
 
     def test_restored_approval_keeps_unknown_executor_unassigned_without_inventing_an_owner(self):
-        f,task=self.restored_wait(executor_id=None);response=self.page(f)
-        self.assertTrue(response.context['row']['review_ready']);self.assertEqual(response.context['row']['owner'],'Unassigned')
-        rows=self.client.get(reverse('home'),{'queue':'unassigned'}).context['rows']
-        self.assertEqual([r['work'].pk for r in rows],[f['work'].pk])
+        f, task = self.restored_wait(executor_id=None)
+        row = self.work_row(f)
+        self.assertTrue(row['review_ready'])
+        self.assertEqual(row['owner'], 'Unassigned')
+        self.assertEqual([item['id'] for item in factory_api.queue(self, 'unassigned')], [f['work'].pk])
         self.assertFalse(InvoiceIssue.objects.exists());task.refresh_from_db();self.assertEqual(task.status,'open')
 
-    def page(self,f):
+    def work_row(self, f):
         self.client.force_login(f['actor'])
-        return self.client.get(reverse('factory_detail',args=[f['work'].pk]))
+        return factory_api.row(f['actor'], f['work'])
 
     def changed_wait(self):
         f=fixture();factory.run_until_wait(f['work'].pk)
@@ -129,22 +136,23 @@ class FactoryReviewAuthorityTests(TransactionTestCase):
 
     def test_unrelated_update_keeps_current_review_in_decisions_not_exceptions(self):
         f=fixture();factory.run_until_wait(f['work'].pk);change_rule(f,relevant=False)
-        response=self.page(f);self.assertEqual(response.context['row']['state'],'Awaiting Finance decision')
-        self.assertFalse(response.context['row']['review_needs_update']);self.assertNotContains(response,'Update Finance review')
-        self.assertEqual(self.client.get(reverse('home'),{'queue':'exceptions'}).context['rows'],[])
-        rows=self.client.get(reverse('home'),{'queue':'decisions'}).context['rows']
-        self.assertEqual([row['work'].pk for row in rows],[f['work'].pk])
+        row = self.work_row(f)
+        self.assertEqual(row['state'], 'Awaiting Finance decision')
+        self.assertFalse(row['review_needs_update'])
+        self.assertEqual(factory_api.queue(self, 'exceptions'), [])
+        self.assertEqual([item['id'] for item in factory_api.queue(self, 'decisions')], [f['work'].pk])
 
     def test_account_without_execution_sees_update_reason_but_no_update_control(self):
         f=self.changed_wait();Grant.objects.filter(case=f['case'],user=f['actor'],action='factory.execute').update(active=False)
-        response=self.page(f);row=response.context['row']
+        row = self.work_row(f)
         self.assertEqual(row['state'],'Review needs updating');self.assertFalse(row['can_advance']);self.assertFalse(row['needs_me'])
-        self.assertContains(response,'routing cannot be updated by this account');self.assertNotContains(response,'<button>Update Finance review</button>')
+        self.assertIn('routing cannot be updated by this account', row['next_action'])
         self.assertFalse(InvoiceReview.objects.exists())
 
     def test_active_native_work_lease_precedes_stale_review_message(self):
         f=self.changed_wait();self.assertIsNotNone(factory.claim(f['work'].pk))
-        response=self.page(f);row=response.context['row'];f['work'].refresh_from_db()
+        row = self.work_row(f)
+        f['work'].refresh_from_db()
         self.assertGreater(f['work'].lease_until,timezone.now());self.assertEqual(row['state'],'Processing')
         self.assertFalse(row['review_needs_update']);self.assertFalse(row['can_advance'])
         self.assertEqual(row['next_action'],'Wait for the current worker observation');self.assertFalse(InvoiceReview.objects.exists())
@@ -158,59 +166,62 @@ class FactoryReviewAuthorityTests(TransactionTestCase):
 
     def test_pending_original_reservation_precedes_review_update_and_get_does_not_dispatch(self):
         f,job=self.reserved_outside_console();change_rule(f)
-        response=self.page(f);self.assertFalse(response.context['row']['review_needs_update'])
-        self.assertNotContains(response,'Update Finance review');job.refresh_from_db()
+        self.assertFalse(self.work_row(f)['review_needs_update'])
+        job.refresh_from_db()
         self.assertEqual(job.status,'pending');self.assertEqual(job.attempts,0);self.assertFalse(InvoiceIssue.objects.exists())
 
     def test_uncertain_original_effect_precedes_review_message_and_stays_in_exceptions(self):
         f,job=self.reserved_outside_console()
         with tempfile.TemporaryDirectory() as directory:
             invoice_delivery.run_once(MockFactoryInvoiceAdapter(directory,lose_response=True),job_id=job.pk)
-            change_rule(f);response=self.page(f);row=response.context['row']
+            change_rule(f)
+            row = self.work_row(f)
             self.assertEqual(row['state'],'Effect uncertain');self.assertTrue(row['can_reconcile']);self.assertFalse(row['review_needs_update'])
-            self.assertContains(response,'Reconcile original operation');self.assertNotContains(response,'Update Finance review')
-            rows=self.client.get(reverse('home'),{'queue':'exceptions'}).context['rows']
-            self.assertEqual([item['work'].pk for item in rows],[f['work'].pk])
+            detail = factory_api.read(self, f"work/{f['work'].pk}")
+            self.assertIn('reconcile', detail['actions'])
+            self.assertEqual([item['id'] for item in factory_api.queue(self, 'exceptions')], [f['work'].pk])
         job.refresh_from_db();self.assertEqual(job.status,'unknown');self.assertFalse(InvoiceIssue.objects.exists())
 
     def test_actual_cancellation_keeps_stopped_history_above_changed_review_rules(self):
         f=self.changed_wait();w=f['work'];w.refresh_from_db();spent=w.budget_used
         factory.manage(f['actor'],w.pk,w.revision,'cancel');factory.run_once(w.pk)
-        response=self.page(f);row=response.context['row'];w.refresh_from_db()
+        row = self.work_row(f)
+        w.refresh_from_db()
         self.assertEqual(row['state'],'Cancelled');self.assertFalse(row['review_needs_update']);self.assertEqual(row['owner'],'No action required')
-        self.assertNotContains(response,'Update Finance review');self.assertEqual(w.budget_used,spent);self.assertFalse(InvoiceReview.objects.exists())
+        self.assertEqual(w.budget_used, spent)
+        self.assertFalse(InvoiceReview.objects.exists())
 
     def test_verified_receipts_remain_history_after_later_review_rule_change(self):
         from tests.obligation_helpers import factory_approve_identified as approve
         f=fixture();w=f['work'];factory.run_until_wait(w.pk);approve(f)
         with tempfile.TemporaryDirectory() as directory:factory.run_until_wait(w.pk,adapter=MockFactoryInvoiceAdapter(directory))
-        change_rule(f);response=self.page(f);row=response.context['row']
+        change_rule(f)
+        row = self.work_row(f)
         self.assertEqual(row['state'],'Verified');self.assertFalse(row['review_needs_update']);self.assertEqual(row['owner'],'No action required')
-        self.assertNotContains(response,'Update Finance review');self.assertEqual(InvoiceIssue.objects.count(),1);self.assertEqual(InvoiceDelivery.objects.count(),1)
+        self.assertEqual(InvoiceIssue.objects.count(), 1)
+        self.assertEqual(InvoiceDelivery.objects.count(), 1)
 
     def test_stale_review_has_clear_primary_state_action_owner_and_queue(self):
         f=fixture();w=f['work'];factory.run_until_wait(w.pk)
         task=HumanTask.objects.get(kind='factory_review');task=factory.claim_task(f['actor'],task.pk,task.revision)
         original=deepcopy(task.context);change_rule(f)
-        client=Client();client.force_login(f['actor']);response=client.get(reverse('factory_detail',args=[w.pk]))
-        self.assertTrue(b'Review needs updating' in response.content,'Current review-rule mismatch needs a visible primary explanation')
-        self.assertEqual(response.context['row']['owner'],'Unassigned')
-        self.assertContains(response,'Update Finance review')
-        self.assertNotContains(response,'name="verdict" value="approve"')
-        for queue in ['exceptions','needs_me','unassigned']:
-            rows=client.get(reverse('home'),{'queue':queue,'q':'FACTORY'}).context['rows']
-            self.assertEqual([row['work'].pk for row in rows],[w.pk],queue)
-        self.assertEqual(client.get(reverse('home'),{'queue':'decisions','q':'FACTORY'}).context['rows'],[])
+        row = self.work_row(f)
+        self.assertEqual(row['state'], 'Review needs updating')
+        self.assertEqual(row['owner'], 'Unassigned')
+        self.assertEqual(row['advance_label'], 'Update Finance review')
+        self.assertFalse(factory_api.task(self, task.pk)['can_decide'])
+        for queue in ('exceptions', 'needs_me', 'unassigned'):
+            rows = factory_api.queue(self, queue, q='FACTORY')
+            self.assertEqual([item['id'] for item in rows], [w.pk], queue)
+        self.assertEqual(factory_api.queue(self, 'decisions', q='FACTORY'), [])
         task.refresh_from_db();self.assertEqual(task.context,original);self.assertEqual(task.status,'open')
         self.assertEqual(task.claimed_by_id,f['actor'].pk);self.assertFalse(InvoiceReview.objects.exists())
 
     def test_fresh_review_shows_only_verdicts_allowed_by_current_finance_rule(self):
         f=fixture();w=f['work'];change_rule(f);factory.run_until_wait(w.pk)
         task=HumanTask.objects.get(kind='factory_review');task=factory.claim_task(f['actor'],task.pk,task.revision)
-        client=Client();client.force_login(f['actor']);response=client.get(reverse('factory_detail',args=[w.pk]))
-        self.assertContains(response,'name="verdict" value="approve"')
-        self.assertNotContains(response,'name="verdict" value="return"')
-        self.assertNotContains(response,'name="verdict" value="reject"')
+        self.client.force_login(f['actor'])
+        self.assertEqual(factory_api.task(self, task.pk)['verdicts'], ['approve'])
         with self.assertRaises(PermissionDenied):
             factory.decide(f['actor'],task.pk,task.revision,'return',f['proof'].pk,'Unconfigured return cannot enter the native ledger')
         self.assertFalse(InvoiceReview.objects.exists())
@@ -229,8 +240,8 @@ class FactoryReviewAuthorityTests(TransactionTestCase):
         f=fixture();w=f['work'];factory.run_until_wait(w.pk);factory_identified(f)
         task=HumanTask.objects.get(kind='factory_review',status='open');task=factory.claim_task(f['actor'],task.pk,task.revision)
         original=deepcopy(task.context);w.refresh_from_db();spent=w.budget_used;change_rule(f)
-        client=Client();client.force_login(f['actor']);response=client.get(reverse('factory_detail',args=[w.pk]))
-        self.assertNotContains(response,'Approve exact packet')
+        self.client.force_login(f['actor'])
+        self.assertFalse(factory_api.task(self, task.pk)['can_decide'])
         with self.assertRaisesMessage(ValidationError,'STALE_AUTHORITY'):
             factory.decide(f['actor'],task.pk,task.revision,'approve',f['proof'].pk,'Old rule must not approve')
         self.assertFalse(InvoiceReview.objects.exists())
@@ -312,8 +323,8 @@ class FactoryReviewAuthorityTests(TransactionTestCase):
             task=factory.task(w,'factory_review',{'work':w.pk,'packet':packet,
                 'routing_at_creation':{'authority':authority,'eligible_principals':[f['actor'].pk]}})
             with self.assertRaisesMessage(ValidationError,'STALE_AUTHORITY'):factory.claim_task(f['actor'],task.pk,task.revision)
-        client=Client();client.force_login(f['actor']);response=client.get(reverse('factory_detail',args=[w.pk]))
-        self.assertEqual(response.status_code,200);self.assertNotContains(response,'Approve exact packet')
+        row = self.work_row(f)
+        self.assertFalse(any(t.can_decide for t in row['tasks']))
         factory.run_until_wait(w.pk)
         self.assertEqual(HumanTask.objects.filter(kind='factory_review',status='open').count(),1)
         self.assertEqual(HumanTask.objects.filter(kind='factory_review',status='returned').count(),3)

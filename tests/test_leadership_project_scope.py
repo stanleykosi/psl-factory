@@ -6,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -68,24 +67,22 @@ class LeadershipProjectScopeTests(TestCase):
                               'Fictional status', 'Fictional programme progress', [self.actor.pk], [], source.pk, rev(case))
 
     def post_start(self, key, *, start=None, end=None):
-        return self.client.post(reverse('factory_create'), {
-            'definition': flow.DEFINITION, 'scope': coverage.MODE, 'kind': 'monthly_executive', 'case': self.case.pk,
-            'revision': rev(self.case), 'key': key, 'reference': 'Synthetic group leadership report',
-            'audience': 'internal', 'start_at': (start or self.start).isoformat(), 'end_at': (end or self.end).isoformat(),
-            'template_id': self.template.pk, 'domains': ['meetings', 'changes'],
-        })
+        selection = {'kind': 'monthly_executive', 'template_id': self.template.pk, 'audience': 'internal',
+                     'start_at': (start or self.start).isoformat(), 'end_at': (end or self.end).isoformat(),
+                     'scope': {'domains': ['meetings', 'changes']}}
+        return self.client.post(f'/api/v1/projects/{self.case.pk}/leadership-report-intake', {
+            'action': 'start', 'case_revision': rev(self.case), 'key': key, 'reference': 'Synthetic group leadership report',
+            'selection': selection, 'sections': None, 'background': False,
+        }, content_type='application/json')
 
     def enable(self):
-        url = reverse('factory_create')
-        self.assertRedirects(self.client.post(url, {'definition': flow.DEFINITION, 'scope': coverage.MODE,
-            'kind': 'monthly_executive', 'case': self.case.pk, 'action': 'draft_project_scope', 'enabled': 'yes',
-            'revision': rev(self.case), 'evidence': self.proof.pk, 'effective_from': timezone.now().isoformat()}),
-            reverse('policy', args=[self.case.pk]), fetch_redirect_response=False)
-        config = Configuration.objects.get(case=self.case, component=coverage.COMPONENT)
+        response = self.client.post(f'/api/v1/projects/{self.case.pk}/leadership-report-intake', {
+            'action': 'draft_scope', 'enabled': True, 'case_revision': rev(self.case),
+            'evidence_id': self.proof.pk, 'effective_from': timezone.now().isoformat()}, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        config = Configuration.objects.get(pk=response.json()['configuration_id'], case=self.case, component=coverage.COMPONENT)
         for state in ('validated', 'active'):
-            self.assertRedirects(self.client.post(reverse('policy', args=[self.case.pk]), {
-                'configuration': config.pk, 'action': state,
-            }), reverse('policy', args=[self.case.pk]), fetch_redirect_response=False)
+            transition(self.actor, config.pk, state)
         return config
 
     def test_leads_generate_both_reports_over_all_same_organisation_projects(self):
@@ -213,16 +210,17 @@ class LeadershipProjectScopeTests(TestCase):
         unrelated, _ = self.project('Inaccessible same-entity project', report_access=False)
         outside, _ = self.project('Other entity project', tenant='outside-leadership-test')
         self.client.force_login(self.actor)
-        new = reverse('factory_create')
-        open_intake = {'definition': flow.DEFINITION, 'case': self.case.pk, 'scope': coverage.MODE, 'kind': 'monthly_executive'}
-        self.assertContains(self.client.get(new, open_intake), 'Multi-project coverage needs an approved rule')
-        self.assertContains(self.post_start('SAMPLE-COVERED-LEADERSHIP'), 'Multi-project coverage needs an approved rule')
+        intake = f'/api/v1/projects/{self.case.pk}/leadership-report-intake'
+        options = self.client.get(intake, {'kind': 'monthly_executive'})
+        self.assertFalse(options.json()['all_projects_available'])
+        self.assertEqual(self.post_start('SAMPLE-COVERED-LEADERSHIP').status_code, 422)
         self.assertFalse(FactoryWork.objects.filter(case=self.case, definition=flow.DEFINITION).exists())
         config = self.enable()
         start = self.post_start('SAMPLE-COVERED-LEADERSHIP')
         work = FactoryWork.objects.get(case=self.case, definition=flow.DEFINITION)
-        path = reverse('factory_detail', args=[work.pk])
-        self.assertRedirects(start, path, fetch_redirect_response=False)
+        path = f'/api/v1/work/{work.pk}'
+        self.assertEqual(start.status_code, 201, start.content)
+        self.assertEqual(start.json()['work_id'], work.pk)
         scope = flow.source(work, self.actor)['manifest']['project_scope']
         self.assertEqual(scope['configuration'], config.pk)
         self.assertEqual(scope['record_counts'], {'changes': 0, 'meetings': 2})
@@ -233,10 +231,9 @@ class LeadershipProjectScopeTests(TestCase):
         serialized = str(scope)
         for excluded in (unrelated, outside):
             self.assertNotIn(str(excluded.pk), serialized)
-        page = self.client.get(path)
-        self.assertContains(page, 'Included authorised project')
-        self.assertNotContains(page, 'Inaccessible same-entity project')
-        self.assertNotContains(page, 'Other entity project')
+        page = flow.projection(self.actor, work, include_progress=True)
+        self.assertEqual({item['name'] for item in page['covered_projects']}, {self.case.title, second.title})
+        self.assertEqual(self.client.get(path + '/leadership-report').json()['coverage']['projects'], 2)
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())
 
         factory.run_until_wait(work.pk)
@@ -248,14 +245,15 @@ class LeadershipProjectScopeTests(TestCase):
         self.assertNotIn('Synthetic source body', str(report.payload))
         self.assertTrue(HumanTask.objects.filter(version=report, status='open').exists())
         self.client.force_login(self.reviewer)
-        decision = reverse('factory_invoice_decision', args=[work.pk])
+        decision = path + '/leadership-report'
         self.assertEqual(self.client.get(decision).status_code, 403)
         for action in ('case.read', 'report.read', 'meeting.read'):
             Grant.objects.create(case=second, user=self.reviewer, action=action)
-        self.assertContains(self.client.get(decision), 'Approve exact report')
-        self.assertRedirects(self.client.post(decision, {'action': 'review', 'verdict': 'approve', 'version': report.pk,
-            'revision': work.revision, 'case_revision': rev(self.case), 'note': 'Reviewed exact limited synthetic coverage.'}),
-            decision, fetch_redirect_response=False)
+        self.assertIn('approve', self.client.get(decision).json()['review_verdicts'])
+        approved_response = self.client.post(path + '/reviews', {'kind': 'document', 'verdict': 'approve',
+            'version_id': report.pk, 'expected_revision': work.revision, 'case_revision': rev(self.case),
+            'note': 'Reviewed exact limited synthetic coverage.'}, content_type='application/json')
+        self.assertEqual(approved_response.status_code, 200, approved_response.content)
         approved = report.reviews.get()
         self.assertEqual(approved.actor_id, self.reviewer.pk)
 
@@ -286,7 +284,7 @@ class LeadershipProjectScopeTests(TestCase):
         second, _ = self.project('Editable fictional project')
         self.client.force_login(self.actor)
         self.enable()
-        self.assertEqual(self.post_start('SAMPLE-SCOPE-DRIFT').status_code, 302)
+        self.assertEqual(self.post_start('SAMPLE-SCOPE-DRIFT').status_code, 201)
         work = FactoryWork.objects.get(case=self.case, definition=flow.DEFINITION)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()

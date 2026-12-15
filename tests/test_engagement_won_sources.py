@@ -8,7 +8,6 @@ from django.test import TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,close_old_connections
-from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from apps.core.services import add_evidence
@@ -116,31 +115,30 @@ class EngagementWonSourcesTests(TransactionTestCase):
         self.assertEqual(c.evidence.count(),count);self.assertEqual(planning.latest(c,'packet').pk,conflicting.pk)
 
     def test_current_reader_revocation_hides_quote_and_one_tap_manager_source(self):
-        f=fixture();a,c=f['a'],f['c'];self.client.force_login(a)
-        page=self.client.get(reverse('factory_detail',args=[f['w'].pk]))
-        self.assertContains(page,'NGN 100.00');self.assertContains(page,'Winning proposal')
-        from apps.workflows.factory_engagement_views import human_forms
-        manager=next(panel['form'] for panel in human_forms(a,f['w']) if panel['operation']=='assign')
-        self.assertEqual(manager.fields['pm_id'].initial,a.pk)
-        self.assertEqual(manager.fields['evidence_id'].initial,f['e']['rfp_outcome'].pk)
+        f=fixture();a,c=f['a'],f['c']
+        visible=won.projection(a,c)
+        self.assertEqual(visible['quoted_price']['amount'],'100.00')
+        self.assertEqual(visible['quoted_price']['currency'],'NGN')
+        self.assertEqual(engagement.won_rfp_manager(a,c)['pm_id'],a.pk)
+        self.assertEqual(engagement.current_capture(c).evidence_id,f['e']['rfp_outcome'].pk)
         Grant.objects.filter(case=c,user=a,action='rfp.read').update(active=False)
-        page=self.client.get(reverse('factory_detail',args=[f['w'].pk]))
-        self.assertNotContains(page,'NGN 100.00');self.assertContains(page,'current proposal access')
-        self.assertNotContains(self.client.get(reverse('planning',args=[c.pk])),'Use supplied sources from the winning proposal')
+        held=won.projection(a,c)
+        self.assertTrue(held['held'])
+        self.assertNotIn('quoted_price',held)
+        self.assertIn('current proposal access',held['finding'])
+        with self.assertRaises(PermissionDenied):engagement.won_rfp_manager(a,c)
+        with self.assertRaises(PermissionDenied):won.adopt(a,c.pk)
 
     def test_unknown_quote_remains_unknown(self):
         f=fixture(quote=None)
         self.assertIsNone(won.read(f['a'],f['c'])['quoted_price'])
-        self.client.force_login(f['a'])
-        page=self.client.get(reverse('factory_detail',args=[f['w'].pk]))
-        self.assertContains(page,'Unknown — the supplied terms do not establish a structured amount')
-        self.assertNotContains(page,'NGN 0')
+        self.assertIsNone(won.projection(f['a'],f['c'])['quoted_price'])
 
     def test_explicit_zero_quote_is_preserved(self):
         f=fixture(quote='0.00')
         self.assertEqual(won.read(f['a'],f['c'])['quoted_price']['amount'],'0.00')
-        self.client.force_login(f['a'])
-        self.assertContains(self.client.get(reverse('factory_detail',args=[f['w'].pk])),'NGN 0.00')
+        quote=won.projection(f['a'],f['c'])['quoted_price']
+        self.assertEqual((quote['amount'],quote['currency']),('0.00','NGN'))
 
     def test_historical_manifest_and_cost_kind_checks_do_not_load_internal_cost_bodies(self):
         f=fixture();a,c=f['a'],f['c'];cost_id=f['e']['costing'].pk

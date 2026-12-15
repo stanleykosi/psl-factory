@@ -5,12 +5,10 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.documents.models import Publication
 from apps.identity.models import Grant
-from apps.pmo import leadership_project_scope as coverage
 from apps.workflows import factory_leadership as flow, factory_progress
 from apps.workflows.models import FactoryProgress, FactoryWork, HumanTask
 from tests import railway_leadership_scope_seed as seed
@@ -42,16 +40,21 @@ class LeadershipScopeWalkthroughSeedTests(TestCase):
         self.assertFalse(FactoryWork.objects.filter(case=home).exists())
 
         self.client.force_login(operator)
-        page = self.client.get(sample['path'])
-        self.assertContains(page, 'All projects I can report on')
-        self.assertContains(page, seed.TEMPLATE)
-        response = self.client.post(reverse('factory_create'), {'definition': flow.DEFINITION, 'case': home.pk,
-            'scope': coverage.MODE, 'kind': seed.KIND, 'key': 'SAMPLE-LEADERSHIP-WALKTHROUGH',
-            'reference': sample['reference'], 'revision': rev(home), 'background': 'on', 'audience': 'internal',
-            'start_at': sample['start'], 'end_at': sample['end'], 'template_id': sample['template'], 'domains': sample['areas']})
-        work = FactoryWork.objects.get(case=home, actor=operator, definition=flow.DEFINITION)
-        target = reverse('factory_detail', args=[work.pk])
-        self.assertRedirects(response, target, fetch_redirect_response=False)
+        intake = f'/api/v1/projects/{home.pk}/leadership-report-intake'
+        page = self.client.get(intake, {'kind': seed.KIND})
+        self.assertTrue(page.json()['all_projects_available'])
+        self.assertEqual(page.json()['templates'], [])
+        Grant.objects.create(case=home, user=operator, action='document.read')
+        available = self.client.get(intake, {'kind': seed.KIND}).json()['templates']
+        self.assertEqual([(row['id'], row['name']) for row in available], [(sample['template'], seed.TEMPLATE)])
+        selection = {'kind': seed.KIND, 'audience': 'internal', 'start_at': sample['start'], 'end_at': sample['end'],
+                     'template_id': sample['template'], 'scope': {'domains': sample['areas']}}
+        response = self.client.post(intake, {'action': 'start', 'case_revision': rev(home), 'background': True,
+            'key': 'SAMPLE-LEADERSHIP-WALKTHROUGH', 'reference': sample['reference'], 'selection': selection,
+            'sections': None}, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        work = FactoryWork.objects.get(pk=response.json()['work_id'], case=home, actor=operator, definition=flow.DEFINITION)
+        target = f'/api/v1/work/{work.pk}/leadership-report'
         progress = FactoryProgress.objects.get(work=work, requested_by=operator)
         self.assertEqual(progress.status, 'queued')
         for _ in range(16):
@@ -73,12 +76,13 @@ class LeadershipScopeWalkthroughSeedTests(TestCase):
         manifest = flow.source(work, operator)['manifest']['project_scope']
         self.assertEqual(manifest['record_counts'], {'meetings': 2})
         self.assertEqual({row['case'] for row in manifest['projects']}, {sample['home'], sample['contributor']})
-        visible = self.client.get(target)
-        self.assertContains(visible, '2 projects were checked')
-        self.assertContains(visible, seed.SECOND_TITLE)
-        self.assertNotContains(visible, 'Approve exact report')
+        visible = self.client.get(target).json()
+        self.assertEqual(visible['coverage']['projects'], 2)
+        details = flow.projection(operator, work, include_progress=True)
+        self.assertIn(seed.SECOND_TITLE, [item['name'] for item in details['covered_projects']])
+        self.assertNotIn('approve', visible['review_verdicts'])
         self.client.force_login(get_user_model().objects.get(pk=sample['reviewer']))
-        self.assertContains(self.client.get(reverse('factory_invoice_decision', args=[work.pk])), 'Approve exact report')
+        self.assertIn('approve', self.client.get(target).json()['review_verdicts'])
         self.assertEqual(seed.prepare(), sample | {'preserved': True, 'existing_work': work.pk})
         self.assertFalse(report.reviews.exists())
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())

@@ -92,7 +92,6 @@ class PlanningPolicyImpactTests(TestCase):
         from apps.agents.policy_impact import investigate
         from apps.policy.impact_views import choices
         from django.contrib.auth import get_user_model
-        from django.urls import reverse
         f=self.f;row=self.assessment();before=Evidence.objects.filter(kind=planning.KINDS['ready']).count()
         user=get_user_model().objects.create_user(username='impact793-reviewer')
         Grant.objects.bulk_create([Grant(case=f['c'],user=user,action=g.action) for g in Grant.objects.filter(case=f['c'],user=f['a'])])
@@ -100,7 +99,7 @@ class PlanningPolicyImpactTests(TestCase):
         result=investigate(user,f['c'].pk,row.pk)
         self.assertEqual(result['effect_tools'],[]);self.assertFalse(result['business_approval']);self.assertNotIn(self.ready.body,str(result))
         self.assertEqual(before,Evidence.objects.filter(kind=planning.KINDS['ready']).count())
-        self.assertIn(KEY,dict(choices(user,f['c'])));self.assertTrue(reverse('planning',args=[f['c'].pk]))
+        self.assertIn(KEY,dict(choices(user,f['c'])))
         Grant.objects.filter(case=f['c'],user=user,action='planning.read').update(active=False)
         self.assertNotIn(KEY,dict(choices(user,f['c'])))
         with self.assertRaises(PermissionDenied):investigate(user,f['c'].pk,row.pk)

@@ -4,7 +4,6 @@ import json
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import SimpleTestCase, TestCase
-from django.urls import reverse
 
 from apps.agents.costing import investigate
 from apps.identity.models import Grant
@@ -177,18 +176,19 @@ class CostingProposalTests(TestCase):
         data = self.data
         proposal = self.proposal()
         self.configure()
-        url = reverse('costing_proposal', args=[data['case'].pk, proposal.pk])
+        url = f"/api/v1/projects/{data['case'].pk}/costing/proposals/{proposal.pk}"
         self.client.force_login(data['actor'])
         page = self.client.get(url)
-        self.assertContains(page, 'Withdraw proposal')
-        self.assertNotContains(page, 'Record decision')
+        self.assertEqual(page.json()['verdicts'], ['withdraw'])
         self.assertContains(page, '12.00')
         self.client.force_login(data['owner'])
-        self.assertContains(self.client.get(url), 'Record decision')
+        self.assertIn('return', self.client.get(url).json()['verdicts'])
         response = self.client.post(url, {'revision': rev(data['case']), 'verdict': 'return',
-            'note': 'SAMPLE needs clearer rate evidence', 'evidence': data['review_evidence'].pk})
-        self.assertEqual(response.status_code, 302)
-        self.assertContains(self.client.get(url), 'SAMPLE needs clearer rate evidence')
+            'reason': 'SAMPLE needs clearer rate evidence', 'evidence_id': data['review_evidence'].pk},
+            content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(self.client.get(url).json()['recorded_verdict'], 'return')
+        self.assertEqual(proposal.decision.note, 'SAMPLE needs clearer rate evidence')
         Grant.objects.filter(case=data['case'], user=data['owner'],
                              action='costing.source.read').update(active=False)
         self.assertEqual(self.client.get(url).status_code, 403)
@@ -226,17 +226,15 @@ class CostingProposalTests(TestCase):
         self.assertTrue(unknown['after_matches'])
         self.assertEqual(rounding['after']['values'][0]['value'], '1.21')
         self.client.force_login(data['actor'])
-        url = reverse('costing_proposal', args=[data['case'].pk, proposal.pk])
-        page = self.client.get(url)
-        self.assertContains(page, 'Version 1 result')
-        self.assertContains(page, 'Proposed version 2 result')
-        self.assertContains(page, 'Differs from expected result')
-        self.assertContains(page, 'Next example')
-        page = self.client.get(url, {'examples': data['oracle'].pk, 'example': 'unknown'})
-        self.assertContains(page, 'Previous example')
-        self.assertContains(page, 'Next example')
-        self.assertContains(page, 'Unknown NGN')
-        self.assertEqual(self.client.get(url, {'examples': 999999}).status_code, 404)
+        url = f"/api/v1/projects/{data['case'].pk}/costing/proposals/{proposal.pk}"
+        page = self.client.get(url, {'oracle_id': data['oracle'].pk})
+        comparisons = page.json()['comparison']
+        self.assertEqual(len(comparisons), 3)
+        self.assertEqual(comparisons[0]['before'], normal['before']['values'])
+        self.assertEqual(comparisons[0]['after'], normal['after']['values'])
+        self.assertFalse(comparisons[0]['after_matches'])
+        self.assertIsNone(comparisons[1]['after'][0]['value'])
+        self.assertEqual(self.client.get(url, {'proposed_evidence_id': 999999}).status_code, 404)
         Grant.objects.filter(case=data['case'], user=data['actor'],
                              action='costing.source.read').update(active=False)
         with self.assertRaises(PermissionDenied):
@@ -254,8 +252,9 @@ class CostingProposalTests(TestCase):
         self.assertIsNone(result['examples'][0]['after'])
         self.assertEqual(result['examples'][0]['inputs'][0]['key'], 'hours')
         self.client.force_login(data['actor'])
-        page = self.client.get(reverse('costing_proposal', args=[data['case'].pk, proposal.pk]))
-        self.assertContains(page, 'This proposed rule needs different inputs')
+        url = f"/api/v1/projects/{data['case'].pk}/costing/proposals/{proposal.pk}"
+        page = self.client.get(url, {'oracle_id': data['oracle'].pk})
+        self.assertIsNone(page.json()['comparison'][0]['after'])
 
     def test_reviewed_source_continues_through_native_owners_examples_activation_and_calculation(self):
         data = self.data
@@ -292,8 +291,8 @@ class CostingProposalTests(TestCase):
 
 class CostingProposalTemplateTests(SimpleTestCase):
     def test_template_and_typed_form_compile(self):
-        from django.template.loader import get_template
-        from apps.pmo.costing_proposal_views import DecisionForm
+        from apps.core.factory_api.costing import decide_proposal
 
-        self.assertIsNotNone(get_template('pmo/costing_proposal.html'))
-        self.assertIn('note', DecisionForm.base_fields)
+        fields = decide_proposal.operation['request']
+        self.assertIn('reason', fields['required'])
+        self.assertIn('evidence_id', fields['required'])

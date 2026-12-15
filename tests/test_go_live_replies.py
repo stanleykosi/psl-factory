@@ -5,7 +5,6 @@ from pathlib import Path
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, transaction
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.documents.models import Publication, PublicationReceipt
@@ -152,12 +151,16 @@ class GoLiveReplyTests(TestCase):
             accept(f)
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='go_live').exists())
         self.client.force_login(f.actor)
-        page=self.client.get(reverse('factory_work_response',args=[f.work.pk]))
-        self.assertContains(page,'Changes requested')
-        self.assertEqual(page.context['row']['state'], 'Client requested changes')
+        root=f'/api/v1/work/{f.work.pk}'
+        page=self.client.get(root+'/go-live-replies')
+        self.assertEqual(page.json()['replies'][0]['outcome'],'changes_requested')
+        self.assertEqual(self.client.get(root).json()['status_label'], 'Client requested changes')
         self.assertNotContains(page, 'D11.adapter_configuration_refs: MISSING')
-        self.assertContains(page,'Prepare client response rules for owner review')
-        self.assertNotContains(page,'Prepare next report with the agent')
+        self.assertIsNone(self.client.get(root+'/go-live-replies/decline').json()['rules']['current'])
+        self.assertEqual(page.json()['capture'][0]['receipt_id'], f.receipt.pk)
+        self.assertEqual(page.json()['capture'][0]['previous_id'], response.pk)
+        self.assertEqual(page.json()['corrections'], [])
+        self.assertFalse(go_live.projection(f.actor,f.work)['can_prepare_reply_successor'])
         configure(f)
         with self.assertRaisesMessage(ValidationError,'corrected source versions'):
             go_live_replies.effect(f.d,{key:f.inputs[key] for key in go_live.KINDS})
@@ -343,7 +346,7 @@ class GoLiveReplyTests(TestCase):
         self.assertEqual(state['items'][0]['party'], 'Restricted response source')
         self.assertIsNone(state['items'][0]['note'])
         self.client.force_login(f.actor)
-        page = self.client.get(reverse('factory_work_response', args=[f.work.pk]))
+        page = self.client.get(f'/api/v1/work/{f.work.pk}/go-live-replies')
         self.assertEqual(page.status_code, 200)
         self.assertNotContains(page, response.party)
         self.assertNotContains(page, response.note)
@@ -360,23 +363,23 @@ class GoLiveReplyTests(TestCase):
         transition(f.actor,policy.pk,'active')
         source=f.evidence('client_feedback','Synthetic customer asks for the missing fallback contact.')
         self.client.force_login(f.actor)
-        url=reverse('factory_work_response',args=[f.work.pk])
-        self.assertContains(self.client.get(url),'Record client response')
+        url=f'/api/v1/work/{f.work.pk}/go-live-replies'
+        self.assertEqual(self.client.get(url).json()['capture'][0]['receipt_id'],f.receipt.pk)
         f.work.refresh_from_db()
-        data={'action':'client_reply','revision':f.work.revision,'case_revision':rev(f.case),
+        data={'action':'record_reply','expected_revision':f.work.revision,'case_revision':rev(f.case),'previous_id':None,
             'receipt_id':f.receipt.pk,'outcome':'changes_requested','party':'Sample client',
             'responded_at':timezone.now().isoformat(),'channel':'email','evidence_id':source.pk,
-            'note':'Add the fallback incident contact.','role':'PM','attested':'on'}
-        self.assertRedirects(self.client.post(url,data),url)
+            'note':'Add the fallback incident contact.','role':'PM','attested':True}
+        self.assertEqual(self.client.post(url,data,content_type='application/json').status_code,201)
         recorded=GoLiveClientReply.objects.get()
         self.assertEqual(recorded.actor_id,f.actor.pk)
         self.assertEqual(recorded.receipt_id,f.receipt.pk)
-        self.assertContains(self.client.get(url),'Prepare next report with the agent')
-        page = self.client.get(reverse('factory_detail', args=[f.work.pk]))
-        self.assertEqual(page.context['row']['state'], 'Client requested changes')
-        self.assertEqual(self.client.post(url,{**data,'revision':f.work.revision}).status_code,200)
+        self.assertEqual(self.client.get(url).json()['replies'][0]['id'],recorded.pk)
+        root = f'/api/v1/work/{f.work.pk}'
+        self.assertEqual(self.client.get(root).json()['status_label'], 'Client requested changes')
+        self.assertIn(self.client.post(url,data,content_type='application/json').status_code,(409,422))
         self.assertEqual(GoLiveClientReply.objects.count(),1)
-        self.assertContains(self.client.post(reverse('factory_invoice_recovery',args=[f.work.pk]),data),'available action')
+        self.assertEqual(self.client.post(root+'/control',data,content_type='application/json').status_code,422)
         f.work.refresh_from_db()
         api = f'/api/v1/work/{f.work.pk}/go-live-replies/decline'
         rules = {key: value for key, value in RULES.items() if key not in {'key', 'kind'}}
@@ -390,10 +393,10 @@ class GoLiveReplyTests(TestCase):
         self.assertEqual(active_component(go_live_replies.COMPONENT,f.case).pk,policy.pk)
         self.assertIn(route,reference_values(draft))
         Grant.objects.filter(case=f.case,user=f.actor,action='delivery.manage').update(active=False)
-        self.assertNotContains(self.client.get(url),'Record client response')
+        self.assertEqual(self.client.get(url).json()['capture'],[])
         f.work.refresh_from_db()
-        data.update(revision=f.work.revision,case_revision=rev(f.case))
-        self.assertEqual(self.client.post(url,data).status_code,403)
+        data.update(expected_revision=f.work.revision,case_revision=rev(f.case))
+        self.assertEqual(self.client.post(url,data,content_type='application/json').status_code,403)
 
 
 class GoLiveReplyConcurrencyTests(TransactionTestCase):

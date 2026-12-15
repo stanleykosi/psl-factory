@@ -1,5 +1,9 @@
 # Build progress log
 
+## 16 December 2026 · Move retired page tests to current services
+
+Converted named staff routes in test methods and shared setup. The tests exposed stale bid role handling and missing access checks for draft bodies, closure notes, prior schedules and impact assessments. Workflow migration 0141 restores the existing change assurance and workbook source predicates lost when migration 0088 rebuilt the identity trigger. It checks each expected clause and marks its own repairs for rollback.
+
 ## 15 December 2026 · Verify the combined release
 
 Checked both lead accounts on the combined Finance, chat and Setup release. Reconciled existing work references, confirmed that the old staff templates cannot load, and corrected the developer handoff. Moved tests for assistant entry, private source access, shared bids and ledger decisions to the live API and native services. See the [production checks](BUILD-TESTS.md#15-december-2026--production-chat-rehearsal-and-django-retirement).

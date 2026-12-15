@@ -8,7 +8,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connections, transaction
 from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.services import add_evidence
@@ -81,11 +80,11 @@ class IssueTeamResolutionTests(TestCase):
         self.assertEqual(set(reply.state.closure_entries.values_list('actor_id',flat=True)),{qa.pk,self.a.pk})
         self.assertEqual(IssueTeamReply.objects.filter(operation='resolve').count(),1)
         self.client.force_login(self.a)
-        page=self.client.get(reverse('issues',args=[self.c.pk]))
-        self.assertContains(page,'No further action')
-        self.assertContains(page,'View follow-up history')
-        self.assertNotContains(page,'Review issue owner or external team')
-        self.assertNotContains(page,'Open issue follow-up')
+        page = self.client.get(f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}').json()
+        self.assertEqual(page['issue']['status'], 'Closed')
+        self.assertEqual(page['issue']['next_action'], self.issue.current.next_action)
+        self.assertFalse(page['team']['can_resolve'])
+        self.assertIn(reply.state_id, [event['id'] for event in page['history']])
 
     def test_legacy_rules_allow_progress_but_do_not_invent_resolution_authority_or_ack_clock(self):
         assignment = self.assign()
@@ -192,22 +191,24 @@ class IssueTeamResolutionTests(TestCase):
         assignment=self.prepared()
         self.issue.refresh_from_db()
         self.client.force_login(self.a)
-        url=reverse('issue_team_resolution',args=[self.c.pk,self.issue.pk])
-        page=self.client.get(url)
-        self.assertContains(page,'Record resolution for closure checks')
-        self.assertContains(page,'Africa/Lagos')
-        d={'state':self.issue.current_id,'assignment':assignment.pk,'revision':rev(self.c),'operation_key':str(uuid4()),
-           'party':'Synthetic Engineering','channel':'email','responded_at':(timezone.now()-timedelta(minutes=1)).isoformat(),
-           'source_ref':'synthetic:form-fix','evidence':self.e['requirements'].pk,'fix':self.fix.pk,'root_cause':self.root.pk,
-           'resolution_role':'PM','note':'Source fix checked','next_action':'Quality assurance closure checks'}
-        self.assertContains(self.client.post(url,dict(d,pretend_approval='yes')),'displayed resolution fields')
+        url = f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}'
+        page = self.client.get(url).json()
+        self.assertTrue(page['team']['can_resolve'])
+        d = {'state_id': self.issue.current_id, 'assignment_id': assignment.pk, 'case_revision': rev(self.c),
+             'operation': 'resolve', 'operation_key': str(uuid4()), 'party': 'Synthetic Engineering', 'channel': 'email',
+             'responded_at': (timezone.now()-timedelta(minutes=1)).isoformat(), 'source_ref': 'synthetic:form-fix',
+             'evidence_id': self.e['requirements'].pk, 'fix_id': self.fix.pk, 'root_cause_id': self.root.pk,
+             'resolution_role': 'PM', 'note': 'Source fix checked', 'next_action': 'Quality assurance closure checks'}
+        invalid = self.client.post(url + '/team-replies', dict(d, pretend_approval='yes'), content_type='application/json')
+        self.assertEqual(invalid.status_code, 422)
         self.assertFalse(IssueTeamReply.objects.filter(operation='resolve').exists())
-        self.assertRedirects(self.client.post(url,d),reverse('issues',args=[self.c.pk]))
-        page=self.client.get(reverse('issues',args=[self.c.pk]))
-        self.assertContains(page,'Synthetic Engineering')
-        self.assertContains(page,'actual reply')
-        settings=self.client.get(reverse('issue_team_configuration',args=[self.c.pk]))
-        self.assertContains(settings,'Roles allowed to record team resolutions')
+        saved = self.client.post(url + '/team-replies', d, content_type='application/json')
+        self.assertEqual(saved.status_code, 201, saved.content)
+        reply = IssueTeamReply.objects.get(state_id=saved.json()['state_id'], operation='resolve')
+        self.assertEqual(reply.party, 'Synthetic Engineering')
+        self.assertEqual(reply.responded_at.isoformat(), d['responded_at'])
+        self.assertEqual(self.client.get(url).json()['issue']['status'], 'Resolved')
+        self.assertIn('PM', issue_teams.rules(self.c)[1]['resolution_recorder_roles'])
 
     def test_recording_clock_and_agent_findings_use_the_same_current_native_profile(self):
         from tests.test_escalations import clocks,profile
@@ -227,9 +228,10 @@ class IssueTeamResolutionTests(TestCase):
         self.assertFalse(run.result['communications_dispatched'])
         self.assertEqual(run.result['findings'][0]['timing']['acknowledgement_clock']['reply_id'],reply.pk)
         self.client.force_login(self.a)
-        page=self.client.get(reverse('escalations',args=[self.c.pk]))
-        self.assertContains(page,'Assessed reply time')
-        self.assertContains(page,'time the acknowledgement was recorded in the factory')
+        page = self.client.get(f'/api/v1/projects/{self.c.pk}/issues/{self.issue.pk}').json()
+        self.assertEqual(page['acknowledgement']['basis'], 'recorded_at')
+        self.assertEqual(page['acknowledgement']['reply_id'], reply.pk)
+        self.assertEqual(page['acknowledgement']['at'], page['issue']['acknowledged_at'])
 
     def test_reopened_issue_does_not_reuse_the_previous_cycle_acknowledgement(self):
         from tests.document_helpers import artifact

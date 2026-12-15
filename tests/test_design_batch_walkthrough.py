@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
-from django.urls import reverse
 
 from apps.finance.models import InvoiceIssue, InvoiceJob, InvoiceReview
 from apps.pmo.models import ArchiveCopyPlan, ChangeAuthorization, ChangeDecision, EmergencyAuthorization, EmergencyDecision, EmergencyOutcome, EscalationDecision
@@ -43,11 +42,8 @@ class DesignBatchWalkthroughTests(TestCase):
         self.assertEqual((job.status, job.attempts), ('unknown', 1))
         self.assertEqual(prepare_project(actor, 'accounts_uncertain_receipt')['work'], sample['work'])
         self.client.force_login(actor)
-        recovery = reverse('factory_invoice_recovery', args=[sample['work']])
-        page = self.client.get(recovery)
-        self.assertContains(page, 'Report delivery uncertain')
-        self.assertContains(page, 'Check original delivery receipts')
-        self.assertNotContains(page, 'Continue eligible accounting work')
+        recovery = f"/api/v1/work/{sample['work']}/accounting"
+        self.assertTrue(self.client.get(recovery).json()['can_reconcile'])
         work = FactoryWork.objects.get(pk=sample['work'])
         api = f'/api/v1/work/{work.pk}'
         held = self.client.get(api)
@@ -69,10 +65,7 @@ class DesignBatchWalkthroughTests(TestCase):
         from apps.workflows import factory_ppe, factory_schedules
 
         actor = get_user_model().objects.create_user('synthetic-batch-independent-finance-reader')
-        for key, workflow, heading in (
-            ('asset_review', factory_ppe, 'Calculated schedule decision'),
-            ('income_review', factory_schedules, 'Finance schedule decision'),
-        ):
+        for key, workflow in (('asset_review', factory_ppe), ('income_review', factory_schedules)):
             with self.subTest(journey=key):
                 sample = prepare_independent_finance_review(actor, key)
                 self.assertEqual(prepare_independent_finance_review(actor, key)['work'], sample['work'])
@@ -83,34 +76,34 @@ class DesignBatchWalkthroughTests(TestCase):
                 schedule = workflow.schedule(work)
                 self.assertIsNotNone(schedule, work.finding)
                 self.assertFalse(schedule.reviews.exists())
-                self.client.force_login(work.actor)
-                self.assertNotContains(self.client.get(sample['path']), 'Approve exact schedule')
-                self.client.force_login(actor)
-                response = self.client.get(sample['path'])
-                self.assertContains(response, heading)
-                self.assertContains(response, 'Approve exact schedule')
-                self.assertNotContains(response, 'Open exact reviewed report')
-                self.assertNotContains(response, 'Open exact reviewed schedule and note reference')
+                def verdicts(person):
+                    self.client.force_login(person)
+                    response = self.client.get(sample['path'])
+                    self.assertEqual(response.status_code, 200, response.content)
+                    panel = response.json()
+                    self.assertEqual(panel['stage'], 'output_review')
+                    if key == 'asset_review':
+                        return [verdict for row in panel['review_options'] if row['target_id'] == schedule.pk
+                                for verdict in row['verdicts']]
+                    return panel['review_verdicts']
+
+                self.assertNotIn('approve', verdicts(work.actor))
+                self.assertIn('approve', verdicts(actor))
 
     def test_invoice_decision_samples_keep_their_actual_scope_and_prior_version(self):
         actor = get_user_model().objects.create_user('synthetic-batch-finance-reader')
         self.client.force_login(actor)
-        states = {'invoice_maker': 'Waiting for another Finance reviewer',
-                  'invoice_other_reviewer': 'Assigned to another Finance reviewer',
-                  'invoice_replaced': 'A newer invoice draft is available'}
-        for key, label in states.items():
+        for key in ('invoice_maker', 'invoice_other_reviewer', 'invoice_replaced'):
             with self.subTest(journey=key):
                 sample = prepare_invoice_decision_variant(actor, key)
                 self.assertEqual(prepare_invoice_decision_variant(actor, key)['work'], sample['work'])
-                page = self.client.get(sample['path'])
-                self.assertContains(page, label)
-                self.assertNotContains(page, 'Claim task')
-                self.assertNotContains(page, 'Approve exact packet')
+                self.assertEqual(self.client.get(sample['path']).status_code, 200)
                 work = FactoryWork.objects.get(pk=sample['work'])
                 task = HumanTask.objects.get(case=work.case, kind='factory_review', status='open')
                 readback = self.client.get(f'/api/v1/tasks/{task.pk}')
                 self.assertEqual(readback.status_code, 200, readback.content)
                 self.assertEqual(readback.json()['work_id'], work.pk)
+                self.assertIsNotNone(readback.json()['decision_hold_code'])
                 self.assertFalse(readback.json()['task']['can_claim'])
                 self.assertFalse(readback.json()['task']['can_decide'])
         self.assertFalse(InvoiceReview.objects.exists())
@@ -157,8 +150,9 @@ class DesignBatchWalkthroughTests(TestCase):
         self.assertFalse(EscalationDecision.objects.exists())
         delivery = DeliveryDossier.objects.get(case__title=PREPARATION['client_testing_wait'][1])
         self.assertFalse(DeliverySource.objects.filter(dossier=delivery, kind=TARGET).exists())
-        page = self.client.get(reverse('client_uat', args=[delivery.case_id, delivery.pk]))
-        self.assertContains(page, 'Record testing request')
+        page = self.client.get(f'/api/v1/projects/{delivery.case_id}/delivery/{delivery.pk}/client-testing')
+        self.assertIsNone(page.json()['target_id'])
+        self.assertIsNone(page.json()['response_id'])
         invoice = FactoryWork.objects.get(case__title=PREPARATION['invoice_release'][1]).invoice
         self.assertIsNotNone(invoice)
         approval = HumanTask.objects.get(case=invoice.case, kind='factory_review', status='open')
@@ -177,8 +171,9 @@ class DesignBatchWalkthroughTests(TestCase):
                 replay = prepare_accounting_intake(actor, missing_units=missing)
                 self.assertEqual(prepared['intake_receipt'], replay['intake_receipt'])
                 self.assertTrue(replay['existing_work_preserved'])
-                label = 'Confirm file units' if missing else 'Quarantined'
-                self.assertContains(self.client.get(prepared['path']), label)
+                expected = 'source_units_needed' if missing else 'quarantined'
+                receipts = self.client.get(prepared['path']).json()['submissions']
+                self.assertEqual([(row['id'], row['status']) for row in receipts], [(prepared['intake_receipt'], expected)])
         self.assertFalse(FactoryWork.objects.exists())
 
     def test_hr_correction_sample_keeps_decision_for_hr_and_hides_rows_from_finance(self):
@@ -191,13 +186,16 @@ class DesignBatchWalkthroughTests(TestCase):
         replay = prepare_hr_payroll_correction(actor)
         self.assertTrue(replay['existing_work_preserved'])
         self.assertEqual(prepared['correction'], replay['correction'])
-        self.client.force_login(users.get(pk=prepared['finance_preparer']))
-        self.assertEqual(self.client.get(prepared['path']).status_code, 403)
+        from apps.finance.payroll_correction_views import reviewer
+        from django.core.exceptions import PermissionDenied
+        link = PayrollHRFollowup.objects.get(pk=prepared['correction'])
+        with self.assertRaises(PermissionDenied):
+            reviewer(users.get(pk=prepared['finance_preparer']), link.run.request.case)
         self.client.force_login(actor)
         response = self.client.get(prepared['path'])
-        self.assertContains(response, 'Record HR decision')
+        self.assertIn('decide_correction', response.json()['actions'])
+        self.assertIn(link.record_id, [row['id'] for row in response.json()['pending_corrections']])
         self.assertNotContains(response, 'E001')
-        link = PayrollHRFollowup.objects.get(pk=prepared['correction'])
         self.assertFalse(hrfinance.correction_disposition(link.record).exists())
 
     @override_settings(DEBUG=False)
@@ -207,17 +205,14 @@ class DesignBatchWalkthroughTests(TestCase):
         work = FactoryWork.objects.get(pk=sample['work'])
         self.assertFalse(work.actor.has_usable_password())
         self.client.force_login(work.actor)
-        self.assertContains(self.client.get(sample['path']), work.invoice.reference)
+        self.assertEqual(self.client.get(sample['path']).json()['id'], work.pk)
         other = get_user_model().objects.create_user('synthetic-outside-invoice-reader')
         self.client.force_login(other)
         api_denied = self.client.get(f'/api/v1/work/{work.pk}')
         api_missing = self.client.get(f'/api/v1/work/{work.pk + 1000000}')
         self.assertEqual((api_denied.status_code, api_denied.json()), (api_missing.status_code, api_missing.json()))
         self.assertEqual(api_denied.status_code, 404)
-        denied = self.client.get(sample['path'])
-        nonexistent = self.client.get(reverse('factory_detail', args=[work.pk + 1000000]))
-        self.assertContains(denied, 'Page unavailable', status_code=404)
-        self.assertContains(nonexistent, 'Page unavailable', status_code=404)
+        denied = api_denied
         self.assertNotContains(denied, work.case.title, status_code=404)
         self.assertNotContains(denied, work.invoice.reference, status_code=404)
         self.assertNotContains(denied, work.invoice.payload['amount'], status_code=404)

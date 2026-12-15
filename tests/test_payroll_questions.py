@@ -14,7 +14,6 @@ from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import DatabaseError,transaction,connection,close_old_connections
 from django.test import TestCase,TransactionTestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
 from apps.identity.models import Grant
 from apps.finance import payroll_questions as domain,payroll as native
@@ -104,35 +103,53 @@ class PayrollQuestionTests(TestCase):
         self.assertEqual(record(f,self.publication,key=key).pk,first.pk)
         with self.assertRaises(ValidationError):record(f,self.publication,'staff_source_review',key)
         with self.assertRaises(ValidationError):record(f,self.publication,'E001 salary 100')
-        self.client.force_login(f['manager']);url=reverse('payroll_questions',args=[f['case'].pk])
-        response=self.client.post(url,{'action':'record','revision':rev(f['case']),'publication':self.publication.pk,
-            'operation_key':uuid4(),'topic':'staff_source_review','owner_id':f['manager'].pk})
-        self.assertContains(response,'Choose a displayed question');self.assertEqual(PayrollReportQuestion.objects.count(),1)
+        self.client.force_login(f['manager'])
+        url = f"/api/v1/projects/{f['case'].pk}/payroll/questions"
+        response = self.client.post(url, {'revision': rev(f['case']), 'report_id': self.publication.pk,
+            'operation_key': str(uuid4()), 'topic': 'staff_source_review', 'owner_id': f['manager'].pk},
+            content_type='application/json')
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(PayrollReportQuestion.objects.count(), 1)
 
     def test_http_review_send_answer_and_acknowledgement_use_current_native_records(self):
-        f=self.f;routing(f);url=reverse('payroll_questions',args=[f['case'].pk]);self.client.force_login(f['manager'])
-        page=self.client.get(url,{'report':self.publication.pk});self.assertContains(page,'Ask HR a question')
-        self.assertNotContains(page,'E001');self.assertEqual(page['Cache-Control'],'no-store')
-        self.assertRedirects(self.client.post(url,{'action':'record','revision':rev(f['case']),
-            'publication':self.publication.pk,'operation_key':uuid4(),'topic':'business_unit_basis'}),url)
-        question=PayrollReportQuestion.objects.get()
-        def post(actor,action,reply=''):
-            self.client.force_login(actor);latest=domain.head(question)
-            return self.client.post(url,{'action':action,'revision':rev(f['case']),'question':question.pk,
-                'head':latest.pk if latest else 0,'reply':reply})
-        self.assertRedirects(post(f['manager'],'dispatched'),url)
-        self.assertContains(self.client.get(url),'Waiting for the assigned HR owner')
+        f = self.f
+        routing(f)
+        url = f"/api/v1/projects/{f['case'].pk}/payroll/questions"
+        self.client.force_login(f['manager'])
+        page = self.client.get(url, {'report': self.publication.pk})
+        self.assertTrue(page.json()['can_ask'])
+        self.assertNotContains(page, 'E001')
+        self.assertIn('no-store', page['Cache-Control'])
+        created = self.client.post(url, {'revision': rev(f['case']), 'report_id': self.publication.pk,
+            'operation_key': str(uuid4()), 'topic': 'business_unit_basis'}, content_type='application/json')
+        self.assertEqual(created.status_code, 201, created.content)
+        question = PayrollReportQuestion.objects.get(pk=created.json()['question_id'])
+        item = f'{url}/{question.pk}'
+
+        def post(actor, action, **values):
+            self.client.force_login(actor)
+            latest = domain.head(question)
+            response = self.client.post(item, {'action': action, 'revision': rev(f['case']),
+                'head': latest.pk if latest else 0, **values}, content_type='application/json')
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()['state'], action)
+
+        post(f['manager'], 'dispatched')
+        self.assertEqual(self.client.get(item).json()['item']['state'], 'dispatched')
         self.client.force_login(f['owner'])
-        self.assertContains(self.client.get(reverse('design_project_tab', args=[f['case'].pk, 'hr'])), url)
-        self.assertRedirects(post(f['owner'],'answered','staff_basis_confirmed'),url)
-        self.assertRedirects(post(f['manager'],'received'),url)
-        self.assertContains(self.client.get(url),'This question is complete')
+        self.assertTrue(self.client.get(item).json()['item']['can_answer'])
+        post(f['owner'], 'answered', reply='staff_basis_confirmed')
+        post(f['manager'], 'received')
+        self.assertEqual(self.client.get(item).json()['item']['state'], 'received')
 
     def test_nullable_route_draft_ui_changes_no_active_routing_or_report(self):
-        f=self.f;self.client.force_login(f['owner']);url=reverse('payroll_question_routing',args=[f['case'].pk])
-        self.assertContains(self.client.get(url),'Not decided')
-        self.assertRedirects(self.client.post(url,{'revision':rev(f['case']),'head':0,'owner_id':'',
-            'evidence':f['e']['policy_decision'].pk}),url)
+        from django.utils import timezone
+        from apps.policy.payroll_drafts import draft_payroll_policy
+        f = self.f
+        undecided = {'owner_id': None, 'action': 'answer_aggregate_question',
+                     'disclosure': 'report_identity_and_topic_only', 'reply': 'closed_codes_only'}
+        draft_payroll_policy(f['owner'], f['case'].pk, QUESTION_ROUTE, undecided,
+                             f['e']['policy_decision'].pk, timezone.now())
         self.assertNotEqual(resolve(QUESTION_ROUTE,f['case']).status,'ACTIVE')
         cfg=__import__('apps.policy.models',fromlist=['Configuration']).Configuration.objects.get(case=f['case'],component=QUESTION_ROUTE)
         transition(f['owner'],cfg.pk,'validated');transition(f['owner'],cfg.pk,'active')
@@ -182,7 +199,7 @@ class PayrollQuestionTests(TestCase):
         submit(f['manager'], 'received', 0, code=409)
         received = submit(f['manager'], 'received', answered['head'])
         self.assertEqual(received['state'], 'received')
-        self.assertContains(self.client.get(reverse('payroll_questions', args=[case.pk])), 'This question is complete')
+        self.assertEqual(self.client.get(item_url).json()['item']['state'], 'received')
         with patch('apps.core.factory_api.payroll_questions.QUESTION_QUERIES', 0):
             deferred = self.client.get(url, {'report': self.publication.pk}).json()
         self.assertEqual(deferred['items'], [])
@@ -211,19 +228,19 @@ class PayrollQuestionTests(TestCase):
     def test_list_is_bounded_and_checks_the_shared_report_only_once_per_locked_request(self):
         f=self.f
         # Independent actual native intakes, with no routing or answers manufactured.
-        for _ in range(26):record(f,self.publication)
-        self.client.force_login(f['manager']);url=reverse('payroll_questions',args=[f['case'].pk])
-        with patch.object(PayrollRun,'result',property(forbidden)),patch.object(PayrollInput,'payload',property(forbidden)),CaptureQueriesContext(connection) as queries:
-            page=self.client.get(url)
-        self.assertEqual(len(page.context['cards']),25);self.assertTrue(page.context['has_next'])
-        # Measure the exact native current-report baseline rather than guessing
-        # its cost. Twenty-four extra cards may add bounded participant/head
-        # reads, never twenty-four additional lineage/authority scans.
+        for _ in range(21):
+            record(f, self.publication)
+        self.client.force_login(f['manager'])
+        url = f"/api/v1/projects/{f['case'].pk}/payroll/questions"
+        with patch.object(PayrollRun, 'result', property(forbidden)), patch.object(PayrollInput, 'payload', property(forbidden)), CaptureQueriesContext(connection) as queries:
+            page = self.client.get(url).json()
+        self.assertEqual((len(page['items']), page['next_page']), (10, 2))
+        self.assertEqual(page['deferred_questions'], [])
         with CaptureQueriesContext(connection) as one_queries:
-            last=self.client.get(url,{'page':2})
-        self.assertEqual(len(last.context['cards']),1)
-        print('PSL_PAYROLL_QUESTION_LIST_QUERIES='+json.dumps({'one':len(one_queries),'twenty_five':len(queries)}))
-        self.assertLessEqual(len(queries),len(one_queries)+150)
+            last = self.client.get(url, {'page': 3}).json()
+        self.assertEqual(len(last['items']), 1)
+        self.assertIsNone(last['next_page'])
+        self.assertLessEqual(len(queries), len(one_queries) + 150)
 
     def test_shared_operator_queue_uses_current_participants_and_removes_closed_waits(self):
         from apps.core.workbench import work
@@ -232,28 +249,41 @@ class PayrollQuestionTests(TestCase):
         advance(f,question,f['manager'],'dispatched')
         with patch.object(PayrollRun,'result',property(forbidden)),patch.object(PayrollInput,'payload',property(forbidden)):
             rows=work(f['owner'])['rows'];owned=[row for row in rows if row['kind']=='payroll_hr_question']
-        self.assertEqual(len(owned),1);self.assertIn('/finance/payroll/questions/',owned[0]['url'])
+        self.assertEqual(len(owned), 1)
+        self.assertEqual(owned[0]['url'], f"/projects/{f['case'].pk}/payroll")
         self.assertEqual(domain.inbox(f['preparer']),[])
         advance(f,question,f['owner'],'answered','more_detail_needed');advance(f,question,f['manager'],'received')
         self.assertEqual(domain.inbox(f['owner']),[]);self.assertEqual(domain.inbox(f['manager']),[])
 
     def test_primary_my_work_routes_current_question_to_each_person_and_retains_verified_receipt(self):
-        f=self.f;routing(f);question=record(f,self.publication);url=reverse('home')
-        self.client.force_login(f['manager']);page=self.client.get(url)
-        self.assertContains(page,'Ready for your review');self.assertEqual(len(page.context['payroll_questions']['rows']),1)
-        advance(f,question,f['manager'],'dispatched')
-        self.assertEqual(self.client.get(url).context['payroll_questions']['rows'],[])
-        self.assertContains(self.client.get(url,{'queue':'waiting'}),'Waiting for HR')
-        self.client.force_login(f['owner']);self.assertContains(self.client.get(url),'HR response needed')
-        self.assertEqual(self.client.get(url,{'q':'no matching question'}).context['payroll_questions']['rows'],[])
-        self.assertEqual(self.client.get(url,{'line':'planning/v1'}).context['payroll_questions']['rows'],[])
-        advance(f,question,f['owner'],'answered','source_review_needed')
-        self.client.force_login(f['manager']);self.assertContains(self.client.get(url),'HR reply ready')
-        advance(f,question,f['manager'],'received')
-        self.assertEqual(self.client.get(url).context['payroll_questions']['rows'],[])
-        self.assertContains(self.client.get(url,{'queue':'verified'}),'Reply acknowledged')
-        capture(f,1,'primary-question-source-successor',source_version='B-for-primary-question')
-        self.assertEqual(self.client.get(url,{'queue':'verified'}).context['payroll_questions']['rows'],[])
+        f = self.f
+        routing(f)
+        question = record(f, self.publication)
+
+        def queue(**query):
+            response = self.client.get('/api/v1/work', query)
+            self.assertEqual(response.status_code, 200, response.content)
+            return response.json()['payroll_questions']
+
+        self.client.force_login(f['manager'])
+        entry, = queue()
+        self.assertEqual((entry['id'], entry['state']), (question.pk, 'recorded'))
+        self.assertEqual(entry['url'], f"/api/v1/projects/{f['case'].pk}/payroll/questions/{question.pk}")
+        advance(f, question, f['manager'], 'dispatched')
+        self.assertEqual(queue(), [])
+        self.assertEqual(queue(queue='waiting')[0]['state'], 'dispatched')
+        self.client.force_login(f['owner'])
+        self.assertTrue(self.client.get(queue()[0]['url']).json()['item']['can_answer'])
+        self.assertEqual(queue(q='no matching question'), [])
+        self.assertEqual(queue(line='planning/v1'), [])
+        advance(f, question, f['owner'], 'answered', 'source_review_needed')
+        self.client.force_login(f['manager'])
+        self.assertEqual(queue()[0]['state'], 'answered')
+        advance(f, question, f['manager'], 'received')
+        self.assertEqual(queue(), [])
+        self.assertEqual(queue(queue='verified')[0]['state'], 'received')
+        capture(f, 1, 'primary-question-source-successor', source_version='B-for-primary-question')
+        self.assertEqual(queue(queue='verified'), [])
 
 
 class PayrollQuestionConcurrencyTests(TransactionTestCase):

@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 16 December 2026 · Move retired page tests to current services
+
+The audit covers 641 test methods in 226 modules. Staff actions now exercise the session API, with direct service checks for operations that have no public route. One test covered only a retired return URL. The independent recovery URL configuration and protected downloads remain in service.
+
 ## 15 December 2026 · Verify staff and recovery boundaries
 
 Both Railway environments use the same application code. The former staff Django archive, preview switch and static client are gone. Staff sign-in and navigation run in Next.js. The [test ledger](BUILD-TESTS.md) records the separate recovery checks, workbook verification and live chat rehearsal.

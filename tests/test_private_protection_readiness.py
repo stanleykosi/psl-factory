@@ -7,7 +7,6 @@ from django.test import TestCase,override_settings
 from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from apps.workflows import readiness as r,readiness_delivery as w,private_protection_readiness as n,operator_delivery as ow
 from apps.workflows.readiness_models import IntegrationObservation,IntegrationProbe,PrivateProtectionReadiness
@@ -77,10 +76,11 @@ class PrivateProtectionReadinessTests(TestCase):
   with self.assertRaises(ValidationError):r.capture(f['actor'],f['case'].pk,'private-restore',f['private_payload'],f['private_contract_evidence'].pk,predecessor=f['private_contract'].pk)
  def test_revoked_source_denies_cached_reads_forms_and_private_guidance(self):
   f=self.ready();obs=IntegrationObservation.objects.filter(contract=f['private_contract']).first()
-  self.client.force_login(f['actor']);url=reverse('integration_source',args=[f['case'].pk,'observation',obs.pk]);self.assertEqual(self.client.get(url).status_code,200)
+  r.contract_access(f['actor'],obs.contract)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):r.report(f['actor'],f['case'].pk,f['private_assessment'].pk)
-  self.assertEqual(self.client.get(url).status_code,403);self.assertEqual(agent.investigate(f['actor'],f['case'])['findings'],[])
+  with self.assertRaises(PermissionDenied):r.contract_access(f['actor'],obs.contract)
+  self.assertEqual(agent.investigate(f['actor'],f['case'])['findings'],[])
   self.assertFalse(n.visible_jobs(f['actor'],f['case']).exists());self.assertFalse(r.visible_contracts(f['actor'],f['case']).filter(pk=f['private_contract'].pk).exists())
  def test_owner_withdrawal_preserves_historical_report_but_holds_current_probe_and_review(self):
   f=self.ready();af.review(f['acceptor'],f['case'].pk,f['owner_package'].pk,'acceptance','revoke','withdraw',f['owner_evidence'].pk,'Withdraw current acceptance',None)
@@ -112,12 +112,12 @@ class PrivateProtectionReadinessTests(TestCase):
   IntegrationProbe.objects.filter(contract=f['private_contract']).update(status='held')
   run=investigate(f['actor'],f['case'].pk);self.assertEqual(run.result['probe_findings'],[]);self.assertNotIn('private-restore',json.dumps(run.result))
   self.assertFalse(public_timeline(f['case']).filter(action__startswith='agent.data.private_protection').exists())
-  self.client.force_login(f['actor']);url=reverse('integration_readiness',args=[f['case'].pk]);response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertEqual(response['Cache-Control'],'no-store');self.assertContains(response,'Private protection readiness')
-  self.assertEqual(self.client.post(url,{'action':'capture','revision':rev(f['case']),'reference':'ui-private','payload':json.dumps(f['private_payload']),'evidence':f['private_contract_evidence'].pk,'native_protection_job':f['restore'].pk}).status_code,302)
+  r.capture(f['actor'],f['case'].pk,'ui-private',f['private_payload'],f['private_contract_evidence'].pk,expected=rev(f['case']),native_protection_job=f['restore'].pk)
   self.assertTrue(PrivateProtectionReadiness.objects.filter(contract__reference='ui-private').exists())
   from apps.policy.models import Configuration
   before=Configuration.objects.filter(component=PRIVATE_COMPONENT).count()
-  self.assertEqual(self.client.post(url,{'action':'policy','revision':rev(f['case']),'component':PRIVATE_COMPONENT,'content':json.dumps(f['private_rules']),'evidence':f['sources']['policy_decision'].pk,'effective_from':timezone.now().isoformat()}).status_code,302)
+  from apps.policy.readiness_drafts import draft_readiness_policy
+  draft_readiness_policy(f['actor'],f['case'].pk,PRIVATE_COMPONENT,f['private_rules'],f['sources']['policy_decision'].pk,timezone.now())
   self.assertEqual(Configuration.objects.filter(component=PRIVATE_COMPONENT).count(),before+1)
   from apps.policy.readiness_drafts import draft_readiness_policy
   draft=draft_readiness_policy(f['actor'],f['case'].pk,PRIVATE_COMPONENT,f['private_rules'],f['sources']['policy_decision'].pk,timezone.now())

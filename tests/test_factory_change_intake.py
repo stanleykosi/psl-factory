@@ -1,6 +1,7 @@
-"""P56 request-first HTTP path; independent increment, not whole-process acceptance."""
+"""P56 private intake services and authenticated change readback."""
+from tests import current_factory_checks as factory_api
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from apps.core.models import Audit
 from apps.identity.models import Grant
 from apps.agents.models import AgentRun
@@ -15,89 +16,80 @@ class FactoryChangeIntakeTests(IntakeFixture, TestCase):
     def setUp(self):
         super().setUp(); self.client.force_login(self.actor)
 
-    def url(self, receipt):
-        return reverse('p56_intake_detail', args=[self.case.pk, receipt.pk])
-
-    def payload(self, run=None, **changes):
-        values = {key: '' if value is None else value for key, value in fields().items()}
-        values.update(action='confirm', case_revision=rev(self.case),
-                      extraction_id=run.pk if run else '', note='PM checked and edited the source fields')
-        values.update(changes)
-        return values
-
     def test_receive_extract_pm_edit_confirm_redirects_to_existing_factory(self):
-        start = reverse('p56_intake', args=[self.case.pk])
-        before = rev(self.case); page = self.client.get(start)
-        self.assertEqual(page.status_code, 200); self.assertEqual(page['Cache-Control'], 'no-store')
+        before = rev(self.case)
+        self.assertFalse(intake.pending_intakes(self.actor))
         self.assertEqual(rev(self.case), before)
-        response = self.client.post(start, {'key': 'http-1', 'body': BODY, 'origin': 'synthetic:request', 'case_revision': before})
-        receipt = Audit.objects.get(action=intake.RECEIVED)
-        self.assertRedirects(response, self.url(receipt), fetch_redirect_response=False)
-        page = self.client.get(self.url(receipt)); self.assertContains(page, 'Synthetic client')
+        receipt = intake.receive(self.actor, self.case.pk, 'http-1', BODY, 'synthetic:request', before)
+        self.assertEqual(receipt, Audit.objects.get(action=intake.RECEIVED))
+        self.assertIn('Synthetic client', intake.projection(self.actor, receipt)['source'].body)
         self.assertFalse(ChangeVersion.objects.exists())
-        response = self.client.post(self.url(receipt), {'action': 'extract', 'case_revision': rev(self.case)})
-        self.assertRedirects(response, self.url(receipt), fetch_redirect_response=False)
-        run = AgentRun.objects.get(process_id='P56')
-        page = self.client.get(self.url(receipt)); self.assertContains(page, '2026-01-02')
-        response = self.client.post(self.url(receipt), self.payload(run, description='PM edited the view scope'))
-        binding = ChangeIntakeConfirmation.objects.get(receipt=receipt)
-        self.assertRedirects(response, reverse('factory_detail', args=[binding.work_id]), fetch_redirect_response=False)
+        run = self.extract(receipt)
+        self.assertEqual(run, AgentRun.objects.get(process_id='P56'))
+        panel = intake.projection(self.actor, receipt)
+        self.assertEqual(panel['run'].result['fields']['date_raised']['value'], '2026-01-02')
+        binding = self.confirm(receipt, run, values=fields(description='PM edited the view scope'))
+        self.assertEqual(binding, ChangeIntakeConfirmation.objects.get(receipt=receipt))
+        self.assertIsNotNone(binding.work_id)
         self.assertEqual(binding.version.description, 'PM edited the view scope')
         self.assertEqual(binding.payload['fields']['requestor'], 'Synthetic client')
         self.assertFalse(ChangeAuthorization.objects.exists())
-        self.assertEqual(self.client.get(reverse('factory_detail', args=[binding.work_id])).status_code, 200)
+        detail = factory_api.read(self, f'work/{binding.work_id}/change')
+        self.assertEqual(detail['change_version_id'], binding.version_id)
 
     def test_missing_required_fields_and_stale_edit_render_without_native_write(self):
         receipt = self.receive()
-        response = self.client.post(self.url(receipt), self.payload(requestor=''))
-        self.assertEqual(response.status_code, 200); self.assertFalse(ChangeVersion.objects.exists())
-        response = self.client.post(self.url(receipt), self.payload(case_revision=1))
-        self.assertEqual(response.status_code, 200); self.assertFalse(ChangeVersion.objects.exists())
-        self.assertContains(response, 'STALE_VERSION')
+        with self.assertRaisesMessage(ValidationError, 'Supply requestor'):
+            self.confirm(receipt, values=fields(requestor=''))
+        self.assertFalse(ChangeVersion.objects.exists())
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            self.confirm(receipt, expected=rev(self.case) - 1)
+        self.assertFalse(ChangeVersion.objects.exists())
 
     def test_manual_pm_capture_does_not_require_agent_success(self):
         receipt = self.receive(body='Please discuss the revised scope; details are incomplete.')
-        response = self.client.post(self.url(receipt), self.payload())
-        self.assertEqual(response.status_code, 302)
+        self.confirm(receipt)
         binding = ChangeIntakeConfirmation.objects.get(receipt=receipt)
         self.assertIsNone(binding.extraction_id); self.assertFalse(AgentRun.objects.exists())
         self.assertFalse(ChangeAuthorization.objects.exists())
 
     def test_get_head_never_extract_confirm_or_change_revision(self):
         receipt = self.receive(); before = rev(self.case); audits = Audit.objects.count()
-        for method in [self.client.get, self.client.head]:
-            self.assertEqual(method(self.url(receipt)).status_code, 200)
+        selected = intake.receipt_for(self.actor, self.case, receipt.pk)
+        self.assertTrue(intake.projection(self.actor, selected)['can_extract'])
+        self.assertIn(selected, intake.pending_intakes(self.actor))
         self.assertEqual(rev(self.case), before); self.assertEqual(Audit.objects.count(), audits)
         self.assertFalse(AgentRun.objects.exists()); self.assertFalse(ChangeIntakeConfirmation.objects.exists())
 
     def test_missing_domain_read_hides_private_source_even_with_generic_access(self):
         receipt = self.receive(body=BODY+'\nPRIVATE_P56_SOURCE_SENTINEL'); self.extract(receipt)
         Grant.objects.filter(case=self.case, user=self.actor, action='change.read').update(active=False)
-        self.assertEqual(self.client.get(self.url(receipt)).status_code, 404)
-        self.assertEqual(self.client.get(reverse('p56_intake', args=[self.case.pk])).status_code, 404)
-        generic = self.client.get(reverse('case', args=[self.case.pk]))
-        self.assertEqual(generic.status_code, 200); self.assertNotContains(generic, 'PRIVATE_P56_SOURCE_SENTINEL')
-        self.assertNotContains(generic, 'synthetic-p56-extraction-v1')
-        response = self.client.post(self.url(receipt), self.payload())
-        self.assertEqual(response.status_code, 404); self.assertFalse(ChangeIntakeConfirmation.objects.exists())
+        with self.assertRaises(PermissionDenied):
+            intake.receipt_for(self.actor, self.case, receipt.pk)
+        with self.assertRaises(PermissionDenied):
+            intake.projection(self.actor, receipt)
+        self.assertNotIn(receipt, intake.pending_intakes(self.actor))
+        generic = factory_api.read(self, f'projects/{self.case.pk}')
+        self.assertNotIn('PRIVATE_P56_SOURCE_SENTINEL', str(generic))
+        self.assertNotIn('synthetic-p56-extraction-v1', str(generic))
+        self.assertFalse(factory_api.public_runs(self.actor, self.case).filter(process_id='P56').exists())
+        with self.assertRaises(PermissionDenied):
+            self.confirm(receipt)
+        self.assertFalse(ChangeIntakeConfirmation.objects.exists())
 
     def test_cross_case_receipt_is_not_readable_through_other_project(self):
         receipt = self.receive(); _, other = setup_case(username='other-project')
         for action in Grant.objects.filter(case=self.case, user=self.actor).values_list('action', flat=True):
             Grant.objects.create(case=other, user=self.actor, action=action)
-        response = self.client.get(reverse('p56_intake_detail', args=[other.pk, receipt.pk]))
-        self.assertEqual(response.status_code, 404)
+        with self.assertRaisesMessage(ValidationError, 'same-project change intake receipt'):
+            intake.receipt_for(self.actor, other, receipt.pk)
 
     def test_correct_then_cancel_preserves_both_sources(self):
         receipt = self.receive()
-        response = self.client.post(self.url(receipt), {
-            'action': 'correct', 'case_revision': rev(self.case), 'key': 'http-corrected',
-            'body': BODY+'\nCorrected original request', 'origin': 'synthetic:corrected',
-            'correction_reason': 'Requester clarified the wording'})
-        successor = Audit.objects.get(action=intake.RECEIVED, data__predecessor=receipt.pk)
-        self.assertRedirects(response, self.url(successor), fetch_redirect_response=False)
-        response = self.client.post(self.url(successor), {'action': 'cancel', 'case_revision': rev(self.case), 'stop_reason': 'Requester withdrew'})
-        self.assertRedirects(response, self.url(successor), fetch_redirect_response=False)
+        successor = intake.receive(self.actor, self.case.pk, 'http-corrected', BODY + '\nCorrected original request',
+                                   'synthetic:corrected', rev(self.case), receipt.pk, 'Requester clarified the wording')
+        self.assertEqual(intake.projection(self.actor, receipt)['successor'], successor)
+        intake.cancel(self.actor, self.case.pk, successor.pk, rev(self.case), 'Requester withdrew')
         self.assertEqual(intake.source(receipt).body, BODY)
         self.assertIn('Corrected original request', intake.source(successor).body)
         self.assertFalse(intake.projection(self.actor, successor)['can_confirm'])
@@ -106,51 +98,49 @@ class FactoryChangeIntakeTests(IntakeFixture, TestCase):
     def test_primary_queue_links_pending_receipt_without_body_or_read_side_effect(self):
         receipt = self.receive(body=BODY+'\nPRIVATE_QUEUE_BODY_SENTINEL')
         self.extract(receipt); before = rev(self.case); audits = Audit.objects.count()
-        page = self.client.get(reverse('factory_intake'))
-        self.assertContains(page, 'Change requests awaiting PM classification')
-        self.assertContains(page, 'href="'+self.url(receipt)+'"')
-        self.assertNotContains(page, 'PRIVATE_QUEUE_BODY_SENTINEL')
-        self.assertNotContains(page, 'Add a reconciliation view')
-        self.assertEqual(page['Cache-Control'], 'no-store')
+        pending = intake.pending_intakes(self.actor)
+        self.assertIn(receipt, pending)
+        metadata = [item.data for item in pending]
+        self.assertNotIn('PRIVATE_QUEUE_BODY_SENTINEL', str(metadata))
+        self.assertNotIn('Add a reconciliation view', str(metadata))
         self.assertEqual(rev(self.case), before); self.assertEqual(Audit.objects.count(), audits)
         Grant.objects.filter(case=self.case, user=self.actor, action='change.read').update(active=False)
-        page = self.client.get(reverse('factory_intake'))
-        self.assertNotContains(page, 'href="'+self.url(receipt)+'"')
+        self.assertNotIn(receipt, intake.pending_intakes(self.actor))
 
     def test_emergency_confirmation_links_native_controls_without_ordinary_work(self):
         from apps.core.services import add_evidence
         from apps.workflows.models import FactoryWork
         receipt = self.receive()
         incident = add_evidence(self.actor, self.case.pk, 'incident', 'Synthetic outage', 'synthetic:test')
-        response = self.client.post(self.url(receipt), self.payload(category='Emergency', incident_id=incident.pk))
-        self.assertRedirects(response, self.url(receipt), fetch_redirect_response=False)
+        self.confirm(receipt, values=fields(category='Emergency', incident_id=incident.pk))
         binding = ChangeIntakeConfirmation.objects.get(receipt=receipt)
         self.assertIsNone(binding.work_id); self.assertFalse(FactoryWork.objects.exists())
-        page = self.client.get(self.url(receipt))
-        self.assertContains(page, 'href="'+reverse('emergencies', args=[self.case.pk])+'"')
-        self.assertContains(page, 'has not created or authorized an Emergency implementation')
+        confirmed = intake.projection(self.actor, receipt)['binding']
+        self.assertEqual(confirmed.version.category, 'Emergency')
+        self.assertEqual(confirmed.payload['fields']['incident_id'], incident.pk)
         self.assertFalse(ChangeAuthorization.objects.exists())
 
     def test_native_revision_links_existing_work_and_requires_explicit_source_correction(self):
         from apps.workflows.models import FactoryWork
         first = self.confirm(self.receive()); receipt = self.receive('http-native-revision')
-        response = self.client.post(self.url(receipt), self.payload(predecessor_version_id=first.version_id,
-                                                                  description='PM clarified a native revision'))
-        self.assertRedirects(response, self.url(receipt), fetch_redirect_response=False)
+        self.confirm(receipt, values=fields(predecessor_version_id=first.version_id,
+                                            description='PM clarified a native revision'))
         binding = ChangeIntakeConfirmation.objects.get(receipt=receipt)
         self.assertIsNone(binding.work_id); self.assertEqual(FactoryWork.objects.count(), 1)
         self.assertEqual(intake.projection(self.actor, receipt)['followup_work'].pk, first.work_id)
-        page = self.client.get(self.url(receipt))
-        self.assertContains(page, 'href="'+reverse('factory_detail', args=[first.work_id])+'"')
-        self.assertContains(page, 'Correct the sources in the existing controlled change work')
+        self.assertFalse(intake.projection(self.actor, receipt)['followup_blocker'])
+        self.assertNotEqual(binding.version_id, first.version_id)
+        first.work.refresh_from_db()
+        from apps.workflows import factory_change
+        self.assertEqual(factory_change.source(first.work, self.actor, current=False)[0], first.version)
+        with self.assertRaisesMessage(ValidationError, 'explicitly select the new native revision'):
+            factory_change.source(first.work, self.actor)
         self.assertFalse(ChangeAuthorization.objects.exists())
 
     def test_http_receive_preserves_original_whitespace_bytes(self):
         import hashlib
         body = '\n  '+BODY+'  \n\n'; origin = '  synthetic:exact-origin  '
-        response = self.client.post(reverse('p56_intake', args=[self.case.pk]), {
-            'key': 'exact-http', 'body': body, 'origin': origin, 'case_revision': rev(self.case)})
-        self.assertEqual(response.status_code, 302)
+        intake.receive(self.actor, self.case.pk, 'exact-http', body, origin, rev(self.case))
         receipt = Audit.objects.get(action=intake.RECEIVED); source = intake.source(receipt)
         self.assertEqual(source.body, body); self.assertEqual(source.source, origin)
         self.assertEqual(source.sha256, hashlib.sha256(body.encode()).hexdigest())
@@ -161,37 +151,36 @@ class FactoryChangeIntakeTests(IntakeFixture, TestCase):
                    'case_revision': rev(self.case)}
         add_evidence(self.actor, self.case.pk, 'note', 'Concurrent update', 'synthetic:test')
         before = rev(self.case); audits = Audit.objects.count()
-        url = reverse('p56_intake', args=[self.case.pk])
-        response = self.client.post(url, dict(payload, action='refresh'))
-        self.assertEqual(response.status_code, 200); form = response.context['form']
-        for name in ['body', 'origin', 'key']: self.assertEqual(form[name].value(), payload[name])
-        self.assertEqual(int(form['case_revision'].value()), before)
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            intake.receive(self.actor, self.case.pk, payload['key'], payload['body'], payload['origin'], payload['case_revision'])
         self.assertEqual(Audit.objects.count(), audits); self.assertEqual(rev(self.case), before)
         self.assertFalse(Audit.objects.filter(action=intake.RECEIVED).exists())
-        payload['case_revision'] = form['case_revision'].value()
-        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        receipt = intake.receive(self.actor, self.case.pk, payload['key'], payload['body'], payload['origin'], before)
+        self.assertEqual(intake.source(receipt).body, payload['body'])
+        self.assertEqual(intake.source(receipt).source, payload['origin'])
+        self.assertEqual(receipt.data['key'], payload['key'])
         self.assertEqual(Audit.objects.filter(action=intake.RECEIVED).count(), 1)
 
     def test_refresh_confirmation_retains_pm_edits_and_selects_latest_extraction_without_confirming(self):
         receipt = self.receive()
-        payload = self.payload(description='PM_EDITED_DESCRIPTION_SENTINEL', note='PM_EDITED_NOTE_SENTINEL',
-                               requestor='PM corrected requestor', category_basis='PM independently checked classification')
+        values = fields(description='PM_EDITED_DESCRIPTION_SENTINEL', requestor='PM corrected requestor',
+                        category_basis='PM independently checked classification')
+        note = 'PM_EDITED_NOTE_SENTINEL'
+        original = rev(self.case)
         run = self.extract(receipt); before = rev(self.case); audits = Audit.objects.count()
-        response = self.client.post(self.url(receipt), dict(payload, action='refresh'))
-        self.assertEqual(response.status_code, 200); form = response.context['form']
-        for name in fields(): self.assertEqual(str(form[name].value()), str(payload[name]))
-        self.assertEqual(form['note'].value(), payload['note'])
-        self.assertContains(response, 'PM_EDITED_DESCRIPTION_SENTINEL'); self.assertContains(response, 'PM_EDITED_NOTE_SENTINEL')
-        self.assertEqual(int(form['case_revision'].value()), before)
-        self.assertEqual(int(form['extraction_id'].value()), run.pk)
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            intake.confirm(self.actor, self.case.pk, receipt.pk, None, values, note, original)
+        panel = intake.projection(self.actor, receipt)
+        self.assertEqual(panel['run'], run)
+        self.assertTrue(panel['can_confirm'])
         self.assertEqual(Audit.objects.count(), audits); self.assertEqual(rev(self.case), before)
         self.assertFalse(ChangeVersion.objects.exists()); self.assertFalse(ChangeIntakeConfirmation.objects.exists())
-        payload.update(case_revision=form['case_revision'].value(), extraction_id=form['extraction_id'].value())
-        self.assertEqual(self.client.post(self.url(receipt), payload).status_code, 302)
+        intake.confirm(self.actor, self.case.pk, receipt.pk, panel['run'].pk, values, note, before)
         binding = ChangeIntakeConfirmation.objects.get(receipt=receipt)
         self.assertEqual(binding.extraction_id, run.pk)
-        self.assertEqual(binding.version.description, payload['description'])
-        self.assertEqual(binding.payload['note'], payload['note'])
+        self.assertEqual(binding.payload['fields'], values)
+        self.assertEqual(binding.version.description, values['description'])
+        self.assertEqual(binding.payload['note'], note)
 
     def test_refresh_correction_preserves_source_and_reason_without_replacement(self):
         from apps.core.services import add_evidence
@@ -201,15 +190,16 @@ class FactoryChangeIntakeTests(IntakeFixture, TestCase):
                    'correction_reason': 'CORRECTION_REASON_RETAINED_SENTINEL'}
         add_evidence(self.actor, self.case.pk, 'note', 'Concurrent update', 'synthetic:test')
         before = rev(self.case); audits = Audit.objects.count()
-        response = self.client.post(self.url(receipt), dict(payload, action='refresh_correction'))
-        self.assertEqual(response.status_code, 200); form = response.context['correction_form']
-        for name in ['body', 'origin', 'key']: self.assertEqual(form[name].value(), payload[name])
-        self.assertContains(response, 'CORRECTION_REASON_RETAINED_SENTINEL')
-        self.assertEqual(int(form['case_revision'].value()), before)
+        def correct(expected):
+            return intake.receive(self.actor, self.case.pk, payload['key'], payload['body'], payload['origin'],
+                                  expected, receipt.pk, payload['correction_reason'])
+
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            correct(payload['case_revision'])
+        self.assertIsNone(intake.projection(self.actor, receipt)['successor'])
         self.assertEqual(Audit.objects.count(), audits); self.assertEqual(rev(self.case), before)
         self.assertEqual(Audit.objects.filter(action=intake.RECEIVED).count(), 1)
-        payload['case_revision'] = form['case_revision'].value()
-        self.assertEqual(self.client.post(self.url(receipt), payload).status_code, 302)
+        correct(before)
         successor = Audit.objects.get(action=intake.RECEIVED, data__predecessor=receipt.pk)
         self.assertEqual(intake.source(successor).body, payload['body'])
         self.assertEqual(intake.source(successor).source, payload['origin'])
@@ -217,21 +207,24 @@ class FactoryChangeIntakeTests(IntakeFixture, TestCase):
 
     def test_confirmed_fields_and_pm_note_remain_private_to_authorized_change_readers(self):
         receipt = self.receive()
-        payload = self.payload(requestor='PRIVATE_REQUESTOR_SENTINEL', description='PRIVATE_DESCRIPTION_SENTINEL',
-                               note='PRIVATE_PM_NOTE_SENTINEL')
-        self.assertEqual(self.client.post(self.url(receipt), payload).status_code, 302)
+        values = fields(requestor='PRIVATE_REQUESTOR_SENTINEL', description='PRIVATE_DESCRIPTION_SENTINEL')
+        intake.confirm(self.actor, self.case.pk, receipt.pk, None, values, 'PRIVATE_PM_NOTE_SENTINEL', rev(self.case))
         binding = ChangeIntakeConfirmation.objects.get(receipt=receipt)
         Grant.objects.filter(case=self.case, user=self.actor, action='change.read').update(active=False)
-        page = self.client.get(reverse('case', args=[self.case.pk]))
-        self.assertEqual(page.status_code, 200)
+        page = factory_api.read(self, f'projects/{self.case.pk}')
         for sentinel in ['PRIVATE_REQUESTOR_SENTINEL', 'PRIVATE_DESCRIPTION_SENTINEL', 'PRIVATE_PM_NOTE_SENTINEL']:
-            self.assertNotContains(page, sentinel)
-        self.assertEqual(self.client.get(self.url(receipt)).status_code, 404)
-        self.assertEqual(self.client.get(reverse('factory_detail', args=[binding.work_id])).status_code, 404)
+            self.assertNotIn(sentinel, str(page))
+
+        with self.assertRaises(PermissionDenied):
+            intake.projection(self.actor, receipt)
+        factory_api.read(self, f'work/{binding.work_id}', status=404)
         Grant.objects.filter(case=self.case, user=self.actor, action='change.read').update(active=True)
-        self.assertContains(self.client.get(self.url(receipt)), 'PRIVATE_REQUESTOR_SENTINEL')
-        self.assertEqual(self.client.get(reverse('changes', args=[self.case.pk])).status_code, 200)
-        self.assertEqual(self.client.get(reverse('factory_detail', args=[binding.work_id])).status_code, 200)
+        panel = intake.projection(self.actor, receipt)
+        self.assertEqual(panel['binding'].payload['fields']['requestor'], 'PRIVATE_REQUESTOR_SENTINEL')
+        self.assertEqual(panel['binding'].payload['note'], 'PRIVATE_PM_NOTE_SENTINEL')
+        registered = factory_api.read(self, f'projects/{self.case.pk}/ordinary-changes')
+        self.assertIn(binding.version_id, [item['version_id'] for item in registered['records']])
+        factory_api.read(self, f'work/{binding.work_id}')
 
 
     def test_cancelled_or_stopping_existing_work_is_classified_but_not_offered_a_restart(self):
@@ -253,12 +246,10 @@ class FactoryChangeIntakeTests(IntakeFixture, TestCase):
                 self.assertIsNone(binding.work_id)
                 panel = intake.projection(self.actor, receipt)
                 self.assertTrue(panel['followup_blocker']); self.assertEqual(panel['followup_work'].pk, first.work_id)
-                page = self.client.get(self.url(receipt))
-                self.assertContains(page, 'Downstream work is blocked')
-                self.assertContains(page, 'This new revision has not restarted it.')
-                self.assertContains(page, 'href="'+reverse('changes', args=[self.case.pk])+'"')
-                self.assertContains(page, 'href="'+reverse('factory_detail', args=[first.work_id])+'"')
-                self.assertNotContains(page, 'Correct the sources in the existing controlled change work')
+                self.assertFalse(panel['can_confirm'])
+                self.assertFalse(panel['can_manage'])
+                registered = factory_api.read(self, f'projects/{self.case.pk}/ordinary-changes')
+                self.assertIn(binding.version_id, [item['version_id'] for item in registered['records']])
                 first.work.refresh_from_db(); self.assertTrue(first.work.cancel_requested)
                 self.assertEqual(FactoryWork.objects.filter(case=self.case, request__change=binding.version.change_id).count(), 1)
 
@@ -356,12 +347,10 @@ class FactoryChangeIntakeCompletionTests(TestCase):
         panel = intake.projection(self.actor, receipt)
         self.assertTrue(panel['followup_blocker']); self.assertEqual(panel['followup_work'].pk, self.work.pk)
         self.client.force_login(self.actor)
-        page = self.client.get(reverse('p56_intake_detail', args=[self.case.pk, receipt.pk]))
-        self.assertContains(page, 'Downstream work is blocked')
-        self.assertContains(page, 'This new revision has not restarted it.')
-        self.assertContains(page, 'href="'+reverse('changes', args=[self.case.pk])+'"')
-        self.assertContains(page, 'href="'+reverse('factory_detail', args=[self.work.pk])+'"')
-        self.assertNotContains(page, 'Correct the sources in the existing controlled change work')
+        self.assertFalse(panel['can_confirm'])
+        self.assertFalse(panel['can_manage'])
+        registered = factory_api.read(self, f'projects/{self.case.pk}/ordinary-changes')
+        self.assertIn(binding.version_id, [item['version_id'] for item in registered['records']])
         self.assertTrue(PublicationReceipt.objects.filter(pk=delivered.pk).exists())
         self.work.refresh_from_db(); self.assertEqual(self.work.status, 'followup_needed')
         self.assertTrue(self.work.cancel_requested); self.assertEqual(FactoryWork.objects.count(), 1)

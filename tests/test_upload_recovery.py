@@ -2,7 +2,6 @@ import hashlib
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from html.parser import HTMLParser
 from threading import Event
 from unittest.mock import patch
 
@@ -10,7 +9,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, close_old_connections, connection, transaction
 from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents import file_draft_reviews, upload_jobs, upload_recovery
@@ -27,10 +25,14 @@ class UploadRecoveryFixture:
         self.source = b'SAMPLE source with an observed result.\nIndependent approval is missing.'
         self.upload = CaseUpload.objects.create(case=self.case, actor=self.actor, name='SAMPLE-proof.txt',
             key='sample-upload-recovery', sha256=hashlib.sha256(self.source).hexdigest(), size=len(self.source))
-        self.url = reverse('case_uploads', args=[self.case.pk])
+        self.url = f'/api/v1/cases/{self.case.pk}/files'
         self.environment = patch.dict(os.environ, {'OPENROUTER_MODEL': 'synthetic/model', 'OPENROUTER_API_KEY': 'fake'})
         self.environment.start()
         self.addCleanup(self.environment.stop)
+
+    def recover(self, job, **changes):
+        url = f'/api/v1/cases/{self.case.pk}/file-drafts/{job.pk}/recover'
+        return self.client.post(url, {**self.values(job), 'confirm': True, **changes}, content_type='application/json')
 
     def values(self, job):
         return {'attempt_pin': upload_recovery.pin(job), 'reason': 'SAMPLE source checked; another review is needed.',
@@ -89,12 +91,11 @@ class UploadRecoveryTests(UploadRecoveryFixture, TestCase):
         upload_jobs.finish(claim, failure='provider_unavailable')
         job.refresh_from_db()
         response = self.client.get(self.url)
-        self.assertContains(response, 'File review needs attention')
-        self.assertContains(response, 'may have been processed')
-        self.assertEqual(response['Cache-Control'], 'no-store')
+        self.assertEqual(response.json()['jobs'][0]['recovery_pin'], upload_recovery.pin(job))
+        self.assertIn('no-store', response['Cache-Control'])
         for invalid in [{'reason': ''}, {'confirm': ''}, {'attempt_pin': '0' * 64}]:
-            response = self.client.post(self.url, {'action': 'retry', 'job': job.pk, **self.values(job), **invalid})
-            self.assertEqual(response.status_code, 200)
+            response = self.recover(job, **invalid)
+            self.assertIn(response.status_code, (409, 422), response.content)
             job.refresh_from_db()
             self.assertEqual(job.status, 'held')
         other = get_user_model().objects.create_user(username='another-sample-reader')
@@ -105,7 +106,7 @@ class UploadRecoveryTests(UploadRecoveryFixture, TestCase):
         Grant.objects.filter(user=self.actor, case=self.case, action='agent.extract').update(active=False)
         with self.assertRaises(PermissionDenied):
             upload_recovery.retry(self.actor, self.case, job.pk, self.values(job))
-        self.assertNotContains(self.client.get(self.url), 'Try this file review again')
+        self.assertNotContains(self.client.get(self.url), upload_recovery.pin(job), status_code=200)
 
     def test_expired_legacy_attempt_recovers_without_claiming_a_provider_receipt_or_rewriting_results(self):
         old = {'summary': 'Retained older unaccepted result'}
@@ -182,16 +183,15 @@ class UploadRecoveryTests(UploadRecoveryFixture, TestCase):
                                       result={'summary': 'SAMPLE old unaccepted draft'})
         with self.assertRaises(ValidationError):
             queue_draft(self.actor, self.upload, 'A05')
-        self.assertContains(self.client.get(self.url), 'Try this file review again')
+        self.assertEqual(self.client.get(self.url).json()['jobs'][0]['recovery_pin'], upload_recovery.pin(job))
         values = self.values(job)
-        response = self.client.post(self.url, {'action': 'retry', 'job': job.pk, **values, 'confirm': ''})
-        self.assertContains(response, values['reason'])
-        self.assertEqual(self.client.post(self.url, {'action': 'retry', 'job': job.pk, **values}).status_code, 302)
+        self.assertEqual(self.recover(job, confirm=False).status_code, 422)
+        self.assertEqual(self.recover(job).status_code, 202)
         with self.assertNumQueries(4):
             history = upload_recovery.histories(self.actor, self.case, [job])
         self.assertEqual(history[job.pk][0]['reason'], values['reason'])
         self.assertNotIn('previous_result_sha256', str(history))
-        self.assertContains(self.client.get(self.url), 'File review history')
+        self.assertIsNone(self.client.get(self.url).json()['jobs'][0]['recovery_pin'])
         other = get_user_model().objects.create_user(username='not-the-file-uploader')
         for action in ['case.read', 'agent.extract']:
             Grant.objects.create(user=other, case=self.case, action=action)
@@ -242,29 +242,27 @@ class UploadRecoveryTests(UploadRecoveryFixture, TestCase):
         self.assertEqual(job.status, 'queued')
         self.assertEqual(job.attempt, 0)
 
-    def test_visible_pending_work_uses_shared_edit_preserving_progress_and_truthful_prior_attempt_copy(self):
+    def test_pending_and_recovered_work_preserve_the_attempt_and_review_state(self):
         job = queue_draft(self.actor, self.upload, 'A07')
         pending = self.client.get(self.url)
-        self.assertContains(pending, 'data-work-watch')
-        self.assertContains(pending, 'work-progress.js')
-        self.assertContains(pending, 'data-preserve-form="false"')
-        invalid = self.client.post(self.url, {'action': 'queue', 'upload': self.upload.pk, 'role': 'BAD'})
-        self.assertContains(invalid, 'data-preserve-form="true"')
+        self.assertEqual(pending.json()['jobs'][0]['status'], 'queued')
+        invalid = self.client.post(f'{self.url}/{self.upload.pk}/drafts', {'role': 'BAD'}, content_type='application/json')
+        self.assertEqual(invalid.status_code, 422)
         claim = upload_jobs.claim_next()
         upload_jobs.finish(claim, failure='provider_unavailable')
         job.refresh_from_db()
-        self.assertNotContains(self.client.get(self.url), 'data-work-watch')
+        self.assertEqual(self.client.get(self.url).json()['jobs'][0]['status'], 'held')
         upload_recovery.retry(self.actor, self.case, job.pk, self.values(job))
         queued = self.client.get(self.url)
-        self.assertContains(queued, 'Previous file review attempt 1')
-        self.assertContains(queued, 'data-work-watch')
+        self.assertEqual(queued.json()['jobs'][0]['status'], 'queued')
+        self.assertIsNone(queued.json()['jobs'][0]['recovery_pin'])
         new = upload_jobs.claim_next()
         upload_jobs.finish(new, self.draft_result())
         finished = self.client.get(self.url)
-        self.assertNotContains(finished, 'data-work-watch')
-        self.assertContains(finished, 'Draft ready for human review')
+        self.assertEqual(finished.json()['jobs'][0]['draft']['summary'], self.output()['summary'])
+        self.assertEqual(finished.json()['jobs'][0]['attempt'], 2)
 
-    def test_parallel_review_handoff_and_recovery_labels_target_only_their_own_agent_form(self):
+    def test_parallel_review_handoff_and_recovery_target_only_their_own_job(self):
         reviewed = {'A01', 'A04'}
         stopped = {'A03', 'A05'}
         for role in upload_jobs.ROLES:
@@ -278,33 +276,11 @@ class UploadRecoveryTests(UploadRecoveryFixture, TestCase):
                 file_draft_reviews.retain(self.actor, self.case, job.pk, {'note': 'SAMPLE multiple agents awaiting separate handoffs.'})
         queue_draft(self.actor, self.upload, 'A06')
         response = self.client.get(self.url)
-        class Labels(HTMLParser):
-            def __init__(self):
-                super().__init__()
-                self.ids, self.targets, self.stack, self.inputs = [], [], [], {}
-            def handle_starttag(self, tag, attrs):
-                attrs = dict(attrs)
-                if 'id' in attrs:
-                    self.ids.append(attrs['id'])
-                if tag == 'article':
-                    self.stack.append(attrs.get('id'))
-                if tag == 'label' and 'for' in attrs:
-                    self.targets.append((attrs['for'], self.stack[-1] if self.stack else None))
-                if tag in {'input', 'textarea', 'select'} and 'id' in attrs:
-                    self.inputs[attrs['id']] = self.stack[-1] if self.stack else None
-            def handle_endtag(self, tag):
-                if tag == 'article':
-                    self.stack.pop()
-        parser = Labels()
-        parser.feed(response.content.decode())
-        self.assertEqual(len(parser.ids), len(set(parser.ids)), 'Agent forms must never share element identifiers')
-        relevant = [(target, card) for target, card in parser.targets if card]
-        self.assertGreater(len(relevant), 10)
-        for target, card in relevant:
-            self.assertEqual(parser.inputs.get(target), card, 'Every form label must target a control in its own agent card')
-        self.assertContains(response, 'file-handoff-')
-        self.assertContains(response, 'file-recovery-')
-        self.assertContains(response, 'file-review-')
+        rows = response.json()['jobs']
+        self.assertEqual(len({row['job_id'] for row in rows}), 8)
+        self.assertEqual({row['role'] for row in rows if row['reviewed_evidence_id']}, reviewed)
+        self.assertEqual({row['role'] for row in rows if row['recovery_pin']}, stopped)
+        self.assertEqual({row['role'] for row in rows if row['status'] == 'queued'}, {'A06'})
 
 
 class UploadRecoveryConcurrencyTests(UploadRecoveryFixture, TransactionTestCase):

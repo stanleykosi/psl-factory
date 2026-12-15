@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -356,7 +355,7 @@ def prepare_invoice_decision_variant(actor, key):
             invoices.draft(actor, case.pk, old.preparation_id, old.reference, old.due_date, rev(case))
     else:
         work = FactoryWork.objects.get(case=case, definition='pmo-finance/v1', key='FACTORY-EXAMPLE')
-    return {'case': str(case.pk), 'work': work.pk, 'path': reverse('factory_invoice_decision', args=[work.pk]),
+    return {'case': str(case.pk), 'work': work.pk, 'path': f'/api/v1/work/{work.pk}',
             'existing_work_preserved': not created}
 
 
@@ -389,7 +388,11 @@ def prepare_reviewed_accounts(actor, case, work):
     from apps.workflows.models import HumanTask
 
     factory.run_until_wait(work.pk)
-    task = HumanTask.objects.get(case=case, kind='factory_accounting_review', status='open', context__purpose='output')
+    try:
+        task = HumanTask.objects.get(case=case, kind='factory_accounting_review', status='open', context__purpose='output')
+    except HumanTask.DoesNotExist as exc:
+        work.refresh_from_db()
+        raise RuntimeError(f'Expected an accounting output review ({work.status}, {work.finding}).') from exc
     task = factory_accounting.claim(actor, task.pk, task.revision)
     evidence = case.evidence.get(kind='finance_review', source='synthetic:finance')
     factory_accounting.decide(actor, task.pk, task.revision, 'approve', evidence.pk,
@@ -403,10 +406,15 @@ def prepare_accounts_uncertain_receipt(actor, case):
     work = prepare_accounts(actor, case)
     prepare_reviewed_accounts(actor, case, work)
     for _ in range(25):
-        factory.run_once(work.pk, adapter=PublicationTimeoutAfterAccept())
-        if PublicationJob.objects.filter(publication__factory_work=work, status='unknown').exists():
+        progressed = factory.run_once(work.pk, adapter=PublicationTimeoutAfterAccept())
+        job = PublicationJob.objects.filter(publication__factory_work=work).first()
+        if job and job.status == 'unknown':
             return work
-    raise RuntimeError('The sample must retain an original accepted report with its response still uncertain')
+        if not progressed or job:
+            break
+    work.refresh_from_db()
+    raise RuntimeError(f'Expected an accepted report awaiting reconciliation ({work.status}, {work.finding}, '
+                       f'publication={job.status if job else "none"}).')
 
 
 def stage_accounts_before_publication_step(actor, case, work, step):
@@ -581,9 +589,8 @@ def prepare_bu_acceptance_station(actor, station):
             factory_progress.set_progress(preparer, work.pk, work.revision, True)
     else:
         work = FactoryWork.objects.get(case=case, definition=factory_bu.DEFINITION, key='SAMPLE-BU-STATION')
-    focus = {'review': 'factory_invoice_decision', 'publish': 'factory_work_response',
-             'receive': 'factory_invoice_recovery', 'hold': 'factory_work_response'}[station]
-    return {'case': str(case.pk), 'work': work.pk, 'path': reverse(focus, args=[work.pk]), 'existing_work_preserved': not created}
+    return {'case': str(case.pk), 'work': work.pk, 'path': f'/api/v1/work/{work.pk}/business-units',
+            'existing_work_preserved': not created}
 
 
 @transaction.atomic
@@ -626,7 +633,8 @@ def prepare_independent_finance_review(actor, key):
         pause_existing_background(maker, work)
     else:
         work = FactoryWork.objects.get(case=case, definition=definition, actor__username=f'batch-{key}-maker')
-    return {'case': str(case.pk), 'work': work.pk, 'path': reverse('factory_invoice_decision', args=[work.pk]),
+    panel = 'assets' if key == 'asset_review' else 'finance-schedule'
+    return {'case': str(case.pk), 'work': work.pk, 'path': f'/api/v1/work/{work.pk}/{panel}',
             'existing_work_preserved': not created}
 
 
@@ -662,7 +670,7 @@ def prepare_short_payment(actor, key):
     else:
         issue = InvoiceIssue.objects.get(invoice__case=case, invoice__reference='SAMPLE-SHORT-PAYMENT')
     return {'case': str(case.pk), 'issue': issue.pk,
-            'path': reverse('invoice_short_payment', args=[case.pk, issue.pk]), 'existing_work_preserved': not created}
+            'path': f'/api/v1/projects/{case.pk}/invoices/{issue.pk}/short-payment', 'existing_work_preserved': not created}
 
 
 def prepare_forecast(actor, case):
@@ -726,7 +734,7 @@ def prepare_project(actor, key):
         work = candidates.get()
     if key == 'emergency_authorized':
         prepare_internal_emergency_recipient(actor, case)
-    return {'case': str(case.pk), 'work': work.pk, 'path': reverse('factory_detail', args=[work.pk]),
+    return {'case': str(case.pk), 'work': work.pk, 'path': f'/api/v1/work/{work.pk}',
             'existing_work_preserved': not created}
 
 
@@ -756,7 +764,7 @@ def prepare_accounting_intake(actor, *, missing_units):
         receipt = case.audit.get(actor=actor, action=factory_accounting_intake.RECEIPT, data__key=reference)
         result = factory_accounting_intake.latest(receipt)
     return {'case': str(case.pk), 'intake_receipt': result['receipt'],
-            'path': f"{reverse('factory_create')}?definition=finance-accounts/v1&case={case.pk}",
+            'path': f'/api/v1/projects/{case.pk}/accounting-intake',
             'existing_work_preserved': not created}
 
 
@@ -785,7 +793,7 @@ def prepare_hr_payroll_correction(actor):
     else:
         link = PayrollHRFollowup.objects.get(run__request__case=case, record__evidence__source=request_source)
     return {'case': str(case.pk), 'correction': link.pk, 'finance_preparer': link.actor_id,
-            'path': reverse('design_hr_payroll_correction', args=[case.pk, link.pk]),
+            'path': f'/api/v1/projects/{case.pk}/hr-disclosures',
             'existing_work_preserved': not created}
 
 
@@ -801,7 +809,7 @@ def prepare_unreadable_invoice():
         work = prepare_invoice_release(owner, case)
     else:
         work = FactoryWork.objects.get(case=case, actor__username=username, definition='pmo-finance/v1')
-    return {'case': str(case.pk), 'work': work.pk, 'path': reverse('factory_detail', args=[work.pk]),
+    return {'case': str(case.pk), 'work': work.pk, 'path': f'/api/v1/work/{work.pk}',
             'existing_work_preserved': not created}
 
 
@@ -839,7 +847,7 @@ def run():
             print(f'PSL_BATCH_FIXTURE_ERROR={key}: {type(exc).__name__}: {str(exc)[:240]}', flush=True)
         else:
             if key == 'rework':
-                result['path'] = reverse('commercial_client_response', args=[result['case']])
+                result['path'] = f"/api/v1/projects/{result['case']}/commercial-response"
             print('PSL_BATCH_FIXTURE=' + json.dumps({'journey': key, **result}), flush=True)
     if failed:
         raise RuntimeError('A sample preparation failed. Successful cases remain available.')

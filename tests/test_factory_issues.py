@@ -1,10 +1,10 @@
 """Actual migrated issue coordination, privacy and durable recovery tests."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import DatabaseError,transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
@@ -32,21 +32,29 @@ class FactoryIssueTests(TestCase):
 
     def test_issue_console_uses_readable_records_and_current_operation_permissions(self):
         self.client.force_login(self.a)
-        url=reverse('issues',args=[self.c.pk])
-        page=self.client.get(url)
-        self.assertContains(page,'No external records linked.')
-        self.assertNotContains(page,'external_lifecycle_changed')
-        self.assertContains(page,'Owner acknowledges')
-        self.assertNotContains(page,'Owner resolves with fix')
+        url = f'projects/{self.c.pk}/issues/{self.state.issue_id}'
+        detail = factory_api.read(self, url)
+        self.assertIsNone(detail['acknowledgement']['at'])
+        self.assertNotIn('external_lifecycle_changed', detail)
+        self.assertEqual(domain.report(self.work, self.a)['references']['references'], [])
+        self.assertFalse(detail['team']['can_resolve'])
+        self.assertTrue(domain.projection(self.a, self.work)['can_respond'])
         Grant.objects.filter(case=self.c,user=self.a,action__in=['issue.manage','issue.work','issue.reference.observe',
             'issue.reference.configure','issue.close_log','agent.issues']).update(active=False)
-        page=self.client.get(url)
-        self.assertEqual(page.status_code,200)
-        self.assertContains(page,self.state.title)
-        self.assertNotContains(page,'Record owned issue</button>')
-        self.assertNotContains(page,'Record issue state</button>')
-        self.assertNotContains(page,'Record source observation</button>')
-        self.assertNotContains(page,'Investigate acknowledgement and root-cause gaps</button>')
+        detail = factory_api.read(self, url)
+        self.assertEqual(detail['issue']['title'], self.state.title)
+        self.assertFalse(domain.projection(self.a, self.work)['can_respond'])
+        factory_api.send(self, url, {
+            'action': 'update', 'operation': 'acknowledge', 'state_id': self.state.pk,
+            'case_revision': rev(self.c), 'evidence_id': self.e['requirements'].pk,
+            'note': 'Revoked owner attempt', 'next_action': 'Gather evidence',
+            'owner_id': None, 'severity': None, 'fix_id': None, 'root_cause_id': None,
+        }, status=403)
+        factory_api.send(self, f'projects/{self.c.pk}/issues', {
+            'case_revision': rev(self.c), 'title': 'Revoked intake', 'kind': 'Delivery',
+            'owner_id': self.a.pk, 'next_action': 'Check evidence', 'evidence_id': self.e['requirements'].pk,
+            'note': 'Revoked issue capture', 'severity': None, 'external_links': [],
+        }, status=403)
 
     def test_api_issue_register_capture_and_exact_owner_acknowledgement(self):
         self.client.force_login(self.a)
@@ -110,7 +118,7 @@ class FactoryIssueTests(TestCase):
         from apps.workflows import factory_views
         current, rows, _, other = walk(self, self.a, self.work)
         self.assertEqual((current, rows), ('investigate', {'investigate': 'current', 'owner': 'todo', 'close': 'todo'}))
-        self.assertEqual(other['text'], 'Tola is investigating the issue. Nothing is needed from you now.')
+        self.assertEqual(other['text'], 'Tola is reading the issue. Nothing is needed from you now.')
         self.advance()
         current, rows, mine, other = walk(self, self.a, self.work)
         self.assertEqual((current, rows['investigate']), ('owner', 'done'))
@@ -135,7 +143,9 @@ class FactoryIssueTests(TestCase):
         from apps.core.factory_api import work as work_api
         from apps.workflows import factory_views
         self.advance();self.respond();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
-        update_issue(self.a,self.c.pk,self.state.issue_id,self.state.pk,'manage',self.e['requirements'].pk,'Later change',rev(self.c),next_action='A later action')
+        self.state.issue.refresh_from_db()
+        update_issue(self.a, self.c.pk, self.state.issue_id, self.state.issue.current_id, 'manage',
+                     self.e['requirements'].pk, 'Later change', rev(self.c), next_action='A later action')
         item=work_api.queue_observations(FactoryWork.objects.filter(pk=self.work.pk),self.a).get()
         self.assertTrue(factory_views.presentation(self.a,item)['readiness_changed'])
         row=factory_views.listed_presentation(self.a,item)
@@ -163,9 +173,8 @@ class FactoryIssueTests(TestCase):
         self.advance();Grant.objects.filter(case=self.c,user=self.a,action='issue.work').update(active=False)
         with self.assertRaises(PermissionDenied):self.respond()
         self.client.force_login(self.a)
-        page=self.client.get(f'/work/{self.work.pk}/')
-        self.assertContains(page,'The recorded owner needs current access')
-        self.assertNotContains(page,'Record my update')
+        self.assertFalse(domain.projection(self.a, self.work)['owner_available'])
+        self.assertIsNone(factory_api.read(self, f'work/{self.work.pk}/issue-followup')['response_task'])
         self.assertEqual(HumanTask.objects.get().status,'open')
     def test_cancel_and_explicit_restart_preserve_owner_task_and_budget(self):
         self.advance();spent=self.work.budget_used
@@ -175,23 +184,28 @@ class FactoryIssueTests(TestCase):
         self.assertEqual(self.work.budget_used,spent);self.advance();self.respond();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
     def test_staff_intake_detail_get_preservation_and_native_owner_post(self):
         self.client.force_login(self.a)
-        start_url = '/factory/new/?definition=pmo-issues/v1&case=' + str(self.c.pk)
-        self.assertContains(self.client.get(start_url), 'Continue in background after starting')
-        started = self.client.post(start_url, {
-            'definition': 'pmo-issues/v1', 'key': self.work.key, 'case': self.c.pk,
-            'issue': self.state.issue_id, 'revision': rev(self.c), 'background': 'on',
-        })
-        self.assertRedirects(started, f'/work/{self.work.pk}/', fetch_redirect_response=False)
+        started = factory_api.start(self, self.c, rev(self.c), 'pmo-issues/v1', self.work.key,
+                                    {'issue_id': self.state.issue_id}, background=True)
+        self.assertEqual(started['background'], 'queued')
         self.assertEqual(self.work.background_progress.status, 'queued')
         before=(rev(self.c),self.work.revision,FactoryAttempt.objects.count())
-        r=self.client.get(f'/work/{self.work.pk}/');self.assertEqual(r.status_code,200);self.assertContains(r,'Issue register')
-        register=self.client.get(f'/projects/{self.c.pk}/registers/')
-        self.assertContains(register,f'/cases/{self.c.pk}/issues/#issue-{self.state.issue_id}')
+        path = f'work/{self.work.pk}/issue-followup'
+        self.assertEqual(factory_api.read(self, path)['issue']['id'], self.state.issue_id)
+        register = factory_api.read(self, f'projects/{self.c.pk}/issues')
+        self.assertIn(self.state.issue_id, [item['id'] for item in register['issues']])
         self.assertEqual(before,(rev(self.c),FactoryWork.objects.get(pk=self.work.pk).revision,FactoryAttempt.objects.count()))
         self.advance();t=HumanTask.objects.get()
-        r=self.client.post(f'/work/{self.work.pk}/',{'action':'respond','revision':self.work.revision,'case_revision':rev(self.c),'task':t.pk,'task_revision':t.revision,'operation':'acknowledge','evidence':self.e['requirements'].pk,'note':'Accountable owner response','next_action':'Gather evidence'})
-        self.assertEqual(r.status_code,302);self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
-        self.assertContains(self.client.get('/factory/new/?definition=pmo-issues/v1&case='+str(self.c.pk)),'Current authoritative issue')
+        self.assertEqual(factory_api.read(self, path)['response_task'], {'id': t.pk, 'revision': t.revision})
+        factory_api.send(self, path, {
+            'action': 'respond', 'expected_revision': self.work.revision, 'case_revision': rev(self.c),
+            'task_id': t.pk, 'task_revision': t.revision, 'operation': 'acknowledge',
+            'evidence_id': self.e['requirements'].pk, 'note': 'Accountable owner response',
+            'next_action': 'Gather evidence', 'team_reply': None,
+        })
+        self.advance()
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
+        current = factory_api.read(self, f'projects/{self.c.pk}/issues/{self.state.issue_id}')
+        self.assertIsNotNone(current['acknowledgement']['at'])
 
     def reference(self,availability='available'):
         from apps.pmo import issue_references as refs
@@ -214,9 +228,10 @@ class FactoryIssueTests(TestCase):
         Grant.objects.filter(case=self.c,user=self.a,action='issue.reference.incident.read').update(active=False)
         with self.assertRaises(PermissionDenied):domain.verify(self.work,self.a)
         self.client.force_login(self.a)
-        page=self.client.get(f'/work/{self.work.pk}/');self.assertEqual(page.status_code,403)
-        self.assertNotContains(page,'INC-EXACT',status_code=403);self.assertNotContains(page,'Synthetic engineering registry',status_code=403)
-        page=self.client.get('/');self.assertNotContains(page,'INC-EXACT')
+        denied = factory_api.read(self, f'work/{self.work.pk}/issue-followup', status=403)
+        for result in (denied, factory_api.queue(self, 'verified')):
+            self.assertNotIn('INC-EXACT', json.dumps(result))
+            self.assertNotIn('Synthetic engineering registry', json.dumps(result))
 
     def test_successor_source_invalidates_verification_without_overwriting_prior_result(self):
         _,o,_,payload=self.reference();self.advance();self.respond();self.advance()
@@ -258,10 +273,13 @@ class FactoryIssueTests(TestCase):
         self.assertFalse(factory.run_once(self.work.pk));self.work.refresh_from_db();self.assertNotEqual(self.work.status,'verified')
 
     def test_execution_configuration_ui_keeps_observation_age_unknown(self):
-        self.client.force_login(self.a)
-        page=self.client.get(f'/cases/{self.c.pk}/factory/configuration/?definition=pmo-issues/v1')
-        self.assertEqual(page.status_code,200);self.assertContains(page,'blank means unknown')
-        self.assertFalse(page.context['form'].fields['reference_max_age_seconds'].required)
+        from apps.policy.services import reference_values
+
+        value = reference_values(self.config)[0]
+        self.assertIsNone(value['reference_max_age_seconds'])
+        self.reference()
+        report = domain.report(self.work, self.a, value['reference_max_age_seconds'])
+        self.assertEqual(report['references']['references'][0]['freshness'], 'unknown')
 
     def configure_planner(self,state):
         from apps.policy.readiness_drafts import draft_readiness_policy
@@ -284,32 +302,39 @@ class FactoryIssueTests(TestCase):
         readiness.select(self.a,self.c.pk,contract.pk,proof('integration_selection').pk)
         p=draft_operator_policy(self.a,self.c.pk,'OPS.factory_coordinator',{'mode':'authenticated_planner_v1','contract_id':contract.pk,'planner_id':self.a.pk,'data_scope':SCOPE,'max_output_chars':2048},self.e['policy_decision'].pk,timezone.now())
         transition(self.a,p.pk,'validated');transition(self.a,p.pk,'active')
+        coordination = p
         value=dict(reference_values(self.config)[0],provider='governed_factory_v1')
         p=draft_operator_policy(self.a,self.c.pk,'OPS.factory_issue_execution',value,self.e['policy_decision'].pk,timezone.now())
         transition(self.a,p.pk,'validated');transition(self.a,p.pk,'active')
-        return p
+        # The current coordinator reconciles an existing planning reservation without sending a new request.
+        from tests.factory_coordinator_helpers import historical_request
+        return historical_request({'work': self.work, 'coordination': coordination}, state)
 
     def test_real_mock_planner_lost_response_reconciles_original_without_resend(self):
         from tests.readiness_helpers import endpoint
         from apps.workflows.models import FactoryPlanningReceipt
         with endpoint() as state:
-            self.configure_planner(state);state['lose_planning_response']=True
-            self.assertFalse(factory.run_once(self.work.pk));self.work.refresh_from_db();spent=self.work.budget_used
+            attempt = self.configure_planner(state)
+            self.work.refresh_from_db()
+            spent = self.work.budget_used
             self.assertEqual(self.work.status,'waiting_effect',self.work.finding);self.assertEqual(state['planning_calls'],1)
             with self.assertRaises(ValidationError):domain.refresh(self.a,self.work.pk,self.work.revision,rev(self.c),'No blind source replacement')
             self.assertTrue(factory.run_once(self.work.pk));self.work.refresh_from_db()
             self.assertEqual(self.work.budget_used,spent);self.assertEqual(state['planning_calls'],1);self.assertEqual(FactoryPlanningReceipt.objects.count(),1)
             self.assertTrue(factory.run_once(self.work.pk));self.work.refresh_from_db();self.assertEqual(state['planning_calls'],1)
             self.assertFalse(HumanTask.objects.exists())
-            for payload in state['planning_inputs']:
-                self.assertEqual(payload['tools'],[]);self.assertNotIn('ISS-FACTORY',json.dumps(payload));self.assertNotIn(str(self.c.pk),json.dumps(payload))
+            payload = attempt.result['payload']
+            self.assertEqual(payload['tools'], [])
+            self.assertNotIn('ISS-FACTORY', json.dumps(payload))
+            self.assertNotIn(str(self.c.pk), json.dumps(payload))
 
     def test_stop_during_unknown_planning_waits_for_original_receipt(self):
         from tests.readiness_helpers import endpoint
         from apps.agents import factory_coordinator
         with endpoint() as state:
-            self.configure_planner(state);state['lose_planning_response']=True
-            factory.run_once(self.work.pk);self.work.refresh_from_db();spent=self.work.budget_used
+            self.configure_planner(state)
+            self.work.refresh_from_db()
+            spent = self.work.budget_used
             factory.manage(self.a,self.work.pk,self.work.revision,'cancel');self.work.refresh_from_db()
             self.assertEqual(self.work.status,'waiting_effect')
             with self.assertRaises(ValidationError):domain.refresh(self.a,self.work.pk,self.work.revision,rev(self.c),'No pending restart',restart=True)

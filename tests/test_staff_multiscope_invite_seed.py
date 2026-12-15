@@ -3,7 +3,6 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.alert_models import AccountDelivery
@@ -44,25 +43,22 @@ class MultiWorkspaceInvitationSeedTests(TestCase):
 
         self.client.force_login(trial)
         page = self.client.get(seeded['form'])
-        self.assertContains(page, 'Invite a person')
-        self.assertContains(page, Case.objects.get(pk=seeded['first']).title)
+        self.assertEqual(page.status_code, 200, page.content)
+        self.assertEqual(page.json()['authority_id'], seeded['authority'])
         self.assertNotContains(page, Case.objects.get(pk=seeded['second']).title)
         self.assertNotContains(page, prior.title)
-        form = page.context['form']
-        self.assertEqual({key for key,_ in form.fields['base_role'].choices if key},
-                         {'pmo-lead','finance-lead','ceo','cto','hr','admin'})
-        self.assertNotIn('profile',form.fields)
-        self.assertContains(page, 'No staff invitation recorded.')
-
+        roles = self.client.get('/api/v1/setup/primary-roles').json()['roles']
+        self.assertEqual({row['key'] for row in roles}, {'pmo-lead','finance-lead','ceo','cto','hr','admin'})
+        self.assertNotIn('profiles', page.json())
+        self.assertEqual(page.json()['invitations'], [])
         invite = self.client.post(seeded['form'], {
-            **RECIPIENT,
-            'base_role':'ceo','role_mode':'standalone',
-            'revision': form.initial['revision'],
-            'project_review': form.initial['project_review'],
-        })
-        self.assertContains(invite, 'Preview invitation')
-        self.assertContains(invite, 'rel="noopener noreferrer"')
-        self.assertTrue(invite.context['invitation_link'].startswith('http://testserver/staff/join/#'))
+            **RECIPIENT, 'role': 'ceo', 'mode': 'standalone', 'team_id': None, 'preceding_id': None,
+            'revision': page.json()['revision'], 'authority_id': page.json()['authority_id'], 'membership_id': None,
+        }, content_type='application/json')
+        self.assertEqual(invite.status_code, 201, invite.content)
+        self.assertEqual(invite.json()['invitation']['case_id'], seeded['first'])
+        self.assertEqual(invite.json()['invitation']['role'], 'ceo')
+        self.assertTrue(invite.json()['join_url'].startswith('/staff/join#'))
         self.assertFalse(users.filter(username=RECIPIENT['username']).exists())
 
     def test_role_preview_and_optional_alert_handoff_require_sign_in(self):
@@ -71,23 +67,24 @@ class MultiWorkspaceInvitationSeedTests(TestCase):
         first = Case.objects.get(pk=seeded['first'])
         invitation, token = staff.invite_person(trial,first.pk,RECIPIENT['username'],RECIPIENT['name'],
             RECIPIENT['email'],first.revision,role='ceo',mode='standalone',team_id=None)
-        join = reverse('staff_accept_invite')
-        preview = self.client.post(join, {'action': 'preview', 'token': token})
-        self.assertContains(preview, first.title)
-        self.assertContains(preview, 'CEO')
-        self.assertContains(preview, 'Review optional WhatsApp alerts after signing in')
+        join = '/api/v1/accounts/invitations'
+        preview = self.client.post(join + '/preview', {'token': token}, content_type='application/json')
+        self.assertEqual(preview.json()['workspaces'][0]['name'], first.title)
+        self.assertIn('CEO', preview.json()['workspaces'][0]['access'])
+        self.assertEqual(self.client.get('/api/v1/me/alert-preferences').status_code, 401)
         self.assertFalse(StaffAdmission.objects.filter(invitation=invitation).exists())
         password = 'Synthetic-Workbench-Setup-763'
-        settings_path = reverse('design_alert_preferences')
-        login = reverse('login', query={'next': settings_path})
-        response = self.client.post(join, {'action': 'accept', 'token': token, 'password': password,
-                                         'confirm': password, 'review_alerts': 'on'})
-        self.assertRedirects(response, login, fetch_redirect_response=False)
+        response = self.client.post(join + '/accept', {'token': token, 'password': password,
+            'confirm': password, 'review_alerts': True}, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()['next_url'], '/sign-in?next=%2Fsettings%2Falerts')
         self.assertFalse(self.client.session.get('_auth_user_id'))
         admission = StaffAdmission.objects.get(invitation=invitation)
         self.assertFalse(Grant.objects.filter(user=admission.user).exists())
         self.assertEqual(admission.invitation.staffmembership.role,'ceo')
-        signed_in = self.client.post(login, {'username': RECIPIENT['username'], 'password': password, 'next': settings_path})
-        self.assertRedirects(signed_in, settings_path, fetch_redirect_response=False)
-        self.assertContains(self.client.get(settings_path), 'Waiting for a verified WhatsApp number')
+        signed_in = self.client.post('/api/v1/session', {'username': RECIPIENT['username'], 'password': password,
+            'next_url': '/settings/alerts'}, content_type='application/json')
+        self.assertTrue(signed_in.json()['signed_in'])
+        self.assertEqual(signed_in.json()['next_url'], '/settings/alerts')
+        self.assertFalse(self.client.get('/api/v1/me/alert-preferences').json()['whatsapp_ready'])
         self.assertFalse(AccountDelivery.objects.filter(actor=admission.user).exists())

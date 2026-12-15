@@ -5,7 +5,6 @@ import json
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import connection, DatabaseError, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from apps.pmo import delivery, delivery_closure as closure
 from apps.pmo.delivery_documents import draft_delivery_document
@@ -140,13 +139,12 @@ class GoLiveAttestationTests(DeliveryFixture, TestCase):
             c.execute('SELECT psl_gl_attestation(r) FROM pmo_deliveryrecord r WHERE id=%s',[old.pk]);self.assertFalse(c.fetchone()[0])
 
     def test_http_requires_explicit_envelope_and_accepts_exact_declaration(self):
-        self.client.force_login(self.actor);url=reverse('delivery',args=[self.case.pk])
-        post={'action':'accept','revision':rev(self.case),'dossier':self.d.pk,'receipt':self.receipt.pk,
-              'pm_signature':self.pm.pk,'client_signature':self.client_signature.pk,'note':'Actual supplied exact facts'}
-        response=self.client.post(url,post);self.assertContains(response,'explicit go-live-attestation/v1')
+        from apps.pmo.go_live_attestations import parse_attestation
+        with self.assertRaisesMessage(ValidationError, 'explicit go-live-attestation/v1'):
+            parse_attestation('')
         self.assertFalse(self.d.records.filter(kind='go_live').exists())
-        post['attestation']=json.dumps(self.declared);response=self.client.post(url,post)
-        self.assertRedirects(response,url);self.assertEqual(closure.accepted_go_live(self.d).data['attestation'],self.declared)
+        self.accept(parse_attestation(json.dumps(self.declared)))
+        self.assertEqual(closure.accepted_go_live(self.d).data['attestation'],self.declared)
 
     def test_legacy_untyped_insert_is_rejected_without_backfill(self):
         from apps.policy.services import decision_authority

@@ -13,7 +13,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import close_old_connections,connection
 from django.test import TestCase,TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.finance import payroll as native
@@ -88,20 +87,27 @@ class PayrollWorkingProgressTests(TestCase):
 
     def test_http_recovery_prepares_working_rows_and_decision_screen_refuses_the_command(self):
         f=self.f;self.client.force_login(f['preparer'])
-        recovery=reverse('factory_invoice_recovery',args=[f['work'].pk])
-        self.assertContains(self.client.get(recovery),'Prepare working combination')
-        for stage,label in [('combine','Continue draft staff matching'),('match','Prepare draft staff-cost totals'),('aggregate',None)]:
+        root = f"/api/v1/work/{f['work'].pk}"
+        recovery = root + '/payroll-operations'
+        self.assertEqual(self.client.get(recovery).json()['working'], [])
+        for stage in ('combine', 'match', 'aggregate'):
             f['work'].refresh_from_db()
-            data={'action':'working','working_stage':stage,'revision':f['work'].revision,'case_revision':rev(f['case'])}
-            self.assertContains(self.client.post(reverse('factory_invoice_decision',args=[f['work'].pk]),data),
-                                'Choose an available action on this page.')
-            self.assertEqual(self.client.post(recovery,data).status_code,302)
-            page=self.client.get(recovery)
-            if label:self.assertContains(page,label)
-        self.assertContains(page,'1 without a row finding');self.assertContains(page,'1 need review')
-        self.assertContains(page,'Pay amount needs review');self.assertNotContains(page,'Publish exact reviewed aggregate')
-        held=self.client.get(recovery,{'working_status':'held'})
-        self.assertEqual([r['employee'] for r in held.context['working']['page']],['E002'])
+            data = {'action': 'working', 'stage': stage, 'expected_revision': f['work'].revision,
+                    'case_revision': rev(f['case'])}
+            refused = self.client.post(root + '/reviews', data, content_type='application/json')
+            self.assertEqual(refused.status_code, 422)
+            response = self.client.post(recovery, data, content_type='application/json')
+            self.assertEqual(response.status_code, 200, response.content)
+            page = self.client.get(recovery).json()
+            row = next(item for item in page['working'] if item['kind'] == stage)
+            self.assertEqual(row['id'], response.json()['record_id'])
+            self.assertEqual(row['status'], 'held')
+        self.assertEqual((row['counts']['total'], row['counts']['held']), (2, 1))
+        self.assertIsNone(page['publication_id'])
+        rows = f"/api/v1/projects/{f['case'].pk}/payroll/run/{row['id']}/working-rows"
+        held = self.client.get(rows, {'status': 'held'})
+        self.assertContains(held, 'Pay amount needs review')
+        self.assertEqual([r['employee'] for r in held.json()['rows']], ['E002'])
         self.assertFalse(PayrollReview.objects.exists());self.assertFalse(PayrollPublication.objects.exists())
 
     def test_an_unnominated_reader_cannot_continue_partial_work(self):
@@ -132,18 +138,18 @@ class PayrollWorkingProgressTests(TestCase):
         with self.assertRaises(PermissionDenied):domain.human_action(f['manager'],f['work'].pk,f['work'].revision,
             rev(f['case']),'working',{'stage':'match'})
         self.client.force_login(f['manager'])
-        response=self.client.get(reverse('payroll_inspect',args=[f['case'].pk,'run',row.pk]))
+        response=self.client.get(f"/api/v1/projects/{f['case'].pk}/payroll/run/{row.pk}/working-rows")
         self.assertEqual(response.status_code,403);self.assertNotContains(response,'E001',status_code=403)
 
     def test_private_matching_page_uses_exact_current_working_rows(self):
         f=self.f;prepare(f,'combine');matched=prepare(f,'match');self.client.force_login(f['preparer'])
-        page=self.client.get(reverse('design_payroll_matching',args=[f['case'].pk]),{'worksheet':matched.pk,'working_status':'ready'})
-        self.assertEqual([row['employee'] for row in page.context['working']['page']],['E001'])
-        self.assertContains(page,'BU-A');self.assertContains(page,'No row finding')
-        self.assertContains(page,'Currency: TEST');self.assertContains(page,'Period: 2026-09')
+        url = f"/api/v1/projects/{f['case'].pk}/payroll/run/{matched.pk}/working-rows"
+        page = self.client.get(url, {'status': 'ready'}).json()
+        row, = page['rows']
+        self.assertEqual((row['employee'], row['bu'], row['findings']), ('E001', 'BU-A', []))
+        self.assertEqual((page['currency'], page['period']), ('TEST', '2026-09'))
         Grant.objects.filter(user=f['preparer'],case=f['case'],action='payroll.private.read').update(active=False)
-        page=self.client.get(reverse('design_payroll_matching',args=[f['case'].pk]),{'worksheet':matched.pk})
-        self.assertIsNone(page.context['working']);self.assertNotContains(page,'E001')
+        self.assertNotContains(self.client.get(url), 'E001', status_code=403)
 
 
 class PayrollWorkingCompleteInputTests(TestCase):
@@ -175,12 +181,17 @@ class PayrollWorkingCompleteInputTests(TestCase):
         source=[{'row_ref':f'A{n:03}','employee_id':f'WORKER{n:03}','component':'BASIC','amount':'1'} for n in range(1,53)]
         f['inputs'][0]=capture(f,0,'large-private-source',rows=source,control_total='52')
         row=native.combine(f['preparer'],f['case'].pk,f['request'].pk,[r.pk for r in f['inputs']],'private-large-sheet',rev(f['case']))
-        self.client.force_login(f['preparer']);url=reverse('payroll_inspect',args=[f['case'].pk,'run',row.pk])
-        page=self.client.get(url)
-        self.assertEqual(len(page.context['working']['page']),25);self.assertNotContains(page,'WORKER052')
-        self.assertContains(page,'Next rows');last=self.client.get(url,{'working_page':3})
-        self.assertEqual(len(last.context['working']['page']),3);self.assertContains(last,'WORKER052')
-        self.assertEqual(self.client.get(url,{'working_status':'forged'}).status_code,400)
+        self.client.force_login(f['preparer'])
+        url = f"/api/v1/projects/{f['case'].pk}/payroll/run/{row.pk}/working-rows"
+        page = self.client.get(url)
+        self.assertEqual(len(page.json()['rows']), 25)
+        self.assertNotContains(page, 'WORKER052')
+        self.assertEqual(page.json()['next_page'], 2)
+        last = self.client.get(url, {'page': 3})
+        self.assertEqual(len(last.json()['rows']), 3)
+        self.assertContains(last, 'WORKER052')
+        self.assertIsNone(last.json()['next_page'])
+        self.assertEqual(self.client.get(url, {'status': 'forged'}).status_code, 422)
         self.assertEqual(connection.vendor,'postgresql')
 
 

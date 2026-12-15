@@ -6,7 +6,6 @@ from unittest.mock import patch
 from django.test import TransactionTestCase,Client,LiveServerTestCase,override_settings
 from django.db import transaction,DatabaseError,close_old_connections
 from django.core.exceptions import ValidationError,PermissionDenied
-from django.urls import reverse
 from apps.finance import receipt_followup as source
 from apps.finance.transport_models import FinanceAuthenticatedIntake as Receipt
 from apps.finance.models import InvoiceIssue,CashVerification
@@ -39,7 +38,8 @@ class FinanceFollowupIntakeTests(TransactionTestCase):
             self.assertEqual(command(client,c,forged).status_code,403)
             self.assertEqual(Receipt.objects.count(),1);r=source.Request.objects.get();report=source.report(a,c.pk,r.pk)
             self.assertEqual(report['source'],'authenticated_metadata_intake_history');self.assertFalse(report['decision_current']);self.assertEqual(source.Decision.objects.count(),0)
-            self.assertContains(client.get(reverse('finance_receipt_followup',args=[c.pk])),'Authenticated intake receipt history')
+            self.assertEqual(Receipt.objects.get().followup_id, report['request'])
+            self.assertFalse(report['financial_effect_verified'])
             for operation in ['update','delete']:
                 with self.assertRaises(DatabaseError),transaction.atomic():
                     q=Receipt.objects.all();q.update(sha256='0'*64) if operation=='update' else q.delete()

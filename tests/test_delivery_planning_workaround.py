@@ -6,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.identity.models import Grant
@@ -54,7 +53,7 @@ class PlanningWorkaroundTests(ClientUATFixture, TestCase):
         transition(self.actor, profile.pk, 'active')
         self.work = factory_delivery.start(self.actor, self.case.pk, 'SAMPLE-RETURN-WORKAROUND', self.d.pk,
                                            'Synthetic exact Planning workaround', rev(self.case))
-        self.url = reverse('factory_invoice_decision', args=[self.work.pk])
+        self.url = f'/api/v1/work/{self.work.pk}/planning-exit'
         self.target_source = self.target()
         self.workaround = 'For SAMPLE-LOGIN-ISSUE, use the agreed fictional retry prompt.'
 
@@ -77,14 +76,16 @@ class PlanningWorkaroundTests(ClientUATFixture, TestCase):
     def test_reviewed_written_workaround_reopens_only_the_exact_independent_decision(self):
         response, review = self.reviewed_response()
         self.client.force_login(self.actor)
-        self.assertContains(self.client.get(self.url), 'Link reviewed client workaround')
-        self.assertNotContains(self.client.get(self.url), 'Approve exact Planning exit')
+        self.assertEqual(self.client.get(self.url).json()['workaround']['review_id'], review.pk)
+        self.assertNotIn('approve', self.client.get(self.url).json()['verdicts'])
         command = self.link_command(response, review)
-        command.update(action='delivery_workaround', revision=self.work.revision, case_revision=rev(self.case))
-        invalid = self.client.post(self.url, command | {'issue_state_id': self.issue_state.pk + 1})
-        self.assertContains(invalid, 'The linked issue changed')
+        command.update(expected_revision=self.work.revision, case_revision=rev(self.case))
+        link_url = self.url + '/workaround'
+        invalid = self.client.post(link_url, command | {'issue_state_id': self.issue_state.pk + 1}, content_type='application/json')
+        self.assertContains(invalid, 'The linked issue changed', status_code=422)
         self.assertFalse(DeliverySource.objects.filter(dossier=self.d, kind=delivery_workarounds.KIND).exists())
-        self.assertRedirects(self.client.post(self.url, command), self.url, fetch_redirect_response=False)
+        linked = self.client.post(link_url, command, content_type='application/json')
+        self.assertEqual(linked.status_code, 201, linked.content)
         link = DeliverySource.objects.get(dossier=self.d, kind=delivery_workarounds.KIND)
         self.assertEqual(link.payload['return_id'], self.returned.pk)
         self.assertEqual(link.payload['review_id'], review.pk)
@@ -96,25 +97,27 @@ class PlanningWorkaroundTests(ClientUATFixture, TestCase):
         with self.assertRaises(PermissionDenied):
             delivery.decide_planning(self.actor, self.case.pk, self.d.pk, 'approve', self.e['plan'].pk,
                                      'The recorder cannot self-approve.', rev(self.case))
-        self.assertNotContains(self.client.get(self.url), 'Approve exact Planning exit')
+        self.assertNotIn('approve', self.client.get(self.url).json()['verdicts'])
 
         self.client.force_login(self.approver)
         page = self.client.get(self.url)
-        self.assertContains(page, 'Approve exact Planning exit')
-        self.assertContains(page, self.workaround)
+        self.assertIn('approve', page.json()['verdicts'])
+        statement = factory_delivery.projection(self.approver, self.work)['workaround_statement']
+        self.assertIn(self.workaround, str(statement))
         access = Grant.objects.filter(case=self.case, user=self.approver, action='engagement.read')
         access.update(active=False)
         blocked = self.client.get(self.url)
         self.assertNotContains(blocked, self.workaround)
-        self.assertNotContains(blocked, 'Approve exact Planning exit')
+        self.assertNotIn('approve', blocked.json()['verdicts'])
         with self.assertRaises(PermissionDenied):
             self.approve()
         access.update(active=True)
         page = factory_delivery.projection(self.approver, self.work)
-        decision = {'action': 'delivery_decision', 'revision': self.work.revision, 'case_revision': rev(self.case),
-                    'packet': page['decision_packet'], 'verdict': 'approve', 'evidence': self.e['plan'].pk,
+        decision = {'expected_revision': self.work.revision, 'case_revision': rev(self.case),
+                    'packet': page['decision_packet'], 'verdict': 'approve', 'evidence_id': self.e['plan'].pk,
                     'note': 'Independent sample review of this exact workaround.'}
-        self.assertRedirects(self.client.post(self.url, decision), self.url, fetch_redirect_response=False)
+        saved = self.client.post(self.url, decision, content_type='application/json')
+        self.assertEqual(saved.status_code, 200, saved.content)
         approved = delivery.approved_plan(self.d)
         self.assertEqual((approved.actor_id, approved.parent_id), (self.approver.pk, self.returned.pk))
         self.assertEqual(approved.data['issue_remedy']['source_id'], link.pk)
@@ -138,7 +141,7 @@ class PlanningWorkaroundTests(ClientUATFixture, TestCase):
             delivery.approved_plan(self.d)
         with self.assertRaises(ValidationError):
             self.approve()
-        self.assertNotContains(self.client.get(self.url), 'Approve exact Planning exit')
+        self.assertNotIn('approve', self.client.get(self.url).json()['verdicts'])
         self.assertEqual(delivery.latest(self.d, 'planning_decision').pk, approved.pk)
         repeated_return = delivery.decide_planning(self.approver, self.case.pk, self.d.pk, 'return',
             self.e['plan'].pk, 'The written workaround now needs another review.', rev(self.case))
@@ -175,7 +178,7 @@ class PlanningWorkaroundTests(ClientUATFixture, TestCase):
         with self.assertRaises(ValidationError):
             self.approve()
         self.client.force_login(self.approver)
-        self.assertNotContains(self.client.get(self.url), 'Approve exact Planning exit')
+        self.assertNotIn('approve', self.client.get(self.url).json()['verdicts'])
         self.assertEqual(delivery.latest(self.d, 'planning_decision').pk, fixed_approval.pk)
         fresh_return = delivery.decide_planning(self.approver, self.case.pk, self.d.pk, 'return',
             self.e['plan'].pk, 'Review the reopened issue before a fresh decision.', rev(self.case))
@@ -191,17 +194,16 @@ class PlanningWorkaroundTests(ClientUATFixture, TestCase):
         for action in ('case.read', 'delivery.read'):
             Grant.objects.create(case=self.case, user=reader, action=action)
         self.client.force_login(reader)
-        page = self.client.get(reverse('delivery', args=[self.case.pk]))
-        self.assertContains(page, 'owned:registration')
+        page = self.client.get(f'/api/v1/projects/{self.case.pk}/delivery-overview')
+        self.assertIn(self.d.pk, [row['id'] for row in page.json()['support_dossiers']])
         for value in (response.external_ref, link.external_ref, self.workaround, command['note'], 'Record or review the client response'):
             self.assertNotContains(page, value)
-        dossier = page.context['dossiers'][0]
-        self.assertTrue(all('payload' in row.get_deferred_fields() for row in dossier.visible_sources))
-        self.assertTrue(all({'data', 'snapshot'}.issubset(row.get_deferred_fields()) for row in dossier.visible_records))
-        scoped = reverse('client_uat', args=[self.case.pk, self.d.pk])
+        self.assertNotIn('payload', page.json())
+        scoped = f'/api/v1/projects/{self.case.pk}/delivery/{self.d.pk}/client-testing'
         self.assertEqual(self.client.get(scoped).status_code, 403)
         self.client.force_login(self.actor)
-        self.assertContains(self.client.get(scoped), self.workaround)
+        self.assertEqual(self.client.get(scoped).json()['response_id'], response.pk)
+        self.assertEqual(response.payload['workaround'], self.workaround)
 
     def test_proof_must_refer_to_the_exact_issue_in_the_same_written_approval(self):
         response, review = self.reviewed_response(

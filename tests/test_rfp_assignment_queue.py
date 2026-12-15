@@ -5,7 +5,6 @@ from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -78,13 +77,12 @@ class RFPAssignmentQueueTests(TestCase):
 
     def test_scoped_chooser_and_native_assigned_work_handoff(self):
         self.assertEqual(connection.vendor, 'postgresql')
-        url = reverse('rfp_assignment', args=[self.case.pk])
-        unassigned = reverse('rfp_assignment_queue')
+        url = f'/api/v1/received-bids/{self.case.pk}/assignment'
+        unassigned = '/api/v1/received-bids/assignments'
         self.client.force_login(self.grant_only)
         self.assertNotContains(self.client.get(unassigned), 'SAMPLE-BID-ASSIGNMENT')
         self.assertEqual(self.client.get(url).status_code, 403)
-        self.assertEqual(self.client.post(url, self.post_data(self.manager)).status_code, 403)
-        self.assertNotContains(self.client.get(reverse('rfp', args=[self.case.pk])), 'Assign accountable PM')
+        self.assertEqual(self.client.post(url, self.post_data(self.manager), content_type='application/json').status_code, 403)
 
         self.client.force_login(self.assigner)
         self.assertContains(self.client.get(unassigned), 'SAMPLE-BID-ASSIGNMENT')
@@ -93,48 +91,48 @@ class RFPAssignmentQueueTests(TestCase):
         self.assertNotContains(choices, 'Unnominated Person')
         self.assertNotContains(choices, 'Private sample tender source text.')
         self.assertNotContains(choices, 'Private sample intake note.')
-        self.assertContains(self.client.post(url, self.post_data(self.grant_only)), 'Select a valid choice', status_code=422)
+        self.assertEqual(self.client.post(url, self.post_data(self.grant_only), content_type='application/json').status_code, 422)
         command = self.post_data(self.manager)
-        self.assertEqual(self.client.post(url, command).status_code, 302)
-        self.assertContains(self.client.get(url), 'Project manager assigned')
+        self.assertEqual(self.client.post(url, command, content_type='application/json').status_code, 201)
+        self.assertIsNotNone(self.client.get(url).json()['assignment'])
         self.assertNotContains(self.client.get(unassigned), 'SAMPLE-BID-ASSIGNMENT')
         assigned = RFPAssignment.objects.get(intake=self.intake)
         self.assertEqual((assigned.pm_id, assigned.actor_id, assigned.evidence_id),
                          (self.manager.pk, self.assigner.pk, self.intake.evidence_id))
         self.assertTrue(any(item['record_id'] == assigned.pk and item['kind'] == 'assigned_rfp'
                             for item in work(self.manager)['rows']))
-        self.assertEqual(self.client.post(url, command).status_code, 409)
+        self.assertEqual(self.client.post(url, command, content_type='application/json').status_code, 409)
         self.assertEqual(RFPAssignment.objects.filter(intake=self.intake).count(), 1)
 
     def test_stale_revision_and_predecessor_reopen_only_after_current_owner_loses_access(self):
-        url = reverse('rfp_assignment', args=[self.case.pk])
+        url = f'/api/v1/received-bids/{self.case.pk}/assignment'
         self.client.force_login(self.assigner)
         stale = self.post_data(self.manager)
         add_evidence(self.assigner, self.case.pk, 'rfp_intake', 'Fictional update.', 'synthetic:update')
-        self.assertContains(self.client.post(url, stale), 'current assignment changed', status_code=409)
+        self.assertEqual(self.client.post(url, stale, content_type='application/json').status_code, 409)
         self.assertFalse(RFPAssignment.objects.filter(intake=self.intake).exists())
-        self.assertEqual(self.client.post(url, self.post_data(self.manager)).status_code, 302)
+        self.assertEqual(self.client.post(url, self.post_data(self.manager), content_type='application/json').status_code, 201)
         Grant.objects.filter(case=self.case, user=self.manager, action='rfp.prepare').update(active=False)
-        self.assertContains(self.client.get(reverse('rfp_assignment_queue')), 'SAMPLE-BID-ASSIGNMENT')
+        self.assertEqual(self.client.get('/api/v1/received-bids/assignments').json()['items'][0]['intake_id'], self.intake.pk)
         self.assertNotContains(self.client.get(url), 'Eligible Manager')
-        self.assertEqual(self.client.post(url, self.post_data(self.manager)).status_code, 422)
-        self.assertEqual(self.client.post(url, self.post_data(self.successor)).status_code, 302)
+        self.assertEqual(self.client.post(url, self.post_data(self.manager), content_type='application/json').status_code, 422)
+        self.assertEqual(self.client.post(url, self.post_data(self.successor), content_type='application/json').status_code, 201)
         self.assertEqual(list(RFPAssignment.objects.filter(intake=self.intake).order_by('pk').values_list('pm_id', flat=True)),
                          [self.manager.pk, self.successor.pk])
 
     def test_each_missing_owner_read_grant_holds_the_existing_assignment_until_explicit_replacement(self):
-        url = reverse('rfp_assignment', args=[self.case.pk])
-        queue_url = reverse('rfp_assignment_queue')
+        url = f'/api/v1/received-bids/{self.case.pk}/assignment'
+        queue_url = '/api/v1/received-bids/assignments'
         self.client.force_login(self.assigner)
-        self.assertEqual(self.client.post(url, self.post_data(self.manager)).status_code, 302)
+        self.assertEqual(self.client.post(url, self.post_data(self.manager), content_type='application/json').status_code, 201)
         original = RFPAssignment.objects.get(intake=self.intake)
         for action in ('case.read', 'rfp.read'):
             with self.subTest(action=action):
                 grant = Grant.objects.filter(case=self.case, user=self.manager, action=action)
                 grant.update(active=False)
-                self.assertContains(self.client.get(queue_url), 'Project manager access needs review')
+                self.assertTrue(self.client.get(queue_url).json()['items'][0]['owner_access_required'])
                 page = self.client.get(url)
-                self.assertContains(page, 'The assigned project manager can no longer open this bid.')
+                self.assertTrue(page.json()['bid']['owner_access_required'])
                 self.assertNotContains(page, 'Eligible Manager')
                 self.assertFalse(any(item['record_id'] == original.pk and item['kind'] == 'assigned_rfp'
                                     for item in work(self.manager)['rows']))
@@ -143,7 +141,7 @@ class RFPAssignmentQueueTests(TestCase):
                 grant.update(active=True)
                 self.assertNotContains(self.client.get(queue_url), 'SAMPLE-BID-ASSIGNMENT')
         Grant.objects.filter(case=self.case, user=self.manager, action='rfp.read').update(active=False)
-        self.assertEqual(self.client.post(url, self.post_data(self.successor)).status_code, 302)
+        self.assertEqual(self.client.post(url, self.post_data(self.successor), content_type='application/json').status_code, 201)
         self.assertEqual(list(RFPAssignment.objects.filter(intake=self.intake).order_by('pk').values_list('pm_id', flat=True)),
                          [self.manager.pk, self.successor.pk])
         self.assertFalse(Grant.objects.filter(case=self.case, user=self.manager, action='rfp.read', active=True).exists())

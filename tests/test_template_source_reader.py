@@ -7,7 +7,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, connection, connections, transaction
 from django.test import TransactionTestCase
-from django.urls import reverse
 
 from apps.core.models import Case, Evidence
 from apps.core.services import add_evidence
@@ -31,23 +30,15 @@ class TemplateSourceReaderTests(TransactionTestCase):
     def capture(self, body):
         return current.capture_source(self.owner, self.case.pk, body, 'synthetic:source', rev(self.case))
 
-    def url(self, source):
-        return reverse('template_source_detail', args=(self.case.pk, source.pk))
-
     def read(self, source=None):
         return reader.read_source(self.reader, self.case.pk, (source or self.source).pk)
 
     def finance_scope(self, source, purpose):
         return scope(self.owner, self.case, source, document_type='finance_report', purpose=purpose, audience='internal')
 
-    def test_http_and_fresh_principal_permission(self):
+    def test_fresh_principal_permission(self):
         before = rev(self.case)
-        self.assertEqual(self.client.get(self.url(self.source)).status_code, 302)
-        self.client.force_login(self.reader)
-        response = self.client.get(self.url(self.source))
-        self.assertContains(response, 'Exact private source &lt;script&gt;literal&lt;/script&gt;')
-        self.assertIn('no-store', response['Cache-Control'])
-        self.assertEqual(self.client.post(self.url(self.source)).status_code, 405)
+        self.assertEqual(self.read()[1]['body'], self.source.body)
         self.assertEqual(rev(self.case), before)
 
         other_case = Case.objects.create(title='Different synthetic case', kind='project', synthetic=True)
@@ -58,10 +49,11 @@ class TemplateSourceReaderTests(TransactionTestCase):
         self.assertIsNone(reader.read_source(self.reader, self.case.pk, 2**63))
         self.assertIsNone(reader.read_source(self.reader, uuid4(), self.source.pk))
         unsupported = add_evidence(self.owner, self.case.pk, 'completion', 'Unrelated', 'synthetic:completion')
-        self.assertEqual(self.client.get(self.url(unsupported)).status_code, 404)
+        self.assertIsNone(self.read(unsupported))
 
         Grant.objects.filter(case=self.case, user=self.reader, action='document.read').update(active=False)
-        self.assertEqual(self.client.get(self.url(self.source)).status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            self.read()
         get_user_model().objects.filter(pk=self.reader.pk).update(is_active=False)
         self.assertTrue(self.reader.is_active)
         with self.assertRaises(PermissionDenied):
@@ -97,15 +89,10 @@ class TemplateSourceReaderTests(TransactionTestCase):
         hidden = [scope_source, claim_source, retraction_source, resolution_source, empty_finance_source]
         visible = [ordinary_source, policy_source]
         native = set(visible_sources(self.reader, case).values_list('pk', flat=True))
-        self.client.force_login(self.reader)
         for evidence in hidden + visible:
             with self.subTest(evidence=evidence.pk):
                 self.assertEqual(evidence.pk in native, evidence in visible)
-                self.assertEqual(self.client.get(self.url(evidence)).status_code, 200 if evidence in visible else 404)
-        workbench = self.client.get(reverse('template_current', args=(case.pk,)))
-        self.assertContains(workbench, 'Claim source requires additional access.')
-        self.assertNotContains(workbench, self.url(claim_source))
-        self.assertNotContains(workbench, claim_source.sha256)
+                self.assertEqual(self.read(evidence) is not None, evidence in visible)
         Grant.objects.create(case=case, user=self.reader, action='finance.read')
         for evidence in hidden:
             with self.subTest(authorised=evidence.pk):
@@ -180,11 +167,6 @@ class TemplateSourceReaderTests(TransactionTestCase):
         with connection.execute_wrapper(record), self.assertRaises(reader.SourceReadUnavailable):
             self.read(oversized)
         self.assertIn('OCTET_LENGTH', calls[-1])
-        self.client.force_login(self.reader)
-        response = self.client.get(self.url(oversized))
-        self.assertContains(response, 'Template source unavailable', status_code=503)
-        self.assertNotContains(response, oversized.source, status_code=503)
-        self.assertIn('no-store', response['Cache-Control'])
 
     def test_postgresql_statement_timeout_rolls_back_and_stays_local(self):
         with connection.cursor() as cursor:

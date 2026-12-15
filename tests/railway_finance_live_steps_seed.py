@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
 from apps.core.models import Audit, Case
@@ -111,7 +110,7 @@ def prepare(station):
               reader=reader.pk, station=station)
     work = pinned_work(station, reader)
     return {'station': station, 'case': str(case.pk), 'work': work.pk, 'source': work.source_head_id,
-            'step': step, 'path': reverse('factory_detail', args=[work.pk]), 'preserved': not created}
+            'step': step, 'path': f'/work/{work.pk}', 'preserved': not created}
 
 
 class ObserveExactly(SyntheticFactoryCoordinator):

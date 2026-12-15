@@ -9,7 +9,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 from reportlab.pdfgen.canvas import Canvas
 
@@ -171,7 +170,7 @@ def prepare():
         raise RuntimeError('The exact prior and new allocations must preserve the expected remaining balance.')
     return {**data, 'case': str(case.pk), 'preserved': not created,
             'reference': INVOICE, 'reported': supplied.pk if supplied else None, 'applied': new.pk if new else None,
-            'record_path': reverse('finance_record_payment', args=[case.pk, issue.pk]),
+            'record_path': f'/api/v1/projects/{case.pk}/invoices/{issue.pk}/payments',
             'locators': LOCATORS, 'filenames': FILENAMES,
             'received_local': data['facts']['received_at'][:16], 'allocation_amount': str(PAYMENT), 'reason': REASON,
             'balance': str(cash.open_amount(issue)), 'expected_remaining': str(REMAINING)}

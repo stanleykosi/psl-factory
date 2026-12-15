@@ -1,8 +1,8 @@
 """Actual native release/document services, human sign-off and downstream acceptance."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from django.test import TestCase,TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError
@@ -65,20 +65,24 @@ class FactoryGoLiveDistinctAuthorityTests(TestCase):
         version=go_live.document(f.work);receipt=PublicationReceipt.objects.get(publication__version=version)
         signature_pm=f.evidence('signature','Synthetic supplied PM signature for distinct human attestation')
         signature_client=f.evidence('signature','Synthetic supplied Client signature for distinct human attestation')
-        self.client.force_login(pm);url=reverse('factory_work_response',args=[f.work.pk]);page=self.client.get(url)
-        recovery = reverse('factory_invoice_recovery', args=[f.work.pk])
-        self.assertContains(page,'Record actual sign-off for this report');self.assertNotContains(page,'Continue eligible work')
-        self.assertNotContains(page,'Record reviewed source changes')
-        self.assertNotContains(self.client.get(recovery), 'Record actual sign-off for this report')
-        self.assertNotContains(page, 'Recorded signatures')
+        self.client.force_login(pm)
+        url = f'work/{f.work.pk}/go-live-signoff'
+        row = factory_api.row(pm, f.work)
+        self.assertTrue(factory_api.read(self, url)['ready'])
+        self.assertFalse(row['can_advance'])
+        self.assertFalse(row['go_live']['can_correct'])
+        self.assertIsNone(row['go_live']['sign_off'])
         signed_pm, signed_client = receipt.created_at, timezone.now()
         declaration = f.attestation(receipt, signature_pm, signature_client, actor=pm, signed_at=signed_pm.isoformat())
         declaration['signatures']['Client']['signed_at'] = signed_client.isoformat()
-        response=self.client.post(url,{'action':'accept','revision':f.work.revision,'case_revision':rev(f.case),
-            'version':version.pk,'receipt':receipt.pk,'pm_signature':signature_pm.pk,'client_signature':signature_client.pk,
-            'attestation':json.dumps(declaration),
-            'note':'Distinct actual synthetic PM attests exact delivered report and supplied signature evidence'})
-        self.assertRedirects(response,url)
+        facts = ('source_system', 'source_reference', 'decision_id', 'decision_version', 'signer_reference', 'signed_at')
+        factory_api.send(self, url, {
+            **factory_api.versions(f.work), 'version_id': version.pk, 'receipt_id': receipt.pk,
+            'pm_signature_id': signature_pm.pk, 'client_signature_id': signature_client.pk,
+            'signers': {role: {field: declaration['signatures'][role][field] for field in facts}
+                        for role in ('PM', 'Client')},
+            'note': 'Distinct actual synthetic PM attests exact delivered report and supplied signature evidence',
+        })
         anchor=DeliveryRecord.objects.get(dossier=f.d,kind='go_live');self.assertEqual(anchor.actor_id,pm.pk)
         self.assertFalse(Grant.objects.filter(case=f.case,user=pm,action__in=['factory.execute','factory.manage','policy.configure','document.publish']).exists())
         self.assertEqual(receipt.publication.actor_id,f.publisher.pk);self.assertEqual(version.created_by_id,f.actor.pk)
@@ -88,8 +92,7 @@ class FactoryGoLiveDistinctAuthorityTests(TestCase):
         Grant.objects.bulk_create([Grant(case=f.case, user=reader, action=action)
                                    for action in ('case.read', 'factory.read', 'delivery.read')])
         self.client.force_login(reader)
-        page = self.client.get(recovery)
-        sign_off = page.context['row']['go_live']['sign_off']
+        sign_off = factory_api.row(reader, f.work)['go_live']['sign_off']
         self.assertEqual(sign_off, {
             'confirmed_at': anchor.created_at, 'report_number': version.number,
             'report_version_id': version.pk, 'receipt_id': receipt.pk,
@@ -100,30 +103,23 @@ class FactoryGoLiveDistinctAuthorityTests(TestCase):
                  'evidence_version': signature_client.version},
             ],
         })
-        self.assertContains(page, 'Recorded signatures')
-        self.assertContains(page, '<h3>Confirmation</h3>', html=True)
-        self.assertContains(page, f'Signature evidence {signature_pm.pk}')
-        self.assertContains(page, f'Signature evidence {signature_client.pk}')
-        self.assertNotContains(page, signature_pm.body)
-        self.assertNotContains(page, signature_client.body)
-        self.assertNotContains(page, 'synthetic-local-test')
-        self.assertNotContains(self.client.get(url), 'Record actual sign-off for this report')
+        readback = factory_api.read(self, url)
+        self.assertFalse(readback['can_accept'])
+        for private_text in (signature_pm.body, signature_client.body, 'synthetic-local-test'):
+            self.assertNotIn(private_text, str(readback))
+            self.assertNotIn(private_text, str(sign_off))
 
         private = payload(f.actor, f.case)
         private['items'][0]['evidence_id'] = signature_client.pk
         scenario(f.actor, f.case, private)
-        masked = self.client.get(reverse('factory_detail', args=[f.work.pk]))
-        self.assertContains(masked, 'Recorded signature evidence is unavailable with current access.')
-        self.assertNotContains(masked, f'Signature evidence {signature_client.pk}')
-        self.assertNotContains(masked, 'client_signature')
-        self.assertEqual(masked.context['row']['go_live']['sign_off']['signatures'][1], {'role': 'Client'})
-        self.assertContains(masked, f'Signature evidence {signature_pm.pk}')
+        masked = factory_api.row(reader, f.work)['go_live']['sign_off']
+        self.assertEqual(masked['signatures'][1], {'role': 'Client'})
+        self.assertEqual(masked['signatures'][0]['evidence_id'], signature_pm.pk)
+        self.assertNotIn('client_signature', str(masked))
+        self.assertNotIn(signature_client.pk, [proof['id'] for proof in factory_api.read(self, url)['proofs']])
 
         Grant.objects.filter(case=f.case, user=pm, action='delivery.manage').update(active=False)
-        revoked = self.client.get(recovery)
-        self.assertIsNone(revoked.context['row']['go_live']['sign_off'])
-        self.assertContains(revoked, 'Earlier sign-off is retained.')
-        self.assertNotContains(revoked, 'Recorded signatures')
+        self.assertIsNone(factory_api.row(reader, f.work)['go_live']['sign_off'])
         self.assertEqual(DeliveryRecord.objects.get(dossier=f.d, kind='go_live').pk, anchor.pk)
 
 class FactoryGoLiveConcurrencyTests(TransactionTestCase):
@@ -201,8 +197,11 @@ class FactoryGoLiveTests(TestCase):
         self.assertIsNotNone(v);self.assertEqual(v.audience,'client');self.assertEqual(f.work.status,'waiting',f.work.finding)
         self.assertEqual(HumanTask.objects.filter(version=v,status='open').count(),1)
         self.assertFalse(Publication.objects.filter(factory_work=f.work).exists());self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='go_live').exists())
-        self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk]);page=self.client.get(url)
-        self.assertContains(page,'Review the exact client report');self.assertNotContains(page,'Record actual sign-off for this report')
+        self.client.force_login(f.actor)
+        url = f'work/{f.work.pk}/go-live-signoff'
+        panel = factory_api.read(self, url)
+        self.assertIn('approve', panel['review_verdicts'])
+        self.assertFalse(panel['can_accept'])
         from apps.workflows.factory_progress import set_progress
         from apps.workflows.models import FactoryProgress
         reviews = f'/api/v1/work/{f.work.pk}/reviews'
@@ -218,23 +217,25 @@ class FactoryGoLiveTests(TestCase):
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();p=Publication.objects.get(factory_work=f.work)
         self.assertEqual(p.actor_id,f.publisher.pk);self.assertEqual(PublicationReceipt.objects.filter(publication=p).count(),1)
         self.assertEqual(f.work.status,'waiting',f.work.finding);self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='go_live').exists())
-        page=self.client.get(url);self.assertContains(page,'Record actual PM and Client sign-off');self.assertNotContains(page,'Continue eligible work')
+        self.assertTrue(factory_api.read(self, url)['ready'])
+        self.assertFalse(factory_api.row(f.actor, f.work)['can_advance'])
         receipt=PublicationReceipt.objects.get(publication=p)
         pm=f.evidence('signature','Synthetic supplied PM signature for this delivered report')
         customer=f.evidence('signature','Synthetic supplied client signature for this delivered report')
-        response_url=f'/work/{f.work.pk}/response/'
-        page=self.client.get(response_url)
-        self.assertContains(page,'Project Manager signature evidence')
-        self.assertContains(page,'Client signature evidence')
-        payload={'action':'accept','revision':f.work.revision,'case_revision':rev(f.case),'version':v.pk,'receipt':receipt.pk,
-                 'pm_signature':pm.pk,'client_signature':customer.pk,'note':'Synthetic actual separate sign-offs checked'}
+        panel = factory_api.read(self, url)
+        self.assertTrue({pm.pk, customer.pk} <= {row['id'] for row in panel['proofs']})
+        payload = {
+            **factory_api.versions(f.work), 'version_id': v.pk, 'receipt_id': receipt.pk,
+            'pm_signature_id': pm.pk, 'client_signature_id': customer.pk, 'mode': 'fresh_signatures',
+            'note': 'Synthetic actual separate sign-offs checked',
+            'signers': {role: {'source_system': 'synthetic-test', 'source_reference': f'source-{role}',
+                               'decision_id': f'decision-{role}', 'decision_version': '1',
+                               'signer_reference': f'signer-{role}', 'signed_at': timezone.now().isoformat()}
+                        for role in ('PM', 'Client')},
+        }
         FactoryProgress.objects.filter(pk=progress.pk).update(status='waiting', observation='signoff-pending')
-        for role in ('pm','client'):
-            for key,value in {'source_system':'synthetic-test','source_reference':f'source-{role}','decision_id':f'decision-{role}',
-                              'decision_version':'1','signer_reference':f'signer-{role}','signed_at':timezone.now().isoformat()}.items():
-                payload[f'{role}-fact-{key}']=value
-        error=self.client.post(response_url,{**payload,'client_signature':pm.pk})
-        self.assertContains(error,'Choose a different source record for each signature.')
+        error = factory_api.send(self, url, {**payload, 'client_signature_id': pm.pk}, status=422)
+        self.assertIn('two distinct signature sources', str(error))
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='go_live').exists())
         progress.refresh_from_db()
         self.assertEqual(progress.observation, 'signoff-pending')
@@ -264,15 +265,7 @@ class FactoryGoLiveTests(TestCase):
         with self.assertRaisesMessage(ValidationError, 'exact go-live receipt and signer role'):
             subject(f.case, pm_id, 'signature')
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='go_live').exists())
-        facts = ('source_system', 'source_reference', 'decision_id', 'decision_version', 'signer_reference', 'signed_at')
-        recorded = self.client.post(api, {
-            'expected_revision': f.work.revision, 'case_revision': rev(f.case), 'version_id': v.pk,
-            'receipt_id': receipt.pk, 'pm_signature_id': pm_id, 'client_signature_id': customer.pk,
-            'prior_acceptance_id': None, 'mode': 'fresh_signatures', 'note': payload['note'],
-            'signers': {label: {field: payload[f'{key}-fact-{field}'] for field in facts}
-                        for label, key in (('PM', 'pm'), ('Client', 'client'))},
-        }, content_type='application/json')
-        self.assertEqual(recorded.status_code, 200, recorded.content)
+        factory_api.send(self, url, {**payload, **factory_api.versions(f.work), 'pm_signature_id': pm_id})
         progress.refresh_from_db()
         self.assertEqual(progress.observation, '')
         decision=DeliveryRecord.objects.get(dossier=f.d,kind='go_live')
@@ -282,9 +275,9 @@ class FactoryGoLiveTests(TestCase):
         self.assertFalse(proof['sign_off_inferred']);self.assertFalse(proof['deployment_authorized']);self.assertFalse(proof['financial_release_granted']);self.assertFalse(proof['external_authenticity_verified'])
         from unittest.mock import patch
         with patch.object(go_live,'published',wraps=go_live.published) as observed:
-            readback=self.client.get(f'/work/{f.work.pk}/recovery/')
-        self.assertContains(readback,'Actual PM and Client sign-off recorded')
-        self.assertTrue(readback.context['row']['go_live']['delivery_complete'])
+            readback = go_live.projection(f.actor, f.work)
+            self.assertEqual(readback['verified_acceptance_id'], decision.pk)
+            self.assertTrue(readback['delivery_complete'])
         observed.assert_called_once()
         from apps.pmo.delivery_closure import accepted_go_live,hypercare_inputs
         self.assertEqual(accepted_go_live(f.d).pk,decision.pk);f.criteria();f.observations()
@@ -348,8 +341,9 @@ class FactoryGoLiveTests(TestCase):
         self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='go_live').count(),1)
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='go_live_reaffirmation').exists())
         with self.assertRaises(ValidationError):accept(f)
-        self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]))
-        self.assertNotContains(page,'Record reviewed evidence reaffirmation');self.assertContains(page,'original go-live event')
+        panel = go_live.projection(f.actor, f.work)
+        self.assertFalse(panel['can_accept'])
+        self.assertIsNotNone(panel['previous_acceptance'])
         from apps.policy.change_drafts import draft_standard_policy
         policy=draft_standard_policy(f.actor,f.case.pk,'D05.decision_action_matrix',{'rules':[{'role':'PM','actions':['reaffirm_go_live']}]},f.e['policy_decision'].pk,timezone.now())
         from apps.policy.services import reference_values
@@ -373,13 +367,13 @@ class FactoryGoLiveTests(TestCase):
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind__in=['go_live','go_live_reaffirmation']).exists())
 
     def test_unknown_but_valid_intake_keeps_ui_investigation_available_without_draft_or_inferred_signoff(self):
-        f=setup(base=self.base,known=False);self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk])
-        page=self.client.get(url,{'queue':'active','q':'Go-live'})
-        self.assertContains(page,'Continue eligible work');self.assertContains(page,'Not yet provided')
-        self.assertTrue(page.context['row']['go_live']['intake_current'])
-        self.assertFalse(page.context['row']['go_live']['report']['ready_to_prepare'])
-        result=self.client.post(url+'?queue=active&q=Go-live',{'action':'advance','revision':f.work.revision})
-        self.assertRedirects(result,url+'?queue=active&q=Go-live');f.work.refresh_from_db()
+        f = setup(base=self.base, known=False)
+        row = factory_api.row(f.actor, f.work)
+        self.assertTrue(row['can_advance'])
+        self.assertTrue(row['go_live']['intake_current'])
+        self.assertFalse(row['go_live']['report']['ready_to_prepare'])
+        factory.advance(f.actor, f.work.pk, f.work.revision)
+        f.work.refresh_from_db()
         self.assertEqual(f.work.status,'waiting',f.work.finding);self.assertEqual(f.work.budget_used,100)
         self.assertIsNone(go_live.document(f.work));self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind__in=['go_live','go_live_reaffirmation']).exists())
         observation=f.work.activities.get(kind='ACT04').attempts.get(phase='observed').result
@@ -391,9 +385,10 @@ class FactoryGoLiveTests(TestCase):
             factory.run_once(f.work.pk)
             if Publication.objects.filter(factory_work=f.work).exists():break
         p=Publication.objects.get(factory_work=f.work);job=p.job;self.assertEqual(job.status,'pending')
-        self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]))
-        self.assertContains(page,'Awaiting client document delivery');self.assertNotContains(page,'Awaiting PM and Client sign-off')
-        self.assertNotContains(page,'Record actual sign-off for this report')
+        self.client.force_login(f.actor)
+        panel = factory_api.read(self, f'work/{f.work.pk}/go-live-signoff')
+        self.assertFalse(panel['sent'])
+        self.assertFalse(panel['can_accept'])
         Grant.objects.filter(case=f.case,user=f.publisher,action='document.publish').update(active=False)
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();job.refresh_from_db()
         self.assertEqual(job.status,'held');self.assertFalse(PublicationReceipt.objects.filter(publication=p).exists())
@@ -453,7 +448,8 @@ class FactoryGoLiveTests(TestCase):
                 {'audience':audience,'user_id':f.actor.pk},f.e['policy_decision'].pk);refs.append(ref.ref)
         activate(f.actor,f.case,'D11.recipient_grant_refs',refs,f.e['policy_decision'])
         self.assertTrue(go_live.projection(f.actor,f.work)['readiness_changed'])
-        self.client.force_login(f.actor);self.assertEqual(self.client.get(reverse('home')+'?queue=verified').context['rows'],[])
+        self.client.force_login(f.actor)
+        factory_api.changed_after_verification(self, f.work)
         with self.assertRaises(ValidationError):go_live.verify(f.work)
         go_live.correct(f.actor,f.work.pk,f.work.revision,rev(f.case),f.inputs,'Review actual successor recipient contract; retain earlier report and receipt')
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();new_report=go_live.document(f.work);self.assertNotEqual(new_report.pk,old_report.pk)
@@ -512,11 +508,13 @@ class FactoryGoLiveTests(TestCase):
         f=setup(base=self.base);factory.run_until_wait(f.work.pk);f.work.refresh_from_db();first_head=f.work.source_head_id
         original_spent=f.work.budget_used;self.assertGreater(original_spent,0)
         go_live.cancel(f.actor,f.work.pk,f.work.revision);f.work.refresh_from_db();self.assertEqual(f.work.status,'cancelled')
-        self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]))
-        self.assertEqual(page.context['row']['state'],'Cancelled');self.assertNotContains(page,'Awaiting document review')
-        self.assertEqual(page.context['row']['owner'],'No action required');self.assertEqual(page.context['row']['blocker'],'')
-        self.assertEqual(page.context['row']['next_action'],'Inspect the stopped work and its retained history')
-        self.assertFalse(page.context['row']['needs_me']);self.assertFalse(page.context['row']['can_advance'])
+        row = factory_api.row(f.actor, f.work)
+        self.assertEqual(row['state'], 'Cancelled')
+        self.assertEqual(row['owner'], 'No action required')
+        self.assertEqual(row['blocker'], '')
+        self.assertEqual(row['next_action'], 'Inspect the stopped work and its retained history')
+        self.assertFalse(row['needs_me'])
+        self.assertFalse(row['can_advance'])
         self.assertTrue(HumanTask.objects.filter(version=go_live.document(f.work),status='open').exists())
         go_live.restart(f.actor,f.work.pk,f.work.revision,rev(f.case),'Explicit fresh instruction after settled stop')
         f.work.refresh_from_db();self.assertNotEqual(f.work.source_head_id,first_head);self.assertEqual(f.work.budget_limit,20000)
@@ -551,16 +549,18 @@ class FactoryGoLiveTests(TestCase):
         self.assertFalse(Publication.objects.filter(factory_work=f.work).exists());self.assertIsNone(go_live.document(f.work))
 
     def test_http_capability_checks_methods_csrf_and_source_privacy_hold_before_any_effect(self):
-        from django.test import Client
-        f=setup(base=self.base,known=False);url=reverse('factory_detail',args=[f.work.pk]);self.client.force_login(f.actor)
+        f = setup(base=self.base, known=False)
+        url = f'work/{f.work.pk}'
+        self.client.force_login(f.actor)
         private=f.evidence('agent_private_go_live_secret','PRIVATE GO-LIVE SECRET NOT FOR THE CONSOLE')
-        page=self.client.get(url);self.assertNotContains(page,private.body);self.assertEqual(page['Cache-Control'],'no-store')
-        self.assertEqual(self.client.put(url).status_code,405)
-        post=self.client.post(url,{'action':'accept','revision':'malformed'});self.assertContains(post,'Refresh the work and choose current recorded references.')
-        csrf=Client(enforce_csrf_checks=True);csrf.force_login(f.actor)
-        self.assertEqual(csrf.post(url,{'action':'advance','revision':f.work.revision}).status_code,403)
-        self.client.force_login(f.publisher);self.assertEqual(self.client.get(url).status_code,404)
-        self.assertEqual(self.client.post(url,{'action':'advance','revision':f.work.revision}).status_code,404)
+        self.assertNotIn(private.body, str(factory_api.read(self, url + '/go-live-signoff')))
+        self.assertEqual(self.client.put('/api/v1/' + url).status_code, 405)
+        factory_api.send(self, url + '/go-live-signoff', {'expected_revision': 'malformed'}, status=422)
+        command = {'enabled': True, 'expected_revision': f.work.revision}
+        factory_api.csrf_denied(self, f.actor, url + '/background', command)
+        self.client.force_login(f.publisher)
+        factory_api.read(self, url, status=404)
+        factory_api.send(self, url + '/background', command, status=404)
         f.work.refresh_from_db();self.assertEqual(f.work.budget_used,0);self.assertIsNone(go_live.document(f.work))
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind__in=['go_live','go_live_reaffirmation']).exists())
 
@@ -571,7 +571,7 @@ class FactoryGoLiveTests(TestCase):
         value=json.loads(Path('fixtures/factory-go-live.json').read_text());value.pop('classification')
         for changes in [{'preparer_id':other.pk},{'executor_id':other.pk},{'information_resolver_id':f.actor.pk},
                         {'review_role':'PM'},{'provider':'operational-provider'},{'required_evidence_kinds':['p14_inputs']},
-                        {'automatic_signoff':True},{'tokens_per_call':20001}]:
+                        {'automatic_signoff':True},{'max_tokens': 20000, 'tokens_per_call': 20001}]:
             with self.subTest(changes=changes),self.assertRaises(ValidationError):
                 p=save_draft(f.actor,f.case.pk,envelope(f.case,'OPS.factory_go_live_execution',dict(value,**changes),f.e['policy_decision']))
                 transition(f.actor,p.pk,'validated')

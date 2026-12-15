@@ -4,7 +4,6 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,connection
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity.models import Grant
 from apps.policy.services import transition
@@ -36,8 +35,9 @@ class AcceptedPublicationTests(TestCase):
   d.review(f['recipient'],c.pk,v.pk,'approve','Exact metadata reviewed');p=d.publish(f['acceptor'],c.pk,v.pk);self.assertEqual(d.publish(f['acceptor'],c.pk,v.pk).pk,p.pk)
   lease=claim_publication();self.assertEqual(lease[0],p.job.pk);d.deliver(*lease)
   receipt=PublicationReceipt.objects.get(publication=p);self.assertEqual(receipt.payload,v.payload);self.assertNotIn(f['draft'].body,json.dumps(receipt.payload));self.assertNotIn('TX-001',json.dumps(receipt.payload));self.assertEqual(Grant.objects.filter(case=c,user=f['audience_user']).count(),1)
-  self.client.force_login(f['audience_user']);response=self.client.get(reverse('document_inbox'));self.assertContains(response,'Accepted Finance / AF13 metadata');self.assertEqual(response['Cache-Control'],'no-store')
-  Grant.objects.filter(case=c,user=f['audience_user']).update(active=False);self.assertNotContains(self.client.get(reverse('document_inbox')),'Accepted Finance / AF13 metadata')
+  d.recipient_access(f['audience_user'],receipt)
+  Grant.objects.filter(case=c,user=f['audience_user']).update(active=False)
+  with self.assertRaises(PermissionDenied):d.recipient_access(f['audience_user'],receipt)
  def test_missing_policy_holds_only_native_document_not_acceptance_history(self):
   f=self.f;transition(f['actor'],f['publication_policy'].pk,'revoked')
   with self.assertRaises(ValidationError):draft(f)
@@ -76,19 +76,23 @@ class AcceptedPublicationTests(TestCase):
   forms=commands(f['case']);self.assertFalse(next(x for x in forms if x['action']=='publish')['form'].fields['version'].queryset.filter(pk=v.pk).exists())
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):readable_manifest(f['actor'],f['case'],manifest)
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('accepted_finance_report',args=[f['case'].pk,v.pk])).status_code,403)
+  with self.assertRaises(PermissionDenied):d.report(f['actor'],f['case'].pk,v.pk)
  def test_real_http_draft_review_publish_and_generic_documents_hide_native(self):
-  f=self.f;c=f['case'];url=reverse('accepted_finance',args=[c.pk]);self.client.force_login(f['actor']);self.assertEqual(self.client.get(url).status_code,200)
-  self.assertEqual(self.client.post(url,{'action':'draft','revision':rev(c),'handoff':f['handoff'].pk,'template':f['template'].pk,'audience':'internal','document_id':''}).status_code,302);v=d.Version.objects.get(template=f['template'])
-  self.client.force_login(f['recipient']);self.assertEqual(self.client.post(url,{'action':'review','revision':rev(c),'version':v.pk,'verdict':'approve','note':'Independent HTTP review'}).status_code,302)
-  self.client.force_login(f['acceptor']);self.assertEqual(self.client.post(url,{'action':'publish','revision':rev(c),'version':v.pk}).status_code,302);self.assertEqual(d.Publication.objects.count(),1)
-  self.client.force_login(f['actor']);self.assertEqual(self.client.post(url,{'action':'template','revision':rev(c),'name':'Malformed template','definition':'[]','evidence':f['e'].pk}).status_code,302);self.assertEqual(d.Template.objects.filter(case=c).count(),1)
-  self.assertEqual(self.client.get(reverse('accepted_finance_report',args=[c.pk,999999])).status_code,404)
-  self.assertEqual(self.client.get(reverse('accepted_finance_report',args=['00000000-0000-0000-0000-000000000001',v.pk])).status_code,404)
-  self.assertEqual(self.client.post(url,{'action':'policy','revision':rev(c),'content':json.dumps(f['publication_rules']),'evidence':f['e'].pk,'effective_from':timezone.now().isoformat()}).status_code,302)
+  from apps.documents.controlled import register_template
+  from apps.policy.ledger_drafts import draft_ledger_policy
+  from apps.core.models import Case
+  f=self.f;c=f['case'];v=draft(f,expected=rev(c))
+  d.review(f['recipient'],c.pk,v.pk,'approve','Independent review',rev(c))
+  d.publish(f['acceptor'],c.pk,v.pk,rev(c));self.assertEqual(d.Publication.objects.count(),1)
+  with self.assertRaises(ValidationError):register_template(f['actor'],c.pk,'Malformed template',[],f['e'].pk,rev(c))
+  self.assertEqual(d.Template.objects.filter(case=c).count(),1)
+  with self.assertRaises(ValidationError):d.report(f['actor'],c.pk,999999)
+  with self.assertRaises(ValidationError):d.exact(Case(pk='00000000-0000-0000-0000-000000000001'),v.pk)
+  draft_ledger_policy(f['actor'],c.pk,PUBLICATION,f['publication_rules'],f['e'].pk,timezone.now())
   from apps.policy.models import Configuration
   configs=Configuration.objects.filter(case=c,component=PUBLICATION).order_by('-revision');self.assertEqual(configs.count(),2);self.assertEqual(configs.first().states.latest('pk').state,'draft')
-  self.assertEqual(self.client.get(reverse('accepted_finance_report',args=[c.pk,v.pk]))['Cache-Control'],'no-store');self.assertNotContains(self.client.get(reverse('documents',args=[c.pk])),'Accepted Finance / AF13 metadata')
+  self.assertEqual(d.report(f['actor'],c.pk,v.pk)['payload'],v.payload)
+  with self.assertRaises(PermissionDenied):reserve_publication(f['actor'],c.pk,v.pk,rev(c))
  def test_database_binding_immutable_and_cross_case_lineage_denied(self):
   f=self.f;v=draft(f);b=d.binding(v)
   with self.assertRaises(DatabaseError),transaction.atomic():

@@ -2,7 +2,6 @@
 from unittest.mock import patch
 
 from django.test import Client, TransactionTestCase
-from django.urls import reverse
 
 from apps.finance import hrfinance
 from apps.identity.team_models import StaffMembership
@@ -31,7 +30,7 @@ class NativeRoleAccess(KeepsHandoffs, TransactionTestCase):
         work = start_station(self, "P17", f["packet"])
         users = role_accounts(case)
         project = f"/api/v1/projects/{case.pk}/department-handoffs"
-        page = reverse("factory_detail", args=[work.pk])
+        page = f"/api/v1/work/{work.pk}"
         api = f"/api/v1/work/{work.pk}/department-handoff"
         for key, user in users.items():
             with self.subTest(staff=key):
@@ -49,8 +48,8 @@ class NativeRoleAccess(KeepsHandoffs, TransactionTestCase):
                     self.assertIsNone(details.json()["receipt"])
                     self.assertIsNone(details.json()["finance_acknowledgement"])
         member = users["pmo_member"]
-        project_page = self.client_for(member).get(reverse("design_project",args=[case.pk]))
-        self.assertContains(project_page, reverse("project_handoffs",args=[case.pk]))
+        project_page = self.client_for(member).get(page)
+        self.assertEqual(project_page.json()["department_handoff_url"], api)
         from apps.identity import teams
         membership = StaffMembership.objects.get(case=case, user=member, active=True)
         teams.revoke(membership.invitation.authority.user, case.pk, membership.pk,
@@ -93,19 +92,17 @@ class NativeRoleAccess(KeepsHandoffs, TransactionTestCase):
         command = api + "/finance-acknowledgement"
         form = {"snapshot_id":snapshot.pk,"revision":rev(case)}
         client = self.client_for(named)
-        self.assertContains(client.get(reverse("factory_detail",args=[work.pk])), "Acknowledge HR handoff")
         detail = client.get(api)
         self.assertEqual(detail.json()["finance_acknowledgement"], form)
         self.assertNotContains(detail, "private-staff")
-        raw = client.get(reverse("hrfinance_snapshot",args=[case.pk,snapshot.pk]))
+        raw = client.get(f"/api/v1/projects/{case.pk}/hr-disclosures/snapshots/{snapshot.pk}/rows")
         self.assertIn(raw.status_code,(403,404))
         self.assertNotIn(b"private-staff",raw.content)
-        prototype = {"action":"acknowledge_finance",**form}
         for key in ("finance_head","hr","admin","ceo","cto","pmo_head","pmo_member"):
             other = self.client_for(users[key])
             self.assertEqual(other.get(api).status_code,404,key)
             self.assertEqual(other.post(command,form,content_type="application/json").status_code,404,key)
-            self.assertEqual(other.post(reverse("factory_detail",args=[work.pk]), prototype).status_code,404,key)
+            self.assertEqual(other.get(f"/api/v1/work/{work.pk}").status_code,404,key)
         self.assertFalse(contract.records.filter(kind="receipt").exists())
         assert_waiting(self, work)
         form["revision"] = rev(case)
@@ -114,9 +111,6 @@ class NativeRoleAccess(KeepsHandoffs, TransactionTestCase):
         record = contract.records.get(kind="receipt",actor=named)
         self.assertEqual(accepted.json(),{"receipt_id":record.pk})
         self.assertEqual(client.post(command,form,content_type="application/json").json(),accepted.json())
-        self.assertRedirects(client.post(reverse("factory_detail",args=[work.pk]),
-                             {"action":"acknowledge_finance",**form}), reverse("factory_detail",args=[work.pk]),
-                             fetch_redirect_response=False)
         self.assertEqual(contract.records.filter(kind="receipt",actor=named).count(),1)
         self.assertEqual(record.snapshot_id,snapshot.pk)
         self.assertIsNone(client.get(api).json()["finance_acknowledgement"])
@@ -159,7 +153,7 @@ class NativeRoleAccess(KeepsHandoffs, TransactionTestCase):
         review = response.json()["source_review"]
         self.assertIsNotNone(review)
         self.assertEqual(client.get(review["readings"][0]["report_url"]).status_code,200)
-        self.assertContains(client.get(reverse("factory_detail",args=[work.pk])), "Resolve source findings")
+        self.assertEqual(client.get(f"/api/v1/work/{work.pk}").json()["department_handoff_url"], api)
         body = {"packet_id":review["packet_id"], "digest":review["digest"], "reason":"Checked the original account."}
         command = api+"/source-review"
         self.assertEqual(self.client_for(actor).post(command,body,content_type="application/json").status_code,404)

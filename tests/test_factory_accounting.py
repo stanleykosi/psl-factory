@@ -1,6 +1,6 @@
 """Connected native accounting preparation, human Finance review and controlled receipts."""
+from tests import current_factory_checks as factory_api
 from django.test import TestCase,Client
-from django.urls import reverse
 from django.utils import timezone
 from apps.policy.services import transition,resolve,reference_values
 from apps.policy.models import Configuration
@@ -62,9 +62,7 @@ class AccountingRecoveryTests(TestCase):
         task = HumanTask.objects.get(case=c, kind='factory_accounting_review', status='open')
         self.assertEqual(task.context['purpose'], 'mapping')
         self.client.force_login(a)
-        url = reverse('factory_detail', args=[work.pk])
-        self.assertContains(self.client.get(url), 'Finance reviewer needed')
-        self.assertContains(self.client.get(url), 'Claim Finance review')
+        self.assertTrue(factory_api.task(self,task.pk)['can_claim'])
         api = f'/api/v1/work/{work.pk}/accounting'
         held_response = self.client.get(api)
         self.assertEqual(held_response.status_code, 200, held_response.content)
@@ -110,14 +108,14 @@ class AccountingRecoveryTests(TestCase):
         factory.run_until_wait(work.pk);work.refresh_from_db()
         self.assertEqual(work.status,'followup_needed');self.assertFalse(Publication.objects.filter(factory_work=work).exists())
         self.client.force_login(a)
-        recovery = reverse('factory_invoice_recovery', args=[work.pk])
-        page = self.client.get(recovery)
-        self.assertContains(page, 'Recheck corrected accounting inputs')
-        self.assertContains(page, f'value="{source.pk}" selected')
-        self.assertNotContains(self.client.get(reverse('factory_invoice_decision', args=[work.pk])), 'Record reviewed inputs')
-        response = self.client.post(recovery, {'action': 'recheck', 'revision': work.revision,
-            'source': source.pk, 'adjustments': '', 'reason': 'Explicitly reassessed unchanged source and supplemental inventory'})
-        self.assertRedirects(response, recovery+'?queue=needs_me&q=', fetch_redirect_response=False)
+        path=f'work/{work.pk}/accounting'
+        panel=factory_api.read(self,path)
+        self.assertTrue(panel['can_reassess'])
+        self.assertIn(source.pk,panel['sources'])
+        self.assertFalse(any(item['can_decide'] for item in panel['tasks']))
+        factory_api.send(self,path,{'action':'reassess','expected_revision':work.revision,
+            'case_revision':panel['case_revision'],'source_id':source.pk,'adjustment_ids':[],
+            'reason':'Explicitly reassessed unchanged source and supplemental inventory'})
         work.refresh_from_db();self.assertNotEqual(work.source_head_id,old_head);self.assertEqual(work.request,original)
         self.assertEqual((work.budget_used,work.budget_limit),(spent,limit))
         factory.run_until_wait(work.pk)
@@ -140,9 +138,10 @@ class AccountingRecoveryTests(TestCase):
         receipts=list(PublicationReceipt.objects.filter(publication=job.publication).values_list('pk',flat=True));self.assertTrue(receipts)
         work.refresh_from_db();spent=work.budget_used
         transition(a,work.policy_id,'revoked')
-        work.refresh_from_db();client=Client();client.force_login(a);url=reverse('factory_detail',args=[work.pk])
-        self.assertContains(client.get(url),'Check original delivery receipts')
-        response=client.post(url,{'action':'reconcile','revision':work.revision});self.assertEqual(response.status_code,302)
+        work.refresh_from_db()
+        self.client.force_login(a)
+        self.assertIn('reconcile',factory_api.read(self,f'work/{work.pk}')['actions'])
+        factory_api.send(self,f'work/{work.pk}/actions',{'action':'reconcile','expected_revision':work.revision},status=202)
         job.refresh_from_db();work.refresh_from_db();self.assertEqual(job.status,'confirmed')
         self.assertEqual(work.budget_used,spent);self.assertEqual(Publication.objects.filter(factory_work=work).count(),1)
         self.assertEqual(list(PublicationReceipt.objects.filter(publication=job.publication).values_list('pk',flat=True)),receipts)
@@ -153,15 +152,12 @@ class AccountingRecoveryTests(TestCase):
         a,c,e,source,work,accounting,task=self.output_wait()
         client = self.client
         client.force_login(a)
-        url = reverse('factory_detail', args=[work.pk])
-        active_pages = []
         api = f'/api/v1/work/{work.pk}'
         active_readbacks = []
 
         class LostBeforeCommit(InternalPublicationAdapter):
             deliveries=0
             def deliver(self,job_id,fence):
-                active_pages.append(client.get(url))
                 active_readbacks.append(client.get(api))
                 self.deliveries+=1
                 raise TimeoutError('Synthetic connection lost before any inbox commit')
@@ -170,15 +166,13 @@ class AccountingRecoveryTests(TestCase):
         accounting.decide(a,task.pk,task.revision,'approve',e['finance_review'].pk,'Synthetic exact output approved')
         adapter=LostBeforeCommit();factory.run_until_wait(work.pk,adapter=adapter)
         work.refresh_from_db();self.assertEqual(work.status,'waiting_effect',work.finding);self.assertEqual(adapter.deliveries,1)
-        self.assertContains(active_pages[0], 'Report delivery is in progress.')
         self.assertEqual(active_readbacks[0].status_code, 200, active_readbacks[0].content)
         self.assertEqual(active_readbacks[0].json()['current_activity'],
                          {'label': 'Report delivery is in progress.', 'watching': True})
         self.assertIsNone(active_readbacks[0].json()['output_url'])
-        uncertain = self.client.get(url)
-        self.assertContains(uncertain, 'Delivery is uncertain. Check the original report receipts.')
-        self.assertNotContains(uncertain, 'Report delivery is in progress.')
-        self.assertFalse(client.get(api).json()['current_activity']['watching'])
+        uncertain=client.get(api).json()['current_activity']
+        self.assertEqual(uncertain['label'],'Delivery is uncertain. Check the original report receipts.')
+        self.assertFalse(uncertain['watching'])
         job=PublicationJob.objects.get(publication__factory_work=work);self.assertEqual(job.status,'unknown')
         spent=work.budget_used;accounting.reconcile(a,work.pk,work.revision)
         job.refresh_from_db();work.refresh_from_db();self.assertEqual(job.status,'unknown');self.assertEqual(work.status,'waiting_effect')
@@ -197,8 +191,6 @@ class FactoryAccountingTests(TestCase):
         f=configured(a,c,e,source,template,METRICS)
         work=f['work']
         client=Client();client.force_login(a)
-        url=reverse('factory_detail',args=[work.pk])+'?queue=decisions&q=Accounts'
-        observed_phases = {}
         activity_api = {}
         work_api = f'/api/v1/work/{work.pk}'
 
@@ -206,28 +198,23 @@ class FactoryAccountingTests(TestCase):
             def choose(self, context):
                 selection = super().choose(context)
                 activity = selection['activity']
-                if activity in ('ACT04', 'ACT08', 'ACT09') and activity not in observed_phases:
-                    observed_phases[activity] = client.get(url)
+                if activity in ('ACT04', 'ACT08', 'ACT09') and activity not in activity_api:
                     activity_api[activity] = client.get(work_api)
                 return selection
 
-        self.assertNotContains(client.get(url), 'Investigating the accounting sources.')
+        self.assertNotIn('current_activity',client.get(work_api).json())
         factory.run_until_wait(work.pk, provider=InspectNativeClaim())
-        self.assertContains(observed_phases['ACT04'], 'Investigating the accounting sources.')
         self.assertEqual(activity_api['ACT04'].status_code, 200, activity_api['ACT04'].content)
         self.assertEqual(activity_api['ACT04'].json()['current_activity']['label'], 'Investigating the accounting sources.')
-        self.assertContains(observed_phases['ACT08'], 'Calculating the accounting figures.')
-        self.assertNotIn('ACT09', observed_phases)
+        self.assertEqual(activity_api['ACT08'].json()['current_activity']['label'],'Calculating the accounting figures.')
+        self.assertNotIn('ACT09',activity_api)
         task=HumanTask.objects.get(case=c,kind='factory_accounting_review',status='open')
         self.assertEqual(task.context['purpose'],'output')
-        response=client.get(url);self.assertEqual(response.status_code,200);self.assertContains(response,'Review the prepared accounting report')
+        self.assertTrue(factory_api.task(self,task.pk,client=client)['can_claim'])
         task=accounting.claim(a,task.pk,task.revision)
-        response=client.get(url);self.assertContains(response,'Approve exact Finance subject')
-        response=client.post(url,{'action':'decide','task':task.pk,'task_revision':task.revision,'verdict':'approve',
-            'evidence':e['finance_review'].pk,'reason':'Synthetic exact accounting output and lineage reviewed'})
-        self.assertEqual(response.status_code,302)
+        self.assertTrue(factory_api.task(self,task.pk,client=client)['can_decide'])
+        factory_api.decide(self,task,'approve',e['finance_review'].pk,'Synthetic exact accounting output and lineage reviewed',client=client)
         factory.run_until_wait(work.pk, provider=InspectNativeClaim());work.refresh_from_db()
-        self.assertContains(observed_phases['ACT09'], 'Drafting the accounting report.')
         self.assertEqual(activity_api['ACT09'].status_code, 200, activity_api['ACT09'].content)
         self.assertEqual(activity_api['ACT09'].json()['current_activity']['label'], 'Drafting the accounting report.')
         self.assertEqual(work.status,'verified',work.finding)
@@ -244,21 +231,17 @@ class FactoryAccountingTests(TestCase):
         self.assertEqual(len(account['review_stations']), 6)
         self.assertEqual(client.get(work_api).json()['state'], 'verified')
         self.assertNotIn('opaque-synthetic',str(receipt.payload));self.assertFalse(output.result['ledger_posted'])
-        response=client.get(url);self.assertEqual(response.status_code,200);self.assertContains(response,'609.99')
-        self.assertContains(response,'Confirmed for');self.assertEqual(response.context['row']['state'],'Verified')
-        recovery=client.get(f'/work/{work.pk}/recovery/',{'queue':'mine'})
-        self.assertContains(recovery,'Confirmed for')
-        self.assertEqual(recovery.context['queue'],'mine')
-        self.assertEqual(recovery.context['row']['state'],'Verified')
+        self.assertEqual(account['state'],'Verified')
+        self.assertEqual(account['publication']['version_id'],binding.version_id)
+        self.assertEqual(factory_api.row(a,work)['accounting']['formula'].result['company']['pbt']['value'],'609.99')
         from apps.finance import analysis
         from tests.helpers import rev
         analysis.capture_source(a,c.pk,source.batch_id,source.entity,source.accounting_basis,source.extracted_at,
             source.completeness,source.control_total,e['finance_source'].pk,rev(c))
-        response=client.get(reverse('home'),{'queue':'exceptions'})
-        changed=next(row for row in response.context['rows'] if row['work'].pk==work.pk)
-        self.assertTrue(changed['readiness_changed']);self.assertEqual(changed['state'],'Published report needs review')
-        self.assertFalse(any(row['work'].pk==work.pk for row in client.get(reverse('home'),{'queue':'verified'}).context['rows']))
-        self.assertNotIn(work.pk, [row['id'] for row in client.get('/api/v1/work', {'queue': 'verified'}).json()['items']])
+        changed=factory_api.row(a,work)
+        self.assertTrue(changed['readiness_changed'])
+        self.assertEqual(changed['state'],'Published report needs review')
+        factory_api.changed_after_verification(self, work, client=client)
         self.assertIsNone(client.get(work_api + '/accounting').json()['publication'])
         self.assertEqual(PublicationReceipt.objects.get(pk=receipt.pk).payload_sha256,receipt.payload_sha256)
 
@@ -268,19 +251,22 @@ class AccountingOperatorTests(TestCase):
 
     def test_intake_requires_explicit_adjustment_inventory_and_uses_current_native_source(self):
         a,c,e,values,configs,source,template,recipient=self.data;client=Client();client.force_login(a)
-        url=reverse('factory_create')+'?definition=finance-accounts/v1&case='+str(c.pk)
-        response=client.get(url);self.assertEqual(response.status_code,200);self.assertContains(response,'Start accounting preparation')
-        revision=response.context['form'].initial['revision']
-        response=client.post(url,{'source':source.pk,'reference':'Controlled accounting intake','revision':revision})
-        self.assertEqual(response.status_code,200);self.assertEqual(response.context['form'].errors.keys(),{'inventory_confirmed'})
+        line='finance-accounts/v1'
+        sources=factory_api.read(self,f'projects/{c.pk}/intake-sources',client=client,query={'line':line,'field':'source_id'})
+        self.assertIn(source.pk,[item['id'] for item in sources['items']])
+        body={'line':line,'case_id':str(c.pk),'case_revision':sources['case_revision'],'background':False,
+              'idempotency_key':'controlled-accounting','intake':{'source_id':source.pk}}
+        self.assertEqual(factory_api.send(self,'work',body,client=client,status=422)['code'],'invalid_input')
         from apps.workflows.models import FactoryWork
         self.assertFalse(FactoryWork.objects.exists())
-        response=client.post(url,{'source':source.pk,'reference':'Controlled accounting intake','revision':revision,'inventory_confirmed':'on'})
-        self.assertEqual(response.status_code,302);work=FactoryWork.objects.get()
+        body['intake']['adjustment_ids']=[]
+        started=factory_api.send(self,'work',body,client=client)
+        work=FactoryWork.objects.get(pk=started['work_id'])
         self.assertEqual(work.definition,'finance-accounts/v1');self.assertEqual(work.request['adjustment_ids'],[])
         self.assertEqual(work.source_head.kind,'agent_private_accounting_intake');self.assertEqual(work.budget_used,0)
-        self.assertEqual(client.get(reverse('factory_detail',args=[work.pk])).status_code,200)
-        self.assertEqual(client.get(reverse('factory_create')+'?definition=finance-accounts/v1&case=not-a-workspace').status_code,404)
+        self.assertEqual(factory_api.read(self,f'work/{work.pk}',client=client)['line'],line)
+        invalid=factory_api.send(self,'work',{**body,'case_id':'not-a-workspace'},client=client,status=422)
+        self.assertEqual(invalid['code'],'invalid_input')
 
     def test_continue_queues_accounting_on_the_worker_and_preserves_native_review(self):
         from apps.workflows import factory_progress
@@ -290,12 +276,12 @@ class AccountingOperatorTests(TestCase):
         actor, case, evidence, _, _, source, template, _ = self.data
         work = configured(actor, case, evidence, source, template, METRICS)['work']
         self.client.force_login(actor)
-        url = reverse('factory_detail', args=[work.pk])
-        fields = {'action': 'advance', 'revision': work.revision}
-        self.assertEqual(self.client.post(url, {**fields, 'revision': 0}).status_code, 302)
+        path=f'work/{work.pk}/background'
+        fields={'enabled':True,'expected_revision':work.revision}
+        factory_api.send(self,path,{**fields,'expected_revision':work.revision+1},status=409)
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
-        self.assertEqual(self.client.post(url, fields).status_code, 302)
-        self.assertEqual(self.client.post(url, fields).status_code, 302)
+        for _ in range(2):
+            factory_api.send(self,path,fields,status=202)
         request = FactoryProgress.objects.get(work=work)
         self.assertEqual(request.status, 'queued')
         work.refresh_from_db()
@@ -314,17 +300,16 @@ class AccountingOperatorTests(TestCase):
     def test_accounting_configuration_uses_typed_native_lifecycle_and_can_leave_output_slots_unknown(self):
         import json
         from pathlib import Path
-        a,c,e,values,configs,source,template,recipient=self.data;client=Client();client.force_login(a)
-        url=reverse('factory_configuration',args=[c.pk])+'?definition=finance-accounts/v1'
-        response=client.get(url);self.assertEqual(response.status_code,200);self.assertContains(response,'Preparation scope')
-        value=json.loads(Path('fixtures/factory-accounting.json').read_text());value.pop('classification');value.pop('provider');value.pop('review_role')
-        value.update(action='draft',information_resolver_id=a.pk,executor_id='',template_id='',audience='',bu_metrics=[],allocation_mode='',
-            required_evidence_kinds='finance_source,financial_input',evidence=e['policy_decision'].pk)
-        response=client.post(url,value);self.assertEqual(response.status_code,302,getattr(response,'context',None))
-        config=Configuration.objects.filter(case=c,component='OPS.factory_accounting_execution').get()
+        from apps.policy.operator_drafts import draft_operator_policy
+        a,c,e,*_=self.data
+        value=json.loads(Path('fixtures/factory-accounting.json').read_text())
+        value.pop('classification')
+        value.update(information_resolver_id=a.pk,executor_id=None,template_id=None,audience=None,
+                     bu_metrics=None,allocation_mode=None)
+        config=draft_operator_policy(a,c.pk,'OPS.factory_accounting_execution',value,e['policy_decision'].pk,timezone.now())
         self.assertEqual(config.states.latest('pk').state,'draft');self.assertEqual(resolve(config.component,c).status,'MISSING')
         for state in ['validated','active']:
-            self.assertEqual(client.post(url,{'definition':'finance-accounts/v1','action':'transition','configuration':config.pk,'state':state}).status_code,302)
+            transition(a,config.pk,state)
         actual=reference_values(config)[0]
         for field in ['template_id','audience','executor_id','allocation_mode','bu_metrics']:self.assertIsNone(actual[field])
 
@@ -333,21 +318,21 @@ class AccountingOperatorTests(TestCase):
         from apps.workflows import factory_accounting as accounting
         a,c,e,values,configs,source,template,recipient=self.data;f=configured(a,c,e,source,template,METRICS);work=f['work'];factory.run_until_wait(work.pk)
         task=HumanTask.objects.get(case=c,kind='factory_accounting_review',context__purpose='source',status='open')
-        client=Client();client.force_login(a);url=reverse('factory_invoice_decision',args=[work.pk])
-        response=client.get(url);self.assertContains(response,'Review the trial-balance source');self.assertContains(response,'Claim Finance review')
-        self.assertNotContains(response, 'Continue eligible accounting work')
-        recover=client.get(reverse('factory_invoice_recovery',args=[work.pk]))
-        self.assertContains(recover, 'Report receipts');self.assertNotContains(recover,'Claim Finance review')
-        secure=Client(enforce_csrf_checks=True);secure.force_login(a)
-        self.assertEqual(secure.post(url,{'action':'claim','task':task.pk,'task_revision':task.revision}).status_code,403)
-        self.assertEqual(client.post(url,{'action':'claim','task':task.pk,'task_revision':task.revision}).status_code,302)
+        self.client.force_login(a)
+        self.assertTrue(factory_api.task(self,task.pk)['can_claim'])
+        detail=factory_api.read(self,f'work/{work.pk}/accounting')
+        self.assertIsNone(detail['publication'])
+        self.assertFalse(factory_api.row(a,work)['can_advance'])
+        factory_api.csrf_denied(self,a,f'tasks/{task.pk}/claim',{'expected_revision':task.revision})
+        factory_api.claim(self,task)
         task.refresh_from_db();self.assertEqual(task.claimed_by_id,a.pk)
         before=FinanceReview.objects.count()
-        self.assertEqual(client.post(url,{'action':'decide','task':task.pk,'task_revision':task.revision,'verdict':'waive_controls',
-            'evidence':e['finance_review'].pk,'reason':'Must not manufacture an allowed decision'}).status_code,302)
+        factory_api.decide(self,task,'waive_controls',e['finance_review'].pk,
+                           'Must not manufacture an allowed decision',status=422)
         self.assertEqual(FinanceReview.objects.count(),before)
         task.refresh_from_db();self.assertEqual(task.status,'open')
-        self.assertEqual(client.post(url,{'action':'claim','task':task.pk+1000000,'task_revision':task.revision}).status_code,404)
+        missing=factory_api.send(self,f'tasks/{task.pk+1000000}/claim',{'expected_revision':task.revision},status=404)
+        self.assertEqual(missing['code'],'not_found')
         accounting.decide(a,task.pk,task.revision,'approve',e['finance_review'].pk,'Synthetic current source review')
         with self.assertRaises(Exception) as caught:
             accounting.decide(a,task.pk,task.revision,'approve',e['finance_review'].pk,'Must not replay the earlier revision')
@@ -376,18 +361,15 @@ class AccountingOperatorTests(TestCase):
         Grant.objects.filter(case=c,user=a,action='finance.review').update(active=False)
         with self.assertRaises(PermissionDenied):accounting.decide(a,task.pk,task.revision,'approve',e['finance_review'].pk,'Old claim cannot grant continuing authority')
         self.assertEqual(FinanceReview.objects.count(),before);task.refresh_from_db();self.assertEqual(task.status,'open');self.assertEqual(task.claimed_by_id,a.pk)
-        client=Client();client.force_login(a);response=client.get(reverse('factory_detail',args=[work.pk]))
-        self.assertEqual(response.status_code,200);self.assertNotContains(response,'Approve exact Finance subject')
+        self.client.force_login(a)
+        self.assertFalse(factory_api.task(self,task.pk)['can_decide'])
 
     def test_withdrawn_execution_profile_surfaces_in_shared_exceptions_without_running_a_worker(self):
         from tests.factory_accounting_helpers import configured
         a,c,e,values,configs,source,template,recipient=self.data
         work=configured(a,c,e,source,template,METRICS)['work'];factory.run_until_wait(work.pk);work.refresh_from_db()
         transition(a,work.policy_id,'revoked')
-        client=Client();client.force_login(a)
-        response=client.get(reverse('home'),{'queue':'exceptions'})
-        self.assertEqual(response.status_code,200)
-        row=next(row for row in response.context['rows'] if row['work'].pk==work.pk)
+        row=factory_api.row(a,work)
         self.assertEqual(row['state'],'Execution rules need review');self.assertFalse(row['can_advance'])
 
     def test_native_source_review_outside_console_reuses_the_same_decision_and_retires_wait(self):

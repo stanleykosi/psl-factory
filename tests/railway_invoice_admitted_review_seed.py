@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -131,12 +130,12 @@ def prepare(invitation_id, user_id, *, hosted=False):
         raise RuntimeError('Preserve this prepared sample without any invoice dispatch.')
     return {'case': str(case.pk), 'reference': REFERENCE, **marker.data, 'current_invoice': work.invoice_id,
             'original_decisions': InvoiceReview.objects.filter(invoice=original).count(), 'preserved': not created,
-            'decision': reverse('factory_invoice_decision', args=[work.pk]),
-            'recovery': reverse('factory_invoice_recovery', args=[work.pk]),
-            'overview': reverse('factory_detail', args=[work.pk]),
-            'usage_intake': reverse('finance_usage_intake', args=[case.pk]),
-            'billing': reverse('finance_billing', args=[case.pk]),
-            'settlement': reverse('finance_settlement', args=[case.pk]),
+            'decision': f'/work/{work.pk}/decide',
+            'recovery': f'/work/{work.pk}',
+            'overview': f'/work/{work.pk}',
+            'usage_intake': f'/projects/{case.pk}/money',
+            'billing': f'/projects/{case.pk}/money',
+            'settlement': f'/projects/{case.pk}/money',
             'delivery': DELIVERY, 'operation': OPERATION, 'comment': COMMENT, 'return_reason': RETURN_REASON,
             'correction_reason': CORRECTION_REASON, 'approve_reason': APPROVE_REASON}
 

@@ -1,28 +1,15 @@
-"""Browser precision and current-timezone contract for native RFP outcomes."""
+"""Timestamp precision and current-time guards for bid outcome requests."""
 from datetime import timedelta
-from html.parser import HTMLParser
 import time
 
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.pmo.models import RFPOutcome, RFPSubmission
 from apps.workflows import factory
 from tests import factory_rfp_helpers as helpers
 from tests.helpers import rev
-
-
-class OutcomeInputParser(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.inputs = []
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == 'input' and attrs.get('name') == 'observed_at':
-            self.inputs.append(attrs)
 
 
 class RFPOutcomeTimeTests(TestCase):
@@ -37,29 +24,17 @@ class RFPOutcomeTimeTests(TestCase):
     def setUp(self):
         self.assertEqual(connection.vendor, 'postgresql')
         self.client.force_login(self.data['actor'])
-        self.url = reverse('factory_detail', args=[self.work.pk])
+        self.url = f'/api/v1/work/{self.work.pk}/rfp-outcome'
 
     def post_outcome(self, observed):
         self.work.refresh_from_db()
         return self.client.post(self.url, {
-            'action': 'outcome', 'revision': self.work.revision,
-            'case_revision': rev(self.data['case']), 'target': self.submission.pk,
+            'expected_revision': self.work.revision,
+            'case_revision': rev(self.data['case']), 'submission_id': self.submission.pk,
             'role': 'Client', 'verdict': 'won', 'observed_at': observed,
-            'evidence': self.data['evidence']['rfp_outcome'].pk,
+            'evidence_id': self.data['evidence']['rfp_outcome'].pk,
             'note': 'Actual evidenced synthetic customer award with seconds precision',
-        })
-
-    def test_input_allows_seconds_and_labels_active_timezone(self):
-        for zone in ['Africa/Lagos', 'UTC', 'America/New_York']:
-            with self.subTest(zone=zone), timezone.override(zone):
-                page = self.client.get(self.url)
-                self.assertContains(page, f'Observed at ({zone})')
-                parser = OutcomeInputParser()
-                parser.feed(page.content.decode())
-                self.assertEqual(len(parser.inputs), 1)
-                self.assertEqual(parser.inputs[0]['type'], 'datetime-local')
-                self.assertEqual(parser.inputs[0]['step'], '1')
-                self.assertIn('required', parser.inputs[0])
+        }, content_type='application/json')
 
     def test_seconds_local_http_outcome_preserves_native_time_guards(self):
         # Wait only for the next real whole second after the native receipt.
@@ -71,11 +46,11 @@ class RFPOutcomeTimeTests(TestCase):
         with timezone.override('America/New_York'):
             for invalid in [self.submission.submitted_at - timedelta(seconds=1),
                             timezone.now() + timedelta(days=1)]:
-                result = self.post_outcome(timezone.localtime(invalid).strftime('%Y-%m-%dT%H:%M:%S'))
-                self.assertEqual(result.status_code, 200)
+                result = self.post_outcome(timezone.localtime(invalid).isoformat())
+                self.assertEqual(result.status_code, 422, result.content)
                 self.assertFalse(RFPOutcome.objects.filter(submission=self.submission).exists())
-            result = self.post_outcome(timezone.localtime(observed).strftime('%Y-%m-%dT%H:%M:%S'))
-        self.assertEqual(result.status_code, 302)
+            result = self.post_outcome(timezone.localtime(observed).isoformat())
+        self.assertEqual(result.status_code, 200, result.content)
         outcome = RFPOutcome.objects.get(submission=self.submission)
         self.assertEqual(outcome.observed_at, observed)
         self.assertGreater(outcome.observed_at, self.submission.submitted_at)

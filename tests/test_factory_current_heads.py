@@ -1,8 +1,8 @@
 """Real native successors must not exhaust the agent's current-fact context."""
+from tests import current_factory_checks as factory_api
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.db import connection
-from django.urls import reverse
 from django.utils import timezone
 from apps.workflows import factory,factory_hypercare
 from apps.pmo import delivery,delivery_closure as closure
@@ -42,18 +42,19 @@ class FactoryCurrentHeadTests(TestCase):
         successor=f.source('hypercare_infrastructure',{'observed_at':timezone.now().isoformat(),'confirmed':True,
             'metrics':{'availability':{'value':100,'unit':'percent'}}},verify=False)
         with self.assertRaises(ValidationError):factory_hypercare.verify(f.work)
-        self.client.force_login(f.actor);page=self.client.get(reverse('home')+'?queue=exceptions')
-        row=next(r for r in page.context['rows'] if r['work'].pk==f.work.pk)
-        self.assertEqual(row['owner'],f.actor.username);self.assertTrue(row['can_reassess'])
+        self.client.force_login(f.actor)
+        row=factory_api.row(f.actor,f.work)
+        self.assertEqual(row['owner'],f.actor.username)
+        self.assertTrue(row['can_reassess'])
         factory_hypercare.reassess(f.actor,f.work.pk,f.work.revision,'Review the current unverified Infrastructure successor')
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'waiting',f.work.finding)
         self.assertIsNone(factory_hypercare.assessed(f.work).snapshot['qualified'])
         delivery.verify_source(f.actor,f.case.pk,successor.pk,rev(f.case));factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
-        self.assertEqual(f.work.status,'verified',f.work.finding);self.assertEqual(f.work.budget_limit,20000)
+        self.assertEqual(f.work.status,'verified',f.work.finding);self.assertEqual(f.work.budget_limit, f.initial_token_limit)
         self.assertTrue(DeliveryRecord.objects.filter(pk=original.pk).exists())
         self.assertEqual(f.d.sources.filter(pk__in=[s.pk for s in old]).count(),105)
-        self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]));self.assertEqual(page.status_code,200)
-        self.assertContains(page,'Earlier versions remain in delivery history.')
+        self.assertEqual(factory_api.read(self,f'work/{f.work.pk}')['state'],'verified')
+        self.assertNotEqual(factory_hypercare.assessed(f.work).pk,original.pk)
 
     def test_latest_unsent_document_does_not_hide_consumed_acceptance_sources(self):
         f=setup();f.accepted();accepted=closure.accepted_go_live(f.d)
