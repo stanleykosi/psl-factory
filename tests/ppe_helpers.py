@@ -5,7 +5,9 @@ from django.utils import timezone
 from apps.policy.ppe_drafts import draft_ppe_policy
 from apps.policy.services import transition
 from apps.policy.ppe_validators import SOURCE,CALC,AUTH
-from apps.finance import ppe
+from apps.core.evidence_access import PPE_ASSET_DATES_SOURCE
+from apps.core.services import add_evidence
+from apps.finance import ppe,ppe_dates
 from .schedule_helpers import fixture as schedule_fixture,evidence
 from .helpers import rev
 def values():return json.loads((Path(__file__).resolve().parent.parent/'fixtures/ppe.json').read_text(encoding='utf-8'))
@@ -17,10 +19,22 @@ def fixture(username='human',reviewer_username='schedule-reviewer',recipient_use
  v['body']['opening_evidence_id']=f['e']['ppe_opening'].pk;v['body']['assets'][0]['classification_evidence_id']=f['e']['ppe_classification'].pk;v['body']['extracted_at']=(timezone.now()-timedelta(minutes=1)).isoformat();v['calculation']['rules'][0]['method_evidence_id']=f['e']['ppe_policy'].pk;v['authority']['assignments'][0]['user_id']=f['reviewer'].pk
  for key,value in [(SOURCE,v['source']),(CALC,v['calculation']),(AUTH,v['authority'])]:policy(f,key,value)
  f['register']=capture(f);review(f,f['register'],'register');return f
-def capture(f,body=None,reference='asset-register-oct'):
- body=copy.deepcopy(body if body is not None else f['ppe']['body']);e=evidence(f,'ppe_register',json.dumps(body));return ppe.capture(f['actor'],f['case'].pk,reference,e.pk,rev(f['case']))
+SERVICE='2026-10-03'
+def dated(f,body):
+ """Every asset gets the in-service date a Finance person recorded, as an asset with no date has no depreciation charge (15 Dec 2026)."""
+ for asset in body['assets']:
+  if 'dates' in asset:continue
+  facts={'contract':ppe_dates.DATE_CONTRACT,'delivery_date':'2026-10-02','in_service_date':SERVICE,'fraction_basis':ppe_dates.SUPPLIED,'support_evidence_id':f['e']['ppe_event'].pk}
+  fact=add_evidence(f['actor'],f['case'].pk,ppe_dates.FACT_KIND,json.dumps({'asset_id':asset['asset_id'],**facts},sort_keys=True),PPE_ASSET_DATES_SOURCE)
+  asset['dates']=dict(facts,evidence_id=fact.pk)
+ return body
+def capture(f,body=None,reference='asset-register-oct',undated=False):
+ body=copy.deepcopy(body if body is not None else f['ppe']['body'])
+ if not undated:dated(f,body)
+ e=evidence(f,'ppe_register',json.dumps(body));return ppe.capture(f['actor'],f['case'].pk,reference,e.pk,rev(f['case']))
 def prepare(f,register=None,reference='ppe-oct',prior=None,ledger=True):return ppe.prepare(f['actor'],f['case'].pk,reference,(register or f['register']).pk,prior.pk if prior else None,f['parent'].pk if ledger else None,rev(f['case']))
 def review(f,w,purpose='schedule',verdict='approve'):
+ if purpose=='register' and verdict=='approve' and w.payload['label_as_of']==w.payload['period_end'] and all(a.get('dates',{}).get('in_service_date')==SERVICE for a in w.payload['assets']):review(f,w,'basis')
  return ppe.review(f['reviewer'],f['case'].pk,w.pk,purpose,verdict,f['e']['ppe_basis_explanation' if purpose=='basis' else 'finance_review'].pk,'Explicit synthetic Finance '+purpose+' decision',rev(f['case']))
 def refresh_after_nomination(f):
     """Rebuild only this fixture's approvals and mapping after the Finance role changes."""

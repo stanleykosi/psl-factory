@@ -87,7 +87,7 @@ def report(work,actor):
         if not w:return result
         ppe.current(w)
         if w.payload!={'register_id':r.pk,'prior_id':data['prior_id']} or w.parent_id!=data['ledger_id']:raise ValidationError('Exact selected register, prior and accounting note required')
-        if w.result['status']!='ready':raise ValidationError(ppe_dates.wait_reason(w.result) or w.result['findings'])
+        if w.result['status']!='ready':raise ValidationError(ppe_dates.hold_words(w.result))
         prior = ppe.latest(w, 'schedule')
         if prior and prior.verdict in ('return', 'reject'):
             return dict(result, stage='returned', finding='Correct the asset inputs and prepare a new version for Finance review.')

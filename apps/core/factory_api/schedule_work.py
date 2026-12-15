@@ -25,7 +25,7 @@ REASON = {**TEXT, 'maxLength': 2000}
 ROW_KEY = schedules.ROW['properties']['key']
 REVIEW = choice('approve', 'return', 'reject', 'revoke')
 AMOUNT = nullable({'type': 'string', 'maxLength': 128})
-RESULT = obj({'status': choice('ready', 'held'), 'findings': array(TEXT),
+RESULT = obj({'status': choice('ready', 'held'), 'findings': array(TEXT), 'held': array(TEXT),
               'adjusted_total': AMOUNT, 'parent_amount': AMOUNT, 'additive_total': AMOUNT,
               'reclassification_total': AMOUNT, 'target_unit': nullable(TEXT),
               'coverage': nullable(choice('partial', 'declared_complete')), 'complete_inventory': nullable(BOOLEAN),
@@ -66,7 +66,7 @@ def review_hold(case, kind, stage):
 def summary(result):
     keys = ('status', 'adjusted_total', 'parent_amount', 'additive_total', 'reclassification_total', 'target_unit',
             'coverage', 'complete_inventory')
-    return {**{key: result.get(key) for key in keys}, 'findings': result['findings'],
+    return {**{key: result.get(key) for key in keys}, 'findings': result['findings'], 'held': native.finding_words(result),
             'missing_required': result.get('missing_required', []),
             'included_schedules': [{key: row[key] for key in ('key', 'included', 'gaps')}
                                    for row in result.get('schedules', [])]}
@@ -106,7 +106,7 @@ def detail(request, work_id):
         can_fix = live and can_control(actor, work) and {
             'factory.manage', 'schedules.prepare', 'schedules.report', 'finance.calculate', 'evidence.add',
         } <= grants
-        returned = native.returned_income_review(current) if can_fix and stage == 'returned' and actor.pk == work.actor_id else None
+        returned = native.returned_income_review(current) if can_fix and stage in ('returned', 'source_correction') and actor.pk == work.actor_id else None
         exports = list(current.scheduleadjustment_set.order_by('-pk').values('id', 'kind', 'adjustment_id')[:20]) if current and can_read else []
         proof = public_evidence(work.case.evidence.filter(kind__in=('finance_review', 'finance_adjustment'))).only('id', 'kind', 'version')
         show_current = current and can_read and stage in ('source_correction', 'output_review', 'complete')

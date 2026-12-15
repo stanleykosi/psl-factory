@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime
 from functools import wraps
 from itertools import islice
@@ -17,6 +18,7 @@ from .refusal_codes import classify
 
 MAX_JSON_BYTES = 256 * 1024
 FORMATS = FormatChecker()
+REQUIRED_MEMBER = re.compile(r"'(.*)' is a required property")
 
 
 @FORMATS.checks('date-time')
@@ -99,7 +101,7 @@ def json_body(request, schema):
         raise Problem(400, 'invalid_json', 'Send a valid JSON document.') from None
     failures = list(islice(STRICT_VALIDATOR(schema, format_checker=FORMATS).iter_errors(body), 12))
     if failures:
-        fields = [{'name': '.'.join(map(str, item.absolute_path)) or 'body', 'message': _plain_failure(item)} for item in failures]
+        fields = [{'name': _field_name(item), 'message': _plain_failure(item)} for item in _leaf_failures(failures)][:12]
         raise Problem(422, 'invalid_input', 'Something you entered needs changing.', fields=fields)
     return body
 
@@ -116,6 +118,29 @@ PLAIN_FAILURES = {
     'minimum': 'This number is too small.',
     'maximum': 'This number is too large.',
 }
+
+
+def _leaf_failures(failures):
+    """A failed "one of these shapes" names the field that is wrong in the shape nearest the one sent, not the whole body."""
+    leaves = []
+    for item in failures:
+        if item.validator in ('oneOf', 'anyOf') and item.context:
+            branches = {}
+            for inner in item.context:
+                branches.setdefault(inner.schema_path[0], []).append(inner)
+            # the shape with the fewest faults, and one that names the chosen action rather than refusing it, is the one meant
+            nearest = min(branches.values(), key=lambda errors: (len(errors), any(e.validator == 'const' and list(e.absolute_path)[-1:] == ['action'] for e in errors)))
+            leaves.extend(_leaf_failures(nearest))
+        else:
+            leaves.append(item)
+    return leaves
+
+
+def _field_name(item):
+    """The field a refusal is about; a missing member is named, not just the body that lacks it."""
+    path = list(item.absolute_path)
+    missing = REQUIRED_MEMBER.match(item.message) if item.validator == 'required' else None
+    return '.'.join(map(str, path + ([missing.group(1)] if missing else []))) or 'body'
 
 
 def _plain_failure(item):

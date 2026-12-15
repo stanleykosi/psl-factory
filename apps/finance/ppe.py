@@ -58,6 +58,7 @@ def date_facts_visible(register):
  except (PermissionDenied,ValidationError):return False
  return True
 
+EVIDENCE_WORDS={'finance_review':'Choose a Finance review record from this case as the evidence for this decision. The one chosen is missing or is a different kind of record.','ppe_basis_explanation':'Choose a date-basis explanation from this case as the evidence for this decision. The one chosen is missing or is a different kind of record.'}
 def locked(actor,case_id,action,expected=None):
  c=lock_case(actor,case_id,action,expected);list(Grant.objects.select_for_update().filter(case=c).order_by('pk'));readable(actor,c);return c
 def exact(c,pk,kind=None):
@@ -238,9 +239,9 @@ def calculate(c,payload,pins,parent):
    fraction=asset['fraction']
    dates=asset.get('dates',{})
    derived=dates.get('fraction_basis')==ppe_dates.DERIVED
+   if not dates.get('in_service_date'):codes.append('in_service_date_unknown')
    if derived:
     fraction = None
-    if not dates['in_service_date']:codes.append('in_service_date_unknown')
     if not pins['basis_approved']:codes.append('asset_dates_review_required')
     if date_rules is None:codes.append('in_service_fraction_rule_required')
     if not codes:
@@ -280,7 +281,9 @@ def prepare(a,case_id,reference,register_id,prior_id=None,ledger_id=None,expecte
 def review(a,case_id,work_id,purpose,verdict,evidence_id,note,expected=None):
  c=locked(a,case_id,'ppe.review',expected);w=exact(c,work_id);analysis.note(note)
  if purpose not in (['register','basis'] if w.kind=='ppe_register' else ['schedule']) or verdict not in ['approve','return','reject','revoke']:raise ValidationError('Exact typed PPE purpose/verdict required')
- auth=authority(a,w,purpose);e=subject(c,evidence_id,'ppe_basis_explanation' if purpose=='basis' else 'finance_review')
+ auth=authority(a,w,purpose);need='ppe_basis_explanation' if purpose=='basis' else 'finance_review'
+ if not c.evidence.filter(pk=evidence_id,kind=need).exists():raise ValidationError(EVIDENCE_WORDS[need])
+ e=subject(c,evidence_id,need)
  prior=latest(w,purpose)
  if verdict=='approve':
   current(w)

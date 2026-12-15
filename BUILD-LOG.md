@@ -1,5 +1,9 @@
 # Build progress log
 
+## 18 December 2026 · Fixed assets and Schedules, end-to-end test fixes
+
+An asset with no in-service date now has no depreciation charge until a date is recorded; the schedule is held with that reason. A schedule held for want of an accounting note shows why in plain words and offers the choice of note on the station. A refused review names the evidence that is missing. A held income schedule shows its reasons and figures in plain words, can still be corrected after a return, and its station reads the same rows as the schedule page. Who to ask lists only people holding a schedules role. A refused request names the field that is wrong. Tests: tests/test_finance_e2e_fixes.py (a return, redo and approve journey for both lines).
+
 ## 17 December 2026 · GitHub check time
 
 Rebalanced GitHub checks across 17 Django groups and three frontend jobs. Kept the 181 backend selections, both frontend test shards, migration drift and production checks.

@@ -17,7 +17,8 @@ def subject(case, pk, kind=None, *, metadata_only=False, proof_scope=None):
         candidates = candidates.defer('body')
     evidence = candidates.first()
     if not evidence or kind and evidence.kind != kind:
-        raise ValidationError('Evidence must match this case and required kind')
+        raise ValidationError(f'Choose the {kind.replace("_", " ")} evidence from this case. The one chosen is missing or is not the required kind.' if kind
+                              else 'Choose evidence that belongs to this case.')
     if evidence.kind.startswith('agent_private_'):
         raise ValidationError('Private agent source evidence requires its scoped data interface')
     if evidence.source.startswith(GO_LIVE_PDF) and evidence.source != proof_scope:
