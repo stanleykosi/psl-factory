@@ -2855,6 +2855,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/change/document-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a private Standard or Normal Change request for a comparison with the approved baseline */
+        post: operations["pmo_document_checks_ordinary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/ordinary-changes": {
         parameters: {
             query?: never;
@@ -3554,6 +3571,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/emergency/document-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a private Emergency Change request for an advisory comparison */
+        post: operations["pmo_document_checks_emergency"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/work/{work_id}/emergency/report.pdf": {
         parameters: {
             query?: never;
@@ -4046,7 +4080,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read recorded work counts by authorised factory line */
+        /** Read recorded work counts by authorised factory line, with revenue figures for people who may read project money */
         get: operations["workspaces_overview"];
         put?: never;
         post?: never;
@@ -24188,6 +24222,26 @@ export interface operations {
                             status: string;
                             can_retry: boolean;
                         }[];
+                        document_checks?: {
+                            id: number;
+                            name: string;
+                            /** @enum {string} */
+                            status: "queued" | "running" | "complete" | "needs_review";
+                            message: string;
+                            findings: {
+                                upload: {
+                                    location: string;
+                                    excerpt: string;
+                                };
+                                approved: {
+                                    location: string;
+                                    excerpt: string;
+                                };
+                                difference: string;
+                                why: string;
+                            }[];
+                        }[];
+                        can_upload_document_check?: boolean;
                     };
                 };
             };
@@ -24354,6 +24408,62 @@ export interface operations {
                         state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
                         record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    pmo_document_checks_ordinary: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    case_revision: number;
+                    change_version_id: number;
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
                     };
                 };
             };
@@ -28863,6 +28973,26 @@ export interface operations {
                             version: number;
                             kind: string;
                         }[];
+                        document_checks?: {
+                            id: number;
+                            name: string;
+                            /** @enum {string} */
+                            status: "queued" | "running" | "complete" | "needs_review";
+                            message: string;
+                            findings: {
+                                upload: {
+                                    location: string;
+                                    excerpt: string;
+                                };
+                                approved: {
+                                    location: string;
+                                    excerpt: string;
+                                };
+                                difference: string;
+                                why: string;
+                            }[];
+                        }[];
+                        can_upload_document_check?: boolean;
                     };
                 };
             };
@@ -28973,6 +29103,62 @@ export interface operations {
                         state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
                         record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    pmo_document_checks_emergency: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    case_revision: number;
+                    change_version_id: number;
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
                     };
                 };
             };
@@ -32199,7 +32385,11 @@ export interface operations {
     };
     workspaces_overview: {
         parameters: {
-            query?: never;
+            query?: {
+                period?: "today" | "7d" | "30d" | "quarter" | "year" | "custom";
+                from?: string;
+                to?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -32220,6 +32410,106 @@ export interface operations {
                             title: string;
                             total: number;
                         }[];
+                        revenue: {
+                            period: {
+                                /** @enum {string} */
+                                key: "today" | "7d" | "30d" | "quarter" | "year" | "custom";
+                                /** Format: date */
+                                from: string;
+                                /** Format: date */
+                                to: string;
+                                days: number;
+                                /** Format: date */
+                                previous_from: string;
+                                /** Format: date */
+                                previous_to: string;
+                            };
+                            /** Format: date-time */
+                            as_of: string;
+                            coverage: {
+                                connected: number;
+                                total: number;
+                                workspaces: number;
+                                other_currency_left_out: number;
+                            };
+                            totals: {
+                                received: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                invoiced: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                still_owed: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                overdue: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                signed: {
+                                    value: string | null;
+                                    previous: string | null;
+                                };
+                                invoices_sent: number | null;
+                                overdue_clients: number | null;
+                                contracts_won: number | null;
+                            };
+                            series: {
+                                /** Format: date */
+                                day: string;
+                                received: string | null;
+                                invoiced: string | null;
+                                previous_received: string | null;
+                            }[];
+                            sources: {
+                                key: string;
+                                title: string;
+                                subtitle: string;
+                                connected: boolean;
+                                href: string | null;
+                                setup_href: string;
+                                figures: {
+                                    received: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    invoiced: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    still_owed: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    overdue: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    signed: {
+                                        value: string | null;
+                                        previous: string | null;
+                                    };
+                                    invoices_sent: number | null;
+                                    overdue_clients: number | null;
+                                    contracts_won: number | null;
+                                    clients: number | null;
+                                    projects: number | null;
+                                    workspaces: number;
+                                    other_currency: number;
+                                    limited: boolean;
+                                    invoices_left_out: number;
+                                } | null;
+                                weekly: {
+                                    /** Format: date */
+                                    week_start: string;
+                                    received: string | null;
+                                    partial: boolean;
+                                }[];
+                            }[];
+                        } | null;
                     };
                 };
             };
@@ -33115,6 +33405,25 @@ export interface operations {
                                 where: string | null;
                             };
                         };
+                        document_checks?: {
+                            id: number;
+                            name: string;
+                            /** @enum {string} */
+                            status: "queued" | "running" | "complete" | "needs_review";
+                            message: string;
+                            findings: {
+                                upload: {
+                                    location: string;
+                                    excerpt: string;
+                                };
+                                approved: {
+                                    location: string;
+                                    excerpt: string;
+                                };
+                                difference: string;
+                                why: string;
+                            }[];
+                        }[];
                     };
                 };
             };

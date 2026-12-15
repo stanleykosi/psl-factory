@@ -8,6 +8,10 @@ On invoices, use the station read for the approval and delivery options. Issue o
 
 Start from the existing [Next.js app](../../frontend/). Django owns sessions, work, approvals, uploads and background work. The [screen map](../../contracts/factory-api-screen-map.json) links each workflow to its current Next.js pages. Use the Railway API through Next.js. [Production OpenAPI](https://psl-web-production.up.railway.app/api/v1/openapi.json) · [Acceptance OpenAPI](https://psl-design-web-design-acceptance.up.railway.app/api/v1/openapi.json)
 
+**PMO document checks.** Keep the comparison on the existing signed agreement or change screen. A signed Word or PDF attachment queues its check when the client response is recorded. For ordinary and emergency changes, offer upload only when the detail response allows it. Post the file, case revision and change version to the corresponding `document-check` operation, then refresh the same detail. Show the cited differences or the request to review the originals. A comparison cannot approve the change, authenticate a signature or release work.
+
+**QuickBooks Setup.** Use `GET /api/v1/setup/accounting-connection` for the authorised status and company label. Route connection and disconnection through the Admin actions in the contract. Keep credentials on the server.
+
 ## Files to use
 
 | File | Use it for |

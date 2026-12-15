@@ -51,6 +51,21 @@ class ContractTests(SimpleTestCase):
         self.assertIn('GET /projects/{case_id}/planning', planning['json'])
         self.assertIn('/work/[id]/respond', planning['frontend'])
 
+    def test_document_checks_and_company_connection_are_mapped_to_existing_screens(self):
+        from apps.core.management.commands.export_factory_api import expand_screen_map
+
+        screens = {row['state_id'][:6]: row for row in expand_screen_map()['states']}
+        self.assertIn('/setup/accounting-connection', screens['SCR-13']['frontend'])
+        for operation in ('GET /setup/accounting-connection', 'POST /setup/accounting-connection/authorize',
+                          'POST /setup/accounting-connection/disconnect'):
+            self.assertIn(operation, screens['SCR-13']['json'])
+        self.assertIn('GET /projects/{case_id}/commercial-response/sent/{record_id}/proof',
+                      screens['SCR-16']['json'])
+        for group, kind in (('SCR-31', 'change'), ('SCR-50', 'emergency')):
+            self.assertIn(f'POST /work/{{work_id}}/{kind}/document-check', screens[group]['json'])
+            self.assertIn(f'GET /work/{{work_id}}/{kind}', screens[group]['json'])
+        self.assertIn('GET /work/{work_id}/emergency/report.pdf', screens['SCR-50']['json'])
+
     def test_contract_matches_mounted_routes_and_all_native_start_lines(self):
         from apps.workflows.native_station_contracts import DEFINITION as source_triggered
         self.assertEqual(set(STARTS), set(DEFINITIONS) - {source_triggered})

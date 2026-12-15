@@ -63297,6 +63297,108 @@
                         "additionalProperties": false
                       },
                       "maxItems": 30
+                    },
+                    "document_checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "complete",
+                              "needs_review"
+                            ]
+                          },
+                          "message": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "findings": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "upload": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "approved": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "difference": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "why": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "upload",
+                                "approved",
+                                "difference",
+                                "why"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 12
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "status",
+                          "message",
+                          "findings"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 12
+                    },
+                    "can_upload_document_check": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -64220,6 +64322,134 @@
                     "additionalProperties": false
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/{work_id}/change/document-check": {
+      "post": {
+        "summary": "Upload a private Standard or Normal Change request for a comparison with the approved baseline",
+        "operationId": "pmo_document_checks_ordinary",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "change_version_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "case_revision",
+                  "change_version_id",
+                  "file"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -80884,6 +81114,108 @@
                         "additionalProperties": false
                       },
                       "maxItems": 50
+                    },
+                    "document_checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "complete",
+                              "needs_review"
+                            ]
+                          },
+                          "message": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "findings": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "upload": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "approved": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "difference": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "why": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "upload",
+                                "approved",
+                                "difference",
+                                "why"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 12
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "status",
+                          "message",
+                          "findings"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 12
+                    },
+                    "can_upload_document_check": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -81458,6 +81790,134 @@
                     "additionalProperties": false
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/{work_id}/emergency/document-check": {
+      "post": {
+        "summary": "Upload a private Emergency Change request for an advisory comparison",
+        "operationId": "pmo_document_checks_emergency",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "change_version_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "case_revision",
+                  "change_version_id",
+                  "file"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -93792,9 +94252,44 @@
     },
     "/api/v1/overview": {
       "get": {
-        "summary": "Read recorded work counts by authorised factory line",
+        "summary": "Read recorded work counts by authorised factory line, with revenue figures for people who may read project money",
         "operationId": "workspaces_overview",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "today",
+                "7d",
+                "30d",
+                "quarter",
+                "year",
+                "custom"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -93832,11 +94327,689 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "revenue": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "period": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "enum": [
+                                    "today",
+                                    "7d",
+                                    "30d",
+                                    "quarter",
+                                    "year",
+                                    "custom"
+                                  ]
+                                },
+                                "from": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "to": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "days": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "previous_from": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "previous_to": {
+                                  "type": "string",
+                                  "format": "date"
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "from",
+                                "to",
+                                "days",
+                                "previous_from",
+                                "previous_to"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "as_of": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "coverage": {
+                              "type": "object",
+                              "properties": {
+                                "connected": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "workspaces": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "other_currency_left_out": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "connected",
+                                "total",
+                                "workspaces",
+                                "other_currency_left_out"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "totals": {
+                              "type": "object",
+                              "properties": {
+                                "received": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "previous": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "previous"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "invoiced": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "previous": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "previous"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "still_owed": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "previous": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "previous"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "overdue": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "previous": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "previous"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "signed": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "previous": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "value",
+                                    "previous"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "invoices_sent": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "overdue_clients": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "contracts_won": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "received",
+                                "invoiced",
+                                "still_owed",
+                                "overdue",
+                                "signed",
+                                "invoices_sent",
+                                "overdue_clients",
+                                "contracts_won"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "series": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "day": {
+                                    "type": "string",
+                                    "format": "date"
+                                  },
+                                  "received": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "invoiced": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "previous_received": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "day",
+                                  "received",
+                                  "invoiced",
+                                  "previous_received"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 366
+                            },
+                            "sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "subtitle": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "connected": {
+                                    "type": "boolean"
+                                  },
+                                  "href": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "setup_href": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "figures": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "received": {
+                                            "type": "object",
+                                            "properties": {
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "previous": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "value",
+                                              "previous"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "invoiced": {
+                                            "type": "object",
+                                            "properties": {
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "previous": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "value",
+                                              "previous"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "still_owed": {
+                                            "type": "object",
+                                            "properties": {
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "previous": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "value",
+                                              "previous"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "overdue": {
+                                            "type": "object",
+                                            "properties": {
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "previous": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "value",
+                                              "previous"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "signed": {
+                                            "type": "object",
+                                            "properties": {
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "previous": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "value",
+                                              "previous"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          "invoices_sent": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "overdue_clients": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "contracts_won": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "clients": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "projects": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "workspaces": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          },
+                                          "other_currency": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          },
+                                          "limited": {
+                                            "type": "boolean"
+                                          },
+                                          "invoices_left_out": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          }
+                                        },
+                                        "required": [
+                                          "received",
+                                          "invoiced",
+                                          "still_owed",
+                                          "overdue",
+                                          "signed",
+                                          "invoices_sent",
+                                          "overdue_clients",
+                                          "contracts_won",
+                                          "clients",
+                                          "projects",
+                                          "workspaces",
+                                          "other_currency",
+                                          "limited",
+                                          "invoices_left_out"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "weekly": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "week_start": {
+                                          "type": "string",
+                                          "format": "date"
+                                        },
+                                        "received": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "partial": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "week_start",
+                                        "received",
+                                        "partial"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "maxItems": 5
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "title",
+                                  "subtitle",
+                                  "connected",
+                                  "href",
+                                  "setup_href",
+                                  "figures",
+                                  "weekly"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "period",
+                            "as_of",
+                            "coverage",
+                            "totals",
+                            "series",
+                            "sources"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
                     "as_of",
-                    "lines"
+                    "lines",
+                    "revenue"
                   ],
                   "additionalProperties": false
                 }
@@ -97968,6 +99141,105 @@
                         "prefill"
                       ],
                       "additionalProperties": false
+                    },
+                    "document_checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "complete",
+                              "needs_review"
+                            ]
+                          },
+                          "message": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "findings": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "upload": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "approved": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "difference": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "why": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "upload",
+                                "approved",
+                                "difference",
+                                "why"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 12
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "status",
+                          "message",
+                          "findings"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 12
                     }
                   },
                   "required": [
@@ -139357,7 +140629,9 @@
                                       "weekly_client_sections",
                                       "delivery_progress_observation",
                                       "native_station_projection",
-                                      "invoice_usage_check"
+                                      "invoice_usage_check",
+                                      "pmo_signed_sow",
+                                      "pmo_change_request"
                                     ]
                                   }
                                 },
