@@ -152,3 +152,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 10:24 Design engineer decided (P1): the Finance launcher starts the station lines as the FL boards draw (Ledger, Management accounts, Fixed assets, Schedules, Payroll, Business-unit report, Cash forecast). Reverses menu_lines hiding finance-* lines; tell the backend developer in the PR.
 - 10:43 Paused the launcher change (nothing pushed): design engineer questioning whether the backend developer's report-first launcher is right. Awaiting decision.
 - 10:47 Design engineer decided: keep the backend developer's report-first Finance launcher. Our station lines connect into his monthly report page (missing inputs and decisions open the matching stations).
+- 10:50 Design engineer: we build the hub-to-stations connection ourselves (backend developer busy). Drawing FL1 monthly hub boards first (5 boards, desktop+phone) on the Finance canvas.
