@@ -3,9 +3,9 @@
 The state is derived each time from the records: the stage's milestone and hand-off, the preparation, the invoice, its issue,
 and the cash Finance allocated to it. Nothing is stored, so it cannot drift from them.
 
-Ready to prepare · Draft · Sent (with its due date) · Overdue (with the days) · Part paid · Paid. A stage that cannot be billed
+Ready to prepare · Draft · Issued · Sent (with its due date) · Overdue (with the days) · Part paid · Paid. A stage that cannot be billed
 yet is Not due yet; a balance that cannot be read is Awaiting verification (unknown is never zero). An invoice is due on its date,
-or on the day it was sent when that is later, and is overdue from the next day while it is unpaid; there is no payment window.
+or on the day of issue when that is later, and is overdue from the next day while it is unpaid; there is no payment window.
 """
 from datetime import date
 from decimal import Decimal
@@ -16,11 +16,12 @@ from django.utils import timezone
 from apps.core.read_budget import ReadBudget
 from apps.documents.contracts import digest
 
-from . import signed_billing
+from . import invoice_numbers, signed_billing
+from .invoice_numbers import reference
 from .models import BillingCoverage, Invoice, InvoiceReview
 
 
-LABELS = {'waiting': 'Not due yet', 'ready': 'Ready to prepare', 'draft': 'Draft', 'sent': 'Sent', 'overdue': 'Overdue',
+LABELS = {'waiting': 'Not due yet', 'ready': 'Ready to prepare', 'draft': 'Draft', 'issued': 'Issued', 'sent': 'Sent', 'overdue': 'Overdue',
           'part_paid': 'Part paid', 'paid': 'Paid', 'voided': 'Voided', 'unknown': 'Awaiting verification'}
 ALERT_LIMIT = 20
 
@@ -45,7 +46,7 @@ def state(code, *, detail='', due_date=None, days_overdue=None, paid=None, owed=
 
 
 def of_invoice(invoice, as_of=None, *, budget=None, balance=None, amounts=True):
-    """Draft until it is sent; then Sent, Overdue, Part paid or Paid from the cash Finance allocated to it."""
+    """Keep registration, confirmed client dispatch and settlement distinct."""
     from .project_money import balance as read_balance
 
     as_of = as_of or timezone.localdate()
@@ -72,6 +73,8 @@ def of_invoice(invoice, as_of=None, *, budget=None, balance=None, amounts=True):
     when = f'Due {_date(due)}.' if due else 'No due date is recorded.'
     if paid > 0:
         return state('part_paid', detail=f'{when}{part}', due_date=due, paid=shown(paid), owed=shown(owed))
+    if invoice_numbers.sent_on(invoice) is None:
+        return state('issued', detail='No client send confirmed. ' + when, due_date=due, paid=shown(paid), owed=shown(owed))
     return state('sent', detail=when, due_date=due, paid=shown(paid), owed=shown(owed))
 
 
@@ -84,13 +87,6 @@ def current(attached):
     issued = [row for row in live if getattr(row, 'invoiceissue', None) is not None]
     rows = issued or live
     return max(rows, key=lambda row: row.pk) if rows else None
-
-
-def reference(invoice):
-    """The invoice's client-facing number once issued (PSL-INV-<year>-<number>); a draft shows its preparation reference."""
-    from .invoice_numbers import of_invoice
-
-    return of_invoice(invoice) or invoice.reference
 
 
 def ready_text(row, currency, *, amounts=True):
@@ -144,7 +140,7 @@ def _sent_paid(invoice, stage):
     if stage['state']['code'] == 'paid':
         last = cash.allocations(issue=issue).order_by('-created_at').values_list('created_at', flat=True).first()
         paid = timezone.localdate(last) if last else None
-    return timezone.localdate(issue.created_at), paid
+    return invoice_numbers.sent_on(invoice), paid
 
 
 def stage_list(case, *, amounts=True, as_of=None):
@@ -180,7 +176,7 @@ def _facts(case, coverage, value, rows, amounts):
     totals = {'contract': None, 'invoiced': None, 'paid': None, 'left_to_invoice': None}
     if amounts:
         sent = [(invoice, stage) for _, invoice, stage in rows
-                if invoice is not None and stage['state']['code'] in ('sent', 'overdue', 'part_paid', 'paid', 'unknown')]
+                if invoice is not None and stage['state']['code'] in ('issued', 'sent', 'overdue', 'part_paid', 'paid', 'unknown')]
         cents = lambda amount: amount.quantize(Decimal('0.01'))
         contract = Decimal(value['total'])
         invoiced = cents(sum((invoice.amount for invoice, _ in sent), Decimal(0)))
@@ -240,8 +236,8 @@ def alerts(actor):
                          'subject': workspace_name(case), 'detail': ready_text(row, value['currency']),
                          'url': reverse('design_project', args=[case.pk]), 'group': 'action', 'at': at, 'target_kind': 'invoice_ready',
                          'api_url': f'/api/v1/projects/{case.pk}'})
-    sent = (Invoice.objects.filter(case__in=cases.values('pk'), invoiceissue__isnull=False, due_date__lt=today)
-            .select_related('case', 'invoiceissue', 'preparation__coverage').order_by('-pk')[:ALERT_LIMIT * 2])
+    issued = Invoice.objects.filter(case__in=cases.values('pk'), invoiceissue__isnull=False, due_date__lt=today)
+    sent = invoice_numbers.with_register(issued).select_related('case', 'preparation__coverage').order_by('-pk')[:ALERT_LIMIT * 2]
     for invoice in sent:
         try:
             preparation_access(actor, invoice.preparation)

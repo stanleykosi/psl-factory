@@ -218,6 +218,15 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertIsNone(detail['amounts']['tax'])
         self.assertTrue(detail['pdf'])
         self.assertIsNone(detail['delivery']['latest'])
+        def project_stage(position):
+            rows = self.client.get(f'/api/v1/projects/{c.pk}/money').json()['items']
+            matches = [r for r in rows if r['stage_position']==position and r['contract_stage']]
+            self.assertEqual(len(matches), 1)
+            return matches[0]
+        self.assertEqual(project_stage(2)['invoices'][0]['reference'],first)
+        self.assertEqual(project_stage(2)['state']['code'],'issued')
+        self.assertIsNone(invoice_state.billing(c)[0][1]['sent_on'])
+
         send = dict(action='email',revision=detail['delivery']['revision'])
         self.assertEqual(self.client.post(url+'/send',{**send,'address':'stranger@example.test'},
                          content_type='application/json').status_code,422)
@@ -229,6 +238,8 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
             emailed = invoice_sends.InvoiceSend.objects.get(pk=response.json()['id'])
             self.assertEqual(self.client.post(url+'/send',send,content_type='application/json').status_code,409)
         self.assertEqual((emailed.status, emailed.kind, emailed.address, emailed.copy), ('sent', 'email', 'procurement@client.example', False))
+        self.assertEqual(project_stage(2)['state']['code'], 'sent')
+        self.assertEqual(invoice_state.billing(c)[0][1]['sent_on'], emailed.sent_on)
         self.assertEqual(len(mail.outbox), 1)
         message = mail.outbox[0]
         self.assertEqual((message.to, message.subject, message.from_email), (['procurement@client.example'], f'Invoice {first}', 'invoices@psl.invalid'))
@@ -324,7 +335,11 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual((number.number, number.replaces.number), (f'PSL-INV-{year}-0003', f'PSL-INV-{year}-0002'))
         self.assertEqual(invoice_state.of_invoice(second.invoice)['code'], 'voided')         # the original stays, Voided
         self.assertEqual(invoice_state.stage_list(c)[0]['invoice_reference'], number.number)
-        self.assertEqual(invoice_state.stage_list(c)[0]['state']['code'], 'sent')
+        self.assertEqual(invoice_state.stage_list(c)[0]['state']['code'], 'issued')
+        self.assertIsNone(invoice_state.billing(c)[0][0]['sent_on'])
+        row = project_stage(1)
+        self.assertEqual({i['reference']: i['state']['code'] for i in row['invoices']},
+                         {number.number:'issued',number.replaces.number:'voided'})
         self.assertIn(f'Replaces invoice PSL-INV-{year}-0002', text_of(invoice_sends.pdf(member, c.pk, third.pk)[1]))
         with self.assertRaisesMessage(ValidationError, 'voided'):
             invoice_sends.record_sent(lead, c.pk, second.pk, 'by_hand', 'Client', today)

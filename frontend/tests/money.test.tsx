@@ -167,10 +167,10 @@ const ITEMS = [
 ];
 
 /** The mock's project and money reads with the billing stages and money items this test names. */
-function serve(billing: unknown[] | null, items: unknown[] | 'mock' = ITEMS, record?: unknown) {
+function serve(billing: unknown[] | null, items: unknown[] | 'mock' = ITEMS, record?: unknown, limited = false) {
   respond = (url) => {
     const real = fromMock(url, persona);
-    if (url.pathname.endsWith('/money') && items !== 'mock' && real.status === 200) return real.clone().json().then((body: Body) => json(200, { ...body, items, as_of: '2027-04-19T08:10:00Z' }));
+    if (url.pathname.endsWith('/money') && items !== 'mock' && real.status === 200) return real.clone().json().then((body: Body) => json(200, { ...body, items, limited, as_of: '2027-04-19T08:10:00Z' }));
     if (/\/projects\/[^/]+$/.test(url.pathname) && billing && real.status === 200) {
       return real.clone().json().then((body: { facts: Body }) => json(200, { ...body, facts: { ...body.facts, finance: { stages: billing.length, delivered: 0, next: null, limited: false, billing, ...(record === undefined ? {} : { record }) } } }));
     }
@@ -337,9 +337,48 @@ describe('Unknown is not zero, and no money is shown when the API sends none', (
   });
 });
 
+const SERVICE = item(4, {
+  key: 'invoice-31', contract_stage: false, stage_position: null, amount: '2150.00', due_date: null,
+  invoices: [{ id: 31, reference: 'PSL-INV-2026-0001', version: 1, currency: 'NGN', paid: '0.00', owed: '2150.00',
+    status: 'Issued', at: '2026-12-12T13:00:00Z', api_url: `/api/v1/projects/${uuidOf('P-0101')}/billing-invoices/31`,
+    state: state('issued', 'Issued', 'No client send confirmed.') }],
+});
+
+describe('invoices that do not belong to the signed stages', () => {
+  it('opens the registered service bill without a signed schedule or a false send', async () => {
+    serve([], [SERVICE]);
+    await open();
+    const list = within(screen.getByRole('region', { name: 'Project invoices' }));
+    expect(list.getByRole('link', { name: 'PSL-INV-2026-0001' }).getAttribute('href')).toBe(`/finance/invoices/${uuidOf('P-0101')}/31`);
+    expect(list.getByText('No client send confirmed')).toBeTruthy();
+    expect(list.getByText('Issued')).toBeTruthy();
+    expect(text()).toContain('Paid₦0');
+    expect(text()).toContain('Still owed₦2,150');
+    expect(text()).not.toContain('No billing record yet');
+    expect(stages()).toHaveLength(0);
+  });
+
+  it('keeps the register alongside a signed agreement without duplicating its invoice', async () => {
+    serve(BILLING, [...ITEMS, SERVICE]);
+    await open();
+    expect(stages()).toHaveLength(3);
+    const list = screen.getByRole('region', { name: 'Project invoices' });
+    expect(list.textContent).toContain('PSL-INV-2026-0001');
+    expect(list.textContent).not.toContain('INV-0002');
+    expect(within(panel()).getAllByRole('link', { name: 'INV-0002' })).toHaveLength(1);
+  });
+
+  it('distinguishes an incomplete read from an empty register', async () => {
+    serve([], [], undefined, true);
+    await open();
+    expect(text()).toContain('Only part of this project');
+    expect(text()).not.toContain('No billing record yet');
+  });
+});
+
 describe('before there is a record', () => {
   it('a project with no signed SOW says so and shows no stage', async () => {
-    serve([]);
+    serve([], []);
     await open();
     expect(within(panel()).getByRole('heading', { level: 2 }).nextElementSibling!.textContent).toBe("It's created when the client signs the SOW.");
     expect(panel().textContent).toContain("No billing record yet.It's created when the client signs the SOW.");

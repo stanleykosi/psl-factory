@@ -1,6 +1,6 @@
 """Exact bank receipt capture, independent verification and allocation."""
 from django.core.exceptions import PermissionDenied, ValidationError
-from apps.finance import bank_receipt_capture as domain, bank_receipt_views as forms, cash, cash_reported_amount, corrections
+from apps.finance import bank_receipt_capture as domain, bank_receipt_views as forms, cash, cash_reported_amount, corrections, invoice_numbers
 from apps.finance.models import CashReceipt, CashReversal, CashVerification
 from apps.identity.services import require
 
@@ -63,7 +63,7 @@ def options(http, case_id, issue_id):
     latest = (CashReceipt.objects.filter(case=case, payload__customer=customer).order_by('-pk')[:12]
               if actions.intersection({'finance.cash.record', 'finance.cash.verify', 'finance.cash.allocate'}) else [])
     return {'revision': case.revision, 'issue_id': issue.pk, 'customer': customer, 'currency': issue.invoice.currency,
-            'reference': issue.invoice.reference, 'issue_amount': format(issue.invoice.amount, 'f'),
+            'reference': invoice_numbers.reference(issue.invoice), 'issue_amount': format(issue.invoice.amount, 'f'),
             'remaining_due': None if corrections.unresolved(issue) else format(cash.open_amount(issue), 'f'),
             'reporting_hold': hold,
             'basis': issue.invoice.amount_basis, 'bank_source': source, 'can_report': may_report,

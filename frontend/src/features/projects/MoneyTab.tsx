@@ -13,7 +13,7 @@ import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
 import { clientOf, type Journey } from './model';
-import { approverList, contractBasis, signedSource, stageAmount, stageRows, stateTag, weekdayDate, type BillingRecord, type MoneyItem, type StageRow } from './moneyModel';
+import { approverList, contractBasis, documentHref, signedSource, stageAmount, stageRows, stateTag, weekdayDate, type BillingRecord, type MoneyInvoice, type MoneyItem, type StageRow } from './moneyModel';
 import { useMoney } from './useMoney';
 
 import './money.css';
@@ -99,7 +99,7 @@ const names = (rows: StageRow[]) => rows.map((r) => r.name).join(', ');
 function Summary({ title, rows, asOf, record, base }: { title: string; rows: StageRow[]; asOf: string | undefined; record: BillingRecord | null; base: string }) {
   // A total shows only when the API sends it; a null one adds nothing, and nothing is worked out here.
   const total = (amount: string | null | undefined) => (record && amount ? stageAmount(amount, record.currency) : undefined);
-  const invoiced = rows.filter((r) => ['sent', 'part_paid', 'overdue', 'paid'].includes(r.state.code));
+  const invoiced = rows.filter((r) => ['issued', 'sent', 'part_paid', 'overdue', 'paid'].includes(r.state.code));
   const paid = rows.filter((r) => r.state.code === 'paid');
   const overdue = rows.filter((r) => r.state.code === 'overdue');
   const left = rows.filter((r) => r.state.code === 'waiting' || r.state.code === 'ready');
@@ -249,6 +249,43 @@ function Row({ term, action, children }: { term: string; action?: ReactNode; chi
   );
 }
 
+/** Service work and prior versions have their own invoice records, outside the signed-stage summary. */
+function ProjectInvoices({ invoices, limited }: { invoices: MoneyInvoice[]; limited: boolean }) {
+  if (!invoices.length && !limited) return null;
+  return (
+    <section className="money__record money__register" aria-label="Project invoices">
+      <div className="money__recordhead">
+        <strong>Project invoices</strong>
+        <Link href="/finance/payments">Invoices and payments</Link>
+      </div>
+      {limited && <p className="money__note" role="status">Only part of this project’s records could be checked. Search Invoices and payments for a specific bill.</p>}
+      {invoices.length > 0 && (
+        <ul className="money__stages">
+          {invoices.map((invoice) => {
+            const document = documentHref(invoice.api_url);
+            const state = invoice.state;
+            const tag = state && stateTag(state);
+            return (
+              <li className="money__bill" key={invoice.id}>
+                <div className="money__billname">
+                  {document ? <Link href={document}>{invoice.reference}</Link> : <strong>{invoice.reference}</strong>}
+                  <span className="money__sub">Created {weekdayDate(invoice.at) ?? <Unknown />}</span>
+                </div>
+                <div className="money__billstate">
+                  {tag ? <span className={`money__tag money__tag--${tag.tone}`}>{tag.text}</span> : invoice.status}
+                  {state?.code === 'issued' && <span className="money__sub">No client send confirmed</span>}
+                </div>
+                <div className="money__billvalue"><span className="money__sub">Paid</span>{stageAmount(invoice.paid, invoice.currency) ?? <Unknown />}</div>
+                <div className="money__billvalue"><span className="money__sub">Still owed</span>{stageAmount(invoice.owed, invoice.currency) ?? <Unknown />}</div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** /projects/<case_id>/money inside the project page's tab panel. */
 export function MoneyTab({ journey, base }: { journey: Journey; base: string }) {
   const { money, retryMoney } = useMoney(journey.case_id);
@@ -260,7 +297,17 @@ export function MoneyTab({ journey, base }: { journey: Journey; base: string }) 
   if (money.status === 'error' && !noAccess && billing.length === 0) {
     return <WorkErrorCard message="We couldn’t load this project’s money. Your work is safe; nothing was changed." error={money.error} onRetry={() => void retryMoney()} />;
   }
+  const items = money.status === 'ready' ? money.money.items : [];
+  const limited = money.status === 'ready' && money.money.limited;
+  const rows = stageRows(billing, items);
+  const linked = new Set(rows.map((row) => row.document).filter(Boolean));
+  const invoices = items.flatMap((item) => item.invoices).filter((invoice) => {
+    const href = documentHref(invoice.api_url);
+    return !href || !linked.has(href);
+  });
+  const register = <ProjectInvoices invoices={invoices} limited={limited} />;
   if (billing.length === 0) {
+    if (invoices.length || limited) return register;
     if (noAccess) {
       return (
         <section className="psl-panel money__noaccess" aria-label="No access">
@@ -277,12 +324,13 @@ export function MoneyTab({ journey, base }: { journey: Journey; base: string }) 
     );
   }
 
-  const items = money.status === 'ready' ? money.money.items : [];
-  const rows = stageRows(billing, items);
   return (
-    <div className="money__body">
-      <BillingRecord journey={journey} rows={rows} items={items} base={base} />
-      <Summary title={journey.title} rows={rows} asOf={money.status === 'ready' ? money.money.as_of : undefined} record={journey.facts.finance?.record ?? null} base={base} />
-    </div>
+    <>
+      <div className="money__body">
+        <BillingRecord journey={journey} rows={rows} items={items} base={base} />
+        <Summary title={journey.title} rows={rows} asOf={money.status === 'ready' ? money.money.as_of : undefined} record={journey.facts.finance?.record ?? null} base={base} />
+      </div>
+      {register}
+    </>
   );
 }

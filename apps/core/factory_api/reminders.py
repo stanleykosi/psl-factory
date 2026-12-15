@@ -12,7 +12,7 @@ from apps.core.evidence_access import public_evidence
 from apps.core.models import ClientContactRevision
 from apps.core.services import lock_case
 from apps.core.views import accessible_case
-from apps.finance import reminders
+from apps.finance import invoice_numbers, reminders
 from apps.finance.reminder_views import DraftForm
 from apps.identity.services import active_case_grants, require
 from apps.policy import impact
@@ -170,7 +170,7 @@ def detail(http, case_id, issue_id):
             hold = 'A configured Finance sender can release the saved draft.'
         except ValidationError as exc:
             hold = exc.messages[0]
-    return {'revision': case.revision, 'issue_id': issue.pk, 'reference': issue.invoice.reference,
+    return {'revision': case.revision, 'issue_id': issue.pk, 'reference': invoice_numbers.reference(issue.invoice),
             'balance': {**{name: balance[name] for name in ('currency', 'amount_basis', 'owed')},
                         'due_date': balance['due_date'] or None},
             'recipient': {'id': contact.pk, 'name': contact.name, 'email': contact.email} if contact else None,

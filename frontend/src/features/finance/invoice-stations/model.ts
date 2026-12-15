@@ -72,12 +72,12 @@ export function headerOf(r: Readback, correcting: boolean) {
 export const stageText = (inv: Invoice) => (inv.stage ? `${inv.stage.name} · ${inv.stage.percent}% of the fee` : inv.line);
 
 /** The paid station's state in the board's words, from the read's plain invoice state. */
-export function paidState(r: Readback): { kind: 'sent' | 'overdue' | 'part_paid' | 'paid' | 'voided' | 'unknown' | 'none'; overdue: boolean } {
+export function paidState(r: Readback): { kind: 'issued' | 'sent' | 'overdue' | 'part_paid' | 'paid' | 'voided' | 'unknown' | 'none'; overdue: boolean } {
   const s = r.paid.state;
   if (!s) return { kind: 'none', overdue: false };
   const paidSome = s.paid !== null && Number(s.paid) > 0;
   if (s.code === 'overdue') return { kind: paidSome ? 'part_paid' : 'overdue', overdue: true };
-  if (s.code === 'part_paid' || s.code === 'paid' || s.code === 'voided' || s.code === 'unknown') return { kind: s.code, overdue: false };
+  if (s.code === 'issued' || s.code === 'part_paid' || s.code === 'paid' || s.code === 'voided' || s.code === 'unknown') return { kind: s.code, overdue: false };
   return { kind: 'sent', overdue: false };
 }
 
