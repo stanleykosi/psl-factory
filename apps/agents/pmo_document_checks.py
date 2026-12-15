@@ -15,6 +15,7 @@ from django.utils import timezone
 from pypdf.errors import PyPdfError
 
 from adapters import case_uploads, openrouter, upload_text
+from adapters import commercial_client_response as witness_contract
 from apps.core.models import Evidence
 from apps.core.services import event
 from apps.documents.contracts import digest
@@ -59,6 +60,9 @@ def enqueue(upload, **subject):
 
 def queue_signed(upload, witness):
     """A supported proof is checked independently of recording or signing it."""
+    if (witness.kind != witness_contract.KIND or upload.case_id != witness.case_id
+            or upload.actor_id != witness.created_by_id):
+        raise PermissionDenied
     if PurePath(upload.name).suffix.lower() in FILE_TYPES:
         return enqueue(upload, witness=witness)
 
@@ -99,9 +103,10 @@ def source_records(check, actor, *, siblings=()):
     if check.witness_id:
         value, response = commercial_client_response.read(actor, case, check.witness)
         latest = commercial_client_response.latest(case)
+        if any(not matches_proof(row.upload, value['proofs']) for row in (check, *siblings)):
+            raise PermissionDenied
         if (response.kind != 'signed' or response.revision.dossier.current_id != response.revision_id
-                or not latest or latest.pk != check.witness_id
-                or any(not matches_proof(row.upload, value['proofs']) for row in (check, *siblings))):
+                or not latest or latest.pk != check.witness_id):
             raise ValidationError(STALE)
         return response.document_version, None
 
@@ -317,6 +322,11 @@ def readback(actor, *, witness=None, version=None):
     checks = PMODocumentCheck.objects.filter(witness=witness, change_version=version)
     if version is not None:
         checks = checks.filter(upload__actor=actor, upload__case_id=version.change.case_id)
+    elif witness.kind == witness_contract.KIND:
+        # Older rows may predate queue validation. A file name is private too.
+        checks = checks.filter(upload__actor_id=witness.created_by_id, upload__case_id=witness.case_id)
+    else:
+        return []
     rows = list(checks.select_related('upload__case', 'witness', 'change_version').order_by('-pk')[:12])
     if not rows:
         return []

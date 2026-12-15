@@ -10,6 +10,7 @@ from django.db.migrations.loader import MigrationLoader
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.utils import timezone
 
+from adapters import commercial_client_response as witness_contract
 from apps.agents import pmo_document_checks as checks
 from apps.agents.models import CaseUpload, PMODocumentCheck
 from apps.agents.specialists import validate_selection
@@ -73,6 +74,21 @@ class DocumentFixture:
 
 
 class DocumentClaims(DocumentFixture, TestCase):
+    def test_signed_file_belongs_to_the_recorders_project_even_on_older_rows(self):
+        other, other_case = setup_case(username='other-recorder')
+        witness = add_evidence(self.actor, self.case.pk, witness_contract.KIND,
+                               'Synthetic legacy reference', 'synthetic:previous-witness')
+        for index, (actor, case) in enumerate(((self.actor, other_case), (other, self.case))):
+            upload = CaseUpload.objects.create(case=case, actor=actor, name='unrelated.pdf', size=10,
+                                               key=str(index + 4) * 64, sha256='6' * 64)
+            with self.assertRaises(PermissionDenied):
+                checks.queue_signed(upload, witness)
+            # Reproduce an inconsistent historical relationship without authorising it.
+            PMODocumentCheck.objects.create(upload=upload, witness=witness)
+        with self.assertNumQueries(1):
+            self.assertEqual(checks.readback(self.actor, witness=witness), [])
+        self.assertEqual(PMODocumentCheck.objects.filter(witness=witness).count(), 2)
+
     def test_earlier_result_is_preserved_without_reusing_unverified_findings(self):
         job = checks.queue_change(self.upload, self.version)
         # The first deployed result had no upload digest or model approval reference.
