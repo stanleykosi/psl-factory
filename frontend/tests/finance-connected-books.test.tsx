@@ -66,6 +66,46 @@ it('compares posted income by line without adding it to customer sales or treati
   expect(screen.queryByText('₦295.00')).toBeNull();
 });
 
+const postedSales = {
+  ...books, has_layout:true, schedules:[],
+  sales_review:{pin:'sales-proof',count:23,carried:4,accepted:false,message:'Check these 23 entries.',
+    products:['lending','it'],units:['Bank','IT Services']},
+};
+const salesInput = [{...inputs[0],source:'sales',title:'Sales earned',version:2,prior:'50',status:'ready'}];
+
+it('asks for sales descriptions only by choice and holds confirmation during the month',async()=>{
+  vi.stubGlobal('fetch',async()=>reply({inputs:salesInput,checks:[],books:{...postedSales,complete:false}}));
+  render(<Generate {...props} kind="units"/>);
+  fireEvent.click(await screen.findByRole('button',{name:/Sales by customer and unit.*23 entries/i}));
+  expect(screen.getByText('Check these 23 entries.')).toBeTruthy();
+  const include=screen.getByLabelText(/Include the sales descriptions/) as HTMLInputElement;
+  expect(include.checked).toBe(false);
+  fireEvent.click(include);
+  expect(screen.getByText(/Keep this file in Finance/)).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Download sales for review'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Confirm sales breakdown'})).toBeNull();
+  expect(screen.getByText(/Refresh the books after month end/)).toBeTruthy();
+});
+
+it('requires a sales file, supporting note and explicit review before replacing the shared version',async()=>{
+  vi.stubGlobal('fetch',async()=>reply({inputs:salesInput,checks:[],books:postedSales}));
+  render(<Generate {...props} kind="accounts"/>);
+  fireEvent.click(await screen.findByRole('button',{name:/Sales by customer and unit/i}));
+  const accept=screen.getByRole('button',{name:'Confirm sales breakdown'}) as HTMLButtonElement;
+  expect(accept.disabled).toBe(true);
+  const check=screen.getByLabelText(/I checked the customers/) as HTMLInputElement;
+  expect(check.disabled).toBe(true);
+  expect(screen.getByText(/replaces sales version 2/)).toBeTruthy();
+  const file=new File(['reviewed'], 'checked.xlsx',{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const upload=check.closest('section')!.querySelector('input[type="file"]')!;
+  fireEvent.change(upload,{target:{files:[file]}});
+  await waitFor(()=>expect(check.disabled).toBe(false));
+  fireEvent.click(check);
+  expect(accept.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Review note or supporting record'),{target:{value:'Checked evidence'}});
+  expect(accept.disabled).toBe(false);
+});
+
 it('keeps ordinary file intake available without a connection or grant',async()=>{
   vi.stubGlobal('fetch',async()=>reply({inputs,checks:[]}));
   render(<Generate {...props} kind="forecast"/>);

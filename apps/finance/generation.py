@@ -243,6 +243,8 @@ class Run:
             if not b or s in self.withheld_ledger:
                 continue
             names, source_rows = report_invoices.source_rows(s,b,inputs.columns(s),self.rows[s])
+            if s=='sales' and s in self.ledger:
+                names = names + ['posted_date','posted_amount']
             for index,r in enumerate(source_rows):
                 page,offset = divmod(index,5000)
                 n = offset+3
@@ -250,7 +252,7 @@ class Run:
                     sheet = 'Source '+s+(' '+str(page+1) if page else '')
                     self.layout.row(sheet,1,[inputs.SPECS[s][0],f'v{b.version}',b.sha256],True)
                     self.layout.row(sheet,2,names,True)
-                self.layout.row(sheet,n,[Decimal(r[k]) if r.get(k) and k in ('amount','tax','quantity','rate','received','weight','issued_gross')
+                self.layout.row(sheet,n,[Decimal(r[k]) if r.get(k) and k in ('amount','tax','quantity','rate','received','weight','issued_gross','posted_amount')
                                          else r.get(k,'') for k in names])
         # The linked amount is already included in sales. Keep its calculation
         # and the two classifications on a supporting sheet for the reviewer.

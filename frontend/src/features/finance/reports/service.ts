@@ -35,6 +35,32 @@ export function confirmBooks(case_id:string, period:string, kind:Kind, body:Ledg
     params: {path:{ case_id, period, kind }, ...csrfHeader}, body,
   }));
 }
+type SalesKind = 'accounts'|'units';
+export async function downloadSales(case_id:string, period:string, kind:SalesKind, pin:string, descriptions:boolean) {
+  const data = await call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/sales-sheet/{kind}',{
+    params:{path:{case_id,period,kind},...csrfHeader},body:{pin,descriptions},parseAs:'blob',cache:'no-store',
+  }));
+  const url=URL.createObjectURL(data as unknown as Blob);
+  try {
+    const a=document.createElement('a');
+    a.href=url;
+    a.download='sales-review-'+period+'.xlsx';
+    a.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function confirmSales(case_id:string, period:string, kind:SalesKind, pin:string, prior:string, note:string, file:File) {
+  const body={pin,prior,note,coverage:'all-postings-reviewed' as const};
+  const form=new FormData();
+  Object.entries(body).forEach(([key,value])=>form.append(key,value));
+  form.append('file',file);
+  return call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/sales-review/{kind}',{
+    params:{path:{case_id,period,kind},...csrfHeader},body:{...body,file:file.name},bodySerializer:()=>form,
+  }));
+}
+
 export function installLayout(case_id:string, file:File) {
   const form = new FormData();
   form.append('file',file);

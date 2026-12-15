@@ -36,6 +36,8 @@ ROUTES = (
     ('finance/reports/<uuid:case_id>/month/<str:period>/invoice-register', finance_reports.register, finance_reports.link_invoices),
     ('finance/reports/<uuid:case_id>/ledger-template', finance_reports.reference_layout),
     ('finance/reports/<uuid:case_id>/month/<str:period>/ledger/<str:kind>', finance_reports.confirm_books),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/sales-sheet/<str:kind>', finance_reports.sales_sheet),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/sales-review/<str:kind>', finance_reports.sales_review),
     ('finance/reports/<uuid:case_id>/month/<str:period>/generate/<str:kind>', finance_reports.readiness, finance_reports.generate),
     ('finance/reports/<uuid:case_id>/month/<str:period>/coordinate/<str:kind>', finance_reports.progress, finance_reports.coordinate),
     ('finance/reports/<uuid:case_id>/edition/<int:edition_id>', finance_reports.report, finance_reports.review),
@@ -500,7 +502,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.127.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.128.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,
