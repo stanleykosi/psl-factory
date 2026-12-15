@@ -14,12 +14,13 @@ from apps.core.workbench import granted
 from apps.documents.contracts import digest
 from apps.identity import role_work
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases
-from . import chat_assignment_list, chat_assignments
+from . import chat_assignment_list, chat_assignments, chat_client_payments, chat_invoice_readiness
 from . import chat_issue_overview as issues, chat_payment_overview as payments, chat_project_overview as projects
-from .chat_types import Reply, link, metric
+from .chat_types import Reply, link, metric, money
 from .department_context import work_definitions
 
-OVERVIEWS = {'assignments': chat_assignment_list, 'issues': issues, 'balances': payments, 'projects': projects}
+OVERVIEWS = {'assignments': chat_assignment_list, 'issues': issues, 'balances': payments, 'projects': projects,
+             'client_payments': chat_client_payments, 'invoice_readiness': chat_invoice_readiness}
 NEXT = {'more', 'next', 'next items', 'show more', 'the rest', 'what else', 'show the rest'}
 SIZE = 6
 
@@ -33,6 +34,10 @@ def first_name(actor):
 
 def _intent(question, previous, persona=''):
     q = ' '.join(re.sub(r"[^\w#]+", ' ', question.casefold()).split())
+    if persona == 'chidi' and chat_client_payments.request(q, previous):
+        return 'client_payments'
+    if persona == 'chidi' and chat_invoice_readiness.request(q, previous):
+        return 'invoice_readiness'
     if chat_assignment_list.request(q, previous):
         return 'assignments'
     if persona == 'tola' and issues.request(q, previous):
@@ -225,6 +230,12 @@ def _finance(conversation, cases, allowed, items):
                            f"{TITLES[job.kind]} · {job.period} · {workspace_name(job.case)} — {note}",
                            url='/finance/reports?' + query, action=f"Check {TITLES[job.kind]} inputs for {job.period}",
                            kind='report'))
+    stages, incomplete = chat_invoice_readiness.available(conversation, cases)
+    limited |= incomplete
+    for stage in stages:
+        items.append(_item('Next', 'Ready to prepare an invoice · ' + stage['text'],
+                           url=f"/projects/{stage['case_id']}/money", action=chat_invoice_readiness.QUESTION,
+                           kind='invoice_ready'))
     invoices, _, cursor, partial = payments_overview.page(
         actor, cases.filter(pk__in=granted(actor, ['finance.read'])), '', '', None, timezone.localdate())
     for row in invoices:
@@ -233,12 +244,15 @@ def _finance(conversation, cases, allowed, items):
         if row['key'] == 'unknown':
             status = 'Verify the balance'
         elif row['age_days']:
-            status = f"{row['age_days']} days overdue"
+            status = f"{row['age_days']} day{'s' if row['age_days'] != 1 else ''} overdue"
         else:
             status = row['state']
+        if row['key'] != 'unknown' and row['owed'] is not None:
+            status += ' · ' + money(row['currency'], row['owed']) + ' outstanding'
         items.append(_item('Blocked' if row['key'] == 'unknown' or row['age_days'] else 'Waiting',
                            f"Invoice {row['reference']} · {row['workspace']} — {status}",
-                           url='/finance/payments', action='Show my invoices', kind='invoice'))
+                           url=row['records'], action='Show overdue invoices' if row['age_days'] else 'Show unpaid invoices',
+                           kind='invoice'))
     return limited or partial or cursor is not None
 
 

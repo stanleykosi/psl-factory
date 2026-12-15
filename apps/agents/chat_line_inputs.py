@@ -272,6 +272,28 @@ def finance(f, line):
     raise PermissionDenied
 
 
+def _check_period(f, line, data, period):
+    """A named month constrains the chosen source and stays visible on the confirmation."""
+    if line == 'finance-ppe/v1':
+        from apps.finance import ppe
+        ppe.readable(f.actor, f.case)
+        actual = ppe.exact(f.case, data['register_id'], 'ppe_register').payload['period_end'][:7]
+    elif line == 'finance-bu/v1':
+        from apps.workflows import factory_bu
+        actual = factory_bu.inputs_checked(f.actor, f.case, data['inputs'])[2]['period']
+    elif line == 'finance-schedules/v1' and data['kind'] == 'income':
+        from apps.finance import schedules
+        from apps.finance.models import FinanceRun
+        schedules.readable(f.actor, f.case)
+        actual = FinanceRun.objects.filter(case=f.case, kind='mapping', pk=data['parent_id']).values_list(
+            'result__period', flat=True).first()
+    else:
+        raise PermissionDenied
+    if actual != period:
+        raise Unavailable(f'I can’t verify this source for {period}. Choose a record for that month.')
+    f.facts.append(('Period', period))
+
+
 def selection(f, key, label, rows):
     return f.several(key, label, rows, limit=100)
 
@@ -498,6 +520,8 @@ def start(f):
                         inputs=dict(template_id=None, authorization_id=None, outcome_id=None, audience=None))
         elif line == INVOICE or line.startswith('finance-'):
             data = finance(f, line)
+            if period := f.state.get('requested_period'):
+                _check_period(f, line, data, period)
         else:
             data = pmo(f, line)
         body = dict(**common, case_id=str(f.case.pk), line=line, intake=data, background=True)

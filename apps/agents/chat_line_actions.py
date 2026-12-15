@@ -157,6 +157,31 @@ def work_ref(text):
         return int(result[1])
 
 
+def ledger_reference(text):
+    """An external reference is opaque. Even '#37' here cannot select factory work 37."""
+    match = re.fullmatch(r'(?:(?:please|chidi,?|can you|could you|would you) )*'
+                         r'(?:show|check|review|inspect)(?: me)? (?:the |this )?(ledger )?'
+                         r'reference\b(?: number)?\s*#?\s*([a-z0-9][a-z0-9_.:-]{0,99})',
+                         text.strip().rstrip('.!?'), re.I | re.ASCII)
+    if match and (match[1] or re.fullmatch(r'20\d\d-\d\d-\d+', match[2])):
+        return match[2]
+    return ''
+
+
+def _ledger_matches(actor, rows, reference):
+    from django.db.models import Exists, OuterRef
+    from django.db.models.fields.json import KeyTextTransform
+    from apps.finance.models import LedgerLineage
+
+    # Restrict discovery before offering any choice. A match still goes through
+    # bound() and the native ledger detail read before a packet can be shown.
+    allowed = granted(actor, ('case.read', 'finance.read', 'ledger.read', 'ledger.private.read'))
+    records = LedgerLineage.objects.filter(case_id=OuterRef('case_id'), identity=OuterRef('source_key'),
+                                           payload__source_reference=reference)
+    return rows.alias(source_key=KeyTextTransform('identity', 'request')).filter(
+        Exists(records), definition=LEDGER, case__in=allowed)
+
+
 def pmo_output(q, previous):
     """Resolve a named document or an unambiguous follow-up, never an arbitrary project's latest file."""
     from .chat_line_reports import WEEK, LEADERSHIP as LEADERSHIP_NAME
@@ -403,6 +428,9 @@ def current(conversation, state):
         return True
     options = state.get('option_works', [])
     line = state.get('line')
+    if options and state.get('ledger_reference'):
+        matches = _ledger_matches(conversation.actor, scope(conversation, LEDGER), state['ledger_reference'])
+        return line == LEDGER and matches.filter(pk__in=options).count() == len(options)
     return not options or cache_read(conversation, ('works', line, tuple(options)),
                                      lambda: scope(conversation, line).filter(pk__in=options).count() == len(options))
 
@@ -413,9 +441,35 @@ def title(row):
     return label if name in label else f'{name} · {label}'
 
 
+def _period_matches(actor, row, period):
+    if row.definition == ASSETS:
+        from apps.workflows import factory_ppe
+        register, _ = factory_ppe.source(row, actor)
+        return register.payload['period_end'][:7] == period
+    if row.definition == PRIVATE:
+        from apps.workflows import factory_bu
+        factory_bu.source(row, actor)
+        return row.request['scope']['period'] == period
+    if row.definition == ACCOUNTING:
+        from apps.workflows import factory_accounting
+        require(actor, row.case, 'finance.read')
+        source = factory_accounting.source_for(row)
+        return {r.get('period') for r in source.batch.rows} == {period}
+    return False
+
+
 def select(f):
     line = f.state.get('line')
     pk = f.state.get('work_id')
+    if not pk and line == PRIVATE:
+        # BU work is intentionally absent from general discovery. Do not list
+        # private projects or guess which aggregate belongs to this person.
+        if f.waiting == 'private_work':
+            pk = work_ref(f.text) or work_ref('work ' + f.text.strip())
+        if not pk:
+            f.ask('private_work', 'Which business-unit work number should I check? '
+                  'Use the number on the work item. I’ll check your access to that exact record.',
+                  suggestions=['Cancel'])
     if not pk:
         f.title = 'Follow work'
         queryset = scope(f.conversation, line)
@@ -424,6 +478,8 @@ def select(f):
             queryset = queryset.select_related('invoice__invoiceissue__number')
         if line:
             queryset = queryset.filter(definition=line)
+        if line == LEDGER and f.state.get('ledger_reference'):
+            queryset = _ledger_matches(f.actor, queryset, f.state['ledger_reference'])
         term = f.state.get('search', '')
         if f.waiting == 'work' and normal(f.text) not in NEXT | BACK | {'check again'} and ordinal(f.text) is None:
             term = f.text.strip()[:120]
@@ -452,6 +508,9 @@ def select(f):
             f.reply('I couldn’t find an existing bid response in this scope. Check the received file and team inputs '
                     'before preparing a response. I haven’t opened a new bid.', 'Bid response needed',
                     suggestions=['Show received bid document', 'Show bid team inputs'])
+        if not rows and f.state.get('ledger_reference'):
+            raise Unavailable('I can’t find that exact reference among the ledger checks I can open. '
+                              'Check the reference, or use the work number if capture is still pending.')
         if not rows:
             raise Unavailable('I couldn’t find matching work in these projects. Try another project or ask “What can I start?”')
         if f.waiting != 'work' and not term:
@@ -466,6 +525,9 @@ def select(f):
     row = bound(f.conversation, pk)
     if line and row.definition != line:
         raise PermissionDenied
+    if period := f.state.get('requested_period'):
+        if not _period_matches(f.actor, row, period):
+            raise Unavailable(f'I can’t verify this work for {period}. Choose a work number for that month.')
     f.title = title(row)
     f.case = row.case
     f.state.update(work_id=pk, line=row.definition, case_id=str(row.case_id))

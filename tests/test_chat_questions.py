@@ -164,6 +164,19 @@ class ProjectOverview(TestCase):
         Case.objects.create(tenant=self.home.tenant, kind='project', synthetic=True, title='New project')
         self.assertFalse(chat_operations.verified(first))
 
+    def test_read_grants_are_rechecked_after_the_project_list(self):
+        from apps.core.read_observation import is_observing
+        from apps.identity import teams
+        from apps.identity.team_models import StaffMembership
+
+        first = self.ask(self.room(self.lead), 'Show me our projects')
+        self.assertFalse(is_observing())
+        self.assertTrue(chat_operations.verified(first))
+        membership = StaffMembership.objects.get(case=self.home, user=self.lead, active=True)
+        teams.revoke(self.owner, self.home.pk, membership.pk, 'Project access removed')
+        self.assertFalse(chat_operations.verified(first))
+        self.assertFalse(is_observing())
+
     def test_project_and_member_scope_cannot_expand_to_the_whole_department(self):
         for user, scope in [(self.lead, 'project'), (self.member, 'department')]:
             answer = self.ask(self.room(user, scope), 'Show me our projects')

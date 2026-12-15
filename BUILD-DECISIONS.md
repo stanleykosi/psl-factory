@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Keep Finance observations separate from confirmed effects
+
+Use a confirmed delivery receipt to count a reminder. A draft, scheduled release or pending dispatch is insufficient. A QuickBooks payment is a separate observation until Finance confirms its allocation. Group amounts by currency and amount basis. Omit uncertain ages from overdue subtotals and label incomplete pages. A suggestion to follow up sorts the checked records and never contacts a client. Before starting invoice preparation, check the stage, signed terms, PMO handoff, actor and existing obligation again. Require the issuing and delivery steps independently.
+
 ## 15 December 2026 · Apply the assignment scope before paging
 
 A list of all staff assignments can have completed work or another department occupying the first page. Use one native queue for the staff dashboard and chat. Apply the narrower scope and active statuses before selecting the chat page. Retain the service’s decision checks and limit on queries. A list never supplies authority to act.

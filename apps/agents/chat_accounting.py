@@ -15,6 +15,7 @@ from .chat_line_inputs import project, project_candidates
 from .chat_line_tools import (
     Flow, Stop, Unavailable, attachment, cache_read, command_text, invoke, normal, read_pin,
 )
+from .chat_report_intents import MONTH, dates, today_local
 from .chat_types import Reply, link
 
 CANCEL = {'cancel', 'cancel it', 'cancel this', 'cancel request', 'never mind', 'nevermind', 'stop', 'start over'}
@@ -33,6 +34,25 @@ FIELDS = {
     'note': 'note', 'reason': 'note', 'source': 'source_id', 'adjustments': 'adjustment_ids',
 }
 FIELD = re.compile(r'(?:^|[\n;,]\s*)(' + '|'.join(FIELDS) + r')\s*[:=]\s*', re.I)
+MONTH_NAME = r'(?:(?:' + MONTH + r')(?: 20\d\d)?|(?:last|this|previous) month)'
+SPOKEN = r'(?:(?:please|can you|could you|would you|chidi) )*'
+
+
+def export_request(question):
+    """Only a request to supply a file may divert an explicit QuickBooks question from the books."""
+    return bool(re.fullmatch(SPOKEN + r'(?:load|upload|import|attach|submit) (?:my |our |the |this |a )?'
+                             r'(?:quick ?books|qbo) (?:trial balance )?(?:export|csv)(?: file)?(?: please)?',
+                             normal(command_text(question))))
+
+
+def _source_request(q):
+    if re.fullmatch(SPOKEN + r'(?:here (?:s|is)|i (?:have|ve got)|i am sending) (?:my |our |the |a )?'
+                    r'(?:' + MONTH_NAME + r' )?trial balance(?: (?:file|export|csv))?', q):
+        return 'upload'
+    if re.fullmatch(SPOKEN + r'(?:line up|align|match) (?:my |our |the |this )?(?:' + MONTH_NAME +
+                    r' )?trial balance (?:to|with|against) (?:the |our )?(?:accounts? )?workbook', q):
+        return 'map'
+    return ''
 
 
 def _intent(question, prior):
@@ -41,8 +61,21 @@ def _intent(question, prior):
         return 'answer'
     if prior.get('asking') and (q in CANCEL or q.startswith('confirm ') or q == 'no' or FIELD.match(question)):
         return 'answer'
+    if export_request(question):
+        return 'upload'
     if re.search(r'\b(?:quick ?books?|qbo|intuit)\b', q):
         return ''
+    if request := _source_request(q):
+        return request
+    if re.fullmatch(SPOKEN + r'(?:is (?:the|this|my) trial balance (?:complete|ready|valid)|'
+                    r'check (?:the|this|my) trial balance (?:submission|for gaps|for completeness))', q):
+        return 'receipt' if prior.get('receipt_id') else 'submissions'
+    if re.fullmatch(SPOKEN + r'(?:(?:which|what) accounts (?:are not |aren t |are still not |are un)mapped|'
+                    r'(?:show|list)(?: me)? (?:the |all )?unmapped accounts)(?: for work \d+)?', q):
+        return 'unmapped'
+    if prior.get('mapping_id') and q in ('why does this line show 0', 'why does this line show zero',
+                                          'are any amounts missing', 'which amounts are missing'):
+        return 'amounts'
     if prior.get('work_id') and not prior.get('asking'):
         if q in ('check progress', 'what s next', 'what is next', 'check again', 'show progress'):
             return 'progress'
@@ -100,10 +133,20 @@ def _form(conversation, question, previous, key):
         state = previous
     else:
         state = dict(flow='accounting', line=DEFINITION, action='submissions' if action == 'receipt' else action)
-        if action in WORK:
+        if action in ('unmapped', 'amounts'):
+            work_id = actions.work_ref(question)
+            if not work_id and previous.get('mapping_id') and previous.get('case_id'):
+                state.update(case_id=previous['case_id'], mapping_id=previous['mapping_id'])
+            if work_id or previous.get('work_id'):
+                state['work_id'] = work_id or previous['work_id']
+        elif action in WORK:
             state['work_id'] = actions.work_ref(question) or previous.get('work_id')
         elif previous.get('case_id'):
             state['case_id'] = previous['case_id']
+        if action in ('upload', 'map') and _source_request(normal(command_text(question))):
+            periods = dates(normal(command_text(question)), today_local(), 'accounts')
+            if len(periods) == 1:
+                state['requested_period'] = periods[0][0]
     f = Flow(conversation, '', state, str(key))
     f.text = question.strip()
     fields = list(FIELD.finditer(f.text))
@@ -121,11 +164,15 @@ def _form(conversation, question, previous, key):
             f.raw.setdefault('receipt', 'Submission ' + str(previous['receipt_id']))
     if action == 'map' and previous.get('source_id'):
         f.raw.setdefault('source_id', 'Source ' + str(previous['source_id']))
+    if action == 'upload' and state.get('requested_period'):
+        f.raw.setdefault('period', state['requested_period'])
     return f
 
 
 def _run(f):
     action = f.state['action']
+    if action in ('unmapped', 'amounts'):
+        return work.mapping_checks(f)
     if action in WORK:
         return work.manage(f)
     if action == 'map':
@@ -195,18 +242,20 @@ def current(conversation, state):
         if state.get('flow') != 'accounting' or state.get('line') != DEFINITION:
             return False
         case_id = state.get('case_id')
-        if action in WORK:
+        mapping_read = action in ('unmapped', 'amounts')
+        if action in WORK or mapping_read and (state.get('work_id') or not state.get('mapping_id')):
             if not actions.current(conversation, state):
                 return False
             case = actions.bound(conversation, state['work_id']).case if state.get('work_id') else None
-        elif action in INTAKE or action == 'map':
+        elif action in INTAKE or action == 'map' or mapping_read:
             keys = [case_id] if case_id else state.get('option_cases', [])
+            mapping = action == 'map' or mapping_read
 
             def read_cases():
-                rows = project_candidates(conversation, DEFINITION) if action == 'map' else intake.projects(conversation)
+                rows = project_candidates(conversation, DEFINITION) if mapping else intake.projects(conversation)
                 return list(rows.filter(pk__in=keys))
 
-            rows = cache_read(conversation, ('accounts', action == 'map', tuple(keys)), read_cases)
+            rows = cache_read(conversation, ('accounts', mapping, tuple(keys)), read_cases)
             if not rows or len(rows) != len(keys):
                 return False
             case = rows[0] if case_id else None

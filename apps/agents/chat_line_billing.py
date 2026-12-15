@@ -22,7 +22,7 @@ from apps.finance.models import InvoiceDelivery, InvoiceIssue, InvoiceNumber, In
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import can, require
 
-from . import chat_finance_desk as desk, chat_finance_readings as readings, chat_invoice_reminders as reminders
+from . import chat_finance_desk as desk, chat_finance_readings as readings, chat_invoice_lookup, chat_invoice_reminders as reminders
 from .chat_line_inputs import project
 from .chat_line_tools import Stop, Unavailable, cache_read, cases, command_text, normal, say_day
 from .chat_types import Reply, link, metric, money
@@ -66,6 +66,8 @@ def command(q):
         return 'finance_reading'
     if desk.command(q):
         return 'finance_desk'
+    if chat_invoice_lookup.question(q):
+        return 'status'
     number = has('psl inv')
     if has('billing stages?|signed (?:sow )?billing|signed (?:sow )?invoices|sow billing schedule') and not number:
         return 'stages'
@@ -147,7 +149,13 @@ def plan(f, previous):
     if action == 'email' and '@' in f.text:
         f.state['entered_address'] = True
     numbers = NUMBER.findall(first)
-    if 'psl inv' in first:
+    lookup = chat_invoice_lookup.question(first) if action == 'status' else {}
+    if lookup:
+        if 'number' in lookup:
+            f.state['number'] = lookup['number']
+        else:
+            f.state['lookup'] = lookup
+    elif 'psl inv' in first:
         f.state['number'] = 'PSL-INV-' + '-'.join(numbers[0]) if len(numbers) == 1 else ''
     elif 'project' not in f.raw and not re.search(r'\b(?:other|another|different|all|list|for|on|in|from)\b|\d', first):
         if previous.get('flow') == 'billing_receipt' and previous.get('issue_id'):
@@ -181,7 +189,7 @@ def _issues(conversation, action):
     ).select_related('number', 'invoice__case', 'invoice__preparation__coverage').order_by('-pk')
 
 
-def _options(conversation, action, *, ids=None, number=None, term=None, kind=None):
+def _options(conversation, action, *, ids=None, number=None, term=None, kind=None, lookup=None):
     invoices = _issues(conversation, action)
     if kind:
         invoices = invoices.filter(invoice__preparation__kind=kind)
@@ -189,6 +197,15 @@ def _options(conversation, action, *, ids=None, number=None, term=None, kind=Non
         invoices = invoices.filter(pk__in=ids)
     if number:
         invoices = invoices.filter(number__number=number)
+    elif action == 'status' and lookup:
+        if lookup.get('suffix'):
+            invoices = invoices.filter(number__number__endswith='-' + lookup['suffix'])
+        elif lookup.get('client'):
+            invoices = invoices.filter(invoice__preparation__coverage__customer__iexact=lookup['client'])
+            if lookup.get('order'):
+                invoices = invoices.order_by('created_at', 'pk')
+                if lookup['order'] != 'first':
+                    invoices = invoices.reverse()
     if term:
         invoices = invoices.filter(invoice__case__title__icontains=term)
     allowed, found = {}, []
@@ -237,7 +254,8 @@ def current(conversation, state):
             if not cache_read(conversation, ('billing-access', cid, permission),
                               lambda name=permission: can(conversation.actor, issue.invoice.case, name)):
                 return False
-        if state.get('flow') == 'billing_receipt' and action == 'pdf' and not state.get('held'):
+        if (state.get('flow') == 'billing_receipt' and not state.get('held')
+                and (action == 'pdf' or action == 'status' and state.get('pin'))):
             if not cache_read(conversation, ('billing-pdf', pk, state.get('pin')),
                               lambda: _matches_pdf(conversation.actor, issue, state)):
                 return False
@@ -308,14 +326,17 @@ def _select(f):
             match = NUMBER.fullmatch(normal(f.text))
             if match:
                 number = 'PSL-INV-' + '-'.join(match.groups())
-        options = _options(f.conversation, action, number=number, term=f.state.get('search'), kind=kind)
+        lookup = f.state.get('lookup') if action == 'status' and not f.state.get('search') else None
+        options = _options(f.conversation, action, number=number, term=f.state.get('search'), kind=kind,
+                           lookup=lookup)
         if not options or number == '':
             f.state.pop('search', None)
             eligible = 'an issued' if action in USAGE_ACTIONS else 'a signed billing stage'
             f.ask('invoice', f'I couldn’t match {eligible} invoice you can use for this step. '
                   'Give its complete PSL-INV number or say “cancel”.', suggestions=['Cancel'])
-        if number:
-            selected = options[0]  # Number is unique per organisation and classification.
+        if number or lookup and f.waiting != 'invoice' and (lookup.get('order') or len(options) == 1):
+            # Short numbers may repeat across years. Present the choices unless the match is unique.
+            selected = options[0]
         else:
             rows = [(row.pk, f'{row.number.number} · {row.invoice.preparation.coverage.customer} · '
                      f'{workspace_name(row.invoice.case)}', row.number.number, row.invoice.reference,
@@ -327,6 +348,7 @@ def _select(f):
             f.facts.pop()
             selected = next(r for r in options if r.pk == key)
         f.state.pop('option_invoices', None)
+        f.state.pop('lookup', None)
         f.state.update(case_id=str(selected.invoice.case_id), issue_id=selected.pk)
     case_id = f.state['case_id']
     issue = selected or _issues(f.conversation, action).filter(pk=f.state['issue_id'], invoice__case_id=case_id).first()
@@ -395,17 +417,32 @@ def _status(f, issue, info):
         if info['hold'] and code != 'voided':
             text.append(info['hold'])
         return receipt(f, issue, '\n'.join(text), 'Voided' if code == 'voided' else 'On hold', metrics=metrics, held=True)
+    document = invoice_sends.document(issue)
+    copy = delivery['copy'] if delivery else invoice_sends.sent_before(issue)
+    dates = [f"Issued {document['issued_on']}"]
+    if document['due_on']:
+        dates.append(f"Due {document['due_on']}")
+    text.insert(1, ' · '.join([document['description'] or 'Invoice', *dates]))
+    if document['replaces']:
+        text.append(f"Replaces {document['replaces']}")
+    _invoice_link(f, issue)
     suggestions = ['Download invoice PDF', *_actions(delivery)]
     if (issue.invoice.preparation.kind == signed_billing.KIND and status['owed'] is not None
             and status['owed'] > 0 and can(f.actor, f.case, 'finance.cash.record')):
         suggestions.append('Record invoice payment')
     if status['owed'] is not None and status['owed'] > 0 and can(f.actor, f.case, 'finance.reminder.read'):
         suggestions.append('Check reminder status')
-    return receipt(f, issue, '\n'.join(text), label, suggestions, metrics)
+    return receipt(f, issue, '\n'.join(text), label, suggestions, metrics, pin=_pdf_pin(issue, copy, document))
 
 
-def _pdf_pin(issue, copy):
-    return digest([issue.pk, invoice_sends.document(issue), copy])
+def _invoice_link(f, issue):
+    f.links.insert(0, link('Download invoice PDF', f'/api/v1/assistant/turns/{f.key}/invoice.pdf', True))
+    if issue.invoice.case.kind == 'project':
+        f.links.insert(1, link('Open invoice', f'/finance/invoices/{f.case.pk}/{issue.invoice_id}'))
+
+
+def _pdf_pin(issue, copy, document=None):
+    return digest([issue.pk, document or invoice_sends.document(issue), copy])
 
 
 def _matches_pdf(actor, issue, state):
@@ -418,7 +455,8 @@ def _matches_pdf(actor, issue, state):
 def download(conversation, state):
     from .assistant import check
 
-    if state.get('flow') != 'billing_receipt' or state.get('action') != 'pdf' or conversation.persona != 'chidi':
+    if (state.get('flow') != 'billing_receipt' or state.get('action') not in ('pdf', 'status')
+            or not state.get('pin') or conversation.persona != 'chidi'):
         raise PermissionDenied
     check(conversation.actor, conversation)
     with transaction.atomic():
@@ -466,7 +504,7 @@ def apply(f):
         facts = _amount_facts(issue.invoice, info)
         if action == 'pdf':
             copy = delivery['copy'] if delivery else invoice_sends.sent_before(issue)
-            f.links.insert(0, link('Download invoice PDF', f'/api/v1/assistant/turns/{f.key}/invoice.pdf', True))
+            _invoice_link(f, issue)
             return receipt(f, issue, f'{issue.number.number} · {money(issue.invoice.currency, issue.invoice.amount)}\n'
                            + ('A send is on file. This PDF is marked COPY.' if copy else 'This PDF is ready to download.'),
                            'Copy' if copy else 'Original', _actions(delivery) or ['Check invoice status'],

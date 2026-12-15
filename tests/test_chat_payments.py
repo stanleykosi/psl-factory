@@ -62,6 +62,38 @@ class PaymentsInChat(TestCase):
             self.assertNotIn(self.coverage.customer, result.answer)
             self.assertNotIn('0.00', result.answer)
 
+    def test_overdue_questions_use_the_registered_date_and_allocated_amount(self):
+        chat = self.room(self.lead)
+        invoice = self.issue.invoice
+        late = self.ask(chat, "What's overdue?")
+        self.assertIn(self.issue.number.number, late.answer)
+        self.assertIn(f'Due {invoice.due_date:%d %b %Y}', late.answer)
+        self.assertIn('1 day overdue', late.answer)
+        self.assertIn(f'Verified overdue on this page · {invoice.currency} {invoice.amount:,.2f}', late.answer)
+        self.assertIn('Prepare the follow-up list', late.operation['result']['suggestions'])
+        self.pay()
+        self.assertFalse(chat_operations.verified(late))
+        late = self.ask(chat, 'Who owes us and for how long?')
+        self.assertIn(f'Verified overdue on this page · {invoice.currency} {invoice.amount-10:,.2f}', late.answer)
+        priority = self.ask(chat, 'Prepare the follow-up list')
+        self.assertIn('longest overdue', priority.answer)
+        self.assertIn('haven’t contacted anyone', priority.answer)
+        self.assertIn(self.issue.number.number, priority.answer)
+        self.assertTrue(chat_operations.verified(priority))
+
+    def test_subtotals_separate_currencies_and_exclude_unconfirmed_age(self):
+        def item(currency, basis, amount, age):
+            return dict(currency=currency, basis=basis, owed=amount, age=age)
+        shown = [item('NGN', 'gross_including_tax', '410', 2), item('USD', 'gross_including_tax', '2', 3),
+                 item('NGN', 'gross_including_tax', '1.00000001', 1), item('NGN', 'net', '9', 1),
+                 item('NGN', 'net', '10000', None), item('NGN', 'net', None, None)]
+        late = chat_payment_overview._subtotal(shown, 'late')
+        self.assertIn('NGN 411.00000001 (gross including tax)', late)
+        self.assertIn('USD 2.00 (gross including tax)', late)
+        self.assertIn('NGN 9.00 (net)', late)
+        self.assertEqual(chat_payment_overview._subtotal(shown[-2:], 'late'), '')
+        self.assertEqual(chat_payment_overview._subtotal(shown[-1:], 'all'), '')
+
     def test_registered_balances_remain_exact_without_exponents_or_rounding_to_zero(self):
         from decimal import Decimal
         from apps.agents.chat_types import money
@@ -74,11 +106,15 @@ class PaymentsInChat(TestCase):
 
     def test_billing_and_quickbooks_commands_stay_separate(self):
         room = self.room(self.lead)
-        for q in ('Which invoices are overdue?', 'Do we have unpaid invoices?', 'Any part-paid invoices?'):
+        for q in ('Which invoices are overdue?', 'Do we have unpaid invoices?', 'Any part-paid invoices?',
+                  "What's overdue?", 'Which customers are overdue on PSL invoices?', 'Who should we chase first?',
+                  'Who owes us and for how long?', 'Cash priorities for this week', 'Prepare the follow-up list'):
             self.assertEqual(chat_briefing._intent(q, {}, 'chidi'), 'balances')
             self.assertFalse(chat_briefing.matches(AssistantConversation(persona='tola'), q))
         for q in ('Show unpaid invoices in QuickBooks', 'Send reminders to overdue invoices',
                   'Approve this overdue invoice', 'Record payment on an unpaid invoice', 'Review my invoices'):
             self.assertFalse(chat_payment_overview.request(q.lower(), {}))
         self.assertEqual(chat_operations._route(room, 'List unpaid invoices in QuickBooks', '', {}, []), 'books')
+        self.assertEqual(chat_operations._route(room, 'Which customers are overdue?', '', {}, []), 'books')
+        self.assertEqual(chat_operations._route(room, 'Who owes us in QuickBooks?', '', {}, []), 'books')
         self.assertEqual(chat_operations._route(room, 'Review my invoices', '', {}, []), 'lines')

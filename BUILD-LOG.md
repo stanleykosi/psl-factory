@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Connect signed billing questions to preparation and collection records
+
+Reused the native stage, handoff, invoice, correction, payment and reminder services. Added client and month follow-ups, voice-friendly number lookup, approval-safe accounting requests and the recheck of the exact chosen billing stage. Added production browser checks for the new questions. The PMO project list shares repeated checks for the duration of one observation. The historical staff Django archive and page switch were removed during the preceding release. The active website uses the staff application and the JSON API.
+
 ## 15 December 2026 · Make the full active assignment queue reachable
 
 Reused the dashboard assignment reader for scoped personal and team pages. The assistant no longer loads unrelated approval desk links just to check assignments. Added Next assignments and Previous assignments, plus a current-access check on history. Extended Chromium checks for both department leads.

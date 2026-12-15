@@ -11,6 +11,7 @@ from apps.documents.contracts import digest
 from apps.workflows import native_station_access as stations, native_stations
 from apps.workflows.process_directory import definitions, trigger_guide
 from .chat_line_tools import Unavailable, cache_read, cases, invoke
+from .chat_report_intents import MONTH
 from .chat_types import Reply, link, metric
 from .specialists import routes
 
@@ -72,8 +73,41 @@ def _intent(q, state):
     return ''
 
 
+_WHEN = r'(?:(?:' + MONTH + r')(?: 20\d\d)? |(?:this|last|previous) month )?'
+# Source-owned steps show their actual entry requirements or authorised
+# handoffs. No spoken shortcut can manufacture a source event or decision.
+_FINANCE_GUIDES = (
+    ('Explain F04', r'add (?:the )?accrual and (?:the )?prepayment|capture (?:a )?reporting adjustment'),
+    ('Track F04', r'do (?:the )?totals tie after adjustments'),
+    ('Explain F05', r'prepare (?:the )?(?:accounts |income )?notes for (?:' + MONTH + r')(?: 20\d\d)?'),
+    ('Track F08', r"what(?: is|['’]s) in (?:the )?liabilities note"),
+    ('Explain F13', r'what do we need for (?:the )?loan schedule'),
+    ('Explain F16', r'(?:here are (?:the |my )?|start (?:the )?)' + _WHEN + r'payroll(?: files)?|'
+                    r'combine (?:the |my )?payroll (?:files|inputs)'),
+    ('Explain F17', r"match (?:the )?payroll (?:to|with|against) hr|what(?: is|['’]s) waiting for me on payroll"),
+    ('Track F35', r"did hr(?:['’]s)? (?:list|staff snapshot) arrive"),
+    ('Explain F19', r'share (?:the )?(?:other )?staff costs by headcount'),
+    ('Explain F20', r'(?:do|prepare) (?:the )?shared[ -]service allocation'),
+    ('Explain F27', r'(?:request|propose|start) (?:a )?(?:historical |reporting )?restatement'),
+    ('Explain F36', r'set up (?:the )?cash in and out for (?:\d{1,2}|thirteen) weeks'),
+    ('Explain F38', r'set (?:the )?opening cash(?: balance)?'),
+    ('Explain F41', r'match (?:the )?actuals(?: to (?:the )?forecast)?'),
+    ('Explain F42', r'roll (?:' + MONTH + r")(?:['’]s)? unresolved items|move (?:the )?horizon to (?:" + MONTH + r')'),
+)
+
+
+def _staff_request(conversation, question, previous):
+    q = _text(question)
+    if conversation.persona == 'chidi' and not previous.get('step'):
+        spoken = re.sub(r'^(?:(?:chidi,?|please|can you|could you|would you) )+', '', q).removesuffix(' please')
+        for target, pattern in _FINANCE_GUIDES:
+            if re.fullmatch(pattern, spoken):
+                return target.casefold()
+    return q
+
+
 def matches(conversation, question, previous):
-    return conversation.persona in GROUP and bool(_intent(_text(question), previous))
+    return conversation.persona in GROUP and bool(_intent(_staff_request(conversation, question, previous), previous))
 
 
 def line_request(conversation, question):
@@ -303,7 +337,7 @@ def _detail(conversation, number, q, question, previous):
 
 
 def handle(conversation, question, previous, key, *, hint=None):
-    q = _text(question)
+    q = _staff_request(conversation, question, previous)
     mode = _intent(q, previous)
     pid = _code(q)
     if mode == 'explain' and not pid:

@@ -29,9 +29,13 @@ def projects(conversation):
     return cases(conversation).filter(pk__in=granted(conversation.actor, ACCESS).values('pk')).order_by('title', 'pk')
 
 
-def own_receipt(actor, case, pk):
+def _receipt_scope(actor, case, pk):
     native.authority(actor, case)
-    return Audit.objects.filter(case=case, actor=actor, action=native.RECEIPT, pk=pk).exists()
+    return Audit.objects.filter(case=case, actor=actor, action=native.RECEIPT, pk=pk)
+
+
+def own_receipt(actor, case, pk):
+    return _receipt_scope(actor, case, pk).exists()
 
 
 def _proof(f, items, *, extract=False):
@@ -153,7 +157,8 @@ def _resumable(item):
 
 def _receipt(f, item):
     pk = item['id']
-    if not own_receipt(f.actor, f.case, pk):
+    declared = _receipt_scope(f.actor, f.case, pk).values_list('data__request', flat=True).first()
+    if not isinstance(declared, dict):
         raise PermissionDenied
     work = item['work_id']
     state = dict(flow='accounting', line=DEFINITION, action='submissions', receipt_id=pk, case_id=str(f.case.pk),
@@ -164,6 +169,11 @@ def _receipt(f, item):
     elif item['status'] == 'source_units_needed' and not item['can_confirm_units']:
         status = 'Conversion needed'
     statements = [f'Submission #{pk} · {status}']
+    period = declared.get('period')
+    if isinstance(period, str) and re.fullmatch(r'\d{4}-(?:0[1-9]|1[0-2])', period):
+        coverage = {'complete': 'You declared the file complete. That declaration alone cannot verify every expected account.',
+                    'partial': 'You marked the file as partial. Check what was left out before relying on these totals.'}
+        statements.append(f"{period} · " + coverage.get(declared.get('completeness'), 'The file’s coverage is unknown.'))
     links = [link('Open accounting intake', f'/projects/{f.case.pk}/accounts')]
     suggestions = []
     if item['successor_id']:
