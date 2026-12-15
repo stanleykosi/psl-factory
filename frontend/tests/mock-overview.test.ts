@@ -41,11 +41,11 @@ describe('GET /overview and GET /work/counts in the mock', () => {
     expect(OVERVIEW_VARIANTS).toEqual(['empty', 'limited', 'missing', 'missing-limited', 'no-counts', 'floors']);
   });
 
-  it('serves exactly {as_of, lines[{key,title,total}]} and the counts shape, both valid under the live contract', async () => {
+  it('serves {as_of, lines[{key,title,total}], revenue} and the counts shape, both valid under the live contract', async () => {
     const overview = await get('/api/v1/overview');
     expect(overview.status).toBe(200);
     expect(validOverview(overview.body), ajv.errorsText(validOverview.errors)).toBe(true);
-    expect(Object.keys(overview.body).sort()).toEqual(['as_of', 'lines']);
+    expect(Object.keys(overview.body).sort()).toEqual(['as_of', 'lines', 'revenue']);
     expect(Object.keys(overview.body.lines[0]).sort()).toEqual(['key', 'title', 'total']);
     const counts = await get('/api/v1/work/counts');
     expect(validCounts(counts.body), ajv.errorsText(validCounts.errors)).toBe(true);

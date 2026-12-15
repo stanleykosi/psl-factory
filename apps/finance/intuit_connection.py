@@ -17,10 +17,12 @@ from django.utils.crypto import salted_hmac
 
 from adapters import intuit_oauth as provider
 from adapters.quickbooks_online import ID
+from apps.core.models import Audit
 from apps.core.services import event
 from apps.identity import primary_roles, teams
 from apps.policy.organisation_rules import current_set
 from .intuit_models import IntuitConnection
+from .report_models import ReportLedgerReading
 
 CALLBACK = '/api/v1/integrations/quickbooks/callback'
 SETUP = '/setup/accounting-connection'
@@ -101,18 +103,58 @@ def live_status(row, cfg):
     return row.status if row else 'disconnected'
 
 
+def reader(actor, cfg):
+    """An Admin may change the connection; any active member of the home may read its status."""
+    try:
+        return administrator(actor, cfg), True
+    except PermissionDenied:
+        home = home_for(cfg)
+        if actor.is_authenticated and actor.is_active and teams.memberships(actor).filter(case=home).exists():
+            return home, False
+        raise
+
+
+def person(audit):
+    return (audit.actor.get_full_name() or audit.actor.get_username()).strip() if audit else None
+
+
+def last_reads(home):
+    """When each kind of QuickBooks read last finished, from the invoice-read audit and the report readings."""
+    tenant = dict(case__tenant=home.tenant, case__synthetic=home.synthetic)
+    invoices = Audit.objects.filter(action='ledger.qbo.completed', **tenant).order_by('-id').first()
+    lanes = {}
+    for lane in ('company', 'receivables'):
+        reading = ReportLedgerReading.objects.filter(case=home, lane=lane).order_by('-pk').first()
+        if reading and 'error' not in reading.payload:
+            lanes[lane] = {'at': reading.created_at, 'through': str(reading.payload['through']) if reading.payload.get('through') else None}
+    return {'invoices': {'at': invoices.created_at, 'through': None} if invoices else None,
+            'company': lanes.get('company'), 'receivables': lanes.get('receivables')}
+
+
 def describe(actor):
     cfg = options()
-    home = administrator(actor, cfg)
+    home, manage = reader(actor, cfg)
     row = IntuitConnection.objects.filter(home=home).first()
     fields = {'environment': 'PSL_QBO_ENVIRONMENT', 'redirect': 'PSL_QBO_REDIRECT_URI',
               'client': 'PSL_QBO_CLIENT_ID', 'secret': 'PSL_QBO_CLIENT_SECRET', 'realm': 'PSL_QBO_REALM_ID'}
     missing = [name for key, name in fields.items() if not cfg[key]]
-    return {'configured': ready(cfg), 'status': live_status(row, cfg),
+    status = live_status(row, cfg)
+    audits = Audit.objects.filter(case=home).select_related('actor').order_by('-id')
+    connected = audits.filter(action='finance.intuit_connected').first() if status != 'disconnected' else None
+    disconnected = audits.filter(action='finance.intuit_disconnected').first() if status == 'disconnected' else None
+    return {'configured': ready(cfg), 'status': status, 'can_manage': manage,
             'organisation': home.tenant, 'environment': cfg['environment'] or None,
             'company_ending': cfg['realm'][-4:] if ID.fullmatch(cfg['realm']) else None,
-            'redirect_uri': cfg['redirect'] if cfg['redirect'].startswith('https://') else None,
-            'missing': missing, 'invoice_read_binding': 'psl-oauth'}
+            'redirect_uri': cfg['redirect'] if manage and cfg['redirect'].startswith('https://') else None,
+            'missing': missing if manage else [], 'invoice_read_binding': 'psl-oauth',
+            'sample': cfg['synthetic'],
+            'company_name': (row.company_name or None) if row and status != 'disconnected' else None,
+            'connected_by': person(connected), 'connected_at': connected.created_at if connected else None,
+            'access_until': row.refresh_until if row and status == 'connected' else None,
+            'waiting_at_intuit': bool(manage and row and row.pending_until and row.pending_until > timezone.now() and
+                                      row.pending_actor_id == actor.pk and status in ('disconnected', 'reconnect_required')),
+            'disconnected_by': person(disconnected), 'disconnected_at': disconnected.created_at if disconnected else None,
+            'reads': last_reads(home) if status != 'disconnected' else None}
 
 
 def clear_pending(row):
@@ -177,7 +219,7 @@ def complete(request):
     row.configuration = fingerprint(cfg)
     store_tokens(row, issued)
     try:
-        provider.verify_company(cfg['environment'], cfg['realm'], issued[0])
+        row.company_name = provider.verify_company(cfg['environment'], cfg['realm'], issued[0])
     except provider.ProviderError:
         row.status = 'revocation_pending'
         row.save()
@@ -214,7 +256,7 @@ def disconnect(actor):
             provider.revoke(cfg['client'], cfg['secret'], unseal(row)[1])
         except provider.ProviderError:
             raise ValidationError('Reads are paused. Retry disconnect to confirm revocation with Intuit.') from None
-        row.sealed_tokens = row.configuration = ''
+        row.sealed_tokens = row.configuration = row.company_name = ''
         row.access_until = row.refresh_until = None
         row.status = 'disconnected'
         row.save()

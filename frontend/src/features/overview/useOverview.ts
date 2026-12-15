@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { call, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
 
+import type { PeriodKey } from './revenue';
 import type { Overview, WorkCounts } from './types';
 
 export const POLL_MS = 15_000;
@@ -18,8 +19,8 @@ export type OverviewState =
 
 const asApiError = (error: unknown) => (error instanceof ApiError ? error : networkError());
 
-/** GET /overview and GET /work/counts, read together and kept current by polling. 401 on either, and 403 or 404 on /overview, stop the polling; counts failing otherwise leaves `counts` null. */
-export function useOverview() {
+/** GET /overview for the chosen period and GET /work/counts, read together and kept current by polling. 401 on either, and 403 or 404 on /overview, stop the polling; counts failing otherwise leaves `counts` null. */
+export function useOverview(period: string, from?: string, to?: string) {
   const [state, setState] = useState<OverviewState>({ status: 'loading' });
   const seq = useRef(0);
   const applied = useRef(0);
@@ -33,7 +34,7 @@ export function useOverview() {
     const mine = ++seq.current;
     inFlight.current += 1;
     try {
-      const [read, counted] = await Promise.allSettled([call(liveApi.GET('/api/v1/overview')), call(liveApi.GET('/api/v1/work/counts'))]);
+      const [read, counted] = await Promise.allSettled([call(liveApi.GET('/api/v1/overview', { params: { query: { period: period as PeriodKey, ...(from ? { from } : {}), ...(to ? { to } : {}) } } })), call(liveApi.GET('/api/v1/work/counts'))]);
       if (mine < applied.current || stopped.current) return;
       if (read.status === 'rejected') throw read.reason;
       if (counted.status === 'rejected' && asApiError(counted.reason).kind === 'unauthenticated') throw counted.reason;
@@ -57,7 +58,7 @@ export function useOverview() {
     } finally {
       inFlight.current -= 1;
     }
-  }, []);
+  }, [period, from, to]);
 
   useEffect(() => {
     // The effect only starts the first request.
