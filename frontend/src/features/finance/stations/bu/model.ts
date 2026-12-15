@@ -26,7 +26,7 @@ export function buCommands(r: Read, ctx: Pick<LineContext, 'workId' | 'revision'
     makeCommand({ ...base, id: IDS.chart, label: 'Save the draft', action: 'save', fixed: { station: 'chart' } }),
     makeCommand({ ...base, id: IDS.scope, label: 'Send for decision', action: 'save', fixed: { station: 'scope' } }),
     makeCommand({ ...base, id: IDS.review, label: 'Review the report', action: 'review_report' }),
-    makeCommand({ ...base, id: IDS.publish, label: 'Publish the BU report', action: 'publish' }),
+    makeCommand({ ...base, id: IDS.publish, label: 'Publish the business unit report', action: 'publish' }),
     makeCommand({ ...base, id: IDS.receive, label: 'Confirm I received it', action: 'receive' }),
   ];
 }

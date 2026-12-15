@@ -7,7 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
-import { Button, Callout, formatClock, formatDate, Panel, Table, Tag, type TagTone } from '@/components';
+import { Button, Callout, formatClock, formatDate, Link, Panel, Table, Tag, type TagTone } from '@/components';
 import { SampleLabel } from '@/shell/SampleLabel';
 
 import { SetupReadState } from '../ReadStates';
@@ -123,10 +123,10 @@ function Footer() {
   return (
     <footer className="qb-foot">
       <span>Public pages Intuit links to:</span>
-      <a href="/legal/eula">End-User License Agreement</a>
-      <a href="/legal/privacy">Privacy Policy</a>
-      <a href="/integrations/quickbooks/connect">How to connect</a>
-      <a href="/integrations/quickbooks/disconnect">How to disconnect</a>
+      <Link href="/legal/eula">End-User License Agreement</Link>
+      <Link href="/legal/privacy">Privacy Policy</Link>
+      <Link href="/integrations/quickbooks/connect">How to connect</Link>
+      <Link href="/integrations/quickbooks/disconnect">How to disconnect</Link>
     </footer>
   );
 }

@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { Button, Callout, RadioGroup } from '@/components';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
+import { needWords } from '@/features/finance/payroll/model';
 
 import { decidable, decisionHeld, IDS, PURPOSE_WORDS, receiptOf, reviewNotice, TEXT, VERDICT_WORDS, viewOf, type Purpose, type Readback, type Verdict } from './model';
 
@@ -64,7 +65,7 @@ export function BusinessUnitActions({ readback, ctx, commands, reload, onAccessL
     <div className="wr-actions">
       {purposes.length > 0 && (
         <section className="wr-block" aria-label="Decide">
-          <h3 className="wr-head">{view === 'result' ? 'Decide · BU reviewer' : 'Decide'}</h3>
+          <h3 className="wr-head">{view === 'result' ? 'Decide · business unit reviewer' : 'Decide'}</h3>
           {view === 'source' && (
             <p className="wr-line">
               {bu.inputs?.mode === 'event' ? 'Approve this event source.' : 'Approve the payroll staff match as this run’s source.'} You see counts only, never individual pay.
@@ -77,7 +78,7 @@ export function BusinessUnitActions({ readback, ctx, commands, reload, onAccessL
               value={evidence}
               onChange={setEvidence}
               disabled={send.busy}
-              options={bu.proofs.map((p) => ({ value: String(p.id), label: `${p.kind.replace(/_/g, ' ')} · version ${p.version}` }))}
+              options={bu.proofs.map((p) => ({ value: String(p.id), label: `${needWords(p.kind)} · version ${p.version}` }))}
             />
           )}
           {reason !== null && (
@@ -85,12 +86,12 @@ export function BusinessUnitActions({ readback, ctx, commands, reload, onAccessL
               {reason}
             </p>
           )}
-          {purposes.map((purpose) => (
+          {purposes.map((purpose, at) => (
             <div key={purpose} className="wr-block" role="group" aria-label={PURPOSE_WORDS[purpose]}>
               <p className="wr-line">{PURPOSE_WORDS[purpose]}</p>
               <div className="wr-buttons">
                 {verdicts.map((v) => (
-                  <Button key={v} kind={v === 'approve' ? 'primary' : 'secondary'} disabled={send.busy || reason !== null} aria-describedby={reason !== null ? reasonId : undefined} busy={send.pending === IDS.review} busyLabel="Working…" onClick={() => void press(purpose, v)}>
+                  <Button key={v} kind={v === 'approve' && at === 0 ? 'primary' : v === 'revoke' ? 'reject' : 'secondary'} disabled={send.busy || reason !== null} aria-describedby={reason !== null ? reasonId : undefined} busy={send.pending === IDS.review} busyLabel="Working…" onClick={() => void press(purpose, v)}>
                     {label(v)}
                   </Button>
                 ))}

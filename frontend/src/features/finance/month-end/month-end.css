@@ -24,9 +24,9 @@
 .monthend-tasks, .monthend-empty { flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-14px); }
 .monthend-detail { font-size: var(--text-small-size); color: var(--ink-muted); }
 /* cash by project, one line per returned row */
-.monthend-cash { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-6px); font-size: var(--text-body-size); }
-.monthend-cash li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
-.monthend-cash__basis, .monthend-cash__more { font-size: var(--text-small-size); color: var(--ink-muted); }
+/* cash by project: the design system's table */
+.monthend-cash { display: flex; flex-direction: column; gap: var(--space-2); }
+.monthend-cash__more { font-size: var(--text-small-size); color: var(--ink-muted); }
 .monthend-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .monthend-more p { margin: 0; }
 
