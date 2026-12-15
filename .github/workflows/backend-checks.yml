@@ -145,7 +145,17 @@ jobs:
               tests.test_request_a_change tests.test_factory_emergency
           - group: PMO statement of work
             suites: >-
-              tests.test_psl_sow
+              tests.test_psl_sow tests.test_pmo_schema_upgrade
+          - group: PMO bid decisions and recovery
+            suites: >-
+              tests.test_factory_rfp tests.test_factory_rfp_console_flow
+              tests.test_factory_rfp_canceled_publication tests.test_factory_rfp_worker_expiry
+              tests.test_factory_rfp_recovery tests.test_factory_rfp_operator_recovery
+          - group: PMO bid pricing and outcome
+            suites: >-
+              tests.test_rfp tests.test_factory_rfp_pricing tests.test_factory_rfp_outcome_console
+              tests.test_factory_rfp_historical_outcome tests.test_rfp_submission_pack
+              tests.test_rfp_source_branches tests.test_rfp_outcome_policy
           - group: History and permissions
             suites: >-
               tests.test_assistant_history tests.test_department_assistant

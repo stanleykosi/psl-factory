@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('agents', '0027_conversation_organisation'),
+        ('agents', '0025_specialist_reading_provenance'),
         ('core', '0008_client_project_people'),
         ('pmo', '0094_psl_sow'),
     ]

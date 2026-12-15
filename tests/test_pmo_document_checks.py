@@ -25,8 +25,10 @@ class DocumentRules(SimpleTestCase):
         graph = MigrationLoader(None).graph
         self.assertIn(('identity', '0014_staff_role_work_scope'),
                       graph.forwards_plan(('workflows', '0103_leadership_department_scope')))
-        self.assertIn(('agents', '0027_conversation_organisation'),
-                      graph.forwards_plan(('agents', '0028_pmo_document_check')))
+        plan = graph.forwards_plan(('agents', '0028_merge_pmo_and_conversations'))
+        self.assertIn(('agents', '0026_pmo_document_check'), plan)
+        self.assertIn(('agents', '0027_conversation_organisation'), plan)
+        self.assertIn(('agents', '0026_assistant_operations'), plan)
 
     def test_source_access_needs_the_right_process_and_specialist(self):
         validate_selection(['P20'], ['A02'], ['pmo_signed_sow'])
@@ -71,6 +73,23 @@ class DocumentFixture:
 
 
 class DocumentClaims(DocumentFixture, TestCase):
+    def test_earlier_result_is_preserved_without_reusing_unverified_findings(self):
+        job = checks.queue_change(self.upload, self.version)
+        # The first deployed result had no upload digest or model approval reference.
+        previous = {
+            'message': 'Earlier comparison', 'findings': [{'difference': 'Earlier private excerpt'}],
+            'approved_digest': checks.approved_digest(*checks.source_records(job, self.actor)),
+            'model': 'synthetic-previous-model', 'generation': 'synthetic-old-receipt',
+        }
+        PMODocumentCheck.objects.filter(pk=job.pk).update(status='complete', result=previous)
+        row, = checks.readback(self.actor, version=self.version)
+        self.assertEqual((row['status'], row['message'], row['findings']),
+                         ('needs_review', checks.EARLIER_CHECK, []))
+        job.refresh_from_db()
+        self.assertEqual((job.status, job.result), ('complete', previous))
+        self.assertFalse(checks.run_once())
+        self.assertFalse(ChangeDecision.objects.exists())
+
     def test_operating_project_requires_current_approval_for_this_source_and_model(self):
         from apps.agents.specialist_memory import COMPONENT
         from apps.policy.project_use import ProjectUseForm
