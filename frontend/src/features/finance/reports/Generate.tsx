@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LedgerPanel } from './LedgerPanel';
 import { InvoiceRegister } from './InvoiceRegister';
-import { Button, Callout, Checkbox, Disclosure, FileUpload, Loading, Panel, Table, Tag } from '@/components';
+import { Button, Callout, Checkbox, Disclosure, FileUpload, Loading, Panel, Table, Tag, useToastWhen } from '@/components';
 import { coordinate, progress, readiness, receive, generate, errorText, naira, useData, type Kind, type Source, type Preparation } from './service';
 
 type Props = { scope:string; period:string; kind:Kind; prior:number; submitted:boolean; open:(id:number)=>void; monitor?:boolean };
@@ -32,6 +32,7 @@ export function Generate(props:Props) {
 function InputList({ scope,period,kind,prior,submitted,open,message,refresh,monitor }:Props & {
   message:string; refresh:(message:string)=>void
 }) {
+  useToastWhen(message);
   const load = useCallback(()=>readiness(scope,period,kind),[scope,period,kind]);
   const { data,error,reload } = useData(load);
   const seen = useRef('');
@@ -147,7 +148,6 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
     {corrects && <Callout kind="warning">Updating an approved report. Review the latest records and confirm any changes.
       The signed copy stays in report history. A corrected draft needs a new approval.</Callout>}
     {submitted && <Callout kind="warning">The current version is under review. Return it for changes before generating another draft.</Callout>}
-    {message && <Callout kind="success">{message}</Callout>}
     {data.books && <LedgerPanel key={data.books.pin ?? data.books.state}
       books={data.books} inputs={data.inputs} scope={scope} period={period} kind={kind}
       disabled={working || submitted || !!file} checking={busy}

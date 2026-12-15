@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, render as plainRender, type RenderResult } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { ToastProvider } from '@/components';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Generate } from '@/features/finance/reports/Generate';
 import { setCsrfToken } from '@/api/client';
+const render = (ui: ReactElement): RenderResult => plainRender(ui, { wrapper: ToastProvider });
 
 const reply=(data:unknown)=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();setCsrfToken(null);});

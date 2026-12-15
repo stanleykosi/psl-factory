@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import { Button, buttonClass, Callout, FileUpload, type FileState, Icon, Panel, RadioGroup, Tag, type TagTone } from '@/components';
+import { Button, buttonClass, Callout, FileUpload, type FileState, Icon, Panel, RadioGroup, Tag, type TagTone, useToastWhen } from '@/components';
 
 import type { Change } from './seen';
 import { hubRemind, hubSource, hubStart, errorText, type Month } from './service';
@@ -42,6 +42,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
   const router = useRouter();
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<{ text: string; problem: boolean }>();
+  useToastWhen(notice && !notice.problem ? notice.text : null);
   async function begin(item: HubItem, source?: string) {
     const result = await hubStart(scope, period, item.key, source);
     reload();
@@ -77,7 +78,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
   const fresh = new Set(changes.map(c => c.key));
   const layout = hub.changes.length > 0 || changes.length > 0;
   return <div className="mh">
-    {notice && <Callout kind={notice.problem ? 'problem' : 'success'}>{notice.text}</Callout>}
+    {notice?.problem && <Callout kind="problem">{notice.text}</Callout>}
     <div className={layout ? 'mh-layout' : undefined}>
     <div className="mh-main">
     {focus ? <Glance hub={hub} /> : <>

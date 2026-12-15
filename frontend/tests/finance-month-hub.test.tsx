@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within, render as plainRender, type RenderResult } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { ToastProvider } from '@/components';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { MonthHub, type HubItem } from '@/features/finance/reports/MonthHub';
 import { compare } from '@/features/finance/reports/seen';
 import type { Month } from '@/features/finance/reports/service';
+const render = (ui: ReactElement): RenderResult => plainRender(ui, { wrapper: ToastProvider });
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => nav }));
