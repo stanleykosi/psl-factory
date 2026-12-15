@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read report versions, active preparation states and revenue inputs for a month */
+        /** Read report versions, active preparation states, the Finance line inputs and revenue inputs for a month */
         get: operations["finance_reports_month"];
         put?: never;
         /** Read the selected Excel layout and prepare a private, versioned Finance draft */
@@ -67,6 +67,40 @@ export interface paths {
         put?: never;
         /** Supply or replace one complete source extract for the reporting run */
         post: operations["finance_reports_receive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open the Finance line work for a month, or start it from that month’s own source records */
+        post: operations["finance_reports_hub_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send an in-app reminder to the people who can act on a monthly input (HR for payroll, a reviewer for a review) */
+        post: operations["finance_reports_hub_remind"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7136,6 +7170,199 @@ export interface operations {
                             state: "queued" | "running" | "waiting" | "failed";
                             revision: number;
                         }[];
+                        hub: {
+                            books: {
+                                /** @enum {string} */
+                                state: "none" | "failed" | "ready";
+                                company: string;
+                                message: string;
+                                /** Format: date-time */
+                                checked_at?: string;
+                                /** Format: date */
+                                through?: string;
+                                accounts?: number | null;
+                                entries?: number | null;
+                                complete?: boolean;
+                            } | null;
+                            headline: {
+                                /** @enum {string} */
+                                tone: "positive" | "danger" | "warning" | "info" | "neutral";
+                                label: string;
+                            } | null;
+                            inputs: {
+                                /** @enum {string} */
+                                key: "ledger" | "ppe" | "schedules" | "payroll" | "accounts" | "units" | "receivables" | "forecast";
+                                /** @enum {string} */
+                                kind: "input" | "report";
+                                title: string;
+                                /** @enum {string} */
+                                state: "ready" | "needs_you" | "attention" | "waiting_hr" | "with_other" | "in_progress" | "not_started" | "waiting_inputs" | "ready_to_start" | "ready_to_review" | "stopped" | "draft";
+                                state_label: string;
+                                /** @enum {string} */
+                                tone: "positive" | "danger" | "warning" | "info" | "neutral";
+                                text: string;
+                                work_id: number | null;
+                                station: {
+                                    index: number;
+                                    count: number;
+                                    name: string;
+                                } | null;
+                                finished: {
+                                    by: string | null;
+                                    prepared_by: string | null;
+                                    /** Format: date-time */
+                                    at: string;
+                                } | null;
+                                ask: {
+                                    name: string | null;
+                                    role: string;
+                                    also: string[];
+                                    asked: {
+                                        by: string | null;
+                                        /** Format: date-time */
+                                        at: string;
+                                    } | null;
+                                } | null;
+                                needs: {
+                                    title: string;
+                                    text: string;
+                                    items: {
+                                        /** @enum {string} */
+                                        state: "missing" | "confirm" | "have";
+                                        title: string;
+                                        text: string;
+                                    }[];
+                                    where: {
+                                        label: string;
+                                        url: string;
+                                    } | null;
+                                    stations: {
+                                        label: string;
+                                        role: string;
+                                        /** @enum {string} */
+                                        status: "current" | "todo";
+                                    }[];
+                                } | null;
+                                review: {
+                                    preparer: string | null;
+                                    /** Format: date-time */
+                                    prepared_at: string;
+                                    you_prepared: boolean;
+                                    reviewers: string[];
+                                    can_review: boolean;
+                                    message: string;
+                                    reviewer_names: string[];
+                                } | null;
+                                progress: {
+                                    ready: number;
+                                    total: number;
+                                } | null;
+                                why: string | null;
+                                action: {
+                                    /** @enum {string} */
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report";
+                                    label: string;
+                                    url: string | null;
+                                    enabled: boolean;
+                                    why: string | null;
+                                    report: number | null;
+                                } | null;
+                                holds: string[];
+                                start: {
+                                    where: string;
+                                } | null;
+                                edition: number | null;
+                            }[];
+                            reports: {
+                                /** @enum {string} */
+                                key: "ledger" | "ppe" | "schedules" | "payroll" | "accounts" | "units" | "receivables" | "forecast";
+                                /** @enum {string} */
+                                kind: "input" | "report";
+                                title: string;
+                                /** @enum {string} */
+                                state: "ready" | "needs_you" | "attention" | "waiting_hr" | "with_other" | "in_progress" | "not_started" | "waiting_inputs" | "ready_to_start" | "ready_to_review" | "stopped" | "draft";
+                                state_label: string;
+                                /** @enum {string} */
+                                tone: "positive" | "danger" | "warning" | "info" | "neutral";
+                                text: string;
+                                work_id: number | null;
+                                station: {
+                                    index: number;
+                                    count: number;
+                                    name: string;
+                                } | null;
+                                finished: {
+                                    by: string | null;
+                                    prepared_by: string | null;
+                                    /** Format: date-time */
+                                    at: string;
+                                } | null;
+                                ask: {
+                                    name: string | null;
+                                    role: string;
+                                    also: string[];
+                                    asked: {
+                                        by: string | null;
+                                        /** Format: date-time */
+                                        at: string;
+                                    } | null;
+                                } | null;
+                                needs: {
+                                    title: string;
+                                    text: string;
+                                    items: {
+                                        /** @enum {string} */
+                                        state: "missing" | "confirm" | "have";
+                                        title: string;
+                                        text: string;
+                                    }[];
+                                    where: {
+                                        label: string;
+                                        url: string;
+                                    } | null;
+                                    stations: {
+                                        label: string;
+                                        role: string;
+                                        /** @enum {string} */
+                                        status: "current" | "todo";
+                                    }[];
+                                } | null;
+                                review: {
+                                    preparer: string | null;
+                                    /** Format: date-time */
+                                    prepared_at: string;
+                                    you_prepared: boolean;
+                                    reviewers: string[];
+                                    can_review: boolean;
+                                    message: string;
+                                    reviewer_names: string[];
+                                } | null;
+                                progress: {
+                                    ready: number;
+                                    total: number;
+                                } | null;
+                                why: string | null;
+                                action: {
+                                    /** @enum {string} */
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report";
+                                    label: string;
+                                    url: string | null;
+                                    enabled: boolean;
+                                    why: string | null;
+                                    report: number | null;
+                                } | null;
+                                holds: string[];
+                                start: {
+                                    where: string;
+                                } | null;
+                                edition: number | null;
+                            }[];
+                            ready: {
+                                inputs: number;
+                                reports: number;
+                            };
+                            setting: string;
+                        };
                     };
                 };
             };
@@ -7301,6 +7528,114 @@ export interface operations {
                         id: number;
                         version: number;
                         sha256: string;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_hub_start: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                key: "ledger" | "ppe" | "schedules" | "payroll" | "accounts" | "units" | "receivables" | "forecast";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        url: string;
+                        created: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_hub_remind: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                key: "ledger" | "ppe" | "schedules" | "payroll" | "accounts" | "units" | "receivables" | "forecast";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sent: string[];
                     };
                 };
             };

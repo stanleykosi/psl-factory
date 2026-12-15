@@ -39,6 +39,8 @@ def items(actor):
     rows.extend(reminders_for(actor))
     from apps.workflows.finance_line_records import request_alerts
     rows.extend(request_alerts(actor))
+    from apps.finance.month_hub import alerts as month_hub_alerts
+    rows.extend(month_hub_alerts(actor))
     from apps.documents.models import PublicationReceipt
     reports = PublicationReceipt.objects.filter(recipient=actor, publication__factory_work__definition='pmo-weekly-report/v1',
         publication__version__audience='client').select_related('publication__factory_work__case','publication__version').order_by('-pk')[:25]
