@@ -186,9 +186,9 @@ class ReportFlowTests(TestCase):
     def post(self,url,**body):
         return self.client.post(url,body,content_type='application/json')
 
-    def prepare(self,kind='accounts',period='2026-04',prior=0,changes=None):
+    def prepare(self,kind='accounts',period='2026-04',prior=0,changes=None,raw=None):
         response=self.client.post(self.base+'/month/'+period,{'kind':kind,'prior':str(prior),
-            'file':SimpleUploadedFile('report.xlsx',workbook(kind,changes))})
+            'file':SimpleUploadedFile('report.xlsx',workbook(kind,changes) if raw is None else raw)})
         self.assertEqual(response.status_code,201,response.content[:350])
         return response.json()
 
@@ -208,8 +208,10 @@ class ReportFlowTests(TestCase):
                                  {'accounts','units','receivables','forecast'})
 
     def test_duplicate_upload_trace_and_chat(self):
-        report=self.prepare()
-        self.assertEqual(self.prepare()['id'],report['id'])
+        # Rebuilding the XLSX can change its ZIP timestamps and therefore its digest.
+        raw=workbook('accounts')
+        report=self.prepare(raw=raw)
+        self.assertEqual(self.prepare(raw=raw)['id'],report['id'])
         self.assertEqual(ReportEdition.objects.count(),1)
         url=self.base+'/edition/'+str(report['id'])
         self.assertIn('Notes 1-4',self.post(url+'/explain',question='Where from?',key='revenue').json()['answer'])

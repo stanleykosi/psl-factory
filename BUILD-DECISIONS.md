@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · GitHub check time
 
+Budget ten concurrent test jobs per branch so two branches can share twenty slots. Keep event and ref in each concurrency key to protect other branches and distinct push and pull request checks. Only superseded runs on the same event and ref can be cancelled. Run migration verification with two Django workers on the same runner but separate databases. Both exit statuses must pass before the clean dump can be saved. Keep all 182 backend selections and frontend lint, type checks, tests and production build. This is a scheduling target, not reserved capacity.
+
 Eligibility requires added numbered migrations without modifications to earlier migrations or settings and lock inputs. Use the exact previous digest only. Compare both installation paths after backup and restore because PostgreSQL renders equivalent casts and boolean expressions differently after restoration. Keep constraints, indexes, triggers, functions, migration identities, content types and permissions in the comparison. Save only the fresh database before tests.
 
 Cache only the empty migrated database before any tests. Keep the fast synthetic password hasher scoped to the GitHub test runner. Child management commands and production retain normal settings. Only narrow documentation pushes with a successful parent can skip a suite.

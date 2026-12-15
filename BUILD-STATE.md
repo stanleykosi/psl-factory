@@ -2,7 +2,7 @@
 
 ## 17 December 2026 · GitHub check time
 
-GitHub checks use independent PostgreSQL clones. For appended migrations the test jobs upgrade the exact parent database while a separate job builds from scratch and compares both paths. A missing baseline triggers clean installs. This only changes CI.
+Each full check uses nine backend jobs and one frontend job after scope discovery. The upgrade group checks a clean install against the upgraded parent in separate databases alongside workflow tests. A missing baseline triggers clean installs. This only changes CI and synthetic fixtures.
 
 ## 17 December 2026 · Automated main updates
 

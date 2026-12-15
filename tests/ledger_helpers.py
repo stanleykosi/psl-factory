@@ -4,13 +4,11 @@ from datetime import timedelta
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from apps.core.services import add_evidence
-from apps.identity.models import Grant
 from apps.policy.services import register_reference,transition
 from apps.policy.ledger_drafts import draft_ledger_policy
 from apps.policy.ledger_validators import RULES,AUTH
 from apps.finance import ledger
-from apps.core.management.commands.seed_demo import ACTIONS
-from .helpers import setup_case,activate,rev
+from .helpers import setup_case,activate,rev,grant_fixture_actions
 
 def evidence(f,kind,body):return add_evidence(f['actor'],f['case'].pk,kind,json.dumps(body) if isinstance(body,dict) else body,'synthetic:ledger')
 def policy(f,key,value):
@@ -18,7 +16,7 @@ def policy(f,key,value):
 
 def fixture(username='ledger-human',reviewer_username='ledger-reviewer',*,reviewer=None):
  a,c=setup_case(username=username);b=reviewer or get_user_model().objects.create_user(username=reviewer_username)
- for action in ACTIONS:Grant.objects.get_or_create(case=c,user=b,action=action)
+ grant_fixture_actions(c,b)
  f={'actor':a,'case':c,'reviewer':b};f['e']=evidence(f,'policy_decision','Synthetic reviewed treatment and incumbent identity evidence')
  r=register_reference(a,c.pk,'ledger-finance-role','schema:psl/role-assignment/v1',{'role':'Finance','user_id':b.pk},f['e'].pk)
  activate(a,c,'D05.role_principal_assignments',[r.ref],f['e'])
