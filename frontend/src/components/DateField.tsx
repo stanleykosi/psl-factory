@@ -63,8 +63,12 @@ export function parseDate(text: string): { iso: string } | { error: string } {
   let m: number;
   let d: number;
   const numeric = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(clean);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
   const written = /^(\d{1,2})\s+([A-Za-z]+)\.?\s+(\d{4})$/.exec(clean);
-  if (numeric) {
+  if (iso) {
+    [y, m, d] = [Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])];
+    if (m < 0 || m > 11) return { error: 'Write the date as 17 Nov 2026.' };
+  } else if (numeric) {
     [d, m, y] = [Number(numeric[1]), Number(numeric[2]) - 1, Number(numeric[3])];
     if (m < 0 || m > 11) return { error: 'Write the date as 17 Nov 2026.' };
   } else if (written) {

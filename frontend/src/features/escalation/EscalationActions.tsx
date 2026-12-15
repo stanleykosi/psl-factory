@@ -11,7 +11,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { AgentAvatar, Button, Callout, formatDate, formatDateTime, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
-import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
+import { ChoiceGroup, ColHead, FieldRow, RowDate, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
@@ -619,7 +619,7 @@ function SendStation({ r, phone, reference, printed, state, form, set, record, s
                 <RowInput label="Where (address, link or place)" maxLength={300} value={form.where} onChange={set.where} />
               </FieldRow>
               <FieldRow label="Sent on">
-                <RowInput label="Date sent" type="date" value={form.sentOn} onChange={set.sentOn} />
+                <RowDate label="Date sent" value={form.sentOn} onChange={set.sentOn} />
               </FieldRow>
               <p className="st-foot">Sending from the factory is not set up for this project. Send the approved note yourself, then record it here.</p>
             </>
@@ -655,7 +655,7 @@ function SendStation({ r, phone, reference, printed, state, form, set, record, s
                 <textarea className="esc-area" aria-label="What the client said" maxLength={2000} value={form.answer} onChange={(e) => set.answer(e.target.value)} />
               </FieldRow>
               <FieldRow label="Date of the answer">
-                <RowInput label="Date of the answer" type="date" value={form.answeredOn} onChange={set.answeredOn} />
+                <RowDate label="Date of the answer" value={form.answeredOn} onChange={set.answeredOn} />
               </FieldRow>
               <div className="st-line">{buttonOf(saveAnswer)}</div>
               <p className="st-foot">Uploading the client’s reply as a file is {PSL_TO_CONFIRM}; write what they said and when.</p>

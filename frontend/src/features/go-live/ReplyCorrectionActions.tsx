@@ -6,7 +6,7 @@
 // A read that serves none (or no such field) leaves the form drawn but held with "Add a proof first". Nothing is sent to the client.
 import { useState } from 'react';
 
-import { Button, Checkbox, Select, TextArea, TextField, formatDayTime, type SelectOption } from '@/components';
+import { Button, Checkbox, DateField, formatDayTime, Select, TextArea, TextField, type SelectOption } from '@/components';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
 import { correctionFor, correctionHeld, correctionInputs, FIELD_LIMIT, NOTE_LIMIT, type Correction, type CorrectionChoice, type Replies, type Reply } from './goLiveModel';
@@ -42,7 +42,7 @@ function Form({ r, reply, entry, mode, send, command }: { r: Replies; reply: Rep
       )}
       {mode === 'correct' && <Select label="What the client said now" placeholder="Choose" options={OUTCOMES} value={outcome} onChange={setOutcome} />}
       <TextField label="Client name" value={party} maxLength={FIELD_LIMIT} onChange={(ev) => setParty(ev.target.value)} />
-      <TextField label="Replied at" type="datetime-local" value={respondedAt} onChange={(ev) => setRespondedAt(ev.target.value)} />
+      <DateField time label="Replied at" value={respondedAt} onChange={setRespondedAt} />
       <Select label="Channel" placeholder="Choose a channel" options={r.channels.map((c) => ({ value: c, label: CHANNELS[c] ?? c }))} value={channel} onChange={setChannel} />
       <Select label="Your role" placeholder="Choose your role" options={entry.roles.map((x) => ({ value: x, label: x }))} value={role} onChange={setRole} />
       {proofs.length > 0 && <Select label="Record of the client’s reply" placeholder="Choose a record" options={proofs.map((p) => ({ value: String(p.id), label: `${p.kind.replace(/_/g, ' ')} · version ${p.version}` }))} value={proof} onChange={setProof} />}

@@ -8,7 +8,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { Callout, formatDayTime, Tag, useIsPhone } from '@/components';
-import { AddLineRow } from '@/features/stations/rows';
+import { AddLineRow, RowDate } from '@/features/stations/rows';
 import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
@@ -344,7 +344,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
       <FieldRow label="What is it?" why="A service line stays inside its unit; a new unit changes the list of units."><ChoiceGroup label="What is it" choices={[{ value: 'service_line', label: 'A service line inside a unit' }, { value: 'business_unit', label: 'A new business unit' }]} value={scope.kind} onChange={(v) => setScope({ ...scope, kind: v })} readOnly={!!saved || !me.finance_lead} /></FieldRow>
       <FieldRow label="Name"><RowInput label="Name" value={scope.name} onChange={(v) => setScope({ ...scope, name: v })} readOnly={!!saved || !me.finance_lead} maxLength={120} /></FieldRow>
       <FieldRow label="Past months" why="A restatement keeps the original and labels the revision."><ChoiceGroup label="Past months" choices={[{ value: 'leave', label: 'Leave as published' }, { value: 'restate', label: 'Restate' }]} value={scope.past} onChange={(v) => setScope({ ...scope, past: v })} readOnly={!!saved || !me.finance_lead} /></FieldRow>
-      <FieldRow label="Effective from"><RowInput label="Effective from" type="date" value={scope.from} onChange={(v) => setScope({ ...scope, from: v })} readOnly={!!saved || !me.finance_lead} /></FieldRow>
+      <FieldRow label="Effective from"><RowDate label="Effective from" value={scope.from} onChange={(v) => setScope({ ...scope, from: v })} readOnly={!!saved || !me.finance_lead} /></FieldRow>
       <FieldRow label="Who else must agree" why="No approver is set for a reporting change."><RowText label="Who else must agree">No approver is set</RowText><PslMark /></FieldRow>
       <Plain>Not part of every month. It starts only when the list of reporting categories changes. Any restatement keeps the original and labels the revision.</Plain>
     </>,

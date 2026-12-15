@@ -7,7 +7,7 @@
 // The result is told from the re-read, never from the 201.
 import { useState } from 'react';
 
-import { Button, Callout, Checkbox, Select, TextArea, TextField, useToastWhen, type SelectOption } from '@/components';
+import { Button, Callout, Checkbox, DateField, Select, TextArea, TextField, useToastWhen, type SelectOption } from '@/components';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { call, liveApi } from '@/api/client';
@@ -116,7 +116,7 @@ export function CommercialActions({ readback: d, ctx, commands, reload, onAccess
           <TextField label="Name of the person who answered" value={field('name')} maxLength={NAME_LIMIT} onChange={(ev) => set('name')(ev.target.value)} error={shown('witness', need(field('name'), 'Add the name.'))} />
           <Select label="Signer the project names" optional placeholder="Not decided" options={parties} value={field('party') || undefined} onChange={set('party')} />
           <Select label="Answer" placeholder="Choose the answer" options={labelled(OUTCOMES)} value={field('outcome') || undefined} onChange={set('outcome')} error={shown('witness', field('outcome') ? null : 'Choose the answer.')} />
-          <TextField label="When the client answered" type="datetime-local" value={field('at')} onChange={(ev) => set('at')(ev.target.value)} error={shown('witness', field('at') ? null : 'Add when the client answered.')} />
+          <DateField time label="When the client answered" value={field('at')} onChange={set('at')} error={shown('witness', field('at') ? null : 'Add when the client answered.')} />
           <Select label="How the answer reached us" optional placeholder="Not recorded" options={labelled(CHANNELS)} value={field('via') || undefined} onChange={set('via')} />
           <fieldset className="wr-block" aria-label="Proof files">
             <legend className="wr-sub">Proof files</legend>

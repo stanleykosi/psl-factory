@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { ApiError } from '@/api/errors';
-import { Button, Callout, Checkbox, formatDayTime, PageTitle, Panel, RadioGroup, TextArea, TextField, useToastWhen } from '@/components';
+import { Button, Callout, Checkbox, DateField, formatDayTime, PageTitle, Panel, RadioGroup, TextArea, TextField, useToastWhen } from '@/components';
 import { validIds } from '@/features/finance/reminder/model';
 import { PAYMENTS_PATH, unpadAmount } from '@/features/finance/payments/model';
 import { usePhoneBack } from '@/shell/AppShell';
@@ -62,6 +62,7 @@ function PaymentForm({ invoice, receipt, stage, busy, issue, onSave }: FormProps
   const [reason, setReason] = useState('');
   const [chosen, setChosen] = useState<string>();
   const [tax, setTax] = useState<string>();
+  const [receivedAt, setReceivedAt] = useState('');
   const roles = stage === 'verify' ? receipt!.verification_roles : stage === 'allocate' ? receipt!.allocation_roles : [];
   const role = roles.length === 1 ? roles[0] : chosen;
   const proofRequired = stage === 'record' || stage === 'supply' || (stage === 'verify' && receipt?.independent_file_required);
@@ -82,7 +83,9 @@ function PaymentForm({ invoice, receipt, stage, busy, issue, onSave }: FormProps
               {invoice.reporting_hold && <Callout kind="warning">{invoice.reporting_hold}</Callout>}
               {invoice.bank_source ? <span>Bank source · {invoice.bank_source}</span> : <TextField label="Bank source reference" name="source" required maxLength={100} />}
               <TextField label="Bank transaction reference" name="transaction_ref" required maxLength={100} autoComplete="off" />
-              <TextField label="Bank date and time (Lagos)" name="received_at" type="datetime-local" required />
+              <DateField time label="Bank date and time (Lagos)" value={receivedAt} onChange={setReceivedAt} />
+              {/* eslint-disable-next-line no-restricted-syntax -- carries the chosen time into the form data the save reads */}
+              <input type="hidden" name="received_at" value={receivedAt} />
               {invoice.basis === 'unknown' && <RadioGroup name="amount_basis" legend="Amount on the statement" value={tax} onChange={setTax}
                 options={[{ value: 'gross_including_tax', label: 'Including tax' }, { value: 'net_excluding_tax', label: 'Excluding tax' }]} />}
             </>
@@ -106,7 +109,7 @@ function PaymentForm({ invoice, receipt, stage, busy, issue, onSave }: FormProps
           {stage === 'verify' && <Checkbox name="confirmed" required label="I checked these payment details against the bank statement." />}
           {stage === 'allocate' && <Checkbox name="confirmed" required label={`Apply this amount to ${invoice.reference} only.`} />}
           {issue && <Callout kind="problem">{issue}</Callout>}
-          <Button type="submit" busy={busy} busyLabel="Saving…" disabled={busy || (roles.length > 0 && !role) || (stage === 'record' && invoice.basis === 'unknown' && !tax)}>{labels[stage]}</Button>
+          <Button type="submit" busy={busy} busyLabel="Saving…" disabled={busy || (roles.length > 0 && !role) || (stage === 'record' && (!receivedAt || (invoice.basis === 'unknown' && !tax)))}>{labels[stage]}</Button>
         </fieldset>
       </form>
     </Panel>

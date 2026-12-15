@@ -1,4 +1,4 @@
-import { Button, Select, TextField } from '@/components';
+import { Button, Select, TextField, DateField } from '@/components';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
@@ -10,9 +10,11 @@ export function ActivityForm({ data, board, scope, period, reload }: {
   const [unit,setUnit] = useState(data.drivers[0]?.unit);
   const params = useSearchParams();
   const [service,setService] = useState('');
+  const [day,setDay] = useState('');
   const [error,setError] = useState('');
   const [saving,setSaving] = useState(false);
   const reviews = board.activity.filter(a=>a.can_review).length;
+  const lastDay = period===today().slice(0,7) ? today() : new Date(Date.UTC(Number(period.slice(0,4)),Number(period.slice(5)),0)).toISOString().slice(0,10);
   const direct = params.get('activity')==='1';
   const send = async (operation: () => Promise<unknown>) => {
     if (saving) return;
@@ -29,18 +31,18 @@ export function ActivityForm({ data, board, scope, period, reload }: {
         const form = new FormData(e.currentTarget);
         const field = (key: string) => String(form.get(key) ?? '').trim();
         void send(() => capture(scope, { unit: unit as Activity['unit'], service,
-          day: field('day'), quantity: field('quantity'), rate: field('rate') || null,
+          day, quantity: field('quantity'), rate: field('rate') || null,
           reference: field('reference'), customer: field('customer'), evidence: field('evidence') }));
       }}>
         <Select label="Team providing the service" value={unit} onChange={next=>{setUnit(next);setService('');}} placeholder="Choose team" options={data.drivers.map(d=>({value:d.unit,label:d.unit}))} />
         <Select label="Service" value={service} onChange={setService} placeholder="Choose service" options={(data.drivers.find(d=>d.unit===unit)?.services??[]).map(s=>({value:s,label:s}))} />
-        <TextField label="Date" name="day" required type="date" min={period+'-01'} max={period===today().slice(0,7)?today():new Date(Date.UTC(Number(period.slice(0,4)),Number(period.slice(5)),0)).toISOString().slice(0,10)} />
+        <DateField label="Date" value={day} onChange={setDay} unavailable={iso => iso < period+'-01' ? 'Before this month.' : iso > lastDay ? (period===today().slice(0,7) ? 'That day has not happened yet.' : 'After this month.') : undefined} />
         <TextField label="Customer" name="customer" required maxLength={120} />
         <TextField label="Source reference" name="reference" required maxLength={100} />
         <TextField label="Chargeable quantity" name="quantity" type="number" min="0.0001" step="0.0001" required />
         <TextField label="Price in naira, if known" name="rate" type="number" min="0" step="0.000001" />
         <TextField label="Calculation and price evidence" name="evidence" required maxLength={400} />
-        <Button type="submit" kind="start" disabled={saving || !service}>Save activity</Button>
+        <Button type="submit" kind="start" disabled={saving || !service || !day}>Save activity</Button>
       </form>
     </details>
     {error && <p role="alert">{error}</p>}

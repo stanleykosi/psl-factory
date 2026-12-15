@@ -4,9 +4,10 @@
 // Every figure is a decimal string from GET /overview; an unknown one reads "Not available", never ₦0.
 import NextLink from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState } from 'react';
 
-import { Button, DateField, useIsPhone } from '@/components';
+import { Button, DateRangeField, DateRangePanel, useIsPhone, type DateRange } from '@/components';
+import { useOutsidePress } from '@/components/internal';
 
 import {
   asOfText, changeLabel, changeOf, changeTone, connectedSources, dayMonth, isPeriod, leftOut, listNames, naira, nairaShort, niceAxis, NOT_AVAILABLE,
@@ -38,32 +39,45 @@ function ChangeMark({ figure, name, days, size }: { figure: Pair | undefined; na
 
 const figureText = (v: string | null | undefined) => (v === null || v === undefined ? <span className="ov-na">{NOT_AVAILABLE}</span> : naira(v));
 
-/** The period tabs are links, so the chosen period is in the address and can be shared. */
+/** The period tabs are links, so the chosen period is in the address and can be shared. Custom opens the range picker. */
 export function PeriodPicker({ period, from, to }: { period: PeriodKey; from?: string; to?: string }) {
   const router = useRouter();
-  const [first, setFirst] = useState(from ?? '');
-  const [last, setLast] = useState(to ?? '');
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (first && last) router.push(`/overview?period=custom&from=${first}&to=${last}`);
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const tabRef = useRef<HTMLButtonElement>(null);
+  const range = { from: from ?? '', to: to ?? '' };
+  useOutsidePress([anchorRef], open, () => setOpen(false));
+  const show = ({ from: first, to: last }: DateRange) => {
+    setOpen(false);
+    router.push(first && last ? `/overview?period=custom&from=${first}&to=${last}` : '/overview?period=30d');
   };
   return (
-    <div className="ov-period">
+    <div ref={anchorRef} className="ov-period cmp-anchor">
       <div role="tablist" aria-label="Period" className="ov-tabs">
-        {PERIOD_TABS.map((tab) => (
-          <NextLink key={tab.key} href={`/overview?period=${tab.key}`} role="tab" aria-selected={tab.key === period} className="ov-tab" prefetch={false} scroll={false}>
-            {tab.label}
-          </NextLink>
-        ))}
+        {PERIOD_TABS.map((tab) =>
+          tab.key === 'custom' ? (
+            <Button key={tab.key} ref={tabRef} kind="bare" role="tab" aria-selected={period === 'custom'} aria-haspopup="dialog" aria-expanded={open} className="ov-tab" onClick={() => setOpen((o) => !o)}>
+              {tab.label}
+            </Button>
+          ) : (
+            <NextLink key={tab.key} href={`/overview?period=${tab.key}`} role="tab" aria-selected={tab.key === period} className="ov-tab" prefetch={false} scroll={false}>
+              {tab.label}
+            </NextLink>
+          ),
+        )}
       </div>
-      {period === 'custom' && (
-        <form className="ov-custom" onSubmit={submit}>
-          <DateField label="From" value={first} onChange={setFirst} unavailable={(iso) => (last && iso > last ? 'The first day cannot be after the last day.' : undefined)} />
-          <DateField label="To" value={last} onChange={setLast} unavailable={(iso) => (first && iso < first ? 'The last day cannot be before the first day.' : undefined)} />
-          <Button type="submit" kind="secondary" disabled={!first || !last} reason="Choose the first and last day.">
-            Show
-          </Button>
-        </form>
+      {period === 'custom' && <DateRangeField hideLabel label="Custom dates" value={range} onChange={show} fieldClassName="ov-custom" />}
+      {open && (
+        <DateRangePanel
+          end
+          value={range}
+          onApply={show}
+          onClear={() => show({ from: '', to: '' })}
+          onClose={() => {
+            setOpen(false);
+            tabRef.current?.focus();
+          }}
+        />
       )}
     </div>
   );
