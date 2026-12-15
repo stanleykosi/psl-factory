@@ -1,15 +1,51 @@
 """The assistant should return the same human decisions as the underlying PMO queue."""
+from django.core.exceptions import PermissionDenied
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 from apps.agents import chat_briefing
 from apps.core.project_list import _counts
+from apps.core.read_observation import observation_scope
+from apps.identity.models import Grant
+from apps.identity.services import require
 from apps.pmo import delivery, sow_sent
 from apps.workflows import factory, factory_views
 from tests import test_factory_delivery, test_factory_engagement, test_factory_planning
+from tests.helpers import setup_case
 from tests.planning_helpers import observe
 from tests.test_invoicing_flow import SignedSow
+
+
+class BriefingAccess(TestCase):
+    def test_observation_shares_only_this_actors_grants_for_this_project(self):
+        actor, case = setup_case()
+        other, other_case = setup_case(username='other')
+        with observation_scope():
+            with self.assertNumQueries(1):
+                require(actor, case, 'case.read')
+                require(actor, case, 'factory.read')
+                require(actor, case, 'factory.execute')
+            with self.assertRaises(PermissionDenied):
+                require(other, case, 'factory.read')
+            with self.assertRaises(PermissionDenied):
+                require(actor, other_case, 'factory.read')
+
+        Grant.objects.filter(user=actor, case=case, action='factory.read').update(active=False)
+        with observation_scope(), self.assertRaises(PermissionDenied):
+            require(actor, case, 'factory.read')
+        with self.assertRaises(PermissionDenied):
+            require(actor, case, 'factory.read')
+
+    def test_repeat_station_read_rechecks_deactivation_next_time(self):
+        actor, case = setup_case()
+        with observation_scope():
+            factory.access(actor, case)
+            with self.assertNumQueries(0):
+                factory.access(actor, case)
+        type(actor).objects.filter(pk=actor.pk).update(is_active=False)
+        with observation_scope(), self.assertRaises(PermissionDenied):
+            factory.access(actor, case)
 
 
 class PmoBriefing(SignedSow, TestCase):

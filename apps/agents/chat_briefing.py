@@ -133,7 +133,9 @@ def _lines(conversation, cases, items):
     scope = scope.exclude(status='cancelled').exclude(status='verified', definition='pmo-finance/v1')
     work = list(queue_observations(scope, actor).order_by('-updated_at', '-pk')[:51])
     checked = 0
-    deadline = monotonic() + 3
+    # PMO combines meetings, weekly reports and delivery checks across projects.
+    # Bound the whole read, keeping the per-line limit and partial-coverage notice.
+    deadline = monotonic() + (8 if conversation.persona == 'tola' else 3)
     for row in work[:50]:
         try:
             with limit_queries(1400, deadline=deadline):

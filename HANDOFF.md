@@ -1,5 +1,9 @@
 ## 15 December 2026 · Finance from signed postings to reviewed reports
 
+## 15 December 2026 · Verify both roles on the merged Finance branch
+
+Production Finance rehearsal passed desktop history, sign-out, dictation and both mobile reporting paths. Check the Tola phone journey for complete coverage after the change to the PMO queue. Keep the two Railway environments on matching sources with separate data. Treat the live company comparison as a private working draft until Finance resolves missing inputs and its controls pass.
+
 ## 15 December 2026 · Check the combined staff app on Railway
 
 Compare the active API, worker and staff sources with GitHub before rehearsing. Keep the alert receipt digest stable across the route change. Include an invoice read, project lookup, an earlier cutoff, editable dictation, a private Excel download and a sign-out from another tab. The browser rehearsal should leave real business records untouched.

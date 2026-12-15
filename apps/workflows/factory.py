@@ -6,6 +6,7 @@ from django.db import DatabaseError,transaction
 from django.db.models import Q,Max
 from django.utils import timezone
 from apps.core.models import Audit,Evidence
+from apps.core.read_observation import observed_value
 from apps.core.evidence_access import public_evidence
 from apps.core.services import lock_case,event,bump
 from apps.identity.services import require,visible_cases
@@ -25,7 +26,8 @@ AWAITING_INVOICE_SEND = 'Approved. A Finance Lead can now issue the invoice. Sen
 INVOICE_ISSUE_WAIT_STATES = (AWAITING_INVOICE_SEND, 'Approved. A Finance Lead can now confirm sending this invoice.')
 
 def access(actor,case,action='factory.read',envelope='pmo-finance/v1'):
-    if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current active actor required')
+    if not observed_value(('factory-active-actor',actor.pk), lambda: get_user_model().objects.filter(pk=actor.pk,is_active=True).exists()):
+        raise PermissionDenied('Current active actor required')
     if action=='factory.execute' and envelope in ('finance-bu/v1','finance-payroll/v1'):
         # A department lead's execute action never opens these two: their private reads stay with the named readers.
         require(actor,case,'bu.private.read' if envelope=='finance-bu/v1' else 'payroll.private.read')

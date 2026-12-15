@@ -639,12 +639,21 @@ try {
   if(live && mode==='full' && agent==='chidi') {
     current='earlier messages';
     assert(turnPosts>30);
-    await page.getByRole('button',{name:'Show earlier messages'}).click();
     const history=page.getByRole('region',{name:'Earlier messages'});
-    await history.locator('[data-earlier-turn]').first().waitFor();
-    assert.equal(await history.locator('[data-earlier-turn]').count(),turnPosts-30);
+    const earlier=history.locator('[data-earlier-turn]');
+    const total=turnPosts-30;
+    for (let offset=0;offset<total;offset+=30) {
+      current='earlier messages page '+(1+offset/30);
+      await history.getByRole('button',{name:'Show earlier messages'}).click();
+      const expected=Math.min(total,offset+30);
+      await earlier.nth(expected-1).waitFor();
+      assert.equal(await earlier.count(),expected);
+    }
+    assert(await history.getByText('Beginning of conversation',{exact:true}).isVisible());
     assert((await history.innerText()).includes('What do I have left to do?'));
-    output(current,{earlier:turnPosts-30, readOnly:true});
+    assert.equal(await earlier.locator('a,form,input,textarea,button[type=submit]').count(),0);
+    assert.equal(await earlier.getByRole('button',{name:/confirm|approve|send|start|download|retry/i}).count(),0);
+    output('earlier messages',{earlier:total,pages:Math.ceil(total/30),readOnly:true});
   }
   if (live) await organizeThisTest();
   if (live && !small && agent==='chidi' && mode==='full') await privateTabCheck();

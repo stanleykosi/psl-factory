@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Keep permission reuse inside one read
+
+Reuse only plain grants for the same actor and case in a read-only observation. Subject-bound checks, department roles, named readers, managed projects and assigned preparers retain their existing per-action checks. Keep query and line bounds, with a visible warning whenever coverage is partial. Do not keep a cross-request cache of work permissions.
+
 ## 15 December 2026 · Preserve alert history through the page retirement
 
 Earlier assignment receipts identify the entire former projection. Recreate the legacy value only inside its digest so a changed page address cannot make an old alert unread. Limit detailed staff links to validated paths for the same project as the typed target. Keep project and invoice identifiers separate. Preserve the Finance service’s full decimal precision for posted balances.

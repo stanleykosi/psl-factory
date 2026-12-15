@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Live report downloads, session isolation and the PMO read budget
+
+Railway PostgreSQL passed 47 briefing, project directory and operations checks and 25 delivery and meeting checks. The new cases exercise grant revocation, actor deactivation and isolation between people and projects. The previous production build returned a partial PMO queue in two cold browser runs. The live seven-line dataset took longer than its three-second limit. A new rehearsal is required after rollout.
+
+On 27a507c57, signed-in Chromium on Railway passed 62 desktop Finance turns and 14 report and 8 template turns at phone width. Desktop median send-to-visible was 643 ms. The 26-type inventory took 3,681 ms then 439 ms from cache. The template check took 6,269 ms on desktop and 12,400 ms on mobile. The private report download held 14 sheets, three statements and six gaps. Both older-message pages (32 earlier messages) were read-only. Dictation with synthetic English audio was editable twice, with no unexpected network requests. Rename, pin, archive, restore, same-user draft retention and clearing private rows on sign-out from another tab passed. No live work, posting, approval or outbound message was requested. The Railway frontend run passed 6,442 tests, type checking and lint.
+
 ## 15 December 2026 · Direct staff destinations and Finance integration
 
 Railway passed all 6,441 frontend tests, type checking and lint on the revised milestone and invoice UI. Then 112 focused alert and destination checks passed alongside type checking and lint. Ten PostgreSQL tests exercised real notification receipts, role changes, preference edits, assignments and scoped searches on the current API. Further Railway groups passed 43 work tests and 46 API, payment and billing tests. One of 34 native cases uncovered a project read error on an older engagement without a reference. Integrated the Finance correction through 9b5e78c19. The two updated contract files and two clients match the Railway outputs for API 1.133.0. GitHub identified a missing cutoff argument in the older ledger freshness test. It now explicitly checks both full-month and interim projections.

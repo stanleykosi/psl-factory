@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Current priorities and private conversation history
+
+After Finance #377, both staff deployments and their APIs matched the combined release. A Finance conversation now has a live regression check for two pages of earlier messages, personal organisation and sign-out from a second tab. PMO priority reads still check each native decision and exception. Within one read, repeated checks can reuse the active actor and plain case grants. Scope changes, commands and later observations get fresh checks.
+
 ## 15 December 2026 · Authorised staff links and exact payment displays
 
 Assignment alerts and work guidance now open the active action list, exact document version, bid, payroll, accounts or Money destination. The signed-in scope still controls each record. A missing reference on an older project is nullable in the API and staff client. Invoice balances use Finance’s exact amount formatting, including a positive amount below one hundredth.

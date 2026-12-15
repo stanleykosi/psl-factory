@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Check long conversations and investigate incomplete PMO priorities
+
+The browser now pages back to the beginning even when more than 30 older messages remain. Traced the cold workload to weekly reports, releases and minutes. Bounded the combined PMO read at eight seconds and removed repeated actor and plain grant lookups from a single read. Signed-in workspace access replaces the former staff profile URL in the account restoration check.
+
 ## 15 December 2026 · Remove obsolete destinations from assignment and job guidance
 
 Audited runtime URL references, including alert payloads outside the main navigation. Migrated the associated page tests to the project, notification and preferences APIs. Corrected the HR assistant’s project link. Incorporated the latest Finance invoice events, missing-reference fix and exact payment amounts in the combined release.
