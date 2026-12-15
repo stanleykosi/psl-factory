@@ -10,6 +10,8 @@ import { useState } from 'react';
 import { Button, Callout, Checkbox, Select, TextArea, TextField, useToastWhen, type SelectOption } from '@/components';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
+import { call, liveApi } from '@/api/client';
+import { DocumentReview, DocumentUpload } from '@/features/pmo-documents/DocumentReview';
 
 import { CHANNELS, OUTCOMES, signedResponse, type CommercialDesk } from './commercialModel';
 
@@ -106,6 +108,7 @@ export function CommercialActions({ readback: d, ctx, commands, reload, onAccess
 
   return (
     <div className="wr-actions">
+      <DocumentReview checks={d.document_checks} reload={reload} />
       {witness && open && d.can_record && (
         <section className="wr-block" aria-label="Record the client’s response">
           <h3 className="wr-head">Record the client’s response</h3>
@@ -117,6 +120,17 @@ export function CommercialActions({ readback: d, ctx, commands, reload, onAccess
           <Select label="How the answer reached us" optional placeholder="Not recorded" options={labelled(CHANNELS)} value={field('via') || undefined} onChange={set('via')} />
           <fieldset className="wr-block" aria-label="Proof files">
             <legend className="wr-sub">Proof files</legend>
+            <DocumentUpload label="Upload the signed document" upload={async (file) => {
+              const body = new FormData();
+              body.append('file', file);
+              body.append('case_revision', String(d.case_revision));
+              const saved = await call(liveApi.POST('/api/v1/projects/{case_id}/commercial-response/files', {
+                params: { path: { case_id: ctx.caseId }, header: { 'X-CSRFToken': '' } },
+                body: { file: '', case_revision: d.case_revision }, bodySerializer: () => body,
+              }));
+              setProofs((previous) => previous.includes(saved.id) ? previous : [...previous, saved.id]);
+              await reload();
+            }} />
             {d.owned_files.map((f) => (
               <Checkbox key={f.id} label={f.name} checked={proofs.includes(f.id)} onChange={(ev) => setProofs(ev.target.checked ? [...proofs, f.id] : proofs.filter((p) => p !== f.id))} />
             ))}

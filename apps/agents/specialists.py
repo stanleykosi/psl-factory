@@ -37,6 +37,14 @@ def validate_selection(processes, roles, source_kinds=(), *, coordinate=False):
     from apps.workflows.native_station_contracts import PROCESSES, PROJECTION
     from . import usage_invoice_review
     invoice = usage_invoice_review.KIND in source_kinds
+    if 'pmo_signed_sow' in source_kinds and (
+            'P20' not in processes or assignment('P20', 'ACT06')['role'] not in roles):
+        raise ValidationError('Signed scope comparison needs the statement of work evidence specialist.')
+    if 'pmo_change_request' in source_kinds:
+        selected = {'P57', 'P61'}.intersection(processes)
+        if not selected or 'plan' not in source_kinds or any(
+                assignment(process, 'ACT06')['role'] not in roles for process in selected):
+            raise ValidationError('Choose the approved plan and a matching change specialist for each selected change process.')
     if invoice and not usage_invoice_review.PROCESSES.intersection(processes):
         raise ValidationError("Select a usage invoice check for invoice evidence.")
     assigned = set()

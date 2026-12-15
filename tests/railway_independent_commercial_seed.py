@@ -5,7 +5,6 @@ import os
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -87,7 +86,7 @@ def prepare(recorder):
     return {'case': str(case.pk), 'work': work.pk, 'version': version.pk, 'maker': maker.pk, 'recorder': recorder.pk,
         'review': version.reviews.latest('pk').pk, 'reference': PORTAL_REFERENCE,
         'sources': {key: sources[value] for key, value in SOURCES.items()},
-        'submission': submission.pk if submission else None, 'path': reverse('factory_work_response', args=[work.pk]),
+        'submission': submission.pk if submission else None, 'path': f'/api/v1/work/{work.pk}/bid-pack/portal-receipt',
         'existing_work_preserved': not created}
 
 

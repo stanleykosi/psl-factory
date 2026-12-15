@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.133.0",
+    "version": "1.134.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -62899,6 +62899,108 @@
                         "additionalProperties": false
                       },
                       "maxItems": 30
+                    },
+                    "document_checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "complete",
+                              "needs_review"
+                            ]
+                          },
+                          "message": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "findings": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "upload": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "approved": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "difference": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "why": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "upload",
+                                "approved",
+                                "difference",
+                                "why"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 12
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "status",
+                          "message",
+                          "findings"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 12
+                    },
+                    "can_upload_document_check": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -63822,6 +63924,134 @@
                     "additionalProperties": false
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/{work_id}/change/document-check": {
+      "post": {
+        "summary": "Upload a private Standard or Normal Change request for a comparison with the approved baseline",
+        "operationId": "pmo_document_checks_ordinary",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "change_version_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "case_revision",
+                  "change_version_id",
+                  "file"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -80486,6 +80716,108 @@
                         "additionalProperties": false
                       },
                       "maxItems": 50
+                    },
+                    "document_checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "complete",
+                              "needs_review"
+                            ]
+                          },
+                          "message": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "findings": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "upload": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "approved": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "difference": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "why": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "upload",
+                                "approved",
+                                "difference",
+                                "why"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 12
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "status",
+                          "message",
+                          "findings"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 12
+                    },
+                    "can_upload_document_check": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -81060,6 +81392,134 @@
                     "additionalProperties": false
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/{work_id}/emergency/document-check": {
+      "post": {
+        "summary": "Upload a private Emergency Change request for an advisory comparison",
+        "operationId": "pmo_document_checks_emergency",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "case_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "change_version_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "case_revision",
+                  "change_version_id",
+                  "file"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -97570,6 +98030,105 @@
                         "prefill"
                       ],
                       "additionalProperties": false
+                    },
+                    "document_checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "complete",
+                              "needs_review"
+                            ]
+                          },
+                          "message": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "findings": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "upload": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "approved": {
+                                  "type": "object",
+                                  "properties": {
+                                    "location": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "excerpt": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "location",
+                                    "excerpt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "difference": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "why": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "upload",
+                                "approved",
+                                "difference",
+                                "why"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 12
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "status",
+                          "message",
+                          "findings"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 12
                     }
                   },
                   "required": [
@@ -138959,7 +139518,9 @@
                                       "weekly_client_sections",
                                       "delivery_progress_observation",
                                       "native_station_projection",
-                                      "invoice_usage_check"
+                                      "invoice_usage_check",
+                                      "pmo_signed_sow",
+                                      "pmo_change_request"
                                     ]
                                   }
                                 },

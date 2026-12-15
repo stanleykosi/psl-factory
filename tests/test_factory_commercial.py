@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError
@@ -48,22 +47,34 @@ def setup(configure=True,missing=False,costing=None,sending=True):
 class FactoryCommercialTests(TestCase):
     def test_primary_http_decisions_use_native_records_and_reject_stale_resubmission(self):
         f=setup();w=f['work'];factory.run_until_wait(w.pk);w.refresh_from_db()
-        self.client.force_login(f['actor']);url=reverse('factory_detail',args=[w.pk])+'?queue=decisions&q=Commercial'
+        self.client.force_login(f['actor'])
+        url=f'/api/v1/work/{w.pk}/commercial-decisions'
         for role in commercial.ROLES:
-            w.refresh_from_db();data={'action':'commercial_decision','kind':'commercial','target':role,'verdict':'approve','revision':w.revision,'note':'Synthetic exact source review'}
-            self.assertRedirects(self.client.post(url,data),url)
+            current=self.client.get(url).json()
+            self.assertEqual([item['role'] for item in current['approvals'] if item['can_decide']],[role])
+            data={'action':'decide','role':role,'verdict':'approve','expected_revision':current['expected_revision'],
+                  'case_revision':current['case_revision'],'note':'Synthetic exact source review'}
+            result=self.client.post(url,data,content_type='application/json')
+            self.assertEqual(result.status_code,201,result.content)
             count=CommercialDecision.objects.count()
-            self.assertContains(self.client.post(url,data),'STALE_VERSION');self.assertEqual(CommercialDecision.objects.count(),count)
+            self.assertEqual(self.client.post(url,data,content_type='application/json').status_code,409)
+            self.assertEqual(CommercialDecision.objects.count(),count)
         factory.run_until_wait(w.pk);w.refresh_from_db();version=factory_commercial.document(w)
-        page=self.client.get(url)
-        self.assertContains(page,'<h4>Scope</h4>',html=True)
-        self.assertContains(page,'<caption>Costing outputs</caption>',html=True)
-        self.assertNotContains(page,'&#x27;sections&#x27;:')
-        self.assertRedirects(self.client.post(url,{'action':'commercial_decision','kind':'document','target':version.pk,'verdict':'approve','revision':w.revision,'note':'Synthetic exact client payload'}),url)
+        page=self.client.get(url).json()
+        self.assertEqual(page['document_version_id'],version.pk)
+        self.assertTrue(page['can_review_document'])
+        self.assertTrue(all(item['status']=='approved' for item in page['approvals']))
+        self.assertTrue(next(item['text'] for item in version.payload['sections'] if item['heading']=='scope'))
+        self.assertIsNotNone(factory_commercial.projection(f['actor'],w)['costing_report'])
+        result=self.client.post(url,{'action':'review_document','version_id':version.pk,'verdict':'approve',
+            'case_revision':page['case_revision'],'expected_revision':w.revision,'note':'Synthetic exact client payload'},
+            content_type='application/json')
+        self.assertEqual(result.status_code,201,result.content)
         self.assertEqual(version.reviews.count(),1)
         self.assertFalse(HumanTask.objects.filter(case=f['case'],kind='factory_review').exists())
         factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.status,'verified',w.finding)
-        page=self.client.get(url);self.assertContains(page,'Declared costing, the reviewed client version and its recipient receipts match.')
+        self.assertEqual(self.client.get(f'/api/v1/work/{w.pk}').json()['state'],'verified')
+        self.assertEqual(factory_commercial.verify(w)['receipt_ids'],[PublicationReceipt.objects.get(publication__version=version).pk])
 
     def test_corrected_source_before_dispatch_preserves_the_original_unsent_publication(self):
         f=setup();version=self.prepared_review(f);factory.run_once(f['work'].pk)
@@ -87,7 +98,7 @@ class FactoryCommercialTests(TestCase):
         self.assertNotEqual(factory_commercial.calculation(w).pk,old_run.pk)
         self.assertFalse(CommercialDecision.objects.filter(revision=revised).exists())
         self.assertEqual(PublicationReceipt.objects.filter(publication__factory_work=w).count(),1)
-        self.assertEqual(w.source_head_id,f['head'].pk);self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit,20000)
+        self.assertEqual(w.source_head_id,f['head'].pk);self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit,f['execution_value']['max_tokens'])
 
     def test_revoked_private_source_authority_holds_selected_dispatch(self):
         from apps.identity.models import Grant
@@ -106,7 +117,7 @@ class FactoryCommercialTests(TestCase):
         panel=factory_commercial.projection(reader,f['work'])
         self.assertIsNone(panel['costing_report']);self.assertIsNone(panel['intake_sources']);self.assertEqual(panel['owner_reviews'],[])
         self.assertIsNotNone(factory_commercial.projection(f['actor'],f['work'])['costing_report'])
-        self.client.force_login(reader);page=self.client.get(reverse('factory_detail',args=[f['work'].pk]))
+        self.client.force_login(reader);page=self.client.get(f"/api/v1/work/{f['work'].pk}")
         self.assertEqual(page.status_code,200);self.assertNotContains(page,'"investigation"')
 
     def test_selected_agent_worker_leaves_an_unrelated_human_publication_pending(self):
@@ -138,11 +149,20 @@ class FactoryCommercialTests(TestCase):
         sow=add_evidence(f['actor'],f['case'].pk,'sow','Synthetic revised client scope after feedback','synthetic:commercial-rework')
         values=dict(f['intake'],sow=sow.pk,predecessor_id=previous.pk)
         head=commercial_intake.capture(f['actor'],f['case'].pk,values,f['head'].pk)
-        self.client.force_login(f['actor']);self.assertContains(self.client.get(reverse('home')+'?queue=exceptions'),'Prior commercial submission needs review')
-        self.assertNotContains(self.client.get(reverse('home')+'?queue=verified'),'Commercial factory example')
-        self.assertNotContains(self.client.get(reverse('factory_detail',args=[w.pk])),'Declared costing lineage and all reviewed client-document recipient receipts are verified.')
+        self.client.force_login(f['actor'])
+        url=f'/api/v1/work/{w.pk}'
+        stale=self.client.get(url).json()
+        # The delivered version keeps its history. The work detail must flag the
+        # changed sources and must not offer the outdated output as current.
+        self.assertEqual(stale['state'],'verified')
+        self.assertEqual(stale['status_label'],'Prior commercial submission needs review')
+        self.assertIsNone(stale['verified_at'])
+        self.assertIsNone(stale['output_url'])
+        self.assertTrue(factory_commercial.projection(f['actor'],w)['readiness_changed'])
+        with self.assertRaisesMessage(ValidationError,'Commercial inputs changed after publication'):
+            factory_commercial.verify(w)
         factory_commercial.reassess(f['actor'],w.pk,w.revision,'Review actual source-owned client scope successor')
-        factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.source_head_id,head.pk);self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit,20000)
+        factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.source_head_id,head.pk);self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit,f['execution_value']['max_tokens'])
         revised=factory_commercial.proposal(w);self.assertNotEqual(revised.pk,previous.pk);self.assertEqual(revised.previous_id,previous.pk)
         for role in commercial.ROLES:
             w.refresh_from_db();factory_commercial.decide(f['actor'],w.pk,w.revision,'commercial',role,'approve',0,'Synthetic revised exact proposal')
@@ -150,7 +170,7 @@ class FactoryCommercialTests(TestCase):
         factory_commercial.decide(f['actor'],w.pk,w.revision,'document',str(version.pk),'approve',0,'Synthetic revised exact client payload')
         factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.status,'verified',w.finding)
         self.assertEqual(PublicationReceipt.objects.filter(publication__factory_work=w).count(),2);self.assertEqual(FactoryWork.objects.filter(case=f['case']).count(),1)
-        self.assertContains(self.client.get(reverse('home')+'?queue=verified'),'Commercial factory example')
+        self.assertEqual(self.client.get(url).json()['state'],'verified')
 
     def test_missing_business_model_owner_retains_capture_and_never_approves_or_calculates(self):
         from copy import deepcopy
@@ -239,7 +259,7 @@ class FactoryCommercialTests(TestCase):
         head=commercial_intake.capture(f['actor'],f['case'].pk,fixed,f['head'].pk)
         again=factory_commercial.start(f['actor'],f['case'].pk,'NEW-FORM',head.pk,'Corrected commercial sources',rev(f['case']))
         self.assertEqual(again.pk,w.pk);factory.run_until_wait(w.pk);w.refresh_from_db()
-        self.assertEqual(w.source_head_id,head.pk);self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit,20000)
+        self.assertEqual(w.source_head_id,head.pk);self.assertGreater(w.budget_used,spent);self.assertEqual(w.budget_limit,f['execution_value']['max_tokens'])
         self.assertIsNotNone(factory_commercial.proposal(w),w.finding)
 
     def test_intake_before_execution_policy_and_forged_source_false_verification_are_blocked(self):
@@ -256,16 +276,22 @@ class FactoryCommercialTests(TestCase):
         factory.run_once(f['work'].pk)
         run=AgentRun.objects.get(case=f['case'],provider='synthetic_factory_v1')
         self.assertEqual(run.evidence_id,f['head'].pk)
-        self.client.force_login(f['actor']);response=self.client.get(reverse('case',args=[f['case'].pk]))
-        self.assertNotIn(run.pk,[r.pk for r in response.context['runs']])
-        page=self.client.get(reverse('factory_detail',args=[f['work'].pk]));self.assertContains(page,'COSTING AND COMMERCIAL SUBMISSION')
+        self.client.force_login(f['actor'])
+        page=self.client.get(f"/api/v1/work/{f['work'].pk}")
+        self.assertNotContains(page,'synthetic_factory_v1')
+        self.assertNotContains(page,'commercial_intake')
+        self.assertIn('commercial-decisions',[p['key'] for p in page.json()['panels']])
 
     def test_primary_commercial_intake_and_configuration_use_plain_native_source_choices(self):
         f=setup();self.client.force_login(f['actor'])
-        response=self.client.get(reverse('factory_create')+'?definition=commercial/v1&case='+str(f['case'].pk))
-        self.assertContains(response,'Declared costing inputs');self.assertNotContains(response,'Case object (')
-        response=self.client.get(reverse('factory_configuration',args=[f['case'].pk])+'?definition=commercial/v1')
-        self.assertContains(response,'Controlled document publisher')
+        response=self.client.get(f"/api/v1/projects/{f['case'].pk}/costing")
+        self.assertNotContains(response,'Case object (')
+        self.assertIn(f['rule'].pk,[r['id'] for r in response.json()['rules']])
+        self.assertIn(f['oracle'].pk,[r['id'] for r in response.json()['oracles']])
+        self.assertIn(f['inputs'].pk,[r['id'] for r in response.json()['evidence']])
+        profile,value=factory.profile(f['work'])
+        self.assertEqual(profile.pk,f['execution_profile'].pk)
+        self.assertEqual(value['executor_id'],f['actor'].pk)
 
 
 from django.test import TransactionTestCase

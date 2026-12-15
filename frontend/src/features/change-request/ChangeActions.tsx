@@ -9,6 +9,7 @@
 import { useState } from 'react';
 
 import { Button, Dialog } from '@/components';
+import { ChangeDocumentReview } from '@/features/pmo-documents/DocumentReview';
 import { StaffRecordForm } from '@/features/staff-records/StaffRecordForm';
 import { StaffRecordsBlock } from '@/features/staff-records/StaffRecordsBlock';
 import { RECORD_ID } from '@/features/staff-records/staffRecords';
@@ -95,6 +96,7 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
           staff,
         }}
       />
+      <ChangeDocumentReview kind="change" workId={ctx.workId} change={c} reload={reload} disabled={send.busy || locked || spent === c} />
       {locked && (
         <div className="wr-buttons">
           <Button kind="secondary" onClick={() => void reload()}>

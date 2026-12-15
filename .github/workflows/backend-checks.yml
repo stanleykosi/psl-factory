@@ -68,6 +68,7 @@ jobs:
           tests.test_phase1_hardening
           tests.test_phase2_hardening
           tests.test_railway_worker
+          tests.test_pmo_document_checks
           tests.test_upload_text
           tests.test_organisation_templates
           tests.test_preparation_handoff
@@ -133,6 +134,18 @@ jobs:
             suites: >-
               tests.test_ledger_agents tests.test_ledger_operations
               tests.test_ledger_resolution tests.test_ledger_review_preview
+          - group: PMO signed documents and rework
+            suites: >-
+              tests.test_commercial_response_http tests.test_commercial_client_response
+              tests.test_commercial_signatures tests.test_commercial_rework
+              tests.test_independent_commercial_recording tests.test_factory_commercial
+          - group: PMO controlled changes
+            suites: >-
+              tests.test_commercial_changes tests.test_factory_change
+              tests.test_request_a_change tests.test_factory_emergency
+          - group: PMO statement of work
+            suites: >-
+              tests.test_psl_sow
           - group: History and permissions
             suites: >-
               tests.test_assistant_history tests.test_department_assistant

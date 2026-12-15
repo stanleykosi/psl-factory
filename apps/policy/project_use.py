@@ -52,6 +52,17 @@ class ProjectUseForm(forms.Form):
                     self.fields[key] = forms.MultipleChoiceField(choices=[
                         (pid, f"{pid} · {route['original_title']}") for pid, route in routes().items()
                         if route['department'] != 'BaaS'])
+                elif component == 'OPS.specialist_source_reading' and key == 'source_kinds':
+                    labels = {
+                        'pmo_signed_sow': 'Signed statement of work and the exact copy sent to the client',
+                        'pmo_change_request': 'Private change request and approved scope (also select Plan)',
+                    }
+                    self.fields[key] = forms.MultipleChoiceField(
+                        label='Source records',
+                        choices=[(item, labels.get(item, item.replace('_', ' ').capitalize())) for item in spec['items']['enum']],
+                        widget=forms.CheckboxSelectMultiple,
+                        help_text='Document comparisons send the readable text of both documents to the selected model.',
+                    )
                 elif component == 'OPS.specialist_source_reading' and key == 'finance_import_checks':
                     self.fields[key] = forms.BooleanField(required=False,
                         label="Share trial-balance import checks with the assigned specialists",

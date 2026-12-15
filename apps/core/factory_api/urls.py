@@ -7,7 +7,7 @@ from django.http import JsonResponse
 from django.urls import path, re_path
 from django.views.decorators.http import require_safe
 
-from . import bid_review, finance_readings, finance_reports, intuit, support_contract
+from . import bid_review, finance_readings, finance_reports, intuit, pmo_document_checks, support_contract
 from . import (
     accounting, accounting_work, accounts, agents, archive_files, assets, assistant_drafts, authority_recovery,
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, changes,
@@ -194,6 +194,7 @@ ROUTES = (
     ('work/<int:work_id>/forecast/observations/<int:observation_id>', forecasting.delivery_proof),
     ('work/<int:work_id>/forecast/lifecycle', forecasting.lifecycle),
     ('work/<int:work_id>/change', changes.detail, changes.command),
+    ('work/<int:work_id>/change/document-check', pmo_document_checks.ordinary),
     ('projects/<uuid:case_id>/ordinary-changes', changes.register, changes.intake),
     ('projects/<uuid:case_id>/modules', changes.modules),
     ('projects/<uuid:case_id>/change-versions/<int:version_id>', changes.version),
@@ -234,6 +235,7 @@ ROUTES = (
     ('work/<int:work_id>/archive-files/<int:job_id>/recovery', archive_files.recover),
     ('work/<int:work_id>/archive-files/rules', archive_files.draft_rules),
     ('work/<int:work_id>/emergency', emergency.detail, emergency.command),
+    ('work/<int:work_id>/emergency/document-check', pmo_document_checks.emergency),
     ('work/<int:work_id>/emergency/report.pdf', emergency.report_pdf),
     ('work/<int:work_id>/weekly-report', weekly_reports.detail, weekly_reports.correction),
     ('work/<int:work_id>/weekly-report/prepare', weekly_reports.prepare),
@@ -508,7 +510,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.133.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.134.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,
