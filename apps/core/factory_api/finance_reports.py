@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
-from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register, ledger_sales
+from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register, ledger_sales, month_hub
 from apps.core.services import event
 from apps.finance.report_calculations import TITLES
 from .http import BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
@@ -194,13 +194,60 @@ def options(request):
 
 
 PENDING = obj(dict(kind=KIND,state=choice('queued','running','waiting','failed'),revision=COUNT))
+HUB_KEY = choice(*month_hub.INPUTS,*month_hub.REPORTS)
+HUB_STATE = choice(*month_hub.STATES)
+HUB_TONE = choice('positive','danger','warning','info','neutral')
+HUB_PERSON = nullable(obj(dict(by=nullable(TEXT),prepared_by=nullable(TEXT),at=DATETIME)))
+HUB_ACTION = nullable(obj(dict(kind=choice('open','start','remind','review','setup','where','report','pick','upload'),label=TEXT,url=nullable(TEXT),
+                               enabled=BOOLEAN,why=nullable(TEXT),report=nullable({'type':'integer','minimum':0}))))
+HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=choice('missing','confirm','have'),title=TEXT,text=TEXT))),
+                             where=nullable(obj(dict(label=TEXT,url=TEXT))),
+                             stations=array(obj(dict(label=TEXT,role=TEXT,status=choice('current','todo')))),
+                             choices=array(obj(dict(ref=TEXT,title=TEXT,at=DATETIME,by=TEXT))),
+                             upload=nullable(obj(dict(label=TEXT,accept=array(TEXT)))))))
+HUB_REVIEW = nullable(obj(dict(preparer=nullable(TEXT),prepared_at=DATETIME,you_prepared=BOOLEAN,reviewers=array(TEXT),
+                               can_review=BOOLEAN,message=TEXT,reviewer_names=array(TEXT))))
+HUB_ITEM = obj(dict(key=HUB_KEY,kind=choice('input','report'),title=TEXT,state=HUB_STATE,state_label=TEXT,tone=HUB_TONE,text=STR,
+                    work_id=nullable(ID),station=nullable(obj(dict(index=ID,count=ID,name=TEXT))),finished=HUB_PERSON,
+                    ask=nullable(obj(dict(name=nullable(TEXT),role=TEXT,also=array(TEXT),asked=nullable(obj(dict(by=nullable(TEXT),at=DATETIME)))))),
+                    needs=HUB_NEED,review=HUB_REVIEW,progress=nullable(obj(dict(ready=COUNT,total=COUNT))),why=nullable(TEXT),
+                    action=HUB_ACTION,holds=array(TEXT),start=nullable(obj(dict(where=TEXT))),edition=nullable(ID)))
+HUB_BOOKS = nullable(obj(dict(state=choice('none','failed','ready'),provider=TEXT,company=TEXT,message=STR,checked_at=DATETIME,through=DATE,
+                              accounts=nullable(COUNT),entries=nullable(COUNT),complete=BOOLEAN),
+                         optional=('checked_at','through','accounts','entries','complete')))
+HUB = obj(dict(books=HUB_BOOKS,changes=array(obj(dict(who=TEXT,what=TEXT,at=DATETIME)),limit=month_hub.CHANGES),headline=nullable(obj(dict(tone=HUB_TONE,label=TEXT))),inputs=array(HUB_ITEM,limit=4),
+               reports=array(HUB_ITEM,limit=4),ready=obj(dict(inputs=COUNT,reports=COUNT)),setting=TEXT))
 
 
 @endpoint(response=obj(dict(reports=array(obj(TITLE)),recent=array(obj(TITLE)),checks=array(CHECK),activity=array(ENTRY),
-                            preparations=array(PENDING,limit=4)),optional=('preparations',)),
-          summary='Read report versions, active preparation states and revenue inputs for a month')
+                            preparations=array(PENDING,limit=4),hub=HUB),optional=('preparations',)),
+          summary='Read report versions, active preparation states, the Finance line inputs and revenue inputs for a month')
 def month(request,case_id,period):
     return reports.board(request.user,case_id,period)
+
+
+HUB_PATH = dict(period=MONTH,key=HUB_KEY)
+
+
+@endpoint(method='POST',request=obj(dict(source=TEXT),optional=('source',)),path_parameters=HUB_PATH,
+          response=obj(dict(work_id=ID,url=TEXT,created=BOOLEAN)),
+          summary='Open the Finance line work for a month, or start it from that month’s own source record (the one chosen, or the only match)')
+def hub_start(request,case_id,period,key,*,body):
+    work,created = month_hub.start(request.user,case_id,period,key,body.get('source'))
+    return dict(work_id=work.pk,url=f'/work/{work.pk}',created=created)
+
+
+@endpoint(method='POST',multipart=True,path_parameters=HUB_PATH,request=obj(dict(file={'type':'string','format':'binary'})),
+          response=obj(dict(source=TEXT)),status=201,
+          summary='Add the missing source record for a month (ledger reading, fixed asset register or income detail) through the line’s own services')
+def hub_source(request,case_id,period,key):
+    return dict(source=month_hub.upload(request.user,case_id,period,key,request.FILES['file']))
+
+
+@endpoint(method='POST',request=obj({}),path_parameters=HUB_PATH,response=obj(dict(sent=array(TEXT))),
+          summary='Send an in-app reminder to the people who can act on a monthly input (HR for payroll, a reviewer for a review)')
+def hub_remind(request,case_id,period,key,*,body):
+    return dict(sent=month_hub.remind(request.user,case_id,period,key))
 
 
 @endpoint(method='POST',multipart=True,request=obj(dict(file={'type':'string','format':'binary'},

@@ -1,0 +1,741 @@
+"""The monthly reports page as the hub for the Finance station lines (FL1 boards, design engineer, 17 Dec 2026).
+
+One read (`board`) puts, for a workspace and month, what Chidi read from QuickBooks, the four inputs (Ledger checks, Fixed asset
+schedule, Schedules, Payroll costs) and the four reports (Management accounts, Business-unit report, Receivables, Cash forecast) side by
+side. Each item has a plain state and ONE action: open the line's work page (`/work/{id}`) when the line already has work for the month,
+start it for the month when it has none and its source record exists, or say what is needed and where. Payroll is HR's line: Finance sees
+whether it is done and can remind HR. Nothing here decides anything: every start goes through the line's own `start`, every state is read
+from the line's own work and records, and permissions are checked per record and action (`factory_views.visible`, `may_start`).
+"""
+import json
+from datetime import timedelta
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+
+from apps.core.models import Audit, Evidence
+from apps.core.read_budget import ReadLimit
+from apps.core.services import event
+from apps.documents.contracts import validate
+from apps.identity.factory_access import may_start, require_line
+from apps.identity.team_models import StaffMembership
+from apps.workflows import factory, line_stations
+from apps.workflows.models import FactoryWork
+
+from . import report_ledger, revenue
+from .reports import status as reports_status
+from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSource, ForecastScenario, LedgerDecision, PayrollRequest,
+                     PayrollRun, ScheduleReview, ScheduleWork)
+from .report_calculations import period_start
+
+PROVIDER = 'QuickBooks'
+REMINDER = 'finance.month_hub_reminder'
+SETUP_TEAM = '/setup/your-team'
+
+# Engineering proposal, not a PSL rule: which inputs each report waits for. The boards (FL1, 17 Dec 2026) assume Accounts need the
+# ledger checks, the fixed asset schedule and the schedules; the Business-unit report needs the accounts and payroll costs; the cash
+# forecast starts from the checked ledger. The backend has no such mapping of its own (its sources are raw files, not station lines), so
+# this is the versioned, validated setting the hub reads. PSL can replace it; nothing outside this page reads it.
+PROTOCOL = 'finance-month-hub/v1'
+SETTING = {
+    'protocol': PROTOCOL, 'status': 'engineering_proposal',
+    'inputs': {'ledger': 'finance-ledger/v1', 'ppe': 'finance-ppe/v1', 'schedules': 'finance-schedules/v1', 'payroll': 'finance-payroll/v1'},
+    'reports': {'accounts': 'finance-accounts/v1', 'units': 'finance-bu/v1', 'receivables': None, 'forecast': 'finance-forecast/v1'},
+    'needs': {'accounts': ['ledger', 'ppe', 'schedules'], 'units': ['accounts', 'payroll'], 'receivables': [], 'forecast': ['ledger']},
+}
+_KEYS = {'type': 'string', 'enum': ['ledger', 'ppe', 'schedules', 'payroll', 'accounts', 'units', 'receivables', 'forecast']}
+SCHEMA = {
+    'type': 'object', 'additionalProperties': False, 'required': ['protocol', 'status', 'inputs', 'reports', 'needs'],
+    'properties': {
+        'protocol': {'const': PROTOCOL}, 'status': {'const': 'engineering_proposal'},
+        'inputs': {'type': 'object', 'additionalProperties': {'type': 'string'}},
+        'reports': {'type': 'object', 'additionalProperties': {'anyOf': [{'type': 'string'}, {'type': 'null'}]}},
+        'needs': {'type': 'object', 'additionalProperties': {'type': 'array', 'items': _KEYS, 'uniqueItems': True}},
+    },
+}
+validate(SCHEMA, SETTING)
+INPUTS = tuple(SETTING['inputs'])
+REPORTS = tuple(SETTING['reports'])
+LINE = {**SETTING['inputs'], **{k: v for k, v in SETTING['reports'].items() if v}}
+TITLES = {'ledger': 'Ledger checks', 'ppe': 'Fixed asset schedule', 'schedules': 'Schedules', 'payroll': 'Payroll costs',
+          'accounts': 'Management accounts', 'units': 'Business-unit report', 'receivables': 'Receivables report',
+          'forecast': 'Cash forecast'}
+AREA = {'ledger': 'Ledger', 'ppe': 'Fixed assets', 'schedules': 'Schedules', 'payroll': 'Payroll costs', 'accounts': 'Management accounts',
+        'units': 'Business units', 'forecast': 'Cash forecast'}
+START_WORDS = {'ledger': 'Check the ledger', 'ppe': 'Prepare it', 'schedules': 'Prepare the schedules', 'accounts': 'Start the accounts',
+               'units': 'Start the report', 'forecast': 'Start the forecast', 'receivables': 'Prepare the report'}
+OPEN_WORDS = {'accounts': 'Open the accounts', 'units': 'Open the report', 'forecast': 'Open the forecast', 'receivables': 'Open the report'}
+SELF_STARTED = {'payroll'}   # HR's line: Finance never starts it from the hub
+WHY = {'ledger': 'The ledger checks are the books the reports are built from.',
+       'ppe': 'Without the register the accounts would carry a guess for depreciation. Chidi does not guess.',
+       'schedules': 'The schedules (loans, tax, bank) back the balances in the accounts.',
+       'payroll': 'Payroll holds pay by person, so only HR starts it and only admitted readers see rows.'}
+STATES = {'ready': 'positive', 'needs_you': 'danger', 'attention': 'warning', 'waiting_hr': 'info', 'with_other': 'info', 'in_progress': 'info',
+          'not_started': 'neutral', 'waiting_inputs': 'neutral', 'ready_to_start': 'info', 'ready_to_review': 'info', 'stopped': 'neutral',
+          'draft': 'neutral'}
+LABELS = {'ready': 'Ready', 'needs_you': 'Needs you', 'attention': 'Needs attention', 'waiting_hr': 'Waiting on HR',
+          'in_progress': 'In progress', 'not_started': 'Not started', 'waiting_inputs': 'Waiting on inputs',
+          'ready_to_start': 'Ready to start', 'ready_to_review': 'Ready to review', 'stopped': 'Stopped', 'draft': 'Draft',
+          'with_other': 'With a reviewer'}
+HOLDS = {'blocked', 'owner_needed', 'configuration_needed', 'followup_needed', 'waiting_effect'}
+
+
+def name(user):
+    return (user.get_full_name() or user.get_username()) if user else None
+
+
+def first_name(user):
+    return (user.first_name or user.get_username()) if user else ''
+
+
+def month_label(period):
+    return period_start(period).strftime('%B %Y')
+
+
+def house(case):
+    """People of the same organisation as the workspace, whichever project their own seat sits on."""
+    return StaffMembership.objects.filter(active=True, user__is_active=True, case__tenant=case.tenant, case__synthetic=case.synthetic,
+                                          case__kind='project')
+
+
+def people(case, role):
+    seats = house(case).filter(role=role).select_related('user').order_by('user__first_name', 'user__pk')
+    seen, rows = set(), []
+    for seat in seats:
+        if seat.user_id not in seen:
+            seen.add(seat.user_id)
+            rows.append(seat.user)
+    return rows
+
+
+# --- the work a line has for the month --------------------------------------------------------------------------------------------------
+
+def _linked(case, period, key):
+    return FinanceMonthWork.objects.filter(case=case, period=period, input=key).select_related('work__case').first()
+
+
+def _discovered(case, period, key):
+    """Work a line already has for the month, found by the month on its own source record (only where that record carries one)."""
+    line = LINE.get(key)
+    if key == 'payroll':
+        refs = [r for r, month in PayrollRequest.objects.filter(case=case).values_list('reference', 'metadata__period') if month == period]
+        field = 'payroll_reference'
+    elif key == 'ppe':
+        refs = [row.reference for row in ScheduleWork.objects.filter(case=case, kind='ppe_register').only('reference', 'payload')
+                if str(row.payload.get('period_end', ''))[:7] == period]
+        field = 'register_reference'
+    elif key == 'forecast':
+        refs = [row.reference for row in ForecastScenario.objects.filter(case=case).only('reference', 'payload')
+                if (row.payload.get('months') or [''])[0] == period]
+        field = 'scenario_reference'
+    else:
+        return None
+    if not refs:
+        return None
+    return FactoryWork.objects.filter(case=case, definition=line, **{f'request__{field}__in': refs}).select_related('case').order_by('-pk').first()
+
+
+def work_for(case, period, key):
+    link = _linked(case, period, key)
+    if link:
+        return link.work
+    return _discovered(case, period, key) if LINE.get(key) else None
+
+
+def _remember(actor, case, period, key, work):
+    FinanceMonthWork.objects.get_or_create(case=case, period=period, input=key, defaults={'work': work, 'actor': actor})
+
+
+# --- the source record a line starts from -------------------------------------------------------------------------------------------------
+
+def _body(evidence):
+    try:
+        value = json.loads(evidence.body)
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _evidence(case, kind, period, field):
+    """The newest evidence of this kind whose own month is the month; one that names no month is not guessed at."""
+    for row in Evidence.objects.filter(case=case, kind=kind).order_by('-pk')[:30]:
+        if str(_body(row).get(field, ''))[:7] == period:
+            return row
+    return None
+
+
+def _need(title, text, items=None):
+    return {'title': title, 'text': text, 'items': items or [], 'where': None, 'stations': [], 'choices': [], 'upload': None}
+
+
+def _who(user):
+    return name(user) or 'someone'
+
+
+def _choice(ref, title, at, user, inputs):
+    return {'ref': ref, 'title': title, 'at': at, 'by': _who(user), 'inputs': inputs}
+
+
+UPLOADS = {'ledger': 'the ledger reading', 'ppe': 'the fixed asset register', 'schedules': 'the income detail'}
+
+
+def candidates(case, period, key):
+    """Every record that could be this month's source for the line, newest first, each with the typed inputs its start takes."""
+    label = month_label(period)
+    found = []
+    if key == 'ledger':
+        for row in Evidence.objects.filter(case=case, kind='ledger_source').select_related('created_by').order_by('-pk')[:30]:
+            if str(_body(row).get('accounting_period', ''))[:7] == period:
+                found.append(_choice(f'e{row.pk}', f'Ledger reading for {label}', row.created_at, row.created_by, {'evidence_id': row.pk, 'predecessor_id': None}))
+    elif key == 'ppe':
+        mapping = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk')[:20] if r.result.get('period') == period), None)
+        seen = set()
+        for row in ScheduleWork.objects.filter(case=case, kind='ppe_register').select_related('actor').order_by('-version', '-pk'):
+            if row.reference in seen or str(row.payload.get('period_end', ''))[:7] != period:
+                continue
+            seen.add(row.reference)
+            found.append(_choice(f'r{row.pk}', f'Fixed asset register for {label}, version {row.version}', row.created_at, row.actor,
+                                 {'register_id': row.pk, 'prior_id': None, 'ledger_id': mapping.pk if mapping else None}))
+    elif key == 'schedules':
+        mapping = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk')[:20] if r.result.get('period') == period), None)
+        for kind, evidence_kind in (('income', 'income_detail'), ('inventory', 'schedule_inventory')):
+            if kind == 'income' and mapping is None:
+                continue
+            for row in Evidence.objects.filter(case=case, kind=evidence_kind).select_related('created_by').order_by('-pk')[:30]:
+                if str(_body(row).get('period', ''))[:7] == period:
+                    found.append(_choice(f'{"n" if kind == "income" else "v"}{row.pk}', ('Income detail' if kind == 'income' else 'Schedule inventory') + f' for {label}', row.created_at,
+                                         row.created_by, {'kind': kind, 'parent_id': mapping.pk if kind == 'income' else None, 'evidence_id': row.pk, 'payload': None}))
+    elif key == 'accounts':
+        following = (period_start(period).replace(day=28) + timedelta(days=5)).strftime('%Y-%m')
+        for row in FinanceSource.objects.filter(case=case).select_related('actor').order_by('-pk')[:30]:
+            if row.extracted_at.strftime('%Y-%m') in (period, following):
+                found.append(_choice(f's{row.pk}', f'{row.entity}, extracted {row.extracted_at.strftime("%-d %b")}', row.created_at, row.actor,
+                                     {'source_id': row.pk, 'adjustment_ids': sorted(FinanceAdjustment.objects.filter(source=row).values_list('pk', flat=True))}))
+    elif key == 'forecast':
+        from apps.finance.forecast_workbook import source_ids
+        from apps.workflows.factory_forecast_sources import PROTOCOL as FORECAST
+        seen = set()
+        for row in ForecastScenario.objects.filter(case=case).select_related('actor').order_by('-number', '-pk')[:30]:
+            if row.reference in seen or (row.payload.get('months') or [''])[0] != period:
+                continue
+            seen.add(row.reference)
+            payload = row.payload
+            ids = sorted({row.evidence_id, *source_ids(row), *(i['evidence_id'] for i in payload['openings'] + payload['items'])})
+            found.append(_choice(f'f{row.pk}', f'Forecast scenario starting {label}, version {row.number}', row.created_at, row.actor,
+                                 {'value': {'protocol': FORECAST, 'scenario_id': row.pk, 'as_of': payload['as_of'], 'months': payload['months'],
+                                            'source_ids': ids, 'template_id': None, 'audience': 'internal'}}))
+    elif key == 'units':
+        for row in PayrollRun.objects.filter(request__case=case, kind='match').select_related('request', 'actor').order_by('-pk')[:20]:
+            if row.request.metadata.get('period') == period:
+                found.append(_choice(f'p{row.pk}', f'Published payroll costs for {label}', row.created_at, row.actor,
+                                     {'inputs': {'mode': 'staff', 'payroll_id': row.pk, 'source_id': None, 'rule_ids': [], 'comparison': None}}))
+    return found
+
+
+MISSING = {
+    'ledger': lambda label: ('A ledger reading for ' + label, f'No supplied reading of the books for {label} has been added yet.',
+                             'The supplied read of the books for the month, with its treatment and posting evidence.'),
+    'ppe': lambda label: ('A fixed asset register for ' + label, f'There is no fixed asset register for {label} yet, so Chidi cannot work out depreciation.',
+                          'What PSL owns, what each item cost, when it was bought and anything sold or scrapped.'),
+    'schedules': lambda label: ('The income detail for ' + label, f'There is no income detail or schedule inventory for {label} yet, so Chidi has nothing to build the schedules from.',
+                                'The sales detail the schedules are built from, with the checked mapping of the accounts.'),
+    'accounts': lambda label: ('Accounting records for ' + label, f'No accounting extract has been read for {label} yet.',
+                               'The trial balance and entries the accounts are built from.'),
+    'forecast': lambda label: ('A forecast scenario starting ' + label, f'No cash forecast scenario starts in {label} yet.', 'Opening balances, expected receipts and spending.'),
+    'units': lambda label: ('Published payroll costs for ' + label, f'The Business-unit report needs the payroll costs HR publishes for {label}.', ''),
+}
+
+
+def source_for(case, period, key, chosen=None):
+    """(the typed inputs the line's start takes, None) or (None, what is needed). One match is used; several are listed for the person to
+    pick; none says what to add (with an upload where the line takes a supplied file). Never an id the person has to type."""
+    label = month_label(period)
+    found = candidates(case, period, key)
+    if chosen is not None:
+        match = next((c for c in found if c['ref'] == chosen), None)
+        if match is None:
+            raise ValidationError('That record is not available for this month. Choose again.')
+        return match['inputs'], None
+    if len(found) == 1:
+        return found[0]['inputs'], None
+    title, text, detail = MISSING[key](label)
+    if found:
+        need = _need(f'Choose the {TITLES[key].lower()} source for {label}', f'More than one record matches {label}. Choose the one to use.')
+        need['choices'] = [{k: v for k, v in c.items() if k != 'inputs'} for c in found]
+        return None, need
+    need = _need(title, text, [{'state': 'missing', 'title': title, 'text': detail}] if detail else [])
+    if key in UPLOADS:
+        need['upload'] = {'label': 'Add ' + UPLOADS[key], 'accept': ['.json']}
+    return None, need
+
+
+# --- reading one item ---------------------------------------------------------------------------------------------------------------
+
+def _reviewed(work):
+    """Who reviewed a finished line and when, where the line records it; None otherwise (never guessed)."""
+    try:
+        if work.definition == 'finance-ledger/v1':
+            from apps.workflows import factory_ledger
+            lineage = factory_ledger.lineage(work)
+            row = LedgerDecision.objects.filter(verification__lineage=lineage, verdict='approve').select_related('actor').order_by('-pk').first() if lineage else None
+        elif work.definition in ('finance-schedules/v1', 'finance-ppe/v1'):
+            from apps.workflows import factory_ppe, factory_schedules
+            version = (factory_ppe if work.definition == 'finance-ppe/v1' else factory_schedules).schedule(work)
+            row = ScheduleReview.objects.filter(work=version, verdict='approve').select_related('actor').order_by('-pk').first() if version else None
+        else:
+            row = None
+    except (ValidationError, PermissionDenied, ValueError, KeyError, AttributeError, TypeError):
+        row = None
+    return (name(row.actor), row.created_at) if row else (None, None)
+
+
+def _verified_at(work):
+    from apps.core.factory_api.work import verification_events
+    return verification_events().filter(activity__work=work).values_list('created_at', flat=True).first() or work.updated_at
+
+
+def _published(work):
+    """Payroll: who published the staff totals and when. No rows, no amounts."""
+    from apps.workflows import factory_payroll
+    try:
+        row = factory_payroll.publication(work)
+    except (ValidationError, PermissionDenied, ValueError, KeyError, TypeError, AttributeError):
+        row = None
+    return (name(row.actor), row.created_at) if row else (None, None)
+
+
+def _station(work, row):
+    from apps.core.factory_api.work import line_station
+    try:
+        return line_station(work, row)
+    except (ValidationError, PermissionDenied, ReadLimit):
+        return None
+
+
+def _row(actor, work):
+    from apps.workflows import factory_views
+    visible = factory_views.visible(actor, work_id=work.pk).first()
+    if visible is None:
+        return None, None
+    try:
+        return visible, factory_views.listed_presentation(actor, visible)
+    except (ValidationError, PermissionDenied, ReadLimit):
+        return visible, {'state': '', 'needs_me': False, 'owner': '', 'tasks': []}
+
+
+def _in_review(station):
+    """The line is at one of its review stations (every Finance line names them 'Review ...'); a person's own station is not a review."""
+    return bool(station) and station['name'].lower().startswith('review')
+
+
+def _item(key, kind):
+    return {'key': key, 'kind': kind, 'title': TITLES[key], 'state': 'not_started', 'state_label': LABELS['not_started'], 'tone': STATES['not_started'],
+            'text': '', 'work_id': None, 'station': None, 'finished': None, 'ask': None, 'needs': None, 'review': None, 'progress': None,
+            'why': None, 'action': None, 'holds': [], 'start': None, 'edition': None}
+
+
+def _set(item, state, label=None, text=None):
+    item.update(state=state, state_label=label or LABELS[state], tone=STATES[state])
+    if text is not None:
+        item['text'] = text
+
+
+def _action(kind, label, *, url=None, enabled=True, why=None, report=None):
+    return {'kind': kind, 'label': label, 'url': url, 'enabled': enabled, 'why': why, 'report': report}
+
+
+def _stamp(at):
+    return timezone.localtime(at).strftime('%-d %b %H:%M')
+
+
+def _team(actor, case, preparer):
+    """Finance people other than the preparer: who can review (the line's own independence rule: never the person who prepared)."""
+    return [u for u in people(case, 'finance-lead') if u.pk != getattr(preparer, 'pk', None)]
+
+
+def _work_item(actor, case, period, key, item, work):
+    if key == 'payroll':
+        return _payroll_item(actor, case, period, item, work)
+    visible, row = _row(actor, work)
+    item['work_id'] = work.pk
+    if visible is None:
+        _set(item, 'in_progress', text='This work is held by people with access to it.')
+        return item
+    item['station'] = _station(work, row)
+    prepared = name(work.actor)
+    if work.status == 'verified' and not row.get('readiness_changed'):
+        by, at = _reviewed(work)
+        at = at or _verified_at(work)
+        item['finished'] = {'by': by, 'prepared_by': prepared, 'at': at}
+        _set(item, 'ready', text=(f'Reviewed by {by}, {_stamp(at)}. Prepared by {prepared}.' if by else f'Verified {_stamp(at)}. Prepared by {prepared}.'))
+        item['action'] = _action('open', OPEN_WORDS.get(key, 'Open'), url=f'/work/{work.pk}')
+    elif work.status == 'cancelled':
+        _set(item, 'stopped', text='This work was stopped.')
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+    elif _in_review(item['station']):
+        _review_item(actor, case, key, item, work, row, prepared)
+    elif row.get('needs_me'):
+        _set(item, 'needs_you', text=row.get('next_action') or row.get('state') or '')
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+    elif work.status in HOLDS:
+        _set(item, 'attention', text=row.get('next_action') or row.get('state') or '')
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+    else:
+        _set(item, 'in_progress', text=row.get('state') or 'Chidi is working on it.')
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+    return item
+
+
+def _review_item(actor, case, key, item, work, row, prepared):
+    """Reviewer independence: the reviewer is named; the preparer cannot review their own work."""
+    team = _team(actor, case, work.actor)
+    owners = [n for n in (row.get('owner') or '').split(', ') if n and n != 'Unassigned']
+    reviewers = owners or [name(u) for u in team]
+    mine = work.actor_id == actor.pk
+    station = item['station']
+    review = {'preparer': prepared, 'prepared_at': work.created_at, 'you_prepared': mine, 'reviewers': reviewers, 'can_review': False,
+              'message': '', 'reviewer_names': [name(u) for u in team]}
+    item['review'] = review
+    where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station {station["index"]} of {station["count"]}, {station["name"]}' if station else '')
+    if mine:
+        review['message'] = (f'You prepared this on {work.created_at.strftime("%-d %b")}, so you can’t review it.'
+                             + (f' {", ".join(reviewers)} can review it.' if reviewers else ''))
+        _set(item, 'with_other', f'With {reviewers[0]}' if reviewers else 'Needs a reviewer', f'Prepared by {prepared}. Needs the review of someone else.')
+        if team:
+            first = team[0]
+            item['action'] = _action('remind', f'Remind {first_name(first)}')
+        else:
+            review['message'] = ('No one else on the Finance team can review this. You prepared it, and you are the only Finance member, '
+                                 'so nobody else can check it. Invite a Finance member in Setup → Your team.')
+            _set(item, 'attention', 'Needs a second person')
+            item['action'] = _action('setup', 'Setup → Your team', url=SETUP_TEAM)
+    elif row.get('needs_me'):
+        review['can_review'] = True
+        _set(item, 'ready_to_review', text=f'Prepared by {prepared}')
+        review['message'] = f'Records {name(actor)} and the time. {where}. Approve or return with a reason.'
+        item['action'] = _action('review', f'Review the {TITLES[key].lower()}', url=f'/work/{work.pk}')
+    else:
+        _set(item, 'with_other', f'With {reviewers[0]}' if reviewers else 'With a reviewer', f'Prepared by {prepared}')
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+
+
+def _payroll_item(actor, case, period, item, work):
+    """Finance sees whether payroll is done and who published it; never rows, amounts or the work page itself."""
+    if work is not None and work.status == 'verified':
+        by, at = _published(work)
+        at = at or work.updated_at
+        item['finished'] = {'by': by, 'prepared_by': name(work.actor), 'at': at}
+        _set(item, 'ready', text=f'Published by {by or "HR"}, {_stamp(at)}.')
+        return item
+    _set(item, 'waiting_hr', text=('HR has started payroll for this month. It is not published yet.' if work is not None
+                                   else 'HR starts this from Start work. Not started yet.'))
+    item['ask'] = {**_ask(case), 'asked': _asked(case, period, 'payroll')}
+    item['action'] = _action('remind', 'Remind HR')
+    item['why'] = WHY['payroll']
+    return item
+
+
+def _ask(case):
+    hr = people(case, 'hr')
+    return {'name': name(hr[0]), 'role': 'HR', 'also': [name(u) for u in hr[1:]]} if hr else {'name': None, 'role': 'HR', 'also': []}
+
+
+def _asked(case, period, key):
+    row = Audit.objects.filter(case=case, action=REMINDER, data__period=period, data__input=key).select_related('actor').order_by('-pk').first()
+    return {'by': name(row.actor), 'at': row.created_at} if row else None
+
+
+def input_item(actor, case, period, key):
+    item = _item(key, 'input')
+    work = work_for(case, period, key)
+    if work is not None:
+        return _work_item(actor, case, period, key, item, work)
+    if key == 'payroll':
+        return _payroll_item(actor, case, period, item, None)
+    return _unstarted(actor, case, period, key, item)
+
+
+def _needing(case, item, need):
+    """What the item still needs: a choice to make, a file to add here, or (where the line takes no file) where to add it."""
+    item['needs'] = need
+    if need['choices']:
+        item['action'] = _action('pick', 'Choose the source', url='#mh-needs')
+    elif need['upload']:
+        item['action'] = _action('upload', need['upload']['label'], url='#mh-needs')
+    else:
+        need['where'] = {'label': 'Open the Finance workspace', 'url': f'/projects/{case.pk}'}
+        item['action'] = _action('where', 'Add it in the Finance workspace', url=f'/projects/{case.pk}')
+
+
+def _unstarted(actor, case, period, key, item):
+    inputs, need = source_for(case, period, key)
+    stations = line_stations.LINES.get(LINE[key])
+    item['why'] = WHY.get(key)
+    permitted = may_start(actor, LINE[key])
+    if inputs is None:
+        _set(item, 'not_started', text=need['text'])
+        need['stations'] = [{'label': s.label, 'role': s.role, 'status': 'current' if n == 0 else 'todo'} for n, s in enumerate(stations[0])] if stations else []
+        _needing(case, item, need)
+        return item
+    first = stations[0][0] if stations else None
+    where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station 1 of {len(stations[0])}, {first.label}' if first else '')
+    item['start'] = {'where': where + '.'}
+    _set(item, 'not_started', text='Chidi has what it needs to start.')
+    if not permitted:
+        item['action'] = _action('start', START_WORDS[key], enabled=False, why='Your role does not start this. Ask your Lead if you need it.')
+    else:
+        item['action'] = _action('start', START_WORDS[key])
+    return item
+
+
+def report_item(actor, case, period, key, ready, editions, preparations):
+    item = _item(key, 'report')
+    needs = SETTING['needs'][key]
+    done = [k for k in needs if ready[k]]
+    missing = [TITLES[k] for k in needs if not ready[k]]
+    item['progress'] = {'ready': len(done), 'total': len(needs)} if needs else None
+    work = work_for(case, period, key) if LINE.get(key) else None
+    edition = editions.get(key)
+    status = reports_status(edition) if edition else None
+    job = next((p for p in preparations if p['kind'] == key), None)
+    if work is not None:
+        item = _work_item(actor, case, period, key, item, work)
+        item['progress'] = {'ready': len(done), 'total': len(needs)} if needs else None
+        return item
+    if edition is not None:
+        label = {'approved': ('ready', 'Approved'), 'submitted': ('ready_to_review', None), 'returned': ('needs_you', None), 'draft': ('draft', None)}[status]
+        _set(item, label[0], label[1], f'Version {edition.version}, {status}.')
+        item['edition'] = edition.pk
+        item['action'] = _action('report', OPEN_WORDS[key], report=edition.pk)
+        return item
+    if job is not None:
+        words = {'queued': 'Queued', 'running': 'Preparing', 'waiting': 'Waiting for records', 'failed': 'Needs attention'}[job['state']]
+        _set(item, 'attention' if job['state'] == 'failed' else 'in_progress', words, 'Chidi is preparing this from the available records.')
+        item['action'] = _action('report', 'View progress', report=0)
+        return item
+    if missing:
+        _set(item, 'waiting_inputs', text=f'Needs the {" and the ".join(m.lower() for m in missing)}.')
+        item['holds'] = missing
+        if key in ('accounts', 'units'):
+            item['why'] = (f'The {TITLES[key].lower()} need {", ".join(m.lower() for m in missing)}. Chidi holds them instead of '
+                           'drawing them from part of the books.')
+        return item
+    if key == 'receivables' or not LINE.get(key):
+        _set(item, 'ready_to_start', text='Built from the books Chidi read.')
+        item['action'] = _action('report', START_WORDS[key], report=0)
+        return item
+    inputs_for, need = source_for(case, period, key)
+    if inputs_for is None:
+        _set(item, 'ready_to_start' if key == 'forecast' else 'not_started', text=need['text'])
+        _needing(case, item, need)
+        return item
+    _set(item, 'ready_to_start', text='All inputs are in.' if needs else 'Starts from the checked ledger balances.')
+    if key == 'forecast':
+        item['text'] = 'Starts from the checked ledger balances.'
+    item['action'] = _action('start', START_WORDS[key], **({} if may_start(actor, LINE[key]) else
+                             {'enabled': False, 'why': 'Your role does not start this. Ask your Lead if you need it.'}))
+    return item
+
+
+# --- the page -----------------------------------------------------------------------------------------------------------------------
+
+def books(actor, case, period):
+    """What Chidi read from QuickBooks for the month, from the reading the reports already share. None when books are not connected."""
+    current = report_ledger.inspect_current(actor, case, period, 'accounts')
+    if not current:
+        return None
+    _, tag, read = current
+    if not read:
+        return {'state': 'none', 'provider': PROVIDER, 'company': case.title, 'message': f'Chidi has not read the books for {month_label(period)} yet. Prepare a report to read them.'}
+    if not report_ledger.usable(read, tag):
+        return {'state': 'failed', 'provider': PROVIDER, 'company': case.title,
+                'message': report_ledger.ERRORS.get(read.payload.get('error'), report_ledger.ERRORS['unavailable'])}
+    data = read.payload
+    totals = data['counts']
+    return {'state': 'ready', 'provider': PROVIDER, 'company': case.title, 'message': '', 'checked_at': read.created_at, 'through': data['through'],
+            'accounts': totals.get('trial'), 'entries': totals.get('JournalEntry'), 'complete': bool(data['complete'])}
+
+
+def board(actor, case, period, editions, preparations):
+    """The hub for the page: books, four inputs, four reports and what to say at the top."""
+    inputs = {key: input_item(actor, case, period, key) for key in INPUTS}
+    ready = {key: item['state'] == 'ready' for key, item in inputs.items()}
+    reports = {}
+    for key in ('accounts', 'units', 'receivables', 'forecast'):
+        reports[key] = report_item(actor, case, period, key, ready, editions, preparations)
+        ready[key] = reports[key]['state'] == 'ready'
+    needs_you = [i for i in inputs.values() if i['state'] == 'needs_you']
+    missing = [i for i in inputs.values() if i['needs']]
+    review = next((r for r in reports.values() if r['review'] and r['review']['can_review']), None)
+    if review:
+        head = {'tone': 'danger', 'label': 'Your turn · review'}
+    elif needs_you:
+        head = {'tone': 'danger', 'label': f'{len(needs_you)} input{"s" if len(needs_you) > 1 else ""} need{"" if len(needs_you) > 1 else "s"} you'}
+    elif missing:
+        head = {'tone': 'danger', 'label': f'{len(missing)} input{"s" if len(missing) > 1 else ""} missing'}
+    else:
+        head = None
+    count = lambda group: sum(i['state'] == 'ready' for i in group.values())
+    return {'books': books(actor, case, period), 'headline': head, 'changes': changes(case, period, [*inputs.values(), *reports.values()]), 'inputs': list(inputs.values()), 'reports': list(reports.values()),
+            'ready': {'inputs': count(inputs), 'reports': count(reports)}, 'setting': PROTOCOL}
+
+
+# --- commands ---------------------------------------------------------------------------------------------------------------------
+
+def _case(actor, case_id):
+    return get_object_or_404(revenue.finance_cases(actor), pk=case_id)
+
+
+def start(actor, case_id, period, key, chosen=None):
+    """Open the line's work for the month: the existing one, or a new one started with the month's own source records."""
+    from apps.core.factory_api import intake
+    period_start(period)
+    if key not in LINE or key in SELF_STARTED:
+        raise ValidationError('This is not started from the monthly page.')
+    line = LINE[key]
+    case = _case(actor, case_id)
+    existing = work_for(case, period, key)
+    if existing is not None:
+        with transaction.atomic():
+            _remember(actor, case, period, key, existing)
+        return existing, False
+    require_line(actor, line)
+    inputs, need = source_for(case, period, key, chosen)
+    if inputs is None:
+        raise ValidationError(need['text'])
+    case = intake.start_projects(actor, line).filter(pk=case.pk).first()
+    if case is None:
+        raise PermissionDenied('You cannot start this in this workspace.')
+    kwargs = dict(inputs)
+    handle = f'month-hub:{key}:{period}'
+    if line not in intake.NO_REFERENCE:
+        kwargs['reference'] = intake.derived_reference(case, line, kwargs, handle)
+    if line == 'finance-accounts/v1':
+        kwargs['stations'] = True
+    with transaction.atomic():
+        work = intake.STARTS[line][0](actor, case_id=case.pk, key=handle, expected=case.revision, **kwargs)
+        _remember(actor, case, period, key, work)
+    intake.progress_result(actor, work, True)
+    return work, True
+
+
+UPLOAD_LIMIT = 1_000_000
+
+
+@transaction.atomic
+def upload(actor, case_id, period, key, file):
+    """Add the missing source record for the month right here, through the services the line already uses, and say which it is.
+
+    The file is the line's own supplied record (strict JSON); it must name this month, so a file for another month is refused."""
+    from apps.core.services import add_evidence
+    period_start(period)
+    if key not in UPLOADS:
+        raise ValidationError('This source is not added from the monthly page.')
+    case = _case(actor, case_id)
+    if file.size > UPLOAD_LIMIT:
+        raise ValidationError('Choose a file under 1 MB.')
+    try:
+        text = file.read().decode('utf-8')
+        body = json.loads(text)
+    except (UnicodeDecodeError, ValueError):
+        raise ValidationError('Choose the supplied file as UTF-8 JSON.') from None
+    if not isinstance(body, dict):
+        raise ValidationError('Choose the supplied file as UTF-8 JSON.')
+    label = month_label(period)
+    wrong = ValidationError(f'This file is not for {label}. Choose the file for that month.')
+    source = f'hub-upload:{period}:{file.name[:60]}'
+    if key == 'ledger':
+        from apps.finance import ledger as native
+        native.readable(actor, case)
+        if str(body.get('accounting_period', ''))[:7] != period:
+            raise wrong
+        row = add_evidence(actor, case.pk, 'ledger_source', json.dumps(body, sort_keys=True), source, case.revision)
+        return f'e{row.pk}'
+    if key == 'ppe':
+        from apps.finance import ppe
+        if str(body.get('period_end', ''))[:7] != period:
+            raise wrong
+        row = add_evidence(actor, case.pk, 'ppe_register', json.dumps(body, sort_keys=True), source, case.revision)
+        case.refresh_from_db(fields=['revision'])
+        register = ppe.capture(actor, case.pk, f'asset-register-{period}', row.pk, case.revision)
+        return f'r{register.pk}'
+    if str(body.get('period', ''))[:7] != period:
+        raise wrong
+    row = add_evidence(actor, case.pk, 'income_detail', json.dumps(body, sort_keys=True), source, case.revision)
+    return f'n{row.pk}'
+
+
+CHANGES = 5
+
+
+def changes(case, period, items):
+    """The last few things that happened for the month: who finished or started what, and who was reminded, newest first."""
+    events = []
+    for link in FinanceMonthWork.objects.filter(case=case, period=period).select_related('actor'):
+        title = TITLES[link.input].lower()
+        events.append({'who': _who(link.actor), 'what': f'started the {title}', 'at': link.created_at})
+    for item in items:
+        done = item['finished']
+        if done and done['by']:
+            events.append({'who': done['by'], 'what': f'reviewed the {item["title"].lower()}', 'at': done['at']})
+        elif done:
+            events.append({'who': done['prepared_by'] or 'Someone', 'what': f'finished the {item["title"].lower()}', 'at': done['at']})
+    for audit in Audit.objects.filter(case=case, action=REMINDER, data__period=period).select_related('actor').order_by('-pk')[:5]:
+        events.append({'who': _who(audit.actor), 'what': f'reminded someone about the {TITLES[audit.data["input"]].lower()}', 'at': audit.created_at})
+    events.sort(key=lambda e: e['at'], reverse=True)
+    return events[:CHANGES]
+
+
+def payroll_hint(actor):
+    """For HR: the month Finance is waiting on payroll costs for, once Finance has reminded them and nothing is published."""
+    for audit in Audit.objects.filter(action=REMINDER, data__to=actor.pk, data__input='payroll').select_related('case').order_by('-pk')[:10]:
+        work = work_for(audit.case, audit.data['period'], 'payroll')
+        if work is None or work.status != 'verified':
+            return f'{month_label(audit.data["period"])} · Finance is waiting for this'
+    return None
+
+
+def remind(actor, case_id, period, key):
+    """An in-app alert to the people who can act on the item: HR for payroll, the other Finance people for a review."""
+    period_start(period)
+    case = _case(actor, case_id)
+    if key == 'payroll':
+        recipients, label = people(case, 'hr'), 'Finance is waiting for payroll costs'
+        work = work_for(case, period, key)
+        if work is not None and work.status == 'verified':
+            raise ValidationError('Payroll costs are already published for this month.')
+    elif key in LINE:
+        work = work_for(case, period, key)
+        if work is None or work.status in ('verified', 'cancelled'):
+            raise ValidationError('There is nothing waiting for a review.')
+        recipients, label = _team(actor, case, work.actor), f'{TITLES[key]} are waiting for your review'
+    else:
+        raise ValidationError('Choose an input or a report.')
+    recipients = [u for u in recipients if u.pk != actor.pk]
+    if not recipients:
+        raise ValidationError('There is no one to remind. Invite them in Setup → Your team.')
+    with transaction.atomic():
+        for user in recipients:
+            event(actor, case, REMINDER, to=user.pk, input=key, period=period, label=label, work=work.pk if key != 'payroll' and work else None)
+    return [name(u) for u in recipients]
+
+
+def alerts(actor):
+    """In-app alert rows for the people a reminder was sent to: the latest per workspace, month and input."""
+    from apps.documents.contracts import digest
+    rows, seen = [], set()
+    for audit in Audit.objects.filter(action=REMINDER, data__to=actor.pk).select_related('case', 'actor').order_by('-pk')[:30]:
+        ident = (audit.case_id, audit.data['period'], audit.data['input'])
+        if ident in seen:
+            continue
+        seen.add(ident)
+        work = audit.data.get('work')
+        mine = audit.data['input'] == 'payroll'
+        url = '/my-work' if mine else (f'/work/{work}' if work else f'/finance/reports?case={audit.case_id}&period={audit.data["period"]}')
+        rows.append({'key': digest(['finance_month_reminder', audit.pk]), 'label': audit.data['label'], 'subject': audit.case.title,
+                     'detail': f'{month_label(audit.data["period"])} · asked by {name(audit.actor)}', 'url': url, 'group': 'action',
+                     'at': audit.created_at, 'target_kind': 'work' if work else 'finance_reports',
+                     'api_url': f'/api/v1/work/{work}' if work else None})
+    return rows[:10]

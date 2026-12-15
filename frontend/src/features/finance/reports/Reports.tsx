@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Select, FileUpload, MonthField } from '@/components';
+import { Button, Select, FileUpload, MonthField, SampleLabel, Tag } from '@/components';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -10,6 +10,7 @@ import { PrepareInvoiceButton } from '../PrepareInvoiceButton';
 import { ActivityForm } from './ActivityForm';
 import { ReportReader } from './ReportReader';
 import { Generate } from './Generate';
+import { MonthHub } from './MonthHub';
 import { coordinate, errorText, month, naira, nextMonthUpdate, options, today, upload, useData, type Kind, type Options } from './service';
 import './reports.css';
 
@@ -17,12 +18,9 @@ export const names: Record<Kind, string> = {
   accounts: 'Management accounts', units: 'Business-unit financials',
   receivables: 'Receivables', forecast: 'Cash forecast',
 };
-const summaries = {
-  accounts: 'Sales, expenses, profit and financial position.',
-  units: 'Compare business units with company totals.',
-  receivables: 'Check customer balances against the ledger.',
-  forecast: 'Carry cash forward month by month.',
-};
+
+const monthName = (period: string) =>
+  /^\d{4}-\d{2}$/.test(period) ? new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(period + '-01')) : period;
 
 export function Reports() {
   const params = useSearchParams();
@@ -46,7 +44,8 @@ function ReportWorkspace() {
     router.replace('/finance/reports?' + query, {scroll:false});
   }
   return <div className="fr">
-    <header><div><span>Finance / Reporting</span><h1>Finance reports</h1></div>
+    <header><div><span>Finance / Monthly reports · {monthName(period)}</span><h1>Monthly Finance reports</h1>
+        {id && <p>{(data?.finance.find(s=>s.id===id)?.name ?? '')} · {monthName(period)}</p>}</div>
       <div className="fr-fields">
         <Select label="Finance workspace" placeholder="Choose a workspace" value={id} onChange={s=>selectPeriod(s,period)}
           options={(data?.finance??[]).map(s=>({value:s.id,label:s.name+(s.sample ? ' (sample)' : '')}))} />
@@ -92,16 +91,13 @@ function Board({ scope, period, data, edition, open, changeMonth, reload }: Prop
   }
   return <>
     {notice && <p role="alert">{notice}</p>}
-    <div className="fr-grid">{(Object.keys(names) as Kind[]).map(k => {
-      const item = board.reports.find(r => r.kind===k);
-      const job = board.preparations?.find(p=>p.kind===k);
-      const label = job && ({queued:'Queued',running:'Preparing',waiting:'Waiting for records',failed:'Needs attention'}[job.state]);
-      return <Button kind="bare" key={k} className="fr-tile" aria-pressed={kind===k || (!!item && edition===item.id)}
-        disabled={saving} onClick={() => void select(k,item?.id,!!job)}>
-        <small aria-live="polite">{label ?? (item ? 'Version ' + item.version + ' / ' + item.state : 'From available records')}</small>
-        <strong>{names[k]}</strong><span>{summaries[k]}</span><b>{job ? 'View progress' : item ? 'Open report' : 'Prepare report'} →</b>
-      </Button>;
-    })}</div>
+    <div className="fr-chips">
+      {data.finance.find(s => s.id === scope)?.sample && <SampleLabel />}
+      {board.hub.headline && <Tag tone={board.hub.headline.tone === 'danger' ? 'person' : 'waiting'}>{board.hub.headline.label.toUpperCase()}</Tag>}
+    </div>
+    <MonthHub scope={scope} period={period} hub={board.hub} monthName={monthName(period)} reload={reload}
+      onReport={(k, id) => { if (k in names) void select(k as Kind, id || undefined, !!board.preparations?.some(p => p.kind === k)); }}
+      onBooks={() => { setKind('accounts'); open(0); }} />
     <div className="fr-actions">
       <PrepareInvoiceButton caseId={scope} />
       <Link href="/finance/payments">Review invoices and payments</Link>
