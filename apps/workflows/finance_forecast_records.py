@@ -33,6 +33,13 @@ def _day(value):
         raise ValidationError('Use a calendar date written YYYY-MM-DD.') from None
 
 
+def _amount(value, *, signed=False):
+    """An amount written as plain digits with up to eight decimals: no exponent, spaces, signs or other digits."""
+    if not isinstance(value, str) or not re.fullmatch(r'-?[0-9]{1,23}(\.[0-9]{1,8})?' if signed else r'[0-9]{1,23}(\.[0-9]{1,8})?', value):
+        raise ValidationError('Write the amount in digits only, with at most eight decimals.')
+    return number(decimal(value))
+
+
 def _why(row):
     why = row.get('why')
     if not isinstance(why, str) or not why.strip() or len(why) > WHY_LIMIT:
@@ -66,7 +73,7 @@ def inputs_payload(actor, work, given):
         if 'amount' in row:
             if row['amount'] is None:
                 raise ValidationError('An amount you do not know stays as the source gives it; leave it unchanged.')
-            amount = number(decimal(row['amount'], nonnegative=True))
+            amount = _amount(row['amount'])
             if amount != items[key]['amount']:
                 change['amount'] = amount
         if 'expected_on' in row:
@@ -87,7 +94,7 @@ def opening_payload(actor, work, given):
         if account not in openings or account in seen or row.get('amount') is None:
             raise ValidationError('Change each account of the opening cash once, to an amount.')
         seen.add(account)
-        amount = number(decimal(row['amount']))
+        amount = _amount(row['amount'], signed=True)
         if amount == openings[account]['amount']:
             raise ValidationError('Each listed account must change its amount.')
         out.append({'account': account, 'amount': amount, 'why': _why(row)})

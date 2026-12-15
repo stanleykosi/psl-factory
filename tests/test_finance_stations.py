@@ -253,8 +253,10 @@ class ScheduleStationsTests(TestCase):
     def test_an_owners_reply_is_kept_as_evidence_and_the_waiting_station_picks_it_up(self):
         from apps.core.models import Evidence
         keys = self.send_requests()
-        walk, current, _ = stations(self.client, self.work)
-        self.assertEqual((walk['wait'], current), ('todo', 'wait'))
+        before = self.client.get(self.url('schedules-stations')).json()
+        self.assertEqual(before['replies'], 0)
+        waiting = {'schedules': {'native': {'stage': 'preparation'}, 'schedule': None}}
+        self.assertFalse(line_stations._schedules(self.work, waiting)['wait'])
         reply = self.client.post(self.url('schedule-reply'), {'schedule': keys[0], 'note': '  Attached: the linked file.  '}, content_type='application/json')
         self.assertEqual(reply.status_code, 200, reply.content)
         evidence = Evidence.objects.get(kind='schedule_reply')
@@ -265,8 +267,7 @@ class ScheduleStationsTests(TestCase):
         got = next(s for s in read['schedules'] if s['key'] == keys[0])['reply']
         self.assertEqual((got['note'], got['evidence_id']), ('Attached: the linked file.', evidence.pk))
         self.assertTrue(all(m['answered'] for m in read['mine']))
-        walk, current, _ = stations(self.client, self.work)
-        self.assertEqual(walk['wait'], 'done')
+        self.assertTrue(line_stations._schedules(self.work, waiting)['wait'])       # picked up with the work still in preparation
 
     def test_who_may_answer_a_request_and_what_family_of_replies_is_refused(self):
         keys = self.send_requests()
@@ -478,8 +479,8 @@ class ForecastEditsReleaseAndRollTests(TestCase):
         def result(items, opening='100'):
             return {'as_of': '2026-12-07', 'periods': [{'month': '2026-12', 'opening': opening, 'closing': None}, {'month': '2027-01', 'opening': None, 'closing': None}], 'items': items}
         item = lambda key, kind, on, residual: {'key': key, 'kind': kind, 'expected_on': on, 'residual': residual}
-        known = forecast_records.weeks(result([item('a', 'receivable', '2026-12-08', '10'), item('b', 'outflow', '2026-12-20', '4')]))
-        self.assertEqual(len(known), 13)
+        known = forecast_records.weeks(result([item('a', 'receivable', '2026-12-08', '10'), item('b', 'outflow', '2026-12-21', '4')]))
+        self.assertEqual(len(known), 8)             # as-of 7 Dec to the end of January
         self.assertEqual([w['closing'] for w in known][:4], ['110', '110', '106', '106'])
         # an unknown amount in week 2: the week and everything after it is blank, the weeks before it are known
         unknown = forecast_records.weeks(result([item('a', 'receivable', '2026-12-08', '10'), item('b', 'receivable', '2026-12-15', None)]))

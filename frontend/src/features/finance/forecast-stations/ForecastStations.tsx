@@ -469,7 +469,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
                 <div className="fls-chart" role="img" aria-label={`Weekly closing cash. Lowest: ${st.lowest_week ? `week ${st.lowest_week.week}, ${naira(st.lowest_week.closing)}` : UNKNOWN}`}>
                   {st.weeks.map((w) => (
                     <div key={w.week} className="fls-chart__bar" data-low={st.lowest_week?.week === w.week} data-unknown={w.closing === null}>
-                      <div className="fls-chart__fill" style={{ height: `${peakWeek > 0 && w.closing !== null ? Math.round((Math.abs(Number(w.closing)) / peakWeek) * 100) : 0}%` }} />
+                      {w.closing !== null && <div className="fls-chart__fill" style={{ height: `${peakWeek > 0 ? Math.round((Math.abs(Number(w.closing)) / peakWeek) * 100) : 0}%` }} />}
                       <span>{w.week}</span>
                     </div>
                   ))}
