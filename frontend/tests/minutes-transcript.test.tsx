@@ -114,7 +114,7 @@ describe('Tola’s suggestions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm decisions and actions' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     const payload = await posts()[0][0].clone().json();
-    expect(payload.minutes.occurred_at).toBe(changed ? new Date(revised).toISOString() : saved);
+    expect(payload.minutes.occurred_at).toBe(changed ? new Date(`${revised}:00+01:00`).toISOString() : saved);
   });
 
   it('can be kept, edited, removed or added to, then confirm sends the PM’s set with a client owner and a PSL owner', async () => {
