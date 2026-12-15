@@ -94966,6 +94966,9 @@
                                 "limited": {
                                   "type": "boolean"
                                 },
+                                "can_read_invoices": {
+                                  "type": "boolean"
+                                },
                                 "billing": {
                                   "type": "array",
                                   "items": {

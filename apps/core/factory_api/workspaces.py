@@ -124,8 +124,8 @@ COUNTS = {'type': 'integer', 'minimum': 0}
 TAB_LINK = obj({**LINK['properties'], 'api_url': TEXT})
 JOURNEY_FACTS = obj({'total': COUNTS, 'waiting': COUNTS, 'stopped': COUNTS,
     'finance': nullable(obj({'stages': nullable(COUNTS), 'delivered': nullable(COUNTS),
-        'next': nullable(TEXT), 'limited': BOOLEAN, 'billing': invoice_states.STAGES,
-        'record': nullable(invoice_states.RECORD)}, optional=('billing', 'record'))),
+        'next': nullable(TEXT), 'limited': BOOLEAN, 'can_read_invoices': BOOLEAN, 'billing': invoice_states.STAGES,
+        'record': nullable(invoice_states.RECORD)}, optional=('billing', 'record', 'can_read_invoices'))),
     'engagement': nullable(obj({'route': TEXT, 'reference': TEXT, 'manager': nullable(TEXT)}))})
 
 
@@ -154,7 +154,7 @@ def project(request, case_id):
         'next_page': page.next_page_number() if page.has_next() else None, 'as_of': journey['as_of'],
         'facts': {**{key: journey[key] for key in ('total', 'waiting', 'stopped')},
                   'finance': {**{key: finance.get(key) for key in ('stages', 'delivered', 'next')},
-                              'limited': finance.get('limited', False),
+                              'limited': finance.get('limited', False), 'can_read_invoices': 'finance.read' in grants,
                               'billing': invoice_states.stages(finance.get('billing', [])),
                               'record': invoice_states.record(finance.get('record'))} if finance is not None else None,
                   'engagement': {**engagement, 'manager': engagement.get('manager')} if engagement else None},

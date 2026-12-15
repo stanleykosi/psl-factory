@@ -401,6 +401,16 @@ class InvoicingFlowTests(SignedSow, TransactionTestCase):
         self.assertEqual([s['state']['code'] for s in stages], ['paid', 'sent', 'waiting'])
 
         # A reader who only completes milestones sees no amount and no contact, and no figure turns into 0.
-        limited = finance_facts(a, c, milestones_only=True)['record']
+        self.assertEqual(facts['delivered'], 2)
+        milestones = finance_facts(a, c, milestones_only=True)
+        self.assertIsNone(milestones['delivered'])
+        self.assertEqual([stage['state']['code'] for stage in milestones['billing']], ['paid', 'sent', 'waiting'])
+        for stage in milestones['billing']:
+            self.assertIsNone(stage['invoice_reference'])
+            self.assertIsNone(stage['sent_on'])
+            self.assertIsNone(stage['paid_on'])
+            self.assertIsNone(stage['state']['paid'])
+            self.assertIsNone(stage['state']['owed'])
+        limited = milestones['record']
         self.assertEqual([limited[key] for key in ('contract', 'invoiced', 'paid', 'left_to_invoice', 'contact')], [None] * 5)
         self.assertEqual(limited['reference'], value['reference'])

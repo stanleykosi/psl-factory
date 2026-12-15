@@ -226,6 +226,10 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual(project_stage(2)['invoices'][0]['reference'],first)
         self.assertEqual(project_stage(2)['state']['code'],'issued')
         self.assertIsNone(invoice_state.billing(c)[0][1]['sent_on'])
+        def project_facts():
+            return self.client.get(f'/api/v1/projects/{c.pk}').json()['facts']['finance']
+        self.assertTrue(project_facts()['can_read_invoices'])
+        self.assertEqual(project_facts()['delivered'], 0)
 
         send = dict(action='email',revision=detail['delivery']['revision'])
         self.assertEqual(self.client.post(url+'/send',{**send,'address':'stranger@example.test'},
@@ -240,6 +244,7 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual((emailed.status, emailed.kind, emailed.address, emailed.copy), ('sent', 'email', 'procurement@client.example', False))
         self.assertEqual(project_stage(2)['state']['code'], 'sent')
         self.assertEqual(invoice_state.billing(c)[0][1]['sent_on'], emailed.sent_on)
+        self.assertEqual(project_facts()['delivered'], 1)
         self.assertEqual(len(mail.outbox), 1)
         message = mail.outbox[0]
         self.assertEqual((message.to, message.subject, message.from_email), (['procurement@client.example'], f'Invoice {first}', 'invoices@psl.invalid'))
