@@ -1,5 +1,4 @@
 'use client';
-/* eslint-disable no-restricted-syntax -- the boards draw the two ways to send as large radio cards and the file as a bordered card with its link, which the shared fields cannot draw */
 
 // 14 Dec 2026 (F01 · Invoicing boards 1 to 5): the invoice line's work page, one station on screen at a time. Prepare: Chidi's
 // filled-in invoice, each value with its reason, and the Finance Lead's "Approve invoice" (the factory's ten steps run behind it and
@@ -10,7 +9,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
-import { AgentAvatar, Button, buttonClass, Callout, FileUpload, formatDayTime, Icon, Tag, useIsPhone, useToastWhen } from '@/components';
+import { AgentAvatar, Button, buttonClass, Callout, Disclosure, FileUpload, formatDayTime, Icon, RadioGroup, Table, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 import { ChoiceGroup, ColHead, FieldRow, MoneyBox, RowDate, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
@@ -224,7 +223,7 @@ function PrepareStation({ r, phone, reference, approve }: Common & { approve?: P
   const drafted = inv !== null && p.state !== 'drafting';
   const mine = p.can_approve;
   const badge =
-    p.state === 'issued' || p.state === 'approved' ? <Tag tone="done">{p.approved ? `APPROVED BY ${p.approved.by.toUpperCase()}` : 'APPROVED'}</Tag> : p.state === 'held' ? <Tag tone="waiting">ON HOLD</Tag> : p.state === 'drafting' ? <Tag tone="agent">CHIDI IS WORKING</Tag> : <span className="inv-chip">Draft</span>;
+    p.state === 'issued' || p.state === 'approved' ? <Tag tone="done">{p.approved ? `Approved by ${p.approved.by}` : 'Approved'}</Tag> : p.state === 'held' ? <Tag tone="waiting">On hold</Tag> : p.state === 'drafting' ? <Tag tone="agent">Chidi is working</Tag> : <Tag tone="neutral">Draft</Tag>;
   const title =
     p.state === 'drafting' ? chidi('Chidi is preparing the invoice', true) : p.state === 'held' ? chidi('The invoice is on hold') : p.replacement && p.state === 'ready' ? chidi('Chidi’s replacement invoice · check it') : p.state === 'ready' ? chidi(phone ? 'Chidi’s invoice' : 'Chidi’s invoice · check it, then approve') : chidi('Chidi’s invoice · approved');
   const lines: ReceiptLine[] = inv
@@ -359,7 +358,7 @@ function InvoiceRows({ r, inv }: { r: Readback; inv: Invoice }) {
         <RowText label="Stage">
           {inv.stage ? (
             <>
-              <strong>{inv.stage.name}</strong> <span className="inv-chip">{inv.stage.percent}% of the fee</span>
+              <strong>{inv.stage.name}</strong> <Tag tone="neutral">{inv.stage.percent}% of the fee</Tag>
             </>
           ) : (
             'Not recorded'
@@ -372,11 +371,10 @@ function InvoiceRows({ r, inv }: { r: Readback; inv: Invoice }) {
             <span key={i}>{charge.period} · {charge.quantity} {charge.unit} × {charge.rate} · {naira(charge.total,inv.currency)} including tax</span>)}</span>
         </RowText>
       </FieldRow>}
-      {inv.billing?.check && <details>
-        <summary>How Chidi checked this bill</summary>
+      {inv.billing?.check && <Disclosure summary="How Chidi checked this bill">
         {inv.billing.check.steps.map((s,i)=><p key={i}>{s.assessment}</p>)}
         {inv.billing.check.findings.map((f,i)=><p key={i}><strong>{f.issue}</strong> · {f.evidence}</p>)}
-      </details>}
+      </Disclosure>}
       {(inv.milestone || w.milestone) && (
         <FieldRow label="Milestone" why={w.milestone}>
           <RowText label="Milestone">
@@ -476,25 +474,22 @@ function SendStation({ r, phone, reference, send, cmdOf, action }: Common & { se
       id="station-send"
       label="Send"
       title={doc(sent ? 'Sent · send a copy or record another send' : 'Send the invoice · approved')}
-      badge={r.prepare.approved ? <Tag tone="done">APPROVED BY {r.prepare.approved.by.toUpperCase()}</Tag> : undefined}
+      badge={r.prepare.approved ? <Tag tone="done">Approved by {r.prepare.approved.by}</Tag> : undefined}
       work={
         <>
           <ColHead title={`How it reaches ${client}`} note={s.email.set_up ? 'Choose one' : 'Email not available'} />
-          <div className="inv-ways" role="radiogroup" aria-label={`How it reaches ${client}`}>
-            <button type="button" role="radio" aria-checked={mode === 'email'} disabled={!emailable} aria-describedby={!emailable ? 'inv-email-off' : undefined} className="inv-way" onClick={() => setMode('email')}>
-              <i aria-hidden="true" />
-              <span>
-                <strong>Send it from PSL Factory</strong>
-                <small id="inv-email-off">{emailable ? `By email to ${s.email.to!.name}, with the PDF attached` : (s.email_reason ?? 'Email sending isn’t set up yet.')} </small>
-              </span>
-            </button>
-            <button type="button" role="radio" aria-checked={mode === 'self'} className="inv-way" onClick={() => setMode('self')}>
-              <i aria-hidden="true" />
-              <span>
-                <strong>I sent it myself</strong>
-                <small>Record how, to whom and when it went</small>
-              </span>
-            </button>
+          <div className="inv-ways">
+            <RadioGroup
+              cards
+              hideLegend
+              legend={`How it reaches ${client}`}
+              value={mode}
+              onChange={(value) => setMode(value as 'email' | 'self')}
+              options={[
+                { value: 'email', label: 'Send it from PSL Factory', detail: `By email to ${s.email.to?.name}, with the PDF attached`, disabledReason: emailable ? undefined : (s.email_reason ?? 'Email sending isn’t set up yet.') },
+                { value: 'self', label: 'I sent it myself', detail: 'Record how, to whom and when it went' },
+              ]}
+            />
           </div>
           {mode === 'email' && s.email.to ? (
             <>
@@ -502,7 +497,7 @@ function SendStation({ r, phone, reference, send, cmdOf, action }: Common & { se
                 <span>
                   <strong>The email</strong> Chidi drafted it.
                 </span>
-                <Tag tone="agent">CHIDI DRAFTED</Tag>
+                <Tag tone="agent">Chidi drafted</Tag>
               </div>
               <FieldRow label="To" why={inv?.why.contact}>
                 <RowText label="To">
@@ -970,42 +965,36 @@ function Payments({ r, inv, single }: { r: Readback; inv: Invoice; single: boole
   return (
     <>
       <ColHead title="Payments recorded so far" note="Finance records every payment" />
-      <table className="inv-payments">
-        <thead>
-          <tr>
-            <th scope="col">Date received</th>
-            <th scope="col">Amount</th>
-            <th scope="col">How</th>
-            <th scope="col">Bank reference</th>
-            <th scope="col">Recorded by</th>
-          </tr>
-        </thead>
-        <tbody>
-          {payments.map((p) => (
-            <tr key={p.id}>
-              <td>
-                <strong>{longDay(p.received_on)}</strong>
-              </td>
-              <td className="inv-mono">{naira(p.amount, p.currency)}</td>
-              <td>{p.how ?? 'Not recorded'}</td>
-              <td className="inv-mono">
+      <Table
+        caption="Payments recorded so far"
+        empty="No payments recorded yet."
+        rows={payments}
+        rowKey={(p) => String(p.id)}
+        columns={[
+          { key: 'received', header: 'Date received', cell: (p) => <strong>{longDay(p.received_on)}</strong> },
+          { key: 'amount', header: 'Amount', num: true, cell: (p) => naira(p.amount, p.currency) },
+          { key: 'how', header: 'How', cell: (p) => p.how ?? 'Not recorded' },
+          {
+            key: 'reference',
+            header: 'Bank reference',
+            mono: true,
+            cell: (p) => (
+              <>
                 {p.reference ?? 'Not recorded'}
                 {p.proof && (
                   <>
                     {' '}
-                    <a href={p.proof.url} className="inv-file__link">
+                    <a href={p.proof.url} className="psl-link">
                       Proof
                     </a>
                   </>
                 )}
-              </td>
-              <td>
-                {p.recorded_by} · {formatDayTime(p.recorded_at)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              </>
+            ),
+          },
+          { key: 'by', header: 'Recorded by', cell: (p) => `${p.recorded_by} · ${formatDayTime(p.recorded_at)}` },
+        ]}
+      />
       <div className="inv-total">
         <strong>Received so far</strong>
         <span className="inv-mono">{naira(state.paid, inv.currency)}</span>
@@ -1119,7 +1108,7 @@ function CorrectPage({ r, phone, reference, action, onBack }: Common & { action:
               </FieldRow>
             ) : (
               <FieldRow label="Reason">
-                <textarea className="psl-input inv-area" aria-label="Reason" maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <TextArea hideLabel label="Reason" maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} fieldClassName="st-field" />
               </FieldRow>
             )}
             <ColHead title="What happens" note="In this order" />
