@@ -2,7 +2,7 @@
 
 Use **Start work → Generate receivables report** in the organisation workspace. As Finance Lead, refresh a closed month, select the accounts used to check customer debt and confirm the invoice and settlement sources. In the generated draft, ask Chidi “Which bill references need checking?” and compare the marked rows on GL against the bill numbers. See [the guide](docs/lines/FINANCE-GENERATION.md#compare-invoices-and-payments) for repeated amounts, incomplete coverage and corrections.
 
-A matching amount cannot settle an invoice. Finance must confirm the actual bill, payment, date and any deduction or reversal. Recheck the corrected month and its dependent cash plan. The private review identifies the first period to check and the outstanding source requests. Keep those files out of version control.
+A matching amount cannot settle an invoice. Finance must confirm the actual bill, payment, date and any deduction or reversal. Recheck the corrected month and its dependent cash plan. The private review identifies the first period to check and the outstanding source requests. The integrated reader uses the counted journal pages merged in PR 369. For the latest verification, see [the Finance checks](BUILD-TESTS.md#receivables-entries-payment-references-and-report-summaries). Keep those files out of version control.
 
 ## 15 December 2026 · From Project Money to collections
 

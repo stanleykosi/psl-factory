@@ -34,6 +34,14 @@ All 369 tests across 49 assistant modules completed on the Railway PostgreSQL se
 
 ## 15 December 2026 · Finance integration evidence
 
+### Receivables entries, payment references and report summaries
+
+Railway ran the Finance and operations-chat sources together against isolated PostgreSQL 16. On `a17943e92` all 168 backend checks and 465 frontend tests passed, including Finance Lead preparation, approval, sending, payment and invoice recovery. On `ad3e9061b`, 92 backend checks and the same 465 frontend tests passed with the row-level guidance. Both runs passed type checking and found no migration drift.
+
+Merging the operations-chat work from PR 369 brought in a counted, paginated journal reader. The integrated adapter keeps those page checks, uses the same validated journals for the additional pointers and makes one separate general-ledger request for a closed receivables month. Railway passed 158 backend tests on `6f4efb4a2`. On `8977bcef1` the 187 checks also covered Chidi’s saved report, explanation and submission preview. Both integrated runs passed 465 frontend tests and type checking with no migration drift. These are overlapping suites. A signed synthetic workbook retained the outstanding balance, two unresolved rows and the bank and income pointers.
+
+Production checks were read-only. The supplied schedule was compared in memory against six closed months with one-use keyed comparisons. A consistent candidate account was identified for investigation only. A second check used the integrated adapter on February and June and reproduced the dates, counts and income or bank pointers. No company sources, report jobs or editions were written. The detailed differences and requests remain in the private Finance pack. Synthetic workflow tests, live model receipts and production accounting reads are distinct evidence. No real payment was applied or message sent.
+
 ### Posted numbers, corrected balances and project money
 
 GitHub PR 376 passed 6,251 frontend tests, the 225 and 35 backend suites and GitGuardian. A Finance Lead submitted and approved the corrected spending plan in the design browser. Chidi explained how a ₦250 increase reduced January closing cash from ₦14,275 to ₦14,025 and May from ₦10,000 to ₦9,750. Both approved copies retained their own hashes.

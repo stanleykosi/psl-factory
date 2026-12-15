@@ -28,7 +28,7 @@ The assistant rechecks the private list and active conversation after a tab resu
 
 ### Invoice and payment comparison
 
-The receivables draft and workbook distinguish a matching closing balance from matching transactions. A Finance Lead selects the control accounts. The reader checks opening, running and closing balances in the connected books. The report flags repeated and absent entries. Chidi identifies rows needing reference checks and can point to the bank or income side of a related journal for investigation. Partial account detail is identified explicitly. The six Finance choices and the existing approval route are unchanged.
+The receivables draft and workbook distinguish a matching closing balance from matching transactions. A Finance Lead selects the control accounts. The reader checks opening, running and closing balances in the connected books. The report flags repeated and absent entries. Chidi identifies rows needing reference checks and can point to the bank or income side of a related journal for investigation. Partial account detail is identified explicitly. A saved report and its submission prompt distinguish successful balance checks from unresolved bill references. The six Finance choices and the existing approval route are unchanged.
 
 ### Issued invoices in project work
 

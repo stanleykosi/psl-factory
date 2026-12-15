@@ -28,7 +28,7 @@ Combined Finance through 47f352f96. Rechecked a November reading in the producti
 
 ### Compare a closed month with the customer detail
 
-Traced the dated rows across all six months in the supplied receivables workbook. Compared the signed entries with journal and deposit evidence in the connected company using one-use comparison codes. Located the first divergence and shared the affected rows privately. Added a bounded read, monthly comparison and row guidance to the existing report. The unresolved rows pointed to related sales and bank records. Reused the existing journal read to mark those leads separately. No customer allocation was inferred or changed.
+Traced the dated rows across all six months in the supplied receivables workbook. Compared the signed entries with journal and deposit evidence in the connected company using one-use comparison codes. Located the first divergence and shared the affected rows privately. Added a bounded read, monthly comparison and row guidance to the existing report. The unresolved rows pointed to related sales and bank records. Reused the existing journal read to mark those leads separately. No customer allocation was inferred or changed. Carried the same investigation notes into Chidi’s saved report and decision summary so a balanced total cannot hide missing references.
 
 ### Follow one invoice across the Factory
 
