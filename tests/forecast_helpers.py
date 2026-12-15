@@ -61,7 +61,7 @@ def released(a,c,r):
     for w in FactoryWork.objects.filter(case=c,definition=flow.DEFINITION):
         try:run=flow.calculation(w,a);audience=flow.source(w,a,False)[1]['audience']
         except ValidationError:continue
-        if run is not None and run.pk==r.pk and audience!='group' and stations.release_roles(c,audience):
+        if run is not None and run.pk==r.pk and audience!='group' and stations.release_roles(c,audience) and records.holds(a,c,'finance.publish','finance.read'):
             records.record(a,w.pk,w.revision,rev(c),'release')
 
 def actual(a,c,amount='15',direction='inflow',transaction='TX-1',verified=True):
