@@ -13,7 +13,7 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 // @ts-expect-error plain ESM module without type declarations
 import { HANDOVER_PATH, handoverLive, resetHandoverLive } from '../mock/handover-live.mjs';
 
-import { pickDateTime, pickMonth } from './pickers';
+import { pickDateTime } from './pickers';
 
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/work/6101', useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));

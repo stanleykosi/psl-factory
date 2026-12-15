@@ -16,7 +16,7 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 // @ts-expect-error plain ESM module without type declarations
 import { EMERGENCY_PATH, emergencyLive, resetEmergencyLive } from '../mock/emergency-live.mjs';
 
-import { pickDateTime, pickMonth } from './pickers';
+import { pickDateTime } from './pickers';
 
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
 vi.mock('next/navigation', () => ({

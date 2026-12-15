@@ -11,7 +11,7 @@ import { naira } from '@/features/finance/reports/service';
 // @ts-expect-error plain ESM module without type declarations
 import { startLive } from '../mock/start-live.mjs';
 
-import { pickDateTime, pickMonth } from './pickers';
+import { pickMonth } from './pickers';
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => nav }));
