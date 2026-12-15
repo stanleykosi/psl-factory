@@ -40,6 +40,37 @@ def source_version(actor,case,evidence,kind='organization',ref=None,paths=None,e
 
 
 class PolicyScopeTests(TestCase):
+    def test_resolution_metadata_is_bounded_and_commands_recheck_state(self):
+        from apps.core.read_observation import observation_scope
+        from apps.policy.services import _resolution_candidate, _latest_state
+
+        config = activate(self.a, self.s, COMPONENT, 'UTC', self.se)
+        for _ in range(4):
+            save_draft(self.a, self.s.pk, envelope(self.s, COMPONENT, 'UTC', self.se))
+        with observation_scope(), self.assertNumQueries(1):
+            observed = _resolution_candidate(COMPONENT, self.s)
+            self.assertEqual(observed.pk, config.pk)
+            self.assertIn('envelope', observed.get_deferred_fields())
+            self.assertEqual(_latest_state(observed), 'active')
+        self.assertIsNone(_resolution_candidate(COMPONENT, self.t))
+        with self.assertNumQueries(1):
+            candidate = _resolution_candidate(COMPONENT, self.s)
+        transition(self.a, config.pk, 'revoked')
+        self.assertEqual(_latest_state(candidate), 'revoked')
+        self.assertEqual(resolve(COMPONENT, self.s).status, 'REVOKED')
+
+    def test_incomplete_history_cannot_hide_behind_newer_active_revision(self):
+        from apps.policy.models import PolicyState
+
+        # Synthetic broken history cannot be created through normal activation.
+        Configuration.objects.create(case=self.s, component=COMPONENT, revision=1,
+                                     envelope={}, created_by=self.a)
+        newer = save_draft(self.a, self.s.pk, envelope(self.s, COMPONENT, 'UTC', self.se))
+        for state in ('validated', 'active'):
+            PolicyState.objects.create(configuration=newer, state=state, actor=self.a)
+        with self.assertRaisesMessage(ValidationError, 'missing its state'):
+            resolve(COMPONENT, self.s)
+
     def setUp(self):
         self.a,self.s,self.t,self.se,self.te=fixture()
 

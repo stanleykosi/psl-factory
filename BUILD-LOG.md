@@ -12,6 +12,10 @@ An asset with no in-service date now has no depreciation charge until a date is 
 
 ## 17 December 2026 · GitHub check time
 
+Tuned cycle collection frequency in isolated CI replay and tests only. Retained full Django migrations, database comparison, frontend validation and test isolation. The paired migration push benchmark passed the 80% target on both refs.
+
+Measured all 182 backend selections including fixture setup. Added dynamic scheduling, smaller fixture fan-out for short classes, a minimum of four selectors where possible and a parent-only index for migration checks. Optimised repeated policy reads and checked indexed schema errors against the original validator. Benchmark branches use the ordinary push event with an extra temporary branch filter. No production database was used for tests.
+
 Reduced runner demand and rebalanced long Finance and PMO checks. Retried the exact workbook bytes in the duplicate-upload test after a ZIP timestamp changed its digest. Batched synthetic reviewer grants without reactivating revoked grants. Kept the original coverage baseline while excluding historical screenshots, mascot originals and large preservation snapshots from runner downloads.
 
 Moved migration replay off the workflow test path for newly added migration files. Rebalanced the existing test selections across 16 groups, freeing a runner for independent database verification. Integrated PR 401 and retained its new Finance selection.

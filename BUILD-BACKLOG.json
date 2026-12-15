@@ -1,9 +1,9 @@
 {
   "finance_chat_latency_20261217": {"current": "Measure dated close readiness, follow-up reads and private draft responses on Railway.", "next": "Track cold and warm timings after removing the live billing scan from month close."},
   "ci_speed_20261217": {
-    "completed": "Full warm benchmark passed with unchanged test selections in 7m30s against 38m19s.",
-    "current": "Two overlapping migration 0102 runs passed with ten test runners per branch. Last runners started within 44s. Total times 8m55s and 8m56s.",
-    "next": "Reduce the remaining 77s of execution time under contention. Preserve migration comparisons and all selectors. Recheck both overlapping runs and single-push performance."
+    "completed": "Dynamic matrix with all 182 selectors, separate clean upgrade verification and frontend checks. Paired migration pushes passed in 451s and 453s against 2299s.",
+    "current": "Main uses 16 backend and three frontend jobs when alone. Two active changes share nine backend jobs and one frontend job each.",
+    "next": "Monitor tail latency and refresh suite timings after large test changes. Three or more simultaneous pushes have scheduler checks only."
   },
   "main_sync_20261217": {
     "completed": "Six Railway GitHub triggers follow main with Wait for CI. Windows task handles local checkout only.",
