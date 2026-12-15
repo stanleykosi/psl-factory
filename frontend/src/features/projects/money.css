@@ -118,7 +118,7 @@
 .money__bill + .money__bill { border-top: var(--rule-thin) solid var(--rule-soft); }
 .money__billname, .money__billstate, .money__billvalue { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .money__billname, .money__billvalue { font-weight: 600; }
-.money__bill .money__sub { font-family: var(--font-body); font-weight: 400; }
+.money__bill .money__sub { font-family: var(--font-sans); font-weight: 400; }
 .money__billvalue { align-items: flex-end; font-family: var(--font-mono); text-align: right; }
 .money__billstate .money__tag { white-space: normal; }
 @media (max-width: 719.98px) {

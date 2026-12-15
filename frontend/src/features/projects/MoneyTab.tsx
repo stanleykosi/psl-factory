@@ -175,10 +175,9 @@ function Next({ rows }: { rows: StageRow[] }) {
   );
 }
 
-function BillingRecord({ journey, rows, items, base }: { journey: Journey; rows: StageRow[]; items: MoneyItem[]; base: string }) {
+function BillingRecord({ journey, rows, items, base, record }: { journey: Journey; rows: StageRow[]; items: MoneyItem[]; base: string; record: BillingRecord | null }) {
   const client = clientOf(journey.title);
   const source = signedSource(items);
-  const record = journey.facts.finance?.record ?? null;
   const signedOn = weekdayDate(source?.at ?? record?.signed_on);
   const contract = record?.contract ? stageAmount(record.contract, record.currency) : undefined;
   return (
@@ -212,7 +211,7 @@ function BillingRecord({ journey, rows, items, base }: { journey: Journey; rows:
       <div className="money__stageshead">
         <span className="money__stagestitle">
           <strong>Billing stages</strong>
-          <span className="money__sub">Each is invoiced when its milestone is complete. Due at the milestone’s planned end, or when sent if later.</span>
+          <span className="money__sub">Each is invoiced when its milestone is complete. Due at the milestone’s planned end, or on issue if later.</span>
         </span>
         <span className="money__tag money__tag--draft">{rows.length} {rows.length === 1 ? 'STAGE' : 'STAGES'}</span>
       </div>
@@ -297,9 +296,18 @@ export function MoneyTab({ journey, base }: { journey: Journey; base: string }) 
   if (money.status === 'error' && !noAccess && billing.length === 0) {
     return <WorkErrorCard message="We couldn’t load this project’s money. Your work is safe; nothing was changed." error={money.error} onRetry={() => void retryMoney()} />;
   }
-  const items = money.status === 'ready' ? money.money.items : [];
-  const limited = money.status === 'ready' && money.money.limited;
-  const rows = stageRows(billing, items);
+  // The two reads can straddle a change of permission. Keep the narrower
+  // view until they agree. Older project responses omit the explicit grant.
+  const grant = journey.facts.finance?.can_read_invoices;
+  const restricted = noAccess || grant === false || (grant === undefined && billing.length > 0 &&
+    billing.every((stage) => stage.amount === null && stage.invoice_reference === null));
+  const items = !restricted && money.status === 'ready' ? money.money.items : [];
+  const limited = !restricted && money.status === 'ready' && money.money.limited;
+  const record = restricted ? null : journey.facts.finance?.record ?? null;
+  const rows = stageRows(billing, items).map((row) => restricted ? {
+    ...row, amount: null, reference: null, document: undefined, paidOn: null, sentOn: null,
+    state: { ...row.state, paid: null, owed: null, detail: '' },
+  } : row);
   const linked = new Set(rows.map((row) => row.document).filter(Boolean));
   const invoices = items.flatMap((item) => item.invoices).filter((invoice) => {
     const href = documentHref(invoice.api_url);
@@ -308,7 +316,7 @@ export function MoneyTab({ journey, base }: { journey: Journey; base: string }) 
   const register = <ProjectInvoices invoices={invoices} limited={limited} />;
   if (billing.length === 0) {
     if (invoices.length || limited) return register;
-    if (noAccess) {
+    if (restricted) {
       return (
         <section className="psl-panel money__noaccess" aria-label="No access">
           <div className="psl-panel__body">
@@ -327,8 +335,8 @@ export function MoneyTab({ journey, base }: { journey: Journey; base: string }) 
   return (
     <>
       <div className="money__body">
-        <BillingRecord journey={journey} rows={rows} items={items} base={base} />
-        <Summary title={journey.title} rows={rows} asOf={money.status === 'ready' ? money.money.as_of : undefined} record={journey.facts.finance?.record ?? null} base={base} />
+        <BillingRecord journey={journey} rows={rows} items={items} base={base} record={record} />
+        <Summary title={journey.title} rows={rows} asOf={money.status === 'ready' ? money.money.as_of : undefined} record={record} base={base} />
       </div>
       {register}
     </>

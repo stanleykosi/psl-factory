@@ -54,7 +54,7 @@ def of_invoice(invoice, as_of=None, *, budget=None, balance=None, amounts=True):
     if issue is None:
         review = InvoiceReview.objects.filter(invoice=invoice).order_by('-pk').values_list('verdict', flat=True).first()
         return state('draft', due_date=invoice.due_date,
-                     detail='Approved; waiting to be sent.' if review == 'approve' else 'Waiting for the Finance Lead’s approval.')
+                     detail='Approved. Ready to issue.' if review == 'approve' else 'Waiting for the Finance Lead’s approval.')
     paid, owed, entries = balance if balance is not None else read_balance(invoice, budget or ReadBudget(), include_sources=False)[:3]
     due = signed_billing.due(invoice, issue)
     shown = (lambda value: value) if amounts else (lambda value: None)
@@ -124,7 +124,7 @@ def _stage_rows(case, amounts, as_of):
             'position': row['position'] + 1, 'name': row['name'], 'percent': row['percent'], 'on_signing': row['on_signing'],
             'milestone': row['planned'].name if row['planned'] else None,
             'amount': row['amount'] if amounts else None, 'currency': value['currency'],
-            'invoice_reference': reference(invoice) if invoice else None,
+            'invoice_reference': reference(invoice) if invoice and amounts else None,
             'state': of_stage(row, invoice, value['currency'], as_of, amounts=amounts)}))
     return coverage, value, out
 
@@ -198,7 +198,7 @@ def billing(case, *, amounts=True, as_of=None):
         return [], None
     stages = []
     for _, invoice, stage in rows:
-        sent, paid = _sent_paid(invoice, stage)
+        sent, paid = _sent_paid(invoice, stage) if amounts else (None, None)
         stages.append({**stage, 'sent_on': sent, 'paid_on': paid})
     return stages, _facts(case, coverage, value, rows, amounts)
 

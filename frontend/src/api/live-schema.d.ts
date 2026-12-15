@@ -32535,6 +32535,7 @@ export interface operations {
                                 delivered: number | null;
                                 next: string | null;
                                 limited: boolean;
+                                can_read_invoices?: boolean;
                                 billing?: {
                                     position: number;
                                     name: string;
