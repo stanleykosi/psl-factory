@@ -43,6 +43,18 @@ it('keeps register delivery separate and confirms the exact numbered bill and co
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
+it('prevents delivery dates before issue without calling the server',()=>{
+  show();
+  fireEvent.click(screen.getByRole('button',{name:/Record a send outside/}));
+  fireEvent.change(screen.getByLabelText('Sent to'),{target:{value:'Demo customer'}});
+  const day=screen.getByLabelText('Date sent');
+  expect(day.getAttribute('min')).toBe('2026-12-04');
+  fireEvent.change(day,{target:{value:'2026-12-03'}});
+  expect(screen.getByText('Enter the issue date or later.')).toBeTruthy();
+  expect((screen.getByRole('button',{name:'Record delivery'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+});
+
 it('offers the approved PDF but no send to a read-only viewer',()=>{
   show({},false);
   expect(screen.getByRole('link',{name:'Download PDF'})).toBeTruthy();
