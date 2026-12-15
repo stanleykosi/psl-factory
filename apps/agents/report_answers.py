@@ -62,6 +62,13 @@ def reply(view,question,key=''):
     if not view['current'] or view['stale']:
         text.append('This version has changed or has newer evidence. Check the latest figures.')
     failed = [c for c in view['checks'] if not c['passed']]
+    comparison = None
+    if (view['kind']=='receivables' and not key and 'Book comparison' in view.get('sheets', ())
+            and re.search(r'miss|need|gap|discrep|differ|reconcil|compar|match|movement|repeat|problem|wrong|why',q)):
+        control = next((f for f in rows if f['key']=='ledger'), None)
+        if control and control['source'].startswith('SUMMARY!') and control['trace']:
+            comparison = control['trace'][0]
+            text.append(control['source']+' · '+comparison)
     if not key and re.search(r'miss|need|gap|discrep|explain|differ|reconcile|wrong|problem|why',q):
         unresolved = [f for f in rows if f['gap'] and not f['support']]
         for check in failed[:12]:
@@ -79,7 +86,7 @@ def reply(view,question,key=''):
     for f in selected:
         text.append(f"{f['section']} · {f['label']} {display(f['amount'])} ({f['basis']}, {f['source']}).")
         if len(selected)==1:
-            text.extend(f['trace'][:10])
+            text.extend(line for line in f['trace'][:10] if line != comparison)
         if f['gap']:
             text.append(('Finance attached a supporting reference for ' if f['support'] else 'Evidence needed for ') + f['gap'])
     for c in failed[:5]:

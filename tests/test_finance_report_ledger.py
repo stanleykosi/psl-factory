@@ -143,7 +143,7 @@ class Controls(SimpleTestCase):
 
 
 @override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
-class LedgerReports(TestCase):
+class LedgerReportCase(TestCase):
     fixtures_class = fixtures.GenerationTests
     setUpTestData = classmethod(fixtures_class.setUpTestData.__func__)
     post = fixtures_class.post
@@ -193,6 +193,8 @@ class LedgerReports(TestCase):
         self.assertEqual(self.post(path,**body).status_code,409)
         return ReportInput.objects.get(pk=response.json()['id'])
 
+
+class LedgerReports(LedgerReportCase):
     def test_waiting_run_sees_new_grant_once_and_respects_actor(self):
         from apps.finance import preparation
         from apps.finance.report_models import ReportPreparation
