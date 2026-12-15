@@ -68,7 +68,7 @@ def prepare(invitation_id, user_id):
             patch.object(finance_analysis_helpers, 'setup_case', return_value=(owner, case)),
             patch.object(schedule_helpers, 'ACTIONS', REVIEWER_ACTIONS),
             patch.object(test_factory_ppe, 'fixture', side_effect=partial(
-                ppe_helpers.fixture, reviewer=reviewer, recipient_username=f'{owner_username}-reader',
+                ppe_helpers.fixture, reviewer=reviewer, recipient_username=f'{owner_username}-reader', undated=True,
             )),
         ):
             sample = test_factory_ppe.FactoryPPETests()

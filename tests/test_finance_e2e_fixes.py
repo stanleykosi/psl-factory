@@ -13,13 +13,12 @@ from tests import current_factory_checks as api
 from tests.helpers import rev
 from tests.ppe_helpers import capture, prepare, review as ppe_review
 from tests.schedule_helpers import evidence, review as schedule_review, row
-from tests.test_factory_ppe import FactoryPPETests
-from tests.test_factory_schedules import FactorySchedulesTests
+from tests import test_factory_ppe, test_factory_schedules
 
 
 class PPEFindings(TestCase):
     def setUp(self):
-        base = FactoryPPETests()
+        base = test_factory_ppe.FactoryPPETests()
         base.setUp()
         self.f = base.f
 
@@ -118,7 +117,7 @@ class PPEFindings(TestCase):
 
 class ScheduleFindings(TestCase):
     def setUp(self):
-        self.base = FactorySchedulesTests()
+        self.base = test_factory_schedules.FactorySchedulesTests()
         self.base.setUp()
         self.f = self.base.f
         self.rows = [row(self.f, 'timing', '0')]

@@ -61,7 +61,9 @@ class AdmittedPPEAssetDatesWalkthroughTests(TestCase):
                    'The original supplied-fraction register is in scope.', rev(case))
         ordinary = ppe.prepare(maker, case.pk, 'sample-supplied-fraction-baseline', original.pk, None,
                                sample['mapping'], rev(case))
-        self.assertEqual((ordinary.result['status'], ordinary.result['rows'][0]['charge']), ('ready', '100.00'))
+        # an asset with no in-service date has no charge until a date is recorded (15 Dec 2026)
+        self.assertEqual((ordinary.result['status'], ordinary.result['rows'][0]['charge']), ('held', None))
+        self.assertIn('in_service_date_unknown', ordinary.result['rows'][0]['findings'])
         self.assertNotIn(ppe_dates.COMPONENT, ordinary.snapshot['policies'])
 
         def record(register, date, proof):
@@ -138,7 +140,7 @@ class AdmittedPPEAssetDatesWalkthroughTests(TestCase):
         work.refresh_from_db()
         calculated = flow.schedule(work)
         self.assertEqual(calculated.result['status'], 'ready')
-        self.assertEqual(calculated.result['rows'][0]['charge'], ordinary.result['rows'][0]['charge'])
+        self.assertEqual(calculated.result['rows'][0]['charge'], '100.00')
         self.assertEqual(calculated.result['rows'][0]['used_fraction'], '1')
         self.assertEqual(calculated.snapshot['policies'][ppe_dates.COMPONENT]['id'], rule.pk)
         self.assertEqual(flow.report(work, maker)['stage'], 'output_review')
