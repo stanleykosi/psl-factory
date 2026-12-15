@@ -82,7 +82,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open the Finance line work for a month, or start it from that month’s own source records */
+        /** Open the Finance line work for a month, or start it from that month’s own source record (the one chosen, or the only match) */
         post: operations["finance_reports_hub_start"];
         delete?: never;
         options?: never;
@@ -101,6 +101,23 @@ export interface paths {
         put?: never;
         /** Send an in-app reminder to the people who can act on a monthly input (HR for payroll, a reviewer for a review) */
         post: operations["finance_reports_hub_remind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the missing source record for a month (ledger reading, fixed asset register or income detail) through the line’s own services */
+        post: operations["finance_reports_hub_source"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7185,6 +7202,12 @@ export interface operations {
                                 entries?: number | null;
                                 complete?: boolean;
                             } | null;
+                            changes: {
+                                who: string;
+                                what: string;
+                                /** Format: date-time */
+                                at: string;
+                            }[];
                             headline: {
                                 /** @enum {string} */
                                 tone: "positive" | "danger" | "warning" | "info" | "neutral";
@@ -7243,6 +7266,17 @@ export interface operations {
                                         /** @enum {string} */
                                         status: "current" | "todo";
                                     }[];
+                                    choices: {
+                                        ref: string;
+                                        title: string;
+                                        /** Format: date-time */
+                                        at: string;
+                                        by: string;
+                                    }[];
+                                    upload: {
+                                        label: string;
+                                        accept: string[];
+                                    } | null;
                                 } | null;
                                 review: {
                                     preparer: string | null;
@@ -7261,7 +7295,7 @@ export interface operations {
                                 why: string | null;
                                 action: {
                                     /** @enum {string} */
-                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report";
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload";
                                     label: string;
                                     url: string | null;
                                     enabled: boolean;
@@ -7327,6 +7361,17 @@ export interface operations {
                                         /** @enum {string} */
                                         status: "current" | "todo";
                                     }[];
+                                    choices: {
+                                        ref: string;
+                                        title: string;
+                                        /** Format: date-time */
+                                        at: string;
+                                        by: string;
+                                    }[];
+                                    upload: {
+                                        label: string;
+                                        accept: string[];
+                                    } | null;
                                 } | null;
                                 review: {
                                     preparer: string | null;
@@ -7345,7 +7390,7 @@ export interface operations {
                                 why: string | null;
                                 action: {
                                     /** @enum {string} */
-                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report";
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload";
                                     label: string;
                                     url: string | null;
                                     enabled: boolean;
@@ -7570,7 +7615,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    source?: string;
+                };
             };
         };
         responses: {
@@ -7637,6 +7684,62 @@ export interface operations {
                 content: {
                     "application/json": {
                         sent: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_hub_source: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                key: "ledger" | "ppe" | "schedules" | "payroll" | "accounts" | "units" | "receivables" | "forecast";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        source: string;
                     };
                 };
             };
