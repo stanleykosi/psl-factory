@@ -1,5 +1,5 @@
-// Start work types. The chooser, project and source pickers and the weekly start are typed from the live contract; the
-// v7 `Field`, `LineOption` and `Legacy*` names stay for the intake pieces StepForm and StartProof still use.
+// The chooser, project and source pickers and weekly start use the live contract.
+// The field and option types below also support the v7 intake serializer.
 import type { paths as livePaths } from '@/api/live-schema';
 import type { paths } from '@/api/schema';
 

@@ -1,5 +1,4 @@
-// Start work copy. Presentation only: words the drawer says that no contract field carries, plus the per-line choices
-// IntakeField still reads for the v7 fields StepForm draws.
+// Drawer messages and line-specific choices used by IntakeField.
 
 export const UNAVAILABLE_NOTE = 'This line can’t be started here.';
 /** A 409: nothing was started; the project moved on. */

@@ -2,8 +2,7 @@
 
 // SCR-04 reads. `GET /lines` is read each time the drawer opens, so grants are current. Projects come from
 // `GET /lines/projects` and a line's source records from `GET /projects/{case_id}/intake-sources`; the start itself is
-// the drawer's own state machine (useStart.ts). `fetchOptions` and `ProofState` stay for the v7 intake pieces
-// (RecordPicker, StartProof) that StepForm still draws.
+// the drawer's own state machine (useStart.ts).
 import { useCallback, useEffect, useState } from 'react';
 
 import { api, call, liveApi } from '@/api/client';
@@ -12,9 +11,6 @@ import { ApiError, networkError } from '@/api/errors';
 import type { PageSize } from '@/components';
 
 import type { Lines, ProjectOptions } from './types';
-
-/** What one evidence field's uploader reports: the confirmed ids, its files, and the revision it now holds. */
-export type ProofState = { ids: string[]; count: number; busy: boolean; failed: boolean; revision: number | undefined };
 
 export const START_TIMEOUT_MS = 20000;
 export const OPTIONS_LIMIT = 20;
@@ -80,7 +76,7 @@ export async function fetchSources(caseId: string, line: string, query: SourcesQ
 
 export type OptionsQuery = { parent?: string; q?: string; cursor?: string; limit?: PageSize };
 
-/** One page of the v7 E-LINE-OPTIONS (StepForm's record fields); `q` is sent only when not empty. */
+/** RecordPicker requests one page of options. Empty searches omit `q`. */
 export function fetchOptions(lineKey: string, field: string, query: OptionsQuery) {
   const { parent, q, cursor, limit = OPTIONS_LIMIT } = query;
   return call(
