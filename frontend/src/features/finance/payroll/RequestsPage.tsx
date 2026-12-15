@@ -2,16 +2,17 @@
 
 // SCR-09 (/projects/<case_id>/payroll): the payroll requests of the project and the form that starts one. The page asks the API once
 // for the list; a 403 or 404 on that read is the refusal, never an empty shell. "No payroll requests yet" and the start form are drawn
-// only when the read answered 200. Provider names are typed (the API offers no list). The evidence is chosen from the read's `needs` (API 1.27); a read without that field keeps the typed number.
+// only when the read answered 200. The period is picked, the currency and providers are chosen from the ones this project's requests already use
+// (the API offers no list, so the first request types its providers). The evidence is chosen from the read's `needs` (API 1.27); nothing types an evidence number.
 import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
 import type { PayrollRequests } from '@/api/types';
-import { Button, Callout, Link, Panel, Select, TextField, useToastWhen } from '@/components';
+import { Button, Callout, Link, MonthField, Panel, Select, Table, TextField, useToastWhen } from '@/components';
 
 import { createRequest, readRequests } from './api';
 import { useLoad, usePayrollWrites } from './hooks';
-import { createBody, createHeld, emptyCreate, TEXT, type CreateForm } from './model';
+import { createBody, createHeld, CURRENCY_WORDS, emptyCreate, needWords, TEXT, type CreateForm } from './model';
 import { PayrollFrame } from './PayrollFrame';
 
 export function RequestsPage({ caseId }: { caseId: string }) {
@@ -25,7 +26,9 @@ export function RequestsPage({ caseId }: { caseId: string }) {
   const mine = writes.notice?.scope === 'create' ? writes.notice : null;
   const field = (name: string) => (name === 'reference' && mine?.fields.reference && /use|exist/i.test(mine.fields.reference) ? TEXT.referenceUsed : mine?.fields[name]);
   const data = state.status === 'ready' ? state.data : null;
-  const held = writes.locked.has('create') ? TEXT.uncertain : createHeld(form, data?.needs !== undefined);
+  const held = writes.locked.has('create') ? TEXT.uncertain : data && data.needs === undefined ? TEXT.needsUnavailable : createHeld(form);
+  const known = [...new Set(data?.items.flatMap((r) => r.providers) ?? [])];
+  const currencies = [...new Set(['NGN', 'USD', ...(data?.items.map((r) => r.currency) ?? [])])];
 
   async function press() {
     if (!data || held !== null || writes.pending !== null) return;
@@ -45,21 +48,19 @@ export function RequestsPage({ caseId }: { caseId: string }) {
         <div className="pr-body">
           <div className="pr-main">
             <Panel head="Payroll requests" headingLevel={2} bodyClassName="pr-stack">
-              {data.items.length === 0 ? (
-                <p className="pr-line">{TEXT.noRequests}</p>
-              ) : (
-                <ul className="pr-list">
-                  {data.items.map((r) => (
-                    <li key={r.id} className="pr-card">
-                      <h3 className="pr-title">{r.reference}</h3>
-                      <p className="pr-line">
-                        {r.period} · {r.currency} · {r.providers.join(' and ')}
-                      </p>
-                      <Link href={`/projects/${encodeURIComponent(caseId)}/payroll/${r.id}`}>Open {r.reference}</Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <Table
+                caption="Payroll requests"
+                empty={TEXT.noRequests}
+                rows={data.items}
+                rowKey={(r) => String(r.id)}
+                columns={[
+                  { key: 'reference', header: 'Request', cell: (r) => <strong>{r.reference}</strong> },
+                  { key: 'period', header: 'Period', cell: (r) => r.period },
+                  { key: 'currency', header: 'Currency', cell: (r) => CURRENCY_WORDS[r.currency] ?? r.currency },
+                  { key: 'providers', header: 'Providers', cell: (r) => r.providers.join(' and ') },
+                  { key: 'open', header: 'Open', hideHeader: true, cell: (r) => <Link href={`/projects/${encodeURIComponent(caseId)}/payroll/${r.id}`}>Open {r.reference}</Link> },
+                ]}
+              />
             </Panel>
           </div>
           <div className="pr-aside">
@@ -74,16 +75,23 @@ export function RequestsPage({ caseId }: { caseId: string }) {
               >
                 <TextField label="Reference" maxLength={160} value={form.reference} onChange={(ev) => set({ reference: ev.target.value })} error={field('reference')} />
                 <TextField label="Entity" value={form.entity} onChange={(ev) => set({ entity: ev.target.value })} error={field('metadata.entity') ?? field('entity')} />
-                <TextField label="Period" hint="Year and month, like 2026-10." placeholder="2026-10" value={form.period} onChange={(ev) => set({ period: ev.target.value })} error={field('metadata.period') ?? field('period')} />
-                <TextField label="Currency" hint="Three capital letters, like NGN." maxLength={3} value={form.currency} onChange={(ev) => set({ currency: ev.target.value })} error={field('metadata.currency') ?? field('currency')} />
-                <TextField label="First provider" value={form.providerA} onChange={(ev) => set({ providerA: ev.target.value })} error={field('metadata.providers') ?? field('providers')} />
-                <TextField label="Second provider" value={form.providerB} onChange={(ev) => set({ providerB: ev.target.value })} />
-                {data.needs === undefined ? (
-                  <TextField label="Evidence number" hint="The number of the evidence record that backs this request." inputMode="numeric" value={form.evidenceId} onChange={(ev) => set({ evidenceId: ev.target.value })} error={field('evidence_id')} />
-                ) : data.needs.length === 0 ? (
+                <MonthField label="Period" value={form.period} onChange={(period) => set({ period })} error={field('metadata.period') ?? field('period')} />
+                <Select label="Currency" placeholder="Choose a currency" options={currencies.map((c) => ({ value: c, label: CURRENCY_WORDS[c] ?? c }))} value={form.currency || undefined} onChange={(currency) => set({ currency })} error={field('metadata.currency') ?? field('currency')} />
+                {known.length >= 2 ? (
+                  <>
+                    <Select label="First provider" placeholder="Choose a provider" options={known.map((p) => ({ value: p, label: p }))} value={form.providerA || undefined} onChange={(providerA) => set({ providerA })} error={field('metadata.providers') ?? field('providers')} />
+                    <Select label="Second provider" placeholder="Choose a provider" options={known.map((p) => ({ value: p, label: p, disabledReason: p === form.providerA ? 'Already chosen as the first provider' : undefined }))} value={form.providerB || undefined} onChange={(providerB) => set({ providerB })} />
+                  </>
+                ) : (
+                  <>
+                    <TextField label="First provider" value={form.providerA} onChange={(ev) => set({ providerA: ev.target.value })} error={field('metadata.providers') ?? field('providers')} />
+                    <TextField label="Second provider" value={form.providerB} onChange={(ev) => set({ providerB: ev.target.value })} />
+                  </>
+                )}
+                {data.needs === undefined ? null : data.needs.length === 0 ? (
                   <p className="pr-line">{TEXT.noNeeds}</p>
                 ) : (
-                  <Select label="Payroll need" placeholder="Choose a recorded need" options={data.needs.map((n) => ({ value: String(n.id), label: `${n.kind.replace(/_/g, ' ')} · version ${n.version}` }))} value={form.evidenceId === '' ? undefined : form.evidenceId} onChange={(v) => set({ evidenceId: v })} error={field('evidence_id')} />
+                  <Select label="Payroll need" placeholder="Choose a recorded need" options={data.needs.map((n) => ({ value: String(n.id), label: `${needWords(n.kind)} · version ${n.version}` }))} value={form.evidenceId === '' ? undefined : form.evidenceId} onChange={(v) => set({ evidenceId: v })} error={field('evidence_id')} />
                 )}
                 {mine?.kind === 'error' && <Callout kind="problem">{mine.text}</Callout>}
                 <div className="pr-buttons">

@@ -22,6 +22,7 @@ export const TEXT = {
   nothingChanged: 'Nothing was imported and nothing was changed.',
   noCounts: 'Counts aren’t available yet.',
   noNeeds: 'No payroll need is recorded yet.',
+  needsUnavailable: 'The recorded payroll needs are not available yet, so a request cannot be started.',
   referenceUsed: 'A request with this reference already exists.',
 } as const;
 
@@ -154,11 +155,16 @@ export function expectedSheet(option: PayrollProviderOption | undefined): string
 export type CreateForm = { reference: string; entity: string; period: string; currency: string; providerA: string; providerB: string; evidenceId: string };
 export const emptyCreate = (): CreateForm => ({ reference: '', entity: '', period: '', currency: '', providerA: '', providerB: '', evidenceId: '' });
 
+export const CURRENCY_WORDS: Record<string, string> = { NGN: 'Nigerian naira', USD: 'US dollar' };
+
+/** A recorded need's kind in plain words ("bu_staff_cost" → "Business unit staff cost"). */
+export const needWords = (kind: string) => kind.replace(/_/g, ' ').replace(/\bbu\b/g, 'business unit').replace(/^./, (c) => c.toUpperCase());
+
 /** Why the request cannot be sent yet, or null. */
-export function createHeld(f: CreateForm, listed = false): string | null {
+export function createHeld(f: CreateForm): string | null {
   if ([f.reference, f.entity, f.period, f.currency, f.providerA, f.providerB].some((v) => v.trim() === '')) return 'Fill in every field first.';
   if (f.providerA.trim() === f.providerB.trim()) return 'Name two different providers.';
-  if (!/^[1-9]\d*$/.test(f.evidenceId.trim())) return listed ? 'Choose a payroll need first.' : 'Give the number of the evidence record first.';
+  if (!/^[1-9]\d*$/.test(f.evidenceId.trim())) return 'Choose a payroll need first.';
   return null;
 }
 
