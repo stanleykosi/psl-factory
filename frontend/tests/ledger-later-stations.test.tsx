@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { LaterStations } from '@/features/finance/ledger-stations/LaterStations';
-import { changedSuppliers, differenceWords, laterCommands, laterStation, liveUnits, naira, toKobo, type Read } from '@/features/finance/ledger-stations/laterModel';
+import { changedSuppliers, differenceWords, laterCommands, laterStation, liveUnits, toKobo, type Read } from '@/features/finance/ledger-stations/laterModel';
+import { naira } from '@/features/finance/naira';
 import { ledgerHeading, monthWords } from '@/features/finance/ledger-stations/LedgerHeader';
 import type { Readback } from '@/features/ledger-source/labels';
 import { StationViewContext } from '@/features/stations/viewing';
@@ -65,6 +66,14 @@ const csv = (name: string, text: string | Uint8Array<ArrayBuffer>) => {
   fireEvent.change(input, { target: { files: [new File([text], name, { type: name.endsWith('.xlsx') ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv' })] } });
 };
 
+/** Opens the Period calendar and picks one month of the year it opens on (the sample says 2026-11). */
+function chooseMonth(month: string) {
+  fireEvent.click(screen.getByRole('button', { name: /Period/ }));
+  const cell = document.querySelector<HTMLElement>(`[data-month$="${month.slice(4)}"]`)!;
+  fireEvent.click(cell);
+  return cell.getAttribute('data-month');
+}
+
 describe('Trial balance', () => {
   it('opens only once the reference check is reviewed', () => {
     page(read({ ready: false }), 'trial');
@@ -78,11 +87,11 @@ describe('Trial balance', () => {
     csv('tb.csv', 'Account,Debit,Credit\n1000,5,\n');
     await waitFor(() => expect(screen.getByText('Say which company this is.')).toBeTruthy());
     fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'psl-group' } });
-    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '2026-11' } });
+    chooseMonth('2026-11');
     await waitFor(() => expect(button('Add the trial balance').disabled).toBe(false));
     fireEvent.click(button('Add the trial balance'));
     await waitFor(() => expect(fetchStub).toHaveBeenCalled());
-    expect((await sent())[0]).toMatchObject({ action: 'add_trial_balance', filename: 'tb.csv', csv: 'Account,Debit,Credit\n1000,5,\n', company: 'psl-group', period: '2026-11', case_revision: 7 });
+    expect((await sent())[0]).toMatchObject({ action: 'add_trial_balance', filename: 'tb.csv', csv: 'Account,Debit,Credit\n1000,5,\n', company: 'psl-group', period: expect.stringMatching(/^\d{4}-11$/), case_revision: 7 });
   });
 
   it('an Excel export is sent as its own bytes (base64), never as text, and the file card says Excel', async () => {
@@ -90,7 +99,7 @@ describe('Trial balance', () => {
     csv('TB-Nov-2026-QuickBooks.xlsx', new Uint8Array([80, 75, 3, 4, 255]));
     await waitFor(() => expect(screen.getByText('Say which company this is.')).toBeTruthy());
     fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'psl-group' } });
-    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '2026-11' } });
+    chooseMonth('2026-11');
     await waitFor(() => expect(button('Add the trial balance').disabled).toBe(false));
     fireEvent.click(button('Add the trial balance'));
     await waitFor(() => expect(fetchStub).toHaveBeenCalled());
@@ -233,7 +242,7 @@ describe('the ledger later-station rules', () => {
     expect(toKobo('abc')).toBeNull();
     expect(naira('96000.00')).toBe('₦96,000');
     expect(naira('1.50')).toBe('₦1.50');
-    expect(naira(null)).toBeNull();
+    expect(naira(null)).toBe('Not available');
     expect(differenceWords('0.00')).toBe('None');
     expect(differenceWords(null)).toBe('Not recorded');
     expect(differenceWords('-96.00')).toBe('−₦96');

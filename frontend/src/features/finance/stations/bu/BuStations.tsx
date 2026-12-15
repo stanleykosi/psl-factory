@@ -1,6 +1,6 @@
 'use client';
 
-// 14 Dec 2026 (FL7 Business-unit report boards): the BU report's eight stations. Chidi has already done the work when a station opens; the
+// 14 Dec 2026 (FL7 Business-unit report boards): the business unit report's eight stations. Chidi has already done the work when a station opens; the
 // person checks it and presses the one button with "Records <name> and the time" under it. Stations 1 to 3 and 7 sit on the native BU
 // services. Year to date, Chart and commentary, the report's review and Scope change are saved by people. Whatever PSL has not set
 // (the budget prorating method, a tolerance, who else agrees to a reporting change, profit before tax) says "PSL to confirm" and holds
@@ -8,6 +8,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { Callout, formatDayTime, Tag, useIsPhone } from '@/components';
+import { naira } from '@/features/finance/naira';
 import { AddLineRow, RowDate } from '@/features/stations/rows';
 import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
@@ -15,7 +16,7 @@ import { useViewedStation } from '@/features/stations/viewing';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
-import { Line, Money, Plain, Problem, ReasonBox, Steps, line, millions, naira, press, PslMark, useReason, useStationSend, who } from '../FinanceStation';
+import { Line, Money, Plain, Problem, ReasonBox, Steps, line, millions, press, PslMark, useReason, useStationSend, who } from '../FinanceStation';
 import { BusinessUnitCount, BusinessUnitRevenue } from './BusinessUnitRows';
 import { barShares, chidiPoints, IDS, isStation, type Read, type StationKey } from './model';
 
@@ -23,7 +24,6 @@ import '@/features/stations/stations.css';
 
 const when = (at: string | null | undefined) => (at ? formatDayTime(at) : null);
 const codeWords = (code: string) => code.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-const nairaOrNull = (v: string | null) => naira(v);
 
 export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }: LineActionsProps<Read>) {
   const viewed = useViewedStation();
@@ -36,12 +36,12 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
   const me = r.viewer;
   const cmd = (id: string) => commands.find((c) => c.id === id);
   const savedChart = r.saved.chart;
-  const initial = (savedChart?.values.points as string[] | undefined) ?? (result ? chidiPoints(result.units, nairaOrNull) : []);
+  const initial = (savedChart?.values.points as string[] | undefined) ?? (result ? chidiPoints(result.units, (v) => naira(v)) : []);
   const [points, setPoints] = useState<string[]>(initial);
   const [draft, setDraft] = useState<string | null>((r.saved.ytd?.values.draft as string | undefined) ?? null);
   const [scope, setScope] = useState({ kind: (r.saved.scope?.values.kind as string | undefined) ?? null, past: (r.saved.scope?.values.past as string | undefined) ?? null, name: (r.saved.scope?.values.name as string | undefined) ?? '', from: (r.saved.scope?.values.effective_from as string | undefined) ?? '' });
   const reference = useReference([
-    ...(result ? [{ key: 'totals', label: 'BU totals', body: <Plain>{result.units.map((u) => `${u.unit} ${naira(u.amount) ?? 'Unknown'}`).join(' · ') || 'No units.'}</Plain> }] : []),
+    ...(result ? [{ key: 'totals', label: 'Business unit totals', body: <Plain>{result.units.map((u) => `${u.unit} ${naira(u.amount, 'Unknown')}`).join(' · ') || 'No units.'}</Plain> }] : []),
     ...(r.reviews.length > 0 ? [{ key: 'reviews', label: 'Decisions so far', body: <>{r.reviews.map((v, i) => <Line key={i} mark={v.verdict === 'approve' ? '✓' : '↩'} title={`${v.by} · ${v.verdict === 'approve' ? 'approved' : 'returned'} the ${v.purpose}`} when={when(v.at)} />)}</> }] : []),
   ]);
   const layout = (label: string, head: ReactNode, badge: ReactNode, work: ReactNode, receipt: ReactNode) => (
@@ -68,7 +68,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
         {rowsOf.your_call.map((u) => (
           <FieldRow key={`call-${u.unit}`} label={u.unit} why={`Chidi found “${u.unit}” in the sources, but it is no business unit in Setup. It is not added as a second unit. Add it in Setup, or decide where it belongs.`}>
             <RowText label={u.unit}><Money value={u.amount} /></RowText>
-            <Tag tone="waiting">YOUR CALL</Tag>
+            <Tag tone="waiting">Your call</Tag>
           </FieldRow>
         ))}
         {rowsOf.company_only !== null && Number(rowsOf.company_only) !== 0 && (
@@ -82,7 +82,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
         {rowsOf.held.length > 0 && (
           <FieldRow label="Held out" why="The line is counted in neither place until someone decides it.">
             <RowText label="Held out">{rowsOf.held.map(codeWords).join(' · ')}</RowText>
-            <Tag tone="waiting">HELD</Tag>
+            <Tag tone="waiting">Held</Tag>
           </FieldRow>
         )}
       </>
@@ -96,7 +96,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
 
   // --- Chidi is working -------------------------------------------------------------------------------------------------------
   if (r.chidi_is && key === 'costs' && stage === 'calculate' && !me.can_prepare) {
-    return layout('Chidi is working', 'Chidi is calculating the totals', <Tag tone="agent">CHIDI IS WORKING</Tag>, <Steps steps={[{ label: 'Check the approved sources', detail: `${r.sources.reviewed} of ${r.sources.count} approved`, state: 'done' }, { label: 'Split by business unit', detail: 'Chidi is calculating', state: 'doing' }, { label: 'Check the total against the accounts', detail: 'Held lines are shown, never dropped', state: 'todo' }]} />, <Receipt title="Not ready yet" lines={[line('wait', 'Where it stands', 'Chidi is working')]} note="Available when Chidi has finished. Nothing is recorded until you press it." reference={reference.links} />);
+    return layout('Chidi is working', 'Chidi is calculating the totals', <Tag tone="agent">Chidi is working</Tag>, <Steps steps={[{ label: 'Check the approved sources', detail: `${r.sources.reviewed} of ${r.sources.count} approved`, state: 'done' }, { label: 'Split by business unit', detail: 'Chidi is calculating', state: 'doing' }, { label: 'Check the total against the accounts', detail: 'Held lines are shown, never dropped', state: 'todo' }]} />, <Receipt title="Not ready yet" lines={[line('wait', 'Where it stands', 'Chidi is working')]} note="Available when Chidi has finished. Nothing is recorded until you press it." reference={reference.links} />);
   }
 
   // --- 1 Revenue split --------------------------------------------------------------------------------------------------------
@@ -109,9 +109,9 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
       <Tag tone={canSave ? 'person' : 'waiting'}>{canSave ? 'DRAFT' : stage === 'source_review' ? 'WAITING' : 'DONE'}</Tag>,
       <>
         <ColHead title="What Chidi is reading" note="Nothing is recorded yet" />
-        <FieldRow label="Source" why="The BU line splits what is supplied by business unit. It follows the exact sources and exception rules chosen for this run."><RowText label="Source">{r.mode === 'staff' ? 'Payroll staff cost and its exception rules' : r.mode === 'event' ? 'Supplied events, by tag' : 'Not chosen'}</RowText></FieldRow>
+        <FieldRow label="Source" why="The business unit line splits what is supplied by business unit. It follows the exact sources and exception rules chosen for this run."><RowText label="Source">{r.mode === 'staff' ? 'Payroll staff cost and its exception rules' : r.mode === 'event' ? 'Supplied events, by tag' : 'Not chosen'}</RowText></FieldRow>
         <FieldRow label="Period"><RowText label="Period">{r.period ?? 'Unknown'}{r.currency ? ` · ${r.currency}` : ''}</RowText></FieldRow>
-        <FieldRow label="Sources approved" why="Each source and exception rule is approved by the BU reviewer before the totals are calculated."><RowText label="Sources approved">{r.sources.reviewed} of {r.sources.count}</RowText></FieldRow>
+        <FieldRow label="Sources approved" why="Each source and exception rule is approved by the business unit reviewer before the totals are calculated."><RowText label="Sources approved">{r.sources.reviewed} of {r.sources.count}</RowText></FieldRow>
         <ColHead title="Split by business unit" note="From the approved sources" />
         {unitRows(result)}
         {r.business_units && <BusinessUnitRevenue units={r.business_units} />}
@@ -140,9 +140,9 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
         {unitRows(result)}
         {r.business_units && <BusinessUnitCount units={r.business_units} />}
         <FieldRow label="Unknown values" why="Nothing is treated as 0."><RowText label="Unknown values">{result && result.units.some((u) => u.amount === null) ? 'Some units have no figure yet' : 'None'}</RowText></FieldRow>
-        <Plain>Finance calculates. Chidi never edits a rule. The BU reviewer reviews the totals next.</Plain>
+        <Plain>Finance calculates. Chidi never edits a rule. The business unit reviewer reviews the totals next.</Plain>
       </>,
-      <Receipt title="Costs · updates as you change" lines={resultLines()} action={canCalc ? press(send, cmd(IDS.calculate), 'Calculate the totals', null) : undefined} problem={<Problem text={problem} />} note={canCalc ? `Records ${me.name} and the time. The rule isn’t changed. The BU reviewer reviews the totals next.` : (waiting ?? 'Done.')} reference={reference.links} />,
+      <Receipt title="Costs · updates as you change" lines={resultLines()} action={canCalc ? press(send, cmd(IDS.calculate), 'Calculate the totals', null) : undefined} problem={<Problem text={problem} />} note={canCalc ? `Records ${me.name} and the time. The rule isn’t changed. The business unit reviewer reviews the totals next.` : (waiting ?? 'Done.')} reference={reference.links} />,
     );
   }
 
@@ -167,7 +167,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
     const work = (
       <>
         {back && <Callout kind="warning" announce={false}><strong>Returned · {when(back.at)}.</strong> {back.by} returned the totals{back.note ? `: “${back.note}”` : ''}. Decide it, then send it back.</Callout>}
-        <ColHead title="What you are deciding" note="The BU report against the accounts" />
+        <ColHead title="What you are deciding" note="The business unit report against the accounts" />
         {unitRows(result)}
         {result && (
           <FieldRow label="Costs in the accounts" why="The accounts’ own total for the same scope. A gap is shown, never hidden.">
@@ -178,7 +178,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
         <Plain>Approve hands the totals on. Return sends them back to the Finance Lead with your reason. There is no Reject. Chidi gives no verdict.</Plain>
       </>
     );
-    if (canDecide) return layout('Totals against accounts', 'The totals · what you are deciding', <Tag tone="person">YOUR TURN · BU REVIEWER</Tag>, work, decideReceipt);
+    if (canDecide) return layout('Totals against accounts', 'The totals · what you are deciding', <Tag tone="person">Your turn · business unit reviewer</Tag>, work, decideReceipt);
     const canSendBack = !!back && me.finance_lead;
     return layout(
       'Totals against accounts',
@@ -210,19 +210,19 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
         <ColHead title="Year to date" note="From the monthly reports" />
         <FieldRow label="Months included" why="No monthly reports are connected to this page yet, so no year-to-date figure is drawn."><RowText label="Months included"><span className="fs-unknown">Not available</span></RowText></FieldRow>
         <FieldRow label="Prorating method" why="PSL hasn’t set whether to prorate the budget in a straight line or by month and season."><RowText label="Prorating method">Not set</RowText><PslMark /></FieldRow>
-        <FieldRow label="Budget comparison" why="Only the budget comparison is held. It can’t go into the BU report until PSL sets the prorating method.">
+        <FieldRow label="Budget comparison" why="Only the budget comparison is held. It can’t go into the business unit report until PSL sets the prorating method.">
           <ChoiceGroup label="Budget comparison" choices={[{ value: 'straight_line', label: 'Show the straight line as a draft' }, { value: 'held', label: 'Hold until PSL sets it' }]} value={draft} onChange={setDraft} readOnly={!canSave} />
-          <Tag tone="waiting">DRAFT ONLY</Tag>
+          <Tag tone="waiting">Draft only</Tag>
         </FieldRow>
         <Plain>Only the budget comparison is held. Chidi tells you here when the method is set.</Plain>
       </>,
       <Receipt
         title="Year to date · draft"
         lines={[line('rev', 'Revenue to date', 'Not available'), line('budget', 'Budget · straight line', 'Draft, not for the report')]}
-        lead={<Tag tone="waiting">PSL TO CONFIRM · 1</Tag>}
+        lead={<Tag tone="waiting">PSL to confirm · 1</Tag>}
         action={canSave ? press(send, cmd(IDS.ytd), 'Save as a draft', draft === null ? 'Choose how the comparison is held.' : null, { values: { draft } }) : undefined}
         problem={<Problem text={problem} />}
-        note={saved ? `Saved by ${saved.by} · ${when(saved.at)}. It can’t go into the BU report until PSL sets the method.` : `Records ${me.name} and the time. A draft only. It can’t go into the BU report until PSL sets the method.`}
+        note={saved ? `Saved by ${saved.by} · ${when(saved.at)}. It can’t go into the business unit report until PSL sets the method.` : `Records ${me.name} and the time. A draft only. It can’t go into the business unit report until PSL sets the method.`}
         reference={reference.links}
       />,
     );
@@ -257,15 +257,15 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
         ))}
         {canSave && <AddLineRow group="the commentary" onAdd={() => setPoints([...points, ''])} />}
         <FieldRow label="Profit before tax" why="Profit before tax isn’t defined for business units. It is left out, not guessed."><RowText label="Profit before tax">Not shown</RowText><PslMark /></FieldRow>
-        <Plain>Chidi drafts only. The BU reviewer reviews the report and the BU publisher publishes it.</Plain>
+        <Plain>Chidi drafts only. The business unit reviewer reviews the report and the business unit publisher publishes it.</Plain>
       </>,
       <Receipt
         title="Report · updates as you change"
         lines={[line('chart', 'Chart', bars.length > 0 ? `${bars.length} units` : 'Not drawn'), line('points', 'Points', String(kept.length)), line('pbt', 'Profit before tax', 'Not shown')]}
-        lead={<Tag tone="waiting">PSL TO CONFIRM · 1</Tag>}
+        lead={<Tag tone="waiting">PSL to confirm · 1</Tag>}
         action={canSave ? press(send, cmd(IDS.chart), 'Save the draft', kept.length === 0 ? 'Keep at least one point.' : null, { values: { points: kept } }) : undefined}
         problem={<Problem text={problem} />}
-        note={saved && !canSave ? `Saved by ${saved.by} · ${when(saved.at)}.` : `Records ${me.name} and the time. A draft only. The BU reviewer reviews it and the BU publisher publishes. Nothing is sent.`}
+        note={saved && !canSave ? `Saved by ${saved.by} · ${when(saved.at)}.` : `Records ${me.name} and the time. A draft only. The business unit reviewer reviews it and the business unit publisher publishes. Nothing is sent.`}
         reference={reference.links}
       />,
     );
@@ -275,7 +275,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
   if (key === 'review') {
     const saved = savedChart;
     const decided = r.saved.report_review;
-    const sameAs = (p: string) => chidiPoints(result?.units ?? [], nairaOrNull).includes(p);
+    const sameAs = (p: string) => chidiPoints(result?.units ?? [], (v) => naira(v)).includes(p);
     const canDecide = !!saved && saved.values.returned !== true && me.can_review && !decided?.values.verdict && afterTotals;
     const work = (
       <>
@@ -291,13 +291,13 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
       </>
     );
     if (canDecide) {
-      return layout('Review the report', 'The report · what you are deciding', <Tag tone="person">YOUR TURN · BU REVIEWER</Tag>, work, (
+      return layout('Review the report', 'The report · what you are deciding', <Tag tone="person">Your turn · business unit reviewer</Tag>, work, (
         <Receipt title="Decide" lines={[line('by', 'Saved by', saved?.by ?? '')]} action={press(send, cmd(IDS.review), 'Approve the report', null, { verdict: 'approve' })} more={[press(send, cmd(IDS.review), 'Return to the Finance Lead', reason.trimmed === '' ? 'Say why, so the Finance Lead knows what to change.' : null, { verdict: 'return', note: reason.trimmed }, 'secondary')!]} problem={<Problem text={problem} />} note={`Records ${me.name} and the time. Return goes back to the Finance Lead with your reason.`} reference={reference.links}>
           <ReasonBox value={reason.note} onChange={reason.setNote} placeholder="Tell the Finance Lead what to change" />
         </Receipt>
       ));
     }
-    return layout('Review the report', 'The report · what you are deciding', <Tag tone={decided?.values.verdict === 'approve' ? 'done' : 'waiting'}>{decided?.values.verdict === 'approve' ? 'APPROVED' : decided?.values.verdict === 'return' ? 'RETURNED' : 'WAITING'}</Tag>, work, <Receipt title="Where this stands" lines={[line('by', 'Reviewer', decided ? `${decided.by} · ${decided.values.verdict === 'approve' ? 'approved' : 'returned'}` : 'Not yet')]} note={decided?.values.note ? `Reason: ${decided.values.note}` : 'The BU reviewer approves or returns the report.'} reference={reference.links} />);
+    return layout('Review the report', 'The report · what you are deciding', <Tag tone={decided?.values.verdict === 'approve' ? 'done' : 'waiting'}>{decided?.values.verdict === 'approve' ? 'APPROVED' : decided?.values.verdict === 'return' ? 'RETURNED' : 'WAITING'}</Tag>, work, <Receipt title="Where this stands" lines={[line('by', 'Reviewer', decided ? `${decided.by} · ${decided.values.verdict === 'approve' ? 'approved' : 'returned'}` : 'Not yet')]} note={decided?.values.note ? `Reason: ${decided.values.note}` : 'The business unit reviewer approves or returns the report.'} reference={reference.links} />);
   }
 
   // --- 7 Publish --------------------------------------------------------------------------------------------------------------
@@ -314,7 +314,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
       <Tag tone={p?.published ? 'done' : canPublish ? 'person' : 'waiting'}>{p?.published ? 'PUBLISHED' : canPublish ? 'READY TO SEND' : 'NOT YET'}</Tag>,
       <>
         <ColHead title="What will be sent" />
-        <FieldRow label="Report"><RowText label="Report">BU report{r.period ? `, ${r.period}` : ''}</RowText></FieldRow>
+        <FieldRow label="Report"><RowText label="Report">business unit report{r.period ? `, ${r.period}` : ''}</RowText></FieldRow>
         {p?.reviewed_by && <FieldRow label="Reviewed by"><RowText label="Reviewed by">{p.reviewed_by}{p.reviewed_at ? ` · approved the totals ${when(p.reviewed_at)}` : ''}</RowText></FieldRow>}
         <FieldRow label="Held back" why="Not in this report until PSL sets the prorating method."><RowText label="Held back">Year to date against budget</RowText><PslMark /></FieldRow>
         <ColHead title={`Who receives it · ${total} recipient${total === 1 ? '' : 's'}`} note="Each confirms receipt" />
@@ -322,9 +322,9 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
         <Plain>The factory sends the report and checks each receipt. Chidi sends nothing.</Plain>
       </>,
       <Receipt
-        title="Publish · BU publisher"
+        title="Publish · business unit publisher"
         lines={[line('rev', 'Reviewed', p?.reviewed_by ?? 'Not yet'), line('rec', 'Recipients', String(total)), line('got', 'Receipts', `${got} of ${total}`)]}
-        action={canPublish ? press(send, cmd(IDS.publish), 'Publish the BU report', null) : mayReceive ? press(send, cmd(IDS.receive), 'Confirm I received it', null) : undefined}
+        action={canPublish ? press(send, cmd(IDS.publish), 'Publish the business unit report', null) : mayReceive ? press(send, cmd(IDS.receive), 'Confirm I received it', null) : undefined}
         problem={<Problem text={problem} />}
         note={canPublish ? `Records ${me.name} and the time. The factory sends it and checks each receipt.` : (p?.published ? 'Published. The factory checks each recipient’s receipt.' : !ready ? 'The year to date, the chart and the report’s review come first.' : (waiting ?? 'Not ready.'))}
         reference={reference.links}
@@ -351,7 +351,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
     <Receipt
       title="Change · updates as you change"
       lines={[line('what', 'The change', scope.kind === 'business_unit' ? 'A new business unit' : scope.kind === 'service_line' ? 'A service line inside a unit' : 'Not chosen'), line('from', 'Effective from', scope.from || 'Not set'), line('past', 'Past reports', scope.past === 'restate' ? 'Restated' : scope.past === 'leave' ? 'Stay as published' : 'Not chosen')]}
-      lead={<Tag tone="waiting">PSL TO CONFIRM · 1</Tag>}
+      lead={<Tag tone="waiting">PSL to confirm · 1</Tag>}
       action={canSave ? press(send, cmd(IDS.scope), 'Send for decision', null, { values: { kind: scope.kind, past: scope.past, name: scope.name, effective_from: scope.from || null } }) : undefined}
       problem={<Problem text={problem} />}
       note={saved ? `Sent by ${saved.by} · ${when(saved.at)}. Who else must agree is PSL to confirm.` : `Records ${me.name} and the time. Changes no report and no map. The decision and any rework come next.`}

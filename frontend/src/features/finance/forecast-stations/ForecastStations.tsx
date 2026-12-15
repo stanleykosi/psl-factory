@@ -1,5 +1,4 @@
 'use client';
-/* eslint-disable no-restricted-syntax -- the boards draw a compact carry tick beside each unresolved item (labelled by its text) that the shared fields cannot draw */
 
 // 14 Dec 2026 (FL8 Cash forecast boards 1 to 6): the cash forecast line's work page, one station on screen at a time. Money in and out and Opening
 // cash: Chidi has read the sources and the person checks what it found and records that they did. Review the forecast: the months, the lowest
@@ -21,7 +20,7 @@ import { useViewedStation } from '@/features/stations/viewing';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
-import { Select, TextArea } from '@/components';
+import { Checkbox, Select, TextArea } from '@/components';
 
 import { buildAction, Chain, chidi, dayOf, Fact, Figures, Foot, Handover, NOTE_LIMIT, naira, plain, plural, PSL_TO_CONFIRM, Steps, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
 import { known, monthsOf, plainOf, RELEASE, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, type FcStation, type Readback } from './model';
@@ -398,9 +397,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                       </RowText>
                       {open && (
                         <>
-                          <label className="fls-aside">
-                            <input type="checkbox" checked={on} onChange={(e) => putCarry(u.key, { on: e.target.checked })} disabled={!st.roll.can_roll || st.roll.done !== null} /> Carry forward
-                          </label>
+                          <Checkbox label="Carry forward" checked={on} onChange={(e) => putCarry(u.key, { on: e.target.checked })} disabled={!st.roll.can_roll || st.roll.done !== null} />
                           {on && <RowDate label={`${u.key}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
                           {on && <RowInput label={`${u.key}, your reason`} value={c.why ?? saved?.why ?? ''} maxLength={WHY_LIMIT} onChange={(v) => putCarry(u.key, { why: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
                         </>

@@ -7,7 +7,8 @@
 // approved with transactions still without a unit) says "PSL to confirm" and holds only the step that needs it. Unknown is never 0.
 import { useState, type ReactNode } from 'react';
 
-import { Button, Callout, FileUpload, formatDayTime, Tag, useIsPhone } from '@/components';
+import { Button, Callout, FileUpload, formatDayTime, MonthField, Tag, useIsPhone } from '@/components';
+import { naira } from '@/features/finance/naira';
 import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
@@ -16,7 +17,7 @@ import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/feat
 
 import { line, Plain, Problem, press, ReasonBox, useReason, useStationSend, who } from '../stations/FinanceStation';
 import { usePersonName } from '../who';
-import { BASIS_WHY, changedSuppliers, differenceWords, firstOf, IDS, kobo, laterStation, liveUnits, naira, type Choices, type Read, type Trial, type Units } from './laterModel';
+import { BASIS_WHY, changedSuppliers, differenceWords, firstOf, IDS, kobo, laterStation, liveUnits, type Choices, type Read, type Trial, type Units } from './laterModel';
 
 import '@/features/stations/stations.css';
 import './ledger-stations.css';
@@ -24,7 +25,7 @@ import './ledger-stations.css';
 const PSL = 'PSL to confirm';
 const NOT_RECORDED = 'Not recorded';
 const when = (at: string | null | undefined) => (at ? formatDayTime(at) : NOT_RECORDED);
-const KOBO = (v: bigint | null) => naira(kobo(v)) ?? NOT_RECORDED;
+const KOBO = (v: bigint | null) => naira(kobo(v), NOT_RECORDED);
 
 type Added = { name: string; size: number; body: { csv: string } | { xlsx: string } };
 
@@ -116,7 +117,7 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
   const can = r.viewer.can_prepare;
   if (!r.ready) return waiting('Trial balance', 'This opens once the reference check has been reviewed.');
   if (t === null || replacing) {
-    const held = !can ? 'Only the Finance preparer can add the trial balance.' : !csv.file ? 'Choose the trial balance file.' : company.trim() === '' ? 'Say which company this is.' : !/^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? 'Say the month as YYYY-MM.' : null;
+    const held = !can ? 'Only the Finance preparer can add the trial balance.' : !csv.file ? 'Choose the trial balance file.' : company.trim() === '' ? 'Say which company this is.' : !/^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? 'Choose the month.' : null;
     return layout(
       'Trial balance',
       'Add the trial balance',
@@ -126,7 +127,7 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
         {upload('Trial balance file', csv)}
         <ColHead title="Company and period" note="The file doesn’t say" />
         <FieldRow label="Company"><RowInput label="Company" value={company} onChange={setCompany} maxLength={100} /></FieldRow>
-        <FieldRow label="Period"><RowInput label="Period" value={period} onChange={setPeriod} maxLength={7} /></FieldRow>
+        <FieldRow label="Period"><MonthField hideLabel label="Period" value={period} onChange={setPeriod} fieldClassName="st-field" /></FieldRow>
       </>,
       <Receipt
         title="Trial balance"
@@ -150,8 +151,8 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
   };
   const lines: ReceiptLine[] = [
     line('rows', 'Accounts accepted', `${t.accepted_rows} of ${t.file.rows}`),
-    line('debit', 'Debits', naira(t.totals.debit.file) ?? NOT_RECORDED),
-    line('credit', 'Credits', naira(t.totals.credit.file) ?? NOT_RECORDED),
+    line('debit', 'Debits', naira(t.totals.debit.file, NOT_RECORDED)),
+    line('credit', 'Credits', naira(t.totals.credit.file, NOT_RECORDED)),
     line('diff', different ? 'Debits difference' : 'Difference', differenceWords(t.totals.debit.difference === '0.00' ? t.totals.credit.difference : t.totals.debit.difference), true),
     line('file', 'Original file', KEPT[t.file.format].replace(/^./, (c) => c.toUpperCase())),
   ];
@@ -181,7 +182,7 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
       {(['debit', 'credit'] as const).map((side) => (
         <FieldRow key={side} label={side === 'debit' ? 'Debits' : 'Credits'} why="The total line in the file, and what Chidi added up from the accepted rows.">
           <RowText label={side === 'debit' ? 'Debits' : 'Credits'}>
-            In the file {naira(t.totals[side].file) ?? NOT_RECORDED} · Chidi added up {naira(t.totals[side].chidi) ?? NOT_RECORDED} · Difference {differenceWords(t.totals[side].difference)}
+            In the file {naira(t.totals[side].file, NOT_RECORDED)} · Chidi added up {naira(t.totals[side].chidi, NOT_RECORDED)} · Difference {differenceWords(t.totals[side].difference)}
           </RowText>
         </FieldRow>
       ))}
@@ -216,7 +217,7 @@ function Where({ t, can, decide }: { t: Trial; can: boolean; decide: (id: string
       {s ? (
         <FieldRow label={`Rows ${s.rows[0]} and ${s.rows[1]}`} why="They have the same account, amount and description and sit next to each other. Chidi has not removed either of them.">
           <RowText label={`Rows ${s.rows[0]} and ${s.rows[1]}`}>
-            Both show {s.name || 'the same name'}, account {s.account}, {naira(s.debit ?? s.credit) ?? NOT_RECORDED}. If row {s.rows[1]} is a repeat, removing it would close the gap.
+            Both show {s.name || 'the same name'}, account {s.account}, {naira(s.debit ?? s.credit, NOT_RECORDED)}. If row {s.rows[1]} is a repeat, removing it would close the gap.
           </RowText>
         </FieldRow>
       ) : (
@@ -269,11 +270,11 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
   const held = !can ? 'Only the Finance preparer can send them.' : sent ? 'The proposals are already with the reviewer.' : u.unit_list === null ? `${PSL} the business units. Nothing is sent until the unit list is set.` : null;
   const changes = changedSuppliers(u, choices);
   const lines: ReceiptLine[] = [
-    line('ledger', 'Ledger costs', naira(u.ledger) ?? NOT_RECORDED),
+    line('ledger', 'Ledger costs', naira(u.ledger, NOT_RECORDED)),
     ...Object.entries(live.placed).map(([unit, v]) => line(unit, unit, KOBO(v))),
     line('in', 'In units', KOBO(live.inUnits), true),
     line('none', 'No unit yet', `${live.open.length} transaction${live.open.length === 1 ? '' : 's'} · ${KOBO(live.gap)}`),
-    line('shared', 'Shared, not yet shared out', naira(u.shared) ?? NOT_RECORDED),
+    line('shared', 'Shared, not yet shared out', naira(u.shared, NOT_RECORDED)),
     line('complete', 'Complete?', live.complete ? 'Every transaction has a unit' : `Not yet: ${KOBO(live.gap)} has no unit`),
   ];
   return layout(
@@ -292,7 +293,7 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
             const now = (sent ? u.sent?.choices[g.supplier] : choices.suppliers[g.supplier]) ?? g.suggested;
             return (
               <FieldRow key={g.supplier} label={g.supplier} changed={now !== g.suggested ? { was: g.suggested } : null} why={`${g.supplier}’s ${g.others} other transaction${g.others === 1 ? '' : 's'} this month are all in ${g.suggested}. Chidi suggests the same; you decide.`}>
-                <RowText label={`${g.supplier} amount`}>{naira(g.amount) ?? NOT_RECORDED}</RowText>
+                <RowText label={`${g.supplier} amount`}>{naira(g.amount, NOT_RECORDED)}</RowText>
                 {u.unit_list ? (
                   <ChoiceGroup label={`${g.supplier} unit`} choices={unitChoices} value={now} readOnly={sent || !can} onChange={(v) => setChoices({ ...choices, suppliers: { ...choices.suppliers, [g.supplier]: v } })} />
                 ) : (
@@ -315,7 +316,7 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
             const now = (sent ? u.sent?.row_units[String(n.row)] : choices.rows[String(n.row)]) ?? null;
             return (
               <FieldRow key={n.row} label={`${n.supplier} · row ${n.row}`} why={`${n.why}. Chidi doesn’t pick a unit for it.`}>
-                <RowText label={`${n.supplier} row ${n.row} amount`}>{naira(n.amount) ?? NOT_RECORDED} · {n.why}</RowText>
+                <RowText label={`${n.supplier} row ${n.row} amount`}>{naira(n.amount, NOT_RECORDED)} · {n.why}</RowText>
                 {u.unit_list && <ChoiceGroup label={`${n.supplier} row ${n.row} unit`} choices={unitChoices} value={now} readOnly={sent || !can} onChange={(v) => setChoices({ ...choices, rows: { ...choices.rows, [String(n.row)]: v } })} />}
               </FieldRow>
             );
@@ -361,7 +362,7 @@ function ReviewStation({ r, name, send, problem, cmd, phone, reference, layout, 
   const lines: ReceiptLine[] = [
     line('in', 'In units', KOBO(live.inUnits)),
     line('gap', 'No unit yet', KOBO(live.gap)),
-    line('ledger', 'Ledger costs', naira(u.ledger) ?? NOT_RECORDED, true),
+    line('ledger', 'Ledger costs', naira(u.ledger, NOT_RECORDED), true),
   ];
   return layout(
     'Review unit totals',
@@ -378,8 +379,8 @@ function ReviewStation({ r, name, send, problem, cmd, phone, reference, layout, 
         <FieldRow key={unit} label={unit}><RowText label={unit}>{KOBO(v)}</RowText></FieldRow>
       ))}
       <FieldRow label="No unit yet" why="Nothing is forced into a unit and nothing is shown as zero." note={live.open.length > 0 ? undefined : undefined}><RowText label="No unit yet">{KOBO(live.gap)} · {live.open.length} transaction{live.open.length === 1 ? '' : 's'}</RowText></FieldRow>
-      <FieldRow label="Shared, not yet shared out" why="The shares of shared costs are not set here, so they are not shared out." note={PSL}><RowText label="Shared, not yet shared out">{naira(u.shared) ?? NOT_RECORDED}</RowText></FieldRow>
-      <FieldRow label="Ledger costs"><RowText label="Ledger costs">{naira(u.ledger) ?? NOT_RECORDED}</RowText></FieldRow>
+      <FieldRow label="Shared, not yet shared out" why="The shares of shared costs are not set here, so they are not shared out." note={PSL}><RowText label="Shared, not yet shared out">{naira(u.shared, NOT_RECORDED)}</RowText></FieldRow>
+      <FieldRow label="Ledger costs"><RowText label="Ledger costs">{naira(u.ledger, NOT_RECORDED)}</RowText></FieldRow>
       {reviewed && <FieldRow label="Decision"><RowText label="Decision">{reviewed.by} {reviewed.verdict === 'approve' ? 'approved the totals' : 'sent them back'}{reviewed.note ? `: “${reviewed.note}”` : ''} · {when(reviewed.at)}</RowText></FieldRow>}
       {canReview && <ReasonBox value={reason.note} onChange={reason.setNote} placeholder="Why you are sending it back" />}
       {mine && !reviewed && <Callout kind="info">You sent these proposals. The BU reviewer reviews them. Approve is off for you.</Callout>}

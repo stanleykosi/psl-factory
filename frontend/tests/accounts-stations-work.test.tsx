@@ -73,6 +73,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Chooses a report line from the account's list. */
+const pickLine = (line: string) => {
+  fireEvent.click(screen.getByRole('combobox', { name: 'Report line for Staff loans' }));
+  fireEvent.click(screen.getByRole('option', { name: line }));
+};
+
 describe('Line up: Send for review', () => {
   it('sends the choice for every account with no report line; the default is left open, never guessed', async () => {
     page('lineup', STATIONS({ worked: false }));
@@ -85,7 +91,7 @@ describe('Line up: Send for review', () => {
 
   it('a chosen report line is what is sent', async () => {
     page('lineup', STATIONS({ worked: false }));
-    fireEvent.change(screen.getByLabelText('Report line for Staff loans'), { target: { value: 'Other receivables' } });
+    pickLine('Other receivables');
     fireEvent.click(button('Send for review'));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect((await sent()).choices).toEqual([{ account: 'Staff loans', report_line: 'Other receivables' }]);
@@ -286,7 +292,7 @@ describe('Line up: Chidi’s suggestions and the workbook', () => {
 
   it('offers Chidi’s line for each open account, with her reason, and sends it when accepted', async () => {
     page('lineup', STATIONS({ worked: false, suggestions: [idea] }));
-    expect((screen.getByLabelText('Report line for Staff loans') as HTMLSelectElement).value).toBe('Other receivables');
+    expect(screen.getByRole('combobox', { name: 'Report line for Staff loans' }).textContent).toBe('Other receivables');
     fireEvent.click(screen.getByRole('button', { name: 'Why? Staff loans' }));
     expect(screen.getByText(/The name matches other loan accounts/)).toBeTruthy();
     expect(screen.queryByText(/Changed · was/)).toBeNull();
@@ -297,7 +303,7 @@ describe('Line up: Chidi’s suggestions and the workbook', () => {
 
   it('changing her line in place says what it was, and the change is what is sent', async () => {
     page('lineup', STATIONS({ worked: false, suggestions: [idea] }));
-    fireEvent.change(screen.getByLabelText('Report line for Staff loans'), { target: { value: 'Bank charges' } });
+    pickLine('Bank charges');
     expect(screen.getByText('Changed · was Other receivables')).toBeTruthy();
     fireEvent.click(button('Send for review'));
     await waitFor(() => expect(posts()).toHaveLength(1));
@@ -309,7 +315,7 @@ describe('Line up: Chidi’s suggestions and the workbook', () => {
     fireEvent.click(button('Ask Chidi to suggest a line'));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(await sent()).toMatchObject({ action: 'ask_chidi', expected_revision: 4 });
-    expect((screen.getByLabelText('Report line for Staff loans') as HTMLSelectElement).value).toBe('');
+    expect(screen.getByRole('combobox', { name: 'Report line for Staff loans' }).textContent).toBe('Leave open for the reviewer');
   });
 
   it('the attached workbook says what is in it and that it is kept unchanged; Replace sends the file with the version it replaces', async () => {

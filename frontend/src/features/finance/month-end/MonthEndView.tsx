@@ -4,10 +4,9 @@
 // access, counts, labels, states and which rows exist (INV-ACCESS). The page shows what is returned and adds nothing up.
 import type { ComponentProps } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import type { MouseEvent } from 'react';
 
-import { Button, EmptyState, formatDayTime, PageTitle, Table, Tag, Unknown, PageGate } from '@/components';
+import { Breadcrumb, Button, Callout, EmptyState, formatDayTime, Link, PageTitle, Table, Tag, Unknown, PageGate } from '@/components';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
@@ -67,16 +66,20 @@ function CashLines({ body }: { body: MonthEnd }) {
   const cash = cashView(body);
   if (cash.lines.length === 0 && !cash.more) return null;
   return (
-    <ul className="monthend-cash" aria-label="Cash received by project">
-      {cash.lines.map((line) => (
-        <li key={line.key}>
-          <span>{line.workspace}</span>
-          <strong>{line.unknown ? <Unknown /> : line.text}</strong>
-          {line.basis && <span className="monthend-cash__basis">{line.basis}</span>}
-        </li>
-      ))}
-      {cash.more && <li className="monthend-cash__more">More projects are not shown here</li>}
-    </ul>
+    <div className="monthend-cash">
+      <Table
+        caption="Cash received by project"
+        empty="No cash received yet."
+        rows={cash.lines}
+        rowKey={(line) => line.key}
+        columns={[
+          { key: 'project', header: 'Project', cell: (line) => line.workspace },
+          { key: 'cash', header: 'Cash received', num: true, cell: (line) => (line.unknown ? <Unknown /> : line.text) },
+          { key: 'basis', header: 'Basis', cell: (line) => line.basis ?? '' },
+        ]}
+      />
+      {cash.more && <span className="monthend-cash__more">More projects are not shown here</span>}
+    </div>
   );
 }
 
@@ -84,9 +87,9 @@ function CashLines({ body }: { body: MonthEnd }) {
 function TaskTitle({ task, id }: { task: MonthEndWork; id: string }) {
   const href = taskHref(task.url);
   return href ? (
-    <a id={id} className="monthend-tasklink" href={href}>
+    <Link id={id} href={href}>
       {task.title}
-    </a>
+    </Link>
   ) : (
     <strong id={id}>{task.title}</strong>
   );
@@ -155,7 +158,7 @@ function Board({ body, more, onMore }: { body: MonthEnd; more: 'idle' | 'loading
   return (
     <div className="monthend">
       <BackLink />
-      <p className="monthend-eyebrow">FINANCE / MONTH-END</p>
+      <Breadcrumb className="monthend-eyebrow" items={[{ label: 'Finance', href: '/my-work' }, { label: 'Month-end' }]} />
       <div className="monthend-head">
         <PageTitle size={34} phoneSize={22} titleClassName="monthend-title">
           Month-end · <span className="monthend-wide">{names?.long ?? body.month}</span>
@@ -181,7 +184,7 @@ function Board({ body, more, onMore }: { body: MonthEnd; more: 'idle' | 'loading
       {!empty && <TaskCards tasks={body.work} />}
       {body.next_page !== null && (
         <div className="monthend-more">
-          {more === 'error' && <p role="alert">We couldn’t load more tasks. The ones above are still here.</p>}
+          {more === 'error' && <Callout kind="problem">We couldn’t load more tasks. The ones above are still here.</Callout>}
           <Button kind="secondary" disabled={more === 'loading'} onClick={onMore}>
             {more === 'error' ? 'Try again' : 'Show more'}
           </Button>

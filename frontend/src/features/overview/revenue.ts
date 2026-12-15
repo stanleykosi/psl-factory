@@ -1,6 +1,6 @@
 // The revenue block's figures as the page writes them. Money stays a decimal string from the API; numbers are made only to
 // draw the chart and to work out a percentage. An unknown figure (null) is "Not available", never 0.
-import { groupDigits } from '@/components';
+import { naira, NOT_AVAILABLE } from '@/features/finance/naira';
 
 import type { Overview } from './types';
 
@@ -10,7 +10,6 @@ export type Source = Revenue['sources'][number];
 export type Point = Revenue['series'][number];
 export type FigureKey = 'received' | 'invoiced' | 'still_owed' | 'signed';
 
-export const NOT_AVAILABLE = 'Not available';
 
 export const PERIOD_TABS = [
   { key: 'today', label: 'Today' },
@@ -22,17 +21,6 @@ export const PERIOD_TABS = [
 ] as const;
 export type PeriodKey = (typeof PERIOD_TABS)[number]['key'];
 export const isPeriod = (value: string | null): value is PeriodKey => PERIOD_TABS.some((t) => t.key === value);
-
-/** "₦8,700,000": whole naira when there are no kobo, else exactly as given. Unknown is "Not available". */
-export function naira(value: string | null | undefined): string {
-  if (value === null || value === undefined || value === '') return NOT_AVAILABLE;
-  const raw = value.trim();
-  if (!/^-?\d+(\.\d+)?$/.test(raw)) return NOT_AVAILABLE;
-  const [whole, frac = ''] = raw.split('.');
-  const kept = /^0*$/.test(frac) ? '' : `.${frac.replace(/0+$/, '').padEnd(2, '0')}`;
-  const negative = whole.startsWith('-');
-  return `${negative ? '-' : ''}₦${groupDigits(negative ? whole.slice(1) : whole)}${kept}`;
-}
 
 /** "₦33.8M": the axis and chart labels. */
 export function nairaShort(n: number): string {

@@ -1,5 +1,4 @@
 'use client';
-/* eslint-disable no-restricted-syntax -- the boards draw compact one-line row controls (labelled by aria-label) that the shared fields, which always show a label above, cannot draw */
 
 // 14 Dec 2026 (FL4 Fixed assets boards 1 to 5): the fixed asset line's work page, one station on screen at a time. Register: Chidi has read the
 // register and rolled the cost forward; the person checks it, may add a missing purchase date (with its proof) and sends it for review.
@@ -9,7 +8,7 @@
 // the press lock and error words are useWorkCommand's, and a result is told from the re-read, never from the 200.
 import { useState, type ReactNode } from 'react';
 
-import { Button, DateField, FileUpload, Select, Tag, useIsPhone, useToastWhen } from '@/components';
+import { Button, DateField, FileUpload, Select, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 import { BASES, datesHeld, datesInputs, emptyDates, IDS as ASSET_IDS, openingHeld, openingInputs, emptyOpening, reviewInputs, type ReviewForm } from '@/features/fixed-assets/assetsModel';
 import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
@@ -190,7 +189,7 @@ function RegisterStation({ st, phone, reference, send, action, dates, opening, e
               <RowText label="Asset register">
                 <strong>{countWords(reg.assets)}</strong> <span className="fls-aside">{reg.completeness === 'complete' ? 'Complete' : `Population ${reg.completeness}`} · as of {reg.as_of}</span>
               </RowText>
-              <span className="fls-pill fls-pill--ok">ATTACHED</span>
+              <Tag tone="done">Attached</Tag>
             </FieldRow>
             <RollForward reg={reg} />
             <Added reg={reg} />
@@ -232,8 +231,7 @@ function RegisterStation({ st, phone, reference, send, action, dates, opening, e
             {returned && reopenPress && (
               <section className="fls-decide" aria-label="Correct and resubmit">
                 <ColHead title="Answer the return" note="A corrected proof" />
-                <label className="fls-aside" htmlFor="ppe-reopen-reason">Why the proof is corrected</label>
-                <textarea id="ppe-reopen-reason" className="psl-input" rows={3} maxLength={2000} value={reopen.reason} onChange={(e) => setReopen({ ...reopen, reason: e.target.value })} />
+                <TextArea label="Why the proof is corrected" maxLength={2000} value={reopen.reason} onChange={(e) => setReopen({ ...reopen, reason: e.target.value })} />
                 <FileUpload label="Proof (PDF)" accept={['.pdf']} state={reopen.file ? { status: 'uploaded', name: reopen.file.name, size: reopen.file.size } : { status: 'empty' }} onFile={(f) => setReopen({ ...reopen, file: f })} onRemove={() => setReopen({ ...reopen, file: null })} />
               </section>
             )}
@@ -420,8 +418,7 @@ function PrepareStation({ st, phone, reference, send, note, pressAction }: Commo
             <section className="fls-decide" aria-label="Choose the accounting note">
               <ColHead title="Choose the accounting note" note="Needed to finish the schedule" />
               <Select label="Accounting note" placeholder="Choose the accounting note" options={fix.notes.map((n) => ({ value: String(n.id), label: n.label }))} value={chosen || undefined} onChange={setChosen} />
-              <label className="fls-aside" htmlFor="ppe-note-reason">Why this note</label>
-              <textarea id="ppe-note-reason" className="psl-input" rows={2} maxLength={2000} value={why} onChange={(e) => setWhy(e.target.value)} />
+              <TextArea label="Why this note" maxLength={2000} value={why} onChange={(e) => setWhy(e.target.value)} />
             </section>
           )}
           <ColHead title="The factory is preparing the schedule" note={fix || st.hold ? 'Waiting on the step above' : 'Nothing is needed from you now'} />
@@ -567,14 +564,14 @@ function ReviewedStation({ st, phone, reference, r }: Common & { r: Readback }) 
           <ColHead title="What was checked" note="By the factory" />
           <Fact mark="✓" lead={<strong>The schedule agrees to the register</strong>}>
             <span className="fls-aside">{sc ? `Cost ${naira(sc.cost)} ${sc.ties === false ? 'does not agree' : 'on both'}` : ''}</span>
-            <span className="fls-pill fls-pill--ok">Checked</span>
+            <Tag tone="done">Checked</Tag>
           </Fact>
           {note && (
             <Fact mark="✓" lead={<strong>The accounting note is attached</strong>}>
               <a className="psl-link" href={note} target="_blank" rel="noopener noreferrer">
                 Open the note
               </a>
-              <span className="fls-pill fls-pill--ok">Checked</span>
+              <Tag tone="done">Checked</Tag>
             </Fact>
           )}
           <ColHead title="Still open" note="Carried forward, not hidden" />

@@ -56,7 +56,7 @@ const strip = () =>
     [...screen.getByRole('region', { name: 'Month-end counts' }).querySelectorAll('.monthend-cell')].map((c) => [c.querySelector('.monthend-cell__label')!.textContent, c.querySelector('.monthend-cell__value')!.textContent]),
   );
 const rows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1) as HTMLTableRowElement[];
-const cashLines = () => [...document.querySelectorAll('.monthend-cash li')].map((li) => li.textContent);
+const cashLines = () => [...document.querySelectorAll('.monthend-cash tbody tr')].map((tr) => [...(tr as HTMLTableRowElement).cells].map((cell) => cell.textContent).join(''));
 
 describe('model', () => {
   it.each([

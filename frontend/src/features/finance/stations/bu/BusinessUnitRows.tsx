@@ -6,7 +6,9 @@
 import { Tag } from '@/components';
 import { ColHead, FieldRow, RowText } from '@/features/stations/rows';
 
-import { Money, Plain, PslMark, naira } from '../FinanceStation';
+import { naira } from '@/features/finance/naira';
+
+import { Money, Plain, PslMark } from '../FinanceStation';
 import type { Read } from './model';
 
 type Units = NonNullable<Read['business_units']>;
@@ -20,7 +22,7 @@ function Docs({ title, rows }: { title: string; rows: Doc[] }) {
   if (rows.length === 0) return <Plain>{title}: none in this month.</Plain>;
   return (
     <Plain>
-      {title}: {rows.slice(0, SHOWN).map((d) => `${d.reference} ${naira(d.amount) ?? 'Unknown'} on ${d.day}`).join(' · ')}
+      {title}: {rows.slice(0, SHOWN).map((d) => `${d.reference} ${naira(d.amount, 'Unknown')} on ${d.day}`).join(' · ')}
       {rows.length > SHOWN ? ` · and ${rows.length - SHOWN} more` : ''}
     </Plain>
   );

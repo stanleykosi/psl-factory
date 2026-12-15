@@ -4,7 +4,8 @@
 // Money is the read's decimal string, written as the boards write it ("₦11,440,000"); an unknown amount is "Unknown", never 0.
 import type { paths } from '@/api/live-schema';
 import { formatDayMonth, UNKNOWN } from '@/components';
-import { stageAmount, weekdayDate } from '@/features/projects/moneyModel';
+import { money } from '@/features/finance/naira';
+import { weekdayDate } from '@/features/projects/moneyModel';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
 
 export type Readback = paths['/api/v1/work/{work_id}/invoice-stations']['get']['responses'][200]['content']['application/json'];
@@ -45,7 +46,7 @@ export function invoiceCommands(r: Readback, ctx: LineContext): CommandDescripto
 }
 
 /** "₦11,440,000" (kobo kept when there are any); Unknown when the read has no amount. */
-export const naira = (amount: string | null | undefined, currency = 'NGN') => (amount == null ? UNKNOWN : (stageAmount(amount, currency) ?? UNKNOWN));
+export const naira = (amount: string | null | undefined, currency = 'NGN') => money(amount, currency, UNKNOWN);
 /** "Fri 16 Apr 2027". */
 export const longDay = (value: string | null | undefined) => weekdayDate(value) ?? UNKNOWN;
 /** "Fri 16 Apr". */

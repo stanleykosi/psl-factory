@@ -4,7 +4,6 @@
 .payments { display: flex; flex-direction: column; gap: var(--space-20px); min-width: 0; line-height: normal; }
 .payments__eyebrow { margin: 0; font-family: var(--font-mono); font-size: var(--text-eyebrow-size); color: var(--ink-muted); }
 .payments .cmp-page-title { overflow-wrap: anywhere; }
-.payments__plain { margin: 0; }
 .payments__inbox { list-style: none; margin: var(--space-2) 0; padding: 0; width: 100%; }
 .payments__inbox li { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) 0; border-top: 1px solid var(--ink-muted); overflow-wrap: anywhere; }
 .payments__inbox li span:last-child { margin-left: auto; color: var(--ink-muted); }
@@ -25,17 +24,13 @@
 .payments__cellvalue { font-family: var(--font-display); font-weight: 700; font-size: var(--text-amount-size); overflow-wrap: anywhere; }
 .payments__cellvalue { display: flex; flex-direction: column; }
 .payments__cellnote { font-family: var(--font-body); font-weight: 400; font-size: var(--text-hint-size); }
-.payments__partial { margin: 0; padding: var(--space-3) var(--space-14px); border: var(--rule-strong) solid var(--ink); background: var(--waiting-tint); color: var(--waiting-ink); }
 .payments__more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .payments__more p { margin: 0; }
 .payments__reason { display: block; font-size: var(--text-hint-size); color: var(--ink-muted); }
 .payments__actions { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
 /* a 24px target at least (WCAG 2.2 target size), also where the links are stacked */
-.payments__action a, .payments__action--off { min-height: 24px; display: inline-flex; align-items: center; }
 .payments__action { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.payments__action--off { color: var(--ink-muted); text-decoration: line-through; cursor: not-allowed; }
 .payments__draft { font-size: var(--text-hint-size); color: var(--ink-muted); }
-.payments__why { font-size: var(--text-hint-size); color: var(--ink-muted); }
 .payments__coverage { margin: 0; font-size: var(--text-hint-size); color: var(--ink-muted); }
 
 /* the list */
@@ -61,8 +56,6 @@
 .payments__cardref { font-size: var(--text-small-size); color: var(--ink-muted); }
 .payments__cardref .psl-mono { font-family: inherit; }
 
-.payments__noaccess { max-width: 720px; }
-.payments__noaccesstag { align-self: flex-start; }
 
 @media (max-width: 719.98px) {
   /* one column in the phone board's order: title, toolbar, figures, the cards */
@@ -78,6 +71,4 @@
   .payments__cell:last-child { border-bottom: none; }
   .payments__coverage { order: 3; }
   .payments__main > :not(.payments__toolbar) { order: 4; }
-  /* an action on a phone: a 44px target, its look unchanged (D-92c) */
-  .payments__action a, .payments__action--off { display: inline-flex; align-items: center; min-height: var(--control-md); }
 }

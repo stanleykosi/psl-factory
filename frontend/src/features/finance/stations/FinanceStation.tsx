@@ -5,7 +5,8 @@
 // then the reason and Approve or Return) and the press that sends one command and says what could not be done.
 import { useState, type ReactNode } from 'react';
 
-import { AgentAvatar, Callout, formatAmount, TextArea, UNKNOWN } from '@/components';
+import { AgentAvatar, Callout, TextArea } from '@/components';
+import { naira } from '@/features/finance/naira';
 import type { CommandDescriptor, LineContext } from '@/features/workspace/adapter';
 import type { LiveWorkItem } from '@/api/types';
 import type { ApiError } from '@/api/errors';
@@ -17,16 +18,10 @@ import './finance-stations.css';
 export const PSL_TO_CONFIRM = 'PSL to confirm';
 export const NOTE_LIMIT = 2000;
 
-/** ₦ and the amount, or null when the value is unknown (never 0). */
-export function naira(value: string | null | undefined): string | null {
-  const shown = formatAmount(value, { sign: false });
-  return shown === UNKNOWN ? null : `₦${shown}`;
-}
-
 /** An amount in a row: the figure, or "Unknown" in plain words. */
 export function Money({ value }: { value: string | null | undefined }) {
-  const shown = naira(value);
-  return shown === null ? <span className="fs-unknown">Unknown</span> : <span className="fs-money">{shown}</span>;
+  const shown = naira(value, '');
+  return shown === '' ? <span className="fs-unknown">Unknown</span> : <span className="fs-money">{shown}</span>;
 }
 
 /** Whole millions to one place ("₦11.9M"), for the summary panel; null when unknown. */

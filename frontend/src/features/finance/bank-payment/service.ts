@@ -40,11 +40,10 @@ function upload(body: Record<string, string | number | boolean | undefined>, fil
 }
 
 /** Preserve decimal strings and the exact selected record. The server checks money and roles. */
-export async function save(path: InvoicePath, invoice: Options, receipt: Detail | null, form: HTMLFormElement, role?: string) {
+export async function save(path: InvoicePath, invoice: Options, receipt: Detail | null, form: HTMLFormElement, role?: string, file?: File) {
   const stage = availableStage(invoice, receipt);
   const data = new FormData(form);
   const text = (name: string) => String(data.get(name) ?? '').trim();
-  const file = form.querySelector<HTMLInputElement>('input[type=file]')?.files?.[0];
   const revision = invoice.revision;
   if (stage === 'record' && file && data.has('confirmed')) {
     const amount_basis = text('amount_basis') || invoice.basis;

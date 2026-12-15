@@ -25,13 +25,10 @@
 .st-text { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .st-row--removed .st-input, .st-row--removed .st-text { text-decoration: line-through; color: var(--ink-muted); }
 
-/* one of many: each as wide as its words */
-.st-choices { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.st-choice { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); border-radius: 2px; font-weight: 600; font-size: 13px; white-space: nowrap; cursor: pointer; }
-.st-choice[aria-checked="true"] { background: var(--ink); color: var(--on-strong); }
-.st-choice:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
-.st-choice:disabled { cursor: default; opacity: .6; }
-.st-choice[aria-checked="true"]:disabled { opacity: 1; }
+/* one of many (the design system's Segmented or RadioGroup) */
+.st-field { flex: 1; min-width: 0; }
+.st-money { flex: none; width: 190px; }
+.st-choices { display: inline-flex; min-width: 0; max-width: 100%; }
 .st-choicerow { display: flex; align-items: center; gap: 12px; padding: 10px 14px 6px; }
 .st-choicerow .psl-btn { margin-left: auto; }
 .st-add { padding: 0 14px 12px; }
@@ -42,7 +39,7 @@
 .st-why { padding: 6px 14px 10px; font-size: 13px; line-height: 1.45; }
 .st-why p { margin: 0; }
 .st-why strong { color: var(--action-ink); }
-.st-why__quote { display: block; margin-top: 4px !important; padding-left: 10px; border-left: 3px solid var(--action); }
+.st-why__quote { display: block; margin-top: 4px !important; }
 
 /* a closing line at the foot of the work (the board's grey footnote) */
 .st-foot { margin-top: auto; padding: 8px 14px; border-top: 2px solid var(--ink); background: var(--surface-subtle); font-size: 12px; line-height: 1.5; color: var(--ink-muted); }
@@ -84,7 +81,6 @@
   .st-row__field { flex: 1 1 140px; }
   .st-input { height: 44px; }
   .st-row .psl-btn { min-width: 44px; min-height: 44px; justify-content: center; }
-  .st-choice { min-height: 44px; white-space: normal; }
   .st-choicerow { flex-wrap: wrap; }
   .st-was { top: -10px; }
   .st-line .psl-btn { min-height: 44px; }
