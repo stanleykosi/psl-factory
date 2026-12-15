@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Production Finance and PMO, followed by conversational checks
+
+Railway Chromium signed in to e2083a012 on production. All 45 desktop Finance turns, 12 phone Finance turns and six phone PMO turns passed. Verified 26 QuickBooks record types, 3 of 3 files, two-period journal counts, quarter and year follow-ups, exact open balances for one customer across 10 entries and six suppliers across 383 entries, and a return from the invoice register to receivables. The private workbook had 14 sheets, 141 ledger rows, 140 linked account numbers and six unknown inputs. Copy, download, two editable synthetic microphone captures without transcription requests, 15 earlier messages and sign-out passed. First inventory took 2.74 seconds. File inspection took 8.87 seconds before parallelisation. No live invoice, approval or customer communication was initiated. Type checking, lint, all 6,423 frontend tests and 16 assistant browser cases passed. A separate PostgreSQL rehearsal signed in as two PMO staff and verified a confirmed issue and owner acknowledgement without closing it.
+
+Railway PostgreSQL passed 43 line, process and Finance desk cases, 98 source and conversation checks, 36 payment and access checks, 66 cases including native issue registers and posting dates, and 41 final focused checks. Suites overlap. Tests used synthetic accounting responses, real workflow services, isolated parsers and real Excel generation. All 41 chat modules are included in the backend checks.
+
 ## 15 December 2026 · Invoice evidence and dated transaction counts
 
 Railway PostgreSQL 16 passed 110 cases across the register, assistant, reports, ledger, history and service activity. The 12 register chat cases check a native draft and workbook against the original synthetic invoice, project isolation, paged coverage, late payments, private evidence, duplicate delivery, revoked roles, changed company home and stale links. Staff admission uses current time. Only the simulated invoice clock is dated for the historical example. Another 63 overlapping report and operations checks passed after adding two dated QuickBooks counts, including unknown and zero cells on refresh. The latter checks use an Intuit transport fixture. The Railway browser rehearsal script passed syntax checking.

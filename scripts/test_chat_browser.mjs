@@ -206,7 +206,7 @@ async function copy() {
   assert(length>20);
   output(current, {copied:true, size:length});
 }
-async function download(expectBooks, report, balances=false) {
+async function download(expectBooks, report, balances=false, overdue=false) {
   current = report ? 'report workbook' : 'accounting workbook';
   const ready = page.waitForEvent('download');
   await message.getByRole('button',{name:/download/i}).first().click();
@@ -250,6 +250,12 @@ async function download(expectBooks, report, balances=false) {
     '        assert count>0 and pos>=0 and neg<=0 and pos+neg==net==reported and delta==0',
     '    assert [sum(c) for c in zip(*[values(row) for row in rows[:-1]])]==values(rows[-1])',
     '    info.update(balanceCheck=True,names=len(rows)-1,openLines=int(values(rows[-1])[0]))',
+    'if "Overdue by name" in tabs:',
+    '    grid=sheet("Overdue by name")',
+    '    assert "91+ days" in "".join(grid.findall(".//{*}row")[3].itertext())',
+    '    rows=[r for r in grid.findall(".//{*}row") if int(r.attrib["r"])>=5]',
+    '    assert len(rows)==info["names"]',
+    '    info.update(overdueNames=len(rows))',
     'print(json.dumps(info))',
   ].join('\n'), await file.path()], {encoding:'utf8'});
   await file.delete();
@@ -258,6 +264,7 @@ async function download(expectBooks, report, balances=false) {
   output(current, info);
   assert(!expectBooks || info.quickbooks);
   if (balances) assert(info.balanceCheck, 'expected matched summary and signed open amounts');
+  if (overdue) assert(info.overdueNames>0,'expected name-level ageing worksheet');
   assert(!report || (info.income && info.private));
   if(live && report && expectBooks) {
     assert(info.entries>0 && info.linked>0 && info.linked<=info.entries, 'expected verified ledger details');
@@ -302,6 +309,17 @@ try {
   if (live) assert.equal(priority.reply.result.status, 'Checked', 'priorities missing one or more sources');
   await screen('briefing');
   if(audio) await dictate(true);
+  if(live && running('natural')){
+    const projects=await ask('project overview','Show me our projects',/project/i,'briefing');
+    assert.equal(projects.reply.result.title,'Project overview');
+    assert.equal(projects.reply.result.links.length, Math.min(Number(projects.reply.result.metrics[0].value),6));
+    assert(projects.reply.result.links.every(l=>/^\/projects\/[a-f0-9-]{36}$/.test(l.url)));
+    if(projects.reply.result.suggestions.includes('Next projects')){
+      const next=await ask('more projects','Next projects',/projects 7/i,'briefing');
+      assert(!next.reply.started_work_id && next.reply.result.suggestions.includes('Previous projects'));
+      assert(!next.reply.result.links.some(l=>projects.reply.result.links.some(first=>first.url===l.url)));
+    }
+  }
   if(agent==='chidi'){
     if(live && running('files')){
       const inventory=await ask('inventory','What can you see in QuickBooks?',/record types|chart has/i,'books');
@@ -378,6 +396,26 @@ try {
         assert.equal(polls,0);
         assert(shorter.answer.includes(lastMonth) && shorter.answer.length < brief.answer.length);
       }
+    }
+    if(live && running('natural')){
+      const openInvoices=await ask('unpaid invoices','Any unpaid invoices?',/PSL payment records/i,'briefing');
+      assert.equal(openInvoices.reply.result.title,'Unpaid invoices');
+      assert(!openInvoices.reply.started_work_id);
+      const recent=await ask('posting dates','How up to date is QuickBooks?',/bank feed/i,'books');
+      assert.equal(recent.reply.result.title,'Latest transaction dates');
+      assert(!/Partial|Unavailable/.test(recent.reply.result.status));
+      const cash=await ask('cash position','How much cash do we have right now?',/closing cash|bank balance/i,'books');
+      assert(/restrictions|can’t confirm/i.test(cash.answer));
+      const result=await ask('profitability','Were we profitable last month?',/net income|a profit of|a loss of/i,'books');
+      assert(result.answer.includes(lastMonth));
+      const late=await ask('overdue customers','Which customers are overdue this month?',/past due/i,'books');
+      assert(late.reply.result.metrics.length>=3);
+      const oldest=await ask('oldest balances','Who is over 90 days late?',/91\+ days past due/i,'books');
+      assert(!oldest.reply.started_work_id);
+      await download(true,false,true,true);
+      const supplier=await ask('late suppliers','Which suppliers are over 90 days late?',/91\+ days past due/i,'books');
+      assert(supplier.reply.result.title.includes('supplier'));
+      await download(true,false,true,true);
     }
     if(running('reports','spot')){
       await ask('report choices','Can you generate a report for me?',/which report/i,'reports');
@@ -465,6 +503,15 @@ try {
       }
     }
   }else{
+    if(live && running('natural')){
+      const openIssues=await ask('unresolved issues','How many unresolved issues do I have?',/unresolved|issue register/i,'briefing');
+      assert(!openIssues.reply.started_work_id);
+      const release=await ask('release readiness','Are we ready to go live?',/release|readiness|work|project/i,'lines');
+      assert(!release.reply.started_work_id);
+      const prompt=await ask('report audience','I need to produce a report',/client|leadership/i,'lines');
+      assert(!prompt.reply.started_work_id);
+      await ask('dismiss report','Cancel',/cancel|aside|unchanged/i);
+    }
     await ask('available work','What can I start?',/work|start|role/i,'lines');
     const list=await ask('process catalogue','Show all PMO processes',/P01/i,'processes');
     assert.equal(list.reply.result.metrics[0].value,'63');

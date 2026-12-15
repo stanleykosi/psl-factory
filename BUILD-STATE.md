@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Personal work, project records and collections
+
+Ask Tola or Chidi for visible projects. Ask Tola for unresolved issues or release readiness. Natural report and project questions go to the available intakes, with the audience and entry point left to the user where necessary. Ask Chidi for unpaid invoices to read the Finance payments register. Ask for overdue customers or suppliers to check the named QuickBooks ageing bands. The latest transaction dates, cash and profit questions read actuals.
+
 ## 15 December 2026 · From receivables to issued invoices
 
 A Finance Lead can move from the monthly receivables check to the authorised invoice register in Chidi. A row or a full invoice number opens a preview. Linking the chosen rows and confirming all payments and corrections require separate, dated statements. Return to receivables to recheck the inputs. QuickBooks can compare the number of transactions in two periods and export both counts.

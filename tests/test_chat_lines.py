@@ -11,11 +11,12 @@ from uuid import uuid4
 
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
 
-from apps.agents import chat_lines as lines
+from apps.agents import assistant, chat_lines as lines
 from apps.agents.assistant_models import AssistantConversation
-from apps.agents.chat_line_inputs import INVOICE, ISSUE, WEEKLY, MENU
+from apps.agents.chat_line_inputs import INVOICE, ISSUE, LEADERSHIP, MENU, RELEASE, WEEKLY
 from apps.agents.chat_line_tools import Flow, Stop, normal, parse_when
 from apps.agents.upload_views import upload_file
+from apps.core.models import Case
 from apps.core.services import add_evidence
 from apps.finance import cash
 from apps.finance.models import CashAllocation, CashReceipt, CashVerification, InvoiceIssue, InvoiceReview
@@ -28,7 +29,7 @@ from tests import factory_helpers, obligation_helpers
 from tests import test_bank_receipt_capture as bank
 from tests import test_factory_reporting as reports
 from tests import test_issue_line_end_to_end as issue_line
-from tests.helpers import setup_case
+from tests.helpers import admit_department, setup_case
 
 
 def conversation(actor, case, persona):
@@ -84,12 +85,25 @@ class Routing(SimpleTestCase):
 
     def test_leave_report_dashboard_and_quickbooks_requests_to_their_own_tools(self):
         room = SimpleNamespace(persona='chidi')
-        for phrase in ['Can you generate a report?', 'Read our QuickBooks invoices', 'Show me my dashboard',
+        for phrase in ['Can you generate a report?', 'I need to produce a report', 'Read our QuickBooks invoices', 'Show me my dashboard',
                        'What do I have to do?', 'Generate management accounts', 'How much did we earn?']:
             self.assertFalse(lines.matches(room, phrase), phrase)
         for phrase in ['Show my finance lines', 'What can I start?', 'Record a payment',
                        'Review my invoices', 'Check work #61', 'Start an invoice from accepted usage']:
             self.assertTrue(lines.matches(room, phrase), phrase)
+
+    def test_questions_are_not_issue_or_deployment_instructions(self):
+        room = SimpleNamespace(persona='tola')
+        self.assertFalse(lines.matches(room, 'Who needs a follow up?'))
+        self.assertEqual(lines.intent(room, 'Follow up on an issue', {}), 'start')
+        self.assertEqual(lines.intent(room, 'Start go-live acceptance', {}), 'start')
+        self.assertEqual(lines.intent(room, 'Show go-live report', {}), 'action')
+        for text in ('Are we ready to go live?', 'Can we go live?', 'Check go-live readiness'):
+            self.assertEqual(lines.intent(room, text, {}), 'action', text)
+            self.assertEqual(lines.intent(room, text, {'asking': 'note'}), 'answer', text)
+        self.assertEqual(lines.intent(room, 'Something is broken in production', {'asking': 'title'}), 'answer')
+        for text in ('I need to produce a weekly client report', 'Produce a leadership report'):
+            self.assertEqual(lines.intent(room, text, {}), 'start', text)
 
     def test_date_and_selection_pins_survive_voice_input_and_reordering(self):
         self.assertEqual(parse_when('13 Dec 2026 at 3:15 pm WAT'), '2026-12-13T15:15:00+01:00')
@@ -116,6 +130,74 @@ class Routing(SimpleTestCase):
                 f.confirm('Confirm send', {'revision': rev}, 'Send the approved invoice')
         f = Flow(room, 'Confirm send.', state, str(uuid4()))
         self.assertIsNone(f.confirm('Confirm send', {'revision': 1}, 'Send the approved invoice'))
+
+
+class PmoOpeners(TestCase):
+    """Fresh department questions must be answered before a model worker runs."""
+    @classmethod
+    def setUpTestData(cls):
+        owner, cls.case = setup_case()
+        cls.lead, _ = admit_department(owner, cls.case, 'pmo-lead')
+
+    def turn(self, text, prior=None):
+        room = prior.conversation if prior else AssistantConversation.objects.create(
+            actor=self.lead, case=self.case, persona='tola', scope='department')
+        turn = assistant.reserve(self.lead, room.pk, uuid4(), text)
+        self.assertEqual(turn.status, 'answered', text)
+        self.assertEqual(turn.operation['tool'], 'lines', text)
+        self.assertIsNone(turn.started_work_id)
+        self.assertFalse(FactoryWork.objects.exists())
+        return turn
+
+    def test_discovery_uses_live_entries_and_new_project_is_a_choice(self):
+        count = Case.objects.count()
+        menu = self.turn('What work can you start?')
+        self.assertEqual(menu.operation['state']['asking'], 'line')
+        detailed = self.turn('List every PMO line and what you can do with it')
+        self.assertIn('After an engagement is logged', detailed.answer)
+        self.assertEqual(detailed.operation['state']['topic'], 'overview')
+        self.assertIn('Friday report for a client', self.turn('Show more', detailed).answer)
+        new = self.turn('Start a new project')
+        self.assertIn('Log an engagement', new.answer)
+        self.assertIn('Start planning', new.answer)
+        self.assertNotIn('Log an issue', new.answer)
+        self.assertEqual(new.operation['state']['asking'], 'line')
+        self.assertEqual(self.turn('Planning', new).operation['state']['line'], 'planning/v1')
+        self.assertEqual(Case.objects.count(), count)
+
+    def test_report_question_asks_for_audience_and_validates_short_replies(self):
+        menu = self.turn('I need to produce a report')
+        self.assertEqual([r[0] for r in menu.operation['state']['offered']], [WEEKLY, LEADERSHIP])
+        self.assertIn('weekly client report', menu.answer)
+        self.assertIn('leadership report', menu.answer)
+        pending = self.turn('yes', menu)
+        self.assertEqual(pending.operation['state']['asking'], 'line')
+        weekly = self.turn('weekly', pending)
+        self.assertEqual(weekly.operation['state']['line'], WEEKLY)
+        self.assertIn('Confirm start', weekly.answer)
+        other = self.turn('2', self.turn('Generate a PMO report'))
+        self.assertEqual(other.operation['state']['line'], LEADERSHIP)
+        self.assertEqual(other.operation['state']['asking'], 'kind')
+        client = self.turn('For the client', self.turn('Can you prepare a report?'))
+        self.assertEqual(client.operation['state']['line'], WEEKLY)
+
+    def test_issues_incidents_support_and_missing_readiness_stay_separate(self):
+        issue = self.turn('I have a client issue to report')
+        self.assertEqual(issue.operation['state']['line'], ISSUE)
+        self.assertFalse(Issue.objects.exists())
+        incident = self.turn('Something is broken in production')
+        self.assertEqual(incident.operation['state']['line'], 'pmo-emergency/v1')
+        self.assertEqual(incident.operation['state']['asking'], 'module')
+        self.assertNotIn('critical_production', incident.operation['state']['values'])
+        handover = self.turn('Can we hand over to support?')
+        self.assertEqual(handover.operation['state']['line'], 'delivery-handover/v1')
+        self.assertEqual(handover.operation['state']['asking'], 'dossier_id')
+        check = self.turn('Are we ready to go live?')
+        self.assertIn('Check release readiness', check.operation['result']['suggestions'])
+        self.assertNotIn('confirmation', check.operation['state'])
+        opening = self.turn('Check release readiness', check)
+        self.assertEqual(opening.operation['state']['line'], RELEASE)
+        self.assertEqual(opening.operation['state']['asking'], 'dossier_id')
 
 
 class AccessAndCorrections(TestCase):
@@ -156,6 +238,14 @@ class AccessAndCorrections(TestCase):
         self.assertFalse(lines.current(self.room, proposal.state))
         result = ask(self.room, 'Completed milestone', proposal)
         self.assertEqual(result.status, 'Access required')
+        self.assertFalse(FactoryWork.objects.exists())
+
+    def test_report_menu_rechecks_project_access_before_selecting_a_number(self):
+        room = conversation(self.actor, self.case, 'tola')
+        menu = ask(room, 'I need to produce a report')
+        self.assertIn('weekly client report', menu.answer)
+        Grant.objects.filter(case=self.case, user=self.actor, action='report.read').update(active=False)
+        self.assertEqual(ask(room, '1', menu).status, 'Access required')
         self.assertFalse(FactoryWork.objects.exists())
 
     def test_a_hint_can_only_suggest_a_start(self):
@@ -308,6 +398,20 @@ class BankJourney(TestCase):
 
 
 class PmoRecords(TestCase):
+    def test_go_live_question_reads_existing_gates_without_preparing_or_accepting_anything(self):
+        from tests.test_factory_delivery import setup
+        f = setup()
+        room = conversation(f.actor, f.case, 'tola')
+        before = f.d.records.count()
+        panel = ask(room, 'Are we ready to go live?')
+        self.assertEqual(panel.status, 'Release checks', panel.answer)
+        self.assertEqual(panel.state['line'], RELEASE)
+        self.assertEqual(panel.state['action'], 'preview')
+        self.assertEqual(panel.work_id, f.work.pk)
+        self.assertNotIn('confirmation', panel.state)
+        self.assertEqual(f.d.records.count(), before)
+        self.assertFalse(FactoryWork.objects.filter(definition='delivery-go-live/v1').exists())
+
     def test_milestone_queues_separate_finance_handoff(self):
         from apps.finance.models import Handoff
         from apps.pmo.models import Milestone

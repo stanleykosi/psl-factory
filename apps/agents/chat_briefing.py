@@ -14,9 +14,11 @@ from apps.core.workbench import granted
 from apps.documents.contracts import digest
 from apps.identity import role_work
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases
+from . import chat_issue_overview as issues, chat_payment_overview as payments, chat_project_overview as projects
 from .chat_types import Reply, link, metric
 from .department_context import work_definitions
 
+OVERVIEWS = {'issues': issues, 'balances': payments, 'projects': projects}
 NEXT = {'more', 'next', 'next items', 'show more', 'the rest', 'what else', 'show the rest'}
 SIZE = 6
 
@@ -28,10 +30,16 @@ def first_name(actor):
     return ''
 
 
-def _intent(question, previous):
+def _intent(question, previous, persona=''):
     q = ' '.join(re.sub(r"[^\w#]+", ' ', question.casefold()).split())
+    if persona == 'tola' and issues.request(q, previous):
+        return 'issues'
+    if persona == 'chidi' and payments.request(q, previous):
+        return 'balances'
+    if projects.request(q, previous):
+        return 'projects'
     if previous.get('pin') and q in NEXT:
-        return 'more'
+        return previous['mode'] if previous.get('mode') in OVERVIEWS else 'more'
     if re.fullmatch(r'(?:hi|hey|hello|good (?:morning|afternoon|evening)|thanks|thank you|help)'
                     r'(?: there| chidi| tola| so much)?', q):
         return 'hello'
@@ -44,14 +52,19 @@ def _intent(question, previous):
     if re.search(r'\b(?:my (?:pending )?(?:approvals|reviews|decisions)|waiting (?:on|for) my (?:review|approval)|'
                  r'what (?:do i (?:have|need) to|can i|should i) (?:approve|review|decide)|needs? my (?:approval|decision))\b', q):
         return 'decisions'
-    if re.search(r'\b(?:my (?:blockers|exceptions)|what(?: s| is) (?:blocked|stuck|blocking me)|'
+    if re.search(r'\b(?:what(?: s| is) holding (?:us|me) (?:up|back)|(?:any|which) (?:projects|tasks|items|work) '
+                 r'(?:(?:are|is|been) )?(?:at risk|blocked|overdue)|'
+                 r'my (?:blockers|exceptions)|what(?: s| is) (?:blocked|stuck|blocking me)|'
                  r'(?:any|show|list|check)(?: me)?(?: the)? (?:blockers|exceptions))\b', q):
         return 'exceptions'
     if re.search(r'\b(?:what(?: s| is) waiting (?:on|for) (?:others|someone else)|'
-                 r'what (?:am i|are we) waiting (?:on|for)|waiting on others)\b', q):
+                 r'(?:who|what) (?:am i|are we) waiting (?:on|for)|who needs (?:a )?follow up|waiting on others)\b', q):
         return 'waiting'
     if re.search(r'\b(?:dashboard|my (?:daily )?(?:briefing|brief|queue|to dos?|todo|priorities|tasks?|assignments|'
                  r'action items|workload|day|agenda|pending work|outstanding work|next steps)|brief me|'
+                 r'any updates for me|on my desk|rundown of my (?:work|day)|what needs to move today|'
+                 r'what (?:should my team|do you think we should) (?:focus on|do|act on|prioriti[sz]e)|'
+                 r'how (?:is|s) my team doing|what(?: s| is) (?:the )?most (?:pressing|urgent) (?:thing|task|item)|'
                  r'what (?:do i|have i|else do i) (?:still )?(?:have|got|need)(?: left)?(?: to do| to work on| today| left)|'
                  r'what (?:should|can|must) i (?:do|focus on|prioriti[sz]e|work on|tackle)|'
                  r'what(?: s| is| remains| do i have)?(?: still)? (?:left|outstanding|pending|due|next) (?:for me|today|to do)|'
@@ -66,7 +79,7 @@ def _intent(question, previous):
 
 
 def matches(conversation, question, previous=None):
-    return conversation.persona in ('chidi', 'tola') and bool(_intent(question, previous or {}))
+    return conversation.persona in ('chidi', 'tola') and bool(_intent(question, previous or {}, conversation.persona))
 
 
 def _scope(conversation):
@@ -300,6 +313,8 @@ def _snapshot(conversation):
 def current(conversation, state):
     if not state.get('pin'):
         return True
+    if view := OVERVIEWS.get(state.get('mode')):
+        return view.current(conversation, _scope(conversation), state)
     cache = getattr(conversation, '_chat_read_cache', {})
     if 'briefing' not in cache:
         cache['briefing'] = _snapshot(conversation)[0]
@@ -317,7 +332,12 @@ def _ideas(conversation):
 
 
 def handle(conversation, question, previous, key, *, hint=None):
-    mode = _intent(question, previous) or 'work'
+    mode = _intent(question, previous, conversation.persona) or 'work'
+    if view := OVERVIEWS.get(mode):
+        q = ' '.join(re.sub(r"[^\w#]+", ' ', question.casefold()).split())
+        if q in NEXT and previous.get('mode') == mode:
+            q = 'next'
+        return view.reply(conversation, _scope(conversation), q, previous)
     name = first_name(conversation.actor)
     finance = conversation.persona == 'chidi'
     unit = 'Finance' if finance else 'PMO'

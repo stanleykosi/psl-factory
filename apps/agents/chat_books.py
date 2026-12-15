@@ -14,7 +14,7 @@ from apps.finance.report_layout import Layout
 from apps.finance.revenue import ZONE
 from .chat_types import Reply, link, metric
 from .chat_report_book import ledger_accounts
-from . import chat_book_balances as balances, chat_book_periods as book_periods
+from . import chat_book_balances as balances, chat_book_periods as book_periods, chat_book_questions as questions
 from .chat_report_intents import has, ledger_query, text
 from .chat_report_analysis import ledger_answer
 
@@ -181,9 +181,14 @@ def _missing(observation):
 
 
 def _ageing_evidence(data):
-    details = data.get('AgedReceivableDetail', {})
-    types = Counter(row['cells'][1] for row in details.get('rows', []) if
-                    not row['total'] and len(row['cells']) > 1 and row['cells'][1])
+    details = data.get('AgedReceivableDetail') or {}
+    indices = [i for i, (name, kind) in enumerate(details.get('columns', []))
+               if name.casefold() == 'transaction type' and kind == 'String']
+    types = Counter()
+    if len(indices) == 1:
+        i = indices[0]
+        types.update(row['cells'][i] for row in details.get('rows', []) if
+                     not row['total'] and len(row['cells']) > i and row['cells'][i])
     words = []
     if data.get('Invoice') == 0:
         words.append('QuickBooks returned no invoice records. That does not establish a zero balance.')
@@ -247,6 +252,8 @@ def matches(conversation, question, previous=None):
     if conversation.persona != 'chidi':
         return False
     q = text(question)
+    if questions.direct(q, previous or {}):
+        return True
     if has(QB, q) or has(RECEIVABLES_DETAIL + '|' + PAYABLES_DETAIL, q) or ledger_query(question):
         return True
     if previous and any(previous.get('view') in pair for pair in AGEING) and has(balances.FOLLOW_UP, q):
@@ -273,6 +280,9 @@ def _kind(q, previous, hint):
     if has(r'files?|attachments?|documents?', q) or previous.get('view') == 'Attachable' and (
             has(INSPECT, q) and has('these|those|them|it|first|second|third|one|inside|contents?', q)):
         return 'Attachable'
+    spoken = questions.direct(q, previous)
+    if spoken:
+        return spoken
     for name, pattern in REPORT_TERMS[:2]:
         if has(pattern, q):
             return name
@@ -303,7 +313,7 @@ def _kind(q, previous, hint):
     if hint.get('report') in (*qb.REPORTS, *qb.ENTITIES, 'summary', 'inventory'):
         return hint['report']
     if previous and not has(QB, q):
-        if previous.get('view') == 'inventory' and has(book_periods.WHEN, q):
+        if previous.get('view') in ('inventory', 'activity') and has(book_periods.WHEN, q):
             return 'summary'
         return previous.get('view', 'summary')
     return 'summary' if has(book_periods.WHEN, q) else 'inventory'
@@ -375,6 +385,37 @@ def _inventory(conversation, key, fresh, cache_only):
     state = dict(view='inventory', counts=counts, items=data.get('files', []))
     return _reply(result, key, state, 'Company records', lines, metrics,
                   ['Summarise QuickBooks for last month', 'Show QuickBooks files', 'Check QuickBooks receivables'])
+
+
+def _latest_dates(conversation, key, fresh, cache_only):
+    """Read descending TxnDate pages. A transaction date does not establish bank-feed or reconciliation status."""
+    entities = ('JournalEntry', 'Deposit', 'Purchase', 'Invoice', 'Payment', 'Bill')
+    result = _snapshot(conversation, {e: ('list', e) for e in entities}, fresh, cache_only)
+    if isinstance(result, Reply):
+        return result
+    readings = []
+    for name in entities:
+        page = result['data'].get(name)
+        days = [item['day'] for item in page or []]
+        if page is None:
+            status = 'Not available'
+        elif not days:
+            status = 'No rows returned'
+        elif days != sorted(days, reverse=True):
+            status = 'Date order not verified'
+        else:
+            status = 'Future date' if days[0] > _day().isoformat() else 'Latest transaction date'
+        day = days[0] if days and status != 'Date order not verified' else None
+        readings.append((qb.TRANSACTIONS[name], day, status))
+    lines = ['I checked six QuickBooks transaction types, newest dates first within each type.',
+             '\n'.join(f'• {name} · {day or status}' + (' · Future date' if status == 'Future date' else '')
+                       for name, day, status in readings),
+             'These dates belong to transactions. They can’t tell us when a bank feed last synced or whether '
+             'every payment is recorded. Check the bank statement through the reporting date.']
+    metrics = [metric('Dated', sum(bool(r[1]) for r in readings), 'Of six types'),
+               metric('No rows', sum(r[2] == 'No rows returned' for r in readings), 'Returned by QuickBooks')]
+    return _reply(result, key, dict(view='activity', activity=readings), 'Latest transaction dates', lines, metrics,
+                  ['List QuickBooks journal entries', 'Show QuickBooks inventory', 'Check management accounts for last month'])
 
 
 def _item_line(entity, row):
@@ -735,8 +776,10 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
     if isinstance(result, Reply):
         return result
     metrics, lines, details, lists, titles = [], [], [], [], []
-    balance_check = None
-    expand = bool(ageing and len(periods) == 1 and has(balances.FOLLOW_UP, q))
+    balance_check = late_check = None
+    oldest = has(questions.OLDEST, q)
+    past_due = bool(ageing and len(periods) == 1 and (oldest or has(questions.LATE, q)))
+    expand = bool(ageing and len(periods) == 1 and not past_due and has(balances.FOLLOW_UP, q))
     start, end = periods[0]
     for i, (first, last) in enumerate(periods):
         label = _label(first, last)
@@ -770,21 +813,34 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
             shown = [by_label[name] for name in order if name in by_label]
         else:
             shown = figures
-        if shown and not expand:
+        if shown and not expand and not past_due:
             basis = sorted({r['basis'] for r in reports.values() if r and r['basis']})
             lines.append(label + (' · ' + ', '.join(basis) if basis else '') + '\n' +
                          '\n'.join('• ' + f['label'] + '  ' + _number(f) for f in shown))
         if not i:
+            if len(periods) == 1:
+                lead = questions.answer(q, view, label, by_label, _money)
+                if lead:
+                    lines.insert(0, lead)
             lines.extend(_insight(by_label))
             if view in ('AgedReceivables', 'AgedReceivableDetail'):
+                if has('invoices?', q):
+                    lines.insert(0, 'I checked customer ageing. Balances may include entries besides invoices. '
+                                 'Check transaction types and any credits in the detail sheet.')
                 lines.extend(_ageing_evidence({**reports, 'Invoice': result['data'].get('Invoice')}))
             if ageing:
                 totals, entries = ageing
                 subject = 'customer' if totals == 'AgedReceivables' else 'supplier'
                 if len(periods) == 1:
                     try:
-                        balance_check = balances.check(reports[totals], reports[entries])
-                        lines.insert(0, balance_check.explanation(_money, expand=expand))
+                        if past_due:
+                            late_check = balances.overdue(reports[totals], reports[entries], over_90=oldest)
+                            balance_check = late_check.balance
+                            lines.insert(0, late_check.explanation(_money))
+                            metrics = late_check.metrics(_money)
+                        else:
+                            balance_check = balances.check(reports[totals], reports[entries])
+                            lines.insert(0, balance_check.explanation(_money, expand=expand))
                         if expand and balance_check.matches:
                             amounts = balance_check.all
                             metrics = [metric('Net open', _money(amounts.net, balance_check.currency),
@@ -794,7 +850,9 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
                                        metric('Names matched', str(len(balance_check.expected)), 'Summary and detail')]
                     except balances.MissingEvidence as exc:
                         lines.insert(0, str(exc))
-                if not (expand and balance_check and balance_check.matches):
+                if past_due and not late_check:
+                    metrics = []
+                if not past_due and not (expand and balance_check and balance_check.matches):
                     lines.append(_detail(reports[totals], q, group=subject))
                     if view == entries or has(TOP, q) or not reports[totals]:
                         lines.append(_detail(reports[entries], q))
@@ -835,6 +893,11 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
         state['balance_check'] = True
         if not expand and balance_check.matches:
             suggestions.insert(0, 'Show entries and offsets')
+        if late_check:
+            state['overdue'] = '91+' if oldest else 'all'
+            status_title = 'Past due by ' + balance_check.party
+        if balance_check.matches and not (late_check and oldest):
+            suggestions.insert(1, 'Which ' + balance_check.party + 's are over 90 days late?')
     if view == 'summary':
         if len(periods) == 1 and details and start.endswith('-01') and start[:7] == end[:7]:
             suggestions[1] = 'What should I tell the CEO?'
@@ -862,11 +925,16 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
         return Reply('I have read-only access to QuickBooks. I can inspect the ledger or start a governed Finance task here.',
                      suggestions=['What can I start?', 'Show QuickBooks inventory'])
     view = _kind(q, previous, hint or {})
+    if view == 'choose_party':
+        return Reply('Which side should I check first? I keep customer and supplier balances separate.',
+                     suggestions=['Which customers are overdue?', 'Which suppliers are overdue?'])
     fresh = has(REFRESH, q)
     if cache_only and fresh:
         return None
     if view == 'inventory':
         return _inventory(conversation, key, fresh, cache_only)
+    if view == 'activity':
+        return _latest_dates(conversation, key, fresh, cache_only)
     if view == 'Attachable' and has(INSPECT, q) and not has('list|file names|filenames|details only', q):
         return _inspect_files(conversation, key, previous, q, fresh, cache_only)
     try:
@@ -881,6 +949,8 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
                      state={'view': view}, suggestions=['This month', 'Last month', 'Last calendar quarter'])
     if view in qb.ENTITIES:
         return _listing(conversation, key, view, periods, previous, q, fresh, cache_only)
+    if fresh and previous.get('overdue') and view == previous.get('view') and not has(questions.LATE, q):
+        q += ' over 90 days late' if previous['overdue'] == '91+' else ' past due'
     return _summarise(conversation, key, view, periods, q, fresh, cache_only, original=question)
 
 
@@ -906,6 +976,11 @@ def download(conversation, state):
         for i, (name, n) in enumerate(state['counts'].items(), 6):
             label = qb.ENTITIES.get(name, 'Accounts including inactive')
             layout.row(sheet, i, [label, n, 'All dates' if name in qb.TRANSACTIONS else 'Company list'])
+    if state.get('activity'):
+        layout.row(sheet, 4, ['Transaction dates cannot confirm bank feed or reconciliation status.'])
+        layout.row(sheet, 5, ['Record type', 'Transaction date', 'Coverage'], True)
+        for i, reading in enumerate(state['activity'], 6):
+            layout.row(sheet, i, reading)
     if state.get('items'):
         rows = state['items']
         fields = list(rows[0])
@@ -942,6 +1017,8 @@ def download(conversation, state):
     if state.get('balance_check') and len(state.get('reports', [])) == 2:
         # Rebuild from the exact two authorised reports used on the turn, never a newer balance.
         balances.check(*state['reports']).write(layout)
+        if state.get('overdue'):
+            balances.overdue(*state['reports'], over_90=state['overdue'] == '91+').write(layout)
     blob = layout.render()
     if not current(conversation, state):
         raise PermissionDenied

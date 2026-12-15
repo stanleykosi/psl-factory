@@ -38,6 +38,20 @@ def source_workspaces(actor, action):
     return granted(actor, [action]).filter(
         Q(pk__in=visible_cases(actor).values('pk')) | Q(pk__in=management_cases(actor).values('pk')))
 
+def project_listing(actor, query):
+    """Add the shared status fields after the caller has established project visibility."""
+    from apps.policy.models import OrganisationRuleSet
+    from apps.pmo.models import DeliveryDossier, DeliveryRecord
+
+    query = query.exclude(pk__in=OrganisationRuleSet.objects.values('home_id'))
+    closures = DeliveryRecord.objects.filter(dossier_id=OuterRef('pk'), kind='closure')
+    dossiers = DeliveryDossier.objects.filter(case_id=OuterRef('pk')).annotate(closed=Exists(closures))
+    can_read = granted(actor, ['delivery.read']).filter(pk=OuterRef('pk'))
+    return query.annotate(project_status_visible=Exists(can_read),
+                          has_closed_dossier=Exists(dossiers.filter(closed=True)),
+                          has_open_dossier=Exists(dossiers.filter(closed=False)))
+
+
 def discover(actor,q='',tenant='',kind='',cursor=None,page_size=25,area='',lifecycle='',include_counts=False):
     active(actor)
     if not all(isinstance(x,str) for x in [q,tenant,kind,area]) or len(q)>120 or len(tenant)>100 or kind not in ['', 'project','support'] or area not in ['', 'finance'] or type(page_size) is not int or not 1<=page_size<=50:raise ValidationError('Valid workspace search, organization, type, area and page size required')
@@ -50,16 +64,7 @@ def discover(actor,q='',tenant='',kind='',cursor=None,page_size=25,area='',lifec
     if filters['tenant']:query=query.filter(tenant=filters['tenant'])
     if kind:query=query.filter(kind=kind)
     if kind == 'project':
-        # 4 Dec 2026: an organisation's home (where its own settings live) is not one of its projects.
-        from apps.policy.models import OrganisationRuleSet
-        query=query.exclude(pk__in=OrganisationRuleSet.objects.values('home_id'))
-        from apps.pmo.models import DeliveryDossier, DeliveryRecord
-
-        closures = DeliveryRecord.objects.filter(dossier_id=OuterRef('pk'), kind='closure')
-        dossiers = DeliveryDossier.objects.filter(case_id=OuterRef('pk')).annotate(closed=Exists(closures))
-        can_read = granted(actor, ['delivery.read']).filter(pk=OuterRef('pk'))
-        query = query.annotate(project_status_visible=Exists(can_read), has_closed_dossier=Exists(dossiers.filter(closed=True)),
-                               has_open_dossier=Exists(dossiers.filter(closed=False)))
+        query = project_listing(actor, query)
         closed = Q(has_closed_dossier=True, has_open_dossier=False)
         if lifecycle:
             filters['lifecycle'] = lifecycle

@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · Make ordinary questions reach native controls
+
+Added direct readings for project status, unresolved issues, allocated balances, accounting recency, bottom-line results and signed overdue buckets. Added natural PMO introductions, safe paging and coverage checks. Removed serial waits between independent attachment reads. Added regression checks for restricted records, partial allocations and stale turns.
+
 ## 15 December 2026 · Receivables conversation and accounting comparisons
 
 Integrated the invoice register from #374 with the assistant on API 1.128.0, kept every issued row tied to the original evidence and added both register suites to Finance CI. Added safe refresh after a changed list and return to the monthly report. QuickBooks volume comparisons use one fixed count request per period and show both periods on screen and in Excel. Added read-only browser checks and dated examples to the rehearsal guide.

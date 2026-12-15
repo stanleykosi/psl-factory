@@ -19,6 +19,13 @@ For a dated conversation, ask **How much did we make last month?**, **And the mo
 
 To compare transaction volumes, ask **Compare QuickBooks journal entries in November and October 2026**. The answer shows two counts by date. Use a suggested month to see the records. A count says how many entries QuickBooks returned. It cannot tell you the value of cash received.
 
+## If people ask about cash and collections
+
+- **How up to date is QuickBooks?** shows the latest transaction dates returned for journals, deposits, purchases, invoices, customer payments and bills. Confirm bank-feed completeness and reconciliation separately.
+- **How much cash do we have right now?** checks closing cash. Confirm restrictions and the actual bank position before a spending decision. **Were we profitable last month?** reads the dated net income figure.
+- **Which customers are overdue this month?** uses the QuickBooks ageing bands. Follow with **Who is over 90 days late?** or **Which suppliers are over 90 days late?** Check **Overdue by name** in Excel. Credits, explicit zeros and blank age groups stay distinct.
+- **Any unpaid invoices?** checks PSL’s own payments. An amount paid requires an allocation. A missing due date or ageing rule leaves the age unverified. Actions such as recording a payment or contacting a customer have separate controls.
+
 ## From a receivables check to issued invoices
 
 As Finance Lead, ask **Check receivables for last month**, then **Show the invoice register**. Check the reporting month shown on the answer. For company invoices, use department chat. A project chat can only use its own project. Ask **Older invoices** for the next page or **Check receivables for November 2026** to return to that month. Those are read-only questions.
@@ -28,6 +35,8 @@ When working on an actual report, select only the ready invoices you checked. Fo
 ## A short PMO handoff
 
 [Open Tola](https://psl-factory.up.railway.app/assistant?agent=tola) as an authorised PMO user. Ask **What can I start?**, **Show all PMO processes**, then **Log an issue**. Tola asks for a project or the outstanding fields. Say **Cancel** to discard an unfinished intake. Ask **Start a weekly client report** to see the project and reporting week selection. In an approved rehearsal workspace, provide the requested facts, review the proposed action, confirm that precise step and follow the resulting work number. If verified delivery evidence has changed, the project’s authorised manager can ask **Reassess delivery evidence** with the work number. Review the changes, give a reason and confirm the specific request. A new assessment cannot authorise deployment. A PMO milestone can hand billing to Finance. Payment and receipt evidence remain separate.
+
+Ask **Show me our projects** for the visible PMO projects. Try **Next projects** and **Previous projects** where available. **How many unresolved issues do I have?** counts current Open and In Progress records across the registers you can read. Resolved items can still await closure. **Are we ready to go live?** reads release checks. **I need to produce a report** asks whether the audience is a client or leadership. Use **Cancel** to leave the interview.
 
 **How can we improve collections?** is an example of general advice. The response says when it used no company records. To ask for accounting evidence, name QuickBooks or request the dated report. A process code opens its supported intake or describes the source event and owner. It cannot manufacture a signed acceptance, a payment or a reviewer.
 

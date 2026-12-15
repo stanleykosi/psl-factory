@@ -11,6 +11,7 @@ from apps.core.factory_api import (
     leadership_reports,
 )
 from apps.core.presentation import workspace_name
+from apps.identity.factory_access import PRE_SALE_LINES
 from apps.identity.services import require
 from apps.pmo import rfp_fresh_intake
 from apps.pmo.rfp_models import RFPCase
@@ -26,6 +27,39 @@ ISSUE = 'pmo-issues/v1'
 WEEKLY = 'pmo-weekly-report/v1'
 LEADERSHIP = 'pmo-leadership-report/v1'
 BID = rfp_fresh_intake.LINE
+RELEASE = 'delivery-release/v1'
+
+# A report or a new project has several entry points. Discovery still filters
+# these through the same roles and project grants as the ordinary start menu.
+PMO_MENUS = {
+    'report': ('PMO report', (WEEKLY, LEADERSHIP),
+               'Who is the report for? Choose a report and I’ll check its source records.'),
+    'project': ('New project', PRE_SALE_LINES,
+                'Where are you starting from? I’ll check the source before we open any work.'),
+    'overview': ('PMO lines', (),
+                 'Here’s what you can start here. Choose a name or number to check the next step.'),
+}
+PMO_ANSWERS = {
+    'engagement/v1': ('engagement', 'direct engagement', 'a new client'),
+    'planning/v1': ('planning', 'project plan'),
+    WEEKLY: ('weekly report', 'client update', 'the client', 'for the client'),
+    LEADERSHIP: ('leadership update', 'management', 'for leadership', 'for management'),
+}
+
+
+def pmo_menu(q):
+    if re.fullmatch(r'(?:show|list|explain|describe|browse) (?:me )?(?:all|every)(?: the)? (?:pmo )?'
+                    r'(?:lines?|workflows?)(?: and what (?:you|i|we) can do (?:with|on) (?:it|them|each))?', q):
+        return 'overview'
+    if re.fullmatch(r'(?:(?:i|we) (?:need|want|would like)(?: to)? |can (?:you|we) |please |help me )*'
+                    r'(?:(?:generate|produce|create|write|draft|make|prepare|start|run|put together) (?:me )?)?'
+                    r'(?:a |the |my |our )?(?:pmo |project |status )?report', q):
+        return 'report'
+    if re.fullmatch(r'(?:(?:i|we) (?:need|want|would like) to |can (?:you|we) |please |help me )*'
+                    r'(?:start|open|launch|create|kick off|set up) (?:a |the |our )?(?:new )?project', q):
+        return 'project'
+    return ''
+
 
 # Names are kept short enough to use as the user's next message.
 MENU = {
@@ -45,7 +79,7 @@ MENU = {
     'delivery-handover/v1': ('Hand over to support', r'hand ?over|support handoff|handoff to support'),
     'delivery-archive/v1': ('Archive project records', r'archiv(?:e|ing)'),
     'delivery-closure/v1': ('Start project closure', r'closure|clos(?:e|ing) (?:the |this |a )?project'),
-    'delivery-release/v1': ('Check release readiness', r'release(?: readiness| checks?)?|delivery readiness'),
+    RELEASE: ('Check release readiness', r'release(?: readiness| checks?)?|delivery readiness'),
     INVOICE: ('Prepare an invoice', r'invoices?|billing|bill(?: a| the| this| customer)?'),
     'finance-ledger/v1': ('Record a ledger source', r'ledger (?:entry|transaction|source|investigation|observation|check|reference)'),
     'finance-ppe/v1': ('Start a fixed asset schedule', r'fixed assets?|asset schedule|ppe'),
@@ -66,7 +100,7 @@ EFFECTS = {
     'delivery-closure/v1': 'I’ll open closure checks with the current template, retrospective and PM report, reopening stopped preparation if necessary. This does not close the project or waive debt.',
     'delivery-archive/v1': 'I’ll start or update this project’s archive inventory with its current sources, reopening stopped preparation if necessary. File copies still need separate receipts.',
     'delivery-go-live/v1': 'I’ll start the go-live document from the latest checklist, incident procedure and rollback plan. Acceptance still requires real signatures.',
-    'delivery-release/v1': 'I’ll open the readiness checks. The release still needs its own evidence and decisions.',
+    RELEASE: 'I’ll open the readiness checks. The release still needs its own evidence and decisions.',
 }
 GAPS = {
     'packet_id': 'I couldn’t find a current planning packet. Check the engagement registration and Planning handoff.',

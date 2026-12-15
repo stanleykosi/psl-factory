@@ -1,3 +1,7 @@
+## 15 December 2026 · Natural prompts for Finance and PMO
+
+Try “How up to date is QuickBooks?”, “Were we profitable last month?” and “Any unpaid invoices?”. Compare the signed oldest balances with the age columns in Excel. On PMO try “Show me our projects”, “How many unresolved issues do I have?” and “Are we ready to go live?”. A report question without an audience offers a choice. Keep the live rehearsal read-only. Recheck new journal and approval controls against the Finance branch before the next deployment.
+
 ## 15 December 2026 · Rehearse the invoice register without changing live inputs
 
 Ask Chidi “Check receivables for last month”, then “Show the invoice register”. Check the workspace and month and follow the suggested return to receivables. In a synthetic workspace with checked records, preview chosen rows before using the exact confirmation. Inspect all linked pages before a separate payment coverage decision. For QuickBooks, compare journal entry counts in two months and check the individual records from the suggested period.

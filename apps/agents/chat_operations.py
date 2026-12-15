@@ -88,7 +88,8 @@ def _route(conversation, question, active, state, files):
             return 'register'
         if active == 'register' and _register_return(question):
             return 'reports'
-        if chat_reports.language.briefing(question, state if active == 'reports' else {}):
+        if (chat_reports.language.briefing(question, state if active == 'reports' else {})
+                or chat_reports.language.books_readiness(question)):
             return 'reports'
         if active == 'reports' and chat_reports.sources_guide.matches(question, state):
             return 'reports'
@@ -115,6 +116,10 @@ def _route(conversation, question, active, state, files):
     template = re.search(r'\b(?:management accounts?|business.units?|cash (?:flow )?forecast|'
                          r'(?:generate|prepare|draft|create|build|make|produce|run) (?:a |the |my |our )?'
                          r'(?:finance |financial |receivables? |monthly )?report)\b', q)
+    if (conversation.persona == 'chidi' and not template
+            and chat_books.questions.direct(chat_books.text(question), state if active == 'books' else {})
+            and not (active == 'reports' and chat_reports.references_books(question, state))):
+        return 'books'
     if books and not template and not (active == 'reports' and (
             chat_reports.references_books(question, state) or re.search(r'go ahead|anyway|proceed', q))):
         return 'books'

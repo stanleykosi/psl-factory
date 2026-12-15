@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Match each question to the service that knows the answer
+
+Open project issues use visible current issue states. An owner follow-up alone never establishes resolution or closure. The project list shares the status query and display rules of Projects, intersected with the conversation scope. Payment questions use the native Finance allocations. Overdue QuickBooks questions use supplied ageing bands. A transaction date cannot certify synchronisation or reconciliation. Reserve attachment bytes in source order before overlapping at most three downloads and two isolated parsers per process.
+
 ## 15 December 2026 · Invoice selection and payment evidence
 
 Chidi calls the same Finance register as the reporting screen. Only a current Finance Lead can link a verified selection. Each queued command checks the exact period, workspace, source grants, selected issues and current input versions again before saving. The model cannot issue one of these commands. Reviewing all linked invoices is independent of stating that the payments and corrections are complete. Neither a QuickBooks count nor a net balance is evidence of completeness.

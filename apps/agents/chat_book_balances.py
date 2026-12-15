@@ -153,3 +153,145 @@ def check(summary, detail):
     if not expected or result.by_name.keys() != expected.keys():
         raise MissingEvidence(f'I need open entries for each {party} in the summary before checking the balance.')
     return result
+
+
+# QuickBooks labels. Neither invoice dates nor the Total column identify a past due band.
+_BANDS = {'1 - 30': '1–30', '31 - 60': '31–60', '61 - 90': '61–90', '91 and over': '91+'}
+
+
+@dataclass
+class Overdue:
+    balance: Check
+    bands: tuple[str, ...]
+    rows: dict[str, tuple[Decimal | None, ...]]
+
+    @property
+    def groups(self):
+        positive, negative, zero, unknown = [], [], [], []
+        for key, values in self.rows.items():
+            known = [v for v in values if v is not None]
+            if not known:
+                unknown.append(key)
+            elif not any(known):
+                zero.append(key)
+            else:
+                if max(known) > 0:
+                    positive.append(key)
+                if min(known) < 0:
+                    negative.append(key)
+        return positive, negative, zero, unknown
+
+    def metrics(self, money):
+        from .chat_types import metric
+        positive, negative, zero, unknown = self.groups
+        scope = '91+ days only' if self.bands == ('91+',) else 'By displayed name'
+        result = [metric('Positive', len(positive), scope), metric('Negative', len(negative), scope),
+                  metric('Zero only', len(zero), 'Among supplied amounts')]
+        if unknown:
+            result.append(metric('Unknown', len(unknown), 'All requested bands blank'))
+        else:
+            key = max(self.balance.expected, key=self.balance.expected.get)
+            if self.balance.expected[key] > 0:
+                result.append(metric('Largest open balance', money(self.balance.expected[key], self.balance.currency), key))
+        return result
+
+    def explanation(self, money):
+        check = self.balance
+        positive, negative, zero, unknown = groups = self.groups
+        scope = '91+ days past due' if self.bands == ('91+',) else 'past due'
+        if positive:
+            names = check.party if len(positive) == 1 else check.party + 's'
+            lead = f'QuickBooks shows positive amounts {scope} for {len(positive)} {names}.'
+        elif len(unknown) == len(self.rows):
+            lead = f'QuickBooks left all requested {scope} amounts blank for every {check.party}.'
+        else:
+            lead = f'QuickBooks shows no positive amounts in the supplied {scope} bands for {check.party}s.'
+        lines = [f'{check.date} · {lead}',
+                 f'By name · {len(positive)} positive · {len(negative)} negative · '
+                 f'{len(zero)} with only zeros shown · {len(unknown)} unknown']
+        # Preserve an example of each sign even if the first page is all positive.
+        shown = {items[0] for items in groups if items}
+        for key in self.rows:
+            if len(shown) >= 8:
+                break
+            shown.add(key)
+        for key, values in self.rows.items():
+            if key in shown:
+                amounts = [f'{band} days {money(v, check.currency)}'
+                           for band, v in zip(self.bands, values) if v is not None]
+                lines.append(f'• {key}  ' + (' · '.join(amounts) or 'Unknown'))
+        if len(shown) < len(self.rows):
+            lines.append(f'The Overdue by name sheet includes all {len(self.rows):,} names.')
+        if any(None in values for values in self.rows.values()):
+            supplied = [b for i, b in enumerate(self.bands) if any(row[i] is not None for row in self.rows.values())]
+            prefix = f'QuickBooks reports amounts for {", ".join(supplied)} days. ' if supplied else ''
+            lines.append(prefix + 'Blank bands are unknown.')
+        if negative:
+            note = 'Negative amounts may be credits or offsets.'
+            if set(negative).intersection(positive):
+                note += ' A name with both signs is counted in both groups.'
+            lines.append(note)
+        lines.append('Open balances match the detail by displayed name. Check individual invoices and allocations '
+                     'to establish their status.')
+        return '\n'.join(lines)
+
+    def write(self, layout):
+        tab = 'Overdue by name'
+        check = self.balance
+        layout.row(tab, 1, ['QuickBooks ageing', 'As of ' + check.date, check.currency,
+                            check.basis or 'Basis not supplied'], True)
+        layout.row(tab, 2, ['Past due by name', 'Open balance includes all ages. Blank bands are unknown.'])
+        layout.row(tab, 3, ['Scope', 'Negative values can be credits or offsets. Verify individual invoices separately.'])
+        layout.row(tab, 4, [check.party.title(), 'Open balance', *(f'{b} days' for b in self.bands), 'Bands supplied'], True)
+        for i, (key, amounts) in enumerate(self.rows.items(), 5):
+            supplied = ', '.join(b for b, v in zip(self.bands, amounts) if v is not None)
+            layout.row(tab, i, [key, check.expected[key], *amounts, supplied or 'Unknown'])
+
+
+def overdue(summary, detail, *, over_90=False):
+    """Project the existing matched pair only. No balance is allocated into a missing band."""
+    balance = check(summary, detail)
+    if not balance.matches:
+        raise MissingEvidence('The ageing summary and open entries disagree. Check the balances before using past due amounts.')
+    columns = {}
+    for i, (title, kind) in enumerate(summary['columns'][1:], 1):
+        label = title.casefold()
+        if kind != 'Money' or label in columns or label not in (*_BANDS, 'current', 'total'):
+            raise MissingEvidence('I need unambiguous QuickBooks ageing bands to identify past due amounts.')
+        columns[label] = i
+    selected = {k: v for k, v in _BANDS.items() if not over_90 or v == '91+'}
+    if not selected.keys() & columns.keys():
+        raise MissingEvidence('QuickBooks did not supply the requested past due bands. An open total is not an ageing band.')
+
+    rows = {}
+    with localcontext() as ctx:
+        ctx.prec = 64
+        for row in summary['rows']:
+            if row['total']:
+                continue
+            key = row['cells'][0]
+            values = {k: Decimal(row['cells'][i]) for k, i in columns.items() if row['cells'][i] is not None}
+            # Check a complete split, without imputing any difference when Current or another band is missing.
+            if all(k in values for k in ('current', *_BANDS)):
+                if values['current'] + sum(values[k] for k in _BANDS) != balance.expected[key]:
+                    raise MissingEvidence('A full set of ageing bands differs from its open balance. Check the source report.')
+            rows[key] = tuple(values.get(k) for k in selected)
+
+        # Verify only fully populated columns against the provider's own subtotal. Keep signs separate in the result.
+        grand = next(r['cells'] for r in summary['rows'] if r['total'] and r['group'] == 'GrandTotal')
+        for i, label in enumerate(selected):
+            reported = grand[columns[label]] if label in columns else None
+            if reported is not None and all(row[i] is not None for row in rows.values()):
+                if sum(row[i] for row in rows.values()) != Decimal(reported):
+                    raise MissingEvidence('The named past due amounts disagree with the QuickBooks band total.')
+
+    def order(item):
+        key, amounts = item
+        values = [v for v in amounts if v is not None]
+        if not values:
+            return (3, 0, key)
+        if max(values) > 0:
+            return (0, -max(values), key)
+        return (1 if min(values) < 0 else 2, min(values), key)
+
+    return Overdue(balance, tuple(selected.values()), dict(sorted(rows.items(), key=order)))

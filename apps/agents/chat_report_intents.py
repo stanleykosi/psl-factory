@@ -18,7 +18,7 @@ KINDS = {
                 r'expected (?:cash|collections)|cash[\s-]?flow',
     'receivables': r'(?:accounts? )?receivables?|a/?r (?:aging|ageing|report)|'
                    r'customer (?:debts?|balances?)|(?:aged|outstanding) debt(?:ors?)?|debtors?',
-    'accounts': r'management (?:accounts?|report\w*)|company (?:accounts?|financials?)|'
+    'accounts': r'management (?:accounts?|report\w*)|company (?:accounts?|financials?)|(?:my|our|the) financials|'
                 r'(?:income|profit and loss) statements?|profit (?:and|&) loss|p\s*&\s*l|balance sheets?',
 }
 ORDER = list(TITLES)
@@ -125,6 +125,14 @@ def saved_selection(question, previous):
         return int(match[1] or '0')
 
 
+def books_readiness(question):
+    """A question about sufficient inputs is a report check, not a request to start a run."""
+    q = text(question)
+    return (has(r'quick[\s-]*books?|qbo', q) and has(REPORT + '|management accounts?|business.units?|forecast|template', q)
+            and has(r'everything|enough|missing|what (?:else )?do (?:we|i) need|what.s (?:left|required)|ready|gaps?', q)
+            and not has(r'upload|attach|send|publish|approv\w*|submit|record|weekly|project report|payroll', q))
+
+
 def references_books(question, previous):
     """Follow-ups on the report's accounting evidence stay attached to the right cutoff and workspace."""
     if ledger_followup(question, previous):
@@ -144,6 +152,8 @@ def briefing(question, previous):
         return False
     audience = r'(?:the |our |my )?(?:ceo|cfo|board|directors?|management|execs?|leadership)(?: team)?'
     brief = r'(?:briefing|brief|update|summary|talking points|headlines)'
+    if has(audience + r' (?:version|takeaways)', q):
+        return True
     if has(r'(?:finance|financial) (?:leadership |executive |board |management )?' + brief +
            r'|(?:finance|financial) (?:highlights|talking points)' +
            r'|(?:board|executive|leadership|ceo|cfo) (?:finance |financial )?' + brief +
@@ -163,7 +173,7 @@ def matches(question, previous):
     stage = previous.get('stage')
     if stage == 'cancelled':
         stage = None
-    if briefing(question, previous) or saved_selection(question, previous) is not None:
+    if briefing(question, previous) or books_readiness(question) or saved_selection(question, previous) is not None:
         return True
     if stage and has(r'what do i have|what.s on my plate|my work|dashboard|to.do|start (?:a |the )?process', q) and not has(REPORT, q):
         return False
@@ -354,6 +364,8 @@ def intent(question, previous, hint=None):
     if brief:
         action = 'brief'
         kind = name or ('accounts' if has('finance|financial', q) else kind or 'accounts')
+    elif books_readiness(question):
+        action = 'readiness'
     elif has(r"don['’]t|do not|never|cancel", q):
         action = 'summary'
     elif review_question and not has('list|latest|show|download|which figures|what figures', q):

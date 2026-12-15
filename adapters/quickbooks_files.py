@@ -3,6 +3,7 @@
 Signed links stay inside the transport. They never receive the QBO Bearer token,
 are never cached and cannot point at a new authority or follow a redirect.
 """
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from http.client import HTTPException
 import json
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from threading import BoundedSemaphore
 from time import monotonic
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -21,6 +23,10 @@ from .quickbooks_online import NoRedirect
 MAX_FILE = 16 * 1024 * 1024
 MAX_SELECTION = 5
 MAX_BYTES = 24 * 1024 * 1024
+# Shared across concurrent chats in this process. Each isolated parser can use 384 MiB.
+MAX_PARALLEL = 3
+_IN_FLIGHT = BoundedSemaphore(MAX_PARALLEL)
+_PARSERS = BoundedSemaphore(2)
 TYPES = {
     'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -65,24 +71,21 @@ def _download(uri, mime, size):
         raise qb.Unavailable('file_access') from None
 
 
-def _inspect(row, file, budget):
-    size, mime = file.get('size'), file['type']
-    ext = file['name'].rsplit('.', 1)[-1].lower()
-    if ext not in TYPES or mime != TYPES[ext] or not file['id'] or type(size) is not int or size < 1:
-        return INVALID, 0
-    if size > min(MAX_FILE, budget):
-        return 'This file exceeds the reading limit for this request.', 0
+def _inspect(uri, ext, file):
+    """One admitted attachment. The worker receives neither the query token nor the provider row."""
     try:
-        payload = _download(row.get('TempDownloadUri'), mime, size)
-        script = Path(__file__).with_name('quickbooks_file_preview.py')
-        read = subprocess.run([sys.executable, '-I', '-B', str(script), ext], input=payload, env={},
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=9, check=True)
-        doc = json.loads(read.stdout)
-        file.update(sha256=hashlib.sha256(payload).hexdigest(), coverage=doc['coverage'],
-                    themes=doc['themes'], years=doc['years'], sampled=doc['sampled'])
-        return ('' if doc['readable'] else 'No readable text. A scan may need text recognition.'), size
+        with _IN_FLIGHT:
+            payload = _download(uri, file['type'], file['size'])
+            script = Path(__file__).with_name('quickbooks_file_preview.py')
+            with _PARSERS:
+                read = subprocess.run([sys.executable, '-I', '-B', str(script), ext], input=payload, env={},
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=9, check=True)
+            doc = json.loads(read.stdout)
+            file.update(sha256=hashlib.sha256(payload).hexdigest(), coverage=doc['coverage'],
+                        themes=doc['themes'], years=doc['years'], sampled=doc['sampled'])
+            file['issue'] = '' if doc['readable'] else 'No readable text. A scan may need text recognition.'
     except (qb.Unavailable, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        return INVALID, size
+        file['issue'] = INVALID
 
 
 def inspect_page(company, access, offset, first, count, expected):
@@ -97,10 +100,28 @@ def inspect_page(company, access, offset, first, count, expected):
     pin = fingerprint(files)
     if expected and expected != pin:
         raise qb.Unavailable('file_changed')
-    budget, selected = MAX_BYTES, []
+    # Reserve in display order before any I/O. A failed read still spends its
+    # declared bytes. Unsupported and oversized rows never get a worker.
+    budget, selected, jobs = MAX_BYTES, [], []
     for i in range(first, min(first + count, len(files))):
-        file = files[i]
-        failure, spent = _inspect(raw[i], file, budget)
-        budget -= spent
-        selected.append(dict(file, position=offset+i, issue=failure))
+        file = dict(files[i], position=offset + i)
+        selected.append(file)
+        size, mime = file['size'], file['type']
+        ext = file['name'].rsplit('.', 1)[-1].lower()
+        if ext not in TYPES or mime != TYPES[ext] or not file['id'] or type(size) is not int or size < 1:
+            file['issue'] = INVALID
+        elif size > min(MAX_FILE, budget):
+            file['issue'] = 'This file exceeds the reading limit for this request.'
+        else:
+            budget -= size
+            jobs.append((raw[i].get('TempDownloadUri'), ext, file))
+
+    # Each job updates its own projected row, leaving positions independent of completion order.
+    if len(jobs) == 1:
+        _inspect(*jobs[0])
+    elif jobs:
+        with ThreadPoolExecutor(max_workers=MAX_PARALLEL) as pool:
+            tasks = [pool.submit(_inspect, *job) for job in jobs]
+            for task in tasks:
+                task.result()
     return dict(items=selected, page_size=len(files), fingerprint=pin)

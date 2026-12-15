@@ -15,7 +15,8 @@ from . import assistant, chat_line_actions as actions, chat_line_billing as bill
 from . import chat_line_payments as payments, chat_line_projects as projects, chat_line_bid_reader as bid_reader
 from . import chat_service_activity as activity
 from .chat_line_inputs import (
-    BID, INVOICE, ISSUE, LEADERSHIP, MENU, WEEKLY, bid_scope, catalogue, project_candidates, start,
+    BID, INVOICE, ISSUE, LEADERSHIP, MENU, PMO_ANSWERS, PMO_MENUS, RELEASE, WEEKLY,
+    bid_scope, catalogue, pmo_menu, project_candidates, start,
 )
 from .chat_line_tools import (
     BACK, NEXT, Flow, Stop, Unavailable, attachment, cache_read, cases, command_text, current_reads, invoke, normal,
@@ -29,7 +30,7 @@ def has(pattern, text):
 
 CANCEL = {'cancel', 'cancel it', 'cancel this', 'cancel the request', 'never mind', 'nevermind',
           'stop', 'forget it', 'no thanks', 'start over', 'discard this', 'cancel draft'}
-BROWSE = (r'what (?:else )?can (?:i|we|you) (?:start|launch|kick off)|'
+BROWSE = (r'what (?:else |work )?can (?:i|we|you) (?:start|launch|kick off)|'
           r'(?:show|list|browse|see|available|which|what|all|my) (?:me )?(?:the |my |our |available |all |pmo |finance |production )*'
           r'(?:lines|workflows|processes|work types)|(?:start|launch|kick off) (?:some |new |a |a new )?(?:work|process|line|workflow)')
 BEGIN = (r'start|open|create|log|record|capture|kick ?off|begin|prepare|raise|run|build|draft|launch|generate|make|'
@@ -99,8 +100,21 @@ def identify(conversation, q):
 
 
 def pmo_followup(conversation, question, previous):
-    if conversation.persona != 'tola' or previous.get('asking'):
+    if conversation.persona != 'tola' or previous.get('asking') not in (None, 'line'):
         return question
+    # Translate only a whole opening request. Leave field answers and labelled
+    # details intact. A readiness question reads the gates, never acceptance.
+    command = command_text(question)
+    q = normal(command)
+    if re.fullmatch(r'(?:are we|is (?:this|the project|this project|it)) ready (?:to go live|for (?:go live|release))|'
+                    r'can we go live|(?:check|show|review) (?:our |the )?go live readiness', q):
+        return 'Show release checks' + question[len(command):]
+    if re.fullmatch(r'(?:(?:i|we) (?:have|have got|need to report)|(?:i|we) ve got|report) '
+                    r'(?:an? )?(?:client |customer )?(?:issue|problem|bug|defect)(?: to report)?', q):
+        return 'Log an issue' + question[len(command):]
+    if re.fullmatch(r'(?:something (?:is |s )?(?:broken|down|not working) in (?:production|prod)|'
+                    r'(?:production|prod) (?:is |s )?(?:down|broken|not working))', q):
+        return 'Log an emergency fix' + question[len(command):]
     q = normal(question)
     if ((previous.get('action') or '').startswith('tracker_')
             and re.fullmatch(r'(?:download|export|get) (?:the |this )?(?:excel )?template', q)):
@@ -132,7 +146,8 @@ def intent(conversation, question, previous):
         return 'service_activity'
     if has(OTHER, q) and not stage == 'notes':
         return ''
-    if has(BROWSE, q) or q in ('start', 'lines', 'pmo lines', 'finance lines', 'start something'):
+    if (has(BROWSE, q) or q in ('start', 'lines', 'pmo lines', 'finance lines', 'start something')
+            or not stage and conversation.persona == 'tola' and pmo_menu(q)):
         return 'browse'
     line = identify(conversation, q)
     if not stage and line == BID and bid_reader.command(question):
@@ -156,10 +171,12 @@ def intent(conversation, question, previous):
         return 'action'
     # “Status of the handover” and “where is the archive?” are reads. Keep the
     # verb forms “hand over to support” and “archive project records” as starts.
-    transfer = re.match(r'^(?:(?:please|could you|can you|would you|help me|i want to) )*(?:archive|hand ?over)\b', q)
-    if line and (has(BEGIN, q) or q == normal(MENU[line][0]) or transfer and not has(CHECK, q) or has(
+    request = re.match(r'^(?:(?:please|could you|can you|can we|could we|would you|help me|i want to) )*'
+                       r'(?:archive|hand ?over|follow up)\b', q)
+    if line and (has(BEGIN, q) or q == normal(MENU[line][0]) or request and not has(CHECK, q)
+                 or line in (WEEKLY, LEADERSHIP) and has('produce', q) or has(
             'add a module|close (?:this |the )?project|check release readiness|'
-            'escalate|follow up|plan (?:this|the|a) project', q)):
+            'escalate|plan (?:this|the|a) project', q)):
         if not stage or stage == 'line' or re.match(r'^(?:please )?(?:'+BEGIN+r')\b', q):
             return 'start'
     if not stage and (has(CHECK, q) or actions.work_ref(question)):
@@ -190,7 +207,7 @@ def needs_worker(conversation, question, previous, *, hint=None):
     return bool(previous.get('durable') and previous.get('asking') == 'confirm')
 
 
-def choices(conversation):
+def choices(conversation, only=()):
     actor = conversation.actor
     allowed = startable_lines(actor)
     scope = cases(conversation).values('pk')
@@ -198,7 +215,7 @@ def choices(conversation):
     available = {}
     result = []
     for line, label in catalogue(conversation.persona).items():
-        if allowed is not None and line not in allowed:
+        if (only and line not in only) or (allowed is not None and line not in allowed):
             continue
         if line == BID:
             enabled = bid_scope(conversation).exists()
@@ -213,13 +230,21 @@ def choices(conversation):
 
 
 def browse(flow):
-    flow.title = 'Start work'
-    options = choices(flow.conversation)
+    topic = flow.state.get('topic')
+    flow.title, only, prompt = PMO_MENUS.get(topic, (
+        'Start work', (), 'Which would you like to start? Give me a name or number and I’ll check the source records.'))
+    options = choices(flow.conversation, only)
     if not options:
         raise PermissionDenied
-    line = flow.choose('line', 'Work', options, auto=False, prompt=(
-        'Which would you like to start? Give me a name or number and I’ll check the source records.'))
+    if topic in ('overview', 'project'):
+        descriptions = {line: when for line, _, when, _ in factory_views.INTAKES}
+        descriptions[BID] = 'Start from the original bid documents'
+        options = [(line, f'{label} · {descriptions[line]}', label) for line, label in options]
+    if topic:
+        options = [(*row, *PMO_ANSWERS.get(row[0], ())) for row in options]
+    line = flow.choose('line', 'Work', options, auto=False, prompt=prompt)
     flow.facts.clear()
+    flow.state.pop('topic', None)
     flow.state.update(flow='start', line=line)
     return start(flow)
 
@@ -284,6 +309,8 @@ def route(conversation, question, previous, key, hint):
         if mode == 'start' and not line:
             mode = 'browse'
         state = {'flow': mode, 'line': line}
+        if mode == 'browse' and conversation.persona == 'tola' and (topic := pmo_menu(normal(command_text(question)))):
+            state['topic'] = topic
         if previous.get('attachments') and not previous.get('asking'):
             state['attachments'] = previous['attachments']
         flow = Flow(conversation, question, state, key, None if mode in ('billing', 'service_activity') else hint)
@@ -306,6 +333,11 @@ def route(conversation, question, previous, key, hint):
         try:
             return handler(flow)
         except Unavailable as exc:
+            if (flow.state.get('line') == RELEASE and flow.state.get('action') == 'preview'
+                    and not flow.state.get('work_id') and project_candidates(conversation, RELEASE).exists()):
+                return Reply('I couldn’t find release checks in this scope, so I can’t confirm readiness. '
+                             'I can check for a delivery record to start from.',
+                             status='Release checks needed', suggestions=[MENU[RELEASE][0], 'Show my work'])
             flow.state.pop('confirmation', None)
             flow.state.pop('durable', None)
             flow.state['asking'] = 'recheck'
