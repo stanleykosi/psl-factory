@@ -2,6 +2,12 @@
 
 ## 15 December 2026 · One sales source and a signed predecessor
 
+### Two different questions about receivables
+
+A closing balance answers how much the books show. A movement comparison asks whether the dates, signs and amounts can explain it. Count repeated entries on both sides and retain uncertainty about customer and invoice identity. A date and amount alone never authorise an application of cash, a write-off or a posting. A combined payment can be legitimate, so an unmatched movement is an investigation prompt. Keep the existing balance, evidence, version and Finance approval requirements.
+
+Limit the extra read to closed receivables periods. Keep grant-specific keyed comparisons with the ledger reading, separate from the report output. A missing opening balance or an unverified section cannot supply evidence of zero movements. A journal with many lines can cover unrelated customers. Even an equal amount on its opposite side remains an investigation lead. It never reduces the unmatched count.
+
 ### Registration, client send and payment
 
 Use the invoice number printed on a registered bill for all customer follow-up. Keep the draft reference for lookup, existing evidence and duplicate detection. Earlier bills keep their original reference when no number exists. Keep registration, confirmation of sending, a receipt and the allocation of that receipt separate. A later copy cannot change the registered due date or count as another bill. Show staff eligible to follow up without claiming message delivery.

@@ -2,6 +2,10 @@
 
 ## 15 December 2026 · Finance evidence and corrections
 
+### Invoice and payment comparison
+
+The receivables draft and workbook distinguish a matching closing balance from matching transactions. A Finance Lead selects the control accounts. The reader checks opening, running and closing balances in the connected books. The report flags repeated and absent entries. Chidi identifies rows needing reference checks and can point to the bank or income side of a related journal for investigation. Partial account detail is identified explicitly. The six Finance choices and the existing approval route are unchanged.
+
 ### Issued invoices in project work
 
 The Finance register, project stages, payment capture, recovery and reminders use the printed number when present. Search still accepts the original reference. Signed stages align with invoice links, and a service bill remains visible without a signed schedule. Finance can distinguish a registered charge from a confirmed send and a payment. The project summary withholds invoice details in a milestone-only view. Monetary display preserves exact nonzero fractions and distinguishes zero from unavailable evidence.

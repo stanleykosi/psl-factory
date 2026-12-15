@@ -37,6 +37,25 @@ Use **Connected books → Sales by customer and unit**. The private sheet is ava
 4. A checked fee can support one share. Enter its reference under **Activity**. If the operational team differs from the reporting unit, give the supporting classification reference in column M. A fee mismatch blocks the dependent figures.
 5. Upload the completed sheet in **Confirm the breakdown** and record what you checked. This creates one reviewed sales source for management accounts and unit financials. The **Source sales** tab traces it to journal lines. An identical posting can carry the last checked customer split forward for confirmation. A changed entry requires a new check.
 
+### Compare invoices and payments
+
+In **Generate receivables report** select the organisation and a closed month. A Finance Lead can refresh the books and confirm which accounts hold customer debt. Include opening bills, issued invoices and applied payments, including confirmed deductions and corrections. Prepare the draft. Check both the balance and the entry count. A pair of offsetting mistakes can hide behind the right total.
+
+**Book comparison** covers this month only. **GL** column H shows how each line compares. Ask Chidi “Which amounts repeat?” or “What is missing?” to find the first rows to check.
+
+| Result | What Finance should do |
+| --- | --- |
+| Possible match | Verify the customer and bill reference. A date and amount alone cannot prove payment. |
+| Repeated amount | Check each occurrence, even if the number of entries agrees. |
+| Check sales entry | The amount also appears on the income side of a journal with an unmatched debt posting. Check the bill breakdown and any tax separately. |
+| Check bank entry | Check the payment and deductions against the bank record. The journal may include more than one customer. |
+| Check sales and bank | Check both records. Neither pointer proves a match. |
+| Check date or batch | Check the posting date, a combined payment, a correction or tax the customer held back. |
+| Opening or earlier | Check the preceding period and the amount carried forward. |
+| Incomplete | Fill in the missing records or check the selected accounts against the statement. |
+
+Sales and bank pointers are part of the unmatched rows. A row can have both. Do not add those counts to the number of missing entries. The two excess counts include unmatched occurrences of repeated amounts. A book-only item has no row in the invoice list. Use the account statement to find it. Resolve any payment against the actual invoice, then refresh the source and prepare a new draft. The comparison never records cash or edits the company books.
+
 ### Correct a signed report
 
 Select **Update records** on the latest approved copy. For connected books, **Refresh books** rechecks the underlying data. This action alone cannot issue a replacement or call the model for another review. Confirm changed schedules, link missing invoices or replace a complete file. **Prepare corrected draft** uses the current evidence and requires submission and a fresh approval. An unchanged source set cannot issue another edition. The approved file remains in **Report history**.

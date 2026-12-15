@@ -2,6 +2,10 @@
 
 ## 15 December 2026 · Sales and invoice handoffs
 
+### Compare a closed month with the customer detail
+
+Traced the dated rows across all six months in the supplied receivables workbook. Compared the signed entries with journal and deposit evidence in the connected company using one-use comparison codes. Located the first divergence and shared the affected rows privately. Added a bounded read, monthly comparison and row guidance to the existing report. The unresolved rows pointed to related sales and bank records. Reused the existing journal read to mark those leads separately. No customer allocation was inferred or changed.
+
 ### Follow one invoice across the Factory
 
 Checked a synthetic service charge from the PDF back to its payment and project records. Fixed missing project rows, inconsistent invoice references and the difference between registration and sending. Added tests for an older engagement without a reference, retry after a failed read, redacted milestone progress and a genuine zero balance. Reused the payment register's decimal formatting and plain tax descriptions. Kept exact ledger values and signed evidence intact.

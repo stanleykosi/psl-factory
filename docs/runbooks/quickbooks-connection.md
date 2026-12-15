@@ -26,6 +26,14 @@ The report reader requests the chart including inactive accounts, dated trial ba
 
 A lead can index the original April management workbook from the report. The index has 166 salted account comparisons and the file fingerprint. It stores no customer names or historical workbook copy. Only an exact, unique account number can propose a report row. Use **Refresh books** after posting a correction or reconnecting. Review the account decisions again if the evidence changes. A disconnect leaves prior reviewed source versions in the Finance history.
 
+### Checking customer balances
+
+A closed receivables run can also read the general ledger for eligible non-bank accounts with both opening and closing controls. The request selects the transaction date, signed amount and running balance. The reader checks the period, accounting basis, currency, column identities, opening amount, each change and the independent closing balance. Missing sections and duplicate account sections do not verify an empty month.
+
+The worker reuses the balanced journal pages already read for the month. For an unmatched debt entry it can flag an equal amount on the opposite income or bank side of that journal. Every observed journal movement for the account must be covered by the independent statement. Missing, contradictory or excessive evidence withholds these pointers. No additional journal request is required.
+
+The saved comparison uses grant-specific keyed marks for each date and amount. The draft compares only accounts confirmed by Finance. If any selected account has incomplete detail, the draft withholds the movement comparison. The existing balance checks still apply. No comparison codes, raw ledger rows or account names are added to the explanation or generated workbook. Use the private report and original statements to investigate.
+
 ### Sales evidence and corrections
 
 The company reader checks year-to-date journal income against each signed monthly income account. Every page must match the count, every journal must balance and each eligible posting must be identifiable. A missing reference, capacity limit or difference holds only the optional sales worksheet. The existing independent totals and separate file intake remain available. A different invoice source must never be inferred from a deposit or a journal description.
