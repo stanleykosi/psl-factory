@@ -81209,6 +81209,13 @@
                                   "type": "string",
                                   "minLength": 1
                                 },
+                                "format": {
+                                  "type": "string",
+                                  "enum": [
+                                    "csv",
+                                    "xlsx"
+                                  ]
+                                },
                                 "rows": {
                                   "type": "integer",
                                   "minimum": 0
@@ -81228,6 +81235,7 @@
                               },
                               "required": [
                                 "name",
+                                "format",
                                 "rows",
                                 "fingerprint",
                                 "by",
@@ -81539,6 +81547,13 @@
                                   "type": "string",
                                   "minLength": 1
                                 },
+                                "format": {
+                                  "type": "string",
+                                  "enum": [
+                                    "csv",
+                                    "xlsx"
+                                  ]
+                                },
                                 "by": {
                                   "type": "string",
                                   "minLength": 1
@@ -81550,6 +81565,7 @@
                               },
                               "required": [
                                 "name",
+                                "format",
                                 "by",
                                 "at"
                               ],
@@ -82131,6 +82147,12 @@
                         "minLength": 1,
                         "maxLength": 100000
                       },
+                      "xlsx": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 400000,
+                        "contentEncoding": "base64"
+                      },
                       "company": {
                         "type": "string",
                         "minLength": 1,
@@ -82146,7 +82168,6 @@
                       "expected_revision",
                       "case_revision",
                       "filename",
-                      "csv",
                       "company",
                       "period"
                     ],
@@ -82246,14 +82267,19 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 100000
+                      },
+                      "xlsx": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 400000,
+                        "contentEncoding": "base64"
                       }
                     },
                     "required": [
                       "action",
                       "expected_revision",
                       "case_revision",
-                      "filename",
-                      "csv"
+                      "filename"
                     ],
                     "additionalProperties": false
                   },
@@ -83810,6 +83836,106 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "supplied": {
+                      "type": "object",
+                      "properties": {
+                        "by": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "by",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "amount": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "currency": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "currency",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "changed": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "was": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "now": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "field",
+                              "was",
+                              "now"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 20
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "finance_lead": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -83831,7 +83957,11 @@
                     "has_attachment",
                     "verification_evidence",
                     "review_evidence",
-                    "verified"
+                    "verified",
+                    "supplied",
+                    "amount",
+                    "changed",
+                    "finance_lead"
                   ],
                   "additionalProperties": false
                 }
