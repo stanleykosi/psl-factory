@@ -143,3 +143,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 02:49 Merged #397 Ledger gaps on green (Excel trial balance, QuickBooks amounts, entity-keyed units).
 - 03:10 Merged #395 Cash forecast + Schedules gaps on green.
 - 03:21 Local test setup: seed_psl_demo fails on main (D11.recipient_grant_refs [] now refused). Local E2E tester started: fixes the seed (own PR), then runs every Finance line + invoice line end to end on psl_fin_e2e through the real API; findings to scratchpad FINANCE-E2E-FINDINGS.md.
+- 03:49 Design engineer: (1) ledger check — no screenshot when QuickBooks reads the record; screenshot only when it can't. (2) Business units are fixed by admin in Setup, not uploaded by Finance; start with SaaS (the PM line), connect other units as their lines arrive. Deploy what we merge (backup first, not over the backend developer's active deploys).
