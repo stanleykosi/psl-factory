@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 from apps.agents import chat_briefing
-from apps.pmo import delivery
+from apps.pmo import delivery, sow_sent
 from apps.workflows import factory, factory_views
 from tests import test_factory_delivery, test_factory_engagement, test_factory_planning
 from tests.planning_helpers import observe
@@ -81,3 +81,6 @@ class PmoBriefing(SignedSow, TestCase):
         self.answer(f, revision, sent)
         self.run_line(f)
         self.assert_settled(f['actor'], work)
+        with CaptureQueriesContext(connection) as reads:
+            self.assertIsNone(sow_sent.client_step(f['actor'], work))
+        self.assertLessEqual(len(reads), 4, 'A signed revision must not load the full commercial station evidence')

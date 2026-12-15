@@ -50,11 +50,17 @@ def handle(conversation, question, previous, key, *, hint=None):
         return Reply('I can still check records and start work. Writing and general advice are temporarily unavailable.',
                      suggestions=['What do I have left to do?', 'What can I start?'])
     raw = openrouter.guidance(model, PERSONAS[conversation.persona][1], question, history[::-1])
-    if (not isinstance(raw, dict) or set(raw) != {'answer'} or not isinstance(raw['answer'], str)
-            or not raw['answer'].strip()):
+    # Some providers add a separate plain-text qualification to the answer. Neither field is a tool.
+    if (not isinstance(raw, dict) or set(raw) not in ({'answer'}, {'answer', 'note'})
+            or not isinstance(raw['answer'], str) or not raw['answer'].strip()
+            or not isinstance(raw.get('note', ''), str)):
         raise ValidationError('I could not verify the writing response.')
+    answer = raw['answer'].strip()
+    note = raw.get('note', '').strip()
+    if note and note not in answer:
+        answer += '\n\n' + note
     writing = re.search(r'\b(?:draft|write|compose|rephrase|rewrite)\b', question, re.I) or previous.get('writing')
-    return Reply(raw['answer'].strip(), state={'general': True, 'writing': bool(writing)},
+    return Reply(answer, state={'general': True, 'writing': bool(writing)},
                  title='Suggested wording' if writing else 'General guidance',
                  status='Draft only' if writing else 'No company records used',
                  suggestions=['Make it shorter', 'Give me an example', 'What do I have left to do?'])

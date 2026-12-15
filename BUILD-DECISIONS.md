@@ -1,5 +1,9 @@
 # Build decisions
 
+## 15 December 2026 · Bounded reads and exact corrections
+
+Use one short jittered retry only when every result of an eligible read failed through a temporary transport error. Never retry a throttled, unauthorised or partially successful batch automatically. Reuse minutes facts within a single read only. Do not cache a permission decision across commands. Round-trip the original time with the offset and full precision when the manager edits other fields. A blank end date is permitted only by a schema allowing null.
+
 ## 15 December 2026 · Reuse the month and recheck the evidence
 
 One dated QuickBooks reading can select a Finance month. Never carry accounting amounts into a classified report as approved inputs. A revoked reading or a date range across months cannot choose that month. Reassessment can reopen verified work only for a demonstrated evidence change, with current management authority, the original work revision, a reason and exact confirmation. Distinguish changed release prerequisites with a native validation code. An access denial alone cannot justify reassessment.

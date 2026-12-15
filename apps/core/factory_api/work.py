@@ -566,11 +566,13 @@ def detail(request, work_id):
     actions = []
     from apps.workflows.factory_execution import can_control
 
-    if can_control(request.user, work) and work.status not in factory.TERMINAL and not work.cancel_requested:
+    progress = getattr(work, 'background_progress', None)
+    may_pause = (work.status == 'waiting_effect' and not work.cancel_requested
+                 and progress and progress.status in factory_progress.ACTIVE)
+    if (factory_progress.can_continue(work) or may_pause) and can_control(request.user, work):
         actions.append('background')
     if work.definition in RECONCILE_LINES and row.get('can_reconcile'):
         actions.append('reconcile')
-    progress = getattr(work, 'background_progress', None)
     if row.get('can_release_invoice'):
         actions.append('release_invoice')
     elif (work.definition == FINANCE_INVOICE and row.get('can_advance') and not row['jobs']
@@ -584,7 +586,7 @@ def detail(request, work_id):
     control = []
     if row.get('can_cancel'):
         control.append('cancel')
-    if (row.get('can_manage') and work.status not in ('verified', 'cancelled', 'followup_needed')
+    if (row.get('can_manage') and work.status not in ('verified', 'cancelled', 'followup_needed', 'waiting_effect')
             and not work.cancel_requested and not (work.lease_until and work.lease_until > timezone.now())):
         control.append('resume')
     if row.get('adoption'):

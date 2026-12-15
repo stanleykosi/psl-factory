@@ -36,6 +36,7 @@ In a long chat, **Show earlier messages** loads the preceding exchanges without 
 - Use HTTPS and an up-to-date browser. Choose the microphone, follow the on-device setup prompt and allow time for the English speech pack on the first use. Start speaking once the listening indicator appears. Stop, review names and numbers, edit, then send. Discard or press Escape to abandon the recording. No voice recording is sent to a transcription API.
 - A slow connection, blocked microphone or unsupported device still permits typing. Keep the tab open after setup. Test on the actual presentation laptop in advance.
 - Reopen a conversation to see current action status. A source-change notice means the record or access changed. Ask for a new reading. For an uncertain external effect, check the native receipt and reconcile before retrying.
+- If a whole read fails with a temporary network or service error, the assistant retries once. An unsuccessful reading leaves gaps. File inspection, missing authorisation and throttled requests do not trigger this retry. When [Intuit is limiting requests](https://static.developer.intuit.com/output_html/qbo/docs/learn/limits-and-throttles.html), wait at least a minute before another read.
 - Check the QuickBooks connection in Setup if accounting access is unavailable. The assistant requires an active Finance Lead membership, the correct home and a current grant. It never asks the user to paste tokens, database credentials or an Intuit download URL.
 
 ## Release checks
@@ -43,6 +44,8 @@ In a long chat, **Show earlier messages** loads the preceding exchanges without 
 Run the isolated PostgreSQL suites for chat operations, reports, process navigation, station actions, billing and role revocation. Build the app on Railway. Verify that each API and worker runs the same revision, that migrations are applied and the frontends forward to their own environment. Keep production data in production.
 
 The real-browser rehearsal is in `scripts/test_chat_browser.mjs`. It reads sign-in fields through a private standard-input pipe, checks the fixed destination, exercises the application as a staff member, verifies workbook structure, archives the new test conversation and signs out. Live mode records timings and coverage only. It deliberately does not publish, send, approve, alter QuickBooks or save production screenshots. The optional microphone test requires the private Railway browser service and a fixed synthetic WAV file.
+
+For the two-person PMO rehearsal, use the private Railway checks service with a migrated, empty disposable PostgreSQL database named `test_chat_browser_<number>`, connected on the local socket. Build the Next.js app there against `http://127.0.0.1:3212`. With that database selected, run `python scripts/test_chat_issue_browser.py` in `/app`. It starts the local API and app, signs in as two synthetic staff, checks an edited issue proposal, verifies the owner’s follow-up and leaves the issue open. Never run this write exercise on a company database.
 
 ## Design and integration references
 

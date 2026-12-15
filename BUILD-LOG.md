@@ -1,5 +1,9 @@
 # Build progress log
 
+## 15 December 2026 · One reading per work item and receipt recovery
+
+The production rehearsal exposed a PMO briefing that exceeded its time limit, a brief QuickBooks interruption and an OpenRouter reply with an extra text note. Reused the native signed-response check. Simplified queue reads for delivery and minutes. Added a single retry for eligible reads and validated plain-text qualifications on general advice. Moved the related minutes, delayed receipt and policy tests to active APIs and native records.
+
 ## 15 December 2026 · Review before dispatch
 
 Integrated Finance through 9938395ac. The recorded delivery date check now runs during delivery reservation. PDF download works independently. Ported delivery checks from retired Django pages to current work, intake, decision and recovery services. Added the leadership briefing, a short version and confirmed reassessment to the same chat flow.

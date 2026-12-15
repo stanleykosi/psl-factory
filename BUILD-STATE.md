@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 15 December 2026 · Priorities, corrections and safe continuation
+
+Finance and PMO use the signed-in person’s queue. Delivery lists check both planning prerequisites and the first held condition. The work item and its decisions still use the full evidence. Tola keeps the manager’s confirmed time when minutes are returned for edits. A paused publication with outstanding delivery evidence must reconcile its original operation before continuing. The staff API and agent investigation both check access to the source of a policy.
+
 ## 15 December 2026 · Finance briefings and changed delivery evidence
 
 Ask Chidi what to tell the CEO after checking a single month. The briefing labels working figures and QuickBooks separately, describes open inputs and keeps an interim reading separate from a monthly report. Tola can ask the authorised manager for the reason to reassess a verified delivery when its evidence has changed. A second check under lock is required for that exact confirmation.

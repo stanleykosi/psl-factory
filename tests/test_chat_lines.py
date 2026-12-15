@@ -341,6 +341,16 @@ class PmoRecords(TestCase):
         started = ask(room, 'Confirm continue', proposed)
         self.assertEqual(started.work_id, f['work'].pk, started.answer)
         self.assertTrue(FactoryProgress.objects.filter(work=f['work']).exists())
+        running = ask(room, 'Continue this work', started)
+        self.assertIn('already running', running.answer)
+        self.assertNotIn('confirmation', running.state)
+        proposal = ask(room, 'Pause this work', started)
+        self.assertEqual(proposal.state.get('asking'), 'confirm', proposal.answer)
+        paused = ask(room, 'Confirm pause', proposal)
+        self.assertEqual(FactoryProgress.objects.get(work=f['work']).status, 'paused')
+        already_paused = ask(room, 'Pause this work', paused)
+        self.assertIn('No background work is running', already_paused.answer)
+        self.assertNotIn('confirmation', already_paused.state)
 
 
 class MeetingJourney(TestCase):

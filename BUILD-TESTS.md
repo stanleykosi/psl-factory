@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 15 December 2026 · Recovery, work queues and browser follow-up
+
+Railway PostgreSQL 16 passed 28 delivery and reassessment cases, 73 report and accounting source cases, 42 chat and minutes confirmation cases, 54 minutes and recovery cases, 17 transcript and PMO control cases and 62 staff API, policy and reporting cases. Some suites overlap. These include revoked source grants, an original delayed receipt with no second send, rework preserving a six-digit fraction in the time and an open-ended policy with independent activation. Browser rehearsals on the private service used an assigned manager and a different owner to verify an issue follow-up, leaving the issue open. The frontend passed 6,419 tests before adding two time cases, then all 12 minutes editor cases in Lagos and Kathmandu. Type checking, lint, system checks and migration drift passed.
+
+On production 61e95b610 the Finance Lead rehearsal retrieved 26 QuickBooks record types after one interrupted attempt, checked the attached files and produced a private 14-sheet workbook. The PMO queue reported partial coverage and the general-advice provider returned an unexpected extra text field. These prompted the subsequent changes. Live business decisions and messages were excluded.
+
 ## 15 December 2026 · Rehearsal follow-ups on Railway
 
 PostgreSQL 16 passed 17 delivery cases, including concurrency and changed approvals, three invoice journeys including PDF download and pre-issue date rejection, five cold recoveries and seven application recovery checks. The isolated assistant suite passed three leadership briefing scenarios and four reassessment cases with permissions, stale evidence and replay. The focused frontend run passed 112 checks with lint and type checking. These tests used the real application services with external fixtures. Production rehearsal is a separate check.

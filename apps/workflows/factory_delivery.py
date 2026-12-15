@@ -109,12 +109,15 @@ def start(actor,case_id,key,dossier_id,reference,expected=None,*,envelope=DEFINI
     work=Work.objects.create(case=case,actor=actor,key=key,definition=envelope,request=payload,request_hash=sha,business_key=business,source_head=e)
     event(actor,case,'factory.started',work=work.pk,definition=envelope);return work
 
-def checks(d, *, planning_only=False):
+def checks(d, *, planning_only=False, first_blocker=False):
     result={}
     def plan(x):return {'planning_id':delivery.approved_plan(x).pk}
     for name,fn in [('planning_sources',delivery.planning_inputs),('planning_decision',plan),('kickoff_and_upstream',delivery.upstream),('release_evidence',delivery.readiness_inputs)]:
-        if planning_only and name not in {'planning_sources', 'planning_decision'}:
-            continue
+        # Both Planning checks always drive the station and decision. A list only
+        # needs the first held prerequisite. Never infer a downstream result.
+        if name not in {'planning_sources', 'planning_decision'} and (
+                planning_only or (first_blocker and any(c['status'] == 'held' for c in result.values()))):
+            break
         try:result[name]={'status':'ready','title':STATIONS[name][0],'inputs':fn(d)}
         except MissingDesignSignoff as exc:
             result[name]=held(name,exc)
@@ -269,17 +272,20 @@ def verify(work,actor=None):
     return {'head':work.source_head_id,'dossier':d.pk,'release_ready':row.pk,'verified':True,
         'verification_scope':'synthetic_native_release_evidence_readiness','deployment_authorized':False,'deployment_dispatched':False,'financial_release_granted':False,'external_authenticity_verified':False}
 
-def projection(actor,work,*,decision_evidence_limit=None,decision_only=False,include_panels=True):
-    """Queue entries need current decisions and checks, without building the two drill-down panels."""
+def projection(actor,work,*,decision_evidence_limit=None,decision_only=False,include_panels=True,listed=False):
+    """The work page and commands read complete checks. Lists need the current station, decision and first hold."""
     from .factory import access
     access(actor,work.case,envelope=DEFINITION);current=True;intake_finding=None
-    try:d=subject(work,actor,current=False);subject(work,actor)
+    # A current subject has already passed the dossier, baseline and intake
+    # authority checks. Only a refusal needs the historical dossier for review.
+    try:d=subject(work,actor)
     except (ValidationError,PermissionDenied) as exc:
         d=delivery.dossier_for(work.case,work.request['dossier'],current=False);current=False;intake_finding=str(exc)
-    observed=checks(d, planning_only=decision_only)
+    observed=checks(d, planning_only=decision_only, first_blocker=listed)
     if intake_finding:observed['intake']=held('intake',intake_finding)
-    try:delivery.dossier_for(work.case,d.pk)
-    except (ValidationError,PermissionDenied) as exc:current=False;observed['baseline']=held('baseline',exc)
+    if not current:
+        try:delivery.dossier_for(work.case,d.pk)
+        except (ValidationError,PermissionDenied) as exc:observed['baseline']=held('baseline',exc)
     authorities={}
     prior = delivery.latest(d, 'planning_decision', False)
     returned = prior if prior and prior.data['verdict'] in ('return', 'reject') else None
@@ -314,7 +320,7 @@ def projection(actor,work,*,decision_evidence_limit=None,decision_only=False,inc
     awaiting_decision = (current and not work.cancel_requested and work.status not in ['verified','cancelled','followup_needed']
                          and observed['planning_sources']['status']=='ready' and observed['planning_decision']['status']=='held')
     workaround_option = None
-    if awaiting_decision and remedy_finding and blocking_origin:
+    if not listed and awaiting_decision and remedy_finding and blocking_origin:
         workaround_option = delivery_workarounds.option(actor, d, blocking_origin, return_issue)
     if awaiting_decision and (not remedy_finding or (blocking_origin and not returned)):
         try:
@@ -333,11 +339,13 @@ def projection(actor,work,*,decision_evidence_limit=None,decision_only=False,inc
         packet_data['issue_remedy'] = remedy
         packet_data['blocking_decision_id'] = blocking_origin.pk
     packet = digest(packet_data) if can_decide else None
-    if ('return' in authorities or 'reject' in authorities) and blocking_origin and return_issue and (
+    # The decision form obtains its own current evidence choices and open issues.
+    choose_issue = not listed and ('return' in authorities or 'reject' in authorities)
+    if choose_issue and blocking_origin and return_issue and (
             return_issue.current.status not in ('Resolved', 'Closed')) and (
             prior.data.get('issue_remedy') or delivery_workarounds.head(d, blocking_origin)):
         return_issues = [return_issue]
-    elif 'return' in authorities or 'reject' in authorities:
+    elif choose_issue:
         from apps.pmo.issue_access import state_public
         from apps.pmo.models import Issue
         try:
@@ -348,7 +356,7 @@ def projection(actor,work,*,decision_evidence_limit=None,decision_only=False,inc
         except PermissionDenied:
             pass
     decision_evidence = []
-    if can_decide and decision_evidence_limit != 0:
+    if not listed and can_decide and decision_evidence_limit != 0:
         evidence = public_evidence(Evidence.objects.filter(case=work.case))
         if decision_evidence_limit is not None:
             evidence = evidence.only('kind', 'version').order_by('-pk')[:decision_evidence_limit]
@@ -362,11 +370,16 @@ def projection(actor,work,*,decision_evidence_limit=None,decision_only=False,inc
         try:verify(work,actor=actor)
         except (ValidationError,PermissionDenied):changed=True
     coverage=None
-    try:
-        current_sources=LocalDeliveryAdapter().read_current(d);ids=current_sources['source_evidence_ids'];coverage=current_sources['coverage']
-        sources=list(public_evidence(Evidence.objects.filter(case=work.case,pk__in=ids)).order_by('kind','pk'))
-    except (ValidationError,PermissionDenied) as exc:
-        sources=[];observed['source_coverage']=held('source_coverage',exc)
+    sources=[]
+    # Coverage can itself be the first blocker. Once an earlier gate is held,
+    # enumerating document lineage and loading proof bodies cannot change a list row.
+    if not listed or not any(c['status'] == 'held' for c in observed.values()):
+        try:
+            current_sources=LocalDeliveryAdapter().read_current(d);ids=current_sources['source_evidence_ids'];coverage=current_sources['coverage']
+            if not listed:
+                sources=list(public_evidence(Evidence.objects.filter(case=work.case,pk__in=ids)).order_by('kind','pk'))
+        except (ValidationError,PermissionDenied) as exc:
+            observed['source_coverage']=held('source_coverage',exc)
     try:
         design_hold = design_signoff_hold(actor, d, observed) if current else None
     except (ValidationError, PermissionDenied):
@@ -375,11 +388,12 @@ def projection(actor,work,*,decision_evidence_limit=None,decision_only=False,inc
     from django.contrib.auth import get_user_model
     owner_names=[u.get_full_name() or u.username for u in get_user_model().objects.filter(pk__in=owner_ids).order_by('pk')]
     instruction_packet=None
-    try:_,instruction_packet=reaffirmation(actor,work)
-    except (ValidationError,PermissionDenied):pass
     author_current=True
     try:intake_authority(work)
     except PermissionDenied:author_current=False
+    if not author_current:
+        try:_,instruction_packet=reaffirmation(actor,work)
+        except (ValidationError,PermissionDenied):pass
     from apps.pmo.progress import optional_report
     from apps.pmo.phase_evidence import projection as phase_projection
     return {'dossier':d,'checks':observed,'can_decide':can_decide,'ready':prepared(work),'readiness_changed':changed,

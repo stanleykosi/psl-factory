@@ -167,6 +167,11 @@ def _missing(observation):
         errors = set(observation['errors'].values())
         if 'reconnect' in errors:
             warnings.append('Ask the organisation Admin to reconnect QuickBooks.')
+        if errors.intersection({'timeout', 'transient', 'unavailable'}):
+            message = 'QuickBooks didn’t return a complete reading. The missing records are unknown.'
+            if errors <= {'timeout', 'transient', 'unavailable'}:
+                message += ' Try again in a moment.'
+            warnings.append(message)
         if 'rate_limit' in errors:
             warnings.append('Intuit is limiting reads. Try again in a minute.')
         if 'too_large' in errors:
@@ -366,6 +371,9 @@ def _reply(observation, key, state, title, lines, metrics, suggestions, *, compa
         status += ' · Partial' if observation['data'] else ' · Unavailable'
     if observation['cached']:
         status += ' · Cached reading'
+    errors = set(observation['errors'].values())
+    if errors and errors <= {'timeout', 'transient', 'unavailable'} and state.get('view') == 'inventory':
+        suggestions = ['Try QuickBooks inventory again', *suggestions[:3]]
     lines += warnings
     lines.append(f'QuickBooks · {stamp}. ' + ('Say “Refresh” for a new reading.' if observation['cached'] else 'Read only.'))
     url = f'/api/v1/assistant/turns/{key}/download'

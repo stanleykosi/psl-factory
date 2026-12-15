@@ -266,13 +266,16 @@ def listed_presentation(actor,work):
     access=observed_value(('listed-access',actor.pk),lambda:[
         list(Grant.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk',flat=True)),
         list(StaffMembership.objects.filter(user_id=actor.pk,active=True).order_by('pk').values_list('pk','mode','role'))])
-    # A weekly report can need review as soon as a project record changes, even if the work itself was untouched.
-    source_revision = str(work.case.revision) if work.definition == 'pmo-weekly-report/v1' else ''
+    # A new delivery source, issue fix or report can change the decision before
+    # the worker next updates its own revision.
+    release = work.definition == 'delivery-release/v1'
+    uses_project_sources = release or work.definition in ('pmo-weekly-report/v1', 'pmo-minutes/v1')
+    source_revision = str(work.case.revision) if uses_project_sources else ''
     key='work-row:'+hashlib.sha256('|'.join([str(actor.pk),str(work.pk),str(work.revision),source_revision,
         work.updated_at.isoformat() if work.updated_at else '',repr(access)]).encode()).hexdigest()
     row=cache.get(key)
     if row is None:
-        row=presentation(actor,work,queue=True)
+        row=presentation(actor,work,queue=True,focus='list' if release else None)
         cache.set(key,row,LIST_ROW_SECONDS)
     # The remembered row carries the work as it was first read; callers rely on their own instance (queue
     # annotations such as assistant_agent, has_attempt and last_verification_at), so hand back this one.
@@ -478,7 +481,7 @@ def _presentation(actor,work,*,focus=None,include_progress=False,queue=False):
             if turn:row.update(needs_me=True,next_action=turn,client_step=turn,owner=actor.get_full_name() or actor.username,department_wait=True)
     if work.definition=='delivery-release/v1':
         from .factory_delivery import projection
-        row['delivery']=projection(actor,work,include_panels=not queue)
+        row['delivery']=projection(actor,work,include_panels=not queue,listed=queue and focus=='list')
         # 10 Dec 2026 (L13 stations): whether the release is recorded, and whether this reader may prepare or record it
         from apps.pmo import delivery as delivery_records
         from apps.identity.factory_access import project_actions

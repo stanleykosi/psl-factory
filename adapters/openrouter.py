@@ -123,7 +123,8 @@ def guidance(model, department, question, history):
     """General coaching and writing use only the person's request. No company records or command tools."""
     instructions = (
         f'You are a helpful {department} colleague giving general guidance or writing a draft. '
-        'Return JSON with only answer, a string. Reply in the user’s language. Be specific and concise. '
+        'Return only {"answer":"..."} with all text inside that one string. Reply in the user’s language. '
+        'Lead with the most useful action. Use concrete examples and short paragraphs. Avoid a generic introduction. '
         'When the user asks for a draft, give the usable draft. Otherwise give a clear explanation, a short '
         'example and a practical next step if useful. Do not imply that you know any real company’s data, '
         'staff, rules or decisions. Leave unknowns as placeholders in a draft. Never claim to access a system, '

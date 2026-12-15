@@ -575,6 +575,11 @@ def control(f, action, data):
     available = data['available_control']
     body = dict(expected_revision=data['revision'], action=action)
     if action in ('continue', 'pause'):
+        from apps.workflows.factory_progress import ACTIVE
+        running = (data.get('progress') or {}).get('status') in ACTIVE
+        if (action == 'pause') != running:
+            raise Unavailable('Background work is already running.' if running else
+                              'No background work is running on this item.')
         endpoint, available = work.background, data['actions']
         body = dict(expected_revision=data['revision'], enabled=action == 'continue')
         action_key = 'background'

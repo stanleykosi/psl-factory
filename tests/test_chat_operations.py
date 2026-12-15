@@ -75,6 +75,32 @@ def accounting(company, access, endpoint, params):
 
 
 class ReadContractTests(SimpleTestCase):
+    def test_chat_retries_only_transport_exceptions_and_never_file_downloads(self):
+        from http.client import IncompleteRead
+        from urllib.error import HTTPError, URLError
+        from apps.finance import book_observations
+
+        def read(error, names=('Account', 'Attachable')):
+            with patch.object(qb, 'build_opener') as builder, patch.object(book_observations, 'sleep'):
+                builder.return_value.open.side_effect = error
+                result, retry = book_observations._read_group(('sandbox', '123'), 'temporary-auth', names, None)
+                self.assertEqual(builder.return_value.open.call_count, 2 if retry else 1)
+                self.assertEqual(set(result), set(names))
+                return retry, result[names[0]]['error']
+
+        for error in [TimeoutError(), URLError(TimeoutError()), URLError(ConnectionResetError()), IncompleteRead(b'')]:
+            self.assertTrue(read(error)[0])
+        for code in [408, 502, 503, 504]:
+            self.assertEqual(read(HTTPError('', code, '', {}, None)), (True, 'transient'))
+        for code in [400, 401, 403, 404, 429]:
+            self.assertFalse(read(HTTPError('', code, '', {}, None))[0])
+        self.assertFalse(read(HTTPError('', 503, '', {'Retry-After': '60'}, None))[0])
+        with patch('adapters.quickbooks_files.inspect_page', side_effect=qb.Unavailable('timeout')) as external:
+            data, retry = book_observations._read_group(('sandbox', '123'), 'temporary-auth', ['files'], ('files', 1))
+        self.assertFalse(retry)
+        self.assertEqual(external.call_count, 1)
+        self.assertEqual(data['files'], {'error': 'timeout'})
+
     def test_batches_are_fixed_count_only_and_correlated_independently_of_order(self):
         def counts(names):
             return qb.batch_counts(('sandbox', '123'), 'temporary-auth', names)
@@ -515,6 +541,64 @@ class OperationTests(TestCase):
         rows = [{'account_id': '12'}, {'account_id': '99', 'label': 'Checking'}, {'total': True}]
         books._link_accounts([{'rows': rows}], {'12': '0038'})
         self.assertEqual([row.get('account_code') for row in rows], ['0038', '', None])
+
+    def test_interrupted_inventory_retries_only_the_failed_group_and_records_it_once(self):
+        self.connected()
+        failed = set()
+        def timeout_once(request):
+            jobs = json.loads(request.data)['BatchItemRequest']
+            if any(job['Query'].endswith(' from Account') for job in jobs) and not failed:
+                failed.update(job['Query'].rsplit(' ', 1)[-1] for job in jobs)
+                raise qb.Unavailable('timeout')
+            return batch_fixture(request)
+        self.batches.side_effect = timeout_once
+        summary = self.complete(self.ask('Show QuickBooks inventory'))
+        self.assertEqual(self.batches.call_count, 4)
+        self.assertEqual(self.transport.call_count, 1)
+        self.assertIn('26 QuickBooks record types', summary['answer'])
+        self.assertNotIn('Partial', summary['result']['status'])
+        read = Audit.objects.get(action='finance.quickbooks_chat_read')
+        self.assertEqual(set(read.data['retried']), failed)
+        self.assertFalse(read.data['unavailable'])
+        self.assertIn('Cached', self.ask('Show QuickBooks inventory')['result']['status'])
+        self.assertEqual(self.batches.call_count, 4)
+
+    def test_outage_is_not_an_empty_company_and_a_retry_uses_the_previous_view(self):
+        self.connected()
+        self.batches.side_effect = qb.Unavailable('timeout')
+        self.transport.side_effect = qb.Unavailable('timeout')
+        answer = self.complete(self.ask('What can you see in QuickBooks?'))
+        self.assertEqual((self.batches.call_count, self.transport.call_count), (6, 2))
+        self.assertIn('Unavailable', answer['result']['status'])
+        self.assertIn('unknown', answer['answer'])
+        self.assertEqual(answer['result']['metrics'], [])
+        self.assertEqual(answer['result']['links'], [])
+        self.assertFalse(AssistantBookCache.objects.exists())
+        self.transport.side_effect = accounting
+        self.batches.side_effect = batch_fixture
+        retry = self.complete(self.ask(answer['result']['suggestions'][0]))
+        self.assertIn('26 QuickBooks record types', retry['answer'])
+        self.assertNotIn('Unavailable', retry['result']['status'])
+
+    def test_guidance_accepts_a_plain_note_but_never_a_tool_or_untyped_extra(self):
+        self.connected()
+        from apps.agents import chat_guidance
+        note = {'answer': 'Check the oldest balances first.', 'note': 'Confirm disputed items.'}
+        with patch('adapters.openrouter.guidance', return_value=note):
+            answer = self.complete(self.ask('How can we improve collections?'))
+        self.assertIn('Confirm disputed items.', answer['answer'])
+        self.assertEqual(answer['result']['status'], 'No company records used')
+        for raw in [dict(note, tool={'name': 'lines'}), dict(note, note=['private']), dict(note, answer='')]:
+            with patch('adapters.openrouter.guidance', return_value=raw), self.assertRaises(ValidationError):
+                chat_guidance.handle(self.chat, 'How can we improve collections?', {}, str(uuid4()))
+        self.assertFalse(ReportAction.objects.exists())
+
+    def test_rate_limit_overrides_immediate_retry_advice_on_mixed_failures(self):
+        from apps.agents.chat_books import _missing
+        text = ' '.join(_missing({'errors': {'CashFlow': 'timeout', 'ProfitAndLoss': 'rate_limit'}}))
+        self.assertIn('unknown', text)
+        self.assertIn('in a minute', text)
+        self.assertNotIn('in a moment', text)
 
     def test_partial_failure_and_read_only_boundary(self):
         self.connected()

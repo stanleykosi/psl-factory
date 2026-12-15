@@ -1,12 +1,10 @@
 """P43 factory tests use native PostgreSQL services and explicitly synthetic providers."""
-import copy,json
 from datetime import timedelta
 from unittest.mock import patch
 from django.test import TestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection,transaction,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from apps.agents.models import CaseUpload
@@ -58,6 +56,16 @@ class FactoryMinutesTests(TestCase):
             c.execute("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename");names=[r[0] for r in c.fetchall()];result={}
             for n in names:c.execute('SELECT to_jsonb(t)::text FROM '+connection.ops.quote_name(n)+' t ORDER BY to_jsonb(t)::text');result[n]=c.fetchall()
             return result
+    def read_api(self, path, **params):
+        response = self.client.get(path, params)
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def post_api(self, path, body, status=200):
+        response = self.client.post(path, body, content_type='application/json')
+        self.assertEqual(response.status_code, status, response.content)
+        return response.json()
+
     def test_cited_extraction_human_confirmation_internal_minutes_and_action_owner(self):
         self.start();self.advance();r=flow.extraction(self.work);self.assertIsNotNone(r,self.work.finding)
         self.assertIn('Confirm the current delivery plan.',str(r.result));self.assertIsNone(r.result['proposals']['actions'][0]['owner_id']);self.assertFalse(Meeting.objects.filter(reference='FORMAL-1').exists())
@@ -72,39 +80,53 @@ class FactoryMinutesTests(TestCase):
         self.assertEqual(saved.status_code, 200, saved.content)
         self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         b=flow.document(self.work);self.assertIn('Review delivery plan and dependencies',str(b.version.payload));self.assertEqual(ActionItem.objects.get().current.status,'open');self.assertFalse(Publication.objects.exists());self.assertFalse(HumanTask.objects.filter(version=b.version).exists())
-        current = self.client.get(api).json()
+        before = self.rows()
+        current = self.read_api(api)
         self.assertEqual(current['document']['version_id'], b.version_id)
         self.assertEqual(current['document']['audience'], 'internal')
         self.assertIsNone(current['delivery'])
-        action = self.client.get(f'/api/v1/projects/{self.case.pk}/actions/{ActionItem.objects.get().pk}').json()
+        linked, = current['actions']
+        self.assertEqual((linked['id'], linked['reference'], linked['status']),
+                         (ActionItem.objects.get().pk, 'ACTION-1', 'open'))
+        action = self.read_api(f"/api/v1/projects/{self.case.pk}/actions/{linked['id']}")
         self.assertEqual(action['current']['status'], 'open')
+        self.assertEqual(before, self.rows())
         self.assertFalse(flow.verify(self.work,self.actor)['actions_completed']);self.assertFalse(flow.verify(self.work,self.actor)['scope_changed'])
-        self.client.force_login(self.actor);before=self.rows();response=self.client.get('/work/'+str(self.work.pk)+'/');self.assertContains(response,'Linked action-owner work');self.assertContains(response,'ACTION-1');self.assertEqual(before,self.rows())
         item=ActionItem.objects.get();change_action(self.actor,self.case.pk,item.pk,'complete',self.notes.pk,'Done by current owner',rev(self.case),1)
         with self.assertRaises(ValidationError):flow.verify(self.work,self.actor)
         with self.assertRaises(DatabaseError),transaction.atomic():FactoryWork.objects.filter(pk=self.work.pk).update(status='verified')
         self.assertTrue(flow.projection(self.actor,self.work)['readiness_changed'])
-        self.assertContains(self.client.get('/?queue=exceptions'),'FORMAL-1')
-        self.assertContains(self.client.get('/?queue=needs_me'),'FORMAL-1')
-        self.assertNotContains(self.client.get('/?queue=verified'),'FORMAL-1')
+        # Later changes stay visible on the work. The historical queue keeps the original verification.
+        self.assertIsNone(self.read_api(api)['document'])
+        for queue in ('exceptions', 'needs_me', 'verified'):
+            listing = self.read_api('/api/v1/work', queue=queue, project=str(self.case.pk), line=flow.DEFINITION)
+            self.assertFalse(listing['deferred'])
+            if queue == 'verified':
+                row, = listing['items']
+                self.assertEqual((row['id'], row['reference']), (self.work.pk, 'FORMAL-1'))
+                self.assertIn('Actions changed', row['status_label'])
+                self.assertIsNotNone(row['verified_at'])
+            else:
+                self.assertEqual(listing['items'], [])
+
     def test_line_stations_walk_from_the_minutes_records(self):
         """6 Dec 2026: the work page's own stations (LINE-pmo-minutes) from fresh to verified, and the next step per reader."""
         from .line_station_helpers import walk
         self.start()
         current, rows, _, other = walk(self, self.actor, self.work)
-        self.assertEqual((current, rows['confirm']), ('suggest', 'todo'))
-        self.assertEqual(other['text'], 'Tola is suggesting decisions and actions from the notes. Nothing is needed from you now.')
+        self.assertEqual((current, rows['actions']), ('meeting', 'todo'))
+        self.assertEqual(other['text'], 'Tola is reading the meeting notes. Nothing is needed from you now.')
         self.advance()
         current, rows, mine, other = walk(self, self.actor, self.work)
-        self.assertEqual((current, rows['suggest']), ('confirm', 'done'))
-        self.assertEqual((mine['for_you'], mine['text']), (True, 'Confirm the meeting’s decisions and actions.'))
-        self.assertEqual((mine['target'], mine['button']), ('minutes', 'Go to the minutes'))
+        self.assertEqual((current, rows['meeting']), ('actions', 'done'))
+        self.assertEqual((mine['for_you'], mine['text']), (True, 'Check Tola’s decisions and actions, then confirm them.'))
+        self.assertEqual((mine['target'], mine['button']), ('minutes', 'Go to the decisions and actions'))
         self.assertEqual((other['for_you'], other['target']), (False, None))
         self.assertEqual(other['text'], 'Waiting for the person who records meetings to confirm the decisions and actions.')
         self.confirm();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         current, rows, mine, _ = walk(self, self.actor, self.work)
         self.assertIsNone(current)
-        self.assertEqual(rows, {'suggest': 'done', 'confirm': 'done', 'draft': 'done', 'review': 'skipped', 'publish': 'skipped', 'verify': 'done'})
+        self.assertEqual(rows, {'meeting': 'done', 'actions': 'done', 'draft': 'done', 'review': 'skipped', 'send': 'skipped'})
         self.assertEqual((mine['for_you'], mine['text']), (False, 'Done. Nothing more is needed on this line.'))
     def test_missing_owner_deadline_remain_explicit_and_do_not_invent_approval_chain(self):
         self.start();self.confirm(False);self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
@@ -161,52 +183,61 @@ class FactoryMinutesTests(TestCase):
         self.work.refresh_from_db()
         self.assertGreater(progress.available_at, timezone.now())
         self.assertFalse(HumanTask.objects.filter(version=draft.version).exists())
-        decision_url = f'/work/{self.work.pk}/decision/'
-        command = {'action': 'request_review', 'revision': self.work.revision, 'case_revision': rev(self.case),
-                   'version': draft.version_id}
+        api = f'/api/v1/work/{self.work.pk}'
+        request_url = api + '/minutes/review-request'
         self.client.force_login(self.actor)
-        response = self.client.get(decision_url)
-        self.assertContains(response, 'Draft ready for review')
-        self.assertContains(response, 'Send for review')
-        self.assertNotContains(response, 'Approve exact outward minutes')
-        for invalid in ({'version': ''}, {'version': draft.version_id + 1}, {'revision': self.work.revision - 1},
-                        {'case_revision': command['case_revision'] - 1}, {'version': [draft.version_id] * 2}):
-            self.assertEqual(self.client.post(decision_url, command | invalid).status_code, 200)
+        panel = self.read_api(api + '/minutes')
+        self.assertEqual(panel['document']['version_id'], draft.version_id)
+        self.assertTrue(panel['document']['can_request_review'])
+        self.assertFalse(panel['review']['can_review'])
+        self.assertEqual(panel['review']['verdicts'], [])
+        command = {'expected_revision': panel['expected_revision'], 'case_revision': panel['case_revision'],
+                   'version_id': draft.version_id}
+        for invalid in ({'version_id': ''}, {'version_id': draft.version_id + 1},
+                        {'expected_revision': 0}, {'case_revision': 0}, {'version_id': [draft.version_id] * 2}):
+            self.post_api(request_url, command | invalid, 422)
             self.assertFalse(HumanTask.objects.filter(version=draft.version).exists())
 
         reader = get_user_model().objects.create_user('minutes-draft-read-only')
         for action in ('case.read', 'factory.read', 'meeting.read'):
             Grant.objects.create(case=self.case, user=reader, action=action)
         self.client.force_login(reader)
-        self.assertNotContains(self.client.get(decision_url), 'Send for review')
-        self.assertEqual(self.client.post(decision_url, command).status_code, 403)
+        self.assertIsNone(self.read_api(api + '/minutes')['document'])
+        self.post_api(request_url, command, 403)
         self.assertFalse(HumanTask.objects.filter(version=draft.version).exists())
 
         self.client.force_login(self.actor)
-        self.assertRedirects(self.client.post(decision_url, command), decision_url, fetch_redirect_response=False)
+        # Only the request tolerates background bookkeeping drift. The exact draft is still mandatory.
+        self.post_api(request_url, command | {'expected_revision': 1, 'case_revision': 1})
         task = HumanTask.objects.get(version=draft.version)
         self.assertEqual((task.status, task.created_by), ('open', self.actor))
         self.assertFalse(Publication.objects.exists())
         progress.refresh_from_db()
         self.assertLessEqual(progress.available_at, timezone.now())
-        self.assertNotContains(self.client.get(decision_url), 'Send for review')
-        self.assertContains(self.client.post(decision_url, command | {'case_revision': rev(self.case)}),
-                            'Review was already requested')
+        self.assertFalse(self.read_api(api + '/minutes')['document']['can_request_review'])
+        duplicate = self.post_api(request_url, command | {'case_revision': rev(self.case)}, 422)
+        self.assertIn('Review was already requested', duplicate['message'])
         self.assertEqual(HumanTask.objects.filter(version=draft.version).count(), 1)
         drain_to('waiting')
         self.work.refresh_from_db()
-        approve = {'action': 'review', 'revision': self.work.revision, 'case_revision': rev(self.case),
-                   'version': draft.version_id, 'verdict': 'approve', 'note': 'Reviewed this exact client draft.'}
-        Grant.objects.create(case=self.case, user=reader, action='document.review_controlled')
+        approve = {'kind': 'document', 'expected_revision': self.work.revision, 'case_revision': rev(self.case),
+                   'version_id': draft.version_id, 'verdict': 'approve', 'note': 'Reviewed this exact client draft.'}
+        for action in ('document.read', 'document.review_controlled'):
+            Grant.objects.create(case=self.case, user=reader, action=action)
         self.client.force_login(reader)
-        response = self.client.get(decision_url)
-        self.assertNotContains(response, 'Approve exact outward minutes')
-        self.assertNotContains(response, 'Return for correction')
-        self.assertEqual(self.client.post(decision_url, approve).status_code, 403)
+        panel = self.read_api(api + '/minutes')
+        self.assertEqual(panel['document']['version_id'], draft.version_id)
+        self.assertFalse(panel['review']['can_review'])
+        self.assertEqual(panel['review']['verdicts'], [])
+        self.post_api(api + '/reviews', approve, 403)
         self.assertFalse(draft.version.reviews.exists())
 
         self.client.force_login(self.actor)
-        self.assertRedirects(self.client.post(decision_url, approve), decision_url, fetch_redirect_response=False)
+        self.post_api(api + '/reviews', approve | {'case_revision': approve['case_revision'] - 1}, 409)
+        self.post_api(api + '/reviews', approve | {'expected_revision': self.work.revision - 1}, 422)
+        self.assertFalse(draft.version.reviews.exists())
+        reviewed = self.post_api(api + '/reviews', approve)
+        self.assertEqual(reviewed['review_id'], draft.version.reviews.get().pk)
         progress.refresh_from_db()
         self.assertLessEqual(progress.available_at, timezone.now())
         drain_to('finished')
@@ -222,27 +253,22 @@ class FactoryMinutesTests(TestCase):
 
     def test_start_upload_connects_exact_notes_and_original_source_authority(self):
         self.client.force_login(self.actor)
-        path = reverse('factory_create') + '?definition=' + flow.DEFINITION + '&case=' + str(self.case.pk)
-        self.assertContains(self.client.get(path), 'Upload meeting notes')
-        command = {'definition': flow.DEFINITION, 'case': self.case.pk, 'key': 'sample-notes-upload',
-                   'reference': 'SAMPLE-NEW-MINUTES', 'revision': rev(self.case), 'audience': 'internal',
-                   'template_id': self.template.pk, 'meeting_version_id': ''}
+        api = f'/api/v1/projects/{self.case.pk}/minutes/intake'
+        upload_command = {'idempotency_key': 'sample-notes-upload', 'case_revision': rev(self.case),
+                          'audience': 'internal', 'template_id': self.template.pk, 'background': 'false'}
         raw = b'Confirm the current delivery plan.\nInvestigate the dependency before the next review.'
 
         def notes():
             return SimpleUploadedFile('sample-meeting-notes.txt', raw, 'text/plain')
 
         with patch('adapters.case_uploads.put') as store:
-            invalid = self.client.post(path, {**command, 'evidence_id': self.notes.pk, 'notes_file': notes()})
-            self.assertContains(invalid, 'Select existing notes or upload one notes file.')
-            self.assertFalse(CaseUpload.objects.exists())
-            store.assert_not_called()
-            api = f'/api/v1/projects/{self.case.pk}/minutes/intake'
-            upload_command = {'idempotency_key': command['key'], 'case_revision': command['revision'],
-                              'audience': command['audience'],
-                              'template_id': command['template_id'], 'background': 'false'}
+            missing = self.client.post(api, upload_command)
+            self.assertEqual(missing.status_code, 422, missing.content)
+            self.assertIn('notes_file', {f['name'] for f in missing.json()['fields']})
             rejected = self.client.post(api, {**upload_command, 'evidence_id': self.notes.pk, 'notes_file': notes()})
             self.assertEqual(rejected.status_code, 422, rejected.content)
+            self.assertIn('evidence_id', {f['name'] for f in rejected.json()['fields']})
+            self.assertFalse(CaseUpload.objects.exists())
             store.assert_not_called()
             accepted = self.client.post(api, {**upload_command, 'notes_file': notes()})
             self.assertEqual(accepted.status_code, 200, accepted.content)
@@ -253,9 +279,16 @@ class FactoryMinutesTests(TestCase):
             self.assertEqual((selection['evidence_id'], evidence.body), (evidence.pk, raw.decode()))
             self.assertTrue(Audit.objects.filter(case=self.case, action=flow.UPLOADED_NOTES_AUDIT,
                                                 data__upload=upload.pk, data__file_sha256=upload.sha256).exists())
-            repeat = self.client.post(path, {**command, 'notes_file': notes()})
-            self.assertEqual(repeat.status_code, 302, repeat.content)
-            self.assertIn(reverse('factory_detail', args=[self.work.pk]), repeat.url)
+            panel = self.read_api(f'/api/v1/work/{self.work.pk}/minutes')
+            self.assertEqual((panel['notes']['source'], panel['notes']['filename']), ('upload', upload.name))
+            # A second new-meeting request derives a different reference and points back to the existing work.
+            repeat = self.client.post(api, {**upload_command, 'notes_file': notes()})
+            self.assertEqual(repeat.status_code, 409, repeat.content)
+            self.assertEqual(repeat.json()['next'], {'action': 'open_work', 'work_id': self.work.pk})
+            same = flow.start_uploaded(self.actor, self.case.pk, self.work.key, self.work.request['reference'],
+                                       dict(self.data, evidence_id=None), upload_command['case_revision'], notes())
+            self.assertEqual(same.pk, self.work.pk)
+            self.assertEqual(FactoryWork.objects.filter(case=self.case, definition=flow.DEFINITION).count(), 1)
             store.assert_called_once_with(upload.key, raw)
         self.advance()
         self.assertIsNotNone(flow.extraction(self.work), self.work.finding)
@@ -263,6 +296,8 @@ class FactoryMinutesTests(TestCase):
         Grant.objects.filter(case=self.case, user=self.actor, action='evidence.add').update(active=False)
         with self.assertRaises(PermissionDenied):
             flow.source(self.work, self.actor)
+        self.assertEqual(self.client.get(f'/api/v1/work/{self.work.pk}/minutes').status_code, 403)
+
     def test_scoped_source_denial_and_hostile_attribution_do_not_create_meeting(self):
         self.start();self.advance();fields=self.fields();fields['decisions'][0]['evidence_id']=self.owner.pk
         with self.assertRaises(ValidationError):self.confirm(fields=fields)
@@ -296,7 +331,7 @@ class FactoryMinutesTests(TestCase):
         }, content_type='application/json')
         self.assertEqual(started.status_code, 200, started.content)
         self.work = FactoryWork.objects.get(pk=started.json()['work_id'])
-        self.meeting_reference = self.work.request['reference']  # derived from the project, not typed
+        self.assertEqual(self.work.request['reference'], 'MTG-001')
         api = f'/api/v1/work/{self.work.pk}'
         self.advance()
         panel = self.client.get(api + '/minutes').json()
@@ -319,14 +354,15 @@ class FactoryMinutesTests(TestCase):
         }, content_type='application/json')
         self.assertEqual(review_requested.status_code, 200, review_requested.content)
         self.assertTrue(HumanTask.objects.filter(version=b.version,status='open').exists())
-        decision_url=f'/work/{self.work.pk}/decision/'
-        self.assertContains(self.client.get(decision_url),'Approve exact outward minutes')
+        self.assertIn('approve', self.read_api(api + '/minutes')['review']['verdicts'])
         self.work.refresh_from_db()
         reviewed = self.client.post(api + '/reviews', {'kind': 'document', 'version_id': b.version_id,
             'expected_revision': self.work.revision, 'case_revision': rev(self.case), 'verdict': 'approve',
             'note': 'Checked exact outward minutes and recipients'}, content_type='application/json')
         self.assertEqual(reviewed.status_code, 200, reviewed.content)
-        self.assertNotContains(self.client.get(decision_url),'Approve exact outward minutes')
+        approved = self.read_api(api + '/minutes')['review']
+        self.assertFalse(approved['can_review'])
+        self.assertEqual(approved['history'][-1]['id'], reviewed.json()['review_id'])
         factory.run_until_wait(self.work.pk, adapter=RefusedDelivery())
         panel = self.client.get(api + '/minutes').json()
         self.assertEqual(panel['delivery']['state'], 'held', panel)
@@ -338,11 +374,12 @@ class FactoryMinutesTests(TestCase):
         self.assertEqual(retried.status_code, 200, retried.content)
         self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         proof=flow.verify(self.work,self.actor);self.assertEqual(len(proof['receipt_ids']),2);self.assertEqual(Publication.objects.get().factory_source_id,self.work.source_head_id);self.assertEqual(ActionItem.objects.get().current.status,'open')
-        recovery=f'/work/{self.work.pk}/recovery/'
-        page=self.client.get(recovery)
-        self.assertContains(page,'Delivery by recipient')
-        self.assertEqual({row['receipt'].pk for row in page.context['delivery']},set(proof['receipt_ids']))
-        panel = self.client.get(api + '/minutes').json()
+        recipients = flow.delivery_readback(self.work, self.actor)
+        self.assertEqual({row['receipt'].pk for row in recipients}, set(proof['receipt_ids']))
+        panel = self.read_api(api + '/minutes')
+        delivered = panel['delivery']['recipients']
+        self.assertEqual({row['name'] for row in delivered}, {self.recipient.username, second.username})
+        self.assertTrue(all(row['status'] == 'Delivered' and row['recorded_at'] for row in delivered))
         self.assertEqual(panel['delivery']['job_id'], original_job)
         self.assertEqual({row['receipt_id'] for row in panel['delivery']['recipients']}, set(proof['receipt_ids']))
         refused = self.client.post(api + '/minutes/delivery', {
@@ -352,15 +389,24 @@ class FactoryMinutesTests(TestCase):
         self.assertEqual(refused.status_code, 422, refused.content)
         self.assertEqual(Publication.objects.count(), 1)
         Grant.objects.filter(case=self.case,user=self.actor,action='document.read').update(active=False)
-        self.assertNotContains(self.client.get(recovery),'Delivery by recipient')
-        self.assertIsNone(self.client.get(api + '/minutes').json()['delivery'])
+        self.assertEqual(flow.delivery_readback(self.work, self.actor), [])
+        restricted = self.read_api(api + '/minutes')
+        self.assertIsNone(restricted['delivery'])
+        self.assertIsNone(restricted['document'])
+
     def test_source_correction_preserves_old_minutes_budget_and_action_history(self):
         self.start();self.confirm();self.advance();before=self.work.budget_used;old=flow.document(self.work);item=ActionItem.objects.get()
         change_action(self.actor,self.case.pk,item.pk,'start',self.notes.pk,'Owner begins work',rev(self.case),1)
         self.data['meeting_version_id']=old.meeting.current_id
         flow.correct(self.actor,self.work.pk,self.work.revision,rev(self.case),self.data,'Rebuild the changed native action snapshot');self.work.refresh_from_db();fields=self.fields();fields['actions']=[];fields['existing_action_ids']=[item.pk]
         self.confirm(fields=fields);self.advance();new=flow.document(self.work)
-        self.assertEqual(self.work.status,'verified',self.work.finding);self.assertNotEqual(new.version_id,old.version_id);self.assertEqual(new.version.document_id,old.version.document_id);self.assertGreater(self.work.budget_used,before);self.assertEqual(ActionItem.objects.count(),1);self.assertEqual(MeetingVersion.objects.filter(meeting__reference=self.meeting_reference).count(),2)
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
+        self.assertNotEqual(new.version_id, old.version_id)
+        self.assertEqual(new.version.document_id, old.version.document_id)
+        self.assertGreater(self.work.budget_used, before)
+        self.assertEqual(ActionItem.objects.count(), 1)
+        self.assertEqual(new.meeting_id, old.meeting_id)
+        self.assertEqual(MeetingVersion.objects.filter(meeting_id=old.meeting_id).count(), 2)
     def test_cancel_restart_retains_spent_allowance_and_extraction(self):
         self.start();self.advance();before=self.work.budget_used;r=flow.extraction(self.work)
         factory.manage(self.actor,self.work.pk,self.work.revision,'cancel');factory.run_once(self.work.pk);self.work.refresh_from_db();self.assertEqual(self.work.status,'cancelled')
@@ -396,31 +442,36 @@ class FactoryMinutesTests(TestCase):
         self.start(True);self.confirm();self.advance();old=flow.document(self.work);item=ActionItem.objects.get()
         legacy_task = request_review(self.actor, self.case.pk, old.version_id, rev(self.case))
         self.client.force_login(self.actor)
-        decision_url = f'/work/{self.work.pk}/decision/'
-        command = {'action': 'review', 'revision': self.work.revision, 'case_revision': rev(self.case),
-                   'version': old.version_id, 'verdict': 'return', 'note': 'Correct attribution before outward distribution'}
-        decision = self.client.get(decision_url)
-        self.assertContains(decision, 'Approve exact outward minutes')
-        self.assertNotContains(decision, 'Send for review')
-        self.assertNotContains(decision, 'Return for correction')
-        self.assertContains(decision, 'Returning this draft requires separate review authority.')
-        self.assertContains(self.client.post(decision_url, command), 'D05.decision_action_matrix')
+        api = f'/api/v1/work/{self.work.pk}'
+        command = {'kind': 'document', 'expected_revision': self.work.revision, 'case_revision': rev(self.case),
+                   'version_id': old.version_id, 'verdict': 'return', 'note': 'Correct attribution before outward distribution'}
+        decision = self.read_api(api + '/minutes')
+        self.assertFalse(decision['document']['can_request_review'])
+        self.assertEqual(decision['review']['verdicts'], ['approve'])
+        refused = self.post_api(api + '/reviews', command, 422)
+        self.assertIn('D05.decision_action_matrix', refused['message'])
         self.assertFalse(old.version.reviews.exists())
         self.assertFalse(Publication.objects.exists())
 
         artifact(self.actor, self.case, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
                  {'rules': [{'role': 'PMO Lead', 'actions': ['return']}]}, self.owner)
         command['case_revision'] = rev(self.case)
-        self.assertContains(self.client.get(decision_url), 'Return for correction')
-        self.assertRedirects(self.client.post(decision_url, command), decision_url, fetch_redirect_response=False)
+        self.assertIn('return', self.read_api(api + '/minutes')['review']['verdicts'])
+        returned = self.post_api(api + '/reviews', command)
+        self.assertEqual(returned['review_id'], old.version.reviews.get().pk)
         self.assertEqual(old.version.reviews.get().verdict, 'return')
         legacy_task.refresh_from_db()
         self.assertEqual(legacy_task.status, 'returned')
-        self.assertNotContains(self.client.get(decision_url), 'Return for correction')
-        self.data['meeting_version_id']=old.meeting.current_id
-        # A return now sends the work back to the PM's confirmation by itself (line 8); no manual correction step.
+        # A return sends the work back to the PM while preserving earlier commitments.
         self.work.refresh_from_db()
-        response=self.client.get('/work/'+str(self.work.pk)+'/');self.assertContains(response,'Retain or link existing commitments')
+        correction = self.read_api(api + '/minutes')
+        self.assertEqual(correction['review']['verdicts'], [])
+        self.assertEqual(correction['predecessor_id'], old.meeting.current_id)
+        self.assertEqual(correction['returned']['note'], command['note'])
+        self.assertTrue(correction['can_confirm'])
+        self.assertIsNone(correction['document'])
+        options = self.read_api(api + '/minutes/action-options')
+        self.assertEqual(options['linked_action_ids'], [item.pk])
         before=MeetingVersion.objects.filter(meeting__reference='FORMAL-1').count()
         with self.assertRaisesRegex(ValidationError,'Retain existing action ID'):self.confirm()
         self.assertEqual(MeetingVersion.objects.filter(meeting__reference='FORMAL-1').count(),before);self.assertEqual(ActionItem.objects.count(),1)
@@ -428,19 +479,48 @@ class FactoryMinutesTests(TestCase):
         self.confirm(fields=fields);self.advance();new=flow.document(self.work)
         self.assertNotEqual(new.version_id,old.version_id);self.assertFalse(new.version.reviews.exists());self.assertFalse(Publication.objects.exists());self.assertEqual(ActionItem.objects.count(),1)
         self.assertFalse(HumanTask.objects.filter(version=new.version).exists())
-        self.assertContains(self.client.get(decision_url), 'Send for review')
+        revised = self.read_api(api + '/minutes')
+        self.assertTrue(revised['document']['can_request_review'])
+        self.assertEqual(revised['document']['version_id'], new.version_id)
+        self.assertEqual(revised['review']['history'][0]['id'], returned['review_id'])
+
     def test_http_intake_confirmation_and_closed_commands(self):
         self.client.force_login(self.actor)
-        response=self.client.get('/factory/new/',{'definition':flow.DEFINITION,'case':str(self.case.pk)});self.assertContains(response,'Record formal minutes')
-        payload={'definition':flow.DEFINITION,'key':'HTTP-1','reference':'HTTP-MEETING','revision':rev(self.case),'case':str(self.case.pk),'audience':'internal','evidence_id':self.notes.pk,'template_id':self.template.pk,'background':'on'}
-        response=self.client.post('/factory/new/?definition='+flow.DEFINITION,payload);self.assertEqual(response.status_code,302)
-        self.work=FactoryWork.objects.get(request__reference='HTTP-MEETING');url='/work/'+str(self.work.pk)+'/'
-        self.assertEqual(self.work.background_progress.status,'queued')
-        from .test_factory_minutes_console import FactoryMinutesConsoleTests
-        page=self.client.get(url);data=FactoryMinutesConsoleTests.browser_payload(self,page);data.update(kind='status',occurred_at='2026-11-06T09:30:00',purpose='Human-confirmed plan',summary='Actual meeting summary',note='Human checked actual attribution',**{'decisions-0-text':'Confirm the plan','commitments-0-reference':'ACTION-1','commitments-0-description':'Investigate dependency','commitments-0-reason':'Actual human commitment'})
-        response=self.client.post(url,data);self.assertEqual(response.status_code,302)
-        self.work.refresh_from_db();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
-        before=self.rows();response=self.client.post(url,{'action':'confirm','revision':1,'case_revision':1,'fields':json.dumps(self.fields()),'inject_owner':str(self.actor.pk)});self.assertEqual(response.status_code,200);self.assertEqual(ActionItem.objects.count(),1)
+        line = next(row for row in self.read_api('/api/v1/lines')['items'] if row['key'] == flow.DEFINITION)
+        self.assertTrue(line['can_submit_via_api'])
+        sources = self.read_api(f'/api/v1/projects/{self.case.pk}/intake-sources',
+                                line=flow.DEFINITION, field='data.evidence_id')
+        self.assertIn(self.notes.pk, {item['id'] for item in sources['items']})
+        started = self.post_api(line['submit_url'], {
+            'line': flow.DEFINITION, 'case_id': str(self.case.pk), 'case_revision': sources['case_revision'],
+            'idempotency_key': 'HTTP-1', 'reference': 'HTTP-MEETING', 'background': True, 'intake': {'data': self.data},
+        })
+        self.work = FactoryWork.objects.get(pk=started['work_id'])
+        self.assertEqual(self.work.request['reference'], 'HTTP-MEETING')
+        self.assertEqual(started['background'], 'queued')
+        self.assertEqual(self.work.background_progress.status, 'queued')
+        url = f'/api/v1/work/{self.work.pk}/minutes'
+        panel = self.read_api(url)
+        self.assertTrue(panel['can_confirm'])
+        fields = self.fields()
+        fields.update(purpose='Human-confirmed plan', summary='Actual meeting summary', note='Human checked actual attribution')
+        fields['decisions'][0]['text'] = 'Confirm the plan'
+        fields['actions'][0].update(description='Investigate dependency', reason='Actual human commitment')
+        command = {key: panel[key] for key in ('expected_revision', 'case_revision', 'extraction_id')}
+        command['minutes'] = fields
+        rejected = self.post_api(url + '/confirmation', command | {'inject_owner': self.actor.pk}, 422)
+        self.assertEqual(rejected['code'], 'invalid_input')
+        self.assertFalse(ActionItem.objects.exists())
+        self.post_api(url + '/confirmation', command)
+        self.advance()
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
+        self.assertEqual(self.read_api(url)['meeting']['summary'], fields['summary'])
+        before = self.rows()
+        self.post_api(url + '/confirmation', command | {'inject_owner': self.actor.pk}, 422)
+        self.post_api(url + '/confirmation', command, 409)
+        self.assertEqual(ActionItem.objects.count(), 1)
+        self.assertEqual(self.rows(), before)
+
     def test_current_owner_grant_and_stale_human_commands(self):
         self.start();old=self.work.revision;self.advance()
         with self.assertRaises(ValidationError):flow.confirm(self.actor,self.work.pk,old,rev(self.case),self.fields(),None)

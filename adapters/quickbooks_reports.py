@@ -5,11 +5,11 @@ enter a chat turn. Preserve missing values independently of explicit zero amount
 """
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from http.client import HTTPException
+from http.client import HTTPException, IncompleteRead
 import json
 import re
 from time import monotonic
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import build_opener, ProxyHandler, Request
 
@@ -105,7 +105,16 @@ def _json_response(request):
     except HTTPError as error:
         error.close()
         code = {401: 'reconnect', 403: 'not_permitted', 429: 'rate_limit', 400: 'unsupported'}.get(error.code)
+        if error.code in (408, 502, 503, 504) and not (error.headers and error.headers.get('Retry-After')):
+            code = 'transient'
         raise Unavailable(code or 'unavailable') from None
+    except (URLError, TimeoutError, ConnectionError, IncompleteRead) as error:
+        reason = error.reason if isinstance(error, URLError) else error
+        if isinstance(reason, TimeoutError):
+            raise Unavailable('timeout') from None
+        if isinstance(reason, (ConnectionError, IncompleteRead)):
+            raise Unavailable('transient') from None
+        raise Unavailable('unavailable') from None
     except (OSError, HTTPException, ValueError, RecursionError):
         raise Unavailable('unavailable') from None
 

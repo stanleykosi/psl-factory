@@ -1,3 +1,7 @@
+## 15 December 2026 · Presenting a complete reading
+
+Use docs/runbooks/agent-chat-demo.md. Check coverage on the opening question. If Intuit limits requests, wait at least one minute. A missing statement or source means its value is unknown. Demonstrate the issue workflow with two assigned people on disposable records. In production, stop before committing customer work. Never use Resume or Continue to bypass an unresolved delivery. Reconcile the original receipt.
+
 ## 15 December 2026 · Brief leadership and verify the next step
 
 After a monthly QuickBooks summary, try “What should I tell the CEO?” and “Give me the short version”. Check the provisional label, month and gaps. Do not share unreviewed amounts as final. For verified delivery with changed evidence, use “Reassess delivery evidence” with the work number. Only the current manager with the relevant rights can confirm a new review. The chat preserves the earlier record and does not deploy anything.

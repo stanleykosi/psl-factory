@@ -139,6 +139,13 @@ const day = (iso: string | null) => (iso ? formatDate(iso) : 'No date');
 
 /** A date field's "2026-12-09T14:30" as the instant the server wants; '' stays ''. */
 export const instant = (local: string) => (local ? new Date(local).toISOString() : '');
+
+/** Show the saved instant in the same browser clock used by the date field. */
+export function meetingMinute(saved: string): string {
+  const date = new Date(saved);
+  if (!Number.isFinite(date.getTime())) return '';
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
 /** A due day as the end of that working day. */
 export const dueInstant = (iso: string) => (iso ? new Date(`${iso}T17:00:00`).toISOString() : null);
 

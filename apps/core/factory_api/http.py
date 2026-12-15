@@ -21,6 +21,10 @@ FORMATS = FormatChecker()
 
 @FORMATS.checks('date-time')
 def _check_datetime(value):
+    # A nullable date-time (e.g. an open-ended policy) uses JSON null.
+    # The schema's type constraint still rejects null for a required instant.
+    if value is None:
+        return True
     if not isinstance(value, str) or ('T' not in value and 't' not in value and ' ' not in value):
         return False
     try:

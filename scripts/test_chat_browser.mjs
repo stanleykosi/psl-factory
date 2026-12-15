@@ -59,6 +59,12 @@ const date = new Intl.DateTimeFormat('en-GB', {timeZone:'Africa/Lagos',month:'lo
 const stamp = new Date();
 const lastMonth = date.format(new Date(Date.UTC(stamp.getUTCFullYear(), stamp.getUTCMonth() - 1, 15)));
 async function screen(label) {
+  if (label === 'home' || (label === 'briefing' && !small)) {
+    const portrait = page.locator(small ? '.as__idle:visible' : '.as__pose img:visible');
+    await portrait.waitFor({state:'visible', timeout:10000});
+    await portrait.evaluate(async image => { await image.decode(); });
+    assert((await portrait.getAttribute('src')).startsWith('/agents/' + agent + '-'));
+  }
   if (live) return;
   await page.screenshot({path:'/tmp/qa-' + agent + '-' + (small?'phone-':'') + label + '.png', animations:'disabled'});
 }
@@ -278,6 +284,7 @@ try {
   const priority=await ask('priorities','What do I have left to do?',/checked|briefing/i,'briefing');
   assert(priority.reply.result.metrics.length>=2);
   output('priority coverage',{complete:priority.reply.result.status==='Checked'});
+  if (live) assert.equal(priority.reply.result.status, 'Checked', 'priorities missing one or more sources');
   await screen('briefing');
   if(audio) await dictate(true);
   if(agent==='chidi'){

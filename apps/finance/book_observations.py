@@ -6,6 +6,8 @@ company and consent generation. Project or employee details never enter an LLM p
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import json
+from random import uniform
+from time import sleep
 
 from cryptography.fernet import InvalidToken
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -90,9 +92,20 @@ def _count_group(company, token, names):
 
 
 def _read_group(company, token, names, single):
-    if single is not None:
-        return {names[0]: _request(company, token, single)}
-    return _count_group(company, token, names)
+    """One retry of a fixed, read-only operation after a transient transport failure."""
+    def attempt():
+        if single is not None:
+            return {names[0]: _request(company, token, single)}
+        return _count_group(company, token, names)
+
+    result = attempt()
+    # A partially returned batch has independent answers. Never repeat successes or guess a missing count.
+    retry = ((single is None or single[0] != 'files') and result and
+             all(packet.get('error') in ('transient', 'timeout') for packet in result.values()))
+    if retry:
+        sleep(uniform(0.15, 0.35))
+        result = attempt()
+    return result, bool(retry)
 
 
 def _groups(missing, requests):
@@ -138,6 +151,7 @@ def observe(conversation, requests, *, fresh=False, cache_only=False):
         # The caller can hold the conversation lock. Never renew a token, contact
         # the provider or audit an incomplete attempt on that connection.
         raise ReadRequired
+    retried = []
     if missing:
         token = connection.access_token(home, config, str(grant.generation))
         company = config['environment'], config['realm']
@@ -145,7 +159,10 @@ def observe(conversation, requests, *, fresh=False, cache_only=False):
             tasks = [pool.submit(_read_group, company, token, names, single)
                      for names, single in _groups(missing, requests)]
             for task in tasks:
-                for name, packet in task.result().items():
+                packets, repeated = task.result()
+                if repeated:
+                    retried.extend(packets)
+                for name, packet in packets.items():
                     results[name] = dict(packet, key=keys[name], at=timezone.now().isoformat())
     if access(conversation)[3] != pin:
         raise PermissionDenied
@@ -162,7 +179,7 @@ def observe(conversation, requests, *, fresh=False, cache_only=False):
         AssistantBookCache.objects.filter(expires_at__lte=now).delete()
     event(conversation.actor, home, 'finance.quickbooks_chat_read', conversation=str(conversation.pk),
           operations=[list(req) for req in requests.values()], refreshed=len(missing),
-          unavailable=[name for name, item in results.items() if 'error' in item])
+          retried=retried, unavailable=[name for name, item in results.items() if 'error' in item])
     return dict(pin=pin, as_of=min(packet['at'] for packet in results.values()),
                 cached=len(results) - len(missing), sample=config['environment'] == 'sandbox',
                 data={name: results[name]['data'] for name in requests if 'data' in results[name]},

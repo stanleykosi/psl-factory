@@ -484,7 +484,7 @@ function WorkspaceSteps({ id, item, workspace, page }: { id: string; item: WorkI
       />
     );
     return inDrawer ? (
-      <Drawer title={open.step.label} onClose={() => (formClose.current ? formClose.current() : close(token))}>
+      <Drawer key={token} title={open.step.label} onClose={() => (formClose.current ? formClose.current() : close(token))}>
         {shown}
       </Drawer>
     ) : (
