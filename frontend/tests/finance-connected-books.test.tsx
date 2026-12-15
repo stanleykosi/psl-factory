@@ -110,6 +110,42 @@ it('requires a sales file, supporting note and explicit review before replacing 
   expect(accept.disabled).toBe(false);
 });
 
+it('refreshes the books in place after approval and prepares a changed draft only on request',async()=>{
+  setCsrfToken('test');
+  const writes:unknown[]=[];
+  const open=vi.fn();
+  let views=0;
+  vi.stubGlobal('fetch',async(req:Request)=>{
+    if(req.url.includes('/coordinate/')) {
+      if (req.method==='POST') {
+        writes.push(await req.json());
+        return reply({state:'queued',revision:5,edition:null,priority:[],message:'Checking inputs'});
+      }
+      return reply({state:writes.length===1?'approved':'draft',revision:6,
+        edition:writes.length===1?48:49,priority:[],message:'Finished'});
+    }
+    views++;
+    return reply({inputs:[{...inputs[0],version:2,prior:'29',count:1,status:'received'}],checks:[],
+      corrects:'48',books:{...books,message:views===1?'Earlier reading':'Refreshed reading'}});
+  });
+  render(<Generate {...props} prior={48} open={open} kind="forecast"/>);
+  expect(await screen.findByText(/The signed copy stays in report history/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Refresh books'}));
+  expect(await screen.findByText('Refreshed reading')).toBeTruthy();
+  expect(open).not.toHaveBeenCalled();
+  expect(writes).toEqual([{refresh_books:true,corrects:'48'}]);
+  fireEvent.click(screen.getByRole('button',{name:'Prepare corrected draft'}));
+  await waitFor(()=>expect(open).toHaveBeenCalledWith(49));
+  expect(writes).toEqual([{refresh_books:true,corrects:'48'},{corrects:'48'}]);
+});
+
+it('rejects a correction in a tab that no longer points to the signed report',async()=>{
+  vi.stubGlobal('fetch',async()=>reply({inputs,checks:[],books,corrects:'71'}));
+  render(<Generate {...props} prior={70} kind="forecast"/>);
+  expect(await screen.findByText(/The approved version changed/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Prepare corrected draft'})).toBeNull();
+});
+
 it('keeps ordinary file intake available without a connection or grant',async()=>{
   vi.stubGlobal('fetch',async()=>reply({inputs,checks:[]}));
   render(<Generate {...props} kind="forecast"/>);

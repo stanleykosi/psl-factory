@@ -10,7 +10,7 @@ type Account = NonNullable<Books['rows']>[number];
 type Schedule = NonNullable<Books['schedules']>[number];
 type Pick = LedgerApproval['selection'][number];
 type Props = {
-  scope:string; period:string; kind:Kind; inputs:Source[]; books:Books;
+  scope:string; period:string; kind:Kind; inputs:Source[]; books:Books; corrects?:string;
   disabled:boolean; checking:boolean; refresh:()=>Promise<void>; saved:(message:string)=>void;
 };
 const groups:Record<string,string> = {
@@ -41,7 +41,7 @@ function Details({row}:{row:Account}) {
   </div>;
 }
 
-function Review({books,schedule,scope,period,kind,disabled,input,saved}:Props & {schedule:Schedule;input:Source}) {
+function Review({books,schedule,scope,period,kind,disabled,input,saved,corrects}:Props & {schedule:Schedule;input:Source}) {
   const classify = schedule.source==='position' || schedule.source==='costs';
   const items = (books.rows ?? []).filter(a=>a.source===schedule.source);
   const [choices,setChoices]=useState<Record<string,Pick>>(()=>Object.fromEntries(items
@@ -70,7 +70,7 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved}:Props & 
     setWorking(true);setNotice('');
     try {
       const row=await confirmBooks(scope,period,kind,{pin:books.pin,prior:input.prior,confirmed:checked,
-        source:schedule.source,note:note.trim(),selection:Object.values(choices)});
+        source:schedule.source,note:note.trim(),selection:Object.values(choices),...(corrects ? {corrects} : {})});
       saved(schedule.title+' confirmed from the books · Version '+row.version+'.');
     } catch(e){setNotice(errorText(e));setWorking(false);}
   };
@@ -195,7 +195,7 @@ export function LedgerPanel(props:Props) {
       {(kind==='accounts'||kind==='units') && !books.has_layout && <Reference {...props} />}
       {(kind==='accounts'||kind==='units') && sales && books.sales_review &&
         <SalesReview key={books.sales_review.pin} scope={props.scope} period={props.period} kind={kind} source={sales}
-          review={books.sales_review} disabled={disabled||checking} saved={props.saved} complete={!!books.complete} />}
+          review={books.sales_review} corrects={props.corrects} disabled={disabled||checking} saved={props.saved} complete={!!books.complete} />}
       {books.schedules?.map(s=>{
         const input=inputs.find(i=>i.source===s.source);
         if (!input) return null;

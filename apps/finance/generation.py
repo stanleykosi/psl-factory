@@ -280,6 +280,11 @@ def plan(actor,case_id,period,kind):
     case = get_object_or_404(revenue.finance_cases(actor),pk=case_id)
     run = Run(case,period,kind,actor).calculate()
     result = dict(pin=run.pin,inputs=run.result['requirements'],checks=run.result['checks'])
+    from . import reports
+    current = ReportEdition.objects.filter(case=case,period=period,kind=kind).order_by('-version').first()
+    if current and reports.status(current)=='approved' and revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
+        reports.read(actor,current)
+        result['corrects'] = str(current.pk)
     books = report_ledger.present(actor,case,period,kind,run.batches,earned=run.posted_comparison)
     if books:
         result['books'] = books

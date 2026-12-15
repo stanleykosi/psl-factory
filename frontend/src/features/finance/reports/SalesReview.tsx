@@ -6,11 +6,11 @@ import { confirmSales, downloadSales, errorText, type Books, type Source } from 
 
 type Props = {
   scope: string; period: string; kind: 'accounts'|'units';
-  review: NonNullable<Books['sales_review']>; source: Source; complete: boolean;
+  review: NonNullable<Books['sales_review']>; source: Source; complete: boolean; corrects?:string;
   disabled: boolean; saved: (message: string)=>void;
 };
 
-export function SalesReview({scope,period,kind,review,source,complete,disabled,saved}:Props) {
+export function SalesReview({scope,period,kind,review,source,complete,corrects,disabled,saved}:Props) {
   const [open,setOpen] = useState(false);
   const [descriptions,setDescriptions] = useState(false);
   const [file,setFile] = useState<File>();
@@ -34,7 +34,7 @@ export function SalesReview({scope,period,kind,review,source,complete,disabled,s
       if (action==='download') {
         await downloadSales(scope,period,kind,review.pin,descriptions);
       } else if (ready && file) {
-        const accepted = await confirmSales(scope,period,kind,review.pin,source.prior,note.trim(),file);
+        const accepted = await confirmSales(scope,period,kind,review.pin,source.prior,note.trim(),file,corrects);
         saved('Sales breakdown checked and saved as version '+accepted.version+'. Both reports use this version.');
       }
     } catch (e) {

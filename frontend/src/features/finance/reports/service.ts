@@ -16,9 +16,9 @@ export type Month = Awaited<ReturnType<typeof month>>;
 export type Report = Awaited<ReturnType<typeof report>>;
 export type Kind = Report['kind'];
 const preparationPath = '/api/v1/finance/reports/{case_id}/month/{period}/coordinate/{kind}';
-export const coordinate = (case_id: string, period: string, kind: Kind, refresh = false) =>
+export const coordinate = (case_id: string, period: string, kind: Kind, refresh = false, corrects?:string) =>
   call(liveApi.POST(preparationPath, { params: { path: { case_id, period, kind }, ...csrfHeader },
-    body: refresh ? { refresh_books: true } : {} }));
+    body: { ...(refresh ? {refresh_books:true} : {}), ...(corrects ? {corrects} : {}) } }));
 export const progress = (case_id: string, period: string, kind: Kind) =>
   call(liveApi.GET(preparationPath, { params: { path: { case_id, period, kind } } }));
 export type Preparation = Awaited<ReturnType<typeof progress>>;
@@ -51,8 +51,8 @@ export async function downloadSales(case_id:string, period:string, kind:SalesKin
   }
 }
 
-export function confirmSales(case_id:string, period:string, kind:SalesKind, pin:string, prior:string, note:string, file:File) {
-  const body={pin,prior,note,coverage:'all-postings-reviewed' as const};
+export function confirmSales(case_id:string, period:string, kind:SalesKind, pin:string, prior:string, note:string, file:File, corrects?:string) {
+  const body={pin,prior,note,coverage:'all-postings-reviewed' as const,...(corrects ? {corrects} : {})};
   const form=new FormData();
   Object.entries(body).forEach(([key,value])=>form.append(key,value));
   form.append('file',file);
