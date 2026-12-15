@@ -17,6 +17,8 @@ Run the microphone setup on the presenting laptop before sharing the screen. The
 
 A repeat comparison or immediate private draft can use a complete two-minute reading for the same person, workspace and dates. Look at the timestamp. Ask **Refresh the template match** for a fresh year-to-date comparison or **Check report inputs again** for fresh monthly controls. A comparison that is still running can take several seconds. Wait for Chidi’s answer before sending the next question.
 
+Each QuickBooks reading expires separately. **Partly cached** means Chidi reused some readings and rechecked the others. The answer and its private Excel download show the oldest time. **Partial** means some records could not be verified. Ask **Refresh my QuickBooks summary for last month** to request all of that summary’s inputs again.
+
 Avoid reciting a fixed account count or balance. The result follows the current ledger and signed-in role. Leave real approvals, postings and client communication out of the rehearsal.
 
 For a PMO handoff, sign in as the PMO lead and [open Tola](https://psl-factory.up.railway.app/assistant?agent=tola). Try **Show me our projects**, **How many unresolved issues do I have?**, then **Start a weekly client report**. Stop at the project or week selection.

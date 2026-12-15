@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase, SimpleTestCase, override_settings
+from django.utils import timezone
 
 from adapters import quickbooks_reports as qb, quickbooks_files
 from apps.agents import assistant, chat_books as books, chat_briefing, chat_operations
@@ -75,6 +76,15 @@ def accounting(company, access, endpoint, params):
 
 
 class ReadContractTests(SimpleTestCase):
+    def test_multiple_missing_months_keep_both_controls_but_share_the_report_name(self):
+        snapshot = dict(cached=1, data={'chart': []},
+                        errors={'ProfitAndLoss_0': 'rate_limit', 'ProfitAndLoss_1': 'period_mismatch'})
+        warnings = books._missing(snapshot)
+        self.assertEqual(warnings[0].count(qb.REPORTS['ProfitAndLoss']), 1)
+        self.assertTrue(any('limiting reads' in warning for warning in warnings))
+        self.assertTrue(any('different reporting period' in warning for warning in warnings))
+        self.assertIn('1 of 3 readings', books._reading_origin(snapshot)[1])
+
     def test_chat_retries_only_transport_exceptions_and_never_file_downloads(self):
         from http.client import IncompleteRead
         from urllib.error import HTTPError, URLError
@@ -484,6 +494,48 @@ class OperationTests(TestCase):
         self.complete(refresh)
         self.assertGreaterEqual(self.transport.call_count, count + 2)
         self.assertEqual(self.batches.call_count, 6)
+
+    def test_expired_summary_input_is_rechecked_and_disclosed_before_inline_reuse(self):
+        self.connected()
+        prompt = 'Summarise QuickBooks for last month'
+        initial = self.complete(self.ask('Refresh my QuickBooks summary for last month'))
+        self.assertNotIn('cached', initial['result']['status'].lower())
+        self.assertEqual(AssistantBookCache.objects.count(), 7)
+        entry = AssistantBookCache.objects.first()
+        entry.expires_at = timezone.now() - timedelta(seconds=1)
+        entry.save(update_fields=['expires_at'])
+        pending = self.ask(prompt)
+        self.assertEqual(pending['status'], 'queued')
+        mixed = self.complete(pending)
+        self.assertIn('Partly cached', mixed['result']['status'])
+        self.assertIn('I reused 6 of 7 readings', mixed['answer'])
+        self.assertIn('Oldest reading', mixed['answer'])
+        self.assertEqual(Audit.objects.filter(action='finance.quickbooks_chat_read').latest('pk').data['refreshed'], 1)
+        url = next(item['url'] for item in mixed['result']['links'] if item['download'])
+        workbook = Book(self.client.get(url).content)
+        self.assertEqual(workbook.label('QuickBooks', 'A2'), 'Oldest reading')
+        self.assertIn('I reused 6 of 7 readings', workbook.label('QuickBooks', 'D2'))
+        again = self.ask(prompt)
+        self.assertEqual(again['status'], 'answered')
+        self.assertIn('Cached reading', again['result']['status'])
+        self.assertNotIn('I reused', again['answer'])
+        self.assertEqual(mixed['result']['metrics'], again['result']['metrics'])
+
+    def test_mixed_monthly_controls_show_oldest_source_and_explicit_refresh_replaces_them(self):
+        self.connected()
+        initial = books.report_evidence(self.chat, 'accounts', '2026-11')
+        self.assertNotIn('cached', initial['note'].lower())
+        item = AssistantBookCache.objects.first()
+        item.expires_at = timezone.now() - timedelta(seconds=1)
+        item.save(update_fields=['expires_at'])
+        mixed = books.report_evidence(self.chat, 'accounts', '2026-11')
+        self.assertIn('Oldest reading', mixed['note'])
+        self.assertIn('I reused 5 of 6 readings', mixed['note'])
+        self.assertIn('Cached reading', books.report_evidence(self.chat, 'accounts', '2026-11')['note'])
+        fresh = books.report_evidence(self.chat, 'accounts', '2026-11', fresh=True)
+        self.assertNotIn('reused', fresh['note'])
+        self.assertNotIn('cached', fresh['note'].lower())
+        self.assertEqual(Audit.objects.filter(action='finance.quickbooks_chat_read').latest('pk').data['refreshed'], 6)
 
     def test_missing_batch_rows_stay_unknown_and_only_failed_reads_are_retried(self):
         self.connected()

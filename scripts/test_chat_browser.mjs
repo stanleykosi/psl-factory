@@ -107,13 +107,18 @@ async function ask(id, text, pattern, kind) {
     queueMs: reply.started_at ? Date.parse(reply.started_at) - Date.parse(reply.at) : 0,
   } : {};
   const matched = (!kind || result?.kind===kind) && (!pattern || pattern.test(answer));
+  const mixed = !!result?.status?.includes('Partly cached');
+  if (mixed) {
+    assert.match(answer, /I reused \d+ of \d+ readings/);
+    assert.match(answer, /Oldest reading/);
+  }
   const layout = await page.evaluate(() => ({
     overflow:document.documentElement.scrollWidth>window.innerWidth+1,
     reachable:!!document.querySelector('.cmp-composer__send') &&
       document.querySelector('.cmp-composer__send').getBoundingClientRect().bottom <= window.innerHeight+2,
   }));
   output(id, {acceptedMs: Math.round(sent-start), visibleMs: Math.round(performance.now()-start), ...timing,
-    status: reply?.status, kind:result?.kind, metrics:result?.metrics.length, cached:!!result?.status?.includes('Cached'),
+    status: reply?.status, kind:result?.kind, metrics:result?.metrics.length, cached:!!result?.status?.includes('Cached'), mixed,
     choices:result?.suggestions.length, links:result?.links.length, size:answer.length, polls, matched, ...layout});
   if(!matched && !live) console.log(answer.slice(0,510));
   assert(matched, 'unexpected answer');
@@ -445,7 +450,7 @@ try {
       }
     }
     if(live && running('files')){
-      const inventory=await ask('inventory','What can you see in QuickBooks?',/record types|chart has/i,'books');
+      const inventory=await ask('inventory','Refresh QuickBooks inventory',/record types|chart has/i,'books');
       assert(!/Partial|Unavailable/i.test(inventory.reply.result.status), 'inventory incomplete');
       assert(/active accounts/i.test(inventory.answer) && inventory.reply.result.metrics.length===4);
       assert(/26 QuickBooks record types/i.test(inventory.answer));
@@ -461,7 +466,9 @@ try {
       output('attachment coverage',{selected:files.reply.result.metrics[0].value});
     }
     if(live && running('insights','speed','spot')) {
-      const summary=await ask('previous month','Summarise QuickBooks for last month',/income|expenses/i,'books');
+      // Prime all seven inputs together. An older reading from another thread may expire between questions.
+      const summary=await ask('previous month','Refresh my QuickBooks summary for last month',/income|expenses/i,'books');
+      assert(!/cached/i.test(summary.reply.result.status), 'explicit refresh reused a reading');
       assert(summary.answer.includes(lastMonth));
       assert(summary.reply.result.metrics.length>=2);
       await ask('insights','What stands out in these numbers?',/what i.d check next/i,'books');
