@@ -1,7 +1,7 @@
 // 14 Dec 2026 (FL3 Management accounts boards): the work page's header on the accounts line. "Management accounts", the entity and the
 // month's accounts under it, FINANCE / MANAGEMENT ACCOUNTS · NOVEMBER 2026 above it, and the one tag (YOUR TURN, WAITING or DONE). The entity
-// and month are the mapping's own; before there is a mapping the page keeps its ordinary header. The Finance Lead's name is not on the
-// reads, so it is not written.
+// and month are the mapping's own; before there is a mapping the page keeps its ordinary header. The Finance Lead's name is the stations read's own (the person named on the
+// workspace); when there is none it is left out.
 import { Tag } from '@/components';
 import type { InvoiceHeading } from '@/features/finance/invoice-stations/InvoiceHeader';
 
@@ -28,5 +28,5 @@ export function accountsHeading(r: Back | undefined, turn: boolean | null, finis
       {turn ? 'YOUR TURN' : 'WAITING'}
     </Tag>
   );
-  return { title: 'Management accounts', subtitle: `${mapping.entity} · ${month} accounts`, crumbs: [{ label: 'Finance', href: '/finance/reports' }], current: `Management accounts · ${month}`, badge, tabs: true };
+  return { title: 'Management accounts', subtitle: [`${mapping.entity}`, `${month} accounts`, r?.stations?.finance_lead ? `Finance Lead ${r.stations.finance_lead}` : null].filter(Boolean).join(' · '), crumbs: [{ label: 'Finance', href: '/finance/reports' }], current: `Management accounts · ${month}`, badge, tabs: true };
 }

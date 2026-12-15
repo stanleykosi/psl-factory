@@ -14,7 +14,7 @@ import { Receipt, StationLayout, type ReceiptLine } from '@/features/work-item/l
 import { usePersonName } from '../who';
 import { IDS } from './commands';
 import { minus, naira, NOT_YET, sumOf, units, type AdjustmentRow, type BalanceLine, type IncomeMove, type IncomeRow, type Movement, type StationsRead } from './model';
-import { action, chidi, Held, NOT_POSTED, type Send } from './parts';
+import { action, AttachedFile, chidi, Held, NOT_POSTED, type Send } from './parts';
 
 type Props = { s: StationsRead; commands: CommandDescriptor[]; send: Send; phone: boolean; references: ReactNode; problem: ReactNode };
 const find = (commands: CommandDescriptor[], id: string) => commands.find((c) => c.id === id);
@@ -386,6 +386,14 @@ export function IncomeBreakdown({ s, commands, send, phone, references, problem 
           <p className="st-line" style={{ minHeight: 0 }}>
             Enter the income by client from the income detail. A row with no client is called “{NO_CLIENT}”; Chidi never assigns a client by itself. Only you can say whose those rows are, and moving them does not add income.
           </p>
+          <AttachedFile
+            label="Income detail"
+            why={<p>The workbook the income by client is read from. It is kept exactly as it came; attaching another replaces it, and the earlier file stays in the history.</p>}
+            rec={s.files.income_detail}
+            holds={(d) => `${d.rows.toLocaleString('en-GB')} ${d.rows === 1 ? 'row' : 'rows'}`}
+            command={find(commands, IDS.incomeDetail)}
+            send={send}
+          />
           <ColHead title="Income by client" note={`${naira(total)} · ${saved(rec)}`} />
           {rows.map((r, i) => (
             <FieldRow key={i} label={r.client || 'Client'} onRemove={() => setRows(rows.filter((_, k) => k !== i))} why={<p>The income detail row group for this client. Leave the amount blank if it is not known yet; it is never counted as 0.</p>}>
