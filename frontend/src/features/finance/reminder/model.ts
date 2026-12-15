@@ -2,7 +2,7 @@
 // only: the amount, due date, hold, timing and every permission come from the response. Nothing here computes days
 // overdue, a last payment or a total, and no number of days is written by hand (D-182). Unknown is never 0.
 import { formatDate, formatDateTime, UNKNOWN } from '@/components';
-import { knownAmountText } from '@/features/finance/payments/model';
+import { figureText } from '@/features/finance/payments/model';
 
 import type { ActionBody, Dispatch, DraftBody, HistoryItem, Reminder } from './types';
 
@@ -28,8 +28,7 @@ export const TEXT = {
 /** "₦6,800,000.00 outstanding", or Unknown when the amount is not a known decimal. */
 export function owedText(balance: Reminder['balance'] | null | undefined): string {
   if (!balance) return UNKNOWN;
-  const text = knownAmountText(balance.owed, balance.currency);
-  return text === undefined ? UNKNOWN : `${text} ${balance.amount_basis}`;
+  return figureText(balance.owed, balance.currency, balance.amount_basis) ?? UNKNOWN;
 }
 
 export const dueText = (balance: Reminder['balance']) => (balance.due_date ? formatDate(balance.due_date) : UNKNOWN);

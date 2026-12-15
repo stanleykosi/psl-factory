@@ -4,7 +4,7 @@
 // 14 Dec 2026 (F01 · Invoicing boards 1 to 5): the invoice line's work page, one station on screen at a time. Prepare: Chidi's
 // filled-in invoice, each value with its reason, and the Finance Lead's "Approve invoice" (the factory's ten steps run behind it and
 // read as one plain sentence, or as on hold with the reason and what to do). Send: from PSL Factory by email, or "I sent it myself"
-// (pre-picked when email isn't set up). Paid: record a payment (part payments leave the balance), overdue in red with who was alerted.
+// (pre-picked when email isn't set up). Paid: record a payment (part payments leave the balance), overdue in red with who can follow up.
 // "Correct this invoice" (the More menu) opens the void-and-replace page. Which control is offered and why not is what the read says;
 // sending, the press lock and error words are useWorkCommand's, and the only success is the re-read.
 import { useRouter } from 'next/navigation';
@@ -317,7 +317,7 @@ function ChidiNote({ r, inv }: { r: Readback; inv: Invoice }) {
             <strong>
               {m.completed_by} completed {m.name} on {formatDayTime(m.completed_at)}.
             </strong>{' '}
-            Finance was alerted at once, and Chidi filled this invoice in from the signed SOW and the plan. Check it, then approve.
+            Check this invoice against the signed SOW and the plan before you approve it.
           </>
         ) : !inv.stage ? (
           <>
@@ -669,8 +669,8 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
         id="station-paid"
         label="Paid"
         title={doc('Paid · not yet')}
-        work={<p className="inv-empty">Payments are recorded here once the invoice is approved and sent.</p>}
-        receipt={<Receipt title="Invoice · not sent yet" card={phone} lines={contractBlock(r, inv)} note="Nothing to record yet." reference={reference} />}
+        work={<p className="inv-empty">Record payments here once Finance approves and issues the invoice.</p>}
+        receipt={<Receipt title="Invoice · not issued yet" card={phone} lines={contractBlock(r, inv)} note="Nothing to record yet." reference={reference} />}
       />
     );
   }
@@ -702,7 +702,7 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
   const receiptLines: ReceiptLine[] =
     shown.kind === 'overdue'
       ? [
-          { key: 'overdue', label: <ReceiptLabel text="Overdue" sub={`Due ${shortDay(inv.due_date)}.${r.paid.alerted_on ? ` Finance was alerted on ${shortDay(r.paid.alerted_on)}.` : ''}`} />, value: <strong className="inv-big inv-red">{days(daysLate)}</strong> },
+          { key: 'overdue', label: <ReceiptLabel text="Overdue" sub={`Due ${shortDay(inv.due_date)}.${r.paid.alerted_on ? ` Overdue since ${shortDay(r.paid.alerted_on)}.` : ''}`} />, value: <strong className="inv-big inv-red">{days(daysLate)}</strong> },
           { key: 'owed', label: <ReceiptLabel text="Still owed" sub="Nothing recorded as received" />, value: naira(owed, inv.currency) },
           ...(sent ? [{ key: 'sent', label: <ReceiptLabel text="Sent" sub={sendHow(sent)} />, value: shortDay(sent.sent_on) }] : []),
           ...contract,
@@ -797,7 +797,7 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
               )}
               {shown.overdue && r.paid.alerted.length > 0 && (
                 <>
-                  <ColHead title="Who has been told" note="The day after it was due" />
+                  <ColHead title="Who can follow up" note="Finance access on this project" />
                   <ul className="inv-list">
                     {r.paid.alerted.map((p) => (
                       <li key={p.name} className="st-line">
@@ -810,10 +810,10 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
                             {p.role ? ` · ${p.role}` : ''}
                           </strong>
                           <span>
-                            Alerted: “{inv.number} for {naira(inv.amount, inv.currency)} was due {shortDay(inv.due_date)} and isn’t marked paid.”
+                            {inv.number} was due {shortDay(inv.due_date)}. {naira(owed, inv.currency)} is still owed.
                           </span>
                         </span>
-                        <span className="st-line__when">{r.paid.alerted_on ? shortDay(r.paid.alerted_on).toUpperCase() : ''}</span>
+                        {r.paid.alerted_on && <span className="st-line__when">Overdue since {shortDay(r.paid.alerted_on)}</span>}
                       </li>
                     ))}
                   </ul>

@@ -24,7 +24,7 @@ from .fixed_charge import preparation_access
 from .models import InvoiceIssue
 from .reminder_models import (PaymentReminderDraft, PaymentReminderDispatch, PaymentReminderMailboxMessage,
                               PaymentReminderReceipt, PaymentReminderSetAside)
-from .rules import number
+from .rules import amount_text, number
 
 
 def exact(actor, case, issue_id):
@@ -58,7 +58,7 @@ def suggested(issue, balance):
     return (
         f'Payment follow-up for invoice {reference}',
         f'Hello,\n\nWe are following up on invoice {reference}, due {balance["due_date"] or "on the date in your invoice"}. '
-        f'Our records show an outstanding balance of {balance["currency"]} {balance["owed"]}. '
+        f'Our records show an outstanding balance of {balance["currency"]} {amount_text(balance["owed"])}. '
         'If you have already paid, please share the payment reference so we can reconcile our records.\n\nThank you.',
     )
 

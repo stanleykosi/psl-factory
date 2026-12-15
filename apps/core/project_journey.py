@@ -126,7 +126,9 @@ def engagement_facts(actor, case):
             return {}
     except (ValidationError, PermissionDenied):
         return {}
-    facts = {'route': source.data['route'], 'reference': source.data['reference']}
+    # Earlier captures can have a route without a separate project reference.
+    # Keep a missing identifier unknown without losing the other project facts.
+    facts = {'route': source.data.get('route') or None, 'reference': source.data.get('reference') or None}
     try:
         assignment = engagement.current_assignment(case)
         if public_evidence(case.evidence.filter(pk=assignment.evidence_id)).exists():

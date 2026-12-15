@@ -133,6 +133,8 @@ class InvoiceStationTests(SignedSow, TransactionTestCase):
         self.assertEqual(invoice['milestone']['proof'], 'Client signed off UAT.')
         self.assertEqual(invoice['contact']['email'], 'procurement@client.example')
         self.assertIn('No tax is added', invoice['why']['amount'])
+        self.assertIn('issue date', invoice['why']['due'])
+        self.assertNotIn('day it is sent', invoice['why']['due'])
         self.assertTrue(all(invoice['why'][key] for key in ('client', 'contact', 'stage', 'milestone', 'due', 'number')))
         self.assertIsNone(invoice['pdf_url'])
         self.assertEqual(read['contract']['record']['contract'], '20790000.00')
@@ -252,6 +254,7 @@ class InvoiceStationTests(SignedSow, TransactionTestCase):
         self.assertEqual((read['station'], read['paid']['state']['code'], read['paid']['state']['days_overdue']), ('paid', 'overdue', 3))
         self.assertEqual(read['tag'], {'text': 'OVERDUE · 3 DAYS', 'tone': 'overdue'})
         self.assertEqual(read['texts']['paid'], 'Overdue · 3 days')
+        self.assertNotIn('Finance alerted', str(read['events']))
         alerted = {row['name'] for row in read['paid']['alerted']}
         self.assertIn(member.get_full_name() or member.get_username(), alerted)
         self.assertTrue(read['paid']['correction']['can_request'])

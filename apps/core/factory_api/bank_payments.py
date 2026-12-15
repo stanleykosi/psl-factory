@@ -2,6 +2,7 @@
 from django.core.exceptions import PermissionDenied, ValidationError
 from apps.finance import bank_receipt_capture as domain, bank_receipt_views as forms, cash, cash_reported_amount, corrections, invoice_numbers
 from apps.finance.models import CashReceipt, CashReversal, CashVerification
+from apps.finance.rules import amount_text
 from apps.identity.services import require
 
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, array, choice, endpoint, nullable, obj
@@ -63,8 +64,8 @@ def options(http, case_id, issue_id):
     latest = (CashReceipt.objects.filter(case=case, payload__customer=customer).order_by('-pk')[:12]
               if actions.intersection({'finance.cash.record', 'finance.cash.verify', 'finance.cash.allocate'}) else [])
     return {'revision': case.revision, 'issue_id': issue.pk, 'customer': customer, 'currency': issue.invoice.currency,
-            'reference': invoice_numbers.reference(issue.invoice), 'issue_amount': format(issue.invoice.amount, 'f'),
-            'remaining_due': None if corrections.unresolved(issue) else format(cash.open_amount(issue), 'f'),
+            'reference': invoice_numbers.reference(issue.invoice), 'issue_amount': amount_text(issue.invoice.amount),
+            'remaining_due': None if corrections.unresolved(issue) else amount_text(cash.open_amount(issue)),
             'reporting_hold': hold,
             'basis': issue.invoice.amount_basis, 'bank_source': source, 'can_report': may_report,
             'recent': [{'id': row.pk, 'facts': facts(row)} for row in latest]}
@@ -173,7 +174,7 @@ def detail(http, case_id, issue_id, receipt_id):
             pass
     return {'revision': case.revision, 'id': receipt.pk, 'reported': facts(report),
             'amount_update_id': supplement.pk if supplement else None, 'verified_lot_id': lot.pk if lot else None,
-            'remaining_cash': format(cash.cash_remaining(lot), 'f') if lot else None,
+            'remaining_cash': amount_text(cash.cash_remaining(lot)) if lot else None,
             'reversed': bool(lot and CashReversal.objects.filter(lot=lot).exists()),
             'can_supply_amount': (not lot and not supplement and receipt.payload['amount'] is None and
                                   receipt.actor_id == actor.pk and {'evidence.add', 'finance.cash.record'} <= actions),
