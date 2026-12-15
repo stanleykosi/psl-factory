@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 from .generation import sum_known
+from .receivable_comparison import compare
 from .report_calculations import money
 from .report_inputs import IN, OUT
 
@@ -70,7 +71,8 @@ def receivables(run):
             f'{money(gross)} less paid {money(paid)}, withheld {money(held)}, plus corrections {money(adjust)} = {money(outstanding)} NGN'))
     run.result['debts'] = debt
     balance = Decimal(0)
-    for i,(row,value) in enumerate(sorted(ledger,key=lambda t:t[0]['date']),4):
+    ledger.sort(key=lambda item:item[0]['date'])
+    for i,(row,value) in enumerate(ledger,4):
         balance += value
         layout.row('GL',i,[row['date'],row['reference'],value,balance,row['customer'],row['invoice'],row['type']])
     complete = all(run.batches[s] and not run.missing.get(s) for s in ('bills','settlements'))
@@ -86,8 +88,12 @@ def receivables(run):
     layout.set('SUMMARY','A'+str(total_row+1),'Ledger control')
     run.figure('outstanding','Total customer debt','SUMMARY',f'B{total_row}',total,'Customer schedule',
                'Sum of the outstanding amounts by customer. See Open invoices for each calculation.')
+    explanation = 'Sum of the independent closing account balances.'
+    comparison = compare(run, ledger, complete)
+    if comparison:
+        explanation += ' ' + comparison
     run.figure('ledger','Ledger control','SUMMARY',f'B{total_row+1}',control,'Ledger',
-               'Sum of the independent closing account balances.',[(r['account'],r['reference']) for r in run.rows['control']])
+               explanation,[(r['account'],r['reference']) for r in run.rows['control']])
     run.check('Ledger less customer schedule',control,total,'Match invoices, credits, withholding and applied receipts at '+end.isoformat()+'.')
     run.check('Running balance less customer debt',balance if complete else None,total,'Review the signed entries on GL.')
 

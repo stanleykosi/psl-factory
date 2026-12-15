@@ -27,6 +27,16 @@ def selects(question):
             return kind
 
 
+def movement_note(view):
+    """Only a generated ledger trace may explain monthly movement coverage."""
+    if view.get('kind') != 'receivables' or 'Book comparison' not in view.get('sheets', ()):
+        return ''
+    control = next((f for f in view['figures'] if f['key'] == 'ledger'), None)
+    if control and control['basis'] == 'generated' and control['source'].startswith('SUMMARY!') and control['trace']:
+        return control['trace'][0]
+    return ''
+
+
 def reply(view,question,key=''):
     q = question.lower()
     rows = view['figures']
@@ -62,6 +72,10 @@ def reply(view,question,key=''):
     if not view['current'] or view['stale']:
         text.append('This version has changed or has newer evidence. Check the latest figures.')
     failed = [c for c in view['checks'] if not c['passed']]
+    comparison = movement_note(view) if not key else ''
+    if comparison:
+        source = next(f['source'] for f in rows if f['key'] == 'ledger')
+        text.append(source+' · '+comparison)
     if not key and re.search(r'miss|need|gap|discrep|explain|differ|reconcile|wrong|problem|why',q):
         unresolved = [f for f in rows if f['gap'] and not f['support']]
         for check in failed[:12]:
@@ -73,13 +87,14 @@ def reply(view,question,key=''):
         if unresolved:
             text.extend(dict.fromkeys(f"{f['section']} — {f['gap']}" for f in unresolved[:8]))
         if not unresolved and not failed:
-            text.append('All listed checks pass for the records in this version.')
+            text.append('The balance checks agree. Verify the bill references separately.' if comparison else
+                        'All listed checks pass for the records in this version.')
         if failed or unresolved:
             return '\n'.join(text)[:3900]
     for f in selected:
         text.append(f"{f['section']} · {f['label']} {display(f['amount'])} ({f['basis']}, {f['source']}).")
         if len(selected)==1:
-            text.extend(f['trace'][:10])
+            text.extend(line for line in f['trace'][:10] if line != comparison)
         if f['gap']:
             text.append(('Finance attached a supporting reference for ' if f['support'] else 'Evidence needed for ') + f['gap'])
     for c in failed[:5]:

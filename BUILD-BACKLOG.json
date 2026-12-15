@@ -1,4 +1,10 @@
 {
+  "finance_receivable_comparison_20261215": {
+    "completed": "The receivables report and Chidi distinguish matching closing balances from possible individual matches. The same reviewed control selection limits the report and the workbook. Earlier evidence is preserved.",
+    "current": "Use the private comparison to confirm the accounts, resolve the first month with differences and identify payment batches by invoice. Keep ambiguous and unapplied cash separate.",
+    "next": "Recheck corrected periods and affected cash plans against the approved records. The other report inputs and live Finance decisions are listed in the handoff.",
+    "evidence": "BUILD-TESTS.md distinguishes the isolated Railway tests from the production read-only check."
+  },
   "finance_document_links_20261215": {
     "completed": "The same printed invoice number connects the PDF, Project Money, payment capture, follow-up and recovery. Preparation references remain searchable. Approved report corrections retain the earlier copy. Finance Lead has six starts. Milestone-only access withholds private billing details.",
     "current": "Use the connected company and confirm the sales breakdown once for both reports. Tie each selected invoice and its applied cash to the debt schedule before bringing open amounts into the cash plan.",

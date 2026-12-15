@@ -11,7 +11,7 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
 
-from adapters import case_uploads, quickbooks_close as adapter, quickbooks_reports as qb
+from adapters import case_uploads, quickbooks_close as adapter, quickbooks_movements, quickbooks_reports as qb
 from apps.core.models import Case
 from apps.core.services import event
 from apps.documents.contracts import digest
@@ -119,7 +119,11 @@ def obtain(job):
         if before != tag:
             return
         token = conn.access_token(job.case,cfg,str(row.generation))
-        result = adapter.capture((cfg['environment'],cfg['realm']),token,job.period,lane,today)
+        company = (cfg['environment'], cfg['realm'])
+        if lane == 'receivables':
+            result = quickbooks_movements.capture(company, token, tag, job.period, today)
+        else:
+            result = adapter.capture(company, token, job.period, lane, today)
     except (qb.Unavailable, ValidationError) as exc:
         reason = str(exc) if isinstance(exc,qb.Unavailable) else 'reconnect'
         result = {'error':reason if reason in ERRORS else 'unavailable'}
@@ -333,6 +337,11 @@ def present(actor, case, period, kind, active, *, earned=None):
     if 'profit' in totals:
         summaries.append(f"{totals['profit']} income and expense accounts reconciled by month.")
     summaries.extend(control_summary(data))
+    if kind == 'receivables' and 'movement_marks' in data:
+        available = len(data['movement_marks'])
+        summaries.append(f'I verified the movement lists for {available} of {len(items)} possible accounts. '
+                         'Select the accounts that track customer debt. The draft compares entries only '
+                         'when all selected accounts have verified details.')
     if all(k in totals for k in ('Deposit','Purchase','Transfer')):
         summaries.append(f"{totals['Deposit']} deposits, {totals['Purchase']} purchases and "
                          f"{totals['Transfer']} transfers recorded separately in {data['start'][:7]}. "

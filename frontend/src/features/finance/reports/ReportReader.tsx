@@ -1,10 +1,22 @@
 import { Button, Select, TextField } from '@/components';
 import { useCallback, useState } from 'react';
 
-import { ask, errorText, naira, report, review, useData, type Kind } from './service';
+import { ask, errorText, naira, report, review, useData, type Kind, type Report } from './service';
 
 type Props = { scope: string; edition: number; reload: () => void; replace: (k: Kind) => void };
 const labels = { submitted: 'Send for review', approved: 'Approve this version', returned: 'Return for changes', support: 'Add supporting reference' };
+
+export function BookComparison({ row }: { row: Pick<Report,'kind'|'sheets'|'figures'> }) {
+  if (row.kind!=='receivables' || !row.sheets.includes('Book comparison')) return null;
+  // The uploaded historical template has its own GL closing figure. Only a
+  // generated statement can carry the server's comparison in the SUMMARY trace.
+  const message = row.figures.find(f=>f.key==='ledger' && f.basis==='generated' && f.source.startsWith('SUMMARY!'))?.trace[0];
+  if (!message) return null;
+  return <section className="fr-chidi" aria-label="Invoice and payment comparison">
+    <strong>Invoice and payment checks</strong>
+    <p>{message}</p>
+  </section>;
+}
 
 export function ReportReader({ scope, edition, reload, replace }: Props) {
   const load = useCallback(() => report(scope,edition), [scope,edition]);
@@ -51,10 +63,11 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
     {(!row.current || row.stale) && <p role="alert">There is a newer version or newer evidence. Check the current report before relying on these figures.</p>}
     <div className="fr-grid">
       <div className="fr-metric"><span>Report figures</span><strong>{row.figures.length}</strong></div>
-      <div className="fr-metric"><span>Checks passed</span><strong>{row.checks.length-fails.length} / {row.checks.length}</strong></div>
+      <div className="fr-metric"><span>{row.kind==='receivables' && row.sheets.includes('Book comparison') ? 'Balance checks passed' : 'Checks passed'}</span><strong>{row.checks.length-fails.length} / {row.checks.length}</strong></div>
       <div className="fr-metric"><span>Evidence needed</span><strong>{row.pending}</strong></div>
       {row.activity!==null && <div className="fr-metric"><span>Accepted service fees</span><strong>{naira(row.activity)}</strong></div>}
     </div>
+    <BookComparison row={row} />
     {row.preparation_steps && <details>
       <summary>How Chidi prepared this version</summary>
       <p>The coordinator chose the order below. PSL Factory calculated the figures from the saved records.</p>

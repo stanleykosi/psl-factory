@@ -175,11 +175,13 @@ def year_entries(company, token, through):
     return journal_entries(company, token, first, last, count, annual=True)
 
 
-def journal_profile(entries, chart, *, sales=None):
+def journal_profile(entries, chart, *, sales=None, groups=None):
     """Summarise references and debit/credit movement. Never infer a customer from a memo."""
     coverage = Counter(lines=0, customer=0, classified=0)
+    collected = []
     movements = defaultdict(lambda: [0, Decimal(0), Decimal(0)])
     for entry in entries.values():
+        parts = []
         net = Decimal(0)
         seen = False
         for line in entry['Line']:
@@ -191,7 +193,10 @@ def journal_profile(entries, chart, *, sales=None):
             require(key in chart and side in ('Debit', 'Credit'))
             n = amount(line['Amount'])
             require(n >= 0, 'invalid_amount')
-            net += n if side == 'Debit' else -n
+            signed = n if side == 'Debit' else -n
+            net += signed
+            if groups is not None and n and chart[key]['type'] in ASSETS | {'Income'}:
+                parts.append((key, chart[key]['type'], signed))
             if sales is not None and chart[key]['type']=='Income':
                 sales.collect(entry, line, key, n if side == 'Credit' else -n)
             movement = movements[key]
@@ -204,6 +209,11 @@ def journal_profile(entries, chart, *, sales=None):
                 coverage['classified'] += 1
             seen = True
         require(seen and net == 0, 'unbalanced')
+        if parts:
+            collected.append((entry['TxnDate'],parts))
+    # A partial or unbalanced set must never yield a clue.
+    if groups is not None:
+        groups.extend(collected)
     return dict(coverage), {key: dict(entries=count, debits=string(dr), credits=string(cr))
                             for key, (count, dr, cr) in movements.items()}
 
@@ -325,7 +335,7 @@ def company_counts(company, token, optional, start, end):
     return counts, issues
 
 
-def collect(company, token, period, lane, today):
+def collect(company, token, period, lane, today, *, groups=None):
     """One reporting cut. A partial month must never be described as a month end."""
     require(lane in ('company', 'receivables', 'forecast'))
     begin = date.fromisoformat(period + '-01')
@@ -407,7 +417,8 @@ def collect(company, token, period, lane, today):
     if counts.get('JournalEntry') and lane != 'forecast':
         try:
             entries = journal_entries(company, token, month.isoformat(), through.isoformat(), counts['JournalEntry'])
-            coverage, movements = journal_profile(entries, chart)
+            review = groups if lane == 'receivables' and end < today else None
+            coverage, movements = journal_profile(entries, chart, groups=review)
             counts.update(coverage)
         except qb.Unavailable as exc:
             if str(exc) in ('reconnect', 'not_permitted', 'rate_limit'):
@@ -446,10 +457,10 @@ def collect(company, token, period, lane, today):
     return result_set
 
 
-def capture(company, token, period, lane, today):
+def capture(company, token, period, lane, today, *, groups=None):
     try:
         with localcontext() as ctx:
             ctx.prec = 48
-            return collect(company, token, period, lane, today)
+            return collect(company, token, period, lane, today, groups=groups)
     except (KeyError, IndexError, TypeError, ValueError, ArithmeticError, AttributeError, RecursionError):
         raise qb.Unavailable('unexpected_reply') from None
