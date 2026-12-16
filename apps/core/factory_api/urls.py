@@ -9,7 +9,7 @@ from django.views.decorators.http import require_safe
 
 from . import bid_review, finance_readings, finance_reports, intuit, pmo_document_checks, support_contract
 from . import (
-    accounting, accounting_work, accounts, agents, archive_files, assets, assistant_drafts, authority_recovery,
+    accounting, accounting_work, accounts, accounts_stations, agents, archive_files, assets, assistant_drafts, authority_recovery,
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, bu_stations, changes,
     client_records, client_uat, clients, closure, commands, commercial, corrections, costing, costing_setup,
     delivery, documents, emergency, engagements, escalations,
@@ -192,6 +192,7 @@ ROUTES = (
     ('projects/<uuid:case_id>/accounting-mappings/<int:mapping_id>', accounting.mapping),
     ('work/<int:work_id>/accounting', accounting_work.detail, accounting_work.command),
     ('work/<int:work_id>/accounting/corrected-extract', accounting_work.upload_correction),
+    ('work/<int:work_id>/accounts-stations', accounts_stations.detail, accounts_stations.command),
     ('work/<int:work_id>/forecast', forecasting.detail, forecasting.command),
     ('work/<int:work_id>/forecast/disclosure', forecasting.disclosure),
     ('work/<int:work_id>/forecast/actuals/<str:month>', forecasting.month, forecasting.leave_unmatched),
@@ -517,7 +518,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.138.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.139.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

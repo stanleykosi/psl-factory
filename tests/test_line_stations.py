@@ -350,20 +350,35 @@ class DeliveryLines(TestCase):
 
 class FinanceLines(TestCase):
     def test_management_accounts(self):
-        def row(tasks=(), reviews=(), mapping=None, formula=None, document=None):
-            return {'accounting': {'state': {'tasks': list(tasks), 'reviews': [{'review': {'valid': v}} for v in reviews], 'mapping': mapping,
-                                             'formula': formula, 'document': document}}}
-        _, rows = walk(work('finance-accounts/v1'), row())
-        self.assertEqual(list(rows), ['lineup', 'review', 'verify'])   # FL3: only the stations this line's records carry
-        self.assertEqual(walk(work('finance-accounts/v1'), row())[0], 'lineup')
-        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row())[0], 'lineup')   # the factory is still opening the reviews
-        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(tasks=[1], reviews=[False]))[0], 'review')
-        _, other = steps(work('finance-accounts/v1', investigated=True), row(tasks=[1], reviews=[False]))
+        def row(tasks=(), reviews=(), mapping=None, formula=None, document=None, saved=()):
+            return {'accounting': {'stations': set(saved), 'state': {'tasks': list(tasks), 'reviews': [{'review': {'valid': v}} for v in reviews], 'mapping': mapping,
+                                                                     'formula': formula, 'document': document}}}
+        line = 'finance-accounts/v1'
+        _, rows = walk(work(line), row())
+        # FL3: the eight stations of the boards
+        self.assertEqual(list(rows), ['lineup', 'adjustments', 'review', 'notes', 'balance', 'budget', 'breakdown', 'verify'])
+        self.assertEqual(walk(work(line), row())[0], 'lineup')
+        # the accounts are with the person until they are sent for review, even once the factory has opened the review
+        self.assertEqual(walk(work(line, investigated=True), row(tasks=[1], reviews=[False]))[0], 'lineup')
+        # sent for review: Adjustments next, then the Finance reviewer
+        self.assertEqual(walk(work(line, investigated=True), row(tasks=[1], reviews=[False], saved=['lineup']))[0], 'adjustments')
+        self.assertEqual(walk(work(line, investigated=True), row(tasks=[1], reviews=[False], saved=['lineup', 'adjustments']))[0], 'review')
+        _, other = steps(work(line, investigated=True), row(tasks=[1], reviews=[False], saved=['lineup', 'adjustments']))
         self.assertEqual(other['text'], 'Waiting for the Finance reviewer to review the accounts.')
-        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(reviews=[True], mapping=1))[0], 'verify')
-        self.assertEqual(walk(work('finance-accounts/v1', investigated=True), row(reviews=[True], mapping=1, formula=2, document=3))[0], 'verify')
-        self.assertIsNone(walk(work('finance-accounts/v1', investigated=True, status='verified'), row(reviews=[True], mapping=1, formula=2, document=3))[0])
-        self.assertEqual(walk(work('finance-accounts/v1'), {'accounting': {'state': None}})[0], 'lineup')   # unreadable
+        # after the review each station is the person's, in the board's order
+        reviewed = dict(reviews=[True], mapping=1)
+        self.assertEqual(walk(work(line, investigated=True), row(**reviewed, saved=['lineup', 'adjustments']))[0], 'notes')
+        self.assertEqual(walk(work(line, investigated=True), row(**reviewed, saved=['lineup', 'adjustments', 'notes']))[0], 'balance')
+        self.assertEqual(walk(work(line, investigated=True), row(**reviewed, saved=['lineup', 'adjustments', 'notes', 'balance']))[0], 'budget')
+        self.assertEqual(walk(work(line, investigated=True), row(**reviewed, saved=['lineup', 'adjustments', 'notes', 'balance', 'budget']))[0], 'breakdown')
+        everything = ['lineup', 'adjustments', 'notes', 'balance', 'budget', 'breakdown']
+        self.assertEqual(walk(work(line, investigated=True), row(**reviewed, formula=2, document=3, saved=everything))[0], 'verify')
+        self.assertEqual(walk(work(line, investigated=True), row(**reviewed, formula=2, document=3, saved=[*everything, 'publish']))[0], 'verify')   # done only when verified
+        self.assertIsNone(walk(work(line, investigated=True, status='verified'), row(**reviewed, formula=2, document=3, saved=[*everything, 'publish']))[0])
+        # a work never lined up through the stations has no records: its Adjustments to Income breakdown count as done once the reviews are
+        self.assertEqual(walk(work(line, investigated=True), row(**reviewed))[0], 'verify')
+        self.assertIsNone(walk(work(line, investigated=True, status='verified'), row(**reviewed, formula=2, document=3))[0])
+        self.assertEqual(walk(work(line), {'accounting': {'state': None}})[0], 'lineup')   # unreadable
 
     def test_income_schedules_keep_their_own_stations(self):
         def row(stage, schedule=None):

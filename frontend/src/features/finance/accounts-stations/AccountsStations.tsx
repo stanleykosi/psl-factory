@@ -1,15 +1,14 @@
 'use client';
 
-// 14 Dec 2026 (FL3 Management accounts boards): the accounts line's work page, one station on screen at a time, from the one accounting
-// read. Line up: Chidi's working state, then the mapping (what lined up and what has no report line, shown "Not matched", never 0).
-// Review: the Finance reviewer's take, decide and note (Approve, Send back, Reject as the read lists them). Publish: the factory's
-// sending and receipt check, read only. Sending, the press lock and the error words are useWorkCommand's, and a result is told from the
-// re-read. Nothing is posted to QuickBooks; the Adjustments, Notes, Balance sheet, Budget and Income breakdown stations are not drawn
-// because this line holds no records for them yet.
+// 14 Dec 2026 (FL3 Management accounts boards): the accounts line's work page, one station on screen at a time, from the accounting read and
+// the stations read. Line up: Chidi's working state, then the mapping (what lined up and what has no report line, shown "Not matched", never
+// 0) and "Send for review" with the person's choice for each open account. Review: the Finance reviewer's take, decide and note. Adjustments,
+// Notes, Balance sheet, Budget and Income breakdown are WorkStations. Publish: the Finance Lead's decision, then the factory's sending and
+// receipt check. Sending, the press lock and the error words are useWorkCommand's, and a result is told from the re-read. Nothing is posted
+// to QuickBooks.
 import { useState, type ReactNode } from 'react';
 
-import { AgentAvatar, AgentChecklist, Callout, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
-import type { Readback } from '@/features/accounts-intake/accountingAdapter';
+import { AgentChecklist, Callout, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 import { amountWord, statusWord } from '@/features/accounts-intake/model';
 import { decideHeld, decideInputs, NOTE_MAX, PUBLISH_IDS, PUBLISH_TEXT, accountingBoard, jobRows } from '@/features/accounts-intake/publishModel';
 import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
@@ -20,22 +19,17 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { usePersonName } from '../who';
-import { firstTask, lineupSteps, lining, matchOf, NOT_MATCHED, NOT_YET, partsOf, stationOf, VERDICT_WORDS, type Station } from './model';
+import { IDS } from './commands';
+import { STATIONS, firstTask, lineupSteps, lining, matchOf, NOT_MATCHED, NOT_YET, partsOf, stationOf, VERDICT_WORDS, type Back, type Station } from './model';
+import { action, chidi, Held, NOT_POSTED, type Send } from './parts';
+import { Adjustments, Budget, BalanceSheet, IncomeBreakdown, Notes } from './WorkStations';
 
 import '@/features/stations/stations.css';
 import './accounts-stations.css';
 
-const chidi = (title: ReactNode, working = false) => (
-  <span className="sl-work__who">
-    <AgentAvatar agent="chidi" size={32} working={working} />
-    {title}
-  </span>
-);
-const NOT_POSTED = 'Not posted to QuickBooks';
-
-export function AccountsStations({ readback: r, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
+export function AccountsStations({ readback: r, ctx, commands, reload, onAccessLost }: LineActionsProps<Back>) {
   const viewed = useViewedStation();
-  const station: Station = viewed === 'lineup' || viewed === 'review' || viewed === 'verify' ? viewed : stationOf(r);
+  const station: Station = (STATIONS as string[]).includes(viewed ?? '') ? (viewed as Station) : stationOf(r);
   const phone = useIsPhone();
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   const [note, setNote] = useState('');
@@ -45,23 +39,41 @@ export function AccountsStations({ readback: r, ctx, commands, reload, onAccessL
   const references = useReference([
     { key: 'mapping', label: 'Approved mapping', body: <p>{r.mapping ? `${r.mapping.entity} · ${r.mapping.period} · ${r.mapping.currency}` : 'The mapping is not ready yet.'}</p> },
   ]);
+  const s = r.stations ?? null;
+  const work = s ? { s, commands, send, phone, references: references.links, problem } : null;
   return (
     <ReceiptProblem.Provider value={null}>
       <div className="wr-actions ac">
-        {station === 'lineup' && <LineUp r={r} phone={phone} references={references.links} />}
+        {station === 'lineup' && <LineUp r={r} commands={commands} send={send} phone={phone} references={references.links} problem={problem} />}
+        {station === 'adjustments' && work && <Adjustments {...work} />}
         {station === 'review' && (
           <Review r={r} commands={commands} send={send} phone={phone} note={note} setNote={setNote} chosen={chosen} setChosen={setChosen} problem={problem} references={references.links} />
         )}
-        {station === 'verify' && <Publish r={r} phone={phone} references={references.links} />}
+        {station === 'notes' && work && <Notes {...work} />}
+        {station === 'balance' && work && <BalanceSheet {...work} />}
+        {station === 'budget' && work && <Budget {...work} />}
+        {station === 'breakdown' && work && <IncomeBreakdown {...work} />}
+        {station === 'verify' && <Publish r={r} commands={commands} send={send} phone={phone} references={references.links} problem={problem} />}
+        {station !== 'lineup' && station !== 'review' && station !== 'verify' && !work && <Callout kind="warning">We couldn’t load this station. Reload the page.</Callout>}
         {references.drawer}
       </div>
     </ReceiptProblem.Provider>
   );
 }
 
-function LineUp({ r, phone, references }: { r: Readback; phone: boolean; references: ReactNode }) {
+function LineUp({ r, commands, send, phone, references, problem }: { r: Back; commands: LineActionsProps<Back>['commands']; send: Send; phone: boolean; references: ReactNode; problem: ReactNode }) {
+  const name = usePersonName();
   const w = r.work;
+  const s = r.stations ?? null;
+  const open = s?.unmatched ?? [];
+  const lines0 = s?.report_lines ?? [];
+  // the person's choice for each account with no report line: a report line, or left open for the reviewer (the default; never guessed)
+  const [picks, setPicks] = useState<Record<string, string | null>>(() => Object.fromEntries((s?.records.lineup?.data.choices ?? []).map((c) => [c.account, c.report_line])));
+  const choice = (account: string) => (account in picks ? picks[account] : null);
+  const command = commands.find((c) => c.id === IDS.send);
   const wait = lining(r);
+  // the stations read is there, the accounts were not sent yet, and this reader may send them
+  const editing = s !== null && !s.worked && command !== undefined && !wait;
   const rows = r.mapping?.rows ?? [];
   const m = matchOf(rows);
   const more = r.mapping?.has_more_rows === true;
@@ -80,8 +92,8 @@ function LineUp({ r, phone, references }: { r: Readback; phone: boolean; referen
     <StationLayout
       id="station-accounting"
       label="Line up"
-      title={chidi(wait ? 'Chidi is lining up the accounts' : phone ? <span><strong>Chidi’s mapping.</strong> Read only</span> : 'Chidi’s mapping · read only', wait)}
-      badge={wait ? <Tag tone="agent" pulse>CHIDI IS WORKING</Tag> : <Tag tone="done">Lined up</Tag>}
+      title={chidi(wait ? 'Chidi is lining up the accounts' : editing ? (phone ? <span><strong>Chidi’s mapping.</strong> Change anything</span> : 'Chidi’s mapping · change anything') : phone ? <span><strong>Chidi’s mapping.</strong> Read only</span> : 'Chidi’s mapping · read only', wait)}
+      badge={wait ? <Tag tone="agent" pulse>CHIDI IS WORKING</Tag> : editing ? <Tag tone="person">YOUR TURN</Tag> : <Tag tone="done">{s?.worked ? 'Sent for review' : 'Lined up'}</Tag>}
       work={
         wait ? (
           <div className="ac-agent">
@@ -90,7 +102,7 @@ function LineUp({ r, phone, references }: { r: Readback; phone: boolean; referen
         ) : (
           <>
             <p className="st-line" style={{ minHeight: 0 }}>
-              Chidi lined up the trial balance with the approved mapping. An account with no report line is shown “not matched”, never as 0. The Finance reviewer checks the mapping at the Review station.
+              Chidi lined up the trial balance with the approved mapping. An account with no report line is shown “not matched”, never as 0. Choose a report line for each, or leave it open for the reviewer, then send it for review. The Finance reviewer checks the mapping at the Review station.
             </p>
             {r.mappingFailed && <Callout kind="warning">We couldn’t load the mapped rows.</Callout>}
             <ColHead title="Matched by the approved mapping" note={r.mapping ? `${m.matched} of ${m.total}${more ? ' shown' : ''}` : undefined} />
@@ -103,13 +115,28 @@ function LineUp({ r, phone, references }: { r: Readback; phone: boolean; referen
                 <RowText label="Accounts with no report line">Every account read has a report line.</RowText>
               </FieldRow>
             )}
-            {m.unmatched.map((x, i) => (
-              <FieldRow key={`${i}-${x.account}`} label={x.account} why="This account has no report line in the approved mapping. It stays “not matched” until the reviewer decides; Chidi does not put it anywhere.">
-                <RowText label={`${x.account} balance`}>
-                  <span className="ac-amount">{amountWord(x.amount)}</span> · {NOT_MATCHED}
-                </RowText>
-              </FieldRow>
-            ))}
+            {m.unmatched.map((x, i) => {
+              const chosen = choice(x.account);
+              return (
+                <FieldRow key={`${i}-${x.account}`} label={x.account} changed={chosen !== null && editing ? { was: NOT_MATCHED } : null} why="This account has no report line in the approved mapping. It stays “not matched” until you choose a line or the reviewer decides; Chidi does not put it anywhere. These choices are for this month only.">
+                  <RowText label={`${x.account} balance`}>
+                    <span className="ac-amount">{amountWord(x.amount)}</span>
+                    {!editing && <> · {chosen ?? NOT_MATCHED}</>}
+                  </RowText>
+                  {editing && (
+                    // eslint-disable-next-line no-restricted-syntax -- the board's compact one-line choice of a report line, named by aria-label
+                    <select className="psl-input st-input" aria-label={`Report line for ${x.account}`} value={chosen ?? ''} onChange={(e) => setPicks({ ...picks, [x.account]: e.target.value === '' ? null : e.target.value })}>
+                      <option value="">Leave open for the reviewer</option>
+                      {lines0.map((l) => (
+                        <option key={l} value={l}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </FieldRow>
+              );
+            })}
             <p className="st-foot">Chidi matched and flagged. Approving a mapping is the Finance reviewer’s decision, at the Review station.</p>
           </>
         )
@@ -119,15 +146,19 @@ function LineUp({ r, phone, references }: { r: Readback; phone: boolean; referen
           title={wait ? 'So far · updates as Chidi works' : 'Mapping · updates as it changes'}
           lines={lines}
           card={phone}
-          note={wait ? 'When Chidi is done the reviewer checks the mapping. Nothing is recorded before that.' : NOT_POSTED + '. The approved mapping in Setup doesn’t change.'}
+          action={editing ? action(send, command, 'Send for review', () => void send.run(command!, { choices: open.map((x) => ({ account: x.account, report_line: choice(x.account) })) })) : undefined}
+          problem={problem}
+          note={wait ? 'When Chidi is done the reviewer checks the mapping. Nothing is recorded before that.' : editing ? `Records ${name} and the time. These choices are for this month only. The approved mapping in Setup doesn’t change.` : NOT_POSTED + '. The approved mapping in Setup doesn’t change.'}
           reference={references}
-        />
+        >
+          {s && !wait && <Held items={s.accounting_basis ? [] : s.held.lineup ?? []} />}
+        </Receipt>
       }
     />
   );
 }
 
-function Review({ r, commands, send, phone, note, setNote, chosen, setChosen, problem, references }: { r: Readback; commands: LineActionsProps<Readback>['commands']; send: ReturnType<typeof useWorkCommand>; phone: boolean; note: string; setNote: (v: string) => void; chosen: string; setChosen: (v: string) => void; problem: ReactNode; references: ReactNode }) {
+function Review({ r, commands, send, phone, note, setNote, chosen, setChosen, problem, references }: { r: Back; commands: LineActionsProps<Back>['commands']; send: ReturnType<typeof useWorkCommand>; phone: boolean; note: string; setNote: (v: string) => void; chosen: string; setChosen: (v: string) => void; problem: ReactNode; references: ReactNode }) {
   const name = usePersonName();
   const w = r.work;
   const task = firstTask(r);
@@ -209,14 +240,21 @@ function Review({ r, commands, send, phone, note, setNote, chosen, setChosen, pr
   );
 }
 
-function Publish({ r, phone, references }: { r: Readback; phone: boolean; references: ReactNode }) {
+function Publish({ r, commands, send, phone, references, problem }: { r: Back; commands: LineActionsProps<Back>['commands']; send: Send; phone: boolean; references: ReactNode; problem: ReactNode }) {
+  const name = usePersonName();
   const w = r.work;
+  const st = r.stations ?? null;
+  const decided = st?.records.publish ?? null;
+  const command = commands.find((c) => c.id === IDS.publish);
+  const mine = st !== null && st.can.publish && !decided && command !== undefined;
   const p = w.publication;
   const jobs = jobRows(w);
   const board = accountingBoard(w);
   const uncertain = board === 'uncertain';
   const got = p?.receipt_ids.length ?? null;
   const lines: ReceiptLine[] = [
+    { key: 'prepared', label: 'Prepared by', value: st?.records.lineup?.by ?? NOT_YET, sub: st?.records.lineup ? formatDayTime(st.records.lineup.at) : undefined },
+    { key: 'publisher', label: 'Published by', value: decided?.by ?? NOT_YET, sub: decided ? formatDayTime(decided.at) : 'Your decision' },
     { key: 'sent', label: 'Sent to', value: jobs.length > 0 ? `${jobs.length} ${jobs.length === 1 ? 'delivery' : 'deliveries'}` : NOT_YET },
     { key: 'receipts', label: 'Receipts', value: got === null ? NOT_YET : String(got), sub: 'Checked by the factory' },
     { key: 'verified', label: 'Verified', value: p ? formatDayTime(p.verified_at) : NOT_YET },
@@ -233,13 +271,17 @@ function Publish({ r, phone, references }: { r: Readback; phone: boolean; refere
       id="station-accounting"
       label="Publish"
       title={chidi(phone ? <span><strong>What goes out.</strong> The accounts</span> : 'What goes out · the accounts')}
-      badge={board === 'verified' ? <Tag tone="done">PUBLISHED · RECEIPTS CHECKED</Tag> : uncertain ? <Tag tone="person">CHECK THE DELIVERY</Tag> : <Tag tone="agent">THE FACTORY IS WORKING</Tag>}
+      badge={board === 'verified' ? <Tag tone="done">PUBLISHED · RECEIPTS CHECKED</Tag> : uncertain ? <Tag tone="person">CHECK THE DELIVERY</Tag> : decided ? <Tag tone="agent">PUBLISHED · CHECKING RECEIPTS</Tag> : mine && st.publish_ready ? <Tag tone="person">YOUR TURN</Tag> : st?.worked && !decided ? <Tag tone="waiting">NOT READY TO PUBLISH</Tag> : <Tag tone="agent">THE FACTORY IS WORKING</Tag>}
       work={
         <>
           <p className="st-line" style={{ minHeight: 0 }}>
             {p
-              ? `The factory published the accounts on ${formatDayTime(p.published_at)} and checks each receipt. It doesn’t resend on its own: a missing receipt is checked first.`
-              : 'After every review is approved the factory drafts the report, sends the PDF and checks that each person received it. Nothing goes out before then.'}
+              ? `${decided ? `${decided.by} published the accounts. ` : ''}The factory published the accounts on ${formatDayTime(p.published_at)} and checks each receipt. It doesn’t resend on its own: a missing receipt is checked first.`
+              : decided
+                ? `${decided.by} published the accounts on ${formatDayTime(decided.at)}. The factory is sending the PDF and checking each receipt. It doesn’t resend on its own.`
+                : st?.worked
+                  ? 'Publishing is the Finance Lead’s decision, not Chidi’s. When you publish, the factory sends the PDF and checks that each person received it. Nothing goes out until then.'
+                  : 'After every review is approved the factory drafts the report, sends the PDF and checks that each person received it. Nothing goes out before then.'}
           </p>
           {uncertain && <Callout kind="warning">We don’t know if the accounts reached everyone. No new delivery is allowed until this is checked, so nobody gets it twice. {w.can_reconcile ? 'Use Check what happened at the top of the page.' : ''}</Callout>}
           <ColHead title="The report" note={w.calculated_at ? `Calculated ${formatDayTime(w.calculated_at)}` : 'Not calculated yet'} />
@@ -254,13 +296,45 @@ function Publish({ r, phone, references }: { r: Readback; phone: boolean; refere
               <RowText label={j.label}>{j.status}</RowText>
             </FieldRow>
           ))}
+          {st && <ColHead title="The pack" note="Saved at its stations" />}
+          {st &&
+            (
+              [
+                ['Adjustments', st.records.adjustments],
+                ['Notes', st.records.notes],
+                ['Balance sheet', st.records.balance],
+                ['Budget', st.records.budget],
+                ['Income breakdown', st.records.breakdown],
+              ] as const
+            ).map(([label, rec]) => (
+              <FieldRow key={label} label={label}>
+                <RowText label={label}>{rec ? `Saved by ${rec.by}, ${formatDayTime(rec.at)}` : 'Not saved yet'}</RowText>
+              </FieldRow>
+            ))}
+          {st && (
+            <FieldRow label="Recipients" note="PSL to confirm" why="Who receives the PDF is set by the report’s delivery rules. The factory shows the people it sent to, with each receipt, once it sends.">
+              <RowText label="Recipients">{jobs.length > 0 ? `${jobs.length} ${jobs.length === 1 ? 'delivery' : 'deliveries'} sent` : 'Not set here'}</RowText>
+            </FieldRow>
+          )}
           <FieldRow label="Posted to QuickBooks">
             <RowText label="Posted to QuickBooks">Never. This report is not posted.</RowText>
           </FieldRow>
           <p className="st-foot">The factory checks receipts. A missing one is investigated before anything is sent again.</p>
         </>
       }
-      receipt={<Receipt title="Publication · the accounts" lines={lines} card={phone} note="Nothing is posted to QuickBooks." reference={references} />}
+      receipt={
+        <Receipt
+          title="Publication · the accounts"
+          lines={lines}
+          card={phone}
+          action={mine ? action(send, command, 'Publish the accounts', () => void send.run(command!, {})) : undefined}
+          problem={problem}
+          note={mine ? `Records ${name} and the time. The factory then sends the PDF and checks every recipient got it. Nothing is posted to QuickBooks.` : 'Nothing is posted to QuickBooks.'}
+          reference={references}
+        >
+          {st && !decided && <Held items={st.held.publish ?? []} />}
+        </Receipt>
+      }
     />
   );
 }
