@@ -660,7 +660,7 @@ ATTEMPT = obj({'at': DATETIME, 'station': TEXT, 'status': TEXT, 'task_id': ID, '
 def history(request, work_id):
     from .intake_sources import positive_id
 
-    work, _, protected = observed_work(request.user, work_id)
+    work, observed, protected = observed_work(request.user, work_id)
     kind = request.GET.get('kind', 'worker')
     before = positive_id(request, 'before')
     if kind not in ('worker', 'decision', 'evidence'):
@@ -749,6 +749,13 @@ def history(request, work_id):
                     })
                 items.sort(key=lambda item: item['at'], reverse=True)
                 items = items[:30]
+            # Forecast decisions belong to their calculation or disclosure, not a generic task.
+            # Never mix their identifiers with a task event cursor.
+            if kind == 'decision' and work.definition == factory_forecast.DEFINITION and not items and before is None:
+                from apps.workflows import factory_forecast_decisions
+
+                with limit_queries(1400, deadline=monotonic() + 8):
+                    items = factory_forecast_decisions.history(request.user, work, observed['forecast'])
     return {'items': items, 'as_of': timezone.now(), 'next_before': next_before}
 
 
