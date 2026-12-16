@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.core.models import Case
 from apps.finance.models import ScheduleAdjustment
@@ -76,10 +75,10 @@ def browser_record(station, work, *, preserved):
     return {'station': station, 'case': str(work.case_id), 'work': work.pk, 'schedule': schedule.pk,
             'finance_source': schedule.parent.source_id, 'adjustment': linked_adjustment,
             'review_evidence': work.case.evidence.get(kind='finance_review').pk,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'recovery_path': reverse('factory_invoice_recovery', args=[work.pk]),
-            'analysis_path': reverse('finance_analysis', args=[work.case_id]),
-            'report_path': reverse('schedule_report', args=[work.case_id, schedule.pk]),
+            'decision_path': f'/work/{work.pk}/decide',
+            'recovery_path': f'/work/{work.pk}',
+            'analysis_path': f'/projects/{work.case_id}/accounts',
+            'report_path': f'/api/v1/work/{work.pk}/finance-schedule',
             'existing_work_preserved': preserved}
 
 

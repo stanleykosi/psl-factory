@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -98,8 +97,8 @@ def prepare(manager, scenario):
             'maker': work.actor_id, 'manager': manager.pk, 'assignment': assignment.pk,
             'submission': submission.pk, 'submitted_at': submission.submitted_at.isoformat(),
             'portal_reference': submission.portal_receipt.reference,
-            'path': reverse('factory_work_response', args=[work.pk]), 'alerts': reverse('design_alerts'),
-            'history': reverse('rfp', args=[case.pk]), 'outcomes': list(submission.outcomes.values_list('pk', flat=True)),
+            'path': f'/work/{work.pk}/respond', 'alerts': '/notifications',
+            'history': f'/received-bids/{case.pk}', 'outcomes': list(submission.outcomes.values_list('pk', flat=True)),
             'followups': list(followups.values_list('pk', flat=True)), 'preserved': not created}
 
 

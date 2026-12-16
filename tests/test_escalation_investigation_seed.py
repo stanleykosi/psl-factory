@@ -26,11 +26,12 @@ class EscalationInvestigationFixtureTests(TestCase):
         request = EscalationRequest.objects.get(pk=sample['request'])
         self.assertNotEqual(work.actor_id, trial.pk)
         self.client.force_login(trial)
-        text = 'Investigating the blocker and who needs to decide.'
-        starting = self.client.get(sample['path'])
-        self.assertNotContains(starting, text)
-        self.assertContains(starting, seed.REFERENCE)
-        self.assertNotContains(starting, seed.OTHER_REFERENCE)
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}/escalation'
+        starting = api.read(self, path)
+        self.assertIsNone(api.row(trial, work)['escalation']['progress'])
+        self.assertEqual(starting['problem']['reference'], seed.REFERENCE)
+        self.assertNotIn(seed.OTHER_REFERENCE, str(starting))
 
         def observe_live(seconds):
             self.assertEqual(seconds, seed.WINDOW_SECONDS)
@@ -41,17 +42,16 @@ class EscalationInvestigationFixtureTests(TestCase):
                              (sample['request'], sample['profile'], sample['issue_state']))
             self.assertEqual(native['timing']['acknowledgement_status'], 'OVERDUE')
             self.assertTrue(native['timing']['client_24h'])
-            page = self.client.get(sample['path'])
-            self.assertContains(page, text)
-            self.assertContains(page, 'data-work-watch')
-            self.assertContains(page, 'Acknowledgement: OVERDUE.')
-            self.assertContains(page, 'Client-dependent 24-hour threshold: Reached.')
-            self.assertContains(page, seed.REFERENCE)
-            self.assertNotContains(page, seed.OTHER_REFERENCE)
-            self.assertNotContains(page, 'Decline client communication')
+            panel = api.row(trial, work)['escalation']
+            self.assertTrue(panel['progress']['watching'])
+            self.assertEqual(panel['progress']['label'], 'Investigating the blocker and who needs to decide.')
+            page = api.read(self, path)
+            self.assertEqual(page['problem']['reference'], seed.REFERENCE)
+            self.assertNotIn(seed.OTHER_REFERENCE, str(page))
+            self.assertEqual(page['client_decisions'], [])
             with transaction.atomic():
                 Grant.objects.filter(user=trial, case=case, action='issue.read').update(active=False)
-                restricted = self.client.get(sample['path'])
+                restricted = self.client.get('/api/v1/' + path)
                 self.assertIn(restricted.status_code, (403, 404))
                 self.assertNotContains(restricted, seed.REFERENCE, status_code=restricted.status_code)
                 transaction.set_rollback(True)
@@ -63,32 +63,31 @@ class EscalationInvestigationFixtureTests(TestCase):
         pause.assert_called_once_with(seed.WINDOW_SECONDS)
         self.assertEqual(result['request'], sample['request'])
         self.assertEqual(result['issue'], sample['issue'])
-        waiting = self.client.get(sample['path'])
-        self.assertNotContains(waiting, text)
-        self.assertContains(waiting, 'Decline client communication', count=1)
-        self.assertContains(waiting, 'Head of PMO')
-        self.assertContains(waiting, 'No recorded communication receipt.')
+        waiting = api.read(self, path)
+        self.assertIsNone(api.row(trial, work)['escalation']['progress'])
+        self.assertEqual([option['role'] for option in waiting['client_decisions'] if 'reject' in option['verdicts']],
+                         [seed.ROLE])
+        self.assertFalse(api.row(trial, work)['escalation']['receipts'])
         self.assertFalse(request.decisions.exists())
         work.refresh_from_db()
         self.assertEqual(work.status, 'waiting')
         self.assertIsNone(work.lease_until)
 
-        stale = {'action': 'decision', 'revision': work.revision, 'case_revision': rev(case),
-                 'request': sample['other_request'], 'role': seed.ROLE, 'verdict': 'reject',
+        stale = {'action': 'decide_client_action', **api.versions(work), 'delegated': False,
+                 'request_id': sample['other_request'], 'role': seed.ROLE, 'verdict': 'reject',
                  'note': 'The synthetic dependency can be handled internally.'}
-        rejected = self.client.post(sample['path'], stale)
-        self.assertNotEqual(rejected.status_code, 302)
+        api.send(self, path, stale, status=422)
         self.assertFalse(request.decisions.exists())
         self.assertFalse(EscalationDecision.objects.filter(request_id=sample['other_request']).exists())
-        exact = {**stale, 'request': sample['request']}
-        self.assertEqual(self.client.post(sample['path'], exact).status_code, 302)
+        exact = {**stale, 'request_id': sample['request']}
+        api.send(self, path, exact)
         decision = EscalationDecision.objects.get(request=request)
         self.assertEqual((decision.actor_id, decision.role, decision.verdict), (trial.pk, seed.ROLE, 'reject'))
-        self.assertEqual(decision.authority['D05.decision_action_matrix'], sample['decision_rule'])
-        after = self.client.get(sample['path'])
-        self.assertContains(after, 'Not escalated')
-        self.assertContains(after, 'No recorded communication receipt.')
-        self.assertNotContains(after, 'Approve client communication')
+        self.assertEqual(decision.authority, {'D05.role_principal_assignments': sample['authority']})
+        after = api.read(self, path)
+        self.assertEqual(after['client_decisions'], [])
+        self.assertIn(decision.pk, [entry['id'] for entry in after['history'] if entry['verdict'] == 'reject'])
+        self.assertFalse(api.row(trial, work)['escalation']['receipts'])
         self.assertEqual(Issue.objects.get(pk=sample['issue']).current.status, 'Open')
         self.assertIsNone(factory_escalation.document(work))
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())

@@ -9,7 +9,6 @@ from uuid import NAMESPACE_URL, uuid5
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -168,7 +167,7 @@ def prepare_case(operator, scenario, *, reviewer=None, admission=None):
             raise RuntimeError('Preserve the original release candidate and proof.')
     elif (data['reviewer'], data['admission'], data['invitation']) != (reviewer.pk, admission.pk, admission.invitation_id):
         raise RuntimeError('Preserve the escalation bound to its original reviewer and admission.')
-    return {**data, 'case': str(case.pk), 'path': reverse('factory_detail', args=[work.pk]), 'preserved': not created}
+    return {**data, 'case': str(case.pk), 'path': f'/work/{work.pk}', 'preserved': not created}
 
 
 @transaction.atomic
