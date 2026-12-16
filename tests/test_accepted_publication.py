@@ -72,8 +72,17 @@ class AcceptedPublicationTests(TestCase):
   with self.assertRaises(PermissionDenied):reserve_publication(f['actor'],f['case'].pk,v.pk,rev(f['case']))
   with self.assertRaises(ValidationError):check_document(f['actor'],f['case'].pk,v.pk)
   with self.assertRaises(ValidationError):create_version(f['actor'],f['case'].pk,f['template'].pk,'Bypass','internal',{},rev(f['case']))
-  from apps.finance.forecast_forms import commands
-  forms=commands(f['case']);self.assertFalse(next(x for x in forms if x['action']=='publish')['form'].fields['version'].queryset.filter(pk=v.pk).exists())
+  from apps.core.factory_api.intake_sources import source_choices
+  from tests.current_factory_checks import read
+  # Accepted metadata has its own audience and publication controls. Even a reader
+  # of this version cannot repurpose it as a forecast or standalone report.
+  choices = source_choices(f['actor'], f['case'], 'finance-forecast/v1', None)
+  self.assertFalse(choices['value.template_id'][0].filter(pk=v.template_id).exists())
+  self.client.force_login(f['actor'])
+  project = f"projects/{f['case'].pk}"
+  versions = read(self, project + '/document-versions')
+  self.assertNotIn(v.pk, [item['id'] for item in versions['items']])
+  read(self, f'{project}/document-reviews/{v.pk}/publication', status=404)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):readable_manifest(f['actor'],f['case'],manifest)
   with self.assertRaises(PermissionDenied):d.report(f['actor'],f['case'].pk,v.pk)
