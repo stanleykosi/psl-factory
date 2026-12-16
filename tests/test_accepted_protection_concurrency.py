@@ -66,6 +66,7 @@ from pathlib import Path
 from unittest.mock import patch
 os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings')
 import django;django.setup()
+from django.conf import settings
 from django.db import connection
 from apps.workflows.operator_delivery import run_once
 assert connection.settings_dict['NAME']==os.environ['PGDATABASE'] and os.environ['PGDATABASE'].startswith('test_')

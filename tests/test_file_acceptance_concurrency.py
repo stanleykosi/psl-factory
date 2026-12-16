@@ -45,6 +45,7 @@ from pathlib import Path
 from unittest.mock import patch
 os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings')
 import django;django.setup()
+from django.conf import settings
 from django.test import override_settings
 from django.contrib.auth import get_user_model
 from django.db import connection

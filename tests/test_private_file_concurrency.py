@@ -59,6 +59,7 @@ from pathlib import Path
 from unittest.mock import patch
 os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings')
 import django;django.setup()
+from django.conf import settings
 from django.db import connection
 from apps.workflows.operator_models import RecoveryJob
 from apps.workflows import operator_delivery as worker
