@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance chat execution
 
+Free-form questions can use the workflow lookup to inspect inputs and required decisions without assigning a scripted answer. A procedure description is never a receipt.
+
 Source records and independent decisions determine whether a process can advance. Explicit process numbers open scoped forms. General requests still use model tools. Use bounded concurrent reads of adjacent annual journal pages and preserve duplicate, currency, date and completeness checks.
 
 Offer the model blank forms and numbered read tools. Native services own private answers, independent decisions and receipts. A prior queue analysis is recalled by position and checked before reuse. No account data persists in a shared response cache.

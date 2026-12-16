@@ -75,6 +75,10 @@ class DialogueChatTests(TestCase):
                         turn.refresh_from_db()
                     self.assertEqual(turn.status, 'answered')
                     self.assertEqual(turn.operation['tool'], tool)
+                    if i in (12, 13) and turn.operation['state'].get('asking') == 'project':
+                        kind = 'inventory' if i == 13 else 'income'
+                        self.assertEqual(turn.operation['state']['raw']['kind'], kind)
+                        self.assertIn(kind, turn.operation['result']['title'])
                     self.assertTrue(chat_operations.verified(turn), turn.answer)
         self.assertEqual(seen, set(range(1, 46)))
         self.assertEqual(FactoryWork.objects.count(), before)
@@ -91,6 +95,14 @@ class DialogueChatTests(TestCase):
                        dict(number=215, month='2026-11', confirm=True)]:
             with self.assertRaises((ValueError, TypeError)):
                 s.open_record('forecast_actuals', **kwargs)
+
+    def test_spoken_procedure_can_be_investigated_by_model(self, _today):
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('workflow'), call('workflow', process='F13'), answer('Check the schedule inventory.')]) as model:
+            result = self.complete(self.ask('What do we need for the loan schedule?'))
+        self.assertEqual(result['answer'], 'Check the schedule inventory.')
+        self.assertIn('F45', str(model.call_args.args[1]))
+        self.assertIn('Have these ready', str(model.call_args.args[1]))
 
     def test_model_selects_and_chains_sources_and_calculations(self, _today):
         self.connected()

@@ -10,11 +10,16 @@ from .chat_line_tools import Unavailable, cache_read, cases, normal
 from .chat_types import Reply
 
 GROUPS = {
+    'assets': ('Fixed assets', 'finance-ppe/v1', 'Fixed asset stations', 'Start with a verified asset register.'),
+    'schedules': ('Schedules', 'finance-schedules/v1', 'Schedule stations', 'Start with the schedule inventory.'),
+    'forecast_stations': ('Forecast stations', 'finance-forecast/v1', 'Forecast stations',
+                          'Start with a saved forecast scenario.'),
     'payroll': ('Payroll', 'finance-payroll/v1', 'Payroll stations', 'HR must release payroll to its named recipient.'),
     'bu': ('Business units', 'finance-bu/v1', 'BU stations', 'A reviewed staff match or accepted accounting event is required.'),
     'forecast': ('Forecasts', 'finance-forecast/v1', 'Show forecast scenario', 'A saved scenario is needed before calculation and review.'),
 }
-PAGES = {'payroll': 'Show my payroll work', 'bu': 'Show BU stations',
+PAGES = {'assets': 'Show fixed asset stations', 'schedules': 'Show schedule stations',
+         'forecast_stations': 'Show forecast stations', 'payroll': 'Show my payroll work', 'bu': 'Show BU stations',
          'forecast': 'Show forecast runs', 'contracts': 'Show contract register'}
 PROCESSES = {'F16': 'payroll', 'F17': 'payroll', 'F18': 'payroll', 'F21': 'bu', 'F44': 'bu',
              'F31': 'contracts', 'F45': 'contracts', 'F40': 'forecast', 'F41': 'forecast', 'F43': 'forecast'}
@@ -79,7 +84,9 @@ def handle(c, question, previous, key, *, hint=None):
     else:
         title, _, _, need = GROUPS[group]
     options = [command for _, command in rows[:5]]
-    if group in ('forecast', 'bu'):
+    if group in ('assets', 'schedules', 'forecast_stations'):
+        options.extend(label for _, label in choices(c, (GROUPS[group][1],)))
+    elif group in ('forecast', 'bu'):
         line = GROUPS[group][1]
         options.extend(label for _, label in choices(c, (line,)))
         options.append('Generate a cash forecast' if group == 'forecast' else 'Generate business unit financials')

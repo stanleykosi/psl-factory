@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance chat execution
 
+The Finance Lead in-app walkthrough submitted Start F01 through Start F45. Among 44 timed starts the median was 1.03 s and the highest was 10.77 s. F27 was inspected separately. These measurements include forms and source holds. They exclude completion of independent decisions.
+
 Railway PostgreSQL fly09 passed 72 tests including all 45 start commands through assistant.reserve in one conversation. The production in-app check read November QuickBooks, reported six missing inputs, downloaded and copied an incomplete management workbook and stopped invoice preparation before confirmation.
 
 Railway isolated PostgreSQL fly04 passed 79 tests across 11 modules including the 45-guide conversation, native forecast and contract journeys, HR handoffs, adjustments, restatements and model fixtures. These are separate from live production tests.

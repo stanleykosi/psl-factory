@@ -501,6 +501,8 @@ def start(f):
     if line not in catalogue(f.conversation.persona):
         raise PermissionDenied
     f.title = MENU[line][0]
+    if line == 'finance-schedules/v1' and f.values.get('kind', f.raw.get('kind')) == 'inventory':
+        f.title = 'Prepare an inventory schedule'
     f.state.setdefault('request_key', f.key)
     if line == BID:
         return capture_bid(f)

@@ -31,6 +31,7 @@ PROGRESS = {
     'finance_index': 'Checking Finance records',
     'budget': 'Checking budget versions',
     'usage': 'Checking usage evidence',
+    'station_records': 'Checking Finance stations',
     'forecast_actuals': 'Checking forecast actuals',
     'stations': 'Checking Finance stations',
     'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
@@ -78,6 +79,9 @@ def _tool(name):
     if name == 'usage':
         from . import chat_usage
         return chat_usage
+    if name == 'station_records':
+        from . import chat_station_records
+        return chat_station_records
     if name == 'forecast_actuals':
         from . import chat_forecast_actuals
         return chat_forecast_actuals
@@ -137,6 +141,7 @@ def starters(conversation):
 
 
 FINANCE_FORMS = (
+    'station_records',
     'usage', 'budget', 'finance_index', 'progress', 'performance', 'allocations', 'hr_disclosures', 'forecast_publication',
     'restatements', 'forecast_actuals', 'scenarios', 'contract_terms', 'adjustments',
 )
@@ -368,7 +373,7 @@ def _report_handoff(conversation, prior, name, question):
 
 def _state(conversation, last, name, files, question=''):
     prior = (last.operation or {}) if last and last.status == 'answered' else {}
-    if (not files and name == prior.get('tool') == 'stations'
+    if (not files and name == prior.get('tool') and name in ('stations', 'station_records')
             and question.strip().lower().rstrip('?.') in ('check progress', 'cancel')):
         # The station reauthorizes the read after a handoff changes its revision.
         return deepcopy(prior.get('state') or {})

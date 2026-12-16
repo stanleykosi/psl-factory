@@ -134,6 +134,9 @@ def finance_step(f, action, line):
     if action == 'preview':
         suggestions = [verb.title() if verb != 'revoke' else 'Revoke approval'
                        for verb in DECISIONS if verb in options]
+        station = {ASSETS: 'fixed asset', SCHEDULES: 'schedule', FORECAST: 'forecast'}.get(line)
+        if station:
+            suggestions.append(f"Show {station} stations for work #{f.state['work_id']}")
         if line == FORECAST and panel['result'] and panel['result']['periods']:
             month = panel['result']['periods'][0]['month']
             suggestions.append(f"Show forecast actuals for work #{f.state['work_id']} in {month}")

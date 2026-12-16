@@ -65,9 +65,9 @@ OPEN_RECORD = {
 def tools(conversation):
     available = [
         chat_calculator.SCHEMA,
-        _schema('open_station', 'Open private payroll or business unit stations using the work number in the request. '
+        _schema('open_station', 'Open the named Finance stations using the work number in the request. '
                 'Returns the station directly to the user. Does not make decisions.',
-                {'line': {'type': 'string', 'enum': ['Payroll', 'BU']},
+                {'line': {'type': 'string', 'enum': ['Payroll', 'BU', 'Fixed asset', 'Schedule', 'Forecast']},
                  'work': {'type': 'integer', 'minimum': 1, 'maximum': 9999999999999999}}, ['line', 'work']),
         _schema('inspect_finance', 'Open a private Finance record using an explicit number from the user. '
                 'For forecast_actuals supply a work number and exact YYYY-MM month. contract_evidence '
@@ -75,6 +75,10 @@ def tools(conversation):
                 {'source': {'type': 'string', 'enum': list(OPEN_RECORD)},
                  'number': {'type': 'integer', 'minimum': 1, 'maximum': 9999999999999999},
                  'month': {'type': 'string', 'pattern': r'^20[0-9]{2}-(0[1-9]|1[0-2])$'}}, ['source', 'number']),
+        _schema('workflow', 'Look up Finance capabilities, required inputs and human decisions. '
+                'Omit process to list available workflows. Supply a process ID for its details. '
+                'This describes a procedure and does not check whether work happened.',
+                {'process': {'type': 'string', 'pattern': '^F(0[1-9]|[1-3][0-9]|4[0-5])$'}}),
         _schema('work', 'Current responsibilities, waits, exceptions and next steps in your scope.', {}),
         _schema('records', 'Retrieve one authorised Finance register by category. For personal priorities use work '
                 'instead. Topic can include an exact project title or record reference.',
@@ -106,6 +110,11 @@ def freeform(conversation, name, active, state, question):
     """Native controls own form answers. Let the model disambiguate overlapping read intents."""
     import re
     q = qb.text(question)
+    if name == 'processes' and not state.get('step') and not state.get('asking') and not state.get('attachments'):
+        from . import chat_processes
+        # Let the model reason about spoken requests. Exact process controls and
+        # pending decisions stay with their native readers.
+        return chat_processes._staff_request(conversation, question, state) != chat_processes._text(question)
     if name not in ('lines', 'reports', 'books') or active in ('lines', 'stations', 'accounting'):
         return False
     if state.get('attachments') or state.get('asking') or re.search(
@@ -360,6 +369,16 @@ class Session:
                 return {'already_read': True, 'instruction': 'Use the existing statement controls for those dates.'}
             return self.read_books(qb._summarise(self.c, self.key, args['view'], periods, '',
                                                  args.get('fresh', False), False))
+        if name == 'workflow':
+            from . import chat_processes
+            catalogue = chat_processes.catalogue(self.c.persona)
+            if not args.get('process'):
+                return {pid: record[0] for pid, record in catalogue.items()}
+            pid = args['process']
+            if pid not in catalogue:
+                raise ValueError
+            reply = chat_processes._explain(self.c, pid)
+            return dict(name=reply.title, requirements=reply.answer, entry_points=reply.suggestions)
         if name == 'work':
             pin, items, checked, limited, spaces, month = chat_briefing._snapshot(self.c)
             self.guard('work', pin)
@@ -437,6 +456,9 @@ class Session:
                             if str(args['work']) not in re.findall(r'\b[0-9]+\b', self.question):
                                 raise ValueError
                             prompt = f"{args['line']} stations for work #{args['work']}"
+                            if args['line'] in ('Fixed asset', 'Schedule', 'Forecast'):
+                                from . import chat_station_records
+                                return 'station_records', chat_station_records.handle(self.c, prompt, {}, self.key)
                             return 'stations', chat_finance_stations.handle(self.c, prompt, {}, self.key)
                         if name == 'prepare_work':
                             return chat_finance_proposals.propose(self.c, self.question, self.key, **args)
@@ -464,7 +486,7 @@ class Session:
             reply.metrics = [metric('Calculation', c['result'], c['formula']) for c in self.computations[-3:]]
         reply.state.update(dialogue=True, evidence=self.guards, calls=self.trace, calculations=self.computations)
         if reply.state.get('calls'):
-            labels = {'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',
+            labels = {'workflow': 'Process guide', 'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',
                       'readiness': 'Report inputs', 'calculate': 'Calculator', 'recall': 'Conversation'}
             used = [labels[n] for n in dict.fromkeys(self.trace) if n in labels]
             if not self.primary and used:
