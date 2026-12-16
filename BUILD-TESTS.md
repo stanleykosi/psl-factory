@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 16 December 2026 · Finance chat execution
+
+Railway isolated PostgreSQL fly04 passed 79 tests across 11 modules including the 45-guide conversation, native forecast and contract journeys, HR handoffs, adjustments, restatements and model fixtures. These are separate from live production tests.
+
 ## 16 December 2026 · Finance conversations and month-end preparation
 
 The same six mobile prompts took 32.97 seconds combined after narrowing register and history reads, down from 275.21 seconds in the slow run. Times are browser observations, not a service guarantee. A changed-month test exposed an inherited comparison date. The subsequent seven-module Railway run passed 99 tests including November then October, with September as the second comparison baseline. Unchanged statements can reuse an explanation after a mixed-age read only when every input now has a complete cache hit.

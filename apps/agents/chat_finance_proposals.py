@@ -4,6 +4,16 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from . import assistant, chat_lines, chat_reports
 
 
+# Model arguments select an entry point only. Private answers stay with the native handler.
+INTAKE = {
+    'restatement': ('restatements', 'Request restatement'),
+    'hr_request': ('hr_disclosures', 'Request HR disclosure'),
+    'new_forecast': ('scenarios', 'Capture forecast scenario'),
+    'roll_forward': ('scenarios', 'Roll forward forecast'),
+    'report_adjustment': ('adjustments', 'Capture a reporting adjustment'),
+}
+
+
 def _targets(conversation):
     if conversation.persona != 'chidi' or not conversation.actor.is_active:
         raise PermissionDenied
@@ -14,6 +24,7 @@ def _targets(conversation):
         options.update(reports='Choose a financial report', pack='Month-end pack of four reports')
     if not options:
         raise PermissionDenied
+    options.update({name: prompt for name, (_, prompt) in INTAKE.items()})
     return options
 
 
@@ -47,6 +58,10 @@ def propose(conversation, question, key, **kwargs):
     target = kwargs.get('target')
     if set(kwargs) != {'target'} or type(target) is not str or target not in _targets(conversation):
         raise ValidationError('Choose a currently available Finance form.')
+    if target in INTAKE:
+        from .chat_operations import _tool
+        name, prompt = INTAKE[target]
+        return name, _tool(name).handle(conversation, prompt, {}, key)
     if target == 'pack':
         return 'reports', chat_reports.pack.handle(conversation, '', {}, key)
     if target == 'reports':

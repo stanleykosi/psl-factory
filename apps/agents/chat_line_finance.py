@@ -134,6 +134,11 @@ def finance_step(f, action, line):
     if action == 'preview':
         suggestions = [verb.title() if verb != 'revoke' else 'Revoke approval'
                        for verb in DECISIONS if verb in options]
+        if line == FORECAST and panel['result'] and panel['result']['periods']:
+            month = panel['result']['periods'][0]['month']
+            suggestions.append(f"Show forecast actuals for work #{f.state['work_id']} in {month}")
+            if panel.get('run_id'):
+                suggestions.append(f"Draft forecast report for run #{panel['run_id']}")
         if line == LEDGER and panel['can_observe'] and panel['verification_evidence']:
             suggestions.append('Record ledger observation')
         return show(f, '\n'.join(f'{label} · {text}' for label, text in f.facts),

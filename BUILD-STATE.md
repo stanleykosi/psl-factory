@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 16 December 2026 · Finance chat execution
+
+Private Finance forms now cover adjustments, HR requests, restatements, forecast capture and reconciliation, reviewed delivery and contract terms. Payroll and business unit stations show permitted steps after intake.
+
 ## 16 December 2026 · Finance conversations and month-end preparation
 
 Chidi can select tools through OpenRouter, combine dated accounting controls with department facts, inspect report readiness and use exact arithmetic. Staff can inspect four month-end preparations together and a configured reviewer can handle a short payment. Each decision remains subject to the native policy.

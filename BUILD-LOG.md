@@ -1,5 +1,9 @@
 # Build progress log
 
+## 16 December 2026 · Finance chat execution
+
+Extended Chidi across Finance source events and refreshed station menus. The saved conversation test opens all 45 guides. Source intake and end-to-end action evidence are tracked separately.
+
 ## 16 December 2026 · Finance conversations and month-end preparation
 
 Added bounded tool calls, conversation recall, report status and input reads, arithmetic, matched account changes, grouped preparation and short payment review. The model can open an empty form. Only a later user turn can confirm an operation.

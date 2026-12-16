@@ -191,7 +191,7 @@ def _explain(conversation, pid):
         else:
             parts.extend([f'This begins from a saved record in {guide["screen"]}.', guide['action']])
             suggestions.append('Track ' + pid)
-        related = {'F02': 'Show QuickBooks trial balance', 'F04': 'Check management accounts inputs',
+        related = {'F02': 'Show QuickBooks trial balance', 'F04': 'Capture a reporting adjustment',
                    'F05': 'Generate management accounts', 'F06': 'Show QuickBooks balance sheet',
                    'F08': 'Show QuickBooks balance sheet', 'F10': 'Compare management accounts',
                    'F11': 'Upload budget', 'F14': 'Generate business unit financials',
@@ -199,15 +199,24 @@ def _explain(conversation, pid):
                    'F24': 'Generate business unit financials', 'F25': 'Generate business unit financials',
                    'F26': 'Generate business unit financials', 'F28': 'Prepare an invoice',
                    'F31': 'Show my invoices', 'F32': 'Show my invoices', 'F34': 'Prepare an invoice',
-                   'F36': 'Check cash forecast inputs', 'F37': 'Check cash forecast inputs',
-                   'F38': 'Show QuickBooks cash flow', 'F40': 'Review forecast scenarios',
-                   'F41': 'Show my invoices', 'F42': 'Start a forecast scenario', 'F43': 'Generate a cash forecast',
+                   'F27': 'Request restatement', 'F35': 'Request HR disclosure',
+                   'F36': 'Capture forecast scenario', 'F37': 'Capture forecast scenario',
+                   'F38': 'Capture forecast scenario', 'F40': 'Review forecast scenarios',
+                   'F42': 'Roll forward forecast', 'F43': 'Generate a cash forecast',
                    'P12': 'Complete a milestone', 'P17': 'Start planning', 'P18': 'Start planning',
                    'P21': 'Start planning', 'P25': 'Start planning', 'P27': 'Draft meeting minutes',
                    'P38': 'Draft meeting minutes', 'P54': 'Show open issues', 'P56': 'Request a change',
                    'P58': 'Show my work', 'P63': 'Check release readiness'}.get(pid)
         if related:
             suggestions.insert(0, related)
+    references = {
+        'F31': 'Show contract preparation #…',
+        'F41': 'Show forecast actuals for work #… in YYYY-MM',
+        'F43': 'Draft forecast report for run #…',
+        'F45': 'Draft contract terms from evidence #…',
+    }
+    if pid in references:
+        parts.append(f"To continue here, replace … with the record number in “{references[pid]}”.")
     if pid == 'P34':
         suggestions.insert(0, 'Complete a milestone')
         parts.append('PMO records completion and hands the billing evidence to Finance.')

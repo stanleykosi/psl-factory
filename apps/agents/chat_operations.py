@@ -19,6 +19,13 @@ from .assistant_models import AssistantTurn
 from .chat_types import Reply
 
 PROGRESS = {
+    'scenarios': 'Checking forecast scenarios',
+    'contract_terms': 'Checking contract terms',
+    'adjustments': 'Checking reporting adjustments',
+    'restatements': 'Checking restatements',
+    'forecast_publication': 'Checking forecast reports',
+    'hr_disclosures': 'Checking HR handoffs',
+    'forecast_actuals': 'Checking forecast actuals',
     'stations': 'Checking Finance stations',
     'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
     'register': 'Checking issued invoices', 'ledger_sales': 'Checking posted sales',
@@ -29,6 +36,27 @@ CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, 
 
 
 def _tool(name):
+    if name == 'scenarios':
+        from . import chat_scenarios
+        return chat_scenarios
+    if name == 'contract_terms':
+        from . import chat_contract_terms
+        return chat_contract_terms
+    if name == 'adjustments':
+        from . import chat_finance_adjustments
+        return chat_finance_adjustments
+    if name == 'restatements':
+        from . import chat_restatements
+        return chat_restatements
+    if name == 'forecast_publication':
+        from . import chat_forecast_publication
+        return chat_forecast_publication
+    if name == 'hr_disclosures':
+        from . import chat_hr_disclosures
+        return chat_hr_disclosures
+    if name == 'forecast_actuals':
+        from . import chat_forecast_actuals
+        return chat_forecast_actuals
     if name == 'stations':
         from . import chat_finance_stations
         return chat_finance_stations
@@ -84,13 +112,20 @@ def starters(conversation):
     return ['What do I have left to do?', *extra, 'What can I start?']
 
 
+FINANCE_FORMS = ('hr_disclosures', 'forecast_publication', 'restatements', 'forecast_actuals', 'scenarios', 'contract_terms', 'adjustments')
+
+
 def _route(conversation, question, active, state, files):
     from . import chat_assignments, chat_briefing, chat_books, chat_guidance, chat_lines, chat_processes, chat_reports
     q = question.casefold().strip()
     if files:
-        return active if active in ('reports', 'lines', 'accounting', 'ledger_sales') else ''
+        return active if active in ('reports', 'lines', 'accounting', 'ledger_sales', 'scenarios') else ''
     if conversation.persona == 'chidi' and _tool('stations').matches(question, state if active == 'stations' else {}):
         return 'stations'
+    if conversation.persona == 'chidi':
+        for tool in FINANCE_FORMS:
+            if _tool(tool).matches(question, state if active == tool else {}):
+                return tool
     if chat_lines.pasted.match(conversation, question):
         return 'lines'
     if chat_assignments.matches(question, state if active == 'briefing' else {}):
@@ -300,7 +335,11 @@ def _report_handoff(conversation, prior, name, question):
 
 def _state(conversation, last, name, files, question=''):
     prior = (last.operation or {}) if last and last.status == 'answered' else {}
-    if name == 'stations' and _tool(name).matches(question, {}):
+    if (not files and name == prior.get('tool') == 'stations'
+            and question.strip().lower().rstrip('?.') in ('check progress', 'cancel')):
+        # The station reauthorizes the read after a handoff changes its revision.
+        return deepcopy(prior.get('state') or {})
+    if name in ('stations', *FINANCE_FORMS) and _tool(name).matches(question, {}):
         return {}
     if (not files and name == prior.get('tool') == 'lines'
             and _tool(name).independent_menu(conversation, question, prior.get('state') or {})):
@@ -314,7 +353,9 @@ def _state(conversation, last, name, files, question=''):
     if files:
         _file_scope(conversation, prior, files)
         state['attachments'] = files
-    if state and name != 'briefing' and not _tool(name).current(conversation, prior.get('state') or {}):
+    # These handlers re-read and compare their own pins inside the action transaction.
+    if (state and name not in ('briefing', 'forecast_actuals', 'contract_terms')
+            and not _tool(name).current(conversation, prior.get('state') or {})):
         # Reopen from the new request, without reusing a stale month, selection or scope.
         if name in ('register', 'ledger_sales') and not files and _tool(name).matches(conversation, question):
             return {}

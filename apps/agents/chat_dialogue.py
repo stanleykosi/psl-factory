@@ -47,6 +47,17 @@ def _schema(name, description, properties, required=()):
             parameters=dict(type='object', properties=properties, required=list(required), additionalProperties=False))}
 
 
+OPEN_RECORD = {
+    'forecast_run': ('forecast_publication', 'Draft forecast report for run'),
+    'forecast_version': ('forecast_publication', 'Show forecast report version'),
+    'contract_evidence': ('contract_terms', 'Draft contract terms from evidence'),
+    'contract_terms': ('contract_terms', 'Show contract terms'),
+    'contract_preparation': ('contract_terms', 'Show contract preparation'),
+    'forecast_actuals': ('forecast_actuals', 'Show forecast actuals for work'),
+    'adjustment': ('adjustments', 'Show reporting adjustment'),
+}
+
+
 def tools(conversation):
     available = [
         chat_calculator.SCHEMA,
@@ -54,6 +65,12 @@ def tools(conversation):
                 'Returns the station directly to the user. Does not make decisions.',
                 {'line': {'type': 'string', 'enum': ['Payroll', 'BU']},
                  'work': {'type': 'integer', 'minimum': 1, 'maximum': 9999999999999999}}, ['line', 'work']),
+        _schema('inspect_finance', 'Open a private Finance record using an explicit number from the user. '
+                'For forecast_actuals supply a work number and exact YYYY-MM month. contract_evidence '
+                'opens a draft form from evidence. Other references are record numbers. No changes.',
+                {'source': {'type': 'string', 'enum': list(OPEN_RECORD)},
+                 'number': {'type': 'integer', 'minimum': 1, 'maximum': 9999999999999999},
+                 'month': {'type': 'string', 'pattern': r'^20[0-9]{2}-(0[1-9]|1[0-2])$'}}, ['source', 'number']),
         _schema('work', 'Current responsibilities, waits, exceptions and next steps in your scope.', {}),
         _schema('records', 'Retrieve one authorised Finance register by category. For personal priorities use work '
                 'instead. Topic can include an exact project title or record reference.',
@@ -65,7 +82,7 @@ def tools(conversation):
                 'For forecast use its starting month. A check does not start a preparation.',
                 {'month': {'type': 'string', 'pattern': r'^20[0-9]{2}-(0[1-9]|1[0-2])$'},
                  'kind': {'type': 'string', 'enum': list(chat_reports.TITLES)}}, ['month', 'kind']),
-        _schema('recall', 'Find earlier relevant exchanges in this same thread by a word or short phrase.',
+        _schema('recall', 'Read an earlier exchange by phrase or the exact recall token in history. Resolve references before answering.',
                 {'term': {'type': 'string', 'minLength': 2, 'maxLength': 80}}, ['term']),
     ]
     try:
@@ -198,13 +215,30 @@ class Session:
             self.guards.append(row)
 
     def history(self, term=''):
+        # Share the presentation memo only while verifying this batch of prior turns.
+        # Drop it before the next model call, action or final evidence validation.
+        if hasattr(self.c, '_chat_read_cache'):
+            return self._history(term)
+        self.c._chat_read_cache = {}
+        try:
+            return self._history(term)
+        finally:
+            del self.c._chat_read_cache
+
+    def _history(self, term):
         from .chat_operations import verified, CHECK_ERRORS
         turns = self.c.turns.filter(status='answered', operation__isnull=False).exclude(pk=self.key)
-        if term:
+        import re
+        token = re.fullmatch(r'prior-([1-9]|[12][0-9]|30)', term)
+        if token:
+            turns = turns.order_by('-created_at', '-pk')[int(token[1]) - 1:int(token[1])]
+        elif term:
             from django.db.models import Q
             turns = turns.filter(Q(question__icontains=term) | Q(answer__icontains=term))
         history = []
-        for index, row in enumerate(turns.order_by('-created_at', '-pk')[:6 if term else 30]):
+        if not token:
+            turns = turns.order_by('-created_at', '-pk')[:6 if term else 30]
+        for index, row in enumerate(turns):
             op = row.operation
             state = op.get('state', {})
             # Never pass file contents, invoice names, form answers, approval reasons or private uploads.
@@ -212,12 +246,25 @@ class Session:
                 continue
             if op['tool'] == 'books' and state.get('view') not in VIEWS:
                 continue
+            if not term and op['tool'] == 'briefing':
+                # Only a topic marker, no private question or answer. The work tool fetches
+                # the current queue if needed, so an unrelated turn never rebuilds it.
+                history.append(dict(earlier_topic='briefing', detail='Use work for the latest personal queue.'))
+                continue
+            if not term and any(g['kind'] == 'work' for g in state.get('evidence', [])):
+                # A synthesized answer can contain the whole queue. Keep its location, not its
+                # contents, until the model actually needs it. Never inherit an unrelated pin.
+                history.append(dict(earlier_topic='Finance analysis including personal work',
+                                    recall=f'prior-{index + 1}'))
+                continue
             if not term and index and (
                     op['tool'] in ('reports', 'briefing') or any(
                         g['kind'] != 'books' for g in state.get('evidence', []))):
                 # Don't rebuild old work queues for every new question. The recall tool loads
                 # their contents only on demand and re-authorises them before returning text.
                 history.append(dict(earlier_topic=op['tool'], detail='Use recall for this earlier exchange.'))
+                continue
+            if index >= 10 and (not state.get('dialogue') or state.get('evidence')):
                 continue
             try:
                 row.conversation = self.c
@@ -274,6 +321,22 @@ class Session:
                     controls=data, movements=reply.comparison, warnings=s.get('reading_note', ''),
                     matched_accounts=qb._drivers(s.get('reports', []), s.get('windows', [])))
 
+    def open_record(self, source, number, month=None):
+        import re
+        from .chat_operations import _tool
+        if (self.c.persona != 'chidi' or type(number) is not int or not 1 <= number < 10**16
+                or str(number) not in re.findall(r'\b[0-9]+\b', self.question)):
+            raise ValueError
+        name, command = OPEN_RECORD[source]
+        prompt = f'{command} #{number}'
+        if source == 'forecast_actuals':
+            if not re.fullmatch(r'20[0-9]{2}-(0[1-9]|1[0-2])', month or '') or month not in self.question:
+                raise ValueError
+            prompt += ' in ' + month
+        elif month is not None:
+            raise ValueError
+        return name, _tool(name).handle(self.c, prompt, {}, self.key)
+
     def invoke(self, name, args):
         if name == 'calculate':
             calculation = chat_calculator.calculate(**args)
@@ -324,7 +387,7 @@ class Session:
         import re
         available = tools(self.c)
         if not re.search(r'\b[0-9]+\b', self.question):
-            available = [t for t in available if t['function']['name'] != 'open_station']
+            available = [t for t in available if t['function']['name'] not in ('open_station', 'inspect_finance')]
         names = {entry['function']['name'] for entry in available}
         context = dict(today=qb._day(), history=self.history(), request=self.question)
         if seed:
@@ -363,6 +426,8 @@ class Session:
                     self.trace.append(name)
                     self.used[identity] = call['id']
                     try:
+                        if name == 'inspect_finance':
+                            return self.open_record(**args)
                         if name == 'open_station':
                             from . import chat_finance_stations
                             if str(args['work']) not in re.findall(r'\b[0-9]+\b', self.question):

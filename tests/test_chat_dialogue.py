@@ -37,6 +37,33 @@ class DialogueChatTests(TestCase):
     ask = ops.OperationTests.ask
     complete = ops.OperationTests.complete
 
+    def test_finance_catalogue_reaches_all_guides_in_saved_conversation(self, _today):
+        from uuid import uuid4
+        from apps.agents import assistant, chat_operations
+        before = FactoryWork.objects.count()
+        for i in range(1, 46):
+            pid = f'F{i:02d}'
+            with self.subTest(process=pid):
+                turn = assistant.reserve(self.lead, self.chat.pk, uuid4(), 'Explain ' + pid)
+                self.assertEqual(turn.status, 'answered')
+                self.assertEqual(turn.operation['state']['pid'], pid)
+                self.assertTrue(chat_operations.verified(turn))
+                self.assertTrue(turn.answer.strip())
+        self.assertEqual(FactoryWork.objects.count(), before)
+
+    def test_model_can_offer_but_not_fill_a_private_intake(self, _today):
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('prepare_work', target='new_forecast')]):
+            result = self.complete(self.ask('Help me map tomorrow’s cash needs from a new scenario.'))
+        self.assertEqual(AssistantTurn.objects.get(pk=result['id']).operation['tool'], 'scenarios')
+
+    def test_invented_references_months_and_extra_arguments_rejected(self, _today):
+        s = chat_dialogue.Session(self.chat, 'key', 'Look at work #215 in 2026-11')
+        for kwargs in [dict(number=15, month='2026-11'), dict(number=215, month='2026-12'),
+                       dict(number=215, month='2026-11', confirm=True)]:
+            with self.assertRaises((ValueError, TypeError)):
+                s.open_record('forecast_actuals', **kwargs)
+
     def test_model_selects_and_chains_sources_and_calculations(self, _today):
         self.connected()
         before = FactoryWork.objects.count()
@@ -54,7 +81,8 @@ class DialogueChatTests(TestCase):
         self.assertIn('Half is 22.975', result['answer'])
         self.assertTrue(result['result']['comparison']['rows'])
         self.assertEqual(self.client.get('/api/v1/assistant/turns/' + result['id'] + '/download').status_code, 200)
-        with patch('adapters.openrouter.chat_step', return_value=answer('Here’s the simpler version.')) as model:
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('recall', term='prior-1'), answer('Here’s the simpler version.')]) as model:
             reply = self.complete(self.ask('Explain that to someone who has never seen a spreadsheet.'))
         self.assertIn('simpler version', reply['answer'])
         self.assertIn('Half is 22.975', str(model.call_args.args[1]))

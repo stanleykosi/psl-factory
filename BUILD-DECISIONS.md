@@ -1,5 +1,9 @@
 # Build decisions
 
+## 16 December 2026 · Finance chat execution
+
+Offer the model blank forms and numbered read tools. Native services own private answers, independent decisions and receipts. A prior queue analysis is recalled by position and checked before reuse. No account data persists in a shared response cache.
+
 ## 16 December 2026 · Finance conversations and month-end preparation
 
 Use native function calls with automatic selection in the Finance department. Limit a turn to six provider steps and ten tool calls. Recheck evidence on display and after model work. Send named controls and selected facts, keep raw files and private form answers out of memory, and preserve direct operations for time-sensitive confirmations. PSL_FINANCE_REASONING=0 disables new dialogue routing.

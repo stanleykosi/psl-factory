@@ -1,5 +1,9 @@
 ## 16 December 2026 · Finance conversations and month-end preparation
 
+## 16 December 2026 · Finance chat execution
+
+See docs/runbooks/finance-chat-coverage.md. Rehearse the three separate outcomes of guide, authorised action and verified receipt. Keep external posting, disclosure and delivery tests on isolated fixtures.
+
 Use the Finance dialogue and demo browser modes separately. Use synthetic records for actual confirmations. For a production rehearsal, stop at the month-end proposal, keep short payments unchanged and inspect the private workbook before presenting it.
 
 ## 16 December 2026 · Move retired page tests to current services
