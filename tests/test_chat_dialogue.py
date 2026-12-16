@@ -114,3 +114,16 @@ class DialogueChatTests(TestCase):
                       'I would like to put together the full set of four financial statements your office produces at month end. Open the form and ask for the reporting month.'):
                 row = self.complete(self.ask(q))
                 self.assertEqual(row['answer'], 'Noted.', q)
+
+    def test_targeted_registers_only_fetch_the_requested_category(self, _today):
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('records', topic='', category='projects'),
+                call('records', topic='latest', category='receipt'),
+                answer('Check receipt evidence.')]) as model:
+            row = self.complete(self.ask('What evidence did we retain for our files?'))
+        self.assertIn('Check receipt evidence.', row['answer'])
+        self.assertIn('Cash receipts', str(model.call_args.args[1]))
+        self.assertNotIn('Department record counts', str(model.call_args.args[1]))
+        result = AssistantTurn.objects.get(pk=row['id'])
+        with patch.object(chat_dialogue, '_facts', return_value={}):
+            self.assertFalse(chat_dialogue.current(result.conversation, result.operation['state']))

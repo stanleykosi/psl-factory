@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance conversations and month-end preparation
 
+Production retesting confirmed the mixed comparison, founder briefing, long-context puzzle and pack handoff. A register search made following turns too slow. Replaced the full department context scan with a scoped register selector and request-local readback checks. Older all-register answers require a new read. The six focused Railway modules passed 93 checks including retrieval and stale source rejection.
+
 A wider browser rehearsal found that a multi-statement question could open only ageing, private wording could select billing, and a puzzle fact could fall out of the last ten exchanges. Added compact earlier prompts, explicit recall guidance and model disambiguation outside protected actions. The updated Railway run passed all 92 tests across six modules. These tests use external fixtures.
 
 On Railway the combined branch passed 92 focused tests and the ten payroll and business-unit API checks. Signed-in production Chromium completed the nine-turn model and pack rehearsal, six-turn report rehearsal including two synthetic voice captures and the 14-sheet workbook, and a mobile topic-switch test. The mobile question about a fictional cafe exposed a needless read. The cash explanation used seven book calls. The follow-up revision avoids speculative reads from weak topic matches, deduplicates summary coverage and limits book calls to three. Its four focused Railway groups passed 21 checks including a new regression for the topic change.

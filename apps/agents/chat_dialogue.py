@@ -52,8 +52,10 @@ def tools(conversation):
                 {'line': {'type': 'string', 'enum': ['Payroll', 'BU']},
                  'work': {'type': 'integer', 'minimum': 1, 'maximum': 9999999999999999}}, ['line', 'work']),
         _schema('work', 'Current responsibilities, waits, exceptions and next steps in your scope.', {}),
-        _schema('records', 'Find accessible department facts, projects and native records by topic.',
-                {'topic': {'type': 'string', 'maxLength': 180}}, ['topic']),
+        _schema('records', 'Retrieve one authorised Finance register by category. For personal priorities use work '
+                'instead. Topic can include an exact project title or record reference.',
+                {'category': {'type': 'string', 'enum': list(REGISTERS)},
+                 'topic': {'type': 'string', 'maxLength': 180}}, ['category', 'topic']),
         _schema('reports', 'Latest saved Finance report versions and decision status, optionally by YYYY-MM.',
                 {'month': {'type': 'string', 'pattern': r'^20[0-9]{2}-(0[1-9]|1[0-2])$'}}),
         _schema('readiness', 'Check the official company reporting template for missing inputs and differences. '
@@ -109,18 +111,49 @@ def enabled(conversation):
                 'PSL_FINANCE_REASONING', '0' if settings.DEBUG else '1') == '1')
 
 
-def _facts(conversation, topic):
-    from . import assistant, chat_operations
-    rows, _ = assistant.message_context(conversation, '', question=topic, cached=False)
-    return chat_operations.relevant([dict(label=r['label'], fact=r['fact']) for r in rows
-                                     if r.get('record', {}).get('field') != 'payroll_report'], topic)[:12]
+REGISTERS = ('projects', 'work', 'invoice', 'receipt', 'verified_cash', 'allocation', 'handoff',
+             'schedule', 'forecast', 'finance_figure', 'accounts', 'payment', 'ledger')
+
+
+def _facts(conversation, topic, category):
+    from django.db.models import Value
+    from django.db.models.functions import Lower, StrIndex
+    from . import department_context as department
+
+    if category not in REGISTERS or conversation.persona != 'chidi':
+        raise PermissionDenied
+    cases = department.conversation_cases(conversation)
+    if topic:
+        named = cases.annotate(mentioned=StrIndex(Lower(Value(topic)), Lower('title'))).filter(mentioned__gt=0)
+        if named.exists():
+            cases = named
+    if category == 'projects':
+        return dict(count=cases.count(), projects=list(cases.order_by('title', 'pk').values_list('title', flat=True)[:30]))
+    groups = department.registers('chidi', cases, conversation.actor)
+    group = next((g for g in groups if g.key == category), None)
+    if not group:
+        raise PermissionDenied
+    rows = [group.source('chidi', row) for row in group.matching_entries(topic)[:4]]
+    return dict(register=group.title, total_in_scope=group.rows.count(),
+                matching_or_recent=[dict(label=r['label'], fact=r['fact']) for r in rows])
 
 
 def current(conversation, state):
     for guard in state.get('evidence', []):
         kind, value = guard['kind'], guard['value']
         if kind == 'records':
-            if digest(_facts(conversation, value['topic'])) != value['hash']:
+            # Earlier all-register snapshots must be refreshed under the narrower contract.
+            if not value.get('category'):
+                return False
+            memo = getattr(conversation, '_chat_read_cache', None)
+            key = ('dialogue-register', value['category'], value['topic'])
+            if memo is None or key not in memo:
+                fingerprint = digest(_facts(conversation, value['topic'], value['category']))
+                if memo is not None:
+                    memo[key] = fingerprint
+            else:
+                fingerprint = memo[key]
+            if fingerprint != value['hash']:
                 return False
         elif kind == 'work':
             if not chat_briefing.current(conversation, {'pin': value}):
@@ -256,8 +289,8 @@ class Session:
             return dict(checked=checked, partial=limited or len(items) > 16, workspaces=spaces, month=month,
                         tasks=[{k: row[k] for k in ('mine', 'group', 'text')} for row in items[:16]])
         if name == 'records':
-            facts = _facts(self.c, args['topic'])
-            self.guard('records', dict(topic=args['topic'], hash=digest(facts)))
+            facts = _facts(self.c, args['topic'], args['category'])
+            self.guard('records', dict(topic=args['topic'], category=args['category'], hash=digest(facts)))
             return facts
         if name == 'readiness':
             home = chat_reports._home(self.c)
