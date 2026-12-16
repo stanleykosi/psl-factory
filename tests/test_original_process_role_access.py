@@ -127,6 +127,27 @@ class OriginalProcessRoleAccessTests(TestCase):
                 self.assertEqual(result['actions'], [])
                 self.assertFalse(any(task['can_decide'] or task['can_claim'] for task in result['tasks']))
                 outcomes[role] = 'read'
+            elif (work.definition == 'finance-payroll/v1' and restricted
+                  and role in ('finance_head', 'finance_member')):
+                # The current payroll stations expose counts to Finance readers, but
+                # require separate admission for payroll rows or published totals.
+                self.assertEqual(detail.status_code, 200, role)
+                summary = detail.json()
+                self.assertEqual(summary['status_label'], 'Totals only')
+                self.assertIsNone(summary['aggregate'])
+                self.assertIsNone(summary['reference'])
+                self.assertEqual(summary['actions'], [])
+                self.assertNotContains(detail, work.request['reference'])
+                counts = self.client.get(api + '/payroll-stations')
+                self.assertEqual(counts.status_code, 200)
+                panel = counts.json()
+                self.assertEqual(panel['view'], 'restricted')
+                self.assertIsNone(panel['totals'])
+                self.assertFalse(panel['viewer']['admitted'])
+                self.assertEqual(panel['matched_by_unit'], [])
+                self.assertNotContains(counts, 'E001')
+                self.assertEqual(self.client.get(api + '/payroll-operations').status_code, 403)
+                outcomes[role] = 'counts'
             else:
                 self.assertEqual(detail.status_code, 404, (role, work.definition))
                 self.assertNotIn('line', detail.json())

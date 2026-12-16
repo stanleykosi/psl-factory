@@ -28,52 +28,51 @@ class ClosureWalkthroughSeedTests(TestCase):
         self.assertEqual(len({first.created_by_id, reviewer.pk, head.pk}), 3)
         self.assertFalse(first.reviews.exists())
         self.assertFalse(dossier.records.filter(kind__in=('closure_decision', 'closure')).exists())
-        decisions = sample['decision_path']
-        recovery = sample['recovery_path']
-
-        def post(path, action, **fields):
-            work.refresh_from_db()
-            return self.client.post(path, {'action': action, 'revision': work.revision,
-                                           'case_revision': rev(work.case), **fields})
+        from tests import current_factory_checks as api
+        self.assertEqual(sample['decision_path'], f'/work/{work.pk}/decide')
 
         def quality(version):
-            return post(decisions, 'review', version=version.pk, verdict='approve',
-                        note='Quality reviewer checked the exact fictional closure report.')
+            api.review(self, work, 'document', version_id=version.pk, verdict='approve',
+                       note='Quality reviewer checked the exact fictional closure report.')
 
-        def head_decision(version, verdict, note):
-            return post(decisions, 'decide', version=version.pk, verdict=verdict, note=note,
-                        evidence=sample['decision_evidence'])
+        def head_decision(version, verdict, note, status=200):
+            return api.review(self, work, 'closure', version_id=version.pk, verdict=verdict, note=note,
+                              evidence_id=sample['decision_evidence'], status=status)
 
         self.client.force_login(head)
-        self.assertNotContains(self.client.get(decisions), 'Approve exact closure report')
-        self.assertContains(head_decision(first, 'approve', 'Head must wait for document quality review.'),
-                            'approval of this exact outward projection is required')
+        self.assertNotIn('approve', api.row(head, work)['closure']['verdicts'])
+        head_decision(first, 'approve', 'Head must wait for document quality review.', status=422)
         self.assertFalse(dossier.records.filter(kind='closure_decision').exists())
 
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(decisions), 'Approve exact document')
-        self.assertRedirects(quality(first), decisions, fetch_redirect_response=False)
+        self.assertIn('approve', api.row(reviewer, work)['closure']['review_verdicts'])
+        quality(first)
         self.assertEqual(first.reviews.get().actor_id, reviewer.pk)
-        self.assertEqual(head_decision(first, 'approve', 'Quality reviewer lacks this decision grant.').status_code, 403)
+        head_decision(first, 'approve', 'Quality reviewer lacks this decision grant.', status=403)
 
         self.client.force_login(head)
         return_note = 'Return the exact fictional report for the revised handover lesson.'
-        self.assertContains(self.client.get(decisions), 'Return exact closure report')
-        self.assertRedirects(head_decision(first, 'return', return_note), decisions, fetch_redirect_response=False)
+        self.assertIn('return', api.row(head, work)['closure']['verdicts'])
+        head_decision(first, 'return', return_note)
         returned = dossier.records.get(kind='closure_decision')
         self.assertEqual((returned.actor_id, returned.data['version_id']), (head.pk, first.pk))
-        returned_page = self.client.get(decisions)
-        self.assertContains(returned_page, 'Closure returned')
-        self.assertContains(returned_page, f'Recorded by {head.username}')
-        self.assertNotContains(returned_page, 'Approve exact closure report')
+        summary = api.decisions(self, work)[0]
+        self.assertEqual(summary['status'], 'return')
+        self.assertNotIn('reason', summary)
+        self.assertNotIn('actor', summary)
+        from django.test import Client
+        author = Client()
+        author.force_login(first.created_by)
+        entry = api.decisions(self, work, client=author)[0]
+        self.assertEqual((entry['status'], entry['actor'], entry['reason']), ('return', head.username, return_note))
+        self.assertNotIn('approve', api.row(head, work)['closure']['verdicts'])
         self.assertFalse(dossier.records.filter(kind='closure').exists())
 
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(recovery), 'Record reviewed source changes')
+        self.assertTrue(api.row(reviewer, work)['closure']['can_correct'])
         corrected = sample['inputs'] | {'report_evidence_id': sample['corrected_evidence']}
-        self.assertRedirects(post(recovery, 'correct', reason='Select the exact corrected synthetic report evidence.',
-                                  **corrected), recovery, fetch_redirect_response=False)
-        self.assertRedirects(post(recovery, 'advance'), recovery, fetch_redirect_response=False)
+        api.correct(self, work, {'inputs': corrected}, 'Select the exact corrected synthetic report evidence.')
+        api.advance(self, work)
         self.assertEqual(FactoryProgress.objects.get(work=work).requested_by_id, reviewer.pk)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
@@ -82,12 +81,11 @@ class ClosureWalkthroughSeedTests(TestCase):
         self.assertEqual(successor.created_by_id, sample['author'])
         self.assertFalse(successor.reviews.exists())
         self.assertEqual(dossier.records.get(kind='closure_decision').pk, returned.pk)
-        self.assertRedirects(quality(successor), decisions, fetch_redirect_response=False)
+        quality(successor)
 
         self.client.force_login(head)
-        self.assertContains(self.client.get(decisions), 'Approve exact closure report')
-        self.assertRedirects(head_decision(successor, 'approve', 'Approve the corrected exact fictional report.'),
-                             decisions, fetch_redirect_response=False)
+        self.assertIn('approve', api.row(head, work)['closure']['verdicts'])
+        head_decision(successor, 'approve', 'Approve the corrected exact fictional report.')
         self.assertFalse(dossier.records.filter(kind='closure').exists())
         self.assertFalse(Grant.objects.filter(user=head, case=work.case, action__in=('factory.manage', 'factory.execute')).exists())
         factory.run_until_wait(work.pk)
@@ -97,5 +95,5 @@ class ClosureWalkthroughSeedTests(TestCase):
         self.assertEqual((closed.actor_id, closed.data['version_id']), (sample['author'], successor.pk))
         self.assertFalse(closed.snapshot['debt_waived'])
         self.assertFalse(closed.snapshot['deployment_authorized'])
-        self.assertContains(self.client.get(recovery), return_note)
+        self.assertIn(return_note, [entry.get('reason') for entry in api.decisions(self, work, client=author)])
         self.assertEqual(seed.prepare(reviewer, head), sample | {'preserved': True})

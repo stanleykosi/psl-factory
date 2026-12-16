@@ -25,7 +25,7 @@ class InternalApplicabilityTests(TestCase):
         self.prd = add_evidence(self.actor, self.case.pk, 'prd', 'Synthetic actual internal PRD', 'synthetic:internal-prd')
         self.scope = add_evidence(self.actor, self.case.pk, 'internal_project_scope', 'Owner evidence: this synthetic project serves an internal unit only', 'synthetic:internal-scope')
         self.client.force_login(self.actor)
-        self.url = f'/cases/{self.case.pk}/commercial/'
+        self.url = f'projects/{self.case.pk}/commercial-response'
 
     def policy(self, requirement='not_applicable', applicability='internal_project', scope=None, parties=None, methods=None):
         value = {'parties': parties or [], 'methods': methods or [], 'assurance': 'human_verified_reference_only',
@@ -46,15 +46,18 @@ class InternalApplicabilityTests(TestCase):
     def test_explicit_internal_exemption_http_is_unsigned_and_idempotent(self):
         from apps.finance.models import SignedBaselineIntake
         self.policy()
-        data = {'action': 'signature_exemption', 'revision': rev(self.case), 'prd': self.prd.pk,
-                'operation_key': 'owner-internal-proof', 'note': 'Actual internal scope and owner not-applicable decision'}
-        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        from tests import current_factory_checks as api
+        data = {'action': 'internal_exemption', 'case_revision': rev(self.case), 'prd_id': self.prd.pk,
+                'operation_key': 'owner-internal-proof', 'predecessor_id': None,
+                'note': 'Actual internal scope and owner not-applicable decision'}
+        api.send(self, self.url, data, status=201)
         row = BaselineSignatureExemption.objects.get(case=self.case)
         self.assertEqual(assert_current_baseline_assurance(self.case), {'kind': 'internal_signature_exemption', 'id': row.pk})
         self.assertEqual(self.sql_current(), (True, False))
-        self.assertContains(self.client.post(self.url, data), 'Stale revision')
-        data['revision'] = rev(self.case)
-        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        rejected = api.send(self, self.url, data, status=409)
+        self.assertEqual(rejected['code'], 'stale_version')
+        data['case_revision'] = rev(self.case)
+        api.send(self, self.url, data, status=201)
         self.assertEqual(BaselineSignatureExemption.objects.count(), 1)
         self.assertIsNone(Baseline.objects.get(case=self.case).signed_id)
         self.assertFalse(CommercialSignatureUse.objects.exists())
@@ -76,10 +79,13 @@ class InternalApplicabilityTests(TestCase):
             with self.assertRaises(PolicyHold): assert_current_baseline_assurance(self.case)
             self.assertEqual(self.sql_current(), (False, False))
             self.assertFalse(BaselineSignatureExemption.objects.exists())
-        data = {'action': 'signature_contract', 'revision': rev(self.case), 'applicability': 'unresolved',
-                'signature_requirement': 'unresolved', 'evidence': self.e['policy_decision'].pk,
-                'effective_from': '2026-11-01T00:00:00Z'}
-        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        from tests import current_factory_checks as api
+        value = {'parties': [], 'methods': [], 'assurance': 'human_verified_reference_only',
+                 'unchanged_prd_signature_reuse': 'unconfigured', 'applicability': 'unresolved',
+                 'signature_requirement': 'unresolved', 'scope_evidence_id': None, 'allow_synthetic': self.case.synthetic}
+        api.send(self, self.url, {'action': 'signature_policy', 'case_revision': rev(self.case),
+                 'value': value, 'evidence_id': self.e['policy_decision'].pk,
+                 'effective_from': '2026-11-01T00:00:00Z'}, status=201)
         self.assertFalse(self.case.evidence.filter(kind__in=['client_identity', 'internal_signer_identity']).exists())
 
     def test_internal_required_uses_real_owner_eligible_internal_signers(self):
