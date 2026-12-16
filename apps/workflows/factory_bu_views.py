@@ -101,7 +101,9 @@ def presentation(actor,work):
     if row['bu']['can_publish']:
         try:bu.native.authority(actor,bu.result(work),'publish')
         except (ValidationError,PermissionDenied):row['bu']['can_publish']=False
-    row['needs_me']=row['can_advance'] or row['bu']['can_review'];return row
+    row['needs_me']=row['can_advance'] or row['bu']['can_review']
+    from .finance_line_rows import add_bu
+    add_bu(actor,work,row);return row
 
 
 def investigation_progress(actor, work, *, state=None):

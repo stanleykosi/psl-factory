@@ -36,6 +36,8 @@ import '@/features/payroll-run/payrollRunAdapter'; // F-110: self-registers on i
 import '@/features/ledger-source-resolution/ledgerResolutionAdapter'; // F-104B: replaces F-104's Actions, self-registers on import
 import '@/features/minutes/minutesAdapter'; // line 8: minutes confirm, review, send record; self-registers on import
 import '@/features/finance/invoice-stations/invoiceStationsAdapter'; // 14 Dec 2026: the invoice line's three stations, self-registers on import
+import '@/features/finance/stations/payroll/payrollStationsAdapter'; // 14 Dec 2026: the payroll line's seven stations, self-registers on import
+import '@/features/finance/stations/bu/buStationsAdapter'; // 14 Dec 2026: the business-unit report's eight stations, self-registers on import
 import './stationReadbacks'; // Readback panels for minutes, bid outcomes, security estimate & client testing pack
 
 registerLineAdapter(weeklyReportAdapter as LineAdapter);
