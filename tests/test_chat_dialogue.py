@@ -101,3 +101,16 @@ class DialogueChatTests(TestCase):
             self.assertEqual(self.transport.call_count, before)
             self.assertEqual(result['answer'], 'Moon cafe.')
             self.assertNotIn('initial_reading', model.call_args.args[1][1]['content'])
+
+    def test_mixed_intents_and_long_memory(self, _today):
+        self.connected()
+        with patch('adapters.openrouter.chat_step', return_value=answer('Noted.')) as model:
+            for q in ['The puzzle code is TOPAZ-713. Say OK only.'] + [f'Invent a story about tree {n}.' for n in range(10)]:
+                self.complete(self.ask(q))
+            self.complete(self.ask('What code was at the beginning?'))
+            self.assertIn('TOPAZ-713', str(model.call_args.args[1]))
+            for q in ('Compare QuickBooks profit, cash flow and what customers owe.',
+                      'Write a short friendly reminder in French for a hypothetical late invoice, do not send anything.',
+                      'I would like to put together the full set of four financial statements your office produces at month end. Open the form and ask for the reporting month.'):
+                row = self.complete(self.ask(q))
+                self.assertEqual(row['answer'], 'Noted.', q)

@@ -372,14 +372,19 @@ def reserve(conversation, key, question, files):
     name = 'reports' if follow_up else _route(conversation, question, active, previous.get('state', {}), files)
     from . import chat_dialogue
     deliberate = False
-    if not files and not follow_up and name in ('', 'guidance', 'books') and chat_dialogue.enabled(conversation):
+    if not files and not follow_up and chat_dialogue.enabled(conversation):
+        # Keep private forms and explicit commands on their native path. A subject mentioned in
+        # prose (especially a draft) does not establish an intent to open a billing action.
+        offered = question in previous.get('result', {}).get('suggestions', [])
+        if not offered and chat_dialogue.freeform(conversation, name, active, previous.get('state', {}), question):
+            name = 'guidance'
         if name == 'books':
             books = _tool('books')
             prior_books = previous.get('state', {}) if active == 'books' else {}
             view = books._kind(books.text(question), prior_books, {})
             deliberate = view in ('summary', 'ProfitAndLoss', 'CashFlow', 'BalanceSheet') and (
                 question not in previous.get('result', {}).get('suggestions', []))
-        else:
+        elif name in ('', 'guidance'):
             name, deliberate = 'guidance', True
     if not name:
         return None
