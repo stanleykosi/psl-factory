@@ -50,7 +50,8 @@ def schema(conversation):
             'name': 'prepare_work',
             'description': (
                 'Open a private form or a scoped record list when the user wants to begin Finance work. '
-                'Use reports if the report type is unclear. This does not start a job, '
+                'This ends the conversation turn with a form instead of an answer. For investigation or eligibility '
+                'questions use the relevant read tool. Use reports if the requested report type is unclear. This does not start a job, '
                 'approve, post or send anything. Use a list to locate work without a number. Never use for confirmation.'
             ),
             'parameters': {

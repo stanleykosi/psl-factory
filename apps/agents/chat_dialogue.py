@@ -20,6 +20,8 @@ think with them about any subject, help write, challenge assumptions, reason thr
 on a real task. Follow the user's purpose even across digressions. Match their expertise. Default to everyday
 words and short paragraphs. Lead with the useful answer, explain unfamiliar terms through the situation,
 connect causes only when supported, and distinguish facts, possible explanations and what to check next.
+Separate book records from bank evidence. Receipt timestamps describe internal recording, verification and
+allocation. Do not infer bank clearance or advise chasing a settled invoice from timestamp spacing alone.
 Separate snapshots from activity. Equal balances show zero net change only. A claim about activity,
 ageing, recurrence, data quality or cause needs independent evidence. Cite the dates and scope of the
 observations. When several explanations fit, say what evidence would distinguish them. Never invent
@@ -83,7 +85,8 @@ def tools(conversation):
                 {'process': {'type': 'string', 'pattern': '^F(0[1-9]|[1-3][0-9]|4[0-5])$'}}),
         _schema('work', 'Current responsibilities, waits, exceptions and next steps in your scope.', {}),
         _schema('records', 'Retrieve one authorised Finance register by category. For personal priorities use work '
-                'instead. Invoice includes verified allocations and linked receipts. Use the invoice reference '
+                'instead. Invoice covers issued balances, verified receipt allocations AND signed stages ready to bill '
+                'in one read, even before invoicing. Use this alone for customer billing status. Use the invoice reference '
                 'as topic to trace a settlement. Topic can also be a project title or record reference.',
                 {'category': {'type': 'string', 'enum': list(REGISTERS)},
                  'topic': {'type': 'string', 'maxLength': 180}}, ['category', 'topic']),
@@ -164,6 +167,9 @@ def _facts(conversation, topic, category):
     if category not in REGISTERS or conversation.persona != 'chidi':
         raise PermissionDenied
     cases = department.conversation_cases(conversation)
+    # Readiness applies its own project and finance grants, including a project
+    # also used as an organisation anchor. Keep the register's narrower scope.
+    stage_scope = chat_briefing._scope(conversation) if category == 'invoice' else None
     if topic:
         match = Q(mentioned__gt=0)
         if len(topic.strip()) >= 3:
@@ -171,6 +177,7 @@ def _facts(conversation, topic, category):
         named = cases.annotate(mentioned=StrIndex(Lower(Value(topic)), Lower('title'))).filter(match)
         if named.exists():
             cases = named
+            stage_scope = named
     if category == 'projects':
         return dict(count=cases.count(), projects=list(cases.order_by('title', 'pk').values_list('title', flat=True)[:30]))
     groups = department.registers('chidi', cases, conversation.actor)
@@ -180,10 +187,15 @@ def _facts(conversation, topic, category):
     rows = list(group.matching_entries(topic)[:4])
     facts = [group.source('chidi', row) for row in rows]
     result = [dict(label=r['label'], fact=r['fact']) for r in facts]
-    if category == 'invoice' and rows:
+    response = dict(register=group.title, total_in_scope=group.rows.count(), matching_or_recent=result)
+    if category == 'invoice':
+        from . import chat_invoice_readiness
         from .chat_settlement_trace import attach
-        attach(rows, result, cases)
-    return dict(register=group.title, total_in_scope=group.rows.count(), matching_or_recent=result)
+        if rows:
+            attach(rows, result, cases)
+        stages, limited = chat_invoice_readiness.available(conversation, stage_scope)
+        response.update(ready_to_bill=[stage['text'] for stage in stages], limited_stage_check=limited)
+    return response
 
 
 def current(conversation, state):
@@ -226,6 +238,15 @@ def _days(a, b):
 
 def _json(value):
     return json.dumps(value, default=str, ensure_ascii=False, separators=(',', ':'))
+
+
+def _display_number(calculation):
+    """Limit recurring fractions on the card only. Keep the full tool output for reasoning."""
+    from decimal import Decimal
+    value = calculation['result']
+    if calculation.get('rounded') and len(value) > 18:
+        return '≈ ' + format(Decimal(value), '.10g')
+    return value
 
 
 class Session:
@@ -504,10 +525,10 @@ class Session:
             stamp = (note + ' Oldest reading · ' if note else 'QuickBooks · ') + reply.state['as_of']
             reply.answer += '\n\n' + stamp
         if self.computations and self.primary and not reply.comparison:
-            reply.metrics = reply.metrics[:3] + [metric('Calculation', self.computations[-1]['result'],
+            reply.metrics = reply.metrics[:3] + [metric('Calculation', _display_number(self.computations[-1]),
                                                        self.computations[-1]['formula'])]
         if self.computations and not self.primary:
-            reply.metrics = [metric('Calculation', c['result'], c['formula']) for c in self.computations[-3:]]
+            reply.metrics = [metric('Calculation', _display_number(c), c['formula']) for c in self.computations[-3:]]
         reply.state.update(dialogue=True, evidence=self.guards, calls=self.trace, calculations=self.computations)
         if reply.state.get('calls'):
             labels = {'workflow': 'Process guide', 'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',

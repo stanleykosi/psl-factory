@@ -174,6 +174,14 @@ def journal_entries(company, token, first, last, count, *, annual=False):
             except qb.Unavailable as exc:
                 if not large or str(exc) != 'too_large':
                     raise
+                # A large first page can fail while the second request is
+                # already in flight. Never hide a concurrent auth or rate error.
+                if pending and not pending.cancel():
+                    try:
+                        pending.result()
+                    except qb.Unavailable as other:
+                        if str(other) != 'too_large':
+                            raise
                 large = False
     require(len(entries) == count, 'partial')
     return entries

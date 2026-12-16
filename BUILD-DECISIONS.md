@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance journeys
 
+QuickBooks can return adjacent journal pages concurrently. Verify offsets, order after assembly and the absence of retries. A throttle on a neighbouring page takes precedence over a smaller-page fallback.
+
 Show recording, verification and application dates separately. Filter reversed items and limit the number of displayed allocations. Recheck the register before returning saved advice.
 
 Use the six business outcomes as acceptance criteria. Keep process shortcuts for diagnostics only. Native evidence and independent decisions determine completion. Preserve a named billing basis from the current user sentence without accepting model-supplied form fields.

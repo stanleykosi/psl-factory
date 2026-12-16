@@ -152,6 +152,10 @@ jobs:
               tests.test_factory_minutes tests.test_factory_minutes_console tests.test_minutes_line
               tests.test_minutes_transcript tests.test_delayed_minutes_receipt
               tests.test_minutes_reporting tests.test_policy_scopes
+          - group: Finance journeys
+            suites: >-
+              tests.test_chat_dialogue tests.test_chat_finance_proposals tests.test_chat_accounting_journey
+              tests.test_chat_asset_journey tests.test_chat_forecast_journey tests.test_chat_station_records
           - group: Finance
             suites: >-
               tests.test_chat_operations tests.test_chat_reports tests.test_chat_billing

@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance journeys
 
+Check the Finance journeys suite in GitHub Actions. The paired journal requests may arrive in either order. The ordered result must still match all expected IDs.
+
 Check the settled invoice against its active allocations. Never treat a zero outstanding balance as independent proof of a bank transfer.
 
 Use the six-outcome checklist. The in-app Finance Lead test reached incomplete private drafts for receivables and forecast. The Surelinks proposal was cancelled before creation. Reconcile all real approvals and receipts separately.

@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance journeys
 
+Invoice lookup includes eligible signed billing stages alongside applied cash. Calculator cards shorten recurring fractions without changing numeric evidence.
+
 Chidi can trace active allocations to the receipt and verification behind an invoice. A forecast reviewer can mention payments in their note without starting a different task.
 
 Four reports and two billing choices are visible in production. See docs/runbooks/finance-chat-coverage.md for ownership, conditional branches and required evidence. Native report preparations and source workflows have independent receipts.

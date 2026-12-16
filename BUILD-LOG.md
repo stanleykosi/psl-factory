@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance journeys
 
+Production recheck confirmed six choices and one-turn signed billing preparation. Linked verified allocations were visible in ordinary language. A combined billing question opened a form, so the invoice tool now reads available stages alongside allocations.
+
 Reproduced a receipt follow-up opening the receivables period picker in production. Extended the authorised invoice reader with active receipt evidence.
 
 Compared the live Finance Lead launcher with chat. Added shared report choices, named pack follow-ups, separate income export confirmation and protection against invoice questions being absorbed by a prior forecast.

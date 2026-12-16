@@ -147,6 +147,12 @@ class DialogueChatTests(TestCase):
         with patch.object(chat_books, 'evidence_current', return_value=False):
             self.assertFalse(chat_dialogue.current(row.conversation, row.operation['state']))
 
+    def test_recurring_share_is_readable_without_changing_the_calculation(self, _today):
+        from apps.agents.chat_calculator import calculate
+        result = calculate(formula='(2000000 / 3871800) * 100')
+        self.assertEqual(chat_dialogue._display_number(result), '≈ 51.65556072')
+        self.assertGreater(len(result['result']), 20)
+
     def test_arbitrary_dialogue_can_change_subject_and_recover_from_a_bad_call(self, _today):
         with patch('adapters.openrouter.chat_step', side_effect=[
                 call('calculate', formula='1/0'), call('calculate', formula='(4+8)/3'),
