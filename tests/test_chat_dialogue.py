@@ -51,6 +51,34 @@ class DialogueChatTests(TestCase):
                 self.assertTrue(turn.answer.strip())
         self.assertEqual(FactoryWork.objects.count(), before)
 
+    def test_finance_source_shortcuts_use_live_readers_or_private_forms(self, _today):
+        from uuid import uuid4
+        from apps.agents import assistant, chat_operations
+        before = FactoryWork.objects.count()
+        self.connected()
+        seen = set()
+        for tool, ids in {
+            'lines': (1, 3, 7, 9, 12, 13, 22, 23, 29, 30, 32, 39),
+            'books': (2,), 'reports': (5, 6, 8, 14, 15), 'briefing': (34,),
+            'budget': (11,), 'usage': (28,),
+            'finance_index': (16, 17, 18, 21, 31, 40, 41, 43, 44, 45),
+            'adjustments': (4,), 'performance': (10, 24, 25, 26),
+            'allocations': (19, 20), 'restatements': (27,), 'progress': (33,),
+            'hr_disclosures': (35,), 'scenarios': (36, 37, 38, 42),
+        }.items():
+            for i in ids:
+                with self.subTest(process=i):
+                    seen.add(i)
+                    turn = assistant.reserve(self.lead, self.chat.pk, uuid4(), f'Start F{i:02d}')
+                    if turn.status == 'queued':
+                        self.assertTrue(assistant.answer_claim(assistant.claim_turn(turn.pk), 'mock/flash'))
+                        turn.refresh_from_db()
+                    self.assertEqual(turn.status, 'answered')
+                    self.assertEqual(turn.operation['tool'], tool)
+                    self.assertTrue(chat_operations.verified(turn), turn.answer)
+        self.assertEqual(seen, set(range(1, 46)))
+        self.assertEqual(FactoryWork.objects.count(), before)
+
     def test_model_can_offer_but_not_fill_a_private_intake(self, _today):
         with patch('adapters.openrouter.chat_step', side_effect=[
                 call('prepare_work', target='new_forecast')]):

@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance chat execution
 
+Live Finance Lead checks exposed missing allocation, comparison and progress forms. Connected them to the underlying services with budget and usage intake. Fixed a missing verdict at the PM attestation stage.
+
 Extended Chidi across Finance source events and refreshed station menus. The saved conversation test opens all 45 guides. Source intake and end-to-end action evidence are tracked separately.
 
 ## 16 December 2026 · Finance conversations and month-end preparation

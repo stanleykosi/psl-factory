@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance chat execution
 
+The 45 Finance start commands enter native tools. Accessible work is listed for payroll, forecast, business units and contract coverage. Empty results are recorded as source holds.
+
 Private Finance forms now cover adjustments, HR requests, restatements, forecast capture and reconciliation, reviewed delivery and contract terms. Payroll and business unit stations show permitted steps after intake.
 
 ## 16 December 2026 · Finance conversations and month-end preparation

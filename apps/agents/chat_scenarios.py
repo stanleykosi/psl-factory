@@ -7,6 +7,7 @@ from django.db.models import OuterRef, Subquery
 
 from adapters.forecast import scenario
 from apps.core.services import add_evidence
+from apps.core.workbench import granted
 from apps.finance import forecast
 from apps.finance.models import ForecastReview, ForecastRun
 from apps.identity.services import require
@@ -58,9 +59,16 @@ def _reference(text):
 
 def _capture(f):
     c = f.conversation
+    allowed = cases(c).filter(pk__in=granted(c.actor, ['finance.forecast.capture']))
+    if not allowed.exists():
+        return Reply('You can check a cash forecast here. Saving a new scenario needs forecast capture '
+                     'access on a project. No scenario was saved. I can check the available figures and '
+                     'show what is missing for your chosen month.',
+                     title='Forecast access', status='Check required',
+                     suggestions=['Generate a cash forecast', 'Show my latest reports'])
     project = f.choose('project', 'Project', [
         (str(p.pk), f'{p.title} · {str(p.pk)[:8]}', p.title)
-        for p in cases(c).only('pk', 'title').order_by('title', 'pk')])
+        for p in allowed.only('pk', 'title').order_by('title', 'pk')])
     case = f.case = _scope(c, project)
     if f.state.get('case_id') == project and f.state['revision'] != case.revision:
         return Reply('The project changed. Reopen the scenario to check the latest figures.', status='Check required')

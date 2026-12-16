@@ -2,6 +2,27 @@
 
 Source review at cebe7a438. This is a checklist for live verification. No row certifies a successful production run. The historical names come from reference/08-agent-architecture/process-agent-assignments.json. Current entry points come from apps/workflows/factory_processes.py and process_triggers.py.
 
+## December execution checks
+
+Use the original process numbers to inspect the handoff in context. An empty list means no eligible match was found in the checked window. Approval, source ownership and receipt requirements still apply.
+
+| Process | Current Chidi entry point | Railway coverage |
+| --- | --- | --- |
+| F04 | Capture a reporting adjustment | chat_finance_adjustments |
+| F10, F24–26 | Build BU comparison | chat_performance |
+| F11 | Capture budget version, Review budget version, Seal monthly output | chat_budget |
+| F16–18, F21, F44 | Show my payroll work or Show BU stations | chat_finance_stations |
+| F19–20 | Allocate staff costs by headcount or Prepare shared-service allocation | chat_allocations |
+| F27 | Request restatement | chat_restatements |
+| F28 | Client usage intake | chat_usage |
+| F31, F45 | Show contract register | chat_contract_terms |
+| F33 | Show progress packets | chat_progress |
+| F35 | Request HR disclosure | chat_hr_disclosures |
+| F36–38, F42 | Capture forecast scenario or Roll forward forecast | chat_scenarios |
+| F39–41, F43 | Show forecast runs, then open a work number | chat_forecast_actuals, chat_forecast_publication |
+
+The production Finance Lead walkthrough reached the private November draft, copied its contents and downloaded the file. The accounting checks agreed but six inputs remained outstanding. Neither the private company draft nor the BU draft is a signed report. No postings, invoice issues, external publications or live HR disclosures were performed. Missing forecast runs and sealed periods require source preparation before real review.
+
 ## How to read the checklist
 
 - For each ID, ask Chidi to explain the process and track its latest handoff. Check the source, scope, outstanding decision and evidence for the output. See chat_processes.py and tests/test_chat_processes.py for the guide and existing event paths. A guide creates no source.

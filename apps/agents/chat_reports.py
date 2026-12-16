@@ -1064,7 +1064,8 @@ def _upload(conversation, previous, question, key):
 
 def cached_reply(conversation, question, previous, key):
     """Reuse a complete, unexpired reading only for another comparison or its private preview."""
-    if previous.get('stage') != template_check.ACTION or previous.get('attachments'):
+    if (previous.get('attachments') or previous.get('stage') != template_check.ACTION and not (
+            previous.get('stage') in ('preview', 'gaps', 'ready') and template_check.matches(question, previous))):
         return None
     from apps.finance.book_observations import ReadRequired
     try:

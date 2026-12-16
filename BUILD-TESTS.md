@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance chat execution
 
+Railway PostgreSQL fly09 passed 72 tests including all 45 start commands through assistant.reserve in one conversation. The production in-app check read November QuickBooks, reported six missing inputs, downloaded and copied an incomplete management workbook and stopped invoice preparation before confirmation.
+
 Railway isolated PostgreSQL fly04 passed 79 tests across 11 modules including the 45-guide conversation, native forecast and contract journeys, HR handoffs, adjustments, restatements and model fixtures. These are separate from live production tests.
 
 ## 16 December 2026 · Finance conversations and month-end preparation

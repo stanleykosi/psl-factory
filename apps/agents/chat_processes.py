@@ -110,6 +110,23 @@ def matches(conversation, question, previous):
     return conversation.persona in GROUP and bool(_intent(_staff_request(conversation, question, previous), previous))
 
 
+def source_intake(conversation, question):
+    if conversation.persona != 'chidi':
+        return ''
+    match = re.fullmatch(r'(?:please )?(?:start|open|launch|begin|run) (?:process )?(f[0-9]{2})[.]?',
+                         question.strip(), re.I)
+    if not match:
+        return ''
+    return {'F02': 'Show QuickBooks trial balance', 'F04': 'Capture a reporting adjustment',
+            'F05': 'Generate management accounts', 'F06': 'Generate management accounts',
+            'F08': 'Generate management accounts', 'F14': 'Generate business unit financials',
+            'F15': 'Generate business unit financials', 'F27': 'Request restatement',
+            'F32': 'Show my invoices', 'F34': 'What can we invoice now?',
+            'F35': 'Request HR disclosure', 'F36': 'Capture forecast scenario',
+            'F37': 'Capture forecast scenario', 'F38': 'Capture forecast scenario',
+            'F42': 'Roll forward forecast'}.get(match[1].upper(), '')
+
+
 def line_request(conversation, question):
     """An exact process can open a supported intake. It cannot emulate a source event."""
     from .chat_line_inputs import catalogue as starts
@@ -194,15 +211,15 @@ def _explain(conversation, pid):
         related = {'F02': 'Show QuickBooks trial balance', 'F04': 'Capture a reporting adjustment',
                    'F05': 'Generate management accounts', 'F06': 'Show QuickBooks balance sheet',
                    'F08': 'Show QuickBooks balance sheet', 'F10': 'Compare management accounts',
-                   'F11': 'Upload budget', 'F14': 'Generate business unit financials',
-                   'F15': 'Generate business unit financials', 'F19': 'Check business unit inputs',
-                   'F24': 'Generate business unit financials', 'F25': 'Generate business unit financials',
-                   'F26': 'Generate business unit financials', 'F28': 'Prepare an invoice',
-                   'F31': 'Show my invoices', 'F32': 'Show my invoices', 'F34': 'Prepare an invoice',
+                   'F11': 'Capture budget version', 'F14': 'Generate business unit financials',
+                   'F15': 'Generate business unit financials', 'F19': 'Allocate staff costs by headcount', 'F20': 'Prepare shared-service allocation',
+                   'F24': 'Build BU comparison', 'F25': 'Build BU comparison',
+                   'F26': 'Build BU comparison', 'F28': 'Client usage intake',
+                   'F31': 'Show contract register', 'F32': 'Show my invoices', 'F33': 'Show progress packets', 'F34': 'Prepare an invoice',
                    'F27': 'Request restatement', 'F35': 'Request HR disclosure',
                    'F36': 'Capture forecast scenario', 'F37': 'Capture forecast scenario',
-                   'F38': 'Capture forecast scenario', 'F40': 'Review forecast scenarios',
-                   'F42': 'Roll forward forecast', 'F43': 'Generate a cash forecast',
+                   'F38': 'Capture forecast scenario', 'F40': 'Show forecast runs', 'F41': 'Show forecast runs',
+                   'F42': 'Roll forward forecast', 'F43': 'Show forecast runs', 'F45': 'Show contract register',
                    'P12': 'Complete a milestone', 'P17': 'Start planning', 'P18': 'Start planning',
                    'P21': 'Start planning', 'P25': 'Start planning', 'P27': 'Draft meeting minutes',
                    'P38': 'Draft meeting minutes', 'P54': 'Show open issues', 'P56': 'Request a change',
