@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.utils import timezone
 from apps.core.read_observation import read_observation
+from apps.finance import accounts_stations
 from apps.finance.models import FinanceRun, FinanceReview
 from . import factory as runtime,factory_accounting as service
 from .models import HumanTask
@@ -114,7 +115,7 @@ def _presentation(actor,work,*,include_progress=False):
         'can_reassess':can_reassess,
         'readiness_changed':changed,'blocker':blocker,'profile_available':value is not None,'adoption':adoption,
         'coordination_needed':current and not planning_ready and execution_owner is not None,'execution_owner_needed':current and execution_owner is None,'can_configure_coordination':permitted('policy.configure'),
-        'accounting':{'state':observed,'formula':formula,'value':value,'progress':progress,'setup':setup,
+        'accounting':{'state':observed,'formula':formula,'value':value,'progress':progress,'setup':setup,'stations':accounts_stations.progress(work),
                       'verified_report':verified_report},'evidence_as_of':work.updated_at}
 
 

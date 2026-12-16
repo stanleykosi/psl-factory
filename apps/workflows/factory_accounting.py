@@ -232,7 +232,10 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     formula=FinanceRun.objects.get(pk=state['formula'])
     if analysis.certification_findings(formula):return [],'Resolve the native accounting findings and recheck the source-owned inputs'
     if not state['document']:return ['ACT09'],'Prepare the source-owned aggregate Finance report'
-    if not jobs:return ['ACT11'],'Publish the reviewed report through native recipient controls'
+    if not jobs:
+        from apps.finance.accounts_stations import awaiting_publish
+        if awaiting_publish(work):return [],'Waiting for the Finance Lead to publish the accounts'
+        return ['ACT11'],'Publish the reviewed report through native recipient controls'
     return ['ACT13'],'Verify the exact current report and every intended recipient receipt'
 
 def act(work,choice,value,latest,missing,tasks,jobs):
