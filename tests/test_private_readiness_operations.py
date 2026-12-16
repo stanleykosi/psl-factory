@@ -61,13 +61,16 @@ class PrivateReadinessOperationsTests(TestCase):
   with self.assertRaises(ValidationError):w.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',export.pk)
   self.assertFalse(d.report(f['actor'],f['case'].pk,assessment.pk)['current_documentary_complete'])
   self.assertFalse(export.manifest['current_authority_restored'])
- def test_revoked_source_denies_cached_artifact_plan_inventory_and_http_choices(self):
-  from apps.workflows.operator_views import visible_plans
+ def test_revoked_source_denies_cached_artifact_and_removes_job_from_inventory(self):
   f=self.f;export=effect(f,'export');record=snapshot(f['actor'],f['case'].pk,'with-private-protection')
+  def visible_exports():
+   return {row['id'] for row in jobs(f['actor'],f['case'])[0] if row['family']=='protection'}
+  self.assertIn(export.job_id,visible_exports())
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):readable_manifest(f['actor'],f['case'],export.manifest)
   with self.assertRaises(PermissionDenied):snapshot(f['actor'],f['case'].pk,'with-private-protection')
-  self.assertFalse(visible_plans(f['actor'],f['case']).filter(pk=f['plan'].pk).exists())
+  with self.assertRaises(PermissionDenied):private.plan_access(f['actor'],f['plan'])
+  self.assertNotIn(export.job_id,visible_exports())
  def test_actual_backup_receipt_recovery_precedes_revoked_source_and_owner_authority(self):
   f=self.f;export=effect(f,'export');job=w.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',export.pk);w.run_once(TimeoutAfterMetadataAccept());job.refresh_from_db();self.assertEqual(job.status,'unknown')
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False);w.run_once();job.refresh_from_db();self.assertEqual(job.status,'confirmed');self.assertEqual(RecoveryArtifact.objects.filter(job=job).count(),1)

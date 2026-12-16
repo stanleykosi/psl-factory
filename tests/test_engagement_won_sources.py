@@ -163,10 +163,12 @@ class EngagementWonSourcesTests(TransactionTestCase):
                 with self.assertRaises(PermissionDenied):won.read(a,c)
         selected=[row['sql'].split(' FROM ',1)[0] for row in queries]
         self.assertFalse(any('"core_evidence"."body"' in sql or '"documents_version"."fields"' in sql for sql in selected))
-        from apps.workflows.factory_engagement_views import human_forms
         with patch('apps.pmo.rfp_outcomes.historical_submission',side_effect=AssertionError('Manager reuse read before current classification')):
-            panel=next(p['form'] for p in human_forms(a,f['w']) if p['operation']=='assign')
-        self.assertIsNone(panel.fields['pm_id'].initial)
+            with self.assertRaises(PermissionDenied):
+                engagement.won_rfp_manager(a,c)
+            held = won.projection(a,c)
+        self.assertTrue(held['held'])
+        self.assertNotIn('quoted_price', held)
 
     def test_original_capture_owner_revocation_blocks_both_reuse_readers(self):
         f=fixture();a,c=f['a'],f['c']

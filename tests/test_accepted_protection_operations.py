@@ -67,13 +67,16 @@ class AcceptedProtectionOperationsTests(TestCase):
   readable_manifest(f['actor'],f['case'],e.manifest)
   with self.assertRaises(ValidationError):w.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',e.pk)
   domain.plan_access(f['actor'],f['plan'])
- def test_source_revocation_denies_cached_download_plan_inventory_ui_and_agent(self):
-  from apps.workflows.operator_views import visible_plans
+ def test_source_revocation_denies_cached_download_plan_inventory_and_agent(self):
   f=self.f;self.plan();e=self.effect('export');snapshot(f['actor'],f['case'].pk,'cached')
+  def visible_exports():
+   return {row['id'] for row in jobs(f['actor'],f['case'])[0] if row['family']=='protection'}
+  self.assertIn(e.job_id,visible_exports())
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   for action in [lambda:readable_manifest(f['actor'],f['case'],e.manifest),lambda:snapshot(f['actor'],f['case'].pk,'cached'),lambda:agent.prepare(f['actor'],f['case'].pk,'denied',f['plan'].payload,f['plan'].evidence_id)]:
    with self.assertRaises(PermissionDenied):action()
-  self.assertFalse(visible_plans(f['actor'],f['case']).filter(pk=f['plan'].pk).exists());self.assertEqual(agent.investigate(f['actor'],f['case'].pk)['findings'],[])
+  self.assertNotIn(e.job_id,visible_exports())
+  self.assertEqual(agent.investigate(f['actor'],f['case'].pk)['findings'],[])
   with self.assertRaises(PermissionDenied):domain.plan_access(f['actor'],f['plan'])
   self.assertFalse(source.visible(f['actor'],f['case']).filter(pk=f['protection_packet'].pk).exists())
  def test_actual_committed_backup_receipt_recovery_precedes_revocation_and_preserves_budget(self):

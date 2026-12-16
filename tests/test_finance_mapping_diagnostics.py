@@ -173,28 +173,28 @@ class FinanceMappingDiagnosticsTests(TestCase):
             timezone.now()-timedelta(minutes=30), 'complete', None, self.e['finance_source'].pk, rev(self.c))
         with self.assertRaises(ValidationError): self.preview(source, draft)
 
-    def test_deterministic_agent_and_post_are_read_only_repeatable_and_not_cached(self):
+    def test_agent_rechecks_the_exact_draft_without_writing_or_reopening_the_old_screen(self):
         source, draft = self.imported(), self.draft()
         expected = rev(self.c)
         with CaptureQueriesContext(connection) as queries:
             result = investigate_mapping_draft(self.a, self.c.pk, source.pk, draft.pk, expected)
         self.assertFalse(any(query['sql'].lstrip().split()[0].upper() in ['INSERT', 'UPDATE', 'DELETE'] for query in queries))
         self.assertEqual(result, investigate_mapping_draft(self.a, self.c.pk, source.pk, draft.pk, expected))
+        self.assertEqual(result['status'], 'draft_only')
+        self.assertEqual(result['snapshot']['configuration_id'], draft.pk)
+        self.assertFalse(result['authoritative'] or result['approval_granted'] or result['ledger_posted'])
+        self.assertEqual([(row['code'], row['account']) for row in result['exceptions']],
+                         [('UNMAPPED_ACCOUNT', 'A300'), ('AMBIGUOUS_MAPPING', 'A200')])
+        active = self.configs['D06.account_bu_maps']
+        with self.assertRaises(ValidationError):
+            investigate_mapping_draft(self.a, self.c.pk, source.pk, active.pk, expected)
         self.client.force_login(self.a)
         url = f'/cases/{self.c.pk}/finance/'
-        from apps.finance.forms import commands
-        form = next(item['form'] for item in commands(self.c) if item['action'] == 'diagnose_mapping')
-        self.assertIn(draft.pk, list(form.fields['configuration'].queryset.values_list('pk', flat=True)))
-        self.assertNotIn(self.configs['D06.account_bu_maps'].pk,
-            list(form.fields['configuration'].queryset.values_list('pk', flat=True)))
-        payload = {'action':'diagnose_mapping', 'source':source.pk, 'configuration':draft.pk, 'revision':expected}
-        for _ in range(2):
-            response = self.client.post(url, payload)
-            self.assertContains(response, 'DRAFT only: mapping exceptions')
-            self.assertContains(response, 'UNMAPPED_ACCOUNT: A300')
-            self.assertContains(response, 'AMBIGUOUS_MAPPING: A200')
-            self.assertIn('no-store', response.headers['Cache-Control'])
-        self.assertNotContains(self.client.get(url), 'DRAFT only: mapping exceptions')
+        self.assertEqual(self.client.get(url).status_code, 404)
+        response = self.client.post(url, {'action': 'diagnose_mapping', 'source': source.pk,
+                                          'configuration': draft.pk, 'revision': expected})
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn(b'A300', response.content)
         self.assertEqual(rev(self.c), expected)
         self.assertFalse(FinanceRun.objects.exists())
 

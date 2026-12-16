@@ -138,9 +138,8 @@ class FactoryEngagementTests(TestCase):
         self.assertEqual(started['work_id'], f['w'].pk)
         self.assertEqual(FactoryWork.objects.count(),before)
 
-    def test_both_assignment_forms_list_only_current_nominated_project_managers_and_recheck_on_post(self):
+    def test_native_and_api_assignment_list_only_current_nominated_project_managers_and_recheck_on_post(self):
         from apps.policy.role_assignments import draft as draft_roles
-        from apps.workflows.factory_engagement_views import human_forms
         from apps.policy.services import transition
         from datetime import timedelta
         f=setup();factory.run_until_wait(f['w'].pk);assign(f)
@@ -158,8 +157,8 @@ class FactoryEngagementTests(TestCase):
         rule=draft_roles(f['a'],f['c'].pk,value,f['policy'].pk,now)
         transition(f['a'],rule.pk,'validated');transition(f['a'],rule.pk,'active')
         f['w'].refresh_from_db()
-        form=next(p['form'] for p in human_forms(f['a'],f['w']) if p['operation']=='assign')
-        self.assertEqual(set(form.fields['pm_id'].queryset.values_list('pk',flat=True)),{f['a'].pk,appointed.pk})
+        candidates = engagement.pm_candidates(f['c'])
+        self.assertEqual(set(candidates.values_list('pk', flat=True)), {f['a'].pk, appointed.pk})
         self.client.force_login(f['a'])
         url = f"work/{f['w'].pk}/engagement"
         managers = factory_api.read(self, url)['managers']
