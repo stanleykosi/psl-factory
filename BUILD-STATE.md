@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 17 December 2026 · Finance continuity
+
+Chidi can carry the verified amounts shown on a report into conversation. Source and connection changes invalidate dependent answers.
+
 ## 16 December 2026 · Finance handoffs
 
 Month-end chat shows reconciliation differences, changed editions and the link from planned collections to the previous approved receivables. Management accounts work uses the shared station API for preparation and publication.

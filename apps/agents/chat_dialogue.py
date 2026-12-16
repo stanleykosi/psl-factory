@@ -121,10 +121,19 @@ def freeform(conversation, name, active, state, question):
         # Let the model reason about spoken requests. Exact process controls and
         # pending decisions stay with their native readers.
         return chat_processes._staff_request(conversation, question, state) != chat_processes._text(question)
-    if name not in ('lines', 'reports', 'books') or active in ('lines', 'stations', 'accounting'):
+    if name not in ('lines', 'reports', 'books'):
         return False
     if state.get('attachments') or state.get('asking') or re.search(
             r'\b(?:payroll|staff costs?|work #?\d+|invoice #?\d+|psl.inv|upload|attach\w*|download|export)\b|[;\n@]', question, re.I):
+        return False
+    # A named financial concept in an analytical question is not a request to open a form.
+    # Keep confirmations, source submissions and decision notes inside the native flow.
+    if (name in ('books', 'reports') and state.get('stage') not in ('note', 'confirm')
+            and not qb.has(r'confirm|submit|approve|return for correction|publish|sign off', q)
+            and (re.search(r'^(?:what if|if |suppose|imagine|assuming|how would|what would)', q)
+                 or qb.has(r'hypothetical\w*|what would happen|in plain (?:language|english)|explain .* as if|walk me through why', q))):
+        return True
+    if active in ('lines', 'stations', 'accounting'):
         return False
     if (active == 'reports' and name in ('lines', 'reports') and state.get('stage') not in ('note', 'confirm')
             and qb.has('invoices?|payments?|milestones?', q)
@@ -335,6 +344,21 @@ class Session:
                     self.guard('reports', {k: state[k] for k in ('case_id', 'kind', 'period', 'input_pin')})
                     entry['stage'] = state['stage']
                     entry['details'] = 'Use readiness to inspect this template.'
+                    # Only the KPI strip of a verified report passes into conversation.
+                    # Never replay report prose, filenames, input rows or approval text.
+                    card = op.get('result') or {}
+                    observed = state.get('books') or {}
+                    metrics = []
+                    for item in card.get('metrics', [])[:3]:
+                        detail = item.get('detail', '')
+                        if detail.startswith('QuickBooks · ') and observed.get('pin'):
+                            self.guard('books', observed['pin'])
+                        elif not detail.startswith('Finance · '):
+                            continue
+                        metrics.append({k: item[k] for k in ('label', 'value', 'detail')})
+                    if metrics:
+                        entry.update(displayed_figures=metrics, as_of=state.get('as_of'), cutoff=state.get('cutoff'),
+                                     status=card.get('status'))
                 if op['tool'] == 'briefing' and state.get('mode') in ('work', 'waiting', 'exceptions', 'decisions'):
                     entry['details'] = 'Use work for the latest personal queue.'
                 history.append(entry)

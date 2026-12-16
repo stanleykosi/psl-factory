@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 17 December 2026 · Finance continuity
+
+Railway join06 passed 121 tests including the shared accounts stations, decisions through chat and publication receipts. Join08 passed 34 tests. Report and register checks overlap earlier runs. Production produced four incomplete downloads, a billing proposal and a settled invoice lookup. A two-month hypothetical and follow-up lost their basis. Added regression coverage for both.
+
 ## 16 December 2026 · Finance handoffs
 
 Railway PostgreSQL join04 passed 35 report and 15 register tests. Corrected the first fixture to request preparation before attaching invoices. Audited source versions, four workbook cells, payment assignment versus allocation, forecast invalidation and signed bytes. Synthetic records and external storage fixtures only.

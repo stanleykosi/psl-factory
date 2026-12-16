@@ -147,6 +147,29 @@ class DialogueChatTests(TestCase):
         with patch.object(chat_books, 'evidence_current', return_value=False):
             self.assertFalse(chat_dialogue.current(row.conversation, row.operation['state']))
 
+    def test_verified_report_figures_survive_a_hypothetical_and_a_calculation(self, _today):
+        self.connected()
+        card = self.complete(self.ask('Check report inputs for November 2026 receivables'))
+        self.assertIn('₦45.95', card['answer'])
+        before = self.transport.call_count
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('calculate', formula='45.95/2'), answer('Half would be 22.975.'),
+                answer('This is a scenario only.')]) as model:
+            result = self.complete(self.ask('What would half of that be? Show the working.'))
+            context = json.loads(model.call_args_list[0].args[1][1]['content'])
+            prior = context['history'][-1]
+            self.assertEqual(prior['period'], '2026-11')
+            self.assertEqual(prior['displayed_figures'][0]['value'], '₦45.95')
+            self.assertNotIn('invoice schedule', str(prior))
+            self.assertEqual(self.transport.call_count, before)
+            self.assertIn('22.975', result['answer'])
+            question = ('If we only collected half of November’s outstanding receivables and the rest slipped '
+                        'a month, how much December cash would we miss? Keep it hypothetical.')
+            self.assertEqual(self.complete(self.ask(question))['answer'], 'This is a scenario only.')
+        row = AssistantTurn.objects.get(pk=result['id'])
+        with patch.object(chat_books, 'evidence_current', return_value=False):
+            self.assertFalse(chat_dialogue.current(row.conversation, row.operation['state']))
+
     def test_recurring_share_is_readable_without_changing_the_calculation(self, _today):
         from apps.agents.chat_calculator import calculate
         result = calculate(formula='(2000000 / 3871800) * 100')

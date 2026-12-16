@@ -1,3 +1,7 @@
+## 17 December 2026 · Finance continuity
+
+Recheck the hypothetical collection delay using the same November cutoff. Confirm the model uses the displayed amount, distinguishes planned cash from booked debt and performs no business action.
+
 ## 16 December 2026 · Finance handoffs
 
 Keep the Finance Lead test separate from signed business outputs. Follow the existing preparation through source replacement and approval. A complete production run still needs the actual missing records and accountable decisions.

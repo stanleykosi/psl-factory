@@ -1,5 +1,9 @@
 # Build decisions
 
+## 17 December 2026 · Finance continuity
+
+A report can supply at most three displayed headline figures to model history. Keep the input version and QuickBooks access guards with the derived answer. Do not transfer the report body or uploaded evidence.
+
 ## 16 December 2026 · Finance handoffs
 
 Only plans referencing an invoice subscribe to prior debt changes. Preserve historical sign-offs and recheck new work. Limit interactive QuickBooks socket waits to two seconds per attempt. File, close and non-chat reads retain their ordinary budget. Keep human decisions separate from model-selected forms.

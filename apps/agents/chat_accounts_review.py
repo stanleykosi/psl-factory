@@ -18,11 +18,11 @@ def intent(question, previous):
         return 'answer'
     q = re.sub(r'^(?:(?:please|can you|could you|chidi) )+', '', q)
     q = re.sub(r' (?:for )?work \d+$', '', q)
+    if q != 'check accounts progress' and not previous.get('work_id') and not re.search(r'\bwork \d+\b', normal(question)):
+        return ''
     if q in ('check accounts progress', 'what is holding up the accounts', 'what s left on the accounts',
              'what is missing from the accounts', 'are the accounts ready to publish'):
         return 'accounts_status'
-    if not previous.get('work_id') and not re.search(r'\bwork \d+\b', normal(question)):
-        return ''
     for station, phrase in LABEL.items():
         if q == normal(phrase):
             return 'accounts_' + station

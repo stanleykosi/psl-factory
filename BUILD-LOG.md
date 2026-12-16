@@ -1,5 +1,9 @@
 # Build progress log
 
+## 17 December 2026 · Finance continuity
+
+The in-app production test reproduced a missing figure after opening a receivables card. Carry the displayed numbers under their original access checks. Keep ordinary QuickBooks explanations on their source-backed path when the writing service fails.
+
 ## 16 December 2026 · Finance handoffs
 
 Replayed the November close to December forecast question. Both the task briefing and the legacy project lookup intercepted it. Corrected routing, traced all four report preparation audits and followed applied project cash into a company forecast.
