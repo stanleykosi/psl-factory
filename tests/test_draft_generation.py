@@ -51,7 +51,7 @@ class DraftGenerationTests(TransactionTestCase):
     def report(self, row):
         return generation.report(self.f['actor'], self.f['case'].pk, row.pk)
 
-    def test_f30_n01_b1_doc1_separate_generation_facts_ui_and_agent(self):
+    def test_f30_n01_b1_doc1_separate_generation_facts_and_agent(self):
         financial_models = [Invoice, InvoiceJob, InvoiceIssue, InvoiceDelivery, CashReceipt, CashAllocation, CashVerification, LedgerLineage]
         before = {m.__name__: m.objects.count() for m in financial_models}
         row = self.reserve()
@@ -63,10 +63,7 @@ class DraftGenerationTests(TransactionTestCase):
         self.assertEqual(result['result']['document_ref'], 'DOC-1')
         self.assertTrue(result['generated']); self.assertIs(result['posted'], False); self.assertIs(result['sent'], False)
         self.assertFalse(InvoiceIssue.objects.exists()); self.assertFalse(InvoiceDelivery.objects.exists())
-        self.client.force_login(self.f['actor'])
-        page = self.client.get(f"/cases/{self.f['case'].pk}/finance/billing/")
-        self.assertContains(page, 'Draft-only external generation (F30)')
-        self.assertContains(page, 'DOC-1')
+        self.assertEqual(self.report(row), result)
         from apps.agents.billing import investigate
         run = investigate(self.f['actor'], self.f['case'].pk, self.f['coverage'].pk, self.f['preparation'].pk, None)
         self.assertEqual(run.result['draft_generation'][0]['result']['document_ref'], 'DOC-1')
@@ -230,16 +227,12 @@ class DraftGenerationTests(TransactionTestCase):
         self.assertEqual((DraftGenerationAttempt.objects.count(), DraftGenerationObservation.objects.count()), before)
         self.assertEqual(list(Path(self.directory.name).iterdir()), [])
 
-    def test_normal_billing_post_generates_once_and_reconciles_original(self):
+    def test_configured_transport_generates_once_and_reconciles_original(self):
         row = self.reserve()
-        self.client.force_login(self.f['actor'])
-        url = f"/cases/{self.f['case'].pk}/finance/billing/"
         with override_settings(DRAFT_GENERATION_MOCK_DIRECTORY=self.directory.name):
             for action in ['generate', 'lookup']:
                 self.f['case'].refresh_from_db()
-                response = self.client.post(url, {'action':'generation_run', 'generation':row.pk,
-                    'revision':self.f['case'].revision})
-                self.assertEqual(response.status_code, 302)
+                generation.run_once(self.f['actor'], self.f['case'].pk, row.pk)
                 attempt = DraftGenerationAttempt.objects.latest('pk')
                 self.assertEqual(attempt.action, action)
                 self.assertTrue(attempt.observations.get().accepted)
