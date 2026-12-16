@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from apps.core.models import Case
-from apps.finance import cash
+from apps.finance import cash, invoice_numbers
 from apps.finance.models import (CashAllocation, CashReceipt, CashReversal, CashSuccessor, CashSuccessorAcceptance,
                                  CashVerification, FinancialCorrectionReview, InvoiceDelivery, InvoiceIssue, InvoiceJob)
 from apps.identity import staff
@@ -45,6 +45,9 @@ class AdmittedCashSuccessorWalkthroughTests(TestCase):
         self.assertEqual(set(actor_grants.exclude(case=case).values_list('case_id', 'user_id', 'action', 'active')),
                          original_grants)
         issue = InvoiceIssue.objects.get(pk=sample['issue'], invoice__case=case)
+        self.assertEqual(issue.invoice.reference, seed.REFERENCE)
+        printed_number = invoice_numbers.of_invoice(issue.invoice)
+        self.assertIsNotNone(printed_number)
         original_lot = CashVerification.objects.get(pk=sample['original_lot'], receipt__case=case)
         original_allocation = CashAllocation.objects.get(pk=sample['original_allocation'], lot=original_lot, issue=issue)
         request = CashSuccessor.objects.get(pk=sample['request'], case=case, parent=original_lot)
@@ -54,42 +57,35 @@ class AdmittedCashSuccessorWalkthroughTests(TestCase):
         self.assertFalse(FinancialCorrectionReview.objects.filter(successor=request).exists())
         self.assertFalse(CashSuccessorAcceptance.objects.filter(request=request).exists())
 
-        def correct(action, **fields):
-            return self.client.post(sample['corrections_path'], {'action': action, 'revision': rev(case),
-                                                              'successor': request.pk, 'role': 'Finance', **fields})
-
         api_case = f'/api/v1/projects/{case.pk}'
-        api_corrections = f'{api_case}/financial-corrections'
+        api_corrections = sample['corrections_path']
         api_exact = f'{api_corrections}/cash/{request.pk}'
 
         def api_correct(action, **fields):
             return self.client.post(api_corrections, {'action': action, 'revision': rev(case),
                 'record_id': request.pk, 'role': 'Finance', **fields}, content_type='application/json')
 
-        def assert_money(paid, owed, *, applied):
-            page = self.client.get(sample['money_path'])
-            self.assertContains(page, seed.REFERENCE)
-            [line] = page.context['money']['selected']['invoices']
-            self.assertEqual((line['invoice'].pk, line['invoice'].version, line['paid'], line['owed']),
+        def assert_money(paid, owed, *, applied_lot=None):
+            response = self.client.get(sample['money_path'])
+            self.assertEqual(response.status_code, 200, response.content)
+            [figure] = response.json()['items']
+            [line] = figure['invoices']
+            self.assertEqual(line['reference'], printed_number)
+            self.assertEqual((line['id'], line['version'], Decimal(line['paid']), Decimal(line['owed'])),
                              (issue.invoice_id, issue.invoice.version, Decimal(paid), Decimal(owed)))
-            label = f'Applied receipt {sample["transaction"]}'
-            if applied:
-                self.assertContains(page, label)
-            else:
-                self.assertNotContains(page, label)
+            applied_sources = [source for source in figure['sources'] if source['kind'] == 'cash-lot']
+            self.assertEqual(len(applied_sources), int(applied_lot is not None))
+            if applied_lot is not None:
+                self.assertIn(sample['transaction'], applied_sources[0]['label'])
+                self.assertEqual(applied_sources[0]['record_id'], applied_lot.pk)
 
         self.client.force_login(reviewer)
-        assert_money('0', '32.25', applied=False)
-        page = self.client.get(sample['corrections_path'])
-        self.assertEqual([command['action'] for command in page.context['commands']], ['review'])
-        self.assertContains(page, f'original lot #{original_lot.pk}')
-        self.assertContains(page, 'proposed amount 40 NGN')
-        self.assertNotContains(page, 'Capture corrected cash statement')
-        self.assertNotContains(page, 'Verify and accept corrected successor lot')
+        assert_money('0', '32.25')
         self.assertEqual(Decimal(request.payload['amount']), Decimal('40.00'))
-        self.assertEqual(correct('apply_successor').status_code, 403)
+        self.assertEqual(api_correct('apply_successor').status_code, 403)
         self.assertEqual(self.client.get(api_corrections).json()['actions'], ['review'])
         exact = self.client.get(api_exact).json()
+        self.assertEqual((exact['source_id'], exact['currency']), (original_lot.pk, 'NGN'))
         self.assertEqual(Decimal(exact['proposed_amount']), Decimal('40.00'))
         self.assertIsNone(exact['successor_lot_id'])
         decision = api_correct('review', kind='cash', verdict='approve', evidence_id=sample['review_proof'],
@@ -100,15 +96,12 @@ class AdmittedCashSuccessorWalkthroughTests(TestCase):
         self.assertFalse(CashSuccessorAcceptance.objects.filter(request=request).exists())
 
         self.client.force_login(maker)
-        page = self.client.get(sample['corrections_path'])
-        self.assertEqual([command['action'] for command in page.context['commands']], ['apply_successor'])
-        self.assertContains(page, 'Verify and accept corrected successor lot')
-        self.assertEqual(correct('review', kind='cash', verdict='return', evidence=sample['review_proof'],
-                                 reason='Wrong person for this decision.').status_code, 403)
+        self.assertEqual(self.client.get(api_corrections).json()['actions'], ['apply_successor'])
+        self.assertEqual(api_correct('review', kind='cash', verdict='return', evidence_id=sample['review_proof'],
+                                     reason='Wrong person for this decision.').status_code, 403)
         verify_grant = Grant.objects.filter(user=maker, case=case, action='finance.cash.verify')
         verify_grant.update(active=False)
-        self.assertEqual(self.client.get(sample['corrections_path']).context['commands'], [])
-        self.assertEqual(correct('apply_successor').status_code, 403)
+        self.assertEqual(self.client.get(api_corrections).json()['actions'], [])
         self.assertEqual(api_correct('apply_successor').status_code, 403)
         self.assertFalse(CashSuccessorAcceptance.objects.filter(request=request).exists())
         verify_grant.update(active=True)
@@ -116,9 +109,9 @@ class AdmittedCashSuccessorWalkthroughTests(TestCase):
         for permission, effect in (('finance.invoice.correct', 'adjust'),
                                    ('finance.invoice.correction_deliver', 'adjust_deliver')):
             grant = Grant.objects.create(user=maker, case=case, action=permission)
-            forms = self.client.get(sample['corrections_path']).context['commands']
-            reserve = next(command for command in forms if command['action'] == 'reserve')
-            self.assertEqual(list(reserve['form'].fields['effect'].choices), [(effect, effect)])
+            options = self.client.get(api_corrections).json()
+            self.assertIn('invoice_effect', options['actions'])
+            self.assertEqual(options['effects'], [effect])
             Grant.objects.filter(pk=grant.pk).update(active=False)
         applied = api_correct('apply_successor')
         self.assertEqual(applied.status_code, 201, applied.content)
@@ -131,22 +124,23 @@ class AdmittedCashSuccessorWalkthroughTests(TestCase):
         original = self.client.get(f'{api_case}/cash-lots/{original_lot.pk}').json()
         self.assertEqual(original['successor_lot_id'], lot.pk)
         self.assertTrue(original['reversed'])
-        assert_money('0', '32.25', applied=False)
-        tracked = self.client.post(sample['settlement_path'], {'action': 'allocate', 'revision': rev(case),
-            'lot': lot.pk, 'issue': issue.pk, 'amount': seed.ALLOCATION_AMOUNT, 'operation_key': seed.ALLOCATION_KEY,
-            'role': 'Finance', 'evidence': sample['allocation_proof']})
-        self.assertRedirects(tracked, sample['settlement_path'], fetch_redirect_response=False)
+        [reversed_item] = original['allocations']
+        self.assertEqual((reversed_item['id'], reversed_item['reversed']), (original_allocation.pk, True))
+        assert_money('0', '32.25')
+        tracked = self.client.post(sample['settlement_path'], {'revision': rev(case), 'role': 'Finance',
+            'amount': seed.ALLOCATION_AMOUNT, 'key': seed.ALLOCATION_KEY,
+            'reason': 'Apply the corrected bank receipt to the original invoice.'}, content_type='application/json')
+        self.assertEqual(tracked.status_code, 201, tracked.content)
         self.assertEqual(cash.cash_remaining(lot), Decimal('15.00'))
         successor = self.client.get(f'{api_case}/cash-lots/{lot.pk}').json()
         self.assertEqual(Decimal(successor['remaining']), Decimal('15.00'))
         self.assertEqual(successor['allocations'][0]['invoice_id'], issue.pk)
-        assert_money('25.00', '7.25', applied=True)
+        self.assertEqual(successor['allocations'][0]['id'], tracked.json()['id'])
+        assert_money('25.00', '7.25', applied_lot=lot)
 
-        history = self.client.get(sample['settlement_path'])
-        self.assertContains(history, f'Full reversal #{sample["original_reversal"]}')
-        self.assertContains(history, f'Allocation #{original_allocation.pk}')
-        self.assertContains(history, f'Verified lot #{original_lot.pk}')
-        self.assertContains(history, f'Verified lot #{lot.pk}')
+        self.assertEqual(CashReversal.objects.get(pk=sample['original_reversal']).lot_id, original_lot.pk)
+        lots = self.client.get(api_corrections).json()['lots']
+        self.assertEqual({row['id']: row['reversed'] for row in lots}, {original_lot.pk: True, lot.pk: False})
         self.assertEqual(CashReceipt.objects.filter(case=case).count(), 1)
         self.assertEqual(CashVerification.objects.filter(receipt=original_lot.receipt).count(), 2)
         self.assertEqual(CashReversal.objects.filter(allocation=original_allocation).count(), 1)
@@ -158,13 +152,12 @@ class AdmittedCashSuccessorWalkthroughTests(TestCase):
         reader = get_user_model().objects.create_user('sample-cash-history-reader')
         Grant.objects.bulk_create([Grant(case=case, user=reader, action=action) for action in ('case.read', 'finance.read')])
         self.client.force_login(reader)
-        accepted_history = self.client.get(sample['corrections_path'])
-        self.assertEqual(accepted_history.context['commands'], [])
-        self.assertContains(accepted_history, 'Read-only access to correction history.')
-        self.assertContains(accepted_history, f'Accepted lot #{lot.pk}')
-        self.assertContains(accepted_history, f'Review #{approved.pk}')
-        self.assertContains(accepted_history, f'original lot #{original_lot.pk}')
-        self.assertEqual(correct('apply_successor').status_code, 403)
+        options = self.client.get(api_corrections).json()
+        self.assertEqual((options['actions'], options['effects'], options['lots']), ([], [], []))
+        history = self.client.get(api_exact).json()
+        self.assertEqual((history['successor_lot_id'], history['source_id']), (lot.pk, original_lot.pk))
+        self.assertEqual([row['id'] for row in history['reviews']], [approved.pk])
+        self.assertEqual(api_correct('apply_successor').status_code, 403)
         self.assertEqual(self.client.get(f'{api_case}/cash-lots/{lot.pk}').status_code, 403)
         self.assertEqual(CashSuccessorAcceptance.objects.filter(request=request).count(), 1)
         self.assertEqual(seed.prepare(invitation.pk, maker.pk), sample)
