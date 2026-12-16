@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+The production browser downloaded all four private workbooks and verified the signed billing proposal, cancellation and applied receipts. The repeated management accounts input check took 1.56 seconds after 5.45 seconds on first read. A collection-delay scenario took 13.96 seconds server-side and used nine tool calls.
+
 Railway join06 passed 121 tests including the shared accounts stations, decisions through chat and publication receipts. Join08 passed 34 tests. Report and register checks overlap earlier runs. Production produced four incomplete downloads, a billing proposal and a settled invoice lookup. A two-month hypothetical and follow-up lost their basis. Added regression coverage for both.
 
 ## 16 December 2026 · Finance handoffs

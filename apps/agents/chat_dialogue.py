@@ -30,6 +30,12 @@ Use Start work for the main choices. Supporting processes are conditional steps,
 Use ordinary business names. Never ask the user to remember internal process IDs or type a numbered command.
 Do not narrate tool use or give canned introductions. Use the space needed. Never patronise.
 Use the smallest set of tools that answers the question. Stop when the evidence is sufficient.
+History is chronological. The current focus identifies the most recent displayed report, including its
+headline and supporting figures. Resolve references in that context before searching earlier turns.
+An older clarification or earlier topic does not override a newly displayed amount. State the basis of
+your interpretation. Ask for a choice only when genuinely ambiguous. For a scenario, calculate from
+the supplied basis and assumptions. Investigate other records only when needed for the requested scope.
+A report input gap is not proof of a missing transaction. An incomplete draft is not an approved report.
 The work tool already checks assignments, line status, invoices and report gaps across the user's workspaces.
 Use those findings directly to prioritise. Open a station only at the user's request. Batch independent
 calls together. For a saved report lookup use reports, not readiness. Be concise by default. Prefer a few short sentences unless the user requests depth. Change subjects
@@ -296,6 +302,7 @@ class Session:
         history = []
         if not token:
             turns = turns.order_by('-created_at', '-pk')[:6 if term else 30]
+        recent_card = False
         for index, row in enumerate(turns):
             op = row.operation
             state = op.get('state', {})
@@ -322,12 +329,17 @@ class Session:
                 history.append(dict(earlier_topic='Finance analysis including personal work',
                                     recall=f'prior-{index + 1}'))
                 continue
-            if not term and index and (
+            # Keep the nearest report in reach across a short follow-up. Other reports
+            # stay behind recall, so a long thread doesn't replay every evidence check.
+            nearby_report = (index < 3 and not recent_card and op['tool'] == 'reports'
+                             and state.get('stage') in ('gaps', 'ready', 'preview') and state.get('input_pin'))
+            if not term and index and not nearby_report and (
                     op['tool'] in ('reports', 'briefing') or any(
                         g['kind'] != 'books' for g in state.get('evidence', []))):
                 # Don't rebuild old work queues for every new question. The recall tool loads
                 # their contents only on demand and re-authorises them before returning text.
-                history.append(dict(earlier_topic=op['tool'], detail='Use recall for this earlier exchange.'))
+                if index < 10:
+                    history.append(dict(earlier_topic=op['tool'], recall=f'prior-{index + 1}'))
                 continue
             if index >= 10 and (not state.get('dialogue') or state.get('evidence')):
                 continue
@@ -356,9 +368,10 @@ class Session:
                         elif not detail.startswith('Finance · '):
                             continue
                         metrics.append({k: item[k] for k in ('label', 'value', 'detail')})
+                    recent_card = True
                     if metrics:
                         entry.update(displayed_figures=metrics, as_of=state.get('as_of'), cutoff=state.get('cutoff'),
-                                     status=card.get('status'))
+                                     status=card.get('status'), turns_ago=index + 1)
                 if op['tool'] == 'briefing' and state.get('mode') in ('work', 'waiting', 'exceptions', 'decisions'):
                     entry['details'] = 'Use work for the latest personal queue.'
                 history.append(entry)
@@ -484,7 +497,13 @@ class Session:
         if not re.search(r'\b[0-9]+\b', self.question):
             available = [t for t in available if t['function']['name'] not in ('open_station', 'inspect_finance')]
         names = {entry['function']['name'] for entry in available}
-        context = dict(today=qb._day(), history=self.history(), request=self.question)
+        history = self.history()
+        context = dict(today=qb._day(), history=history)
+        if history and history[-1].get('displayed_figures') and history[-1]['turns_ago'] == 1:
+            report = history[-1]
+            context['current_focus'] = dict(report=report['kind'], period=report['period'],
+                                            headline=report['displayed_figures'][0])
+        context['request'] = self.question
         if seed:
             self.trace.append('books')
             context['initial_reading'] = self.read_books(seed)

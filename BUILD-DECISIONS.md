@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Keep short follow-ups tied to the latest card without copying a previous answer into a new form. Omit older report markers after ten turns. Explicit recall still rechecks authorisation.
+
 A report can supply at most three displayed headline figures to model history. Keep the input version and QuickBooks access guards with the derived answer. Do not transfer the report body or uploaded evidence.
 
 ## 16 December 2026 · Finance handoffs

@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+In production the clean thread calculated half of receivables. The long thread recalled competing figures and asked for clarification. Prioritised the immediately displayed headline and compacted older report references.
+
 The in-app production test reproduced a missing figure after opening a receivables card. Carry the displayed numbers under their original access checks. Keep ordinary QuickBooks explanations on their source-backed path when the writing service fails.
 
 ## 16 December 2026 · Finance handoffs

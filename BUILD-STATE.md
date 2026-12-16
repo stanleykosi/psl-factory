@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+A fresh report takes precedence over an older clarification when interpreting a short follow-up. Recent supporting figures can remain available over a short digression, subject to current access.
+
 Chidi can carry the verified amounts shown on a report into conversation. Source and connection changes invalidate dependent answers.
 
 ## 16 December 2026 · Finance handoffs

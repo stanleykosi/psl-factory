@@ -1,5 +1,7 @@
 ## 17 December 2026 · Finance continuity
 
+Compare the same follow-up in a fresh thread and in a thread with conflicting older figures. Use the native audit and resulting workbook or receipt to substantiate an outcome.
+
 Recheck the hypothetical collection delay using the same November cutoff. Confirm the model uses the displayed amount, distinguishes planned cash from booked debt and performs no business action.
 
 ## 16 December 2026 · Finance handoffs
