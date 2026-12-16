@@ -101,6 +101,17 @@ def correct(test, work, source, reason, *, client=None, status=200):
     }, client=client, status=status)
 
 
+def advance(test, work, *, client=None, status=202):
+    work.refresh_from_db(fields=['revision'])
+    return send(test, f'work/{work.pk}/background', {
+        'expected_revision': work.revision, 'enabled': True,
+    }, client=client, status=status)
+
+
+def decisions(test, work, *, client=None):
+    return read(test, f'work/{work.pk}/history', query={'kind': 'decision'}, client=client)['items']
+
+
 def changed_after_verification(test, work, *, client=None):
     """A later source change marks history while the work detail rechecks the current output."""
     verified = queue(test, 'verified', client=client)
