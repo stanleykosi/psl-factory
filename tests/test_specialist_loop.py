@@ -236,7 +236,12 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
         self.assertEqual(packets.inspect(packet,self.actor)['state'],'review')
 
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, OPENROUTER_MODEL="test-only", OPENROUTER_API_KEY="test-only"))
+        # These tests drive the readers directly. Coordinator retry tests
+        # explicitly enable routing and run its worker as well.
+        self.enterContext(patch.dict(
+            os.environ, OPENROUTER_MODEL="test-only", OPENROUTER_API_KEY="test-only",
+            PSL_OPENROUTER_COORDINATION="0",
+        ))
         self.objects = {}
         self.enterContext(patch.object(case_uploads, "put", side_effect=self.objects.__setitem__))
         self.enterContext(patch.object(case_uploads, "read", side_effect=lambda row: self.objects[row.key]))
@@ -320,8 +325,10 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
 
     def test_conflict_review_is_fenced_and_does_not_approve(self):
         self.start_invoice()
-        self.reach_wait()
+        self.assertEqual(self.reach_wait(), "waiting")
         packet = SpecialistPacket.objects.get(work=self.work)
+        self.assertFalse(packet.coordinator_model)
+        self.assertEqual(list(packet.members.values_list("status", flat=True)), ["queued", "queued"])
         self.provider.side_effect = [
             {"summary": "Two source dates conflict.", "quotes": [1], "gaps": [], "assessment": "conflicting"},
             {"summary": "Evidence is present.", "quotes": [1], "gaps": [], "assessment": "supported"},
@@ -505,8 +512,11 @@ class SpecialistLoopTests(LoopSetup, TransactionTestCase):
         self.assertIn("P43", packets.no_source_review())
         self.assertIn("P16", packets.no_source_review())
         self.assertNotIn("P41", packets.no_source_review())
-        self.assertIn("P34", packets.no_source_review())     # 13 Dec 2026: invoice preparation too
-        self.assertNotIn("F02", packets.no_source_review())
+        self.assertIn("P34", packets.no_source_review())
+        # The same removal of hidden reviews applies to Finance. Weekly
+        # reporting and the deferred BaaS processes retain their reviews.
+        self.assertIn("F02", packets.no_source_review())
+        self.assertNotIn("B14", packets.no_source_review())
         work, packet = self.pmo_group("P43")
         with transaction.atomic():
             locked = type(work).objects.select_for_update().get(pk=work.pk)

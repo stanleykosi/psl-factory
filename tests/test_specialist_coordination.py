@@ -13,7 +13,12 @@ from tests.test_rfp import fixture
 
 
 class CoordinatorBoundaries(KeepsHandoffs, TestCase):
-    @patch.dict("os.environ", {"PSL_OPENROUTER_COORDINATION": "1"})
+    def setUp(self):
+        super().setUp()
+        # start_station registers a nested environment patch for its providers.
+        # Use the same cleanup stack so the outer setting is restored last.
+        self.enterContext(patch.dict("os.environ", PSL_OPENROUTER_COORDINATION="1"))
+
     def test_operational_source_permission_is_explicit_and_revocable(self):
         from types import SimpleNamespace
         from django.utils import timezone
@@ -76,7 +81,6 @@ class CoordinatorBoundaries(KeepsHandoffs, TestCase):
         self.assertTrue(check.is_valid(reply))
         self.assertEqual(specialist_coordination.validated('review', reply, review), reply)
 
-    @patch.dict("os.environ", {"PSL_OPENROUTER_COORDINATION": "1"})
     def test_live_claim_can_renew_but_expired_or_replaced_claim_cannot(self):
         from datetime import timedelta
         from uuid import uuid4
@@ -105,7 +109,6 @@ class CoordinatorBoundaries(KeepsHandoffs, TestCase):
         self.assertIn('expired', records.get().finding)
         self.assertFalse(model_lease.renew(job))
 
-    @patch.dict("os.environ", {"PSL_OPENROUTER_COORDINATION": "1"})
     def test_uncertain_dispatch_waits_for_current_owner_and_allows_one_explicit_retry(self):
         from django.utils import timezone
         from apps.identity.models import Grant
