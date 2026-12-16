@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 16 December 2026 · Finance handoffs
+
+Month-end chat shows reconciliation differences, changed editions and the link from planned collections to the previous approved receivables. Management accounts work uses the shared station API for preparation and publication.
+
 ## 16 December 2026 · Finance journeys
 
 Invoice lookup includes eligible signed billing stages alongside applied cash. Calculator cards shorten recurring fractions without changing numeric evidence.

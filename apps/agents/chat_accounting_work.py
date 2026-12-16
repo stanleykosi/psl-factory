@@ -43,6 +43,8 @@ def _status(f, panel, message=''):
         suggestions.append('Recheck accounting reviewers')
     if panel['can_reassess'] and panel['source_id'] and not correction and not published:
         suggestions.append('Reassess accounting work')
+    if panel['source_id'] and not published:
+        suggestions.append('Check accounts progress')
     text.append(panel['next_action'])
     return Reply('\n'.join(text), title=f.title, status=panel['state'], state=f.state, links=f.links,
                  suggestions=suggestions + [f"Check work #{f.state['work_id']}"])

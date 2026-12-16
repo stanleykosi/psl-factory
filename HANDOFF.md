@@ -1,3 +1,7 @@
+## 16 December 2026 · Finance handoffs
+
+Keep the Finance Lead test separate from signed business outputs. Follow the existing preparation through source replacement and approval. A complete production run still needs the actual missing records and accountable decisions.
+
 ## 16 December 2026 · Finance conversations and month-end preparation
 
 ## 16 December 2026 · Finance journeys

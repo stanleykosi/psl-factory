@@ -1,5 +1,9 @@
 # Build progress log
 
+## 16 December 2026 · Finance handoffs
+
+Replayed the November close to December forecast question. Both the task briefing and the legacy project lookup intercepted it. Corrected routing, traced all four report preparation audits and followed applied project cash into a company forecast.
+
 ## 16 December 2026 · Finance journeys
 
 Production recheck confirmed six choices and one-turn signed billing preparation. Linked verified allocations were visible in ordinary language. A combined billing question opened a form, so the invoice tool now reads available stages alongside allocations.

@@ -626,6 +626,8 @@ def track_bound(conversation, state, row, *, history=False):
             suggestions.append('Prepare the weekly draft')
     if row.definition in FINANCE_PACKETS or row.definition == ACCOUNTING:
         suggestions.append('Show the review packet')
+    if row.definition == ACCOUNTING:
+        suggestions.append(f'Check accounts progress for work #{row.pk}')
     if row.definition == ISSUE:
         suggestions.append('Show issue details')
     if row.definition == MINUTES and not facts['drafted'] and not facts['verified']:

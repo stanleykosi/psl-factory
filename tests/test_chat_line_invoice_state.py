@@ -96,6 +96,15 @@ class InvoiceStations(roles.FinanceLeadInvoiceLine, TransactionTestCase):
         self.assertIn('Client office', history.answer)
         self.assertEqual(part.metrics[-1]['value'], 'NGN 4,237,000.00')
         self.assertNotIn('Request invoice correction', part.suggestions)
+        final = ask(self.room, 'Record invoice payment; amount: 4237000; received on: today; '
+                    'how: Bank transfer; bank reference: CHAT-FINAL', part)
+        self.confirm(ask(self.room, 'Skip', final), 'Confirm invoice payment')
+        paid = self.progress()
+        self.assertEqual(paid.metrics[-1]['value'], 'NGN 0.00')
+        self.assertNotIn('Record invoice payment', paid.suggestions)
+        history = ask(self.room, 'Show invoice history', paid)
+        self.assertIn('NGN 4,237,000.00 allocated', history.answer)
+        self.assertIn('NGN 2,000,000.00 allocated', history.answer)
         teams.revoke(self.setup, self.home.pk, StaffMembership.objects.get(user=self.lead, active=True).pk,
                      'Moved out of Finance for the test')
         self.room.actor = roles.fresh(self.lead)

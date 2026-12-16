@@ -15,6 +15,19 @@ REVIEW_STATIONS = (
 
 
 @read_observation
+def station_review(actor, work):
+    """Station forms only need the publication gate, without building every task and recovery action."""
+    runtime.access(actor, work.case, envelope=service.DEFINITION)
+    if not set(accounts_stations.BUILT).issubset(accounts_stations.progress(work)):
+        return {}
+    try:
+        _, value = runtime.profile(work, recovery=True)
+        return {'state': service.snapshot(work, value, reader=actor)[0]}
+    except (ValidationError, PermissionDenied):
+        return {}
+
+
+@read_observation
 def presentation(actor,work,*,include_progress=False):
     from apps.agents.factory_coordinator import decorate
     return decorate(actor,work,_presentation(actor,work,include_progress=include_progress))

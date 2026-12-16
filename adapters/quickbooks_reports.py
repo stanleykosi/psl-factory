@@ -3,6 +3,7 @@
 No model-provided SQL, credentials, download URLs, notes, personal contacts or unfiltered JSON
 enter a chat turn. Preserve missing values independently of explicit zero amounts.
 """
+from contextvars import ContextVar
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException, IncompleteRead
@@ -92,10 +93,14 @@ def _retry_after(headers):
     return any(key.lower() == 'retry-after' for key in headers or {})
 
 
+# Worker-local socket timeout. Ordinary accounting reads retain the full budget.
+read_timeout = ContextVar('quickbooks_read_timeout', default=8)
+
+
 def _json_response(request):
     deferred = False
     try:
-        with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=8) as response:
+        with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=read_timeout.get()) as response:
             deferred = _retry_after(response.headers)
             if response.status != 200 or response.headers.get_content_type() != 'application/json':
                 raise Unavailable('unexpected_reply')

@@ -158,7 +158,9 @@ def read(actor, work, observed=None):
     source, run = mapping_of(work)
     notes, open_rows = notes_of(run)
     period = run.result['period'] if run else None
-    records = {s: latest(work, s) for s in (*BUILT, 'publish')}
+    current = AccountsStationRecord.objects.filter(work=work).select_related('actor').order_by('station', '-version').distinct('station')
+    versions = {record.station: record for record in current}
+    records = {s: versions.get(s) for s in (*BUILT, 'publish')}
     lineup = records['lineup']
     ids = records['adjustments'].data['adjustment_ids'] if records['adjustments'] else []
     if source is not None and not ids:
@@ -173,11 +175,11 @@ def read(actor, work, observed=None):
     reviews = state.get('reviews') or []
     reviewed = bool(reviews) and all(r['review']['valid'] for r in reviews)
     missing = [s for s in BUILT if s != 'lineup' and records[s] is None]
-    why = (None if reviewed and state.get('document') and not missing else
-           'Every review must be approved and the report drafted first.' if not (reviewed and state.get('document')) else
-           'Save every station before publishing: ' + ', '.join(dict(AccountsStationRecord.STATIONS)[s] for s in missing) + '.')
+    why = ('Save every station before publishing. Still needed · ' +
+           ', '.join(dict(AccountsStationRecord.STATIONS)[s] for s in missing) + '.' if missing else
+           None if reviewed and state.get('document') else 'Every review must be approved and the report drafted first.')
     return {
-        'worked': worked(work), 'records': {s: shown(r) for s, r in records.items()},
+        'worked': bool(lineup), 'records': {s: shown(r) for s, r in records.items()},
         'can': {s: can(actor, work, s) for s in ACTION}, 'held': HELD,
         'accounting_basis': source.accounting_basis if source else None, 'period': period,
         'unmatched': open_rows, 'mapped_rows': len(run.result['rows']) if run else None,

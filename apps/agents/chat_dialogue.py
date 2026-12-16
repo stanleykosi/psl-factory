@@ -442,6 +442,9 @@ class Session:
             self.guard('reports', dict(case_id=home, period=args['month'], kind=args['kind'], input_pin=run.pin))
             return dict(template=chat_reports.TITLES[args['kind']], month=args['month'],
                         inputs=[(item['title'], item['status']) for item in run.checklist()],
+                        dependency=chat_reports.pack.dependency(run),
+                        reconciliation=[c['label'] for c in run.result['checks']
+                                        if c['difference'] is not None and not c['passed']][:6],
                         unresolved_checks=sum(c['difference'] is not None and not c['passed']
                                               for c in run.result['checks']))
         if name == 'reports':

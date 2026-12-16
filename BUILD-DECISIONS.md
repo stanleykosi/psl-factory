@@ -1,5 +1,9 @@
 # Build decisions
 
+## 16 December 2026 · Finance handoffs
+
+Only plans referencing an invoice subscribe to prior debt changes. Preserve historical sign-offs and recheck new work. Limit interactive QuickBooks socket waits to two seconds per attempt. File, close and non-chat reads retain their ordinary budget. Keep human decisions separate from model-selected forms.
+
 ## 16 December 2026 · Finance journeys
 
 QuickBooks can return adjacent journal pages concurrently. Verify offsets, order after assembly and the absence of retries. A throttle on a neighbouring page takes precedence over a smaller-page fallback.

@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 16 December 2026 · Finance handoffs
+
+Railway PostgreSQL join04 passed 35 report and 15 register tests. Corrected the first fixture to request preparation before attaching invoices. Audited source versions, four workbook cells, payment assignment versus allocation, forecast invalidation and signed bytes. Synthetic records and external storage fixtures only.
+
 ## 16 December 2026 · Finance journeys
 
 The earlier serial page expectations failed against concurrent QuickBooks reads. Railway flow09 passed the corrected offset, currency, throttle and fallback tests. Flow10 passed 17 tests including the Finance Lead signing opportunity, receipt evidence and dialogue.
