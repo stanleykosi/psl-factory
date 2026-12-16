@@ -1242,7 +1242,7 @@ class PslLineTests(TestCase):
         for definition, (stations_of_line, _) in line_stations.LINES.items():
             with mock.patch.dict(line_stations.LINES, {definition: (stations_of_line, lambda work, row: {})}), \
                     mock.patch.object(line_stations, 'verified', return_value=False):
-                got = line_station(SimpleNamespace(definition=definition), {})
+                got = line_station(SimpleNamespace(definition=definition, request={}), {})
             self.assertEqual((definition, got['index'], got['count']), (definition, 1, len(stations_of_line)))
         work = f['work']
         work.refresh_from_db()
