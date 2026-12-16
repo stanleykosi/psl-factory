@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Replayed the production follow-up in the busy thread. Chidi selected the latest headline and correctly halved it. The same hypothetical collection delay used four calls in 5.23 seconds server-side, previously nine in 13.96 seconds. Observed 8.74 seconds in the browser on the repeat.
+
 In production the clean thread calculated half of receivables. The long thread recalled competing figures and asked for clarification. Prioritised the immediately displayed headline and compacted older report references.
 
 The in-app production test reproduced a missing figure after opening a receivables card. Carry the displayed numbers under their original access checks. Keep ordinary QuickBooks explanations on their source-backed path when the writing service fails.

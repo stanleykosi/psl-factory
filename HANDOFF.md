@@ -1,5 +1,7 @@
 ## 17 December 2026 · Finance continuity
 
+Review docs/runbooks/finance-handoffs-2026-12-17.md before treating a saved event as a trigger. The long-thread follow-up now passed. Repeat the browser timings on the same network and wait for authorised inputs and recipients before any real publication or settlement.
+
 Compare the same follow-up in a fresh thread and in a thread with conflicting older figures. Use the native audit and resulting workbook or receipt to substantiate an outcome.
 
 Recheck the hypothetical collection delay using the same November cutoff. Confirm the model uses the displayed amount, distinguishes planned cash from booked debt and performs no business action.

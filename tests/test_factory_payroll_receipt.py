@@ -108,22 +108,33 @@ class PayrollReceiptConsoleTests(TestCase):
         self.assertEqual(saved['receipt_id'], second.pk)
         self.assertNotEqual(response['aggregate']['receipt_id'], first.pk)
 
+    def counts_without_report(self):
+        # The manager still holds payroll.read for progress counts.
+        response = factory_api.read(self, self.url)
+        self.assertEqual(response['status_label'], 'Totals only')
+        for key in ('receipt_id', 'report_id', 'by_bu', 'employee_id', 'E001', 'E002', 'BASIC'):
+            self.assertNotIn(key, str(response))
+        self.assertIsNone(response['aggregate'])
+        self.assertIsNone(response['output_url'])
+
     def test_revoked_report_read_hides_existing_receipt_and_blocks_replay(self):
         receipt=self.acknowledge()
         Grant.objects.filter(case=self.f['case'],user=self.f['manager'],action='payroll.report.read').update(active=False)
         before=self.rowsets()
-        for denied in (factory_api.read(self, self.url, status=404), self.receive(status=403)):
-            self.assertNotIn('receipt_id', denied)
-            self.assertNotIn('aggregate', denied)
+        self.counts_without_report()
+        denied = self.receive(status=403)
+        self.assertNotIn('receipt_id', denied)
+        self.assertNotIn('aggregate', denied)
         self.assertEqual(PayrollReportReceipt.objects.get(pk=receipt.pk).created_at, receipt.created_at)
         self.assertEqual(self.rowsets(),before)
 
     def test_revoked_source_review_hides_receipt_without_erasing_it(self):
         receipt=self.acknowledge();approve(self.f,payroll.run(self.work,'aggregate'),'revoke-receipt-report','revoke')
         before=self.rowsets()
-        for denied in (factory_api.read(self, self.url, status=404), self.receive(status=422)):
-            self.assertNotIn('receipt_id', denied)
-            self.assertNotIn('aggregate', denied)
+        self.counts_without_report()
+        denied = self.receive(status=422)
+        self.assertNotIn('receipt_id', denied)
+        self.assertNotIn('aggregate', denied)
         self.assertEqual(self.rowsets(),before)
         self.assertEqual(PayrollReportReceipt.objects.get(pk=receipt.pk).created_at,receipt.created_at)
 

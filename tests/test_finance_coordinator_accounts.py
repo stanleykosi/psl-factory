@@ -16,7 +16,7 @@ from apps.identity.models import Grant
 from apps.policy.services import reference_values
 from . import bu_helpers, finance_analysis_helpers as accounts, finance_performance_helpers as fiscal
 from .helpers import rev
-from .native_station_helpers import assert_waiting, finish_station, start_station
+from .native_station_helpers import KeepsHandoffs, assert_waiting, finish_station, start_station
 
 
 def finish_received(test, work, receiver):
@@ -41,7 +41,23 @@ def finance_note(actor, case, template, metric, raw, coefficient, expected):
     return rule
 
 
-class FinanceCoordinatorAccountsTests(TransactionTestCase):
+class AccountsJourneys:
+    def track(self, process, subject):
+        route = next(r for r in ROUTES if r.process == process)
+        self.assertTrue(route.matches(subject))
+        return route, subject
+
+    def waiting(self, work):
+        route, subject = work
+        self.assertIsNone(route.observe(subject, route.owner(subject)).receipt, route.process)
+
+    def received(self, work, receiver):
+        route, subject = work
+        self.assertEqual(route.observe(subject, route.owner(subject)).receipt, receiver, route.process)
+
+    def before_budget(self, data):
+        pass
+
     def test_reviewed_import_adjustment_notes_and_allocations_enter_the_exact_period(self):
         actor, case, evidence, fixture, configs, _, _, outsider = accounts.fixture()
         review_note = evidence["finance_review"].pk
@@ -71,34 +87,34 @@ class FinanceCoordinatorAccountsTests(TransactionTestCase):
             "complete", "-409.99", evidence["finance_source"].pk, rev(case),
             unit_declaration=units,
         )
-        intake = start_station(self, "F02", source)
-        assert_waiting(self, intake)
+        intake = self.track("F02", source)
+        self.waiting(intake)
         analysis.review(actor, case.pk, "source", source.pk, "Finance", "approve", review_note,
                         "Source file, context and controlled totals verified.", rev(case))
         adjustment = analysis.adjustment(
             actor, case.pk, source.pk, "test-report-only", "additive", [{"account": "sales", "amount": "-1"}],
             evidence["finance_adjustment"].pk, "Correction to this report only.", rev(case),
         )
-        correction = start_station(self, "F04", adjustment)
-        assert_waiting(self, correction)
+        correction = self.track("F04", adjustment)
+        self.waiting(correction)
         analysis.review(actor, case.pk, "adjustment", adjustment.pk, "Finance", "approve", review_note,
                         "Reviewed this exact correction.", rev(case))
         mapping = analysis.map_source(actor, case.pk, source.pk, [adjustment.pk], rev(case))
-        finish_received(self, intake, mapping)
-        finish_received(self, correction, mapping)
+        self.received(intake, mapping)
+        self.received(correction, mapping)
         allocation = analysis.allocate(actor, case.pk, mapping.pk, accounts.METRICS, rev(case))
-        allocation_work = [start_station(self, pid, allocation) for pid in ("F14", "F15", "F19")]
+        allocation_work = [self.track(pid, allocation) for pid in ("F14", "F15", "F19")]
         formula = analysis.calculate(actor, case.pk, allocation.pk, rev(case))
-        notes = [start_station(self, pid, formula) for pid in ("F05", "F06", "F08")]
+        notes = [self.track(pid, formula) for pid in ("F05", "F06", "F08")]
         self.assertEqual(formula.result["company"]["asset_note"]["value"], "0.50")
         self.assertEqual(formula.result["company"]["liability_note"]["value"], "0.30")
         for work in allocation_work + notes:
-            assert_waiting(self, work)
+            self.waiting(work)
         analysis.review(actor, case.pk, "output", formula.pk, "Finance", "approve", review_note,
                         "Reviewed classifications, conservation, sign, scaling and control total.", rev(case))
         period = performance.seal_period(actor, case.pk, formula.pk, None, rev(case))
         for work in allocation_work + notes:
-            finish_received(self, work, period)
+            self.received(work, period)
         with self.assertRaises(PermissionDenied):
             next(r for r in ROUTES if r.process == "F06").observe(formula, outsider)
 
@@ -106,16 +122,15 @@ class FinanceCoordinatorAccountsTests(TransactionTestCase):
         data = fiscal.fixture_performance()
         actor, case, evidence, fixture = data[:4]
         budget, template, recipient = data[9:12]
-        budget_work = start_station(self, "F11", budget)
-        with self.assertRaisesMessage(ValidationError, "specialist findings have not reached"):
-            fiscal.build(data)
-        assert_waiting(self, budget_work)
+        budget_work = self.track("F11", budget)
+        self.before_budget(data)
+        self.waiting(budget_work)
         comparison = fiscal.build(data)
-        finish_received(self, budget_work, comparison)
+        self.received(budget_work, comparison)
         pids = ("F10", "F24", "F25", "F26")
-        works = [start_station(self, pid, comparison) for pid in pids]
+        works = [self.track(pid, comparison) for pid in pids]
         for work in works:
-            assert_waiting(self, work)
+            self.waiting(work)
         projection = copy.deepcopy(fixture["projection"])
         projection["audiences"][0].update(columns=["actual", "budget", "variance", "prior", "ratio"], charts=True)
         accounts.policy(actor, case, "D10.audience_projection_rules", projection, evidence["policy_decision"])
@@ -126,7 +141,7 @@ class FinanceCoordinatorAccountsTests(TransactionTestCase):
         self.assertTrue(delivery.run_publication_once(case_id=case.pk, job_id=publication.job.pk))
         receipt = PublicationReceipt.objects.get(publication=publication, recipient=recipient)
         for work in works:
-            finish_received(self, work, receipt)
+            self.received(work, receipt)
         Grant.objects.filter(user=recipient, case=case, action="finance.read").update(active=False)
         with self.assertRaises((ValidationError, PermissionDenied)):
             next(r for r in ROUTES if r.process == "F26").observe(comparison, actor)
@@ -146,8 +161,8 @@ class FinanceCoordinatorAccountsTests(TransactionTestCase):
         proof = add_evidence(actor, case.pk, "finance_restatement", "Synthetic restatement request.", "synthetic:rework")
         request = performance.request_restatement(actor, case.pk, original.pk, revised.pk, proof.pk,
                                                   "Retain prior scope and original figures.", rev(case))
-        work = start_station(self, "F27", request)
-        assert_waiting(self, work)
+        work = self.track("F27", request)
+        self.waiting(work)
         with self.assertRaises(ValidationError):
             performance.seal_period(actor, case.pk, revised.pk, request.pk, rev(case))
         accounts.policy(actor, case, "D10.restatement_rule_id", fixture["restatement"], evidence["policy_decision"])
@@ -155,14 +170,14 @@ class FinanceCoordinatorAccountsTests(TransactionTestCase):
                            "Authorise a distinct historical successor.", rev(case))
         successor = performance.seal_period(actor, case.pk, revised.pk, request.pk, rev(case))
         self.assertEqual(successor.predecessor_id, original.pk)
-        finish_received(self, work, successor)
+        self.received(work, successor)
 
     def test_standard_staff_allocation_waits_for_its_named_aggregate_recipient(self):
         data = bu_helpers.fixture()
         case = data["case"]
         staff = bu_helpers.staff(data)
-        work = start_station(self, "F20", staff)
-        assert_waiting(self, work)
+        work = self.track("F20", staff)
+        self.waiting(work)
         route = next(r for r in ROUTES if r.process == "F20")
         initial = route.observe(staff, data["preparer"])
         self.assertNotIn("E900", str(initial.lines))
@@ -172,7 +187,23 @@ class FinanceCoordinatorAccountsTests(TransactionTestCase):
         report = bu_helpers.publish(data, staff)
         self.assertIsNone(route.observe(staff, data["preparer"]).receipt)
         receipt = bu.receive(data["manager"], case.pk, report.pk, rev(case))
-        finish_received(self, work, receipt)
+        self.received(work, receipt)
+
+
+class FinanceCoordinatorAccountsTests(AccountsJourneys, TransactionTestCase):
+    """Current native decisions and their exact recipients."""
+
+
+class HistoricalAccountStations(KeepsHandoffs, AccountsJourneys, TransactionTestCase):
+    """Replay the same journeys with legacy specialist waits enabled."""
+
+    track = start_station
+    waiting = assert_waiting
+    received = finish_received
+
+    def before_budget(self, data):
+        with self.assertRaisesMessage(ValidationError, "specialist findings have not reached"):
+            fiscal.build(data)
 
 
 class FinanceCoordinatorAudienceTests(TestCase):
