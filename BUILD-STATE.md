@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+The counts-only payroll assertions now also cover loss of private permission and a publication tied to another request.
+
 Railway traced all 45 references across multiple current-policy journeys. See [the six outcomes and their test evidence](docs/runbooks/finance-handoffs-2026-12-17.md). Production verification ends at incomplete workbooks, a cancelled proposal and an existing settlement.
 
 A fresh report takes precedence over an older clarification when interpreting a short follow-up. Recent supporting figures can remain available over a short digression, subject to current access.

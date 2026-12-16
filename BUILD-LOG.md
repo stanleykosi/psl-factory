@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Consolidated four payroll API checks for readers with progress access, testing native refusal and redaction separately.
+
 Replayed the production follow-up in the busy thread. Chidi selected the latest headline and correctly halved it. The same hypothetical collection delay used four calls in 5.23 seconds server-side, previously nine in 13.96 seconds. Observed 8.74 seconds in the browser on the repeat.
 
 In production the clean thread calculated half of receivables. The long thread recalled competing figures and asked for clarification. Prioritised the immediately displayed headline and compacted older report references.

@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Railway trace220 and trace221 passed the private-source revocation and wrong-request payroll tests. Each reader retained counts. Neither received a report or output link.
+
 Railway PostgreSQL passed the four current accounts journeys, the role-based invoice test, the overnight invoice rerun the six payroll station tests and all seven receipt tests including both revocation paths. The latest dialogue and phrasing checks passed in groups of 25, 3 and 8. See docs/runbooks/finance-handoffs-2026-12-17.md for the passing test behind each reference and the production limits.
 
 The production browser downloaded all four private workbooks and verified the signed billing proposal, cancellation and applied receipts. The repeated management accounts input check took 1.56 seconds after 5.45 seconds on first read. A collection-delay scenario took 13.96 seconds server-side and used nine tool calls.

@@ -1,5 +1,7 @@
 ## 17 December 2026 · Finance continuity
 
+For payroll progress testing, retain the counts-only contract and check report links, receipt identity and staff values after permission changes.
+
 Review docs/runbooks/finance-handoffs-2026-12-17.md before treating a saved event as a trigger. The long-thread follow-up now passed. Repeat the browser timings on the same network and wait for authorised inputs and recipients before any real publication or settlement.
 
 Compare the same follow-up in a fresh thread and in a thread with conflicting older figures. Use the native audit and resulting workbook or receipt to substantiate an outcome.

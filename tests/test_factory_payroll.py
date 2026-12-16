@@ -18,6 +18,17 @@ from apps.workflows.models import FactoryWork,FactoryAttempt
 from tests.payroll_helpers import fixture,approve,capture
 from tests.helpers import rev
 
+
+def counts_without_report(self):
+    # The reader still holds payroll.read for progress counts.
+    response = factory_api.read(self, f'work/{self.work.pk}')
+    self.assertEqual(response['status_label'], 'Totals only')
+    for key in ('receipt_id', 'report_id', 'by_bu', 'employee_id', 'E001', 'E002', 'BASIC', 'BU-A'):
+        self.assertNotIn(key, str(response))
+    self.assertIsNone(response['aggregate'])
+    self.assertIsNone(response['output_url'])
+
+
 class FactoryPayrollTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -228,7 +239,7 @@ class FactoryPayrollTests(TestCase):
         f=self.f;self.start();Grant.objects.filter(case=f['case'],user=f['preparer'],action='payroll.private.read').update(active=False)
         with self.assertRaises(PermissionDenied):payroll.source(self.work,f['preparer'])
         self.client.force_login(f['preparer'])
-        factory_api.read(self, f'work/{self.work.pk}', status=404)
+        counts_without_report(self)
     def test_minimal_hr_selection_required_without_guessed_matching(self):
         f=self.f;self.start(hr=False)
         for i in f['inputs']:approve(f,i)
@@ -386,8 +397,7 @@ class FactoryPayrollTests(TestCase):
         p=native.publish(f['preparer'],f['case'].pk,a.pk,payroll.key(self.work,'publish'),rev(f['case']))
         self.client.force_login(f['manager']);before=self.rowsets()
         self.assertIsNone(payroll.run(self.work,'combine'));self.assertIsNone(payroll.publication(self.work))
-        denied = factory_api.read(self, f'work/{self.work.pk}', status=404)
-        self.assertNotIn('BU-A', str(denied))
+        counts_without_report(self)
         with self.assertRaises(ValidationError):payroll.human_action(f['manager'],self.work.pk,self.work.revision,rev(f['case']),'receive',{'publication_id':p.pk})
         self.assertEqual(self.rowsets(),before);self.assertFalse(PayrollReportReceipt.objects.exists())
     def test_uncertain_planning_blocks_replacement_and_recovers_original_receipt_after_cancel(self):
