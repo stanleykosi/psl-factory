@@ -9,7 +9,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import DatabaseError, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from pypdf import PdfWriter
 
@@ -134,8 +133,9 @@ class FinanceDocumentTests(TestCase):
             service.approve(self.reviewer, self.case, self.doc.pk, 'stale', self.values(unit='units'), self.proposal['rows'])
         other = get_user_model().objects.create_user('other-department')
         self.client.force_login(other)
-        for view in ('finance_document_review', 'finance_document_original'):
-            self.assertEqual(self.client.get(reverse(view, args=[self.case.pk, self.doc.pk])).status_code, 404)
+        self.assertEqual(self.client.get(f'/api/v1/projects/{self.case.pk}/finance-readings/{self.doc.pk}').status_code, 404)
+        with self.assertRaises(PermissionDenied):
+            service.authorize(other, self.case)
         with self.assertRaises(PermissionDenied):
             service.approve(other, self.case, self.doc.pk, str(self.doc.attempt), self.values(), self.proposal['rows'])
         self.proposal['rows'][0].update(amount='-1.25', unit='millions')
@@ -207,9 +207,11 @@ class FinanceDocumentTests(TestCase):
         extra = Case.objects.create(tenant=self.case.tenant, kind='project', synthetic=True, title='Separate project')
         self.assertTrue(service.workspaces(lead).filter(pk=extra.pk).exists())
         self.assertFalse(service.workspaces(member).filter(pk=extra.pk).exists())
-        url = reverse('finance_document_review', args=[self.case.pk, self.doc.pk])
+        url = f'/api/v1/projects/{self.case.pk}/finance-readings/{self.doc.pk}'
         self.client.force_login(member)
-        self.assertContains(self.client.get(url), 'Review Chidi')
+        self.assertEqual(self.client.get(url).json()['status'], 'review')
         self.reviewer = lead
         self.assertEqual(self.approve().reviewer, lead)
-        self.assertContains(self.client.get(url), '325,000')
+        approved = self.client.get(url).json()
+        self.assertEqual((approved['status'], approved['reviewed_by'], approved['calculated_total']),
+                         ('approved', lead.pk, '325000'))

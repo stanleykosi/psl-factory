@@ -1,6 +1,6 @@
 """An unavailable planner holds planning, not an independent native Finance decision."""
+from tests import current_factory_checks as factory_api
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
@@ -29,16 +29,19 @@ class IndependentFinanceReviewTests(TestCase):
 
     def withdraw(self):
         transition(self.actor,self.coordination.pk,'revoked');self.client.force_login(self.actor)
-        return reverse('factory_detail',args=[self.work.pk])
+        return f'work/{self.work.pk}/accounting'
 
     def test_review_remains_visible_and_records_native_decision_without_planning_or_publication(self):
         url=self.withdraw();spent=self.work.budget_used;runs=AgentRun.objects.count()
-        page=self.client.get(url);self.assertContains(page,'609.99');self.assertContains(page,'Claim Finance review')
-        self.assertNotContains(page,'OPS.factory_coordinator');self.assertNotContains(page,'Continue eligible accounting work</button>')
-        self.assertEqual(self.client.post(url,dict(action='claim',task=self.task.pk,task_revision=self.task.revision)).status_code,302)
+        panel=factory_api.read(self,url)
+        self.assertTrue(next(t for t in panel['tasks'] if t['id']==self.task.pk)['can_claim'])
+        row=factory_api.row(self.actor,self.work)
+        self.assertEqual(row['accounting']['formula'].result['company']['pbt']['value'],'609.99')
+        self.assertFalse(row['can_advance'])
+        factory_api.claim(self,self.task)
         self.task.refresh_from_db()
-        self.assertEqual(self.client.post(url,dict(action='decide',task=self.task.pk,task_revision=self.task.revision,
-            verdict='approve',evidence=self.evidence['finance_review'].pk,reason='Synthetic exact native output reviewed while planning is unavailable')).status_code,302)
+        factory_api.decide(self,self.task,'approve',self.evidence['finance_review'].pk,
+                           'Synthetic exact native output reviewed while planning is unavailable')
         self.assertEqual(FinanceReview.objects.filter(case=self.case,purpose='output',verdict='approve').count(),1)
         self.task.refresh_from_db();self.assertEqual(self.task.status,'completed')
         self.assertFalse(factory.run_once(self.work.pk))
@@ -47,17 +50,19 @@ class IndependentFinanceReviewTests(TestCase):
 
     def test_withdrawal_does_not_widen_current_human_review_authority(self):
         url=self.withdraw();Grant.objects.filter(case=self.case,user=self.actor,action='finance.review').update(active=False)
-        self.assertNotContains(self.client.get(url),'Claim Finance review')
-        self.assertEqual(self.client.post(url,dict(action='claim',task=self.task.pk,task_revision=self.task.revision)).status_code,403)
+        self.assertFalse(any(t['can_claim'] for t in factory_api.read(self,url)['tasks']))
+        factory_api.claim(self,self.task,status=403)
         self.task.refresh_from_db();self.assertIsNone(self.task.claimed_by_id)
         self.assertFalse(FinanceReview.objects.filter(case=self.case,purpose='output').exists())
 
     def test_unavailable_execution_owner_does_not_hide_or_block_native_finance_review(self):
         Grant.objects.filter(case=self.case,user=self.actor,action='factory.execute').update(active=False)
-        self.client.force_login(self.actor);url=reverse('factory_detail',args=[self.work.pk])
-        page=self.client.get(url);self.assertContains(page,'609.99');self.assertContains(page,'Claim Finance review')
-        self.assertContains(page,'A current execution owner is required')
-        self.assertTrue(page.context['row']['execution_owner_needed']);self.assertFalse(page.context['row']['can_advance'])
+        self.client.force_login(self.actor)
+        self.assertTrue(factory_api.task(self,self.task.pk)['can_claim'])
+        row=factory_api.row(self.actor,self.work)
+        self.assertEqual(row['accounting']['formula'].result['company']['pbt']['value'],'609.99')
+        self.assertTrue(row['execution_owner_needed'])
+        self.assertFalse(row['can_advance'])
         task=factory_accounting.claim(self.actor,self.task.pk,self.task.revision)
         review=factory_accounting.decide(self.actor,task.pk,task.revision,'approve',self.evidence['finance_review'].pk,
             'Synthetic native Finance review without worker execution authority')

@@ -1,8 +1,8 @@
 """P39 native closure station: actual evidence/human decision, no parallel approval ledger."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,DatabaseError,transaction
@@ -30,18 +30,14 @@ class FactoryClosureDistinctAuthorityTests(TestCase):
         closure.cancel(f.actor, f.work.pk, f.work.revision)
         f.work.refresh_from_db()
         self.client.force_login(f.actor)
-        url = reverse('factory_invoice_recovery', args=[f.work.pk])
-        attempt = self.client.post(reverse('factory_create'), {
-            'definition': closure.DEFINITION, 'case': str(f.case.pk), 'dossier': f.d.pk,
-            'key': 'CLOSURE-REOPEN-FROM-READINESS', 'reference': 'Synthetic readiness restarts existing work',
-            'revision': rev(f.case), **f.inputs,
-        })
-        self.assertRedirects(attempt, url, fetch_redirect_response=False)
+        started = factory_api.start(
+            self, f.case, rev(f.case), closure.DEFINITION, 'CLOSURE-REOPEN-FROM-READINESS',
+            {'dossier_id': f.d.pk, 'inputs': f.inputs}, background=True,
+        )
+        self.assertEqual(started['work_id'], f.work.pk)
         self.assertEqual(FactoryWork.objects.filter(case=f.case, definition=closure.DEFINITION).count(), 1)
-        self.assertRedirects(self.client.post(url, {'action': 'restart', 'revision': f.work.revision,
-                              'case_revision': rev(f.case), 'reason': 'Synthetic fresh closure instruction'}), url)
         f.work.refresh_from_db()
-        self.assertRedirects(self.client.post(url, {'action': 'advance', 'revision': f.work.revision}), url)
+        self.assertFalse(f.work.cancel_requested)
         self.assertEqual(FactoryProgress.objects.get(work=f.work).status, 'queued')
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='closure').exists())
         for _ in range(20):
@@ -49,7 +45,7 @@ class FactoryClosureDistinctAuthorityTests(TestCase):
             f.work.refresh_from_db()
             if closure.document(f.work) and closure.document(f.work).pk != initial_decision.data['version_id']:
                 break
-        self.assertContains(self.client.get(reverse('factory_invoice_decision', args=[f.work.pk])), 'Approve exact closure report')
+        self.assertIn('approve', factory_api.row(f.actor, f.work)['closure']['verdicts'])
 
     def test_actual_head_principal_decides_without_worker_privileges_and_pm_cannot_impersonate_head(self):
         from django.contrib.auth import get_user_model
@@ -68,19 +64,36 @@ class FactoryClosureDistinctAuthorityTests(TestCase):
             assert_current_baseline_assurance(f.case)
         reaffirm_for(f.actor,f.case)  # Explicit same-document current-authority fixture evidence.
         f.closure_selected=f.closing();f=setup(base=f)
+        # The delivery fixture also assigns the PMO Lead role to its PM. Both PMO leadership
+        # roles can decide closure, so the execution account must relinquish that action.
+        revoked = Grant.objects.filter(case=f.case, user=f.actor, action='delivery.closure_decide',
+                                       active=True).update(active=False)
+        self.assertEqual(revoked, 1)
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();version=closure.document(f.work)
-        self.assertIsNotNone(version);url=reverse('factory_invoice_decision',args=[f.work.pk])
-        self.client.force_login(f.actor);self.assertNotContains(self.client.get(url),'Approve exact closure report')
+        self.assertIsNotNone(version)
+        self.assertNotIn('approve', factory_api.row(f.actor, f.work)['closure']['verdicts'])
         with self.assertRaises(PermissionDenied):approve(f)
-        self.client.force_login(head);page=self.client.get(url)
-        self.assertContains(page,'Approve exact closure report');self.assertNotContains(page,'Continue eligible work')
-        self.assertNotContains(page,'Record reviewed source changes')
-        self.assertNotContains(self.client.get(reverse('factory_invoice_recovery',args=[f.work.pk])), 'Approve exact closure report')
-        response=self.client.post(url,{'action':'decide','revision':f.work.revision,'case_revision':rev(f.case),
-            'version':version.pk,'verdict':'approve','evidence':f.e['requirements'].pk,'note':'Distinct synthetic Head reviews exact native report'})
-        self.assertRedirects(response,url)
-        decision=DeliveryRecord.objects.get(dossier=f.d,kind='closure_decision');self.assertEqual(decision.actor_id,head.pk)
-        self.assertContains(self.client.get(url), 'Recorded by synthetic-closure-head')
+        unassigned = get_user_model().objects.create_user(username='synthetic-unassigned-reviewer')
+        Grant.objects.bulk_create([Grant(case=f.case, user=unassigned, action=action)
+                                   for action in ('case.read', 'factory.read', 'delivery.read', 'delivery.closure_decide')])
+        self.client.force_login(unassigned)
+        self.assertEqual(factory_api.row(unassigned, f.work)['closure']['verdicts'], [])
+        factory_api.review(self, f.work, 'closure', version_id=version.pk, verdict='approve',
+                           evidence_id=f.e['requirements'].pk, note='No current leadership assignment', status=403)
+        self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='closure_decision').exists())
+        self.client.force_login(head)
+        row = factory_api.row(head, f.work)
+        self.assertIn('approve', row['closure']['verdicts'])
+        self.assertFalse(row['can_advance'])
+        self.assertFalse(row['closure']['can_correct'])
+        factory_api.review(self, f.work, 'closure', version_id=version.pk, verdict='approve',
+                           evidence_id=f.e['requirements'].pk, note='Distinct synthetic Head reviews exact native report')
+        decision = DeliveryRecord.objects.get(dossier=f.d, kind='closure_decision')
+        self.assertEqual((decision.actor_id, decision.data['role']), (head.pk, 'Head of PMO'))
+        self.client.force_login(f.actor)
+        history = factory_api.read(self, f'work/{f.work.pk}/history', query={'kind': 'decision'})['items']
+        entry = next(item for item in history if item['station'] == 'Closure decision' and item['entry_id'] == decision.pk)
+        self.assertEqual(entry['actor'], head.username)
         self.assertFalse(Grant.objects.filter(case=f.case,user=head,action__in=['factory.execute','factory.manage','policy.configure']).exists())
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'verified',f.work.finding)
         closed=DeliveryRecord.objects.get(dossier=f.d,kind='closure');self.assertEqual(closed.actor_id,f.actor.pk)
@@ -135,7 +148,7 @@ class FactoryClosureTests(TestCase):
         self.assertIsNotNone(version);spent=f.work.budget_used
         closure.cancel(f.actor,f.work.pk,f.work.revision);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'cancelled');self.client.force_login(f.actor)
-        page=self.client.get(reverse('factory_detail',args=[f.work.pk]));row=page.context['row']
+        row = factory_api.row(f.actor, f.work)
         self.assertEqual(row['state'],'Cancelled');self.assertEqual(row['owner'],'No action required')
         self.assertEqual(row['blocker'],'');self.assertEqual(row['next_action'],'Inspect the stopped work and its retained history')
         for key in ['can_advance','can_cancel','can_reconcile','can_reassess','needs_me','department_wait']:self.assertFalse(row[key],key)
@@ -160,14 +173,17 @@ class FactoryClosureTests(TestCase):
         self.assertIsNotNone(v);self.assertEqual(f.work.status,'waiting',f.work.finding)
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind__in=['closure_decision','closure']).exists())
         self.assertFalse(HumanTask.objects.filter(case=f.case,kind='factory_review').exists())
-        self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk]);page=self.client.get(url)
-        self.assertContains(page,'Head of PMO closure decision');self.assertContains(page,'PM performance summary, risks and resolutions')
-        self.assertNotContains(page,'Continue eligible work');self.assertEqual(page['Cache-Control'],'no-store')
+        self.client.force_login(f.actor)
+        row = factory_api.row(f.actor, f.work)
+        self.assertEqual(row['closure']['document'], v)
+        self.assertIn('approve', row['closure']['verdicts'])
+        self.assertFalse(row['can_advance'])
         work_api = f'/api/v1/work/{f.work.pk}'
         self.assertEqual(self.client.get(work_api).json()['state'], 'waiting')
-        projects = reverse('workspace_overview')
-        self.assertIn(f.case, self.client.get(projects, {'kind': 'project', 'lifecycle': 'active'}).context['cases'])
-        self.assertNotIn(f.case, self.client.get(projects, {'kind': 'project', 'lifecycle': 'closed'}).context['cases'])
+        active = factory_api.read(self, 'projects', query={'status': 'active'})
+        closed = factory_api.read(self, 'projects', query={'status': 'closed'})
+        self.assertIn(str(f.case.pk), [row['case_id'] for row in active['items']])
+        self.assertNotIn(str(f.case.pk), [row['case_id'] for row in closed['items']])
         decision_response = self.client.post(work_api + '/reviews', {'kind': 'closure',
             'expected_revision': f.work.revision, 'case_revision': rev(f.case), 'version_id': v.pk,
             'evidence_id': f.e['requirements'].pk, 'verdict': 'approve',
@@ -182,13 +198,11 @@ class FactoryClosureTests(TestCase):
         self.assertEqual(DeliveryDocumentBinding.objects.filter(dossier=f.d,purpose='closure').count(),1)
         for flag in ['debt_waived','deployment_authorized','external_authenticity_verified','separate_retrospective_approval','finance_attestation_inferred']:self.assertIs(proof[flag],False)
         self.assertEqual(connection.vendor,'postgresql');self.assertGreater(f.work.budget_used,0)
-        page=self.client.get(url);self.assertContains(page,'Closure recorded');self.assertNotContains(page,'Current project scope</strong> · Needs attention')
+        self.assertEqual(factory_api.row(f.actor, f.work)['closure']['closure'].pk, proof['closure'])
         from apps.pmo.delivery_closure import closure_requirements
         result=closure_requirements(f.d,{k:f.inputs[k] for k in ['retrospective_id','report_evidence_id']})
         self.assertEqual(result['checks'][0]['status'],'closed');self.assertFalse(result['ready_to_prepare'])
         self.assertEqual(result['recorded_closure_id'],proof['closure'])
-        self.assertIn(f.case, self.client.get(projects, {'kind': 'project', 'lifecycle': 'closed'}).context['cases'])
-        self.assertNotIn(f.case, self.client.get(projects, {'kind': 'project', 'lifecycle': 'active'}).context['cases'])
         active = self.client.get('/api/v1/projects', {'status': 'active'}).json()
         closed = self.client.get('/api/v1/projects', {'status': 'closed'}).json()
         self.assertNotIn(str(f.case.pk), [row['case_id'] for row in active['items']])
@@ -285,7 +299,7 @@ class FactoryClosureTests(TestCase):
         original=json.loads(Path('fixtures/factory-closure.json').read_text());original.pop('classification')
         for changes in [{'executor_id':other.pk},{'review_role':'Head of PMO'},
                         {'information_resolver_id':f.actor.pk},{'definition':'delivery-handover/v1'},
-                        {'provider':'operational_provider'},{'tokens_per_call':20001},
+                        {'provider':'operational_provider'},{'max_tokens': 20000, 'tokens_per_call': 20001},
                         {'required_evidence_kinds':['p14_inputs']},{'automatic_head_approval':True}]:
             with self.subTest(changes=changes),self.assertRaises(ValidationError):
                 draft=save_draft(f.actor,f.case.pk,envelope(f.case,'OPS.factory_closure_execution',dict(original,**changes),f.e['policy_decision']))
@@ -308,18 +322,18 @@ class FactoryClosureTests(TestCase):
         self.assertIsNone(closure.document(f.work))
 
     def test_http_typed_denied_csrf_and_invalid_dossier_requests_have_no_effect(self):
-        from django.test import Client
         from django.contrib.auth import get_user_model
-        f=setup(base=self.base);url=reverse('factory_detail',args=[f.work.pk]);self.client.force_login(f.actor)
-        page=self.client.get(reverse('factory_create'),{'definition':closure.DEFINITION,'case':f.case.pk,'dossier':'malformed'})
-        self.assertContains(page,'Choose an available project delivery record.')
-        response=self.client.post(url,{'action':'decide','revision':'not-an-integer'})
-        self.assertContains(response,'Refresh the work and choose the current recorded references.')
-        csrf=Client(enforce_csrf_checks=True);csrf.force_login(f.actor)
-        self.assertEqual(csrf.post(url,{'action':'advance','revision':f.work.revision}).status_code,403)
+        f = setup(base=self.base)
+        url = f'work/{f.work.pk}'
+        self.client.force_login(f.actor)
+        factory_api.start(self, f.case, rev(f.case), closure.DEFINITION, 'INVALID-CLOSURE-DOSSIER',
+                          {'dossier_id': 'malformed', 'inputs': f.inputs}, status=422)
+        factory_api.send(self, url + '/reviews', {'kind': 'closure', 'expected_revision': 'malformed'}, status=422)
+        command = {'enabled': True, 'expected_revision': f.work.revision}
+        factory_api.csrf_denied(self, f.actor, url + '/background', command)
         stranger=get_user_model().objects.create_user(username='foreign-closure-viewer');self.client.force_login(stranger)
-        self.assertEqual(self.client.get(url).status_code,404)
-        self.assertEqual(self.client.post(url,{'action':'advance','revision':f.work.revision}).status_code,404)
+        factory_api.read(self, url, status=404)
+        factory_api.send(self, url + '/background', command, status=404)
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind__in=['closure_decision','closure']).exists())
         self.assertIsNone(closure.document(f.work));f.work.refresh_from_db();self.assertEqual(f.work.budget_used,0)
 
@@ -329,7 +343,8 @@ class FactoryClosureTests(TestCase):
         artifact(f.actor,f.case,'D05.decision_action_matrix','schema:psl/decision-actions/v1',
             {'rules':[{'role':'PMO Lead','actions':['return','reject']},{'role':'Head of PMO','actions':['return','reject']}]},f.e['policy_decision'])
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();first=closure.document(f.work)
-        self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]));self.assertContains(page,'Return exact document')
+        self.client.force_login(f.actor)
+        self.assertIn('return', factory_api.row(f.actor, f.work)['closure']['review_verdicts'])
         closure.review(f.actor,f.work.pk,f.work.revision,rev(f.case),first.pk,'return','Actual synthetic quality review asks for corrected report evidence')
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='closure').exists())
         report=f.evidence('closure_report','Synthetic report corrected after native quality return')
@@ -339,10 +354,10 @@ class FactoryClosureTests(TestCase):
         self.assertNotEqual(first.pk,second.pk)
         closure.review(f.actor,f.work.pk,f.work.revision,rev(f.case),second.pk,'approve','Exact corrected quality document reviewed')
         closure.decide(f.actor,f.work.pk,f.work.revision,rev(f.case),second.pk,'return',f.e['requirements'].pk,'Actual Head of PMO return under configured action authority')
-        decision_page = self.client.get(reverse('factory_invoice_decision', args=[f.work.pk]))
-        self.assertContains(decision_page, 'Closure returned')
-        self.assertContains(decision_page, 'Review source changes')
-        self.assertNotContains(decision_page, 'Approve exact closure report')
+        row = factory_api.row(f.actor, f.work)
+        self.assertEqual(row['closure']['decision'].data['verdict'], 'return')
+        self.assertTrue(row['closure']['can_correct'])
+        self.assertNotIn('approve', row['closure']['verdicts'])
         with self.assertRaisesMessage(ValidationError, 'Record corrected source'):
             approve(f)
         closure.decide(f.actor,f.work.pk,f.work.revision,rev(f.case),second.pk,'reject',f.e['requirements'].pk,'Actual Head of PMO rejection retained independently')
@@ -354,19 +369,28 @@ class FactoryClosureTests(TestCase):
         approve(f);factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'verified',f.work.finding)
         self.assertEqual(DeliveryRecord.objects.filter(dossier=f.d,kind='closure').count(),1);self.assertEqual(f.work.budget_limit,20000)
         self.assertTrue(HumanTask.objects.filter(version=first,status='returned').exists())
-        history = self.client.get(reverse('factory_invoice_recovery', args=[f.work.pk]))
-        self.assertContains(history, 'Earlier closure decisions')
-        self.assertContains(history, 'Actual Head of PMO return under configured action authority')
-        self.assertContains(history, 'Actual Head of PMO rejection retained independently')
-        self.assertContains(history, f'Recorded by {f.actor.username}', count=3)
+        def history():
+            items = factory_api.read(self, f'work/{f.work.pk}/history', query={'kind': 'decision'})['items']
+            return [item for item in items if item['station'] == 'Closure decision']
+
+        decisions = history()
+        self.assertEqual([item['actor'] for item in decisions], [f.actor.username] * 3)
+        self.assertIn('Actual Head of PMO return under configured action authority', [item['reason'] for item in decisions])
+        self.assertIn('Actual Head of PMO rejection retained independently', [item['reason'] for item in decisions])
         from django.contrib.auth import get_user_model
         reader = get_user_model().objects.create_user('closure-history-reader')
         Grant.objects.bulk_create([Grant(case=f.case, user=reader, action=action)
                                    for action in ('case.read', 'factory.read', 'delivery.read')])
         self.client.force_login(reader)
-        read_only = self.client.get(reverse('factory_invoice_recovery', args=[f.work.pk]))
-        self.assertContains(read_only, 'Earlier closure decisions')
-        self.assertNotContains(read_only, 'Recorded by')
+        read_only = history()
+        self.assertEqual([item['entry_id'] for item in read_only], [item['entry_id'] for item in decisions])
+        for item in read_only:
+            self.assertNotIn('actor', item)
+            self.assertNotIn('reason', item)
+        Grant.objects.filter(case=f.case, user=reader, action='delivery.read').update(active=False)
+        Grant.objects.create(case=f.case, user=reader, action='document.read')
+        denied = factory_api.read(self, f'work/{f.work.pk}/history', query={'kind': 'decision'}, status=404)
+        self.assertNotIn('items', denied)
 
     def test_revoked_finaliser_during_plan_cannot_record_closure_and_fresh_authority_recovers(self):
         f=setup(base=self.base);factory.run_until_wait(f.work.pk);approve(f)

@@ -1,7 +1,7 @@
 """Read-only, historical F02 lineage without additional worker grants."""
+from tests import current_factory_checks as factory_api
 from django.core.exceptions import PermissionDenied
-from django.test import TestCase, Client
-from django.urls import reverse
+from django.test import TestCase
 from apps.core.models import Audit
 from apps.core.services import event
 from apps.finance.models import FinanceRun, ImportValidation
@@ -32,10 +32,11 @@ class AccountingProvenanceTests(TestCase):
                          (result['receipt'],result['source'],result['batch'],result['validation'],result['work']))
         self.assertEqual(link['submitted_evidence'],evidence.pk);self.assertEqual(link['sha256'],evidence.sha256)
         self.assertEqual(link['validation_policies'],ImportValidation.objects.get(pk=result['validation']).policies)
-        client=Client();client.force_login(a);response=client.get(reverse('factory_detail',args=[work.pk]))
-        self.assertContains(response,'Trial-balance intake lineage');self.assertContains(response,f'validation #{result["validation"]}')
-        self.assertContains(response,'not current Finance approval or QuickBooks authenticity')
-        self.assertEqual(response.context['intake_provenance'],facts)
+        self.client.force_login(a)
+        detail=factory_api.read(self,f'work/{work.pk}/accounting')
+        self.assertIn(link['source'],detail['sources'])
+        self.assertIsNone(detail['publication'])
+        self.assertEqual(intake.provenance(a,work),facts)
         c.refresh_from_db();self.assertEqual(before,(Audit.objects.count(),c.revision,ImportValidation.objects.count(),FinanceRun.objects.count()))
 
     def test_worker_investigation_does_not_require_factory_read(self):

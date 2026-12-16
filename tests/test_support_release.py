@@ -3,7 +3,6 @@ from datetime import timedelta
 from django.test import TestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,connection
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity.models import Grant
 from apps.policy.services import transition
@@ -39,7 +38,7 @@ class SupportReleaseTests(TestCase):
  def test_missing_release_policy_holds_packet_but_leaves_draft_and_support(self):
   f=self.f;transition(f['actor'],f['release_policy'].pk,'revoked')
   with self.assertRaises(ValidationError):packet(f)
-  self.assertTrue(native.report(f['actor'],f['case'].pk,f['draft'].pk)['currently_approved']);act(f,'investigate');self.client.force_login(f['actor']);self.assertContains(self.client.get(reverse('support_responses',args=[f['case'].pk])),'REVOKED')
+  self.assertTrue(native.report(f['actor'],f['case'].pk,f['draft'].pk)['currently_approved']);act(f,'investigate')
  def test_typed_invalid_policy_and_actual_principal_validation(self):
   f=self.f
   for change in [{'recipient_id':None},{'fields':['customer_ref']},{'fields':[]},{'route':'whatsapp'},{'receipt_meaning':'customer_response'},{'max_attempts':0},{'release_ttl_seconds':None},{'lease_seconds':1},{'releaser_id':f['specialist'].pk}]:
@@ -92,12 +91,19 @@ class SupportReleaseTests(TestCase):
   for sql,args in [('UPDATE baas_supportresponsepacket SET payload=%s WHERE id=%s',['{}',p.pk]),('DELETE FROM baas_supportresponsedecision WHERE id=%s',[j.decision_id]),('UPDATE baas_supportresponsereceipt SET classification=%s WHERE id=%s',['customer',r.pk]),('UPDATE baas_supportresponsejob SET packet_id=%s WHERE id=%s',[p.pk+1,j.pk])]:
    with self.assertRaises(DatabaseError),transaction.atomic():
     with connection.cursor() as cursor:cursor.execute(sql,args)
- def test_private_ui_forms_report_receipt_and_revoked_access(self):
-  f=self.f;c=f['case'];self.client.force_login(f['actor']);url=reverse('support_responses',args=[c.pk]);self.assertContains(self.client.get(url),'Human-controlled support response release')
-  response=self.client.post(url,{'action':'prepare','revision':rev(c),'draft':f['draft'].pk,'reference':'ui'});self.assertEqual(response.status_code,302);p=d.Packet.objects.get(reference='ui');self.client.force_login(f['reviewer']);response=self.client.post(url,{'action':'decide','revision':rev(c),'packet':p.pk,'verdict':'release'});self.assertEqual(response.status_code,302);self.assertTrue(d.Job.objects.exists());worker.run_once(c.pk);r=d.Receipt.objects.get();self.assertEqual(self.client.get(reverse('support_response_receipt',args=[c.pk,r.pk])).status_code,404)
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('support_response_receipt',args=[c.pk,r.pk])).status_code,200);report=self.client.get(reverse('support_response_report',args=[c.pk,p.pk]));self.assertEqual(report['Cache-Control'],'no-store');Grant.objects.filter(case=c,user=f['actor'],action='support.private.read').update(active=False);self.assertEqual(self.client.get(url).status_code,403);self.assertEqual(self.client.get(reverse('support_response_receipt',args=[c.pk,r.pk])).status_code,403)
+ def test_private_release_receipt_and_revocation(self):
+  f=self.f;c=f['case'];a=f['actor']
+  d.prepare(a,c.pk,f['draft'].pk,'new',rev(c));p=d.Packet.objects.get(reference='new')
+  d.decide(f['reviewer'],c.pk,p.pk,'release',rev(c));worker.run_once(c.pk);r=d.Receipt.objects.get()
+  with self.assertRaises(ValidationError):d.receive(f['reviewer'],c.pk,r.pk)
+  d.receive(a,c.pk,r.pk);d.inspect(a,c.pk,p.pk)
+  Grant.objects.filter(case=c,user=a,action='support.private.read').update(active=False)
+  with self.assertRaises(PermissionDenied):d.inspect(a,c.pk,p.pk)
+  with self.assertRaises(PermissionDenied):d.receive(a,c.pk,r.pk)
  def test_stale_revision_and_unknown_fields_are_atomic(self):
-  f=self.f;self.client.force_login(f['actor']);url=reverse('support_responses',args=[f['case'].pk]);self.client.post(url,{'action':'prepare','revision':rev(f['case']),'draft':f['draft'].pk,'reference':'ui','release':True});self.assertFalse(d.Packet.objects.exists())
+  f=self.f
+  with self.assertRaises(TypeError):d.prepare(f['actor'],f['case'].pk,f['draft'].pk,'extra',release=True)
+  self.assertFalse(d.Packet.objects.exists())
   with self.assertRaises(ValidationError):d.prepare(f['actor'],f['case'].pk,f['draft'].pk,'stale',0)
 
  def test_fenced_worker_and_attempt_budget_hold_before_effect(self):

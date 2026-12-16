@@ -120,16 +120,19 @@ def _historical_submission(case,submission):
     if RFPReview.objects.filter(response=response,verdict__in=['return','reject'],created_at__lte=approved_at).exists():
         raise ValidationError('Returned response was not an approved historical submission')
     # 5 Dec 2026: a bid submitted under the earlier three-approval chain recorded three approvals; later bids record four.
-    from .commercial import LEGACY_ROLES,RFP_ROLES,cutover
+    from .commercial import LEGACY_ROLES,PMO_STEP_ALIASES,RFP_ROLES,cutover
     chain=LEGACY_ROLES[tuple(RFP_ROLES)] if isinstance(snapshot['costing_decisions'],list) and len(snapshot['costing_decisions'])==3 else RFP_ROLES
     decision_ids=exact_ids(snapshot['costing_decisions'],len(chain),'ordered costing decision')
     if len(chain)==3 and (cutover() is None or CommercialDecision.objects.filter(pk=decision_ids[2],created_at__gte=cutover()).exists()):
         raise ValidationError('A bid approved after 5 December 2026 needs the Finance approval before the CEO')
     if decision_ids!=sorted(decision_ids):raise ValidationError('Historical costing decisions must preserve the prescribed sequence')
     for pk,role in zip(decision_ids,chain):
-        decision=CommercialDecision.objects.filter(pk=pk,revision=response.commercial,role=role,verdict='approve',created_at__lte=approved_at).first()
-        last=CommercialDecision.objects.filter(revision=response.commercial,role=role,created_at__lte=approved_at).order_by('-pk').first()
-        if not decision or not last or last.pk!=pk:raise ValidationError('Exact approved commercial decisions at submission required')
+        # Treat both historical PMO titles as one step, still pinned to the latest exact decision at submission.
+        roles = PMO_STEP_ALIASES if role in PMO_STEP_ALIASES else (role,)
+        last = CommercialDecision.objects.filter(revision=response.commercial, role__in=roles,
+                                                 created_at__lte=approved_at).order_by('-pk').first()
+        if not last or last.pk != pk or last.verdict != 'approve':
+            raise ValidationError('Exact approved commercial decisions at submission required')
     if CommercialDecision.objects.filter(revision=response.commercial,verdict__in=['return','reject','withdraw'],created_at__lte=approved_at).exists():
         raise ValidationError('Closed costing proposal was not an approved historical submission')
     if portal:

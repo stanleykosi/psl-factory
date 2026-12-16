@@ -323,7 +323,6 @@ class FactoryApplicabilityTests(TestCase):
     def test_factory_verifies_exact_not_applicable_without_client_signed_claim(self):
         import json
         from django.utils import timezone
-        from django.urls import reverse
         from apps.documents.models import PublicationReceipt
         from apps.workflows import factory_change as change
         from apps.workflows.models import FactoryWork
@@ -352,8 +351,10 @@ class FactoryApplicabilityTests(TestCase):
         self.assertEqual(list(ChangeDecision.objects.values()),decisions)
         self.assertEqual(len(result['receipt_ids']),2);self.assertIsNone(closure.client_signature_id)
         self.client.force_login(self.actor)
-        page=self.client.get(reverse('factory_detail',args=[self.work.pk]))
-        self.assertContains(page,'Inspect the recorded owner applicability')
+        page=self.client.get(f'/api/v1/work/{self.work.pk}/change')
+        self.assertEqual(page.status_code,200,page.content)
+        self.assertEqual(page.json()['closure_id'],closure.pk)
+        self.assertFalse(page.json()['deployment_authorized'])
         transition(self.actor,policy.pk,'revoked')
         with self.assertRaises(ValidationError):change.verify(self.work)
         self.assertEqual(PublicationReceipt.objects.get(pk=receipt.pk).payload_sha256,receipt.payload_sha256)

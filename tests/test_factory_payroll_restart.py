@@ -1,10 +1,10 @@
 """Separate post699 fresh-instruction proof; no new schema or external effects."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from datetime import timedelta
 from django.test import TestCase
 from django.core.exceptions import PermissionDenied,ValidationError
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Audit
 from apps.identity.models import Grant
@@ -79,10 +79,17 @@ class PayrollRestartTests(TestCase):
         with self.assertRaises(ValidationError):self.restart()
         self.assertEqual(before,self.rowsets())
     def test_restart_console_get_is_read_only_and_post_is_explicit(self):
-        self.cancelled();f=self.f;self.client.force_login(f['preparer']);url=reverse('factory_detail',args=[self.work.pk]);before=self.rowsets()
-        response=self.client.get(url);self.assertContains(response,'Fresh preparation instruction');self.assertEqual(before,self.rowsets())
-        response=self.client.post(url,{'action':'restart','revision':self.work.revision,'case_revision':rev(f['case']),'request_id':f['request'].pk,'input_ids':self.inputs['input_ids'],'hr_snapshot_id':f['hr'].pk,'configuration_id':self.work.policy_id,'instruction_key':'console-restart','reason':'Fresh console instruction'})
-        self.assertEqual(response.status_code,302);self.work.refresh_from_db();self.assertEqual(self.work.status,'ready')
+        self.cancelled()
+        self.client.force_login(self.f['preparer'])
+        base=f'work/{self.work.pk}'
+        before=self.rowsets()
+        options=factory_api.read(self,base+'/payroll-recovery')['restart']
+        self.assertEqual(before,self.rowsets())
+        inputs=options.pop('selected')
+        factory_api.send(self,base+'/payroll-operations',{'action':'restart','inputs':inputs,**options,
+            'instruction_key':'console-restart','reason':'Fresh preparation instruction'})
+        self.work.refresh_from_db()
+        self.assertEqual(self.work.status,'ready')
 
     def test_api_restarts_the_exact_unpublished_work_with_its_current_profile(self):
         self.cancelled()

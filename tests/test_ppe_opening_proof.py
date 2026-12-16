@@ -8,7 +8,6 @@ from unittest.mock import Mock, patch
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.models import CaseUpload
@@ -48,8 +47,8 @@ class PPEOpeningProofTests(TestCase):
         self.drain('waiting')
         self.original = flow.schedule(self.work)
         self.assertIsNotNone(self.original, self.work.finding)
-        self.decision = reverse('factory_invoice_decision', args=[self.work.pk])
-        self.recovery = reverse('factory_invoice_recovery', args=[self.work.pk])
+        self.decision = f'/api/v1/work/{self.work.pk}/assets'
+        self.recovery = self.decision + '/opening-proof'
         self.returning = flow.review(data['reviewer'], self.work.pk, self.work.revision, rev(data['case']), self.original.pk,
                                     'schedule', 'return', data['e']['finance_review'].pk, 'Attach exact opening proof.')
         self.job.refresh_from_db()
@@ -76,8 +75,8 @@ class PPEOpeningProofTests(TestCase):
         self.assertEqual(self.job.status, status, self.job.observation)
 
     def command(self, file):
-        return {'action': 'attach_opening_proof', 'target_id': self.original.pk, 'review_id': self.returning.pk,
-                'revision': self.work.revision, 'case_revision': rev(self.data['case']),
+        return {'target_id': self.original.pk, 'review_id': self.returning.pk,
+                'expected_revision': self.work.revision, 'case_revision': rev(self.data['case']),
                 'reason': 'The exact private opening proof was supplied.', 'file': file}
 
     def test_api_opening_proof_successor_and_current_approved_readback(self):
@@ -122,11 +121,12 @@ class PPEOpeningProofTests(TestCase):
         data = self.data
         paused = factory_progress.set_progress(data['actor'], self.work.pk, self.work.revision, False)
         original_register = data['register']
-        self.assertContains(self.client.get(self.recovery), 'Correct and resubmit')
-        self.assertContains(self.client.get(self.recovery), 'Select corrected sources and rebuild')
+        self.assertEqual(self.client.get(self.decision).json()['opening_return'],
+                         {'target_id': self.original.pk, 'review_id': self.returning.pk})
         payload, file = pdf_file()
         command = self.command(file)
-        self.assertRedirects(self.client.post(self.recovery, command), self.recovery, fetch_redirect_response=False)
+        saved = self.client.post(self.recovery, command)
+        self.assertEqual(saved.status_code, 201, saved.content)
         self.work.refresh_from_db()
         paused.refresh_from_db()
         self.assertEqual(paused.status, 'paused')
@@ -140,10 +140,10 @@ class PPEOpeningProofTests(TestCase):
         self.assertFalse(public_evidence(data['case'].evidence.filter(pk__in=[opening_id, successor.evidence_id])).exists())
         self.assertFalse(CaseUpload.objects.filter(case=data['case']).exists())
         self.assertEqual(self.bucket.put_object.call_count, 1)
-        self.assertNotEqual(self.client.post(self.recovery, dict(command, file=pdf_file()[1])).status_code, 302)
+        self.assertIn(self.client.post(self.recovery, dict(command, file=pdf_file()[1])).status_code, (409, 422))
         self.assertEqual(self.bucket.put_object.call_count, 1)
 
-        proof_path = reverse('factory_ppe_opening_proof', args=[self.work.pk, successor.pk])
+        proof_path = self.recovery
         reader = get_user_model().objects.create_user('sample-ppe-metadata-reader')
         for action in ['case.read', 'factory.read', 'finance.read', 'ppe.read']:
             Grant.objects.create(user=reader, case=data['case'], action=action)
@@ -152,13 +152,12 @@ class PPEOpeningProofTests(TestCase):
         self.assertIn(self.client.get(proof_path).status_code, (403, 404))
         self.bucket.get_object.assert_not_called()
         self.client.force_login(data['reviewer'])
-        self.assertContains(self.client.get(self.decision), 'Open private opening proof')
+        self.assertTrue(self.client.get(self.decision).json()['has_opening_attachment'])
         downloaded = self.client.get(proof_path)
         self.assertEqual(downloaded.status_code, 200)
         self.assertEqual(b''.join(downloaded.streaming_content), payload)
         self.assertIn('no-store', downloaded.headers['Cache-Control'])
-        self.assertEqual(self.client.get(reverse('factory_ppe_opening_proof', args=[self.work.pk, original_register.pk])).status_code,
-                         404)
+        self.assertEqual(self.client.get(self.decision).json()['register_id'], successor.pk)
 
         factory_progress.set_progress(data['actor'], self.work.pk, self.work.revision, True)
         self.drain('waiting')
@@ -167,7 +166,7 @@ class PPEOpeningProofTests(TestCase):
                     'approve', data['e']['finance_review'].pk, 'Reviewed the exact new source and its private proof.')
         self.drain('waiting')
         self.assertIsNone(flow.schedule(self.work))
-        self.assertContains(self.client.get(self.decision), 'Approve exact basis')
+        self.assertIn('basis', [option['purpose'] for option in self.client.get(self.decision).json()['review_options']])
         date_proof = ppe_helpers.evidence(data, 'ppe_basis_explanation', 'Synthetic explanation for October reporting dates.')
         flow.review(data['reviewer'], self.work.pk, self.work.revision, rev(data['case']), successor.pk, 'basis',
                     'approve', date_proof.pk, 'Reviewed the separate reporting dates.')
@@ -179,14 +178,11 @@ class PPEOpeningProofTests(TestCase):
                     'approve', data['e']['finance_review'].pk, 'Reviewed the exact new schedule.')
         self.drain('finished')
         self.assertFalse(flow.verify(self.work, data['actor'])['ledger_posted'])
-        report_path = reverse('ppe_report', args=[data['case'].pk, calculated.pk])
-        self.assertEqual(self.client.get(report_path).status_code, 200)
+        self.assertEqual(self.client.get(self.decision).json()['schedule'], calculated.result)
         self.bucket.get_object.reset_mock()
         Grant.objects.filter(user=data['actor'], case=data['case'], action='factory.manage').update(active=False)
         self.assertEqual(self.client.get(proof_path).status_code, 403)
-        self.assertEqual(self.client.get(report_path).status_code, 403)
-        self.assertEqual(self.client.get(report_path + '?format=json').status_code, 403)
-        self.assertNotContains(self.client.get(self.decision), 'Open private opening proof')
+        self.assertEqual(self.client.get(self.decision).status_code, 403)
         self.bucket.get_object.assert_not_called()
         self.assertEqual(self.original.reviews.get().pk, self.returning.pk)
         self.assertEqual(calculated.reviews.get().verdict, 'approve')
@@ -201,7 +197,7 @@ class PPEOpeningProofTests(TestCase):
         availability = self.job.available_at
 
         malformed = SimpleUploadedFile('opening.pdf', b'not a PDF', content_type='application/pdf')
-        self.assertContains(self.client.post(self.recovery, self.command(malformed)), 'Choose a valid PDF proof file.')
+        self.assertEqual(self.client.post(self.recovery, self.command(malformed)).status_code, 422)
         self.bucket.put_object.assert_not_called()
 
         def fail_after_storage(**values):
@@ -209,7 +205,7 @@ class PPEOpeningProofTests(TestCase):
             raise OSError('Synthetic uncertain storage response')
 
         self.bucket.put_object.side_effect = fail_after_storage
-        self.assertContains(self.client.post(self.recovery, self.command(pdf_file()[1])), 'Private storage is unavailable')
+        self.assertEqual(self.client.post(self.recovery, self.command(pdf_file()[1])).status_code, 422)
         self.assertEqual(self.objects, {})
         self.assertEqual(self.bucket.delete_object.call_count, 1)
         self.assertFalse(Audit.objects.filter(case=data['case'], action=factory_ppe_opening.ATTACHED).exists())

@@ -1,12 +1,12 @@
 """Fresh human instructions preserve original sources, money boundaries and spent allowance."""
+from tests import current_factory_checks as factory_api
 import json
 from datetime import timedelta
 from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import DatabaseError,transaction
-from django.test import TestCase,Client
-from django.urls import reverse
+from django.test import TestCase
 from django.utils import timezone
 from apps.core.models import Evidence,Audit
 from apps.core.services import add_evidence,event
@@ -53,15 +53,17 @@ class IntakeAuthorityTests(TestCase):
         with self.assertRaises(PermissionDenied):delivery.subject(work,f.actor)
         delivery.subject(work,f.actor,current=False) # Explicit authorised historical reading is not current authority.
         self.client.force_login(f.actor)
-        page=self.client.get(reverse('factory_detail',args=[work.pk]));self.assertContains(page,'Review project instruction')
-        self.assertNotContains(page,'Continue eligible work')
-        self.assertIn(work.pk,[r['work'].pk for r in self.client.get(reverse('home'),{'queue':'exceptions'}).context['rows']])
+        row = factory_api.row(f.actor, work)
+        self.assertTrue(row['source_instruction_needed'])
+        self.assertFalse(row['can_advance'])
+        self.assertIn(work.pk, [r['id'] for r in factory_api.queue(self, 'exceptions')])
         _,packet=delivery.reaffirmation(f.actor,work);expected=work.revision;case_expected=rev(f.case)
-        url=reverse('factory_intake_reaffirm',args=[work.pk]);self.assertEqual(self.client.get(url)['Cache-Control'],'no-store')
-        self.assertEqual(Client(enforce_csrf_checks=True).post(url,{}).status_code,403)
-        response=self.client.post(url,{'revision':expected,'case_revision':case_expected,'packet':packet,
-            'evidence':f.e['requirements'].pk,'reason':'Current source owner reviewed the unchanged project and supplied a fresh instruction'})
-        self.assertEqual(response.status_code,302,response.content[:300]);work.refresh_from_db()
+        factory_api.read(self, f'work/{work.pk}')
+        factory_api.csrf_denied(self, f.actor, f'work/{work.pk}/background',
+                                {'expected_revision': expected, 'enabled': True})
+        delivery.reaffirm(f.actor, work.pk, expected, case_expected, f.e['requirements'].pk,
+                          'Current source owner reviewed the unchanged project and supplied a fresh instruction', packet)
+        work.refresh_from_db()
         self.assertNotEqual(work.source_head_id,head.pk);self.assertEqual(work.source_head.body,head.body)
         self.assertEqual(work.actor_id,f.starter.pk);self.assertEqual(work.source_head.created_by_id,f.actor.pk)
         self.assertEqual(work.budget_used,spent);self.assertEqual(work.budget_limit,limit)
@@ -89,7 +91,7 @@ class IntakeAuthorityTests(TestCase):
             FactoryWork.objects.filter(pk=w.pk).update(source_head=e,status='ready')
         f.case.refresh_from_db();w.refresh_from_db()
         self.client.force_login(f.actor)
-        self.assertIn(w.pk,[r['work'].pk for r in self.client.get(reverse('home'),{'queue':'exceptions'}).context['rows']])
+        self.assertIn(w.pk, [r['id'] for r in factory_api.queue(self, 'exceptions')])
         # Permission text, a current reader or an agent result cannot become a fresh instruction.
         Grant.objects.filter(case=f.case,user=f.actor,action='factory.start').update(active=False)
         with self.assertRaises(PermissionDenied):delivery.reaffirmation(f.actor,w)
@@ -98,8 +100,9 @@ class IntakeAuthorityTests(TestCase):
         f=self.setup_work(delivery);w=f.work
         Grant.objects.filter(case=f.case,user=f.starter,action='factory.start').update(active=False)
         self.client.force_login(f.starter)
-        self.assertNotContains(self.client.get(reverse('factory_detail',args=[w.pk])),'Continue eligible work')
-        self.assertEqual(self.client.get(reverse('factory_intake_reaffirm',args=[w.pk])).status_code,403)
+        self.assertFalse(factory_api.row(f.starter, w)['can_advance'])
+        with self.assertRaises(PermissionDenied):
+            delivery.reaffirmation(f.starter, w)
         _,packet=delivery.reaffirmation(f.actor,w);head=w.source_head_id;spent=w.budget_used
         expected_case=rev(f.case);f.evidence('requirements','Actual new project evidence after the displayed instruction')
         with self.assertRaises(ValidationError):delivery.reaffirm(f.actor,w.pk,w.revision,expected_case,f.e['requirements'].pk,'Stale displayed context',packet)

@@ -3,7 +3,6 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.core.models import Case
 from apps.finance.hrfinance_models import HRHandoffRecord
@@ -48,18 +47,20 @@ class PayrollStartWalkthroughFixtureTests(TestCase):
         self.assertFalse(HRHandoffRecord.objects.filter(snapshot_id=sample['hr_snapshot_id'], actor=maker,
                                                         kind='receipt').exists())
         self.client.force_login(trial)
-        self.assertEqual(self.client.get(sample['path']).status_code, 403)
+        choices = f"/api/v1/projects/{case.pk}/payroll/requests/{sample['request']}/start-choices"
+        self.assertEqual(self.client.get(choices).status_code, 403)
         self.client.force_login(maker)
-        page = self.client.get(sample['path'])
-        self.assertContains(page, 'Start payroll work')
+        page = self.client.get(choices)
+        self.assertEqual({row['id'] for row in page.json()['inputs']}, set(sample['input_ids']))
+        self.assertEqual([row['id'] for row in page.json()['hr_snapshots']], [sample['hr_snapshot_id']])
         self.assertNotContains(page, 'E001')
-        response = self.client.post(reverse('factory_create'), {
-            'definition': factory_payroll.DEFINITION, 'case': case.pk, 'key': 'sample-payroll-start-native',
-            'reference': sample['reference'], 'revision': rev(case), 'request_id': sample['request'],
-            'input_ids': sample['input_ids'], 'hr_snapshot_id': sample['hr_snapshot_id'],
-        })
-        work = FactoryWork.objects.get(case=case, actor=maker, definition=factory_payroll.DEFINITION)
-        self.assertRedirects(response, reverse('factory_detail', args=[work.pk]), fetch_redirect_response=False)
+        response = self.client.post('/api/v1/work', {
+            'line': factory_payroll.DEFINITION, 'case_id': str(case.pk), 'idempotency_key': 'sample-payroll-start-native',
+            'background': False, 'case_revision': rev(case), 'intake': {'request_id': sample['request'],
+                'inputs': {'input_ids': sample['input_ids'], 'hr_snapshot_id': sample['hr_snapshot_id']}},
+        }, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        work = FactoryWork.objects.get(pk=response.json()['work_id'], case=case, actor=maker, definition=factory_payroll.DEFINITION)
         self.assertFalse(PayrollRun.objects.filter(request__case=case).exists())
         self.assertFalse(PayrollReview.objects.filter(request__case=case).exists())
         self.assertFalse(PayrollPublication.objects.filter(request__case=case).exists())

@@ -6,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import connection, transaction, DatabaseError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Case
 from apps.core.evidence_access import public_evidence, public_agent_runs
@@ -77,43 +76,29 @@ class UsageIntakeTests(TransactionTestCase):
         self.assertEqual(BillingUsage.objects.count(), 2)
         self.assertEqual(UsageIntakeAcceptance.objects.count(), 1)
 
-    def test_finance_reader_can_find_original_receipt_only_permitted_roles_see_write_commands(self):
+    def test_finance_reader_can_find_original_receipt_but_cannot_write(self):
         receipt = self.received()
-        url = reverse('finance_usage_intake', args=[self.c.pk])
         reader = get_user_model().objects.create_user('sample-usage-finance-reader')
         Grant.objects.bulk_create([Grant(case=self.c, user=reader, action=key)
                                    for key in ('case.read', 'finance.read')])
-        self.client.force_login(reader)
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual([command['action'] for command in response.context['commands']], ['lookup'])
-        self.assertContains(response, 'Look up uncertain operation before retry')
-        forbidden = {
-            'receive': {'source_evidence': receipt.evidence_id, 'control_evidence': receipt.control_evidence_id,
-                        'delivery_ref': 'reader-delivery', 'operation_key': 'reader-operation'},
-            'inspect': {'source': receipt.source_id},
-            'accept': {'source': receipt.source_id},
-            'withdraw': {'source': receipt.source_id},
+        commands = {
+            'receive': lambda: domain.receive(reader, self.c.pk, receipt.evidence_id, receipt.control_evidence_id,
+                                              'reader-delivery', 'reader-operation'),
+            'inspect': lambda: domain.investigate(reader, self.c.pk, receipt.source_id),
+            'accept': lambda: domain.accept(reader, self.c.pk, receipt.source_id),
+            'withdraw': lambda: domain.withdraw(reader, self.c.pk, receipt.source_id, receipt.evidence_id, 'Withdrawn'),
         }
-        for action, fields in forbidden.items():
-            with self.subTest(action=action):
-                denied = self.client.post(url, {'action': action, 'revision': rev(self.c), **fields})
-                self.assertEqual(denied.status_code, 403)
+        for action, command in commands.items():
+            with self.subTest(action=action), self.assertRaises(PermissionDenied):
+                command()
         self.assertEqual(UsageIntakeReceipt.objects.filter(case=self.c).count(), 1)
         self.assertFalse(UsageIntakeAcceptance.objects.filter(source=receipt.source).exists())
         self.assertFalse(UsageIntakeWithdrawal.objects.filter(source=receipt.source).exists())
 
-        found = self.client.post(url, {'action': 'lookup', 'operation_key': receipt.operation_key,
-                                      'revision': rev(self.c)}, follow=True)
-        self.assertContains(found, f'Original receipt #{receipt.pk}')
+        self.assertEqual(domain.lookup(reader, self.c.pk, receipt.operation_key).pk, receipt.pk)
         Grant.objects.create(case=self.c, user=reader, action='agent.billing')
-        self.assertEqual([command['action'] for command in self.client.get(url).context['commands']],
-                         ['inspect', 'lookup'])
-        self.client.force_login(self.a)
-        self.assertEqual([command['action'] for command in self.client.get(url).context['commands']],
-                         ['receive', 'inspect', 'accept', 'withdraw', 'lookup'])
-        accepted = self.client.post(url, {'action': 'accept', 'source': receipt.source_id, 'revision': rev(self.c)})
-        self.assertRedirects(accepted, url, fetch_redirect_response=False)
+        self.assertIsNotNone(commands['inspect']().pk)
+        domain.accept(self.a, self.c.pk, receipt.source_id, rev(self.c))
         self.assertEqual(UsageIntakeAcceptance.objects.get(source=receipt.source).actor_id, self.a.pk)
 
     def test_missing_c2_unknown_quantity_control_mismatch_and_explicit_zero(self):
@@ -226,8 +211,9 @@ class UsageIntakeTests(TransactionTestCase):
         reader = get_user_model().objects.create_user(username='case-reader')
         Grant.objects.create(user=reader, case=self.c, action='case.read')
         self.client.force_login(reader)
-        self.assertEqual(self.client.get(f'/cases/{self.c.pk}/finance/usage-intake/').status_code, 403)
-        page = self.client.get(f'/cases/{self.c.pk}/')
+        with self.assertRaises(PermissionDenied):
+            domain.lookup(reader, self.c.pk, r.operation_key)
+        page = self.client.get(f'/api/v1/projects/{self.c.pk}')
         self.assertNotContains(page, 'synthetic-owner-approved-example')
         self.assertNotContains(page, 'U1-C1')
         Grant.objects.filter(user=self.a, case=self.c, action='finance.billing.capture').update(active=False)
@@ -253,26 +239,21 @@ class UsageIntakeTests(TransactionTestCase):
         with self.assertRaises(ValidationError): billing.ensure_current(preparations[1])
         self.assertEqual(UsageIntakeAcceptance.objects.count(), 1)
 
-    def test_native_ui_receive_investigate_accept_repeat_lookup_withdraw_and_back_get_readonly(self):
-        self.client.force_login(self.a)
-        url = f'/cases/{self.c.pk}/finance/usage-intake/'
+    def test_native_receive_investigate_accept_repeat_lookup_and_withdraw(self):
         e = evidence(self.a, self.c, 'usage_intake_source', json.dumps(self.payload))
         c = evidence(self.a, self.c, 'usage_intake_controls', json.dumps(self.controls))
-        payload = {'action': 'receive', 'source_evidence': e.pk, 'control_evidence': c.pk, 'delivery_ref': 'delivery-1', 'operation_key': 'operation-1', 'revision': rev(self.c)}
-        self.assertEqual(self.client.post(url, payload).status_code, 302)
-        self.assertEqual(self.client.post(url, payload).status_code, 302)
-        r = UsageIntakeReceipt.objects.get()
-        for action in ['inspect', 'accept']:
-            self.assertEqual(self.client.post(url, {'action': action, 'source': r.source_id, 'revision': rev(self.c)}).status_code, 302)
-        page = self.client.get(url); self.assertContains(page, 'Accepted usage'); self.assertContains(page, 'Cited investigation')
-        self.assertContains(self.client.get(f'/cases/{self.c.pk}/finance/billing/'), 'Collective usage intake')
-        self.assertEqual(self.client.post(url, {'action': 'lookup', 'operation_key': r.operation_key, 'revision': rev(self.c)}).status_code, 302)
+        args = (self.a, self.c.pk, e.pk, c.pk, 'delivery-1', 'operation-1', rev(self.c))
+        r = domain.receive(*args)
+        self.assertEqual(domain.receive(*args).pk, r.pk)
+        self.assertIsNotNone(domain.investigate(self.a, self.c.pk, r.source_id).pk)
+        self.assertIsNotNone(domain.accept(self.a, self.c.pk, r.source_id).pk)
         before = list(UsageIntakeReceipt.objects.values()); revision = rev(self.c)
-        self.client.get(url); self.client.get(url)
+        for _ in range(2):
+            self.assertEqual(domain.lookup(self.a, self.c.pk, r.operation_key).pk, r.pk)
         self.assertEqual(rev(self.c), revision); self.assertEqual(list(UsageIntakeReceipt.objects.values()), before)
         proof = evidence(self.a, self.c, 'usage_intake_withdrawal', 'Synthetic withdrawal')
-        self.assertEqual(self.client.post(url, {'action': 'withdraw', 'source': r.source_id, 'evidence': proof.pk, 'reason': 'Withdrawn', 'revision': rev(self.c)}).status_code, 302)
-        self.assertContains(self.client.get(url), 'Collective source withdrawn')
+        withdrawal = domain.withdraw(self.a, self.c.pk, r.source_id, proof.pk, 'Withdrawn', rev(self.c))
+        self.assertEqual(UsageIntakeWithdrawal.objects.get(source=r.source).pk, withdrawal.pk)
 
     def test_sql_immutable_and_insert_guards_reject_partial_unauthorized_or_stale_effects(self):
         r, accepted, preparations = self.prepared()

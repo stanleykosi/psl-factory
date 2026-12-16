@@ -6,7 +6,6 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.rfp_estimate_requests import receipt_fields
@@ -30,7 +29,7 @@ class RFPEstimateRequestTests(TestCase):
         cls.work = factory_rfp_helpers.start(cls.sample)
         cls.actor, cls.case = cls.work.actor, cls.work.case
         cls.evidence = cls.sample['evidence']['policy_decision']
-        cls.path = reverse('factory_rfp_security_estimate', args=[cls.work.pk])
+        cls.path = f'/api/v1/work/{cls.work.pk}/security-estimate'
 
     def configure(self, method='synthetic_mailbox', *, channel='email', destination='security@example.invalid', attachment=False):
         value = {'routes': [{'channel': channel, 'contact': 'Sample Security', 'destination': destination,
@@ -50,23 +49,22 @@ class RFPEstimateRequestTests(TestCase):
     def test_unknown_estimate_can_be_drafted_without_contact_and_released_after_human_review(self):
         self.client.force_login(self.actor)
         page = self.client.get(self.path)
-        self.assertContains(page, 'Owner needed')
-        self.assertContains(page, 'Record an estimate that has arrived')
-        self.assertContains(self.client.get(reverse('factory_rfp_pricing', args=[self.work.pk])), 'Ask Security for an estimate')
-        self.assertContains(self.client.post(self.path, {'action': 'prepare', 'revision': rev(self.case)}, follow=True), 'Prepared draft')
+        self.assertFalse(page.json()['channels'])
+        created = self.client.post(self.path, {'action': 'prepare', 'case_revision': rev(self.case)}, content_type='application/json')
+        self.assertEqual(created.status_code, 201, created.content)
         draft = self.prepared()
         self.assertFalse(public_evidence(self.case.evidence.filter(pk=draft.evidence_id)).exists())
         with self.assertRaisesMessage(ValidationError, 'reviewed Security contact'):
             self.review(draft)
         self.configure()
-        post = {'action': 'review', 'revision': rev(self.case), 'draft': draft.pk, 'channel': 'email',
+        post = {'action': 'review', 'case_revision': rev(self.case), 'draft_id': draft.pk, 'channel': 'email',
                 'due_on': timezone.localdate().isoformat(), 'body': 'Human-edited sample estimate request',
-                'evidence': self.evidence.pk}
-        self.assertContains(self.client.post(self.path, post, follow=True), 'Release reviewed request')
+                'evidence_id': self.evidence.pk, 'attachment_id': None, 'model_turn_id': None}
+        self.assertEqual(self.client.post(self.path, post, content_type='application/json').status_code, 201)
         self.assertFalse(RFPEstimateDispatch.objects.exists())
         reviewed = self.work.estimate_requests.get()
-        result = {'action': 'release', 'revision': rev(self.case), 'request': reviewed.pk}
-        self.assertContains(self.client.post(self.path, result, follow=True), 'Delivery confirmed')
+        result = {'action': 'release', 'case_revision': rev(self.case), 'request_id': reviewed.pk}
+        self.assertEqual(self.client.post(self.path, result, content_type='application/json').status_code, 201)
         dispatch = RFPEstimateDispatch.objects.get()
         self.assertEqual(dispatch.request.payload['body'], post['body'])
         self.assertEqual(RFPEstimateMailbox.objects.get().sha256, reviewed.sha256)
@@ -78,7 +76,7 @@ class RFPEstimateRequestTests(TestCase):
         root = rfp.root(self.case)
         self.assertFalse(root.current_intake.contributions.filter(team='Security').exists())
         rfp.contribute(self.actor, self.case.pk, 'Security', self.sample['evidence']['security_estimate'].pk, rev(self.case))
-        self.assertContains(self.client.get(self.path), 'Delivery confirmed')
+        self.assertEqual(self.client.get(self.path).json()['receipt']['reference'], dispatch.mailbox.reference)
         with self.assertRaisesMessage(ValidationError, 'estimate is already recorded'):
             self.prepared()
 
@@ -139,9 +137,9 @@ class RFPEstimateRequestTests(TestCase):
         self.client.force_login(self.actor)
         env = {'OPENROUTER_MODEL': 'synthetic-test-model', 'OPENROUTER_API_KEY': 'synthetic-test-key'}
         with patch.dict('os.environ', {'OPENROUTER_MODEL': env['OPENROUTER_MODEL']}, clear=True):
-            self.assertContains(self.client.get(self.path), 'Draft with Tola')
-            response = self.client.post(self.path, {'action': 'prepare_tola', 'revision': rev(self.case)}, follow=True)
-        self.assertContains(response, 'Tola is preparing wording from the selected bid.')
+            response = self.client.post(self.path, {'action': 'prepare_with_assistant', 'case_revision': rev(self.case)},
+                                        content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
         _, scope = service.scope(self.actor, self.work)
         turn = rfp_estimate_model.latest(self.actor, self.work, scope)
         self.assertEqual(turn.status, 'queued')
@@ -150,7 +148,7 @@ class RFPEstimateRequestTests(TestCase):
         }) as model:
             self.assertTrue(assistant.worker_once())
         self.assertEqual([item['label'] for item in model.call_args.args[3]], ['Received bid request'])
-        self.assertContains(self.client.get(self.path), 'Suggested by Tola')
+        self.assertEqual(self.client.get(self.path).json()['model_answer'], 'Please share the Security estimate for the sample bid.')
         draft = service.current_draft(self.actor, self.work, scope)
         data = b'Synthetic private bid attachment'
         file = CaseUpload.objects.create(case=self.case, actor=self.actor, name='Sample bid attachment.pdf',
@@ -165,3 +163,9 @@ class RFPEstimateRequestTests(TestCase):
         read.assert_called_once_with(file)
         self.assertEqual(dispatch.mailbox.payload['body'], 'Human revision of the synthetic model wording')
         self.assertEqual(dispatch.mailbox.payload['attachment']['sha256'], file.sha256)
+
+        from apps.identity.models import Grant
+        grant = Grant.objects.get(case=self.case, user=self.actor, action='agent.rfp')
+        Grant.objects.filter(pk=grant.pk).update(active=False)
+        with self.assertRaises(ValidationError):
+            assistant.turn_context(turn)

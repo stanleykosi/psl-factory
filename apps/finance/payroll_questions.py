@@ -4,6 +4,7 @@ from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction
 
 from adapters.payroll_questions import command,PACKET,TOPICS,REPLIES
+from apps.core.models import Case
 from apps.core.services import lock_case,bump,event
 from apps.documents.contracts import validate
 from apps.identity.services import require
@@ -63,7 +64,8 @@ def assigned(question):
 class Reader:
     """Request-local reuse under the same native case lock; never a reusable grant."""
     def __init__(self,actor,case):
-        self.case=lock_case(actor,case.pk,'case.read');self.sources={};self.routing=None;self.route_checked=False
+        self.case = native.read_case(actor, case.pk)
+        self.sources={};self.routing=None;self.route_checked=False
 
     def admit_publication(self,actor,publication):
         if publication.request.case_id!=self.case.pk:raise PermissionDenied('Report belongs to another workspace')
@@ -149,7 +151,7 @@ def advance(actor,case_id,question_id,kind,expected_head,expected,reply=None):
 def projection(actor,question,reader=None):
     if reader is not None:return _projection(actor,question,reader)
     with transaction.atomic():
-        lock_case(actor,question.case_id,'case.read')
+        native.read_case(actor, question.case_id)
         return _projection(actor,question,None)
 
 
@@ -203,7 +205,6 @@ def deferred_projection(actor,question):
 def inbox(actor,limit=25,*,queue=None,search=''):
     """Bounded current participant waits for the shared operator queue."""
     from django.db.models import OuterRef,Subquery,Q
-    from apps.core.models import Case
     from apps.core.workbench import active
     from apps.identity.factory_access import readable_cases
     active(actor)

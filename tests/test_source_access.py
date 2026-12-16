@@ -1,11 +1,10 @@
 import copy,json
 from datetime import timedelta
 from pathlib import Path
-from django.test import TestCase,Client
+from django.test import TestCase
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity import intake as d
 from apps.identity.models import Grant
@@ -25,19 +24,18 @@ class SourceAccessTests(TestCase):
         cls.expiry=timezone.now()+timedelta(hours=1)
         cls.cfg=d.provision(cls.root,cls.f['actor'],cls.f['case'].tenant,cls.value,cls.expiry,True,'Synthetic exact source delegation')
 
-    def test_actual_source_receipt_read_requires_exact_ui_grant_and_current_revocation(self):
-        f=self.f;a,c=f['actor'],f['case'];source=h.capture(f);url=f'/cases/{c.pk}/approvals/source/{source.pk}/'
-        reader=Client();reader.force_login(self.reader);self.assertEqual(reader.get(url).status_code,403)
-        client=Client(enforce_csrf_checks=True);client.force_login(a);access=reverse('case_access',args=[c.pk])
-        self.assertContains(client.get(access),'approval.source.read:synthetic-qa')
-        payload={'subject':self.reader.pk,'action':'approval.source.read:synthetic-qa','enabled':'grant','reason':'Actual synthetic grant through technical UI'}
-        self.assertEqual(client.post(access,payload).status_code,403)
-        payload['csrfmiddlewaretoken']=client.cookies['csrftoken'].value
-        self.assertEqual(client.post(access,payload).status_code,302)
-        response=reader.get(url);self.assertEqual(response.status_code,200);self.assertEqual(response.json()['receipt_id'],source.pk)
+    def test_actual_source_receipt_read_requires_exact_grant_and_current_revocation(self):
+        from apps.pmo.approvals import visibility
+
+        f = self.f
+        a, c = f['actor'], f['case']
+        source = h.capture(f)
+        self.assertIsNone(visibility(self.reader, f['request'])['receipt_id'])
+        d.change_access(a, c.pk, self.reader.pk, 'approval.source.read:synthetic-qa', True, 'Synthetic receipt access')
+        self.assertEqual(visibility(self.reader, f['request'])['receipt_id'], source.pk)
         transition(a,active_component(ROUTES,c).pk,'revoked')
         d.change_access(a,c.pk,self.reader.pk,'approval.source.read:synthetic-qa',False,'Route withdrawn; revoke existing source read without restoring it')
-        self.assertEqual(reader.get(url).status_code,403)
+        self.assertIsNone(visibility(self.reader, f['request'])['receipt_id'])
         self.assertEqual(AccessChange.objects.filter(case=c,subject=self.reader).count(),2)
         self.assertTrue(source.__class__.objects.filter(pk=source.pk).exists())
 

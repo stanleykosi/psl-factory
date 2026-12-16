@@ -1,11 +1,11 @@
 """Native restricted payroll factory integration; requires accepted payroll schema."""
+from tests import current_factory_checks as factory_api
 import json
 from datetime import timedelta
 from pathlib import Path
 from django.test import TestCase
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError,connection
-from django.urls import reverse
 from django.utils import timezone
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
@@ -75,19 +75,17 @@ class FactoryPayrollTests(TestCase):
         self.assertEqual(self.client.get(url).json()['hr_snapshots'], [])
     def test_focused_reviews_bind_each_subject_and_publication_has_recipient_status(self):
         self.start();self.advance();f=self.f
-        url=reverse('factory_invoice_decision',args=[self.work.pk])
-        publication=reverse('factory_work_response',args=[self.work.pk])
-        recovery=reverse('factory_invoice_recovery',args=[self.work.pk])
+        url = f'work/{self.work.pk}/payroll-operations'
         self.client.force_login(f['reviewer'])
-        page=self.client.get(url);self.assertContains(page,'Review payroll input',count=2)
-        self.assertNotContains(page,'Exact subject ID')
+        subjects = factory_api.read(self, url)['review']['subjects']
+        self.assertCountEqual([item['subject_id'] for item in subjects], [item.pk for item in f['inputs']])
         work_api = f'/api/v1/work/{self.work.pk}'
 
         def approve_on_screen(kind,item):
             payload={'action':'review','kind':kind,'subject_id':item.pk,'evidence_id':f['e']['payroll_review'].pk,
                      'verdict':'approve','operation_key':f'http-{kind}-{item.pk}','revision':self.work.revision,
                      'case_revision':rev(f['case'])}
-            self.assertContains(self.client.post(publication,payload),'Choose an available action on this page.')
+            factory_api.send(self, url, payload, status=422)
             response = self.client.post(work_api + '/reviews', {
                 'kind': 'payroll', 'subject': kind, 'subject_id': item.pk,
                 'expected_revision': self.work.revision, 'case_revision': rev(f['case']),
@@ -97,9 +95,14 @@ class FactoryPayrollTests(TestCase):
             self.assertEqual(response.status_code, 200, response.content)
             self.assertEqual(item.reviews.get(verdict='approve').pk, response.json()['review_id'])
         for item in f['inputs']:approve_on_screen('input',item)
-        for stage,title in [('combine','Review combined payroll'),('match','Review staff match'),('aggregate','Review payroll totals')]:
-            self.advance();self.assertContains(self.client.get(url),title);approve_on_screen('run',payroll.run(self.work,stage))
-        self.client.force_login(f['preparer']);self.assertContains(self.client.get(publication),'Publish exact reviewed aggregate')
+        for stage in ('combine', 'match', 'aggregate'):
+            self.advance()
+            run = payroll.run(self.work, stage)
+            subjects = factory_api.read(self, url)['review']['subjects']
+            self.assertIn(('run', run.pk), [(s['subject'], s['subject_id']) for s in subjects])
+            approve_on_screen('run', run)
+        self.client.force_login(f['preparer'])
+        self.assertTrue(factory_api.row(f['preparer'], self.work)['payroll']['can_publish'])
         saved = self.client.post(work_api + '/payroll-operations', {
             'action': 'publish', 'expected_revision': self.work.revision, 'case_revision': rev(f['case']),
         }, content_type='application/json')
@@ -107,10 +110,12 @@ class FactoryPayrollTests(TestCase):
         report=payroll.publication(self.work)
         self.assertEqual(report.pk, saved.json()['record_id'])
         self.assertFalse(PayrollReportReceipt.objects.filter(publication=report).exists())
-        self.assertContains(self.client.get(recovery),'Waiting for payroll receipts')
-        self.client.force_login(f['manager']);page=self.client.get(recovery)
-        self.assertContains(page,'Acknowledge receipt as myself');self.assertNotContains(page,'Inspect restricted payroll input')
-        self.assertEqual(self.client.get(url).status_code,403)
+        self.assertEqual(factory_api.read(self, url)['stage'], 'receipt')
+        self.client.force_login(f['manager'])
+        recipient = factory_api.read(self, f'work/{self.work.pk}')
+        self.assertIsNone(recipient['aggregate']['receipt_id'])
+        self.assertEqual(recipient['actions'], [])
+        factory_api.read(self, url, status=403)
         FactoryWork.objects.filter(pk=self.work.pk).update(revision=self.work.revision+1,lease_until=timezone.now()+timedelta(minutes=1))
         readback = self.client.get(f'/api/v1/projects/{f["case"].pk}/payroll/reports/{report.pk}')
         self.assertEqual(readback.status_code, 200, readback.content)
@@ -192,17 +197,20 @@ class FactoryPayrollTests(TestCase):
         for item in f['inputs']:approve(f,item)
         self.advance();approve(f,payroll.run(self.work,'combine'));self.advance()
         held=payroll.run(self.work,'match');self.assertIn('hr_receipt_missing',held.metadata['codes'])
-        url=reverse('factory_invoice_recovery',args=[self.work.pk]);data={'action':'receive_hr','revision':self.work.revision,
-                'case_revision':rev(case),'snapshot_id':f['hr'].pk,'evidence_id':f['e']['hr_disclosure_decision'].pk}
-        self.client.force_login(f['reviewer']);self.assertNotContains(self.client.get(url),'Confirm HR snapshot receipt')
-        self.assertContains(self.client.post(url,data),'The assigned matcher must confirm')
-        self.client.force_login(f['preparer']);self.assertContains(self.client.get(url),'Confirm HR snapshot receipt')
-        self.assertContains(self.client.post(url,{**data,'snapshot_id':999999}),'The assigned matcher must confirm')
+        path = f'work/{self.work.pk}/payroll-operations'
+        data = {'action': 'receive_hr', 'revision': self.work.revision,
+                'case_revision': rev(case), 'snapshot_id': f['hr'].pk, 'evidence_id': f['e']['hr_disclosure_decision'].pk}
+        payload = {key: value for key, value in data.items() if key != 'revision'} | {'expected_revision': data['revision']}
+        self.client.force_login(f['reviewer'])
+        self.assertFalse(factory_api.read(self, path)['hr_receipt']['can_acknowledge'])
+        factory_api.send(self, path, payload, status=422)
+        self.client.force_login(f['preparer'])
+        factory_api.send(self, path, {**payload, 'snapshot_id': 999999}, status=422)
         api = f'/api/v1/work/{self.work.pk}/payroll-operations'
         options = self.client.get(api)
         self.assertEqual(options.status_code, 200, options.content)
         self.assertTrue(options.json()['hr_receipt']['can_acknowledge'])
-        command = {key: value for key, value in data.items() if key != 'revision'} | {'expected_revision': data['revision']}
+        command = payload
         received = self.client.post(api, command, content_type='application/json')
         self.assertEqual(received.status_code, 200, received.content)
         self.assertEqual(self.client.get(api).json()['hr_receipt']['receipt_id'], received.json()['record_id'])
@@ -219,7 +227,8 @@ class FactoryPayrollTests(TestCase):
     def test_private_source_access_is_not_conferred_by_factory_read(self):
         f=self.f;self.start();Grant.objects.filter(case=f['case'],user=f['preparer'],action='payroll.private.read').update(active=False)
         with self.assertRaises(PermissionDenied):payroll.source(self.work,f['preparer'])
-        self.client.force_login(f['preparer']);self.assertIn(self.client.get(reverse('factory_detail',args=[self.work.pk])).status_code,[403,404])
+        self.client.force_login(f['preparer'])
+        factory_api.read(self, f'work/{self.work.pk}', status=404)
     def test_minimal_hr_selection_required_without_guessed_matching(self):
         f=self.f;self.start(hr=False)
         for i in f['inputs']:approve(f,i)
@@ -233,10 +242,19 @@ class FactoryPayrollTests(TestCase):
         self.work.refresh_from_db();self.assertNotEqual(self.work.source_head_id,old);self.assertEqual(self.work.budget_used,spent);self.assertTrue(self.work.activities.exists())
         with self.assertRaises(ValidationError):payroll.correct(f['preparer'],self.work.pk,self.work.revision,rev(f['case']),f['request'].pk,inputs,'Unchanged retry not a replacement')
     def test_recipient_console_is_aggregate_only_and_get_preserves_revision(self):
-        f=self.f;p=self.pipeline();self.client.force_login(f['manager']);url=reverse('factory_detail',args=[self.work.pk]);before=self.work.revision
-        response=self.client.get(url);self.assertContains(response,'Acknowledge receipt as myself');self.assertNotContains(response,'Inspect restricted payroll input')
-        self.work.refresh_from_db();self.assertEqual(self.work.revision,before)
-        self.assertEqual(self.client.post(url,{'action':'receive','revision':before,'case_revision':rev(f['case']),'publication_id':p.pk}).status_code,302)
+        f = self.f
+        p = self.pipeline()
+        self.client.force_login(f['manager'])
+        url = f'work/{self.work.pk}'
+        before = self.work.revision
+        detail = factory_api.read(self, url)
+        self.assertEqual(detail['aggregate']['report_id'], p.pk)
+        self.assertIsNone(detail['aggregate']['receipt_id'])
+        self.assertEqual(detail['actions'], [])
+        self.assertNotIn('E001', str(detail))
+        self.work.refresh_from_db()
+        self.assertEqual(self.work.revision, before)
+        factory_api.send(self, url + '/aggregate-receipt', {'publication_id': p.pk})
         self.assertEqual(PayrollReportReceipt.objects.get(publication=p).actor_id,f['manager'].pk)
     def test_preparer_cannot_impersonate_recipient(self):
         f=self.f;p=self.pipeline()
@@ -258,7 +276,7 @@ class FactoryPayrollTests(TestCase):
         f=self.f;p=self.pipeline();self.work.refresh_from_db()
         payroll.human_action(f['manager'],self.work.pk,self.work.revision,rev(f['case']),'receive',{'publication_id':p.pk})
         payroll.cancel(f['preparer'],self.work.pk,self.work.revision);self.work.refresh_from_db()
-        url=reverse('factory_invoice_recovery',args=[self.work.pk])
+        url = f'work/{self.work.pk}'
         api = f'/api/v1/work/{self.work.pk}/payroll-operations'
 
         def command(action, **fields):
@@ -267,18 +285,21 @@ class FactoryPayrollTests(TestCase):
                 'case_revision': rev(f['case']), **fields}, content_type='application/json')
 
         self.client.force_login(f['preparer'])
-        self.assertNotContains(self.client.get(url),'Withdraw original report')
+        self.assertIsNone(self.client.get(api).json()['withdrawal'])
         with self.assertRaisesMessage(ValidationError,'An independent withdrawal'):
             payroll.prepare_successor(f['preparer'],self.work.pk,self.work.revision,rev(f['case']),p.pk,
                                       f['request'].pk,self.inputs,'Attempt before exact withdrawal')
-        self.client.force_login(f['reviewer']);self.assertContains(self.client.get(url),'Withdraw original report')
+        self.client.force_login(f['reviewer'])
+        self.assertIsNotNone(self.client.get(api).json()['withdrawal'])
         withdrawn = command('withdraw', publication_id=p.pk, evidence_id=f['e']['payroll_review'].pk,
                             reason='A provider supplied a correction for this period.')
         self.assertEqual(withdrawn.status_code, 200, withdrawn.content)
         self.work.refresh_from_db();self.assertTrue(payroll.withdrawal(self.work,p.pk))
-        self.client.force_login(f['manager']);page=self.client.get(url)
-        self.assertContains(page,'Your published payroll report was withdrawn')
-        self.assertNotContains(page,'Acknowledge receipt as myself');self.assertNotContains(page,'Amounts by business unit')
+        self.client.force_login(f['manager'])
+        withdrawn_view = factory_api.read(self, url)
+        self.assertIsNone(withdrawn_view['aggregate'])
+        self.assertEqual(withdrawn_view['actions'], [])
+        self.assertTrue(factory_api.row(f['manager'], self.work)['payroll']['withdrawn'])
         recovery_url = f'/api/v1/work/{self.work.pk}/payroll-recovery'
         recovered = self.client.get(recovery_url)
         self.assertEqual(recovered.status_code, 200, recovered.content)
@@ -293,14 +314,20 @@ class FactoryPayrollTests(TestCase):
                                       f['request'].pk,self.inputs,'Attempt with original sources')
         replacement=capture(f,0,'publication-correction',source_version='A-v2')
         corrected=[replacement.pk,f['inputs'][1].pk]
-        self.client.force_login(f['preparer']);self.assertContains(self.client.get(url),'Start corrected run')
+        self.client.force_login(f['preparer'])
+        recovery = factory_api.row(f['preparer'], self.work)
+        self.assertEqual(recovery['state'], 'Published payroll needs follow-up')
+        self.assertTrue(recovery['payroll']['can_correct'])
+        self.assertFalse(recovery['payroll']['can_publish'])
+        self.assertEqual(payroll.publication(self.work).pk, p.pk)
         revised = command('successor', publication_id=p.pk, request_id=f['request'].pk,
                           inputs={'input_ids': corrected, 'hr_snapshot_id': f['hr'].pk},
                           reason='The provider supplied a corrected version.')
         self.assertEqual(revised.status_code, 200, revised.content)
         self.work.refresh_from_db();self.assertFalse(self.work.cancel_requested)
         self.assertIsNone(payroll.publication(self.work));self.assertTrue(PayrollReportReceipt.objects.filter(publication=p).exists())
-        self.client.force_login(f['manager']);self.assertContains(self.client.get(url),'Your published payroll report was withdrawn')
+        self.client.force_login(f['manager'])
+        self.assertEqual(self.client.get(recovery_url).json()['previous_receipt'], history)
         approve(f,replacement)
         for stage in ['combine','match','aggregate']:
             self.advance();approve(f,payroll.run(self.work,stage))
@@ -327,7 +354,10 @@ class FactoryPayrollTests(TestCase):
         self.assertNotEqual(new.pk,old.pk);self.assertTrue(old.reviews.filter(verdict='return').exists());self.assertFalse(PayrollPublication.objects.exists())
     def test_preparer_console_is_available_without_get_mutation(self):
         f=self.f;self.start();self.client.force_login(f['preparer']);before=self.work.revision
-        response=self.client.get(reverse('factory_detail',args=[self.work.pk]));self.assertContains(response,'Continue permitted agent work');self.assertContains(response,'Exactly two accepted provider versions')
+        row = factory_api.row(f['preparer'], self.work)
+        self.assertTrue(row['can_advance'])
+        options = factory_api.read(self, f'work/{self.work.pk}/payroll-operations')
+        self.assertCountEqual(options['selected']['input_ids'], [item.pk for item in f['inputs']])
         self.work.refresh_from_db();self.assertEqual(self.work.revision,before)
     def test_foreign_native_review_subject_is_not_a_work_decision(self):
         f=self.f;self.start()
@@ -338,10 +368,10 @@ class FactoryPayrollTests(TestCase):
         _,profile=factory.profile(self.work)
         state,*_=payroll.snapshot(self.work,profile,reader=f['preparer'])
         self.assertEqual(state['native']['stage'],'receipt')
-        response=self.client.get(reverse('factory_detail',args=[self.work.pk]));self.assertEqual(response.status_code,200)
+        factory_api.read(self, f'work/{self.work.pk}')
         self.assertEqual(self.rowsets(),before)
         self.client.force_login(f['manager']);before=self.rowsets()
-        self.assertEqual(self.client.get(reverse('factory_detail',args=[self.work.pk])).status_code,200)
+        factory_api.read(self, f'work/{self.work.pk}')
         self.assertEqual(self.rowsets(),before)
 
     def test_native_operation_identity_is_scoped_to_exact_selected_request(self):
@@ -356,7 +386,8 @@ class FactoryPayrollTests(TestCase):
         p=native.publish(f['preparer'],f['case'].pk,a.pk,payroll.key(self.work,'publish'),rev(f['case']))
         self.client.force_login(f['manager']);before=self.rowsets()
         self.assertIsNone(payroll.run(self.work,'combine'));self.assertIsNone(payroll.publication(self.work))
-        response=self.client.get(reverse('factory_detail',args=[self.work.pk]));self.assertIn(response.status_code,[403,404]);self.assertNotContains(response,'BU-A',status_code=response.status_code)
+        denied = factory_api.read(self, f'work/{self.work.pk}', status=404)
+        self.assertNotIn('BU-A', str(denied))
         with self.assertRaises(ValidationError):payroll.human_action(f['manager'],self.work.pk,self.work.revision,rev(f['case']),'receive',{'publication_id':p.pk})
         self.assertEqual(self.rowsets(),before);self.assertFalse(PayrollReportReceipt.objects.exists())
     def test_uncertain_planning_blocks_replacement_and_recovers_original_receipt_after_cancel(self):

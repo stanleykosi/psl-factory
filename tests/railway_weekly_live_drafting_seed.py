@@ -9,7 +9,6 @@ from uuid import NAMESPACE_URL, uuid5
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
@@ -147,7 +146,7 @@ def prepare(scenario='original'):
         event(maker, case, PREPARED, work=work.pk, source=work.source_head_id, sha256=work.source_head.sha256,
               reader=reader.pk, reviewer=reviewer.pk, inputs=inputs, sections=sections)
     work, marker = pinned(reader, scenario=scenario)
-    return {**marker.data, 'case': str(case.pk), 'path': reverse('factory_detail', args=[work.pk]), 'preserved': not created}
+    return {**marker.data, 'case': str(case.pk), 'path': f'/api/v1/work/{work.pk}/weekly-report', 'preserved': not created}
 
 
 class ObserveAssembly(SyntheticFactoryCoordinator):

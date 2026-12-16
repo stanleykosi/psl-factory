@@ -4,7 +4,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.evidence_access import public_timeline
@@ -31,7 +30,7 @@ class InvoiceShortPaymentTests(TestCase):
         cls.allocation = settlement.allocate(cls.actor, cls.case, lot, cls.issue, '2.00', cls.proofs)
         cls.policy_proof = add_evidence(cls.actor, cls.case.pk, 'policy_decision',
                                         'Synthetic short-payment decision rule', 'synthetic:short-payment')
-        cls.path = reverse('invoice_short_payment', args=[cls.case.pk, cls.issue.pk])
+        cls.path = f'/api/v1/projects/{cls.case.pk}/invoices/{cls.issue.pk}/short-payment'
 
     def activate(self, value):
         config = draft_operator_policy(self.actor, self.case.pk, COMPONENT, value, self.policy_proof.pk,
@@ -41,22 +40,23 @@ class InvoiceShortPaymentTests(TestCase):
         return config
 
     def post_data(self):
-        return {'revision': rev(self.case), 'position': digest(short_payments.position(self.issue)),
-                'allocation': self.allocation.pk, 'treatment': 'record_exception',
+        return {'action': 'decide', 'revision': rev(self.case), 'position': digest(short_payments.position(self.issue)),
+                'allocation_id': self.allocation.pk, 'treatment': 'record_exception',
                 'reason': 'The synthetic remittance is incomplete. Hold the outstanding balance.'}
 
     def test_missing_rule_leaves_exact_amounts_and_scoped_history_readable(self):
         self.client.force_login(self.actor)
-        page = self.client.get(self.path)
-        self.assertContains(page, 'Short-payment rule needed')
-        self.assertContains(page, 'sample-short-payment')
-        self.assertContains(page, 'Still owed')
-        self.assertNotContains(page, 'Record decision')
-        self.assertEqual(self.client.post(self.path, self.post_data()).status_code, 403)
-        draft_post = {'action': 'draft_rule', 'revision': rev(self.case), 'reviewer': self.actor.pk,
-                      'evidence': self.policy_proof.pk, 'treatments': ['request_proof']}
-        self.assertContains(self.client.post(self.path, draft_post, follow=True), 'Draft rule saved for review')
-        self.assertContains(self.client.get(self.path), 'Short-payment rule needed')
+        page = self.client.get(self.path).json()
+        self.assertEqual(page['rule'], 'Short-payment rule needed')
+        self.assertEqual(page['allocations'][0]['reference'], 'sample-short-payment')
+        self.assertEqual(page['balance']['owed'], short_payments.position(self.issue)['owed'])
+        self.assertEqual(page['treatments'], [])
+        self.assertEqual(self.client.post(self.path, self.post_data(), content_type='application/json').status_code, 403)
+        draft_post = {'action': 'draft_rule', 'revision': rev(self.case), 'evidence_id': self.policy_proof.pk,
+                      'rule': {'reviewer_id': self.actor.pk, 'treatments': ['request_proof']}}
+        response = self.client.post(self.path, draft_post, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(self.client.get(self.path).json()['rule'], 'Short-payment rule needed')
         reader = get_user_model().objects.create_user('sample-unauthorized-short-payment')
         Grant.objects.create(user=reader, case=self.case, action='case.read')
         Grant.objects.create(user=reader, case=self.case, action='finance.read')
@@ -71,11 +71,13 @@ class InvoiceShortPaymentTests(TestCase):
         open_amount = cash.open_amount(self.issue)
         post = self.post_data()
         self.client.force_login(self.actor)
-        self.assertContains(self.client.get(self.path), 'Approve an exception')
-        no_extra_choice = self.client.post(self.path, {**post, 'treatment': 'reject_exception'})
-        self.assertEqual(no_extra_choice.status_code, 200)
+        self.assertEqual(self.client.get(self.path).json()['treatments'],
+                         [{'value': 'record_exception', 'label': 'Approve an exception'}])
+        no_extra_choice = self.client.post(self.path, {**post, 'treatment': 'reject_exception'}, content_type='application/json')
+        self.assertEqual(no_extra_choice.status_code, 403)
         self.assertFalse(InvoiceShortPaymentDecision.objects.exists())
-        self.assertContains(self.client.post(self.path, post, follow=True), 'Finance decision recorded')
+        saved = self.client.post(self.path, post, content_type='application/json')
+        self.assertEqual(saved.status_code, 201, saved.content)
         result = self.issue.short_payment_decisions.get()
         self.assertEqual(result.authority[COMPONENT], config.pk)
         self.assertEqual(result.position_sha256, post['position'])
@@ -87,13 +89,13 @@ class InvoiceShortPaymentTests(TestCase):
             self.issue.short_payment_decisions.update(reason='rewrite the original')
         with self.assertRaises(PermissionDenied):
             short_payments.decide(self.actor, self.case.pk, self.issue.pk, rev(self.case), post['position'],
-                                  post['allocation'], 'reject_exception', 'Unconfigured treatment')
+                                  post['allocation_id'], 'reject_exception', 'Unconfigured treatment')
         cash.reverse(self.actor, self.case.pk, 'allocation', self.allocation.pk, 'Finance',
                      self.proofs['cash_correction'].pk, 'Sample checked full reversal', rev(self.case))
         with self.assertRaisesMessage(ValidationError, 'Review the current invoice balance'):
             short_payments.decide(self.actor, self.case.pk, self.issue.pk, rev(self.case), post['position'],
-                                  post['allocation'], post['treatment'], post['reason'])
-        self.assertContains(self.client.get(self.path), 'Earlier balance')
+                                  post['allocation_id'], post['treatment'], post['reason'])
+        self.assertFalse(self.client.get(self.path).json()['history'][0]['current_position'])
         self.assertEqual(self.issue.short_payment_decisions.count(), 1)
 
     def test_guarded_browser_preparations_keep_both_policies_distinct_and_are_idempotent(self):
@@ -107,7 +109,8 @@ class InvoiceShortPaymentTests(TestCase):
             replay = prepare_short_payment(self.actor, key)
             self.assertEqual(sample['issue'], replay['issue'])
             self.assertTrue(replay['existing_work_preserved'])
-            self.assertContains(self.client.get(sample['path']), label)
+            page = self.client.get(sample['path']).json()
+            self.assertIn(label, [page['rule'], *(row['label'] for row in page['treatments'])])
         self.assertFalse(InvoiceShortPaymentDecision.objects.exists())
         self.assertFalse(PaymentReminderDispatch.objects.exists())
 

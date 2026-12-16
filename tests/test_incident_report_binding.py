@@ -51,7 +51,7 @@ class IncidentReportBindingTests(LeadershipReportTests):
     def test_incident_heavy_workbench_scale_and_revoked_provenance(self):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
-        from django.urls import reverse
+        from apps.documents.template_access import visible_sources
         from apps.documents import template_current
         from apps.documents.models import Version
         from apps.pmo.models import MinutesReportBinding
@@ -68,7 +68,8 @@ class IncidentReportBindingTests(LeadershipReportTests):
         claim(self.actor, self.case, applicability, self.template, source, False)
         Grant.objects.get_or_create(case=self.case, user=self.recipient, action='document.read')
         self.client.force_login(self.recipient)
-        url = reverse('template_current', args=(self.case.pk,))
+        url = f'/api/v1/projects/{self.case.pk}/templates'
+        self.assertTrue(visible_sources(self.recipient, self.case, source_id=source.pk).exists())
 
         def measured(label):
             with CaptureQueriesContext(connection) as queries:
@@ -99,7 +100,7 @@ class IncidentReportBindingTests(LeadershipReportTests):
         Grant.objects.filter(case=self.case, user=self.recipient, action='issue.reference.incident.read').update(active=False)
         denied, _ = measured('observation scope withdrawn')
         self.assertNotContains(denied, self.template.name)
-        self.assertNotContains(denied, f'sources/{source.pk}/')
+        self.assertFalse(visible_sources(self.recipient, self.case, source_id=source.pk).exists())
 
     def test_batched_incidents_preserve_membership_observation_and_author_grants(self):
         from django.core.exceptions import PermissionDenied

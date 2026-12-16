@@ -8,7 +8,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import SimpleTestCase, TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -51,33 +50,31 @@ class RFPReviewedPDFPortalTests(TestCase):
         Grant.objects.bulk_create([Grant(case=case, user=maker, action=action)
                                    for action in ('rfp.outcome', 'rfp.dispose', 'document.publish')])
         self.client.force_login(maker)
-        decision_url = reverse('factory_invoice_decision', args=[work.pk])
-        response_url = reverse('factory_work_response', args=[work.pk])
+        decision_url = f'/api/v1/work/{work.pk}/bid-pack'
+        response_url = decision_url + '/portal-receipt'
 
-        def command(url, action, **data):
+        def command(url, **data):
             work.refresh_from_db()
-            return self.client.post(url, {'action': action, 'revision': work.revision,
-                                          'case_revision': rev(case), **data})
+            return self.client.post(url, {'expected_revision': work.revision,
+                                    'case_revision': rev(case), **data}, content_type='application/json')
 
-        posted = command(decision_url, 'submission_pack', **{
-            'pack-target': response.pk, 'pack-base': 0, 'pack-cover_note': sample.COVER_NOTE,
-            'pack-file_extension': 'PDF', 'pack-file_count': 1, 'pack-file_size_rule': 'less_than',
-            'pack-file_size_bytes': 20_000_000,
-        })
-        self.assertEqual(posted.status_code, 302)
+        posted = command(decision_url, response_id=response.pk, base_pack_id=None,
+                         cover_note=sample.COVER_NOTE, file_extension='PDF', file_count=1,
+                         file_size_rule='less_than', file_size_bytes=20_000_000)
+        self.assertEqual(posted.status_code, 200, posted.content)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         version = factory_rfp.review_document(work)
         self.assertIsNotNone(version, work.finding)
         binding = RFPDocumentBinding.objects.get(version=version)
         artifact = RFPSubmissionArtifact.objects.get(binding=binding)
-        self.assertEqual(command(decision_url, 'submission_pack_review', pack=binding.snapshot['submission_pack'],
-                                 version=version.pk).status_code, 302)
+        self.assertEqual(command(decision_url + '/review-request', pack_id=binding.snapshot['submission_pack'],
+                                 version_id=version.pk).status_code, 200)
         self.assertLess(artifact.size, 20_000_000)
-        self.assertNotContains(self.client.get(response_url), '<button>Record portal receipt</button>', html=True)
+        self.assertFalse(self.client.get(response_url).json()['ready'])
         review = review_version(reviewer, case.pk, version.pk, 'approve', 'Reviewed exact PDF and declarations.', rev(case))
-        self.assertContains(self.client.get(response_url), 'Inspect the reviewed PDF fingerprint')
-        self.assertContains(self.client.get(response_url), artifact.sha256)
+        self.assertTrue(self.client.get(response_url).json()['ready'])
+        self.assertEqual(self.client.get(response_url).json()['version_id'], artifact.binding.version_id)
         with self.assertRaisesMessage(ValidationError, 'manual client portal'):
             reserve_publication(maker, case.pk, version.pk, rev(case))
 
@@ -94,13 +91,15 @@ class RFPReviewedPDFPortalTests(TestCase):
         missing_digest.pop('artifact_sha256')
         legacy = receipt_proof({**missing_digest, 'schema': rfp_portal.SCHEMA}, 'no-pdf-proof')
         self.client.force_login(reviewer)
-        self.assertNotContains(self.client.get(response_url), '<button>Record portal receipt</button>', html=True)
-        self.assertEqual(command(response_url, 'portal_receipt', target=version.pk, evidence=wrong.pk,
-                                 note=attestation).status_code, 403)
+        def record(proof):
+            return self.client.post(response_url, {'case_revision': rev(case), 'version_id': version.pk,
+                                    'evidence_id': proof.pk, 'attestation': attestation}, content_type='application/json')
+
+        self.assertEqual(record(wrong).status_code, 403)
         self.client.force_login(maker)
         for proof in (wrong, legacy):
-            invalid = command(response_url, 'portal_receipt', target=version.pk, evidence=proof.pk, note=attestation)
-            self.assertContains(invalid, 'PDF fingerprint')
+            invalid = record(proof)
+            self.assertEqual(invalid.status_code, 422, invalid.content)
             self.assertFalse(RFPSubmission.objects.exists())
         with self.assertRaises(DatabaseError), transaction.atomic():
             detached = RFPSubmission.objects.create(response=response, version=version, snapshot=binding.snapshot,
@@ -127,7 +126,7 @@ class RFPReviewedPDFPortalTests(TestCase):
         self.assertEqual(RFPPortalReceipt.objects.count(), 1)
         received = self.client.get(response_url)
         self.assertContains(received, fields['reference'])
-        self.assertContains(received, 'Open the PDF named in this receipt')
+        self.assertEqual(received.json()['version_id'], version.pk)
 
         award = add_evidence(maker, case.pk, 'rfp_outcome', 'Actual fictional client award for the submitted bid.',
                              'synthetic:portal-pdf-award')

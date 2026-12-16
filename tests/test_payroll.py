@@ -6,7 +6,6 @@ from django.test import TestCase
 from django.db import connection,transaction,DatabaseError
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Evidence,Audit
 from apps.identity.models import Grant
@@ -74,7 +73,13 @@ class PayrollTests(TestCase):
   f=self.f;c,m,a,p=pipeline(f);v=deepcopy(f['config']['report']);v['rounding']='half_up';v['oracles'].append({'amounts':[{'component':'BASIC','amount':'1.005'}],'expected':'1.01'});policy(f,REPORT,v)
   with self.assertRaises(ValidationError):domain.read_publication(f['manager'],p.pk)
  def test_metadata_manager_cannot_draft_policy_or_nominate_self(self):
-  f=self.f;self.client.force_login(f['manager']);res=self.client.post(reverse('payroll',args=[f['case'].pk]),{'action':'policy','revision':rev(f['case']),'component':ACCESS,'content':json.dumps(f['config']['access']),'evidence':f['e']['policy_decision'].pk},follow=True);self.assertEqual(res.status_code,200);self.assertContains(res,'Choose a permitted command');self.assertEqual(resolve(ACCESS,f['case']).configuration.pk,f['policies'][ACCESS].pk)
+  from apps.policy.payroll_drafts import draft_payroll_policy
+  f=self.f
+  attempted=deepcopy(f['config']['access'])
+  attempted['reader_ids'].append(f['manager'].pk)
+  with self.assertRaises(PermissionDenied):
+   draft_payroll_policy(f['manager'],f['case'].pk,ACCESS,attempted,f['e']['policy_decision'].pk,timezone.now())
+  self.assertEqual(resolve(ACCESS,f['case']).configuration.pk,f['policies'][ACCESS].pk)
  def test_source_owner_and_admin_claims_do_not_grant_capture_or_review(self):
   f=self.f
   with self.assertRaises(PermissionDenied):domain.capture(f['preparer'],f['case'].pk,f['request'].pk,'PAY-A','fake-owner',body(f,0),rev(f['case']))
@@ -139,18 +144,41 @@ class PayrollTests(TestCase):
   def forbidden(_):raise AssertionError('Metadata path loaded private data')
   with patch.object(PayrollInput,'payload',new=property(forbidden)),patch.object(PayrollRun,'result',new=property(forbidden)),patch.object(PayrollPublication,'payload',new=property(forbidden)):
    a=investigate(f['preparer'],f['case'].pk,rev(f['case']));self.assertFalse(a.result['private_payloads_read']);self.assertNotIn('E001',json.dumps(a.result))
-   self.client.force_login(f['manager']);response=self.client.get(reverse('payroll',args=[f['case'].pk]));self.assertEqual(response.status_code,200);self.assertNotContains(response,'E001');self.assertNotContains(response,'250.00')
-   self.assertContains(response,'Recorded checks use metadata');self.assertContains(response,'Review questions');self.assertContains(response,'Evidence details')
+   self.client.force_login(f['manager'])
+   response=self.client.get(f"/api/v1/projects/{f['case'].pk}/payroll/requests")
+   self.assertEqual(response.status_code,200,response.content)
+   self.assertEqual(response.json()['items'][0]['id'],f['request'].pk)
+   self.assertNotContains(response,'E001')
+   self.assertNotContains(response,'250.00')
  def test_no_store_endpoints_check_exact_case_and_reader(self):
-  f=self.f;c,m,a,p=pipeline(f);self.client.force_login(f['manager']);report=self.client.get(reverse('payroll_data',args=[f['case'].pk,'report',p.pk]));self.assertEqual(report.status_code,200);self.assertEqual(report['Cache-Control'],'no-store');self.assertEqual(self.client.get(reverse('payroll_data',args=[f['case'].pk,'input',f['inputs'][0].pk])).status_code,403)
-  u,c2=setup_case(username='other-case');self.assertEqual(self.client.get(reverse('payroll_data',args=[c2.pk,'report',p.pk])).status_code,404)
+  f=self.f;c,m,a,p=pipeline(f);self.client.force_login(f['manager'])
+  base=f"/api/v1/projects/{f['case'].pk}/payroll"
+  report=self.client.get(f'{base}/reports/{p.pk}')
+  self.assertEqual(report.status_code,200,report.content)
+  self.assertIn('no-store',report['Cache-Control'])
+  self.assertEqual(self.client.get(f"{base}/input/{f['inputs'][0].pk}/working-rows").status_code,403)
+  u,c2=setup_case(username='other-case')
+  self.assertEqual(self.client.get(f'/api/v1/projects/{c2.pk}/payroll/reports/{p.pk}').status_code,404)
  def test_human_report_and_private_inspection_enforce_same_boundary(self):
   f=self.f;c,m,a,p=pipeline(f);self.client.force_login(f['manager'])
-  response=self.client.get(reverse('payroll_inspect',args=[f['case'].pk,'report',p.pk]));self.assertContains(response,'Reviewed BU staff-cost report');self.assertContains(response,'250.00');self.assertNotContains(response,'E001');self.assertEqual(response['Cache-Control'],'no-store')
-  self.assertEqual(self.client.get(reverse('payroll_inspect',args=[f['case'].pk,'run',m.pk])).status_code,403)
-  self.client.force_login(f['preparer']);response=self.client.get(reverse('payroll_inspect',args=[f['case'].pk,'run',m.pk]));self.assertContains(response,'E001');self.assertContains(response,'Source history');self.assertEqual(response['Cache-Control'],'no-store')
+  base=f"/api/v1/projects/{f['case'].pk}/payroll"
+  report=f'{base}/reports/{p.pk}'
+  private=f'{base}/run/{m.pk}/working-rows'
+  response=self.client.get(report)
+  self.assertEqual(response.json()['eligible_total'],'250.00')
+  self.assertNotContains(response,'E001')
+  self.assertIn('no-store',response['Cache-Control'])
+  self.assertEqual(self.client.get(private).status_code,403)
+  self.client.force_login(f['preparer'])
+  response=self.client.get(private)
+  self.assertContains(response,'E001')
+  self.assertTrue(response.json()['rows'][0]['sources'])
+  self.assertIn('no-store',response['Cache-Control'])
   capture(f,1,'new-source-human',source_version='B2')
-  self.client.force_login(f['manager']);response=self.client.get(reverse('payroll_inspect',args=[f['case'].pk,'report',p.pk]));self.assertEqual(response.status_code,409);self.assertNotContains(response,'250.00',status_code=409)
+  self.client.force_login(f['manager'])
+  response=self.client.get(report)
+  self.assertIn(response.status_code,(409,422))
+  self.assertNotIn(b'250.00',response.content)
  def test_large_eight_place_coefficient_tieout_stays_exact(self):
   f=self.f;v=deepcopy(f['config']['access']);v['source_decimal_places']=8;policy(f,ACCESS,v)
   f['inputs']=[capture(f,0,'precise-A',control_total='12345678901234567890.12345678',rows=[{'row_ref':'A1','employee_id':'E001','component':'BASIC','amount':'12345678901234567890.12345678'}]),capture(f,1,'precise-B')]
@@ -159,38 +187,51 @@ class PayrollTests(TestCase):
   v['oracles'][0]['expected']='500.00000000';policy(f,REPORT,v)
   c,m,a,p=pipeline(f);self.assertEqual(a.result['eligible_total'],'24691357802469136080.24691356');self.assertEqual(a.result['coefficient_effect'],'12345678901234568040.12345678')
  def test_UI_capture_rejection_never_reflects_bad_source_values(self):
-  f=self.f;self.client.force_login(f['owner']);v=json.loads(body(f,1));v['rows'][0]['medical']='PRIVATE-UI-SENTINEL';res=self.client.post(reverse('payroll',args=[f['case'].pk]),{'action':'capture','revision':rev(f['case']),'request_record':f['request'].pk,'provider':'PAY-B','operation_key':'bad-ui','body':json.dumps(v)},follow=True);self.assertNotContains(res,'PRIVATE-UI-SENTINEL');self.assertContains(res,'outside its agreed source layout');self.assertNotIn('out_of_contract_fields',' '.join(str(m) for m in res.context['messages']))
+  f=self.f;self.client.force_login(f['owner'])
+  v=json.loads(body(f,1));v['rows'][0]['medical']='PRIVATE-UI-SENTINEL'
+  url=f"/api/v1/projects/{f['case'].pk}/payroll/requests/{f['request'].pk}/inputs"
+  res=self.client.post(url,{'revision':rev(f['case']),'provider':'PAY-B','operation_key':'bad-ui',
+                            'file':SimpleUploadedFile('export.json',json.dumps(v).encode())})
+  self.assertNotContains(res,'PRIVATE-UI-SENTINEL',status_code=201)
+  item=res.json()['input']
+  self.assertFalse(item['accepted'])
+  self.assertIn('out_of_contract_fields',item['codes'])
+  self.assertIn('outside its agreed source layout',' '.join(x['message'] for x in item['findings']))
  def test_focused_payroll_upload_and_matching_keep_exact_source_boundaries(self):
   f=self.f
   case=f['case']
-  inputs,matching,corrections=(reverse('design_payroll_'+name,args=[case.pk]) for name in ('inputs','matching','corrections'))
+  base=f"/api/v1/projects/{case.pk}/payroll/requests/{f['request'].pk}"
+  inputs=base+'/inputs'
   self.client.force_login(f['owner'])
-  self.assertContains(self.client.get(inputs),'enctype="multipart/form-data"')
+  self.assertIn('PAY-B',[choice['provider'] for choice in self.client.get(inputs).json()['provider_options']])
   payload=body(f,1,source_version='PAY-B-browser-v2').encode('utf-8')
 
   def post(path,content,**extra):
    return self.client.post(path,{
-    'action':'capture','revision':rev(case),'request_record':f['request'].pk,'provider':'PAY-B',
+    'revision':rev(case),'provider':'PAY-B',
     'operation_key':'focused-upload','file':SimpleUploadedFile('export.json',content),**extra,
-   },follow=True)
+   })
 
-  self.assertContains(post(inputs,b'\xffprivate-source'),'The upload could not be accepted')
-  self.assertContains(post(inputs,payload,body='{}'),'The upload could not be accepted')
-  self.assertContains(post(corrections,payload),'The upload could not be accepted')
+  self.assertEqual(post(inputs,b'\xffprivate-source').status_code,422)
+  self.assertEqual(post(inputs,payload,body='{}').status_code,422)
+  self.assertEqual(post(base+'/start-choices',payload).status_code,405)
   self.assertEqual(PayrollInput.objects.filter(request=f['request']).count(),2)
   for _ in range(2):
-   self.assertContains(post(inputs,payload),'Payroll history updated')
+   saved=post(inputs,payload)
+   self.assertEqual(saved.status_code,201,saved.content)
+   self.assertTrue(saved.json()['input']['accepted'])
   self.assertEqual(PayrollInput.objects.filter(request=f['request']).count(),3)
   self.assertEqual(PayrollInput.objects.get(request=f['request'],operation_key='focused-upload').metadata['source_version'],'PAY-B-browser-v2')
 
   self.client.force_login(f['preparer'])
-  self.assertContains(self.client.get(matching),'Match to the HR-authorised effective-period view')
-  self.assertContains(self.client.get(corrections),'Route an HR matching correction by reference')
+  selected=self.client.get(base+'/start-choices').json()
+  self.assertIn(f['hr'].pk,[row['id'] for row in selected['hr_snapshots']])
+  self.assertEqual(len(selected['inputs']),2)
   self.client.force_login(f['manager'])
   response=self.client.get(inputs)
-  self.assertEqual(response['Cache-Control'],'no-store')
-  self.assertNotContains(response,'E002')
-  self.assertNotContains(response,'Supply an authorised payroll export')
+  self.assertIn('no-store',response['Cache-Control'])
+  self.assertNotContains(response,'E002',status_code=403)
+  self.assertNotIn(b'provider_options',response.content)
  def test_validators_require_actual_authority_and_exact_numerical_oracles(self):
   f=self.f
   for key,name in [(MERGE,'merge'),(REPORT,'report')]:

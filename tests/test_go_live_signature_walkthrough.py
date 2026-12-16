@@ -7,7 +7,6 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case, Evidence
@@ -71,23 +70,26 @@ class GoLiveSignatureWalkthroughTests(TestCase):
         progress = FactoryProgress.objects.get(work=work, pk=sample['background'], requested_by_id=sample['author'])
         self.assertEqual(factory_progress.run_once(), progress.pk)
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())
-        decisions, response = sample['decision_path'], sample['response_path']
+        root = f'/api/v1/work/{work.pk}'
+        response = root + '/go-live-signoff'
 
-        def post(path, action, **fields):
+        def post(path, **fields):
             work.refresh_from_db()
-            return self.client.post(path, {'action': action, 'revision': work.revision, 'case_revision': rev(case),
-                                           'version': version.pk, **fields})
+            return self.client.post(path, {'expected_revision': work.revision, 'case_revision': rev(case),
+                                           'version_id': version.pk, **fields}, content_type='application/json')
 
         def approve():
-            return post(decisions, 'review', verdict='approve', note='Independent review of the exact fictional go-live report.')
+            return post(root + '/reviews', kind='document', verdict='approve',
+                        note='Independent review of the exact fictional go-live report.')
 
         self.client.force_login(witness)
-        self.assertNotContains(self.client.get(decisions), 'Approve exact client report')
-        self.assertNotContains(self.client.get(response), 'Record actual sign-off for this report')
+        panel = self.client.get(response).json()
+        self.assertNotIn('approve', panel['review_verdicts'])
+        self.assertFalse(panel['can_accept'])
         self.assertEqual(approve().status_code, 403)
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(decisions), 'Approve exact client report')
-        self.assertRedirects(approve(), decisions, fetch_redirect_response=False)
+        self.assertIn('approve', self.client.get(response).json()['review_verdicts'])
+        self.assertEqual(approve().status_code, 200)
         self.assertEqual(version.reviews.get().actor_id, reviewer.pk)
         for _ in range(24):
             self.assertEqual(factory_progress.run_once(), progress.pk)
@@ -102,38 +104,37 @@ class GoLiveSignatureWalkthroughTests(TestCase):
         job = PublicationJob.objects.get(publication=receipt.publication)
         self.assertEqual(job.status, 'confirmed')
         self.assertFalse(dossier.records.filter(kind='go_live').exists())
-        self.assertNotContains(self.client.get(response), 'Record actual sign-off for this report')
+        self.assertFalse(self.client.get(response).json()['can_accept'])
 
         self.client.force_login(witness)
-        ready = self.client.get(response)
-        self.assertContains(ready, 'Record actual sign-off for this report')
-        self.assertNotContains(ready, 'Approve exact client report')
-        self.assertNotContains(ready, 'Continue eligible work')
+        ready = self.client.get(response).json()
+        self.assertTrue(ready['can_accept'])
+        self.assertNotIn('approve', ready['review_verdicts'])
+        self.assertNotIn('background', self.client.get(root).json()['actions'])
 
         def source(role):
-            url = reverse('case', args=[case.pk])
+            from apps.core.services import add_evidence
             name = f'synthetic:go-live-{role.lower()}-written-copy'
-            record = self.client.post(url, {'action': 'evidence', 'revision': rev(case), 'kind': 'signature',
-                'source': name, 'body': f'Fictional {role} written sign-off on exact delivered report {version.pk}, receipt {receipt.pk}.'})
-            self.assertRedirects(record, url, fetch_redirect_response=False)
-            return Evidence.objects.get(case=case, created_by=witness, source=name)
+            return add_evidence(witness, case.pk, 'signature',
+                f'Fictional {role} written sign-off on exact delivered report {version.pk}, receipt {receipt.pk}.',
+                name, rev(case))
 
         pm, client = source('PM'), source('Client')
         signed_at = timezone.now().isoformat()
-        fields = {'receipt': receipt.pk, 'pm_signature': pm.pk, 'client_signature': client.pk,
-                  'note': 'Recorded two separate fictional signatures on this exact delivered report.'}
-        for role, proof in (('pm', pm), ('client', client)):
-            values = {'source_system': 'synthetic-local-test', 'source_reference': proof.source,
-                      'decision_id': f'SAMPLE-{role}-signoff-{version.pk}', 'decision_version': '1',
-                      'signer_reference': f'SAMPLE-{role}-witness', 'signed_at': signed_at}
-            fields.update({f'{role}-fact-{key}': value for key, value in values.items()})
-
-        duplicate = post(response, 'accept', **(fields | {'client_signature': pm.pk}))
-        self.assertContains(duplicate, 'Choose a different source record for each signature.')
-        future = post(response, 'accept', **(fields | {'client-fact-signed_at': (timezone.now() + timedelta(hours=1)).isoformat()}))
-        self.assertContains(future, 'Actual signed-at must be after actual release and not in the future')
+        fields = {'receipt_id': receipt.pk, 'pm_signature_id': pm.pk, 'client_signature_id': client.pk,
+                  'signers': {}, 'note': 'Recorded two separate fictional signatures on this exact delivered report.'}
+        for role, proof in (('PM', pm), ('Client', client)):
+            fields['signers'][role] = {'source_system': 'synthetic-local-test', 'source_reference': proof.source,
+                'decision_id': f'SAMPLE-{role}-signoff-{version.pk}', 'decision_version': '1',
+                'signer_reference': f'SAMPLE-{role}-witness', 'signed_at': signed_at}
+        duplicate = post(response, **(fields | {'client_signature_id': pm.pk}))
+        self.assertContains(duplicate, 'two distinct signature sources', status_code=422)
+        invalid = {**fields['signers']['Client'], 'signed_at': (timezone.now() + timedelta(hours=1)).isoformat()}
+        future = post(response, **(fields | {'signers': {**fields['signers'], 'Client': invalid}}))
+        self.assertContains(future, 'Actual signed-at must be after actual release and not in the future', status_code=422)
         self.assertFalse(dossier.records.filter(kind='go_live').exists())
-        self.assertRedirects(post(response, 'accept', **fields), response, fetch_redirect_response=False)
+        signed = post(response, **fields)
+        self.assertEqual(signed.status_code, 200, signed.content)
         accepted = dossier.records.get(kind='go_live')
         self.assertEqual((accepted.actor_id, accepted.data['receipt_id'], accepted.data['pm_signature_id'],
                           accepted.data['client_signature_id']), (witness.pk, receipt.pk, pm.pk, client.pk))
@@ -149,8 +150,8 @@ class GoLiveSignatureWalkthroughTests(TestCase):
             self.fail(f'The original background request did not verify sign-off: {work.finding}')
         self.assertEqual(go_live.verify(work)['acceptance'], accepted.pk)
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(sample['recovery_path']), 'Actual PM and Client sign-off recorded')
-        self.assertNotContains(self.client.get(response), 'Record actual sign-off for this report')
+        self.assertEqual(self.client.get(root).json()['state'], 'verified')
+        self.assertFalse(self.client.get(response).json()['can_accept'])
         self.assertEqual(Publication.objects.filter(factory_work=work).count(), 1)
         self.assertEqual(PublicationReceipt.objects.filter(publication__factory_work=work).get().pk, receipt.pk)
         self.assertEqual(dossier.records.get(kind='release_outcome').pk, sample['release'])

@@ -3,7 +3,6 @@ from unittest.mock import patch
 from django.test import TestCase,override_settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
-from django.urls import reverse
 from apps.baas import support_channel as d,support_channel_delivery as worker
 from apps.identity.models import Grant
 from apps.workflows import operator_inventory as inv,operator_recovery as ops,readiness as r,readiness_delivery as rw
@@ -80,11 +79,11 @@ class ChannelOperationsTests(TestCase):
   self.assertTrue(inv.can_private(f['actor'],f['case']));self.assertFalse(inv.can_private(f['actor'],f['case'],'supportchannel'));self.assertFalse(any(x['family']=='supportchannel' for x in inv.jobs(f['actor'],f['case'])[0]))
   for call in [lambda:ops.snapshot(f['actor'],f['case'].pk,'cached'),lambda:inv.readable_manifest(f['actor'],f['case'],m),lambda:r.source_job(f['actor'],f['case'],'supportchannel',job.pk),lambda:r.capture(f['actor'],f['case'].pk,f['response_contract'].reference,dict(f['response_contract'].payload,family='handoff',target_key='internal:handoff'),f['response_contract'].evidence_id,predecessor=f['response_contract'].pk)]:
    with self.assertRaises(PermissionDenied):call()
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('integration_readiness',args=[f['case'].pk])).status_code,200);self.assertEqual(self.client.get(reverse('integration_source',args=[f['case'].pk,'contract',f['response_contract'].pk])).status_code,403)
+  with self.assertRaises(PermissionDenied):r.contract_access(f['actor'],f['response_contract'])
  def test_actual_operator_post_uses_configured_channel_route_and_never_dispatches(self):
   f=self.f;operators(f,family='supportchannel')
   with gateway() as remote:
-   claim(f);job=d.reserve(f['actor'],f['case'].pk,f['claim'].pk,'check');self.client.force_login(f['actor']);response=self.client.post(reverse('operations',args=[f['case'].pk]),{'action':'recover','revision':rev(f['case']),'family':'supportchannel','job_id':job.pk,'operation':'cancel','reason':'Human cancels unstarted lookup'});self.assertEqual(response.status_code,302);job.refresh_from_db();self.assertEqual(job.status,'cancelled');self.assertEqual(remote['calls'],0)
+   claim(f);job=d.reserve(f['actor'],f['case'].pk,f['claim'].pk,'check');ops.recover(f['actor'],f['case'].pk,'supportchannel',job.pk,'cancel','Human cancels unstarted request',rev(f['case']));job.refresh_from_db();self.assertEqual(job.status,'cancelled');self.assertEqual(remote['calls'],0)
  def test_generic_agents_exclude_channel_jobs_and_private_guidance_is_live_only(self):
   f=self.f
   with gateway():claim(f);job=d.reserve(f['actor'],f['case'].pk,f['claim'].pk,'check')
@@ -99,4 +98,4 @@ class ChannelOperationsTests(TestCase):
   with gateway():claim(f);job=d.reserve(f['actor'],f['case'].pk,f['claim'].pk,'check')
   plan(f);provision_test_database();_,export=effect(f,'export');_,backup=effect(f,'backup',export.pk);_,restore=effect(f,'restore',backup.pk)
   self.assertEqual(export.manifest,restore.manifest);self.assertTrue(any(x['family']=='supportchannel' for x in restore.manifest['jobs']));self.assertNotIn('recipient',json.dumps(restore.manifest));self.assertFalse(d.Receipt.objects.exists());self.assertFalse(d.Attestation.objects.exists());Grant.objects.filter(case=f['case'],user=f['actor'],action='support.channel.read').update(active=False)
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('operator_artifact',args=[f['case'].pk,restore.pk])).status_code,403)
+  with self.assertRaises(PermissionDenied):inv.readable_manifest(f['actor'],f['case'],restore.manifest)

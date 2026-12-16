@@ -9,7 +9,6 @@ from zipfile import ZipFile, ZipInfo
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -82,7 +81,7 @@ def prepare(recorder):
     if Case.objects.filter(tenant=TENANT).count() != (1 if original else 0):
         raise RuntimeError('Preserve records outside the one exact fresh bid walkthrough.')
     return {'organization': TENANT, 'authority': authority.pk, 'expires_at': authority.expires_at.isoformat(),
-            'entry': f"{reverse('factory_create')}?definition={rfp_fresh_intake.LINE}", 'file_name': FILENAME,
+            'entry': '/api/v1/received-bids', 'file_name': FILENAME,
             'reference': REFERENCE, 'prospect': PROSPECT, 'submission_method': 'Email',
             'submission_target': SUBMISSION_TARGET, 'deadline': DEADLINE, 'existing_receipt': original.pk if original else None,
             'preserved': not created}

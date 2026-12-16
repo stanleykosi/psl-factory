@@ -1,9 +1,9 @@
 """Recipient acknowledgement is native receipt truth, not work or message state."""
+from tests import current_factory_checks as factory_api
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 from apps.core.models import Audit
 from apps.identity.models import Grant
 from apps.finance import payroll as native
@@ -37,41 +37,44 @@ class PayrollReceiptConsoleTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.f['manager'])
-        self.url=reverse('factory_detail',args=[self.work.pk])
+        self.url = f'work/{self.work.pk}'
 
-    def payload(self,**overrides):
-        return {'action':'receive','revision':self.work.revision,'case_revision':rev(self.f['case']),'publication_id':self.publication.pk,**overrides}
+    def receive(self, publication_id=None, status=200):
+        return factory_api.send(self, self.url + '/aggregate-receipt', {
+            'publication_id': self.publication.pk if publication_id is None else publication_id,
+        }, status=status)
 
     def acknowledge(self):
-        response=self.client.post(self.url,self.payload())
-        self.assertEqual(response.status_code,302)
-        return PayrollReportReceipt.objects.get(publication=self.publication,actor=self.f['manager'])
+        saved = self.receive()
+        receipt = PayrollReportReceipt.objects.get(publication=self.publication, actor=self.f['manager'])
+        self.assertEqual(saved, {'publication_id': self.publication.pk, 'receipt_id': receipt.pk})
+        return receipt
 
-    def assert_recorded(self,response,receipt):
-        self.assertContains(response,'Receipt acknowledged')
-        self.assertContains(response,f'Receipt #{receipt.pk} · Aggregate report #{receipt.publication_id}')
-        self.assertContains(response,'No further acknowledgement is needed.')
-        self.assertNotContains(response,'Acknowledge receipt as myself')
-        self.assertNotContains(response,'Inspect restricted payroll input')
-        self.assertEqual(response.context['row']['payroll']['receipt'].created_at,receipt.created_at)
-        self.assertFalse(response.context['row']['needs_me'])
-        for private in ['E001','E002','employee_id','BASIC']:
-            self.assertNotContains(response,private)
+    def assert_recorded(self, response, receipt):
+        self.assertEqual(response['aggregate']['report_id'], receipt.publication_id)
+        self.assertEqual(response['aggregate']['receipt_id'], receipt.pk)
+        self.assertEqual(response['status_label'], 'Receipt acknowledged')
+        self.assertEqual(response['actions'], [])
+        self.assertIsNone(response['case_revision'])
+        row = presentation(receipt.actor, self.work)
+        self.assertEqual(row['payroll']['receipt'].created_at, receipt.created_at)
+        self.assertFalse(row['needs_me'])
+        for private in ['E001', 'E002', 'employee_id', 'BASIC']:
+            self.assertNotIn(private, str(response))
 
     def test_first_receipt_and_fresh_post_replay_return_original_identity_without_duplicate(self):
         self.assertEqual(connection.vendor,'postgresql')
-        before=self.rowsets();response=self.client.get(self.url)
-        self.assertContains(response,'Acknowledge receipt as myself')
-        self.assertNotContains(response,'Receipt acknowledged')
-        self.assertIsNone(response.context['row']['payroll']['receipt'])
-        self.assertTrue(response.context['row']['needs_me'])
+        before = self.rowsets()
+        response = factory_api.read(self, self.url)
+        self.assertIsNone(response['aggregate']['receipt_id'])
+        self.assertEqual(response['state'], 'waiting')
+        self.assertTrue(presentation(self.f['manager'], self.work)['needs_me'])
         self.assertEqual(self.rowsets(),before)
         receipt=self.acknowledge();before=self.rowsets()
-        response=self.client.get(self.url);self.assert_recorded(response,receipt)
-        self.assertContains(response,f'Your receipt #{receipt.pk} for aggregate report #{receipt.publication_id} is recorded.')
+        self.assert_recorded(factory_api.read(self, self.url), receipt)
         self.assertEqual(self.rowsets(),before)
-        response=self.client.post(self.url,self.payload(),follow=True);self.assert_recorded(response,receipt)
-        self.assertContains(response,f'Your receipt #{receipt.pk} for aggregate report #{receipt.publication_id} is recorded.')
+        self.assertEqual(self.receive(), {'publication_id': receipt.publication_id, 'receipt_id': receipt.pk})
+        self.assert_recorded(factory_api.read(self, self.url), receipt)
         original=payroll.human_action(self.f['manager'],self.work.pk,self.work.revision,rev(self.f['case']),'receive',{'publication_id':self.publication.pk})
         self.assertEqual((original.pk,original.created_at),(receipt.pk,receipt.created_at))
         self.assertEqual(PayrollReportReceipt.objects.count(),1)
@@ -80,55 +83,60 @@ class PayrollReceiptConsoleTests(TestCase):
         self.assertNotEqual(self.work.status,'verified')
 
     def test_stale_duplicate_post_preserves_receipt_and_native_revision_guard(self):
-        original_payload=self.payload();receipt=self.acknowledge()
-        self.client.get(self.url)  # Consume the original POST notification before replay.
-        before=self.rowsets();response=self.client.post(self.url,original_payload)
-        self.assert_recorded(response,receipt)
-        self.assertContains(response,'Stale revision; refresh before retrying')
-        self.assertNotContains(response,f'Your receipt #{receipt.pk} for aggregate report #{receipt.publication_id} is recorded.')
+        original_revision = rev(self.f['case'])
+        receipt = self.acknowledge()
+        before = self.rowsets()
+        # The recipient API never exposes a case revision. An old native command must still fail.
+        with self.assertRaisesMessage(ValidationError, 'Stale revision'):
+            payroll.human_action(self.f['manager'], self.work.pk, self.work.revision,
+                                 original_revision, 'receive', {'publication_id': self.publication.pk})
+        self.assert_recorded(factory_api.read(self, self.url), receipt)
         self.assertEqual(self.rowsets(),before)
 
     def test_receipt_is_personal_not_another_recipients_acknowledgement(self):
         first=self.acknowledge();self.client.force_login(self.other);before=self.rowsets()
-        response=self.client.get(self.url)
-        self.assertContains(response,'Acknowledge receipt as myself')
-        self.assertNotContains(response,f'Receipt #{first.pk} · Aggregate report')
-        self.assertIsNone(response.context['row']['payroll']['receipt'])
-        self.assertTrue(response.context['row']['needs_me'])
+        response = factory_api.read(self, self.url)
+        self.assertIsNone(response['aggregate']['receipt_id'])
+        self.assertEqual(response['state'], 'waiting')
+        self.assertTrue(presentation(self.other, self.work)['needs_me'])
         self.assertEqual(self.rowsets(),before)
-        response=self.client.post(self.url,self.payload(),follow=True)
+        saved = self.receive()
+        response = factory_api.read(self, self.url)
         second=PayrollReportReceipt.objects.get(publication=self.publication,actor=self.other)
         self.assertNotEqual(first.pk,second.pk);self.assert_recorded(response,second)
         self.assertEqual(PayrollReportReceipt.objects.count(),2)
-        self.assertNotContains(response,f'Receipt #{first.pk} · Aggregate report')
+        self.assertEqual(saved['receipt_id'], second.pk)
+        self.assertNotEqual(response['aggregate']['receipt_id'], first.pk)
 
     def test_revoked_report_read_hides_existing_receipt_and_blocks_replay(self):
         receipt=self.acknowledge()
         Grant.objects.filter(case=self.f['case'],user=self.f['manager'],action='payroll.report.read').update(active=False)
         before=self.rowsets()
-        for response in [self.client.get(self.url),self.client.post(self.url,self.payload())]:
-            self.assertEqual(response.status_code,403)
-            self.assertNotContains(response,'Receipt acknowledged',status_code=403)
-            self.assertNotContains(response,f'Receipt #{receipt.pk} · Aggregate report',status_code=403)
+        for denied in (factory_api.read(self, self.url, status=404), self.receive(status=403)):
+            self.assertNotIn('receipt_id', denied)
+            self.assertNotIn('aggregate', denied)
+        self.assertEqual(PayrollReportReceipt.objects.get(pk=receipt.pk).created_at, receipt.created_at)
         self.assertEqual(self.rowsets(),before)
 
     def test_revoked_source_review_hides_receipt_without_erasing_it(self):
         receipt=self.acknowledge();approve(self.f,payroll.run(self.work,'aggregate'),'revoke-receipt-report','revoke')
         before=self.rowsets()
-        for response in [self.client.get(self.url),self.client.post(self.url,self.payload())]:
-            self.assertEqual(response.status_code,403)
-            self.assertNotContains(response,'Receipt acknowledged',status_code=403)
+        for denied in (factory_api.read(self, self.url, status=404), self.receive(status=422)):
+            self.assertNotIn('receipt_id', denied)
+            self.assertNotIn('aggregate', denied)
         self.assertEqual(self.rowsets(),before)
         self.assertEqual(PayrollReportReceipt.objects.get(pk=receipt.pk).created_at,receipt.created_at)
 
     def test_wrong_publication_and_revoked_receive_never_claim_receipt(self):
-        before=self.rowsets();response=self.client.post(self.url,self.payload(publication_id=self.publication.pk+99999))
-        self.assertContains(response,'Select this work exact aggregate publication')
-        self.assertContains(response,'Acknowledge receipt as myself')
-        self.assertNotContains(response,'Your receipt is recorded')
+        before = self.rowsets()
+        denied = self.receive(self.publication.pk + 99999, status=422)
+        self.assertIn('Select this work exact aggregate publication', denied['message'])
+        self.assertNotIn('receipt_id', denied)
+        self.assertIsNone(factory_api.read(self, self.url)['aggregate']['receipt_id'])
         self.assertEqual(self.rowsets(),before)
         Grant.objects.filter(case=self.f['case'],user=self.f['manager'],action='payroll.report.receive').update(active=False)
-        before=self.rowsets();response=self.client.post(self.url,self.payload());self.assertEqual(response.status_code,403)
+        before = self.rowsets()
+        self.receive(status=403)
         with self.assertRaises(PermissionDenied):
             payroll.human_action(self.f['manager'],self.work.pk,self.work.revision,rev(self.f['case']),'receive',{'publication_id':self.publication.pk})
         self.assertFalse(PayrollReportReceipt.objects.exists());self.assertEqual(self.rowsets(),before)
@@ -136,8 +144,8 @@ class PayrollReceiptConsoleTests(TestCase):
     def test_acknowledged_get_head_and_queue_presentation_are_read_only(self):
         receipt=self.acknowledge();before=self.rowsets()
         for _ in range(2):
-            self.assert_recorded(self.client.get(self.url),receipt)
-            self.assertEqual(self.client.head(self.url).status_code,200)
+            self.assert_recorded(factory_api.read(self, self.url), receipt)
+            self.assertEqual(self.client.head('/api/v1/' + self.url).status_code, 200)
             row=presentation(self.f['manager'],self.work)
             self.assertEqual(row['state'],'Receipt acknowledged');self.assertFalse(row['needs_me'])
             self.assertEqual(row['payroll']['receipt'].pk,receipt.pk)

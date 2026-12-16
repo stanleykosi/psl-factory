@@ -2,7 +2,6 @@
 import copy
 import json
 from django.test import TestCase
-from django.urls import reverse
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction, IntegrityError, DatabaseError
 from django.contrib.auth import get_user_model
@@ -69,10 +68,11 @@ class GroupForecastTests(TestCase):
         receipt=PublicationReceipt.objects.get(publication=p);self.no_secret(receipt.payload['sections'][1])
         self.assertFalse(Grant.objects.filter(user=self.reader,action='finance.read').exists())
         self.client.force_login(self.reader)
-        response=self.client.get(reverse('document_inbox'));self.assertEqual(response.status_code,200)
-        self.assertContains(response,'50');self.assertNotContains(response,'RESTRICTED_X');self.assertEqual(response['Cache-Control'],'no-store')
-        self.assertEqual(self.client.get(reverse('finance_forecast',args=[self.c.pk])).status_code,404)
-        self.assertEqual(self.client.get(reverse('documents',args=[self.c.pk])).status_code,404)
+        group.recipient_access(self.reader, receipt)
+        self.assertIn('50',json.dumps(receipt.payload))
+        self.assertNotIn('RESTRICTED_X',json.dumps(receipt.payload))
+        self.assertEqual(self.client.get(f'/api/v1/projects/{self.c.pk}/month-end').status_code,404)
+        self.assertEqual(self.client.get(f'/api/v1/projects/{self.c.pk}/document-versions').status_code,404)
 
     def test_absent_policy_and_aggregate_method_hold_group_only(self):
         projection=copy.deepcopy(reference_values(active_component('D10.audience_projection_rules',self.c))[0]);projection.pop('group')
@@ -142,10 +142,11 @@ class GroupForecastTests(TestCase):
     def test_console_is_read_only_and_group_recipient_is_not_management(self):
         self.client.force_login(self.a)
         before=(Version.objects.count(),ControlledReview.objects.count(),Evidence.objects.count())
-        response=self.client.get(reverse('finance_forecast',args=[self.c.pk]))
-        self.assertEqual(response.status_code,200);self.assertContains(response,'Group cash report work')
+        response=self.client.get(f'/api/v1/projects/{self.c.pk}/forecast-scenarios/{self.r.scenario_id}/intake')
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()['scenario_id'],self.r.scenario_id)
         self.assertEqual(before,(Version.objects.count(),ControlledReview.objects.count(),Evidence.objects.count()))
-        self.assertEqual(response['Cache-Control'],'no-store')
+        self.assertIn('no-store',response['Cache-Control'])
         self.assertFalse(Grant.objects.filter(user=self.reader,action='document.receive:management').exists())
 
     def raw_context(self,v):
@@ -199,7 +200,6 @@ class GroupForecastTests(TestCase):
         projection['group']['fields']=['kind']
         policy(self.a,self.c,'D10.audience_projection_rules',projection)
         with self.assertRaises(PermissionDenied):group.recipient_access(self.reader,receipt)
-        self.client.force_login(self.reader);self.assertNotContains(self.client.get(reverse('document_inbox')),'Selected group cash forecast')
         projection['group']['recipient_ids']=[self.a.pk]
         policy(self.a,self.c,'D10.audience_projection_rules',projection)
         with self.assertRaises(PermissionDenied):group.recipient_access(self.reader,receipt)
@@ -218,9 +218,8 @@ class GroupForecastTests(TestCase):
                 'binding':v.forecastbinding.snapshot,'receipt':receipt.payload,'projection_evidence':Evidence.objects.get(pk=v.source_manifest[0]['id']).body}
         for secret in ['RESTRICTED_X','SECRET_X','PRIVATE_X','7391']:
             self.assertNotIn(secret,json.dumps(stored,sort_keys=True))
-        self.client.force_login(self.reader)
-        page=self.client.get(reverse('document_inbox'))
-        for secret in ['RESTRICTED_X','SECRET_X','PRIVATE_X','7391']:self.assertNotContains(page,secret)
+        group.recipient_access(self.reader,receipt)
+        self.assertEqual(receipt.payload,v.payload)
 
     def test_direct_sql_unassigned_reviewer_and_publisher_are_not_authority(self):
         v=self.draft();r=self.approve(v);kwargs=self.raw_context(v)
@@ -259,7 +258,7 @@ class GroupForecastTests(TestCase):
         for action in ['case.read','document.read','document.draft','agent.extract']:
             Grant.objects.create(case=self.c,user=self.reader,action=action)
         self.client.force_login(self.reader)
-        for url in [reverse('case',args=[self.c.pk]),reverse('documents',args=[self.c.pk])]:
+        for url in [f'/api/v1/projects/{self.c.pk}',f'/api/v1/projects/{self.c.pk}/document-versions']:
             response=self.client.get(url);self.assertEqual(response.status_code,200)
             for secret in ['RESTRICTED_X','SECRET_X','PRIVATE_X','7391']:self.assertNotContains(response,secret)
         for eid in [self.r.scenario.evidence_id,source.pk,internal.source_manifest[0]['id'],v.source_manifest[0]['id']]:
@@ -267,8 +266,10 @@ class GroupForecastTests(TestCase):
         fields={'executive_summary':{'text':'Unsafe copied source','evidence_ids':[source.pk]}}
         with self.assertRaises(ValidationError):create_version(self.reader,self.c.pk,t.pk,'No private sources','internal',fields,rev(self.c))
         with self.assertRaises(TypeError):create_version(self.reader,self.c.pk,t.pk,'No public bypass','internal',fields,rev(self.c),authorized_restricted_source_ids=[source.pk])
-        self.assertEqual(self.client.get(reverse('finance_forecast',args=[self.c.pk])).status_code,403)
-        self.assertContains(self.client.get(reverse('document_inbox')),'Selected group cash forecast')
+        self.assertEqual(self.client.get(f'/api/v1/projects/{self.c.pk}/month-end').status_code,403)
+        receipt=PublicationReceipt.objects.get(publication=p)
+        group.recipient_access(self.reader,receipt)
+        self.assertEqual(receipt.payload,v.payload)
 
     def run_source_id(self):return self.r.scenario.payload['items'][0]['evidence_id']
 
@@ -292,5 +293,4 @@ class GroupForecastTests(TestCase):
         ref=register_reference(self.a,self.c.pk,'group:replacement-recipient','schema:psl/document-recipient/v1',{'audience':'group','user_id':other.pk},owner.pk)
         activate(self.a,self.c,'D11.recipient_grant_refs',[ref.ref],owner)
         with self.assertRaises(PermissionDenied):group.recipient_access(self.reader,receipt)
-        self.client.force_login(self.reader);self.assertNotContains(self.client.get(reverse('document_inbox')),'Selected group cash forecast')
         self.assertEqual(PublicationReceipt.objects.filter(publication=p).count(),1)

@@ -37,7 +37,9 @@ SEPTEMBER={'start':'2026-09-01','end':'2026-09-30','bill_on':'2026-09-01'}
 
 class ContractCoverageFixture:
     def setUp(self):
-        self.a,self.c=setup_case();self.cov=coverage(self.a,self.c,from_period='2026-09')
+        self.a,self.c=setup_case()
+        self.usage_coverage=coverage(self.a,self.c,from_period='2026-09')
+        self.cov=self.usage_coverage
         self.b=get_user_model().objects.create_user(username='coverage-verifier',password='isolated-fixture-only')
         for action in Grant.objects.filter(user=self.a,case=self.c).values_list('action',flat=True):
             Grant.objects.create(user=self.b,case=self.c,action=action)
@@ -92,11 +94,14 @@ class ContractCoverageFixture:
         return t
     def native_invoice_fixture(self):
         from .billing_helpers import prices,usage,prepare
-        from .settlement_helpers import configured,draft,issue
+        from .settlement_helpers import configured,draft
+        from .obligation_helpers import issue_identified
+        # Usage prices and a fixed charge can use different amount bases.
+        self.cov=self.usage_coverage
         configs=prices(self.a,self.c,self.cov);u=usage(self.a,self.c,self.cov);p=prepare(self.a,self.c,self.cov,u=u)
         configured(self.a,self.c)
         e={'invoice_review':evidence(self.a,self.c,'invoice_review','Synthetic native exact invoice review')}
-        i=draft(self.a,self.c,p);issued=issue(self.a,self.c,i,e)
+        i=draft(self.a,self.c,p);issued=issue_identified(self.a,self.c,i,e)
         row={'start':'2026-10-01','end':'2026-10-31','bill_on':'2026-10-01'}
         old=self.terms(row=row,cadence='monthly')
         rule={'method':'native_invoice_v1','verifier_id':self.b.pk,'distinct_capture_actor':False}
@@ -267,19 +272,22 @@ class ContractCoverageTests(ContractCoverageFixture,TestCase):
         from apps.agents import contract_coverage as agent
         from apps.agents.models import AgentRun
         from apps.core.evidence_access import public_agent_runs
-        t=self.terms();self.client.force_login(self.a);url=f'/cases/{self.c.pk}/finance/contract-coverage/'
+        t=self.terms()
         before=rev(self.c)
-        response=self.client.get(url);self.assertEqual(response.status_code,200)
-        self.assertEqual(rev(self.c),before);self.assertEqual(response.headers['Cache-Control'],'no-store')
-        response=self.client.post(url,{'action':'investigate','revision':before,'terms':t.pk,'as_of':'2026-11-07','process_id':'F31'})
-        self.assertEqual(response.status_code,302)
+        snapshot, result=cc.projection(self.a,t,date(2026,11,7))
+        self.assertEqual(result['status'],'assessed')
+        self.assertEqual(rev(self.c),before)
+        agent.investigate(self.a,self.c.pk,t.pk,date(2026,11,7),'F31',before)
         run=AgentRun.objects.get(provider=agent.PROVIDER)
         self.assertEqual(run.result['owner_status'],'unassigned');self.assertTrue(run.result['questions'])
         self.assertFalse(public_agent_runs(AgentRun.objects.all()).filter(pk=run.pk).exists())
         with self.assertRaises(ValidationError):agent.request_owner_question(self.a,self.c.pk,run.pk,rev(self.c))
-        self.assertContains(self.client.get(url),'For contractual period')
+        self.assertEqual(run.result['snapshot'],snapshot)
+        self.assertEqual(agent.current_run(self.a,run).pk,t.pk)
+        self.assertIn('For contractual period',run.result['questions'][0]['question'])
         self.grant('contract',self.a,['read'])
-        self.assertNotContains(self.client.get(url),'For contractual period')
+        with self.assertRaises(PermissionDenied):
+            agent.current_run(self.a,run)
 
     def test_owner_question_is_internal_idempotent_native_information_task(self):
         from apps.agents import contract_coverage as agent
@@ -325,13 +333,15 @@ class ContractCoverageTests(ContractCoverageFixture,TestCase):
     def test_native_stage_invoice_has_no_implicit_service_period_binding(self):
         from .helpers import signed
         from .billing_helpers import stage_policy,prepare
-        from .settlement_helpers import configured,issue
+        from .settlement_helpers import configured
+        from .obligation_helpers import issue_identified
         from apps.finance import invoices
         self.cov=coverage(self.a,self.c,amount_basis='gross_including_tax')
         signed_evidence=signed(self.a,self.c);stage_policy(self.a,self.c,self.cov,signed_evidence['signature'])
         p=prepare(self.a,self.c,self.cov,kind='signed_sow');configured(self.a,self.c)
         i=invoices.draft(self.a,self.c.pk,p.pk,'NATIVE-STAGE',date.fromisoformat(p.result['due_date']),rev(self.c))
-        e={'invoice_review':evidence(self.a,self.c,'invoice_review','Synthetic stage review')};issued=issue(self.a,self.c,i,e)
+        e={'invoice_review':evidence(self.a,self.c,'invoice_review','Synthetic stage review')}
+        issued=issue_identified(self.a,self.c,i,e)
         old=self.terms();rule={'method':'native_invoice_v1','verifier_id':self.b.pk,'distinct_capture_actor':False}
         self.last_terms=self.revised_terms(old,dict(old.payload,invoice_verification=rule),activate=True)
         payload=self.payload('invoice',ANNUAL,invoice_reference=i.reference,invoice_status='issued',invoice_period=ANNUAL,verification_method='native_invoice_v1')
@@ -409,14 +419,14 @@ class ContractCoverageTests(ContractCoverageFixture,TestCase):
     def test_http_reassignment_receipt_uses_current_route_recipient(self):
         t=self.terms();a=self.assess(t);key=a.result['obligations'][0]['key']
         req=cc.request_preparation(self.a,self.c.pk,a.pk,key,self.b.pk,rev(self.c))
-        url=f'/cases/{self.c.pk}/finance/contract-coverage/';self.client.force_login(self.a)
-        result=self.client.post(url,{'action':'route','revision':rev(self.c),'request':req.pk,'assessment':a.pk,
-            'recipient_id':self.a.pk,'state':'ready','evidence':self.decision.pk})
-        self.assertEqual(result.status_code,302)
-        result=self.client.post(url,{'action':'receive','revision':rev(self.c),'request':req.pk,'preparation_id':''})
-        self.assertEqual(result.status_code,302)
+        route=cc.route_preparation(self.a,self.c.pk,req.pk,a.pk,self.a.pk,'ready',self.decision.pk,rev(self.c))
+        with self.assertRaises(PermissionDenied):
+            cc.receive_preparation(self.b,self.c.pk,req.pk,None,rev(self.c))
+        receipt=cc.receive_preparation(self.a,self.c.pk,req.pk,None,rev(self.c))
         self.assertEqual(CoveragePreparationReceipt.objects.get(request=req).actor_id,self.a.pk)
-        before=rev(self.c);self.assertContains(self.client.get(url),'Received for preparation')
+        before=rev(self.c)
+        self.assertEqual(cc.receipt_identity(receipt).payload['status'],'received_for_preparation')
+        self.assertEqual(receipt.payload['route_id'],route.pk)
         self.assertEqual(rev(self.c),before)
 
     def test_annual_label_with_monthly_periods_requires_explicit_source_interpretation(self):
@@ -447,40 +457,32 @@ class CoverageHTTPBootstrapTests(TestCase):
         recipient=get_user_model().objects.create_user(username='bootstrap-finance',password='isolated-fixture-only')
         for action in Grant.objects.filter(user=a,case=c).values_list('action',flat=True):
             Grant.objects.create(user=recipient,case=c,action=action)
-        self.client.force_login(a);url=f'/cases/{c.pk}/finance/contract-coverage/'
+        from apps.agents import contract_coverage as agent
+        from apps.finance import billing
         self.assertEqual(Evidence.objects.filter(case=c).count(),0)
         self.assertEqual(BillingCoverage.objects.count(),0);self.assertEqual(CoverageAccess.objects.count(),0)
-        before=rev(c);self.assertEqual(self.client.get(url).status_code,200);self.assertEqual(rev(c),before)
-        def post(action,**fields):
-            result=self.client.post(url,dict(action=action,revision=rev(c),**fields))
-            self.assertEqual(result.status_code,302,result.content.decode()[:2000]);return result
         def supply(refs,purposes,kind,body):
-            post('evidence',references=json.dumps(refs),purposes=purposes,kind=kind,
-                body=body if isinstance(body,str) else json.dumps(body),source='synthetic:http-bootstrap')
-            return Evidence.objects.filter(case=c,kind=kind).latest('pk')
+            return cc.supply_evidence(a,c.pk,refs,purposes,kind,
+                body if isinstance(body,str) else json.dumps(body),'synthetic:coverage-bootstrap',rev(c))
         # Bootstrap access evidence has no pre-existing source grant dependency.
         for reference in ['register','contract']:
             proof=supply([reference],['access'],'coverage_access','Explicit synthetic source access decision')
             for principal in [a,recipient]:
-                post('grant',reference=reference,principal=principal.pk,permissions=cc.PERMISSIONS,evidence=proof.pk)
+                cc.grant_access(a,c.pk,reference,principal.pk,cc.PERMISSIONS,proof.pk,rev(c))
         self.assertEqual(CoverageAccess.objects.count(),4)
         # Wrong evidence purpose and missing reference permission cannot create private evidence.
         count=Evidence.objects.count()
-        bad=self.client.post(url,dict(action='evidence',revision=rev(c),references=json.dumps(['register']),purposes=['capture'],
-            kind='coverage_decision',body='wrong purpose',source='synthetic:http-bootstrap'))
-        self.assertEqual(bad.status_code,200);self.assertEqual(Evidence.objects.count(),count)
-        bad=self.client.post(url,dict(action='evidence',revision=rev(c),references=json.dumps(['ungranted-reference']),purposes=['capture'],
-            kind='coverage_source',body='{}',source='synthetic:http-bootstrap'))
-        self.assertEqual(bad.status_code,403);self.assertEqual(Evidence.objects.count(),count)
-        # Reuse the incumbent native coverage registration UI, not a parallel customer master.
-        result=self.client.post(f'/cases/{c.pk}/',dict(action='evidence',revision=rev(c),kind='billing_coverage',
-            body='Synthetic authoritative register scope',source='synthetic:http-bootstrap'))
-        self.assertEqual(result.status_code,302)
-        legacy=Evidence.objects.get(case=c,kind='billing_coverage')
-        result=self.client.post(f'/cases/{c.pk}/finance/billing/',dict(action='coverage',revision=rev(c),reference='http-service',
-            customer='http-client',service='http-service',contract='http-contract',currency='NGN',amount_basis='gross_including_tax',
-            from_period='2026-10',to_period='2027-09',completeness='complete',evidence=legacy.pk))
-        self.assertEqual(result.status_code,302);cov=BillingCoverage.objects.get(case=c)
+        with self.assertRaises(ValidationError):
+            supply(['register'],['capture'],'coverage_decision','wrong purpose')
+        self.assertEqual(Evidence.objects.count(),count)
+        with self.assertRaises(PermissionDenied):
+            supply(['ungranted-reference'],['capture'],'coverage_source',{})
+        self.assertEqual(Evidence.objects.count(),count)
+        legacy=native_evidence(a,c,'billing_coverage','Synthetic authoritative register scope')
+        cov=billing.register_coverage(a,c.pk,reference='http-service',customer='http-client',
+            service='http-service',contract='http-contract',currency='NGN',amount_basis='gross_including_tax',
+            from_period='2026-10',to_period='2027-09',completeness='complete',evidence_id=legacy.pk,expected=rev(c))
+        self.assertEqual(BillingCoverage.objects.get(case=c).pk,cov.pk)
         sources={}
         for kind in ['register','contract']:
             payload={'system':'synthetic-existing-it','external_id':'http-'+kind,'external_version':'v1',
@@ -489,11 +491,10 @@ class CoverageHTTPBootstrapTests(TestCase):
             proof=supply([kind],['capture'],'coverage_source',payload)
             if kind=='register':
                 before_count=CoverageSource.objects.count()
-                bad=self.client.post(url,dict(action='capture',revision=rev(c),reference='contract',kind='register',
-                    payload=json.dumps(payload),evidence=proof.pk))
-                self.assertEqual(bad.status_code,200);self.assertEqual(CoverageSource.objects.count(),before_count)
-            post('capture',reference=kind,kind=kind,payload=json.dumps(payload),evidence=proof.pk)
-            sources[kind]=CoverageSource.objects.get(case=c,reference=kind)
+                with self.assertRaises(ValidationError):
+                    cc.capture_source(a,c.pk,'contract','register',payload,proof.pk,rev(c))
+                self.assertEqual(CoverageSource.objects.count(),before_count)
+            sources[kind]=cc.capture_source(a,c.pk,kind,kind,payload,proof.pk,rev(c))
         interpretation=supply(['contract'],['configure'],'coverage_schedule_interpretation',{
             'contract_source_id':sources['contract'].pk,'contract_source_hash':sources['contract'].sha256,
             'mode':'standard_periods','attestation':'source_schedule_matches_cadence','reason':'Synthetic explicit annual supplied period'})
@@ -501,20 +502,22 @@ class CoverageHTTPBootstrapTests(TestCase):
             'schedule_interpretation':{'mode':'standard_periods','attestation':'source_schedule_matches_cadence','evidence_id':interpretation.pk}}
         proof=supply(['register','contract'],['configure'],'coverage_terms',{
             'coverage_id':cov.pk,'register_id':sources['register'].pk,'contract_id':sources['contract'].pk,'terms':payload})
-        post('draft',coverage=cov.pk,register=sources['register'].pk,contract=sources['contract'].pk,
-            implementation=payload['implementation'],review_requirement='none',reviewer='',owner='',
-            schedule_interpretation=json.dumps(payload['schedule_interpretation']),invoice_verification='',evidence=proof.pk)
-        terms=CoverageTerms.objects.get(case=c)
-        decision=supply(['register','contract'],['configure','activate'],'coverage_decision','Synthetic exact supplied interpretation lifecycle decision')
-        post('validate',terms=terms.pk,evidence=decision.pk);post('activate',terms=terms.pk,evidence=decision.pk)
-        post('assess',terms=terms.pk,as_of='2026-11-07');assessment=CoverageAssessment.objects.get(terms=terms)
-        post('investigate',terms=terms.pk,as_of='2026-11-07',process_id='F31')
-        post('request',assessment=assessment.pk,obligation_key=assessment.result['obligations'][0]['key'],recipient_id=recipient.pk)
-        request=cc.CoveragePreparationRequest.objects.get(assessment=assessment)
-        self.client.force_login(recipient)
-        post('receive',request=request.pk,preparation_id='');post('receive',request=request.pk,preparation_id='')
-        self.assertEqual(CoveragePreparationReceipt.objects.count(),1);self.assertEqual(Invoice.objects.count(),0)
-        before=rev(c);self.assertContains(self.client.get(url),'Received for preparation');self.assertEqual(rev(c),before)
+        terms=cc.draft_terms(a,c.pk,cov.pk,sources['register'].pk,sources['contract'].pk,payload,proof.pk,rev(c))
+        decision=supply(['register','contract'],['configure','activate'],'coverage_decision',
+                        'Synthetic exact supplied interpretation lifecycle decision')
+        for state in ('validated','active'):
+            cc.transition(a,c.pk,terms.pk,state,decision.pk,rev(c))
+        assessment=cc.assess(a,c.pk,terms.pk,date(2026,11,7),rev(c))
+        run=agent.investigate(a,c.pk,terms.pk,date(2026,11,7),'F31',rev(c))
+        self.assertEqual(run.result['assessment'],assessment.result)
+        request=cc.request_preparation(a,c.pk,assessment.pk,assessment.result['obligations'][0]['key'],recipient.pk,rev(c))
+        receipt=cc.receive_preparation(recipient,c.pk,request.pk,None,rev(c))
+        before=rev(c)
+        self.assertEqual(cc.receive_preparation(recipient,c.pk,request.pk,None,before).pk,receipt.pk)
+        self.assertEqual(CoveragePreparationReceipt.objects.count(),1)
+        self.assertEqual(Invoice.objects.count(),0)
+        self.assertEqual(cc.receipt_identity(receipt).payload['status'],'received_for_preparation')
+        self.assertEqual(rev(c),before)
         self.assertEqual(CoverageEvidenceScope.objects.count(),Evidence.objects.filter(case=c,kind__startswith='coverage_').count())
         self.assertFalse(public_evidence(Evidence.objects.filter(case=c)).filter(kind__startswith='coverage_').exists())
 
@@ -623,8 +626,7 @@ class CoverageIdentityReviewTests(ContractCoverageTests):
         self.assertFalse(a.result['paid']);self.assertFalse(a.result['debt_waived']);self.assertFalse(a.result['invoice_issued'])
         with self.assertRaises(ValidationError):cc.request_preparation(self.a,self.c.pk,a.pk,'not-an-obligation',self.b.pk,rev(self.c))
         self.assertEqual(Invoice.objects.count(),0)
-        self.client.force_login(self.a)
-        self.assertContains(self.client.get(f'/cases/{self.c.pk}/finance/contract-coverage/'),'Existing debt is not waived')
+        self.assertFalse(cc.current_assessment(self.a,a)['debt_waived'])
 
     def test_no_billing_declaration_exposes_existing_native_invoice_without_erasing_debt(self):
         from decimal import Decimal

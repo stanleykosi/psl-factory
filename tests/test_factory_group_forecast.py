@@ -1,10 +1,10 @@
 """Explicit group intent through existing forecast factory; synthetic sources only."""
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from unittest.mock import patch
 from django.test import TestCase
 from django.core.exceptions import ValidationError, PermissionDenied
-from django.urls import reverse
 from django.utils import timezone
 from apps.workflows import factory, factory_forecast as service
 from apps.workflows.factory_forecast_sources import PROTOCOL,investigation
@@ -66,26 +66,26 @@ class GroupForecastFactoryTests(TestCase):
         from apps.policy.services import resolve
         from apps.identity.models import Grant
         self.start();self.advance();self.client.force_login(self.a)
-        url=reverse('factory_invoice_decision',args=[self.w.pk])
-        self.assertContains(self.client.get(url),'Save group rules for review')
+        url = f'work/{self.w.pk}/forecast/disclosure'
+        detail = factory_api.read(self, f'work/{self.w.pk}/forecast')
+        self.assertIsNotNone(detail['disclosure'])
         base=active_component('D10.audience_projection_rules',self.c)
         previous=reference_values(base)[0]
-        values={'action':'group_rules','work_revision':self.w.revision,'case_revision':rev(self.c),
+        values = {'run_id': self.run.pk, **factory_api.versions(self.w),
             'base_configuration':base.pk,'rows':self.g['rows'],'fields':self.g['fields'],
             'metadata':self.g['metadata'],'recipients':[self.reader.pk],'reviewer_roles':['Finance'],
-            'publisher_roles':['Finance'],'allow_preparer_review':'yes','oracle':self.g['oracle_evidence_id'],
+            'publisher_roles': ['Finance'], 'allow_preparer_review': True, 'oracle': self.g['oracle_evidence_id'],
             'decision':self.c.evidence.filter(kind='policy_decision').first().pk,
             'effective_from':timezone.now().isoformat()}
         before=Configuration.objects.filter(case=self.c).count()
-        self.assertContains(self.client.post(url,{**values,'base_configuration':0}),'disclosure rules changed')
-        invalid=self.client.post(url,{**values,'metadata':['as_of']})
-        self.assertContains(invalid,'currency, accounting basis')
-        self.assertNotContains(invalid,'__all__')
+        factory_api.send(self, url, {**values, 'base_configuration': 0}, status=422)
+        invalid = factory_api.send(self, url, {**values, 'metadata': ['as_of']}, status=422)
+        self.assertNotIn('__all__', str(invalid))
         wrong=evidence(self.a,self.c,'forecast_group_oracle','{}')
         values['case_revision']=rev(self.c)
-        self.assertContains(self.client.post(url,{**values,'oracle':wrong.pk}),'independent expected report differs')
+        factory_api.send(self, url, {**values, 'oracle': wrong.pk}, status=422)
         self.assertEqual(Configuration.objects.filter(case=self.c).count(),before)
-        self.assertRedirects(self.client.post(url,values),url)
+        factory_api.send(self, url, values, status=201)
         successor=Configuration.objects.filter(case=self.c,component='D10.audience_projection_rules').latest('pk')
         self.assertNotEqual(successor.pk,base.pk)
         self.assertEqual(resolve('D10.audience_projection_rules',self.c).configuration.pk,base.pk)
@@ -98,11 +98,11 @@ class GroupForecastFactoryTests(TestCase):
         Grant.objects.filter(case=self.c,user=self.a,action='finance.read').update(active=False)
         with self.assertRaises(PermissionDenied):
             GroupDisclosureForm(self.a,self.c,self.run,base)
-        self.assertEqual(self.client.post(url,values).status_code,404)
+        factory_api.send(self, url, values, status=404)
         Grant.objects.filter(case=self.c,user=self.a,action='finance.read').update(active=True)
         Grant.objects.filter(case=self.c,user=self.a,action='policy.configure').update(active=False)
         values['case_revision']=rev(self.c)
-        self.assertEqual(self.client.post(url,values).status_code,403)
+        factory_api.send(self, url, values, status=403)
 
     def setUp(self):
         # A long acceptance run can cross midnight during one review journey.
@@ -212,22 +212,26 @@ class GroupForecastFactoryTests(TestCase):
     def test_primary_work_console_exact_group_review_and_readonly_get(self):
         self.start();self.advance();self.client.force_login(self.a)
         before=(FactoryAttempt.objects.count(),ForecastBinding.objects.count(),self.w.revision,rev(self.c))
-        url=reverse('factory_invoice_decision',args=[self.w.pk]);response=self.client.get(url)
-        self.assertEqual(response.status_code,200);self.assertContains(response,'Separate group disclosure report')
-        self.assertContains(response,'Decide exact group disclosure and recipients')
-        self.assertContains(response,'Exact group disclosure decision');self.assertContains(response,self.reader.username)
-        self.assertContains(response,'Selected forecast rows')
-        self.assertContains(response,'<td>50</td>',html=True)
-        self.assertNotContains(response,'7391')
-        self.assertContains(response,service.document(self.w).version.payload_sha256)
-        actuals=self.client.get(reverse('factory_work_response',args=[self.w.pk]))
-        self.assertNotContains(actuals,'Exact group disclosure decision')
-        self.assertNotContains(actuals,self.reader.username)
+        url = f'work/{self.w.pk}/forecast'
+        page = factory_api.read(self, url)
+        self.assertEqual(page['stage'], 'group_review')
+        self.assertIn(self.reader.pk, page['disclosure']['recipient_ids'])
+        binding = service.document(self.w)
+        self.assertEqual(page['version_id'], binding.version_id)
+        projected = group_forecast.check_content(binding)
+        self.assertTrue(projected['rows'])
+        self.assertIn('50', json.dumps(projected['rows']))
+        self.assertNotIn('7391', json.dumps(projected))
+        context = group_forecast.review_context(binding.version, self.a, 'Finance', 'approve')
+        self.assertIn(self.reader.pk, context['recipients'])
+        self.assertNotIn(self.reader.username, json.dumps(page['result']))
         self.w.refresh_from_db();self.assertEqual(before,(FactoryAttempt.objects.count(),ForecastBinding.objects.count(),self.w.revision,rev(self.c)))
         b=service.document(self.w)
-        response=self.client.post(url,{'action':'group_review','revision':rev(self.c),'work_revision':self.w.revision,
-            'selected_scenario':self.run.scenario_id,'version':b.version_id,'role':'Finance','verdict':'approve','reason':'Exact artifact and destination reviewed'})
-        self.assertEqual(response.status_code,302)
+        factory_api.send(self, url, {
+            **factory_api.versions(self.w), 'action': 'group_review', 'scenario_id': self.run.scenario_id,
+            'version_id': b.version_id, 'role': 'Finance', 'verdict': 'approve',
+            'reason': 'Exact artifact and destination reviewed',
+        }, status=201)
         self.advance();self.assertEqual(self.w.status,'verified',self.w.finding)
         self.client.force_login(self.reader);self.assertEqual(self.client.get(url).status_code,404)
 
@@ -269,12 +273,14 @@ class GroupForecastFactoryTests(TestCase):
             return result
         self.start();self.advance();self.review();self.advance()
         self.client.force_login(self.a);before=rows()
-        for url in [reverse('factory_detail',args=[self.w.pk]),reverse('finance_forecast',args=[self.c.pk]),reverse('home')]:
-            self.assertEqual(self.client.get(url).status_code,200)
+        factory_api.read(self, f'work/{self.w.pk}')
+        factory_api.read(self, f'work/{self.w.pk}/forecast')
+        factory_api.queue(self, 'needs_me')
         self.assertEqual(rows(),before)
         self.client.force_login(self.reader);before=rows()
-        self.assertEqual(self.client.get(reverse('document_inbox')).status_code,200)
-        self.assertEqual(self.client.get(reverse('factory_detail',args=[self.w.pk])).status_code,404)
+        receipt = PublicationReceipt.objects.get(publication__factory_work=self.w, recipient=self.reader)
+        group_forecast.recipient_access(self.reader, receipt)
+        factory_api.read(self, f'work/{self.w.pk}', status=404)
         self.assertEqual(rows(),before)
 
     def test_group_audience_class_cannot_change_through_correction_restart_or_sql(self):

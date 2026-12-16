@@ -1,3 +1,4 @@
+from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
 from datetime import timedelta
@@ -5,7 +6,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError
 from django.test import TestCase,TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Evidence
 from apps.core.services import add_evidence
@@ -57,7 +57,7 @@ class FactoryArchiveTests(TestCase):
         new={kind:add_evidence(actor,case.pk,kind,'Synthetic revised '+kind,'synthetic:archive').pk for kind in ['plan','costing','sow']}
         prepare_baseline(actor,case.pk,new['plan'],new['costing'],new['sow'],rev(case));work.refresh_from_db()
         self.assertFalse(archive.projection(actor,work)['can_restart'])
-        self.client.force_login(actor);self.assertNotContains(self.client.get(reverse('factory_detail',args=[work.pk])),'Resume stopped archive work')
+        self.assertFalse(factory_api.row(actor, work)['archive']['can_restart'])
         with self.assertRaisesMessage(ValidationError,'Delivery baseline changed'):
             archive.restart(actor,work.pk,work.revision,rev(case),'Cannot restart the obsolete delivery dossier')
         work.refresh_from_db();self.assertEqual(work.status,'cancelled');self.assertEqual(work.budget_used,0)
@@ -73,9 +73,10 @@ class FactoryArchiveTests(TestCase):
         f.work.refresh_from_db()
         self.assertTrue(archive.projection(f.actor,f.work)['can_settle'])
         archive.cancel(f.actor,f.work.pk,f.work.revision);f.work.refresh_from_db();self.assertEqual(f.work.status,'cancelled')
-        self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]))
-        self.assertEqual(page.context['row']['owner'],f.actor.username)
-        self.assertContains(page,'Review a fresh instruction before resuming stopped archive work')
+        self.client.force_login(f.actor)
+        detail = factory_api.read(self, f'work/{f.work.pk}')
+        self.assertEqual(detail['owner'], f.actor.username)
+        self.assertEqual(detail['next_step'], 'Review a fresh instruction before resuming stopped archive work')
         archive.restart(f.actor,f.work.pk,f.work.revision,rev(f.case),'Fresh instruction after expired local worker lease')
         f.work.refresh_from_db();self.assertNotEqual(f.work.source_head_id,original);self.assertFalse(f.work.cancel_requested)
         self.assertEqual(f.work.budget_used,0);self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='archive').exists())
@@ -106,18 +107,21 @@ class FactoryArchiveTests(TestCase):
         f=setup(profile=False);other=get_user_model().objects.create_user(username='ungranted-archive-admin',is_superuser=True)
         value=json.loads(Path('fixtures/factory-archive.json').read_text());value.pop('classification')
         for changes in [{'review_role':'Head of PMO'},{'information_resolver_id':f.actor.pk},{'executor_id':other.pk},
-            {'required_evidence_kinds':['p14_inputs']},{'tokens_per_call':20001},{'physical_purge':True}]:
+            {'required_evidence_kinds':['p14_inputs']},{'max_tokens': 20000, 'tokens_per_call': 20001},{'physical_purge':True}]:
             with self.assertRaises(ValidationError):validate_reference(ARCHIVE_COMPONENT,SimpleNamespace(schema_ref=ARCHIVE_SCHEMA,content=dict(value,**changes)),f.case)
         self.assertEqual(validate_reference(ARCHIVE_COMPONENT,SimpleNamespace(schema_ref=ARCHIVE_SCHEMA,content=value),f.case),value)
 
     def test_source_correction_http_binds_current_project_work_and_exact_public_choices(self):
         f=setup();ready(f);new=f.evidence('test_results','Synthetic current owner-supplied test results')
-        values=dict(f.inventory,test_results=new.pk);self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk])
-        payload={'action':'correct_inventory','revision':f.work.revision,'case_revision':rev(f.case),'reason':'Use the exact current test results',
-            **{'inventory_'+kind:pk for kind,pk in values.items()}}
-        self.assertRedirects(self.client.post(url,payload),url);f.work.refresh_from_db()
+        values = dict(f.inventory, test_results=new.pk)
+        self.client.force_login(f.actor)
+        url = f'work/{f.work.pk}/archive-inventory'
+        payload = {'expected_revision': f.work.revision, 'case_revision': rev(f.case),
+                   'reason': 'Use the exact current test results', 'inventory': values}
+        factory_api.send(self, url, payload)
+        f.work.refresh_from_db()
         self.assertEqual(archive.source(f.work)[1]['inventory'],values)
-        self.assertContains(self.client.post(url,payload),'Stale revision')
+        factory_api.send(self, url, payload, status=409)
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind='archive').exists())
 
     def test_agent_creates_native_index_as_configured_operator_without_archive_approval_or_hypercare_gate(self):
@@ -128,14 +132,20 @@ class FactoryArchiveTests(TestCase):
         for flag in ['external_bytes_verified','external_authenticity_verified','physical_purge_performed','support_handover_received','closure_approved','financial_release_granted','deployment_authorized']:self.assertIs(proof[flag],False)
         self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d,kind__in=['hypercare','closure']).exists())
         self.assertFalse(HumanTask.objects.filter(case=f.case,kind='factory_review').exists())
-        self.client.force_login(f.actor);page=self.client.get(reverse('factory_detail',args=[f.work.pk]))
-        self.assertContains(page,'current archive index matches');self.assertNotContains(page,'Approve archive')
+        self.client.force_login(f.actor)
+        detail = factory_api.read(self, f'work/{f.work.pk}')
+        self.assertEqual(detail['state'], 'verified')
+        self.assertFalse(any(task['can_decide'] for task in detail['tasks']))
 
     def test_capture_and_inventory_correction_before_execution_or_business_rule_configuration(self):
         f=setup(profile=False,known=False);old=f.work.source_head_id;factory.run_until_wait(f.work.pk);f.work.refresh_from_db()
         self.assertEqual(f.work.status,'configuration_needed');self.assertEqual(f.work.budget_used,0)
-        self.client.force_login(f.actor);url=reverse('factory_detail',args=[f.work.pk]);self.assertContains(self.client.get(url),'Not yet provided.')
-        self.assertContains(self.client.get(reverse('factory_create')+'?definition=delivery-archive/v1&case='+str(f.case.pk)),'Start archive work')
+        self.client.force_login(f.actor)
+        panel = factory_api.read(self, f'work/{f.work.pk}/archive-files')
+        self.assertTrue(panel['declared_inventory'])
+        self.assertTrue(all(item['evidence_id'] is None for item in panel['declared_inventory']))
+        choices = factory_api.sources(self, f.case, 'delivery-archive/v1', 'dossier_id')
+        self.assertIn(f.d.pk, [item['id'] for item in choices])
         configure(f);f.inventory={k:f.evidence(k).pk for k in archive.CORE_KINDS}
         archive.correct(f.actor,f.work.pk,f.work.revision,rev(f.case),f.inventory,'Declare exact newly supplied source artifacts')
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();self.assertEqual(f.work.status,'configuration_needed',f.work.finding)
@@ -211,10 +221,13 @@ class FactoryArchiveTests(TestCase):
         reader=get_user_model().objects.create_user(username='synthetic-archive-reader')
         Grant.objects.bulk_create([Grant(case=f.case,user=reader,action=a) for a in ['case.read','delivery.read','factory.read']])
         Grant.objects.filter(case=f.case,user=f.actor,action='factory.start').update(active=False)
-        self.client.force_login(reader);page=self.client.get(reverse('factory_detail',args=[f.work.pk]))
-        self.assertEqual(page.status_code,200);self.assertContains(page,'intake authority');self.assertNotContains(page,'Update declared inventory')
-        self.assertNotContains(page,'Continue eligible work');self.assertTrue(archive.projection(reader,f.work)['readiness_changed'])
-        generic=self.client.get(reverse('case',args=[f.case.pk]));self.assertEqual(list(generic.context['runs']),[])
+        self.client.force_login(reader)
+        row = factory_api.row(reader, f.work)
+        self.assertFalse(row['archive']['can_correct'])
+        self.assertFalse(row['archive']['intake_current'])
+        self.assertFalse(row['can_advance'])
+        self.assertTrue(row['archive']['readiness_changed'])
+        self.assertFalse(factory_api.public_runs(reader, f.case).exists())
 
 
 class FactoryArchiveConcurrencyTests(TransactionTestCase):

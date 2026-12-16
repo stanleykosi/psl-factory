@@ -83,7 +83,6 @@ class PrivateImpactTests(TestCase):
         from apps.policy.ledger_validators import PROJECTION
         from apps.agents.policy_impact import investigate
         from django.test import Client
-        from django.urls import reverse
         f=h.fixture('impact-draft')
         with endpoint():
             receipt=h.extracted(f)
@@ -92,14 +91,14 @@ class PrivateImpactTests(TestCase):
         old=f['native_policy'];new=policy(f,PROJECTION,f['native_rules'])
         a,c=f['actor'],f['case'];row,reviewer,e=self.assessed(a,c,old,new,'finance.ledger_drafts',draft.pk)
         client=Client(enforce_csrf_checks=True);client.force_login(a)
-        url=reverse('policy_impact',args=[c.pk]);self.assertContains(client.get(url),'finance.ledger_drafts')
+        url=f'/api/v1/setup/{c.pk}/policy-impact';self.assertIn('finance.ledger_drafts',client.get(url).json()['available_adapters'])
         self.assertEqual(client.post(url,{}).status_code,403)
-        response=client.get(reverse('policy_impact_assessment',args=[c.pk,row.pk]))
+        response=client.get(f'{url}/{row.pk}')
         self.assertContains(response,'private_draft_requires_revalidation');self.assertNotContains(response,'QB-101')
         run=investigate(a,c.pk,row.pk);self.assertEqual(run['effect_tools'],[])
         self.assertNotIn('QB-101',json.dumps(run))
         Grant.objects.filter(user=a,case=c,action='ledger.private.read').update(active=False)
-        for url in [url,reverse('policy_impact_assessment',args=[c.pk,row.pk]),reverse('policy_impact_records',args=[c.pk,old.pk,'finance.ledger_drafts'])]:
+        for url in [url,f'{url}/{row.pk}',f'{url}/records/{old.pk}/finance.ledger_drafts']:
             response=client.get(url)
             if response.status_code==200:self.assertNotContains(response,'private_draft_requires_revalidation')
             else:self.assertEqual(response.status_code,403)

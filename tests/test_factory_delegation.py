@@ -1,4 +1,6 @@
 """Synthetic bounded invoice delegation; native D05/Finance/task/receipt services."""
+from tests import current_factory_checks as factory_api
+from apps.policy.role_forms import InvoiceDelegationForm
 from copy import deepcopy
 import json,time
 from pathlib import Path
@@ -9,7 +11,6 @@ from django.core.exceptions import PermissionDenied,ValidationError
 from django.test import TestCase,TransactionTestCase,Client,override_settings
 from django.db import close_old_connections
 from concurrent.futures import ThreadPoolExecutor
-from django.urls import reverse
 from django.utils import timezone
 from django.conf import settings
 from apps.identity.models import Grant
@@ -62,13 +63,13 @@ class FactoryDelegationTests(TransactionTestCase):
         self.assertEqual(authority['D05.delegation_rules'],config.pk)
         task=factory.claim_task(delegate,task.pk,task.revision)
         client=Client();client.force_login(delegate)
-        response=client.get(reverse('factory_detail',args=[w.pk]))
-        self.assertContains(response,'Your review authority: configured invoice delegate')
-        self.assertNotContains(response,'maximum_amount');self.assertNotContains(response,'decision_scope')
-        self.assertEqual(next(t for t in response.context['row']['tasks'] if t.pk==task.pk).allowed_verdicts,['approve'])
-        self.assertNotContains(response,'Return for correction');self.assertNotContains(response,'>Reject</button>')
-        self.assertContains(response,'Approve exact packet');self.assertNotContains(response,'<button name="verdict" value="return">')
-        self.assertNotContains(response,'<button name="verdict" value="reject">')
+        detail = factory_api.read(self, f'tasks/{task.pk}', client=client)
+        review = next(item for item in factory_api.row(delegate, w)['tasks'] if item.pk == task.pk)
+        self.assertEqual(review.authority_label, 'Your review authority: configured invoice delegate')
+        self.assertNotIn('maximum_amount', json.dumps(detail))
+        self.assertNotIn('decision_scope', json.dumps(detail))
+        self.assertTrue(detail['task']['can_decide'])
+        self.assertEqual(detail['task']['verdicts'], ['approve'])
         review=factory.decide(delegate,task.pk,task.revision,'approve',f['proof'].pk,'Synthetic delegated exact invoice review')
         self.assertEqual(review.actor_id,delegate.pk);self.assertEqual(review.authority['D05.delegation_rules'],config.pk)
         with TemporaryDirectory() as directory:
@@ -128,34 +129,41 @@ class FactoryDelegationTests(TransactionTestCase):
         legacy['role']='PMO Lead';legacy['delegate_eligibility']['roles']=['PMO Lead']
         config=nominations.draft_delegations(a,case.pk,[record,legacy],f['evidence']['policy_decision'].pk,timezone.now())
         transition(a,config.pk,'validated');transition(a,config.pk,'active')
-        client=Client();client.force_login(a);url=reverse('factory_responsibility',args=[case.pk])
-        response=client.get(url);self.assertContains(response,'Invoice delegates');self.assertContains(response,'Maximum gross invoice amount')
-        form=response.context['invoice_delegation_form'];self.assertEqual(form.initial['source_configuration'],config.pk)
+        self.client.force_login(a)
+        options = factory_api.read(self, f'setup/{case.pk}/delegations/options')
+        self.assertEqual(options['source_configuration'], config.pk)
+        form = InvoiceDelegationForm(a, case)
+        self.assertEqual(form.initial['source_configuration'], config.pk)
         values={'principal':a.pk,'delegate':b.pk,'valid_from':record['valid_from'],'valid_until':record['valid_until'],
             'eligibility_roles':['Finance'],'eligibility_from':record['delegate_eligibility']['valid_from'],'eligibility_until':record['delegate_eligibility']['valid_until'],
             'actions':['approve'],'currency':'NGN','maximum_amount':'90.00','evidence':f['evidence']['policy_decision'].pk,
             'effective_from':timezone.now().isoformat(),'source_configuration':config.pk,'replacement':digest(record)}
-        response=client.post(url,{'action':'invoice_delegation_draft',**{'invoice_delegate-'+k:v for k,v in values.items()}})
-        self.assertEqual(response.status_code,302)
+        form = InvoiceDelegationForm(a, case, values)
+        self.assertTrue(form.is_valid(), form.errors)
+        data = form.cleaned_data
+        nominations.draft_invoice_delegation(a, case.pk, form.record(), data['evidence'].pk,
+                                            data['effective_from'], data['source_configuration'], data['replacement'])
         draft=Configuration.objects.filter(case=case,component='D05.delegation_rules').latest('pk')
         self.assertEqual(draft.states.latest('pk').state,'draft')
         self.assertEqual(resolve('D05.delegation_rules',case).configuration.pk,config.pk)
         new=reference_values(draft);self.assertEqual(new[1],legacy);self.assertEqual(new[0]['decision_scope']['maximum_amount'],'90.00')
         for state in ['validated','active']:
-            self.assertEqual(client.post(url,{'action':'delegation_transition','configuration':draft.pk,'state':state}).status_code,302)
+            self.assertEqual(factory_api.policy_review(self, case, draft, state)['state'], state)
         self.assertEqual(resolve('D05.delegation_rules',case).configuration.pk,draft.pk)
         self.assertFalse(InvoiceReview.objects.exists());self.assertFalse(InvoiceIssue.objects.exists())
 
     def test_unknown_review_mode_is_a_typed_configuration_hold_with_invoice_drafting_available(self):
-        f,b,config,record=configured_delegate();a=f['actor'];case=f['case'];client=Client();client.force_login(a)
-        url=reverse('factory_responsibility',args=[case.pk])
-        data={name:a.pk for name in ['process_owner_id','activity_owner_id','policy_owner_id','governance_resolver_id']}
-        response=client.post(url,{'action':'draft','authority_mode':'','evidence':f['evidence']['policy_decision'].pk,**data})
-        self.assertEqual(response.status_code,302)
+        from apps.policy.factory_routing_validators import METHOD_V2
+
+        f, _, _, _ = configured_delegate()
+        a, case = f['actor'], f['case']
+        data = {name: a.pk for name in ['process_owner_id', 'activity_owner_id', 'policy_owner_id', 'governance_resolver_id']}
+        data.update(definition='pmo-finance/v1', process_id='F30', activity='ACT10', method=METHOD_V2, authority_mode=None)
+        draft_operator_policy(a, case.pk, COMPONENT, data, f['evidence']['policy_decision'].pk, timezone.now())
         draft=Configuration.objects.filter(case=case,component=COMPONENT).latest('pk')
         self.assertIsNone(reference_values(draft)[0]['authority_mode'])
         transition(a,draft.pk,'validated');transition(a,draft.pk,'active')
-        self.assertContains(client.get(url),'Invoice review rule: Not decided')
+        self.assertIsNone(reference_values(resolve(COMPONENT, case).configuration)[0]['authority_mode'])
         factory.run_until_wait(f['work'].pk);f['work'].refresh_from_db()
         self.assertEqual(f['work'].status,'owner_needed');self.assertIsNotNone(f['work'].invoice_id)
         self.assertFalse(InvoiceReview.objects.exists());self.assertFalse(InvoiceIssue.objects.exists())
@@ -207,18 +215,14 @@ class FactoryDelegationTests(TransactionTestCase):
             nominations.draft_invoice_delegation(a,case.pk,record,f['evidence']['policy_decision'].pk,timezone.now(),config.pk,digest(record))
         self.assertEqual(Configuration.objects.filter(case=case,component='D05.delegation_rules').count(),count)
         Grant.objects.filter(case=case,user=a,action='policy.read').update(active=False)
-        response=client.get(reverse('factory_responsibility',args=[case.pk]))
-        self.assertEqual(response.status_code,200);self.assertFalse(response.context['invoice_delegation_form'].source_available)
-        # Workspace nominees remain visible under their separate authority. The
-        # private delegation source, its values and lifecycle must be absent.
-        self.assertEqual(response.context['invoice_delegation_form'].current_scopes,[])
-        self.assertEqual(response.context['delegation_versions'],[])
-        self.assertNotContains(response,'Maximum gross invoice amount')
-        self.assertNotContains(response,'Current invoice delegation rules')
-        self.assertNotContains(response,'name="invoice_delegate-source_configuration"')
-        self.assertNotContains(response,'name="action" value="delegation_transition"')
-        response=client.post(reverse('factory_responsibility',args=[case.pk]),{'action':'delegation_transition','configuration':config.pk,'state':'revoked'})
-        self.assertEqual(response.status_code,403)
+        form = InvoiceDelegationForm(a, case)
+        self.assertFalse(form.source_available)
+        self.assertEqual(form.current_scopes, [])
+        self.assertIsNone(form.initial['source_configuration'])
+        denied = factory_api.read(self, f'setup/{case.pk}/delegations/options', client=client, status=404)
+        self.assertNotIn('maximum_amount', json.dumps(denied))
+        self.assertNotIn('source_configuration', denied)
+        factory_api.policy_review(self, case, config, 'revoked', client=client, status=403)
 
     def test_original_lost_response_is_recovered_after_delegate_revocation_without_new_delivery(self):
         from apps.finance.models import InvoiceJob

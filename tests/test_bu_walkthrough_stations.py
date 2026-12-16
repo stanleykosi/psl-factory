@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.finance.bu_models import BUReport, BUWork
 from apps.workflows import factory, factory_bu as bu, factory_progress
@@ -34,7 +33,7 @@ class BUWalkthroughStationTests(TestCase):
         def inspect_during_claim(seconds):
             self.assertEqual(seconds, seed.OBSERVATION_SECONDS)
             self.assertContains(self.client.get(path), label)
-            self.assertNotContains(self.client.get(reverse('factory_invoice_decision', args=[work.pk])), label)
+            self.assertNotContains(self.client.get(sample['recovery_path']), label)
             claim = FactoryAttempt.objects.get(activity__work=work, activity__kind='ACT03', phase='started')
             self.assertFalse(FactoryAttempt.objects.filter(activity=claim.activity, phase='observed').exists())
             self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
@@ -74,16 +73,16 @@ class BUWalkthroughStationTests(TestCase):
         sample = seed.prepare('return')
         work = FactoryWork.objects.get(pk=sample['work'])
         original = bu.result(work)
-        decision = sample['path']
+        decision = sample['path'] + '/reviews'
         pending = FactoryProgress.objects.get(work=work)
 
         def review(item, verdict, evidence, key):
             response = self.client.post(decision, {
-                'action': 'review', 'revision': work.revision, 'case_revision': rev(work.case),
+                'kind': 'business_unit', 'expected_revision': work.revision, 'case_revision': rev(work.case),
                 'work_id': item.pk, 'purpose': item.kind, 'verdict': verdict, 'operation_key': key,
                 'evidence_id': evidence,
-            })
-            self.assertRedirects(response, decision, fetch_redirect_response=False)
+            }, content_type='application/json')
+            self.assertEqual(response.status_code, 200, response.content)
 
         with self.assertRaisesMessage(RuntimeError, 'independent browser return'):
             seed.prepare_replacement(work.pk)
@@ -96,15 +95,15 @@ class BUWalkthroughStationTests(TestCase):
         self.assertEqual(replacement.reference, prior_rule.reference)
         self.assertNotEqual(replacement.payload['weights'], prior_rule.payload['weights'])
         self.assertFalse(replacement.reviews.exists())
-        response = self.client.post(sample['recovery_path'], {
-            'action': 'correct', 'revision': work.revision, 'case_revision': rev(work.case), 'mode': 'staff',
-            'payroll_id': replacement.payroll_id, 'rule_ids': [replacement.pk], 'reason': 'Select the corrected exception.',
-        })
-        self.assertRedirects(response, sample['recovery_path'], fetch_redirect_response=False)
+        bu.correct(self.reviewer, work.pk, work.revision, rev(work.case), {
+            'mode': 'staff', 'payroll_id': replacement.payroll_id, 'rule_ids': [replacement.pk],
+            'source_id': None, 'comparison': None,
+        }, 'Select the corrected exception.')
         work.refresh_from_db()
         self.assertIsNone(bu.result(work))
         self.assertEqual(bu.report(work)['stage'], 'source_review')
-        self.assertContains(self.client.get(decision), 'Review exception rule')
+        subjects = self.client.get(sample['recovery_path']).json()['review_subjects']
+        self.assertIn(replacement.pk, [row['id'] for row in subjects if replacement.kind in row['purposes']])
         review(replacement, 'approve', staged['proof'], 'synthetic-replacement-rule-approve')
 
         for _ in range(15):

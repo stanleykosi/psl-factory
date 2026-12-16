@@ -7,7 +7,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError,connections,close_old_connections
 from django.test import TransactionTestCase
-from django.urls import reverse
 from apps.finance import preparation_continuation as service, fixed_charge as fixed, contract_coverage as cc, invoices, invoice_delivery, billing
 from apps.finance.models import CoveragePreparationContinuation as Continuation, CoveragePreparationReceipt, CoverageNativePreparation, BillingPreparation, InvoiceIssue, InvoiceReview
 from apps.identity.models import Grant
@@ -170,14 +169,13 @@ class PreparationContinuationTests(PreparationContinuationFixture,FixedContractB
             cur.execute('SELECT psl_fixed_preparation_current(%s)',[p.pk]);self.assertFalse(cur.fetchone()[0])
 
 
-    def test_continuation_native_http_is_private_and_get_is_read_only(self):
+    def test_continuation_is_private_and_read_only_after_assignment(self):
         request,charge,p=self.prepared();d=self.recipient();proof,body=self.continuation_proof(request,d)
-        self.client.force_login(self.a);url=reverse('finance_contract_coverage',args=[self.c.pk])
-        response=self.client.post(url,{'action':'continue_preparation','revision':rev(self.c),'request':request.pk,
-            'assessment':body['assessment'],'recipient_id':d.pk,'evidence':proof.pk,'reason':body['reason']})
-        self.assertEqual(response.status_code,302);self.assertEqual(Continuation.objects.count(),1)
-        before=rev(self.c);response=self.client.get(url);self.assertEqual(response.status_code,200)
-        self.assertContains(response,'Continue acknowledged Finance work');self.assertEqual(rev(self.c),before)
+        route = service.assign(self.a, self.c.pk, request.pk, body['assessment'], d.pk, proof.pk, body['reason'], rev(self.c))
+        self.assertEqual(Continuation.objects.count(), 1)
+        before = rev(self.c)
+        self.assertEqual(service.access(d, route, current=True).pk, route.pk)
+        self.assertEqual(rev(self.c), before)
         self.assertFalse(public_evidence(Evidence.objects.all()).filter(pk=proof.pk).exists())
         run=agent.investigate_charge(d,self.c.pk,charge.pk,rev(self.c))
         self.assertEqual(run.result['work_route']['reusable_preparations'],[p.pk])

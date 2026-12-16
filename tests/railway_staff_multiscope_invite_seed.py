@@ -7,7 +7,6 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -85,7 +84,7 @@ def prepare(manager):
     first, second = cases
     invites = StaffInvitation.objects.filter(case__in=cases).count()
     return {'authority': current.pk, 'manager': manager.pk, 'first': str(first.pk), 'second': str(second.pk),
-            'form': reverse('staff_invites', args=[first.pk]), 'additional_field': f'profile_{second.pk.hex}',
+            'form': f'/api/v1/setup/{first.pk}/invitations',
             'profiles': [profile['key'] for profile in PROFILES], 'recipient': RECIPIENT, 'existing_invitations': invites,
             'preserved_original_admission': before is not None}
 

@@ -3,13 +3,11 @@
 import json
 import os
 from functools import partial
-from urllib.parse import urlencode
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import add_evidence, event
@@ -124,9 +122,7 @@ def prepare(invitation_id, user_id):
     details = {key: value for key, value in marker.data.items() if key not in identities}
     return {'case': str(case.pk), 'preparer': maker.username, 'reference': reference, **details,
             'existing_work': work.values_list('pk', flat=True).first(),
-            'start_path': reverse('factory_create') + '?' + urlencode({'definition': flow.DEFINITION, 'case': case.pk}),
-            'asset_path': reverse('ppe', args=[case.pk]), 'evidence_path': reverse('case', args=[case.pk]),
-            'policy_path': reverse('policy', args=[case.pk])}
+            'start_path': '/api/v1/work', 'asset_path': f'/api/v1/projects/{case.pk}/asset-registers'}
 
 
 def run(invitation_id, user_id):

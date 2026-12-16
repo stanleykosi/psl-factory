@@ -5,8 +5,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError
-from django.test import TestCase,Client
-from django.urls import reverse
+from django.test import TestCase
 from apps.core.models import Audit
 from apps.identity.models import Grant
 from apps.finance import payments
@@ -67,17 +66,11 @@ class PaymentGuardTests(TestCase):
         self.assertEqual(pilot_guards.check(self.actor,self.case,self.g())['findings'],[{'code':'native_authority_denied'}])
         with self.assertRaises(PermissionDenied):payments.assess(self.actor,self.case.pk,self.d.pk,self.cov.pk,rev(self.case))
 
-    def test_ui_review_agent_and_policy_successor_invalidate_without_business_effect(self):
+    def test_review_agent_and_policy_successor_invalidate_without_business_effect(self):
         from apps.agents.pilot import investigate
         configure(self.actor,self.case,self.cov,self.approver,components=[DENOMINATOR,FUNDS])
-        contract,value=contract_payload(self.actor,self.case,self.g());d=value['deployment']
-        client=Client(enforce_csrf_checks=True);client.force_login(self.actor)
-        url=reverse('pilot_bindings',args=[self.case.pk,contract.pk]);self.assertContains(client.get(url),'Exact billing coverage')
-        self.assertEqual(client.post(url,{}).status_code,403)
-        response=client.post(url,dict(operation='payment.assess',participant=self.actor.pk,expected_revision=rev(self.case),dossier_id=self.d.pk,coverage_id=self.cov.pk,
-            deployment_ref=d['ref'],revision=d['revision'],web_key_ref=d['web_key_ref'],worker_key_ref=d['worker_key_ref'],families=d['families'],freshness_seconds=d['freshness_seconds'],
-            csrfmiddlewaretoken=client.cookies['csrftoken'].value,**d['expected']))
-        self.assertEqual(response.status_code,302);binding=PilotBinding.objects.get()
+        contract,value=contract_payload(self.actor,self.case,self.g())
+        binding=pilot_bindings.configure(self.actor,self.case.pk,contract.pk,value)
         reviewer=get_user_model().objects.create_user(username='assessment-reviewer')
         Grant.objects.bulk_create([Grant(user=reviewer,case=self.case,action=k) for k in Grant.objects.filter(user=self.actor,case=self.case).values_list('action',flat=True)])
         pilot_bindings.review(reviewer,self.case.pk,binding.pk,'accept','Native assessment evidence only')

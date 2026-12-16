@@ -6,7 +6,6 @@ from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError,IntegrityError
 from django.test import TestCase,TransactionTestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 from apps.agents.models import AgentRun
 from apps.core.models import Evidence
@@ -27,34 +26,45 @@ class FactoryRFPTests(TestCase):
     def setUpTestData(cls):cls.data=helpers.configured()
 
     def test_final_review_page_has_bounded_pure_reads_and_rechecks_source_authority(self):
-        from time import monotonic
+        from apps.documents.controlled import review_version, reserve_publication
+
         f = self.data
         work = helpers.start(f)
-        response, document = helpers.reviewed_document(f, work)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        response = helpers.response_review(f, work)
+        helpers.costing_review(f, response)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        document = factory_rfp.document_for(work, f['value'])
+        self.assertIsNotNone(document, work.finding)
+        self.assertFalse(document.reviews.exists())
         self.client.force_login(f['actor'])
-        url = reverse('factory_detail', args=[work.pk])
+        url = f'/api/v1/work/{work.pk}/bid-review'
         before = (RFPReview.objects.count(), ControlledReview.objects.count(), Publication.objects.count())
-        started = monotonic()
         with CaptureQueriesContext(connection) as queries:
             page = self.client.get(url)
-        print(f'PSL_RFP_FINAL_REVIEW_QUERIES={len(queries)} SECONDS={monotonic() - started:.3f}')
-        from collections import Counter
-        import re
-        tables = Counter(match.group(1) for query in queries
-                         if (match := re.search(r'FROM "([^"]+)"', query['sql'])))
-        print(f'PSL_RFP_READ_TABLE_COUNTS={tables.most_common(12)}')
-        self.assertEqual(page.status_code, 200)
-        self.assertContains(page, document.document.title)
+        self.assertEqual(page.status_code, 200, page.content)
+        choices = page.json()['decisions']
+        self.assertTrue(any(row['kind'] == 'document' and row['target'] == document.pk
+                            and 'approve' in row['verdicts'] for row in choices))
+        self.assertEqual(page.json()['document_preview'], [
+            {'heading': section['heading'], 'text': section['text']} for section in document.payload['sections']])
         self.assertLessEqual(len(queries), 1000)
         self.assertEqual(before, (RFPReview.objects.count(), ControlledReview.objects.count(), Publication.objects.count()))
 
-        Grant.objects.filter(case=f['case'], user=f['actor'], action='rfp.contribute:Engineering').update(active=False)
+        engineering = Grant.objects.get(case=f['case'], user=f['actor'], action='rfp.contribute:Engineering')
+        Grant.objects.filter(pk=engineering.pk).update(active=False)
         page = self.client.get(url)
         self.assertEqual(page.status_code, 200)
-        self.assertNotContains(page, 'Approve exact Document')
+        self.assertFalse(page.json()['decisions'])
+        self.assertFalse(page.json()['document_preview'])
         with self.assertRaises(PermissionDenied):
             rfp.current_response(f['case'], response.pk)
-        from apps.documents.controlled import reserve_publication
+        Grant.objects.filter(pk=engineering.pk).update(active=True)
+        review_version(f['actor'], f['case'].pk, document.pk, 'approve', 'Approved current bid', rev(f['case']))
+        self.assertFalse(self.client.get(url).json()['document_preview'])
+        Grant.objects.filter(pk=engineering.pk).update(active=False)
         with self.assertRaises((PermissionDenied, ValidationError)):
             reserve_publication(f['actor'], f['case'].pk, document.pk, rev(f['case']))
         self.assertFalse(Publication.objects.exists())
@@ -126,9 +136,13 @@ class FactoryRFPTests(TestCase):
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified')
         self.client.force_login(f['actor'])
-        page = self.client.get(reverse('factory_detail', args=[work.pk]))
-        for text in ['Verified outcome', 'Reviewed response', 'Delivered client response', 'No action required']:
-            self.assertContains(page, text)
+        url = f'/api/v1/work/{work.pk}'
+        handoff = self.client.get(url + '/bid-outcomes').json()
+        self.assertEqual(handoff['handoff']['kind'], 'route_a')
+        self.assertFalse(handoff['handoff']['baseline_imported'])
+        self.assertEqual(handoff['outcome']['submission_id'], submission.pk)
+        self.assertEqual(handoff['submissions'][0]['receipt_ids'], submission.receipt_ids)
+        self.assertFalse(self.client.get(url + '/bid-review').json()['decisions'])
 
 
     def test_new_price_requires_fresh_response_reviews_and_reaches_submission(self):
@@ -223,7 +237,7 @@ class FactoryRFPTests(TestCase):
         self.assertFalse(disposition.snapshot['baseline_imported']);self.assertFalse(Baseline.objects.exists())
         self.assertTrue(factory_rfp.verify(work)['verified'])
         self.assertEqual(work.actor_id,starter);self.assertGreater(work.budget_used,spent)
-        self.assertEqual(work.budget_limit,30000)
+        self.assertEqual(work.budget_limit, f['value']['max_tokens'])
         counts=(RFPResponse.objects.count(),RFPReview.objects.count(),CommercialDecision.objects.count(),PublicationReceipt.objects.count())
         factory.run_until_wait(work.pk)
         self.assertEqual(counts,(RFPResponse.objects.count(),RFPReview.objects.count(),CommercialDecision.objects.count(),PublicationReceipt.objects.count()))
@@ -254,44 +268,45 @@ class FactoryRFPTests(TestCase):
         work.refresh_from_db()
         submission = RFPSubmission.objects.get(response=response)
         self.client.force_login(f['actor'])
-        url = reverse('factory_work_response', args=[work.pk])
-        reminder_field = 'Internal reminder time'
-        self.assertContains(self.client.get(url, {'outcome': 'unknown'}), 'Use original verified submission')
-        self.assertContains(self.client.get(url, {'outcome': 'pending'}), reminder_field)
-        self.assertContains(self.client.get(url, {'outcome': 'lost'}), 'Customer reason and notes')
-        self.assertNotContains(self.client.get(url, {'outcome': 'won'}), reminder_field)
+        url = f'/api/v1/work/{work.pk}/rfp-outcome'
+        read = f'/api/v1/work/{work.pk}/bid-outcomes'
+        panel = self.client.get(read).json()
+        self.assertEqual([row['id'] for row in panel['submissions']], [submission.pk])
+        self.assertIsNone(panel['outcome'])
+        self.assertIn('Client', panel['roles'])
         now = timezone.localtime()
         check_on = now.date() + timedelta(days=3)
-        data = {'action': 'outcome', 'revision': work.revision, 'case_revision': rev(f['case']), 'target': submission.pk,
-                'role': 'Client', 'observed_at': now.isoformat(), 'note': 'Synthetic customer response check',
-                'followup_on': check_on.isoformat(), 'verdict': 'pending'}
-        invalid = self.client.post(url, data)
-        self.assertContains(invalid, 'Choose the evidence for the customer response')
-        self.assertContains(invalid, str(check_on))
+
+        def record(verdict, evidence_id=None, *, status=200, **options):
+            work.refresh_from_db()
+            data = {'expected_revision': work.revision, 'case_revision': rev(f['case']),
+                    'submission_id': submission.pk, 'role': 'Client', 'observed_at': now.isoformat(),
+                    'note': 'Synthetic customer response check', 'verdict': verdict,
+                    'evidence_id': evidence_id, **options}
+            result = self.client.post(url, data, content_type='application/json')
+            self.assertEqual(result.status_code, status, result.content)
+            if status == 200:
+                current = self.client.get(read).json()['outcome']
+                self.assertEqual((current['result'], current['submission_id']), (verdict, submission.pk))
+                self.assertEqual(current['followup_on'], options.get('followup_on'))
+                return current
+
+        record('pending', followup_on=check_on.isoformat(), status=422)
         self.assertFalse(submission.outcomes.exists())
-        result = self.client.post(url, {**data, 'verdict': 'unknown'}, follow=True)
-        self.assertContains(result, 'Customer outcome unconfirmed')
-        self.assertContains(result, 'Next customer check')
+        record('unknown', followup_on=check_on.isoformat())
         initial = submission.outcomes.get()
         self.assertIsNone(initial.evidence_id)
         self.assertEqual(initial.followup_on, check_on)
-        work.refresh_from_db()
-        result = self.client.post(url, {**data, 'revision': work.revision, 'case_revision': rev(f['case']),
-                                      'evidence': f['evidence']['rfp_outcome'].pk}, follow=True)
-        self.assertContains(result, 'Customer decision pending')
+        proof = f['evidence']['rfp_outcome'].pk
+        record('pending', proof, followup_on=check_on.isoformat())
         self.assertEqual(submission.outcomes.count(), 2)
         self.assertFalse(RFPDisposition.objects.exists())
 
-        work.refresh_from_db()
-        confirmed = {**data, 'revision': work.revision, 'case_revision': rev(f['case']),
-                     'evidence': f['evidence']['rfp_outcome'].pk, 'followup_on': '', 'award_amount': '101.25'}
-        invalid = self.client.post(url, {**confirmed, 'verdict': 'won'})
-        self.assertContains(invalid, 'with its three-letter currency')
-        invalid = self.client.post(url, {**confirmed, 'verdict': 'lost', 'award_currency': 'NGN'})
-        self.assertContains(invalid, 'only for a won bid')
-        result = self.client.post(url, {**confirmed, 'verdict': 'won', 'award_currency': 'NGN'}, follow=True)
-        self.assertContains(result, 'Amount stated in the award')
-        self.assertContains(result, 'NGN 101.25')
+        record('won', proof, award_amount='101.25', status=422)
+        record('lost', proof, award_amount='101.25', award_currency='NGN', status=422)
+        self.assertEqual(submission.outcomes.count(), 2)
+        result = record('won', proof, award_amount='101.25', award_currency='NGN')
+        self.assertEqual((Decimal(result['award_amount']), result['award_currency']), (Decimal('101.25'), 'NGN'))
         latest = submission.outcomes.latest('pk')
         self.assertEqual((latest.award_amount, latest.award_currency), (Decimal('101.25'), 'NGN'))
         with self.assertRaises(IntegrityError), transaction.atomic():
@@ -401,28 +416,28 @@ class FactoryRFPTests(TestCase):
 
     def test_primary_response_decision_uses_native_review_and_rejects_stale_csrf_and_revoked_grants(self):
         from django.test import Client
-        from django.urls import reverse
         f=self.data;work=helpers.start(f);factory.run_until_wait(work.pk);work.refresh_from_db()
         response=factory_rfp.response_for(work)
         self.assertIsNotNone(response,work.finding)
         self.client.force_login(f['actor'])
-        url=reverse('factory_detail',args=[work.pk])+'?queue=decisions&q=Synthetic'
-        self.assertEqual(self.client.get(url).status_code,200)
-        payload={'action':'response','revision':work.revision,'case_revision':rev(f['case']),'target':response.pk,
-            'role':'PMO Lead','verdict':'approve','evidence':f['evidence']['policy_decision'].pk,'note':'Actual human review through operator console'}
+        url=f'/api/v1/work/{work.pk}/reviews'
+        payload={'kind':'bid','subject':'response','expected_revision':work.revision,
+            'case_revision':rev(f['case']),'target_id':response.pk, 'role':'PMO Lead','verdict':'approve',
+            'evidence_id':f['evidence']['policy_decision'].pk,'note':'Actual human review through operator console'}
         csrf=Client(enforce_csrf_checks=True);csrf.force_login(f['actor'])
-        self.assertEqual(csrf.post(url,payload).status_code,403)
+        self.assertEqual(csrf.post(url,payload,content_type='application/json').status_code,403)
         self.assertFalse(RFPReview.objects.exists())
-        self.assertRedirects(self.client.post(url,payload),url)
+        accepted=self.client.post(url,payload,content_type='application/json')
+        self.assertEqual(accepted.status_code,200,accepted.content)
         review=RFPReview.objects.get(response=response,role='PMO Lead')
         self.assertEqual(review.actor_id,f['actor'].pk);self.assertEqual(review.verdict,'approve')
         self.assertEqual(review.evidence_id,f['evidence']['policy_decision'].pk)
-        self.assertContains(self.client.post(url,payload),'STALE_VERSION')
+        self.assertEqual(self.client.post(url,payload,content_type='application/json').status_code,409)
         self.assertEqual(RFPReview.objects.count(),1)
         work.refresh_from_db()
         Grant.objects.filter(case=f['case'],user=f['actor'],action='rfp.review').update(active=False)
-        denied=dict(payload,revision=work.revision,case_revision=rev(f['case']),role='Engineering Lead')
-        self.assertEqual(self.client.post(url,denied).status_code,403)
+        denied=dict(payload,expected_revision=work.revision,case_revision=rev(f['case']),role='Engineering Lead')
+        self.assertEqual(self.client.post(url,denied,content_type='application/json').status_code,403)
         self.assertEqual(RFPReview.objects.count(),1)
 
 

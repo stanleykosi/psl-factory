@@ -5,7 +5,6 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.upload_text import extract
@@ -52,11 +51,10 @@ class FreshBidStartFixtureTests(TestCase):
         self.assertFalse(recorder.is_staff or recorder.is_superuser or recorder.has_usable_password())
 
         self.client.force_login(recorder)
-        self.assertContains(self.client.get(reverse('factory_intake')), 'Log a received bid')
-        form = self.client.get(sample['entry'])
+        form = self.client.get('/api/v1/received-bids/organisations')
         self.assertContains(form, seed.TENANT)
         self.assertNotContains(form, existing.tenant)
-        self.assertContains(form, 'Attach the bid document')
+        self.assertEqual(len(form.json()['items']), 1)
         attachment = seed.sample_document()
         self.assertEqual(attachment, seed.sample_document())
         source = extract(sample['file_name'], attachment)

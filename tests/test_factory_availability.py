@@ -1,11 +1,12 @@
 """Synthetic configured absence uses actual native authority, decisions and receipts."""
+from tests import current_factory_checks as factory_api
+from apps.policy.availability_forms import ReviewerAvailabilityForm
 from copy import deepcopy
 import json,time
 from pathlib import Path
 from datetime import timedelta
 from tempfile import TemporaryDirectory
-from django.test import TestCase,TransactionTestCase,Client,override_settings
-from django.urls import reverse
+from django.test import TestCase,TransactionTestCase,override_settings
 from django.utils import timezone
 from django.core.exceptions import ValidationError,PermissionDenied
 from apps.policy.operator_drafts import draft_operator_policy
@@ -111,18 +112,23 @@ class FactoryAvailabilityTests(TransactionTestCase):
     def test_scoped_owner_form_preserves_other_windows_and_requires_activation(self):
         from apps.finance.billing import digest
         f,b,_,_=configured_delegate();value,_=configure_availability(f,b);a=f['actor'];case=f['case'];old=active_component(AVAILABILITY,case)
-        client=Client();client.force_login(a);url=reverse('factory_responsibility',args=[case.pk])
-        response=client.get(url);self.assertContains(response,'Reviewer availability');self.assertContains(response,'Confirmed available window required')
-        form=response.context['reviewer_availability_form'];self.assertEqual(form.initial['source_configuration'],old.pk)
+        from apps.policy.reviewer_availability import draft_record
+
+        self.client.force_login(a)
+        form = ReviewerAvailabilityForm(a, case)
+        self.assertEqual(form.initial['source_configuration'], old.pk)
         r=value['records'][1];data={'principal':b.pk,'status':'unavailable','valid_from':r['valid_from'],'valid_until':r['valid_until'],
             'evidence':f['evidence']['policy_decision'].pk,'effective_from':timezone.now().isoformat(),'source_configuration':old.pk,'replacement':digest(r)}
-        response=client.post(url,{'action':'availability_draft',**{'reviewer_availability-'+k:v for k,v in data.items()}})
-        self.assertEqual(response.status_code,302)
+        form = ReviewerAvailabilityForm(a, case, data)
+        self.assertTrue(form.is_valid(), form.errors)
+        clean = form.cleaned_data
+        draft_record(a, case.pk, form.record(), clean['evidence'].pk, clean['effective_from'],
+                     clean['source_configuration'], clean['replacement'])
         c=Configuration.objects.filter(case=case,component=AVAILABILITY).latest('pk')
         self.assertEqual(c.states.latest('pk').state,'draft');self.assertEqual(active_component(AVAILABILITY,case).pk,old.pk)
         new=reference_values(c)[0];self.assertEqual(new['records'][0],value['records'][0]);self.assertEqual(new['records'][1]['status'],'unavailable')
         for state in ['validated','active']:
-            self.assertEqual(client.post(url,{'action':'availability_transition','configuration':c.pk,'state':state}).status_code,302)
+            self.assertEqual(factory_api.policy_review(self, case, c, state)['state'], state)
         self.assertEqual(active_component(AVAILABILITY,case).pk,c.pk);self.assertFalse(InvoiceReview.objects.exists())
 
     def test_stale_sources_and_lost_private_source_access_cannot_copy_or_transition_windows(self):
@@ -133,16 +139,26 @@ class FactoryAvailabilityTests(TransactionTestCase):
         with self.assertRaisesMessage(ValidationError,'STALE_VERSION'):
             draft_record(f['actor'],f['case'].pk,value['records'][1],f['evidence']['policy_decision'].pk,timezone.now(),old.pk,digest(value['records'][1]))
         Grant.objects.filter(case=f['case'],user=f['actor'],action='policy.read').update(active=False)
-        client=Client();client.force_login(f['actor']);url=reverse('factory_responsibility',args=[f['case'].pk]);response=client.get(url)
-        self.assertEqual(response.status_code,200);self.assertFalse(response.context['reviewer_availability_form'].source_available)
-        self.assertEqual(response.context['availability_versions'],[]);self.assertNotContains(response,'name="reviewer_availability-source_configuration"')
-        self.assertEqual(client.post(url,{'action':'availability_transition','configuration':old.pk,'state':'revoked'}).status_code,403)
+        self.client.force_login(f['actor'])
+        form = ReviewerAvailabilityForm(f['actor'], f['case'])
+        self.assertFalse(form.source_available)
+        self.assertIsNone(form.initial['source_configuration'])
+        self.assertEqual(form.current_records, [])
+        factory_api.read(self, f"setup/{f['case'].pk}/policy-configurations",
+                         query={'component': AVAILABILITY}, status=403)
+        factory_api.policy_review(self, f['case'], old, 'revoked', status=403)
 
     def test_legacy_form_post_cannot_silently_remove_required_availability(self):
-        f,b,_,_=configured_delegate();configure_availability(f,b);a=f['actor'];client=Client();client.force_login(a)
-        data={k:a.pk for k in ['process_owner_id','activity_owner_id','policy_owner_id','governance_resolver_id']}
-        response=client.post(reverse('factory_responsibility',args=[f['case'].pk]),dict(data,action='draft',authority_mode='direct_or_configured_delegate',evidence=f['evidence']['policy_decision'].pk))
-        self.assertEqual(response.status_code,302)
+        f, b, _, _ = configured_delegate()
+        _, source = configure_availability(f, b)
+        self.client.force_login(f['actor'])
+        # Owner-only updates cannot be accepted as a full policy envelope.
+        data = {k: f['actor'].pk for k in ['process_owner_id', 'activity_owner_id', 'policy_owner_id', 'governance_resolver_id']}
+        factory_api.send(self, f"setup/{f['case'].pk}/policy-configurations", {
+            'case_revision': source.case.revision,
+            'envelope': {'component_id': source.component, 'value': data},
+        }, status=422)
+        self.assertEqual(active_component(source.component, f['case']).pk, source.pk)
         value=reference_values(Configuration.objects.filter(case=f['case'],component='OPS.factory_finance_responsibility').latest('pk'))[0]
         self.assertEqual(value['method'],'native_finance_single_review/v3');self.assertEqual(value['availability_mode'],'current_window_required')
 
@@ -170,21 +186,25 @@ class FactoryAvailabilityTests(TransactionTestCase):
         current=nominations.draft_delegations(a,case.pk,[record],f['evidence']['policy_decision'].pk,timezone.now())
         transition(a,current.pk,'validated');transition(a,current.pk,'active')
         Grant.objects.filter(user=a,case=origin,action='policy.read').update(active=False)
-        client=Client();client.force_login(a);url=reverse('factory_responsibility',args=[case.pk]);response=client.get(url)
-        self.assertEqual(response.status_code,200);self.assertTrue(response.context['reviewer_availability_form'].source_available)
-        self.assertNotIn(private_availability.pk,[c.pk for c in response.context['availability_versions']])
-        self.assertTrue(response.context['invoice_delegation_form'].source_available)
-        self.assertNotIn(private_delegation.pk,[c.pk for c in response.context['delegation_versions']])
-        for config,action in [(private_availability,'availability_transition'),(private_delegation,'delegation_transition')]:
-            self.assertEqual(client.post(url,{'action':action,'configuration':config.pk,'state':'revoked'}).status_code,403)
+        from apps.policy.role_forms import InvoiceDelegationForm
+
+        self.client.force_login(a)
+        self.assertTrue(ReviewerAvailabilityForm(a, case).source_available)
+        self.assertTrue(InvoiceDelegationForm(a, case).source_available)
+        for config in (private_availability, private_delegation):
+            versions = factory_api.read(self, f'setup/{case.pk}/policy-configurations',
+                                        query={'component': config.component})
+            self.assertNotIn(config.pk, [item['id'] for item in versions['items']])
+            factory_api.policy_review(self, case, config, 'revoked', status=403)
 
     def test_availability_change_after_claim_requires_current_routing_without_history_rewrite(self):
         f,b,_,_=configured_delegate();value,_=configure_availability(f,b);w=f['work'];factory.run_until_wait(w.pk)
         task=HumanTask.objects.get(kind='factory_review',status='open');task=factory.claim_task(b,task.pk,task.revision);original=deepcopy(task.context)
         value['records'][1]['status']='unavailable';availability_successor(f,value)
         with self.assertRaises((ValidationError,PermissionDenied)):factory.decide(b,task.pk,task.revision,'approve',f['proof'].pk,'Must not approve after absence change')
-        client=Client();client.force_login(b);response=client.get(reverse('factory_detail',args=[w.pk]))
-        self.assertNotContains(response,'Approve exact packet');self.assertFalse(InvoiceReview.objects.exists())
+        self.client.force_login(b)
+        self.assertFalse(factory_api.task(self, task.pk)['can_decide'])
+        self.assertFalse(InvoiceReview.objects.exists())
         factory.run_until_wait(w.pk);task.refresh_from_db();self.assertEqual(task.status,'returned');self.assertEqual(task.context,original)
         value['records'][1]['status']='available';availability_successor(f,value)
         # Existing governance waits need their accountable resolver's recheck;

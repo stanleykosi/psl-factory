@@ -1,7 +1,8 @@
+from uuid import uuid4
+
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test import Client, TestCase
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.documents.models import ControlledReview, Publication
@@ -29,47 +30,47 @@ class StaffWorkDepartureFixtureTests(TestCase):
         self.assertEqual(original_review['actor_id'], target.pk)
         self.assertGreater(data['spent'], 0)
         self.client.force_login(trial)
-        held = self.client.get(data['departure'])
-        self.assertContains(held, 'Complete the native handoff')
-        self.assertContains(held, data['worker_review'])
-        self.assertContains(held, seed.WORK_REFERENCE)
-        self.assertNotContains(held, '<button>Deactivate account</button>', html=True)
-        stale = {key: str(held.context['form'].initial[key]) for key in ('operation', 'fingerprint')}
-        stale.update(confirmed='on', reason='SAMPLE author reviewed whole account departure.')
+        held = self.client.get(data['departure']).json()
+        self.assertTrue(held['blocked'])
+        self.assertTrue(held['workspaces'][0]['handover_pending'])
+        self.assertEqual(held['workspaces'][0]['case_id'], data['case'])
+        stale = {'fingerprint': held['fingerprint'], 'operation': str(uuid4()), 'actions': [], 'evidence': [],
+                 'confirmed': True, 'reason': 'SAMPLE author reviewed whole account departure.'}
         self.assertFalse(StaffAccountChange.objects.filter(user=target).exists())
 
-        proposed = self.client.get(data['worker_review'])
-        self.assertContains(proposed, 'Review worker replacement')
-        self.assertContains(proposed, 'SAMPLE Original Worker')
-        self.assertContains(proposed, 'SAMPLE Continuing Worker')
-        self.assertRedirects(self.client.post(data['worker_review'], {
-            'revision': work.revision, 'evidence': data['proof'], 'reason': 'SAMPLE named Finance successor reviewed.',
-        }), data['work_path'])
+        self.assertEqual(factory_execution.execution_actor(work).pk, target.pk)
+        config, _, successor, reviewer = factory_execution.qualified_rule(work)
+        self.assertEqual((config.pk, successor.pk, reviewer.pk), (data['recovery_config'], data['successor'], trial.pk))
+        factory_execution.bind(trial, work.pk, work.revision, data['proof'], 'SAMPLE named Finance successor reviewed.')
         work.refresh_from_db()
         binding = work.execution_binding
         self.assertEqual(binding.principal_id, data['successor'])
         self.assertEqual(binding.reviewer_id, trial.pk)
         self.assertEqual((work.actor_id, work.budget_used), (target.pk, data['spent']))
         self.assertEqual(factory_execution.available_actor(work).pk, data['successor'])
-        self.assertContains(self.client.post(data['departure'], stale), 'Staff access or open work changed.')
+        refused = self.client.post(data['departure'], stale, content_type='application/json')
+        self.assertContains(refused, 'Staff access or open work changed.', status_code=422)
         target.refresh_from_db()
         self.assertTrue(target.is_active)
         self.assertFalse(StaffAccountChange.objects.filter(user=target).exists())
 
-        ready = self.client.get(data['departure'])
-        self.assertContains(ready, '<button>Deactivate account</button>', html=True)
-        values = {key: str(ready.context['form'].initial[key]) for key in ('operation', 'fingerprint')}
-        self.assertNotEqual(values['fingerprint'], stale['fingerprint'])
-        self.assertRedirects(self.client.post(data['departure'], {**values, 'confirmed': 'on', 'reason': stale['reason']}),
-                             reverse('staff_roster'))
+        ready = self.client.get(data['departure']).json()
+        self.assertFalse(ready['blocked'])
+        self.assertFalse(ready['workspaces'][0]['handover_pending'])
+        self.assertNotEqual(ready['fingerprint'], stale['fingerprint'])
+        values = {**stale, 'operation': str(uuid4()), 'fingerprint': ready['fingerprint']}
+        result = self.client.post(data['departure'], values, content_type='application/json')
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json(), {'person_id': target.pk, 'active': False})
         target.refresh_from_db()
         self.assertFalse(target.is_active)
         self.assertFalse(Grant.objects.filter(user=target, active=True).exists())
-        self.assertEqual(active_session.get(data['work_path']).status_code, 302)
+        self.assertEqual(active_session.get(data['work_path']).status_code, 401)
         self.assertTrue(Audit.objects.filter(case=case, actor=trial, action='factory.execution_authority_recovered',
                                             data__binding=binding.pk).exists())
         older = self.client.get(data['earlier_review'])
-        self.assertContains(older, 'SAMPLE prior decision retained under the original worker.')
+        self.assertEqual(older.json()['title'], 'SAMPLE earlier progress decision')
+        self.assertEqual(original_review['note'], 'SAMPLE prior decision retained under the original worker.')
         self.assertEqual(ControlledReview.objects.values().get(pk=data['older_review']), original_review)
 
         continued = seed.follow_up()

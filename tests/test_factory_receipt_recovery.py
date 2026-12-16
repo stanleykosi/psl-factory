@@ -1,8 +1,8 @@
 """Real native receipt recovery; only the external provider is a synthetic loopback."""
+from tests import current_factory_checks as factory_api
 import os
 from datetime import timedelta
-from django.test import TestCase,Client,override_settings
-from django.urls import reverse
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import DatabaseError,transaction
@@ -53,13 +53,14 @@ class ReceiptRecoveryTests(TestCase):
                 coordinator.reconcile(a,w.pk,w.revision);w.refresh_from_db()
                 self.assertEqual(w.status,'waiting_effect');self.assertFalse(FactoryPlanningReceipt.objects.exists())
                 self.configure(f);transition(a,f['coordination'].pk,'revoked')
-                client=Client();client.force_login(a)
-                url=reverse('factory_receipt_recovery_review',args=[w.pk])
-                self.assertContains(client.get(url),'Review original response recovery')
-                self.assertEqual(Client(enforce_csrf_checks=True).post(url,{}).status_code,403)
-                response=client.post(url,{'revision':w.revision,'case_revision':rev(c),'attempt':attempt.pk,'contract':contract.pk,
-                    'evidence':f['evidence']['policy_decision'].pk,'reason':'Reviewed same provider and original receipt destination after credential rotation'})
-                self.assertEqual(response.status_code,302,response.content[:300]);w.refresh_from_db()
+                self.client.force_login(a)
+                self.assertEqual(recovery.configured(w)[2].pk, a.pk)
+                factory_api.read(self, f'work/{w.pk}')
+                factory_api.csrf_denied(self, a, f'work/{w.pk}/actions',
+                                        {'action': 'reconcile', 'expected_revision': w.revision})
+                recovery.review(a, w.pk, w.revision, rev(c), attempt.pk, contract.pk, f['evidence']['policy_decision'].pk,
+                                'Reviewed same provider and original receipt destination after credential rotation')
+                w.refresh_from_db()
                 record=FactoryPlanningRecovery.objects.get(attempt=attempt)
                 coordinator.reconcile(a,w.pk,w.revision);w.refresh_from_db()
                 receipt=FactoryPlanningReceipt.objects.get(attempt=attempt)
@@ -103,20 +104,18 @@ class ReceiptRecoveryTests(TestCase):
         value=json.loads(Path('fixtures/factory-receipt-recovery.json').read_text());value.pop('classification')
         self.assertEqual(validate_reference(COMPONENT,SimpleNamespace(schema_ref=SCHEMA,content=value),c),value)
         with self.assertRaises(ValidationError):validate_reference(COMPONENT,SimpleNamespace(schema_ref=SCHEMA,content=dict(value,reviewer_id=True)),c)
-        self.client.force_login(a);url=reverse('factory_receipt_recovery_configuration',args=[c.pk])
-        self.assertContains(self.client.get(url),'Original response recovery settings')
-        response=self.client.post(url,{'action':'draft','revision':rev(c),'base':0,'evidence':e['policy_decision'].pk})
-        self.assertEqual(response.status_code,302)
-        from apps.policy.models import Configuration
-        policy=Configuration.objects.get(case=c,component=COMPONENT)
-        self.assertContains(self.client.post(url,{'action':'active','configuration':'invalid'}),'Choose an exact settings revision')
-        self.assertEqual(self.client.post(url,{'action':'validated','configuration':policy.pk}).status_code,302)
-        self.assertEqual(self.client.post(url,{'action':'active','configuration':policy.pk}).status_code,302)
+        self.client.force_login(a)
+        url = f'setup/{c.pk}/policy-configurations'
+        self.assertEqual(factory_api.read(self, url, query={'component': COMPONENT})['items'], [])
+        policy = draft_operator_policy(a, c.pk, COMPONENT, value, e['policy_decision'].pk, timezone.now())
+        factory_api.policy_review(self, c, policy, 'active', state_id='invalid', status=422)
+        for state in ('validated', 'active'):
+            self.assertEqual(factory_api.policy_review(self, c, policy, state)['state'], state)
         from django.contrib.auth import get_user_model
         from apps.identity.models import Grant
         reader=get_user_model().objects.create_user(username='receipt-settings-denied')
         Grant.objects.create(case=c,user=reader,action='case.read');self.client.force_login(reader)
-        self.assertEqual(self.client.get(url).status_code,403)
+        factory_api.read(self, url, query={'component': COMPONENT}, status=403)
 
     def test_missing_receipt_redirect_withdrawal_and_independence_never_resend(self):
         from copy import deepcopy

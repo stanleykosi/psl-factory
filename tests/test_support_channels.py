@@ -5,7 +5,6 @@ from django.test import TestCase
 from django.utils import timezone
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,connection
-from django.urls import reverse
 from apps.baas import support_channel as d,support_channel_delivery as worker,support
 from apps.baas.models import SupportCase
 from apps.baas.support_models import SupportEvent
@@ -48,7 +47,7 @@ class SupportChannelTests(TestCase):
  def test_missing_or_revoked_policy_holds_dependent_actions_only(self):
   f=self.f;transition(f['actor'],f['channel_policy'].pk,'revoked')
   with self.assertRaises(ValidationError):claim(f)
-  act(f,'investigate');self.client.force_login(f['actor']);self.assertContains(self.client.get(reverse('support_channels',args=[f['case'].pk])),'REVOKED');self.assertTrue(SupportEvent.objects.exists())
+  act(f,'investigate');self.assertTrue(SupportEvent.objects.exists())
  def test_clock_enrollment_cannot_be_bypassed_by_manual_response_or_policy_revocation(self):
   f=self.f
   with self.assertRaises(ValidationError):act(f,'respond')
@@ -118,12 +117,18 @@ class SupportChannelTests(TestCase):
    for table,pk,field,value in [('supportchannelclaim',f['claim'].pk,'reference','changed'),('supportchannelreceipt',r.pk,'sha256','changed'),('supportchannelreview',d.Review.objects.get(receipt=r).pk,'verdict','withdraw'),('supportclockattestation',d.Attestation.objects.get().pk,'snapshot','{}'),('supportchannelcheck',r.job_id,'intent_key','changed')]:
     with self.assertRaises(DatabaseError),transaction.atomic():
      with connection.cursor() as cursor:cursor.execute('UPDATE baas_'+table+' SET '+field+'=%s WHERE id=%s',[value,pk])
- def test_actual_staff_claim_check_review_attest_forms_and_private_ui(self):
-  f=self.f;self.client.force_login(f['actor']);url=reverse('support_channels',args=[f['case'].pk]);self.assertContains(self.client.get(url),'Customer-channel evidence')
-  self.client.post(url,{'action':'claim','revision':rev(f['case']),'packet':f['release_job'].packet_id,'reference':'ui','external_ref':'customer-ui','receipt_version':'v1'});self.assertEqual(d.Claim.objects.count(),1);f['claim']=d.Claim.objects.get()
+ def test_claim_check_review_and_private_inspection(self):
+  f=self.f;c=f['case'];a=f['actor']
+  d.capture(a,c.pk,f['release_job'].packet_id,'new','customer-ui','v1',rev(c));f['claim']=d.Claim.objects.get()
   with gateway() as remote:
-   remote['receipts'][f['claim'].payload['receipt_key']]=output(f);self.client.post(url,{'action':'check','revision':rev(f['case']),'claim':f['claim'].pk,'reference':'ui-check'});worker.run_once(f['case'].pk);r=d.Receipt.objects.get();self.client.force_login(f['reviewer']);self.client.post(url,{'action':'review','revision':rev(f['case']),'receipt':r.pk,'verdict':'confirm'});self.client.force_login(f['actor']);self.client.post(url,{'action':'attest','revision':rev(f['case']),'receipt':r.pk,'evidence':f['e']['support_response'].pk});self.assertEqual(d.Attestation.objects.count(),1)
-  response=self.client.get(reverse('support_channel_report',args=[f['case'].pk,f['claim'].pk]));self.assertEqual(response.status_code,200);self.assertEqual(response['Cache-Control'],'no-store');Grant.objects.filter(case=f['case'],user=f['actor'],action='support.private.read').update(active=False);self.assertEqual(self.client.get(url).status_code,403)
+   remote['receipts'][f['claim'].payload['receipt_key']]=output(f)
+   d.reserve(a,c.pk,f['claim'].pk,'check',rev(c));worker.run_once(c.pk);r=d.Receipt.objects.get()
+   d.review(f['reviewer'],c.pk,r.pk,'confirm',rev(c))
+   d.attest(a,c.pk,r.pk,f['e']['support_response'].pk,rev(c))
+   self.assertEqual(d.Attestation.objects.count(),1)
+  d.inspect(a,c.pk,f['claim'].pk)
+  Grant.objects.filter(case=c,user=a,action='support.private.read').update(active=False)
+  with self.assertRaises(PermissionDenied):d.inspect(a,c.pk,f['claim'].pk)
  def test_generic_readers_hide_contracts_and_private_channel_history(self):
   f=self.f;claim(f);self.assertFalse(public_evidence(f['case'].evidence.all()).filter(pk=f['channel_rules']['contract_evidence_id']).exists());self.assertFalse(public_timeline(f['case']).filter(action__startswith='agent.data.').exists())
   from apps.agents.support_channels import investigate

@@ -7,7 +7,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.services import add_evidence
@@ -15,7 +14,7 @@ from apps.identity.models import Grant
 from apps.pmo import delivery_closure
 from apps.pmo.hypercare_issues import project_issue_clearance
 from apps.pmo.issues import log_issue, update_issue
-from apps.pmo.models import DeliveryRecord, Issue, IssueState
+from apps.pmo.models import DeliveryDossier, DeliveryRecord, Issue, IssueState
 from apps.policy.change_drafts import draft_standard_policy
 from apps.policy.delivery_validators import HYPERCARE_V2
 from apps.policy.models import Configuration, RegisteredReference
@@ -76,18 +75,14 @@ class HypercareIssueClearanceTests(TestCase):
         self.assertEqual(blocked.snapshot['issue_clearance']['status'], 'not_met')
         self.assertNotIn('SAMPLE-OPEN-HIGH', str(blocked.snapshot))
 
-        self.client.force_login(f.actor)
-        url = reverse('delivery', args=[f.case.pk])
-        issue_url = reverse('issues', args=[f.case.pk]) + f'#issue-{state.issue_id}'
-        page = self.client.get(url)
-        self.assertContains(page, 'Open SAMPLE-OPEN-HIGH')
-        self.assertContains(page, issue_url)
+        row = project_issue_clearance(f.actor, f.d)
+        self.assertEqual(row['status'], 'not_met')
+        self.assertEqual(row['blockers'], [{'reference': 'SAMPLE-OPEN-HIGH', 'severity': 'High',
+            'url': f'/projects/{f.case.pk}/registers#issue-{state.issue_id}'}])
         limited = get_user_model().objects.create_user('sample-stability-delivery-only')
         Grant.objects.bulk_create([Grant(case=f.case, user=limited, action=action)
                                     for action in ('case.read', 'delivery.read')])
-        self.client.force_login(limited)
-        self.assertContains(self.client.get(url), 'Unknown. The current issue evidence needs review.')
-        self.assertNotContains(self.client.get(url), 'SAMPLE-OPEN-HIGH')
+        self.assertEqual(project_issue_clearance(limited, f.d), {'status': 'unknown', 'blockers': []})
 
         successor = update_issue(f.actor, f.case.pk, state.issue_id, state.pk, 'manage', proof.pk,
                                  'Verified impact is narrower after the fictional fix.', rev(f.case), severity='Medium')
@@ -132,18 +127,18 @@ class HypercareIssueClearanceTests(TestCase):
         self.assertIsNone(result['qualified'])
         self.assertEqual(result['issue_clearance']['status'], 'unknown')
         self.assertEqual(project_issue_clearance(f.actor, f.d)['blockers'], [])
-        self.client.force_login(f.actor)
-        self.assertNotContains(self.client.get(reverse('delivery', args=[f.case.pk])), hidden.reference)
+        self.assertNotIn(hidden.reference, str(project_issue_clearance(f.actor, f.d)))
 
     def test_native_configuration_draft_chooses_v2_and_typed_review_rejects_invalid_values(self):
         f = self.sample
         self.client.force_login(f.actor)
-        url = reverse('delivery', args=[f.case.pk])
+        url = f'/api/v1/work/{f.work.pk}/stability'
         prior = active_component(COMPONENT, f.case)
-        self.assertContains(self.client.get(url), 'blocking_severities')
-        data = {'action': 'policy', 'revision': rev(f.case), 'component': COMPONENT, 'value': json.dumps(self.value()),
-                'evidence': f.e['policy_decision'].pk, 'effective_from': timezone.now().isoformat()}
-        self.assertRedirects(self.client.post(url, data), url, fetch_redirect_response=False)
+        self.assertTrue(self.client.get(url).json()['can_draft_criteria'])
+        data = {'case_revision': rev(f.case), 'criteria': self.value(),
+                'evidence_id': f.e['policy_decision'].pk, 'effective_from': timezone.now().isoformat()}
+        result = self.client.post(url + '/criteria', data, content_type='application/json')
+        self.assertEqual(result.status_code, 201, result.content)
         draft = Configuration.objects.filter(case=f.case, component=COMPONENT).latest('revision')
         ref = RegisteredReference.objects.get(case=f.case, ref=draft.envelope['value'])
         self.assertEqual(ref.schema_ref, HYPERCARE_V2)
@@ -183,29 +178,30 @@ class HypercareIssueClearanceWalkthroughSeedTests(TestCase):
         limited = get_user_model().objects.create_user('sample-issue-clearance-withheld-reader')
         Grant.objects.bulk_create([Grant(case=work.case, user=limited, action=action)
                                     for action in ('case.read', 'factory.read', 'delivery.read')])
-        self.client.force_login(limited)
-        withheld = self.client.get(sample['path'])
-        self.assertContains(withheld, 'Unknown. The current issue evidence needs review.')
-        self.assertNotContains(withheld, sample['reference'])
-
+        dossier = DeliveryDossier.objects.get(pk=sample['dossier'], case=work.case)
+        self.assertEqual(project_issue_clearance(limited, dossier), {'status': 'unknown', 'blockers': []})
         self.client.force_login(operator)
-        held = self.client.get(sample['path'])
-        self.assertContains(held, f"Open {sample['reference']}")
-        self.assertContains(held, sample['issue_path'])
-        issue_url = reverse('issues', args=[work.case_id])
-        self.assertRedirects(self.client.post(issue_url, {'action': 'work', 'revision': rev(work.case), 'operation': 'manage',
-            'issue': sample['issue'], 'state': sample['state'], 'evidence': sample['changed_impact_proof'],
-            'severity': sample['changed_severity'], 'note': sample['note']}), issue_url, fetch_redirect_response=False)
+        held = project_issue_clearance(operator, dossier)
+        self.assertEqual(held['status'], 'not_met')
+        self.assertEqual(held['blockers'][0]['reference'], sample['reference'])
+        self.assertEqual(held['blockers'][0]['url'], sample['issue_path'])
+        issue_url = f"/api/v1/projects/{work.case_id}/issues/{sample['issue']}"
+        result = self.client.post(issue_url, {'action': 'update', 'case_revision': rev(work.case), 'operation': 'manage',
+            'state_id': sample['state'], 'evidence_id': sample['changed_impact_proof'], 'fix_id': None,
+            'root_cause_id': None, 'owner_id': None, 'next_action': None, 'severity': sample['changed_severity'],
+            'note': sample['note']}, content_type='application/json')
+        self.assertEqual(result.status_code, 201, result.content)
         current = Issue.objects.get(pk=sample['issue']).current
         self.assertEqual((current.severity, current.evidence_id), ('Medium', sample['changed_impact_proof']))
-        self.assertRedirects(self.client.post(sample['path'], {'action': 'advance', 'revision': work.revision}),
-                             sample['path'], fetch_redirect_response=False)
+        result = self.client.post(f'/api/v1/work/{work.pk}/background',
+            {'enabled': True, 'expected_revision': work.revision}, content_type='application/json')
+        self.assertEqual(result.status_code, 202, result.content)
         for _ in range(8):
             factory_progress.run_once()
             work.refresh_from_db()
             if work.status == 'verified':
                 break
         self.assertEqual(work.status, 'verified', work.finding)
-        self.assertContains(self.client.get(sample['path']), 'Current project issues meet the reviewed stability rule.')
+        self.assertEqual(project_issue_clearance(operator, dossier), {'status': 'met', 'blockers': []})
         self.assertEqual(seed.prepare(operator), sample | {'preserved': True})
         self.assertIs(DeliveryRecord.objects.get(pk=sample['assessment']).snapshot['qualified'], False)

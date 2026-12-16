@@ -1,9 +1,9 @@
+from tests import current_factory_checks as factory_api
 from copy import deepcopy
 import json
 from pathlib import Path
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 from apps.workflows import factory, factory_forecast as flow, factory_forecast_sources as bridge
 from apps.finance import forecast
@@ -112,31 +112,30 @@ class ForecastSelectionTests(TestCase):
         work.refresh_from_db()
         run = flow.calculation(work, self.actor)
         self.assertIsNotNone(run, work.finding)
-        path = reverse('factory_invoice_decision', args=[work.pk])
+        path = f'work/{work.pk}/forecast'
         self.client.force_login(self.actor)
-        response = self.client.get(path)
-        self.assertContains(response, 'Cash forecast by month')
-        self.assertContains(response, '<td>Unknown</td>', html=True)
-        self.assertContains(response, '<td>0</td>', html=True)
-        self.assertEqual(response.context['monthly_forecast']['inflows'], 'partial')
-        values = response.context['monthly_forecast']['periods']
+        response = factory_api.read(self, path)
+        self.assertEqual(response['run_id'], run.pk)
+        self.assertEqual(run.result['coverage']['inflows'], 'partial')
+        values = response['result']['periods']
+        self.assertEqual(values, run.result['periods'])
         self.assertEqual([row['month'] for row in values], value['months'])
         self.assertIsNone(values[0]['opening'])
         self.assertIsNone(values[0]['closing'])
-        self.assertIn('no-store', response['Cache-Control'])
+        self.assertTrue(any(str(item['actual_outflow']) == '0' for item in values))
 
         group = flow.start(self.actor, self.case.pk, 'forecast-unknown-group', dict(selected, audience='group'),
                            'Separate synthetic group forecast', rev(self.case))
         factory.run_until_wait(group.pk)
         group.refresh_from_db()
         self.assertIsNotNone(flow.calculation(group, self.actor), group.finding)
-        group_response = self.client.get(reverse('factory_invoice_decision', args=[group.pk]))
-        self.assertNotContains(group_response, 'Cash forecast by month')
-        self.assertIsNone(group_response.context['monthly_forecast'])
+        group_response = factory_api.read(self, f'work/{group.pk}/forecast')
+        self.assertEqual(group_response['audience'], 'group')
+        self.assertIsNone(group_response['disclosure'])
+        self.assertIsNone(group_response['version_id'])
 
         actual(self.actor, self.case)
-        stale = self.client.get(path)
-        self.assertNotContains(stale, 'Cash forecast by month')
-        self.assertIsNone(stale.context['monthly_forecast'])
+        stale = factory_api.read(self, path)
+        self.assertIsNone(stale['result'])
         Grant.objects.filter(user=self.actor, case=self.case, action='finance.read').update(active=False)
-        self.assertIn(self.client.get(path).status_code, (403, 404))
+        self.assertIn(self.client.get('/api/v1/' + path).status_code, (403, 404))

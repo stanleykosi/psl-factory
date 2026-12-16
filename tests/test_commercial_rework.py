@@ -7,7 +7,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import close_old_connections, connection
 from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
 
 from adapters import commercial_rework as contract
 from apps.agents import file_draft_reviews, upload_jobs
@@ -73,20 +72,22 @@ class CommercialReworkTests(ReworkFixture, TestCase):
 
     def test_client_change_screen_saves_and_prepares_exact_reviewed_scope(self):
         self.client.force_login(self.actor)
-        url = reverse('commercial_client_response', args=[self.case.pk])
+        url = self.url
         page = self.client.get(url)
-        self.assertContains(page, 'Write the revised scope')
-        self.assertContains(page, 'SAMPLE human-reviewed description task.')
-        posted = {'action': 'save_revision', 'revision': rev(self.case), 'operation_key': uuid4(),
-                  'job': self.job.pk, 'scope': 'SAMPLE clarified delivery description.', 'confirmed': 'on',
+        self.assertIn(self.job.pk, [row['id'] for row in page.json()['revision_drafts']])
+        posted = {'action': 'save_revision', 'case_revision': rev(self.case), 'operation_key': str(uuid4()),
+                  'witness_id': self.metadata.pk, 'job_id': self.job.pk, 'predecessor_id': None,
+                  'scope': 'SAMPLE clarified delivery description.', 'confirmed': True,
                   'note': 'SAMPLE human checked the exact requested change.',
-                  **{kind: self.e[kind].pk for kind in contract.SOURCE_KINDS}}
-        self.assertEqual(self.client.post(url, posted).status_code, 302)
+                  'sources': {kind: self.e[kind].pk for kind in contract.SOURCE_KINDS}}
+        result = self.client.post(url, posted, content_type='application/json')
+        self.assertEqual(result.status_code, 201, result.content)
         draft = domain.latest(self.case)
-        self.assertContains(self.client.get(url), 'SAMPLE clarified delivery description.')
-        self.assertEqual(self.client.post(url, {'action': 'prepare_revision', 'revision': rev(self.case),
-                                                'draft': draft.pk}).status_code, 302)
-        self.assertContains(self.client.get(url), 'The revised proposal is prepared and waiting for fresh commercial decisions.')
+        self.assertEqual(result.json()['record_ids'], [draft.pk])
+        prepared = self.client.post(url, {'action': 'prepare_revision', 'case_revision': rev(self.case),
+                                    'draft_id': draft.pk}, content_type='application/json')
+        self.assertEqual(prepared.status_code, 201, prepared.content)
+        self.assertEqual(self.client.get(url).json()['current_revision_id'], prepared.json()['record_ids'][0])
         self.assertFalse(CommercialRevision.objects.get(previous=self.proposal).decisions.exists())
 
     def test_reviewed_agent_advice_editable_scope_fresh_proposal_and_no_inherited_approval(self):

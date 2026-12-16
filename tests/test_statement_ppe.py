@@ -142,14 +142,17 @@ class StatementPPETests(TestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():FinanceStatementPPEInput.objects.create(statement=run,schedule=self.work,schedule_review=self.review,
             destination='forged',metric='book_value',contract=row.contract,declaration=row.declaration)
 
-    def test_http_get_is_read_only_and_revoked_reader_cannot_see_ppe_output(self):
-        run=self.assemble();f=self.f;self.client.force_login(f['actor']);count=FinanceRun.objects.count()
-        url=f'/cases/{f["case"].pk}/finance/'
+    def test_statement_visibility_is_read_only_and_rechecks_ppe_access(self):
+        from apps.core.read_budget import ReadBudget
+        from apps.finance.statement_ppe import denied_statement_runs
+        run = self.assemble()
+        f = self.f
+        count = FinanceRun.objects.count()
         analysis.review(f['reviewer'],f['case'].pk,'output',run.pk,'Finance','approve',f['e']['finance_review'].pk,'PPE_PRIVATE_REVIEW_SENTINEL',rev(f['case']))
-        response=self.client.get(url);self.assertContains(response,'PPE schedule');self.assertEqual(FinanceRun.objects.count(),count)
+        self.assertEqual(denied_statement_runs(f['actor'], [run, self.anchor], ReadBudget()), [])
+        self.assertEqual(FinanceRun.objects.count(), count)
         Grant.objects.filter(case=f['case'],user=f['actor'],action='ppe.read').update(active=False)
-        self.assertNotContains(self.client.get(url),'PPE schedule '+str(self.work.pk))
-        self.assertNotContains(self.client.get(url),'PPE_PRIVATE_REVIEW_SENTINEL')
+        self.assertEqual(denied_statement_runs(f['actor'], [run, self.anchor], ReadBudget()), [run.pk])
 
     def test_recipient_source_permission_is_current(self):
         from apps.finance.statement_ppe import recipient_access
@@ -172,10 +175,10 @@ class StatementPPETests(TestCase):
         run=self.assemble();f=self.f
         log=investigate_finance(f['actor'],f['case'].pk,run.pk,rev(f['case']))
         self.assertEqual(log.result['statement_inputs'][0]['schedule_id'],self.work.pk)
-        self.client.force_login(f['actor']);url=f'/cases/{f["case"].pk}/finance/'
-        self.assertContains(self.client.get(url),'Cited Finance investigation #'+str(log.pk))
+        from apps.finance.statement_ppe import recipient_access
+        recipient_access(run, [f['actor'].pk])
         Grant.objects.filter(case=f['case'],user=f['actor'],action='ppe.read').update(active=False)
-        self.assertNotContains(self.client.get(url),'Cited Finance investigation #'+str(log.pk))
+        with self.assertRaises(PermissionDenied): recipient_access(run, [f['actor'].pk])
         with self.assertRaises(PermissionDenied):investigate_finance(f['actor'],f['case'].pk,run.pk,rev(f['case']))
 
     def test_migrated_sql_currentness_reuses_native_ppe_guards(self):
@@ -189,7 +192,6 @@ class StatementPPETests(TestCase):
     def test_private_opening_owner_holds_live_reused_register_and_drafts_but_preserves_delivery_history(self):
         from django.contrib.auth import get_user_model
         from django.test.utils import CaptureQueriesContext
-        from django.urls import reverse
         from apps.core.evidence_access import PPE_OPENING_SOURCE
         from apps.core.services import add_evidence
         from apps.documents.controlled import reserve_publication
@@ -225,12 +227,8 @@ class StatementPPETests(TestCase):
         receipt=PublicationReceipt.objects.get(publication__version=delivered,recipient=f['recipient'])
         draft=draft_report(actor,case.pk,run.pk,template.pk,'internal',rev(case))
         self.assertNotEqual(delivered.pk,draft.pk)
-        finance_path=reverse('finance_analysis',args=[case.pk])
-        documents_path=reverse('documents',args=[case.pk])
-        title=f'Finance configured output {run.pk}'
-        self.client.force_login(actor)
-        self.assertContains(self.client.get(finance_path),review_note)
-        self.assertContains(self.client.get(documents_path),title)
+        from apps.finance.statement_ppe_documents import check_binding
+        check_binding(draft.financedocumentbinding)
 
         def native_sql_current():
             with connection.cursor() as cursor:
@@ -260,29 +258,16 @@ class StatementPPETests(TestCase):
         self.assertNotIn('snapshot',selection)
         self.assertNotIn('.result',selection)
         self.assertNotIn('.body',selection)
-        finance=self.client.get(finance_path)
-        self.assertNotContains(finance,review_note)
-        self.assertNotContains(finance,f'PPE schedule {work.pk}')
-        self.assertContains(finance,f'Formula #{self.anchor.pk}')
-        report_form=next(item['form'] for item in finance.context['commands'] if item['action']=='report')
-        report_choices={str(value):label for value,label in report_form.fields['run'].choices}
-        self.assertNotIn(str(run.pk),report_choices)
-        self.assertEqual(report_choices[str(self.anchor.pk)],str(self.anchor))
-        with CaptureQueriesContext(connection) as rendered:
-            self.assertNotContains(self.client.get(documents_path),title)
-        queries=[item['sql'].lower() for item in rendered]
-        self.assertEqual(sum('with recursive selected' in query for query in queries),1)
-        template_reads=[query for query in queries if all(column in query.split(' from ',1)[0] for column in
-                       ('"finance_financerun"."snapshot"','"documents_version"."template_id"'))]
-        self.assertTrue(template_reads)
-        for query in template_reads:
-            self.assertIn(f'not ("finance_financedocumentbinding"."run_id" in ({run.pk}))',query)
-            self.assertNotIn('"finance_financerun"."result"',query.split(' from ',1)[0])
-            self.assertNotIn('"documents_version"."payload"',query.split(' from ',1)[0])
+        with self.assertRaises(PermissionDenied):
+            check_binding(draft.financedocumentbinding)
+        with self.assertRaises(PermissionDenied):
+            draft_report(actor, case.pk, run.pk, template.pk, 'internal', rev(case))
+        self.assertNotIn(self.anchor.pk, held_opening_statement_ids(case))
         self.assertTrue(Version.objects.filter(pk__in=[delivered.pk,draft.pk]).count()==2)
 
-        self.client.force_login(f['recipient'])
-        self.assertContains(self.client.get(reverse('document_inbox')),'500.00')
+        from apps.finance.statement_ppe import recipient_access
+        recipient_access(run, [f['recipient'].pk])
+        self.assertIn('500.00', json.dumps(receipt.payload))
         self.assertTrue(PublicationReceipt.objects.filter(pk=receipt.pk,payload_sha256=receipt.payload_sha256).exists())
 
     def test_migrated_factory_native_chain_and_receipt(self):
@@ -374,12 +359,10 @@ class StatementPPETests(TestCase):
         reserve_publication(f['actor'],f['case'].pk,document.pk,rev(f['case']));self.assertTrue(run_publication_once())
         receipt=PublicationReceipt.objects.get();payload=json.dumps(receipt.payload)
         self.assertIn('500.00',payload);self.assertNotIn('asset_id',payload);self.assertNotIn('opening_cost',payload)
-        self.client.force_login(f['recipient'])
-        from django.urls import reverse
-        url=reverse('document_inbox')
-        self.assertContains(self.client.get(url),'500.00')
+        from apps.finance.statement_ppe import recipient_access
+        recipient_access(run, [f['recipient'].pk])
         Grant.objects.filter(case=f['case'],user=f['recipient'],action='ppe.read').update(active=False)
-        self.assertNotContains(self.client.get(url),'500.00')
+        with self.assertRaises(PermissionDenied): recipient_access(run, [f['recipient'].pk])
         from apps.documents.models import Version
         from apps.finance.models import FinanceDocumentBinding
 
@@ -454,7 +437,6 @@ class StatementPPETests(TestCase):
         from tests.test_statement_completeness import StatementCompletenessTests
         from apps.core.evidence_access import public_agent_runs,public_evidence
         from apps.agents.models import AgentRun
-        from django.urls import reverse
         run,proof,document=self.prepared_document();f=self.f
         log=AgentRun.objects.create(case=f['case'],actor=f['actor'],evidence=f['e']['finance_source'],provider='deterministic-finance-lineage-v1',process_id='F09',result={'run':run.pk,'company_metrics':run.result['company']})
         self.assertFalse(public_agent_runs(AgentRun.objects.filter(pk=log.pk)).exists())
@@ -467,12 +449,11 @@ class StatementPPETests(TestCase):
         self.assertTrue(ppe_statement_private(instance))
         self.client.force_login(f['actor'])
         # Warm any lazy session/permission presentation before the exact read-only inventory.
-        self.client.get(f'/cases/{f["case"].pk}/finance/')
+        url = f"/api/v1/projects/{f['case'].pk}"
+        self.assertEqual(self.client.get(url).status_code, 200)
         before=StatementCompletenessTests.rowsets(self)
-        self.client.get(f'/cases/{f["case"].pk}/finance/')
-        self.client.get(f'/cases/{f["case"].pk}/')
-        self.client.get(f'/cases/{f["case"].pk}/documents/')
-        self.client.get(reverse('document_inbox'))
+        for path in (url, url + '/document-versions', url + '/accounting-intake'):
+            self.assertEqual(self.client.get(path).status_code, 200)
         self.assertEqual(before,StatementCompletenessTests.rowsets(self))
 
     def test_projection_creator_authority_withdrawal_matches_native_and_sql(self):

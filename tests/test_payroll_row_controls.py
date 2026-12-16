@@ -16,7 +16,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import connection,close_old_connections
 from django.test import TestCase,TransactionTestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.agents.payroll import investigate
@@ -132,17 +131,20 @@ class PayrollRowContractTests(TestCase):
 
     def test_private_row_projection_retains_original_amount_but_agent_never_reads_it(self):
         f=self.f;source=conflicts(f);self.client.force_login(f['preparer'])
-        response=self.client.get(reverse('payroll_inspect',args=[f['case'].pk,'input',source.pk]))
-        self.assertContains(response,'Source amount: 150');self.assertContains(response,'Data row 2')
-        self.assertContains(response,'Currency is missing');self.assertEqual(response['Cache-Control'],'no-store')
-        self.assertEqual((response.context['working']['total'],response.context['working']['source_rows']),(3,3))
+        url=f"/api/v1/projects/{f['case'].pk}/payroll/input/{source.pk}/working-rows"
+        response=self.client.get(url)
+        rows=response.json()['rows']
+        self.assertEqual([(row['data_row'], row['source_amount']) for row in rows], [(1, '150'), (2, '200'), (3, '50')])
+        self.assertContains(response,'Currency is missing')
+        self.assertIn('no-store',response['Cache-Control'])
+        self.assertEqual((response.json()['total'],len(rows)),(3,3))
         def forbidden(_):raise AssertionError('Metadata investigation loaded private rows')
         with patch.object(PayrollInput,'payload',property(forbidden)),patch.object(PayrollRun,'result',property(forbidden)):
             result=investigate(f['preparer'],f['case'].pk,rev(f['case'])).result
         self.assertNotIn('E002',json.dumps(result));self.assertFalse(result['private_payloads_read'])
         self.assertTrue(any('currency' in question for finding in result['findings'] for question in finding['questions']))
         self.client.force_login(f['manager'])
-        self.assertEqual(self.client.get(reverse('payroll_inspect',args=[f['case'].pk,'input',source.pk])).status_code,403)
+        self.assertEqual(self.client.get(url).status_code,403)
 
     def test_currency_mismatch_is_not_converted_and_non_scalar_currency_is_not_retained(self):
         f=self.f
@@ -224,22 +226,26 @@ class PayrollRowConfigurationTests(TestCase):
         self.assertEqual(FactoryWork.objects.get(case=source).pk,result['work'])
         operator=get_user_model().objects.get(username='psl-agent-trial')
         self.assertFalse(Grant.objects.filter(case=recipient,user=operator,action='payroll.private.read',active=True).exists())
-        self.client.force_login(operator);page=self.client.get(reverse('design_payroll_matching',args=[recipient.pk]))
+        self.client.force_login(operator)
+        page=self.client.get(f"/api/v1/projects/{recipient.pk}/payroll/reports/{result['publication']}")
         self.assertContains(page,'250.00');self.assertNotContains(page,'PRIVATE-SAMPLE-001')
 
     def test_recipient_matching_view_shows_only_current_reviewed_totals(self):
         f=fixture();combined,matched,total,publication=pipeline(f);self.client.force_login(f['manager'])
-        url=reverse('design_payroll_matching',args=[f['case'].pk])
+        url=f"/api/v1/projects/{f['case'].pk}/payroll/reports/{publication.pk}"
         def forbidden(_):raise AssertionError('Recipient matching view read private working rows')
         with patch.object(PayrollInput,'payload',property(forbidden)),patch.object(PayrollRun,'result',property(forbidden)):
             page=self.client.get(url)
-        self.assertContains(page,'Individual pay is restricted');self.assertContains(page,'250.00')
-        self.assertNotContains(page,'E001');self.assertNotContains(page,'Source amount:');self.assertIsNone(page.context['working'])
-        self.assertNotContains(page,'HR-authorised view and corrections');self.assertNotContains(page,'Business rule settings')
+        self.assertEqual(page.json()['eligible_total'],'250.00')
+        self.assertNotContains(page,'E001')
+        self.assertNotIn('rows',page.json())
+        self.assertNotIn('source_amount',page.json())
         capture(f,1,'newer-recipient-source',source_version='B-new')
-        page=self.client.get(url);self.assertNotContains(page,'250.00');self.assertContains(page,'previous totals are unavailable')
+        page=self.client.get(url)
+        self.assertIn(page.status_code,(409,422))
+        self.assertNotIn(b'250.00',page.content)
         Grant.objects.filter(user=f['manager'],case=f['case'],action='payroll.report.read').update(active=False)
-        self.assertIsNone(self.client.get(url).context['recipient_report'])
+        self.assertNotContains(self.client.get(url),'250.00',status_code=403)
 
     def test_unknown_controls_hold_affected_rows_and_valid_export_currency_rows_stay_available(self):
         f=configured(mode=None,currency='request_currency')
@@ -261,13 +267,16 @@ class PayrollRowConfigurationTests(TestCase):
         self.assertFalse(source.metadata['accepted']);self.assertEqual(source.payload,{})
 
     def test_configuration_ui_saves_undecided_successor_drafts_without_activation(self):
-        f=fixture();self.client.force_login(f['owner']);url=reverse('payroll_row_controls',args=[f['case'].pk])
-        page=self.client.get(url);self.assertContains(page,'Payroll source row checks')
-        data={'revision':rev(f['case']),'access_id':f['policies'][ACCESS].pk,'merge_id':f['policies'][MERGE].pk,
-              'access_head':f['policies'][ACCESS].pk,'merge_head':f['policies'][MERGE].pk,
+        f=fixture()
+        prepared=controls.prepare(f['owner'],f['case'])
+        data={'revision':rev(f['case']),'access_id':prepared['access'].pk,'merge_id':prepared['merge'].pk,
+              'access_head':prepared['access_head'],'merge_head':prepared['merge_head'],
               'row_handling':'','currency_mode':'','evidence':f['e']['policy_decision'].pk}
-        self.assertRedirects(self.client.post(url,data),url)
-        review=self.client.get(url);self.assertContains(review,'Saved source-control versions');self.assertContains(review,'Not decided')
+        form=controls.RowControlsForm(f['case'],prepared,data)
+        self.assertTrue(form.is_valid(), form.errors)
+        drafts=controls.draft(f['owner'],f['case'].pk,data['revision'],form.command(),data['evidence'])
+        self.assertIsNone(reference_values(drafts[0])[0]['row_handling'])
+        self.assertIsNone(reference_values(drafts[0])[0]['currency_mode'])
         from apps.core.models import Audit
         audit=Audit.objects.get(case=f['case'],action='payroll.row_control_drafts')
         self.assertEqual((audit.data['previous_access'],audit.data['previous_merge']),(f['policies'][ACCESS].pk,f['policies'][MERGE].pk))
@@ -278,7 +287,8 @@ class PayrollRowConfigurationTests(TestCase):
             'access_id':data['access_id'],'merge_id':data['merge_id'],'access_head':data['access_head'],
             'merge_head':data['merge_head'],'row_handling':None,'currency_mode':None,'headers':{}},f['e']['policy_decision'].pk)
         Grant.objects.filter(user=f['owner'],case=f['case'],action='policy.read').update(active=False)
-        self.assertEqual(self.client.get(url).status_code,403)
+        with self.assertRaises(PermissionDenied):
+            controls.prepare(f['owner'], f['case'])
 
 
 class PayrollRowControlConcurrencyTests(TransactionTestCase):

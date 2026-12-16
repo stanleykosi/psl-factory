@@ -4,7 +4,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import TestCase
@@ -15,7 +15,8 @@ from apps.agents.models import AgentRun, CaseUpload
 from apps.core.services import add_evidence
 from apps.documents.models import Publication
 from apps.identity.models import Grant
-from apps.pmo import rfp_intake_upload
+from apps.pmo import rfp, rfp_intake_upload
+from apps.agents.rfp import investigate_rfp
 from apps.pmo.models import RFPAssignment, RFPCase, RFPIntake, RFPStagedUpload, RFPSubmission
 from tests.helpers import rev, setup_case
 
@@ -69,20 +70,22 @@ class RFPIntakeAttachmentTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.actor)
-        self.url = reverse('rfp', args=[self.case.pk])
         self.received = (timezone.now() - timedelta(minutes=2)).replace(microsecond=0)
         self.command = {'action': 'intake', 'revision': rev(self.case), 'reference': 'SAMPLE-PRIVATE-RFP',
             'received_at': self.received.isoformat(), 'deadline_status': 'unknown',
             'note': 'The supplied bid has no confirmed deadline yet.'}
 
+    def upload(self, file, note=None):
+        return rfp_intake_upload.record(self.actor, self.case.pk, self.command['reference'], self.received,
+            'unknown', None, None, note or self.command['note'], self.command['revision'], file)
+
     def test_word_intake_binds_exact_original_and_protects_source_before_read(self):
         self.assertEqual(connection.vendor, 'postgresql')
-        self.assertContains(self.client.get(self.url), 'Attach the bid document')
         file = word_file()
         original = file.read()
         file.seek(0)
         with patch('adapters.case_uploads.put') as put:
-            self.assertEqual(self.client.post(self.url, {**self.command, 'rfp_file': file}).status_code, 302)
+            self.upload(file)
         intake = RFPCase.objects.get(case=self.case).current_intake
         attachment = rfp_intake_upload.attachment_for(self.actor, self.case, intake)
         put.assert_called_once_with(attachment.key, original)
@@ -91,12 +94,12 @@ class RFPIntakeAttachmentTests(TestCase):
         self.assertFalse(RFPAssignment.objects.filter(intake=intake).exists())
         self.assertFalse(RFPSubmission.objects.filter(response__rfp=intake.rfp).exists())
         self.assertFalse(Publication.objects.filter(version__document__case=self.case).exists())
-        page = self.client.get(self.url)
-        self.assertContains(page, 'Open original bid document')
+        url = f'/api/v1/received-bids/{self.case.pk}/receipts/{intake.pk}'
+        page = self.client.get(url)
+        self.assertContains(page, intake.rfp.reference)
         self.assertNotContains(page, PRIVATE_TEXT)
         with patch('adapters.case_uploads.read') as read:
-            result = self.client.post(self.url, {'action': 'investigate', 'revision': rev(self.case)})
-            self.assertEqual(result.status_code, 302)
+            investigate_rfp(self.actor, self.case.pk, rev(self.case))
             read.assert_not_called()
         investigation = AgentRun.objects.get(case=self.case, process_id='P47')
         self.assertEqual(investigation.evidence_id, intake.evidence_id)
@@ -108,7 +111,7 @@ class RFPIntakeAttachmentTests(TestCase):
             self.assertIn('private', proof['Cache-Control'])
             read.assert_called_once_with(attachment)
         self.client.force_login(self.reader)
-        self.assertNotContains(self.client.get(self.url), 'Open original bid document')
+        self.assertEqual(self.client.get(url).status_code, 403)
         with patch('adapters.case_uploads.read') as read:
             self.assertEqual(self.client.get(proof_url).status_code, 403)
             read.assert_not_called()
@@ -123,11 +126,11 @@ class RFPIntakeAttachmentTests(TestCase):
         original = file.read()
         file.seek(0)
         with patch('adapters.case_uploads.put') as put:
-            self.assertEqual(self.client.post(self.url, {**self.command, 'rfp_file': file}).status_code, 302)
+            self.upload(file)
             duplicate = SimpleUploadedFile('SAMPLE-renamed.pdf', original)
-            self.assertEqual(self.client.post(self.url, {**self.command, 'rfp_file': duplicate}).status_code, 302)
-            stale = self.client.post(self.url, {**self.command, 'note': 'Different observation.', 'rfp_file': pdf_file()})
-            self.assertContains(stale, 'Stale revision')
+            self.upload(duplicate)
+            with self.assertRaisesMessage(ValidationError, 'Stale revision'):
+                self.upload(pdf_file(), 'Different observation.')
             put.assert_called_once()
         self.assertEqual(RFPIntake.objects.filter(rfp__case=self.case).count(), 1)
         self.assertEqual(CaseUpload.objects.filter(case=self.case).count(), 1)
@@ -140,21 +143,18 @@ class RFPIntakeAttachmentTests(TestCase):
                         'unknown', None, None, self.command['note'], self.command['revision'], word_file())
                 read.assert_not_called()
             bad_file = SimpleUploadedFile('SAMPLE-malformed.docx', b'not a Word package')
-            invalid = self.client.post(self.url, {**self.command, 'rfp_file': bad_file})
-            self.assertContains(invalid, 'could not be read as a Word or PDF document')
-            self.assertContains(invalid, self.command['reference'])
-            incomplete = self.client.post(self.url, {**self.command, 'rfp_file': word_file(package=False)})
-            self.assertContains(incomplete, 'does not match its Word format')
-            extra = self.client.post(self.url, {**self.command, 'rfp_file': [word_file(), word_file()]})
-            self.assertContains(extra, 'Attach only one bid document')
+            with self.assertRaisesMessage(ValidationError, 'could not be read as a Word or PDF document'):
+                self.upload(bad_file)
+            with self.assertRaisesMessage(ValidationError, 'does not match its Word format'):
+                self.upload(word_file(package=False))
             put.assert_not_called()
         self.assertFalse(RFPCase.objects.filter(case=self.case).exists())
 
     def test_failed_storage_retains_unbound_intent_and_legacy_source_can_still_be_recorded(self):
         with (patch('adapters.case_uploads.put', side_effect=OSError) as put,
               patch('adapters.case_uploads.discard_unbound') as discard):
-            failed = self.client.post(self.url, {**self.command, 'rfp_file': word_file()})
-            self.assertContains(failed, 'Private storage is unavailable')
+            with self.assertRaisesMessage(ValidationError, 'Private storage is unavailable'):
+                self.upload(word_file())
             discard.assert_not_called()
         staged = RFPStagedUpload.objects.get(case=self.case, actor=self.actor)
         self.assertEqual(staged.key, put.call_args.args[0])
@@ -167,9 +167,8 @@ class RFPIntakeAttachmentTests(TestCase):
         source = add_evidence(self.actor, self.case.pk, 'rfp_intake', 'SAMPLE existing bid', 'synthetic:existing-bid')
         command = {**self.command, 'revision': rev(self.case), 'evidence': source.pk}
         with patch('adapters.case_uploads.put') as put:
-            ambiguous = self.client.post(self.url, {**command, 'rfp_file': word_file()})
-            self.assertContains(ambiguous, 'Choose one existing source or attach one bid document')
-            self.assertEqual(self.client.post(self.url, command).status_code, 302)
+            rfp.intake(self.actor, self.case.pk, command['reference'], source.pk, self.received,
+                       'unknown', None, None, command['note'], command['revision'])
             put.assert_not_called()
         current = RFPCase.objects.get(case=self.case).current_intake
         self.assertEqual(current.evidence_id, source.pk)
