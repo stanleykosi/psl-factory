@@ -1,10 +1,11 @@
 ## 16 December 2026 · Local cleanup and PMO integration
 
-The local branch contains the upstream changes through `2c621a3b4`, the integrated PMO work and the refreshed [Next.js handoff](handoffs/nextjs/README.md). See the [test record](BUILD-TESTS.md) for the Railway checks. These commits are local. The two running applications keep their existing releases.
+Local main contains GitHub main through `e7a61adf0` (PR #387), the integrated PMO work and the refreshed [Next.js handoff](handoffs/nextjs/README.md). The cleanup candidate is `3f0736e10`. See the [test record](BUILD-TESTS.md) for the Railway checks. These cleanup commits are local. The two running applications keep their existing releases.
 
 * Keep `agents.0026_pmo_document_check` and `agents.0026_assistant_operations` as independent migrations. The join at `0028_merge_pmo_and_conversations` preserves the deployed histories. Deploying the interim table creation in `ea709ebdd` alone would fail on design.
 * The worker checks the exact signed agreement or proposed change. Reviewers see the comparison inside the existing screens. For operational files, confirm permission for the model, process, specialist and sources. A missing approval holds that comparison only. Historical comparisons with no verifiable file and approval link need direct review.
-* GitHub main received the staff test changes in pull request 387. The independent staff chat checkout remains separate. Keep coverage for original bid approval authority, current signature evidence, return for changes and the live API.
+* The independent staff chat checkout remains separate. PR #387 is integrated on local main. Keep the scoped bid return reader for the review reason and its exact response or pricing version. Reviewer availability uses the protected policy source and draft service. Standalone report and forecast choices exclude accepted private Finance records.
+* The previous PMO branch is already reconciled. Its one-off deployment script was replaced by the opt-in `tests.test_railway_pmo_document_checks` suite. Run it only in an isolated Railway test database with synthetic files and the approved test provider. The regular backend checks cover the two migration histories and worker separation without provider access.
 * The recovery bundle and old working files are outside Git. All 30 retired branch tips are recoverable. Preserve the current stash, independent working copies and private documents.
 
 ## 16 December 2026 · Move retired page tests to current services

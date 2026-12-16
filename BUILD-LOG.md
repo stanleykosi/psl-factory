@@ -6,9 +6,11 @@ Compared the four PMO revisions and reconciled their 25 affected paths against t
 
 The old PMO tip `c3861d097` and the three earlier versions changed the same 25 paths. The code differences among them were line endings. Retained the assistant command from upstream unchanged and used the worker supervisor to run the PMO queue separately. Applied project and recorder checks to signed-file comparisons, including readback of older rows. The bid recovery test now rechecks the committed reservation on lease expiry and stops before dispatch.
 
-Removed the disconnected form modules, wrappers, obsolete views and unused client components after tracing their references. Retired 30 local branch references and 11 unused checkouts. Moved 96 old deployment packs outside the workspace. The divergent tips and uncommitted drafts are recoverable outside the repository. The active agent checkout, its work, the existing stash, local documents and remote branches were left alone. No shared deployment changed.
+Removed the disconnected form modules, wrappers, obsolete views and unused client components after tracing their references. Retired 30 local branch references and 11 unused checkouts. Moved 126 old deployment packages outside the workspace, including 30 further packages whose 71,416 files matched their SHA-256 digests before and after the move. Left the two packages holding costing workbooks and the staging helpers’ inputs in place. The divergent tips and uncommitted drafts are recoverable outside the repository. The active agent checkout, its work, the existing stash, local documents and remote branches were left alone. No shared deployment changed.
 
 Both branches had independently used API version `1.134.0`. Assigned `1.135.0` to the combined contract and verified the exported schema and client types against the handoff.
+
+Reconciled GitHub PR #387 in `ee3ddc965`. Preserved both sets of checks in the six overlapping test files and both sets of build notes. The shared commercial and bid pricing services match the published versions. Test discovery caught two newly referenced modules. Restored the permission-checked bid return reader and moved availability checks to the protected service. A second scan found five orphaned forms and a forecast form used only in a privacy test. Replaced the latter assertion with current selector and API checks, then retired all six forms in `3f0736e10`.
 
 ## 16 December 2026 · Move retired page tests to current services
 

@@ -2,7 +2,7 @@
 
 ## 16 December 2026 · Local cleanup and PMO reconciliation
 
-Local main includes the merged staff chat, QuickBooks Setup and revenue overview changes through `2c621a3b4`. The cleanup retires 41 unused source modules and one duplicate build log. It keeps the recovery interface, decision controls, all 122 process entries, the 108 release processes and the 14 deferred BaaS entries. The [test ledger](BUILD-TESTS.md) distinguishes the isolated Railway results from the running application.
+Local main includes the published staff chat, QuickBooks Setup, revenue overview and staff test changes through `e7a61adf0` (PR #387). The cleanup retires 39 unused Python modules, seven unused frontend modules and one duplicate build log. It keeps the recovery interface, decision controls, all 122 process entries, the 108 release processes and the 14 deferred BaaS entries. The [test ledger](BUILD-TESTS.md) distinguishes the isolated Railway results from the running application.
 
 The signed agreement and ordinary and emergency change screens can show cited differences from a private comparison. Recording the comparison cannot approve a bid, sign a document, change a baseline or clear a release. Earlier checks without evidence of the exact file and approval remain available for audit and require review of the originals. Bid pricing recognises the historical Head of PMO decision under its original authority.
 
