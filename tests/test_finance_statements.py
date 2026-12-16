@@ -55,14 +55,10 @@ class StatementTests(TestCase):
     def assemble(self,contract=None):
         return statements.assemble(self.a,self.c.pk,self.r.pk,(contract or self.contract).pk,rev(self.c))
 
-    def test_native_http_review_agent_report_receipt_and_identity(self):
+    def test_native_statement_review_agent_report_receipt_and_identity(self):
         self.assertEqual(self.r.result['company']['SOCE.I17']['value'],'12.00')
-        self.client.force_login(self.a)
-        url=f'/cases/{self.c.pk}/finance/'
-        self.assertContains(self.client.get(url),'Bind reviewed statement inputs')
-        response=self.client.post(url,{'action':'statement','parent':self.r.pk,'contract':self.contract.pk,'revision':rev(self.c)})
-        self.assertEqual(response.status_code,302)
-        run=FinanceRun.objects.get(kind='statement');self.assertEqual(run.result['company']['C30']['value'],'12.00')
+        run=self.assemble()
+        self.assertEqual(run.result['company']['C30']['value'],'12.00')
         self.assertEqual(self.assemble().pk,run.pk);self.assertEqual(run.statement_inputs.count(),1)
         self.assertFalse(run.result['whole_statement_certified']);self.assertFalse(analysis.certification_findings(run))
         from apps.agents.finance_analysis import investigate_finance
@@ -72,7 +68,7 @@ class StatementTests(TestCase):
         reserve_publication(self.a,self.c.pk,document.pk,rev(self.c));self.assertTrue(run_publication_once())
         payload=json.dumps(PublicationReceipt.objects.get().payload)
         self.assertIn('12.00',payload);self.assertNotIn('SOCE!I17',payload);self.assertIn('full statement',payload)
-        self.assertContains(self.client.get(url),'12.00')
+        self.assertTrue(analysis.assert_run_current(run))
 
     def test_mismatched_basis_period_units_and_signs_never_convert(self):
         for field,value in [('period','2026-09'),('accounting_basis','cash'),('currency','USD'),('entity','other')]:
@@ -197,8 +193,8 @@ class StatementTests(TestCase):
         from apps.workflows import factory
         source=analysis.capture_source(self.a,self.c.pk,self.source.batch_id,self.source.entity,'accrual',timezone.now()-timedelta(minutes=1),'complete',self.source.control_total,self.e['finance_source'].pk,rev(self.c),unit_declaration=self.source.unit_declaration)
         analysis.review(self.a,self.c.pk,'source',source.pk,'Finance','approve',self.e['finance_review'].pk,'Current source accepted',rev(self.c))
-        transition(self.a,self.contract.pk,'revoked')
         work=configured(self.a,self.c,self.e,source,self.template,METRICS,statement_contract_id=self.contract.pk)['work']
+        transition(self.a,self.contract.pk,'revoked')
         factory.run_until_wait(work.pk);work.refresh_from_db()
         for kind in ['mapping','allocation','formula']:self.assertTrue(FinanceRun.objects.filter(source=source,kind=kind).exists(),kind+': '+work.finding)
         self.assertFalse(FinanceRun.objects.filter(source=source,kind='statement').exists())
@@ -220,7 +216,9 @@ class StatementTests(TestCase):
         source_evidence=add_evidence(self.a,self.c.pk,'financial_input',csv,'synthetic:second-reviewed-note-export')
         context_evidence=add_evidence(self.a,self.c.pk,'finance_source','Second synthetic note context','synthetic:second-note-context')
         batch=capture_import(self.a,self.c.pk,source_evidence.pk,rev(self.c));validate_import(self.a,self.c.pk,batch.pk,rev(self.c))
-        source=analysis.capture_source(self.a,self.c.pk,batch.pk,self.source.entity,'accrual',timezone.now()-timedelta(minutes=1),'complete',self.source.control_total,context_evidence.pk,rev(self.c))
+        from tests.finance_analysis_helpers import declared_units
+        units=declared_units(self.a,self.c,batch)
+        source=analysis.capture_source(self.a,self.c.pk,batch.pk,self.source.entity,'accrual',timezone.now()-timedelta(minutes=1),'complete',self.source.control_total,context_evidence.pk,rev(self.c),unit_declaration=units)
         analysis.review(self.a,self.c.pk,'source',source.pk,'Finance','approve',self.e['finance_review'].pk,'Second note source accepted',rev(self.c))
         m,b,other=pipeline(self.a,self.c,source)
         review=analysis.review(self.reviewer,self.c.pk,'output',other.pk,'Finance','approve',self.e['finance_review'].pk,'Exact second note output reviewed',rev(self.c))

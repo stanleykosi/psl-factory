@@ -79,14 +79,21 @@ class IncomeTests(TestCase):
   other=detail(f,[r],reference='other');review(f,other)
   with self.assertRaises(ValidationError):d.export_adjustment(f['actor'],f['case'].pk,other.pk,'additive',f['e']['finance_adjustment'].pk,rev(f['case']))
   r['amount']='25';r['adjustment_lines'][0]['amount']='25';new=detail(f,[r]);review(f,new);second=d.export_adjustment(f['actor'],f['case'].pk,new.pk,'additive',f['e']['finance_adjustment'].pk,rev(f['case']));self.assertEqual(second.adjustment.reference,link.adjustment.reference);self.assertEqual(second.adjustment.number,2)
- def test_ui_csrf_scope_policy_form_report_and_agent(self):
-  f=self.f;w=detail(f);review(f,w);self.client.force_login(f['reviewer']);url=f'/cases/{f["case"].pk}/finance/schedules/'
-  response=self.client.get(url);self.assertContains(response,'Income detail and schedule validation');self.assertEqual(response['Cache-Control'],'no-store');self.assertContains(response,'Review exact income');self.assertEqual(self.client.get(url+str(w.pk)+'/report/').status_code,200)
-  Grant.objects.filter(case=f['case'],user=f['reviewer'],action='schedules.report').update(active=False);self.assertEqual(self.client.get(url+str(w.pk)+'/report/').status_code,403)
-  response=self.client.post(url,{'action':'investigate','revision':rev(f['case'])});self.assertEqual(response.status_code,302)
+ def test_current_schedule_report_grant_and_agent_projection(self):
+  f=self.f;w=detail(f);decision=review(f,w)
+  report=LocalScheduleReportAdapter().read(f['reviewer'],w)
+  self.assertEqual((report['work_id'],report['review_id']),(w.pk,decision.pk))
+  Grant.objects.filter(case=f['case'],user=f['reviewer'],action='schedules.report').update(active=False)
+  with self.assertRaises(PermissionDenied):LocalScheduleReportAdapter().read(f['reviewer'],w)
   a=investigate(f['actor'],f['case'].pk,rev(f['case']));self.assertFalse(a.result['financial_values_read']);self.assertTrue(a.result['findings'][0]['owner_questions']);self.assertNotIn('adjusted_total',json.dumps(a.result))
  def test_post_extra_fields_stale_revision_and_cross_case(self):
-  f=self.f;w=detail(f);self.client.force_login(f['actor']);url=f'/cases/{f["case"].pk}/finance/schedules/';n=ScheduleWork.objects.count();self.client.post(url,{'action':'investigate','revision':rev(f['case']),'role':'Finance'});self.assertEqual(ScheduleWork.objects.count(),n)
+  from tests import current_factory_checks as api
+  f=self.f;w=detail(f);self.client.force_login(f['actor']);n=ScheduleWork.objects.count()
+  # The API validates the closed action shape before looking up a work item.
+  body={'action':'export_adjustment','schedule_id':w.pk,'case_revision':rev(f['case']),
+        'expected_revision':1,'kind':'additive','evidence_id':f['e']['finance_adjustment'].pk,'role':'Finance'}
+  self.assertEqual(api.send(self,'work/1/finance-schedule',body,status=422)['code'],'invalid_input')
+  self.assertEqual(ScheduleWork.objects.count(),n)
   with self.assertRaises(ValidationError):d.prepare(f['actor'],f['case'].pk,'income','stale',f['parent'].pk,f['values']['detail'],f['e']['income_detail'].pk,0)
   a,c=setup_case(username='outsider')
   with self.assertRaises(ValidationError):d.review(a,c.pk,w.pk,'approve',f['e']['finance_review'].pk,'Wrong case',rev(c))
@@ -105,12 +112,12 @@ class IncomeTests(TestCase):
   Grant.objects.filter(case=f['case'],user=f['reviewer'],action='schedules.report').update(active=False)
   with self.assertRaises(PermissionDenied):LocalScheduleReportAdapter().read(f['reviewer'],w)
  def test_post_policy_draft_and_actual_csrf_enforcement(self):
-  from django.test import Client
-  f=self.f;url=f'/cases/{f["case"].pk}/finance/schedules/';self.client.force_login(f['actor'])
-  response=self.client.post(url,{'action':'policy','revision':rev(f['case']),'component':INCOME,'content':json.dumps(f['values']['income_rule']),'evidence':f['e']['policy_decision'].pk,'effective_from':timezone.now().isoformat()});self.assertEqual(response.status_code,302)
+  from tests import current_factory_checks as api
+  f=self.f
+  draft_schedule_policy(f['actor'],f['case'].pk,INCOME,f['values']['income_rule'],f['e']['policy_decision'].pk,timezone.now())
   from apps.policy.models import Configuration
   self.assertEqual(Configuration.objects.filter(case=f['case'],component=INCOME).count(),2)
-  client=Client(enforce_csrf_checks=True);client.force_login(f['actor']);self.assertEqual(client.post(url,{'action':'investigate','revision':rev(f['case'])}).status_code,403)
+  api.csrf_denied(self,f['actor'],'work/1/finance-schedule',{'action':'export_adjustment'})
  def test_sql_guards_and_unique_immutability(self):
   f=self.f;w=detail(f,[row(f,'add','20','additive',lines=[{'account':'sales','amount':'20'}])]);r=review(f,w);link=d.export_adjustment(f['actor'],f['case'].pk,w.pk,'additive',f['e']['finance_adjustment'].pk,rev(f['case']))
   for table,pk in [('schedulework',w.pk),('schedulereview',r.pk),('scheduleadjustment',link.pk)]:
@@ -167,7 +174,7 @@ class CostOfSalesExactCatalogueTests(TestCase):
   from datetime import timedelta
   from apps.core.services import add_evidence
   from apps.finance.services import capture_import,validate_import
-  from .finance_analysis_helpers import policy as finance_policy
+  from .finance_analysis_helpers import policy as finance_policy,declared_units
   f=fixture();a,c=f['actor'],f['case']
   supplied={'fixture_scope':'synthetic_test','workbook':'PSL MGT.ACCOUNT AS AT SEP 2026.xlsx',
    'workbook_version':'synthetic-F15-N02-v1','sheet':'Notes 1-4','cell':'G18',
@@ -181,7 +188,8 @@ class CostOfSalesExactCatalogueTests(TestCase):
   analysis.review(a,c.pk,'mapping',cfg.pk,'Finance','approve',f['e']['finance_review'].pk,'Synthetic G18 cost classification, never revenue',rev(c))
   raw=add_evidence(a,c.pk,'financial_input','account,amount,currency,period\nG18,3,TST,2026-10\n','synthetic:F15-N02:external-workbook-v1:Notes-1-4:G18')
   batch=capture_import(a,c.pk,raw.pk,rev(c));validate_import(a,c.pk,batch.pk,rev(c))
-  source=analysis.capture_source(a,c.pk,batch.pk,'synthetic-company','accrual',timezone.now()-timedelta(minutes=1),'complete','3',workbook.pk,rev(c))
+  units=declared_units(a,c,batch)
+  source=analysis.capture_source(a,c.pk,batch.pk,'synthetic-company','accrual',timezone.now()-timedelta(minutes=1),'complete','3',workbook.pk,rev(c),unit_declaration=units)
   analysis.review(a,c.pk,'source',source.pk,'Finance','approve',f['e']['finance_review'].pk,'Synthetic supplied workbook/version and note unit alias',rev(c))
   parent=analysis.map_source(a,c.pk,source.pk,[],rev(c));f['parent']=parent
   rule=dict(f['values']['income_rule'],currency='TST',report_line='cost_of_sales',target_unit='TEST_detailed_units',factor='1000',oracles=[{'input':'3','expected':'3000'},{'input':None,'expected':None}])
