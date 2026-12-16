@@ -8,6 +8,10 @@ The signed agreement and ordinary and emergency change screens can show cited di
 
 The combined API at `0fb76b2cb` is version `1.136.0` with 526 operations on 382 paths. It retains every operation in the published Finance release and adds the two PMO document uploads. The app, standalone Next.js handoff, generated types and screen map agree. The client at `631708e59` distinguishes a saved file from an uncertain upload and requires a successful read before allowing another attempt.
 
+## 16 December 2026 · Finance conversations and month-end preparation
+
+Chidi can select tools through OpenRouter, combine dated accounting controls with department facts, inspect report readiness and use exact arithmetic. Staff can inspect four month-end preparations together and a configured reviewer can handle a short payment. Each decision remains subject to the native policy.
+
 ## 16 December 2026 · Move retired page tests to current services
 
 The audit covers 641 test methods in 226 modules. Staff actions now exercise the session API, with direct service checks for operations that have no public route. All 640 retained tests passed on Railway. One test covered only a retired return URL. The independent recovery URL configuration and protected downloads remain in service.

@@ -10,6 +10,10 @@ Local main includes GitHub main through `261f5a032` (PR #389) and the reconciled
 * The previous PMO branch is already reconciled. Its one-off deployment script was replaced by the opt-in `tests.test_railway_pmo_document_checks` suite. Run it only in an isolated Railway test database with synthetic files and the approved test provider. The regular backend checks cover the two migration histories and worker separation without provider access.
 * The recovery bundle and old working files are outside Git. All 30 retired branch tips are recoverable. Preserve the current stash, independent working copies and private documents.
 
+## 16 December 2026 · Finance conversations and month-end preparation
+
+Use the Finance dialogue and demo browser modes separately. Use synthetic records for actual confirmations. For a production rehearsal, stop at the month-end proposal, keep short payments unchanged and inspect the private workbook before presenting it.
+
 ## 16 December 2026 · Move retired page tests to current services
 
 Use the API contract tests to check named routes after changes to staff or recovery URLs. Keep accounts, private documents and external sends out of the disposable databases. The 640 retained tests passed in disposable Railway databases. The review covers named routes and the shared setup used by these tests. Older tests using handwritten paths still need a separate inventory.

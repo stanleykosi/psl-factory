@@ -1,0 +1,59 @@
+"""Allow a model to offer a blank authorised form, never to answer one."""
+from django.core.exceptions import PermissionDenied, ValidationError
+
+from . import assistant, chat_lines, chat_reports
+
+
+def _targets(conversation):
+    if conversation.persona != 'chidi' or not conversation.actor.is_active:
+        raise PermissionDenied
+    assistant.check(conversation.actor, conversation)
+    options = dict(chat_lines.choices(conversation))
+    if chat_reports._cases(conversation).filter(pk=conversation.case_id).exists():
+        options.update(chat_reports.TITLES)
+        options.update(reports='Choose a financial report', pack='Month-end pack of four reports')
+    if not options:
+        raise PermissionDenied
+    return options
+
+
+def schema(conversation):
+    options = _targets(conversation)
+    return {
+        'type': 'function',
+        'function': {
+            'name': 'prepare_work',
+            'description': (
+                'Open a blank guided form when the user wants to begin Finance work. '
+                'Use reports if the report type is unclear. This does not start a job, '
+                'approve, post or send anything. Never use for a confirmation or an existing work item.'
+            ),
+            'parameters': {
+                'type': 'object',
+                'properties': {'target': {
+                    'type': 'string', 'enum': list(options),
+                    'description': '. '.join(f'{key} = {label}' for key, label in options.items()),
+                }},
+                'additionalProperties': False,
+                'required': ['target'],
+            },
+        },
+    }
+
+
+def propose(conversation, question, key, **kwargs):
+    # Deliberately discard the utterance, including any command, inline fields or pasted document.
+    # Only a later, actor-authored turn can answer the native form.
+    target = kwargs.get('target')
+    if set(kwargs) != {'target'} or type(target) is not str or target not in _targets(conversation):
+        raise ValidationError('Choose a currently available Finance form.')
+    if target == 'pack':
+        return 'reports', chat_reports.pack.handle(conversation, '', {}, key)
+    if target == 'reports':
+        return 'reports', chat_reports._choice({'action': 'readiness'}, key)
+    if target in chat_reports.TITLES:
+        return 'reports', chat_reports._period({'kind': target, 'action': 'readiness'}, key)
+    reply = chat_lines.handle(conversation, '', {}, key, hint={'action': 'start', 'line': target})
+    if reply is None or reply.work_id or reply.state.get('flow') not in (None, 'start'):
+        raise ValidationError('Please open the Finance form again.')
+    return 'lines', reply

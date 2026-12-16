@@ -9,6 +9,7 @@ import re
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
+from apps.core.factory_api import short_payments
 from apps.core.factory_api.invoice_dispatch import printable
 from apps.core.models import Case
 from apps.core.presentation import workspace_name
@@ -21,24 +22,28 @@ from apps.finance.fixed_charge import preparation_access
 from apps.finance.models import InvoiceDelivery, InvoiceIssue, InvoiceNumber, InvoiceSend
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import can, require
+from apps.policy.short_payment_validators import TREATMENTS
 
 from . import chat_finance_desk as desk, chat_finance_readings as readings, chat_invoice_lookup, chat_invoice_reminders as reminders
 from .chat_line_inputs import project
-from .chat_line_tools import Stop, Unavailable, cache_read, cases, command_text, normal, say_day
+from .chat_line_tools import Stop, Unavailable, cache_read, cases, command_text, invoke, normal, say_day
 from .chat_types import Reply, link, metric, money
 
 
-READERS = reminders.READERS + desk.READERS + readings.READERS
+READERS = reminders.READERS + desk.READERS + readings.READERS + (short_payments.detail,)
 NUMBER = re.compile(r'\bpsl inv (\d{4}) (\d{4,})\b')
 BASE = ('case.read', 'finance.read')
 DELIVER = (invoice_sends.ACTION,)
 # The native payment and correction services require a signed billing stage.
-USAGE_ACTIONS = frozenset({'status', 'pdf', 'email', 'manual', 'settle'})
+SHORT = {'shortfall', 'short_review'}
+USAGE_ACTIONS = frozenset({'status', 'pdf', 'email', 'manual', 'settle'} | SHORT)
 REVIEW_CORRECTION = ('finance.correction.review', 'evidence.add')
 REVIEW_REPLACEMENT = ('finance.invoice.review', 'evidence.add')
 ACTIONS = {
     'stages': ('Signed billing stages', ()),
     'status': ('Invoice status', ()),
+    'shortfall': ('Short payment', ('finance.short_payment.read',)),
+    'short_review': ('Review short payment', ('finance.short_payment.read', 'finance.short_payment.decide')),
     'pdf': ('Invoice PDF', ()),
     'email': ('Email an invoice', DELIVER),
     'manual': ('Record a manual send', DELIVER),
@@ -60,6 +65,9 @@ def command(q):
     def has(pattern):
         return re.search(r'\b(?:' + pattern + r')\b', q) is not None
 
+    if (has('short payment|invoice shortfall|underpayment|underpaid|paid short')
+            and not has('quickbooks|supplier|vendor|payroll|forecast|report')):
+        return 'short_review' if has('review|decide|treat|resolve') else 'shortfall'
     if reminders.command(q):
         return 'reminder'
     if readings.command(q):
@@ -158,7 +166,7 @@ def plan(f, previous):
     elif 'psl inv' in first:
         f.state['number'] = 'PSL-INV-' + '-'.join(numbers[0]) if len(numbers) == 1 else ''
     elif 'project' not in f.raw and not re.search(r'\b(?:other|another|different|all|list|for|on|in|from)\b|\d', first):
-        if previous.get('flow') == 'billing_receipt' and previous.get('issue_id'):
+        if (previous.get('flow') == 'billing_receipt' or action in SHORT and previous.get('flow') == 'payment_receipt') and previous.get('issue_id'):
             for name in ('case_id', 'issue_id'):
                 f.state[name] = previous[name]
         elif (previous.get('flow') in ('track', 'action', 'status') and previous.get('line') == 'pmo-finance/v1'
@@ -427,6 +435,9 @@ def _status(f, issue, info):
         text.append(f"Replaces {document['replaces']}")
     _invoice_link(f, issue)
     suggestions = ['Download invoice PDF', *_actions(delivery)]
+    if (status['owed'] and status['owed'] > 0 and status['paid'] and status['paid'] > 0
+            and can(f.actor, f.case, 'finance.short_payment.read')):
+        suggestions.insert(1, 'Check short payment')
     if (issue.invoice.preparation.kind == signed_billing.KIND and status['owed'] is not None
             and status['owed'] > 0 and can(f.actor, f.case, 'finance.cash.record')):
         suggestions.append('Record invoice payment')
@@ -476,6 +487,54 @@ def download(conversation, state):
         return invoice_sends.pdf(conversation.actor, case.pk, issue.pk)
 
 
+def _short_payment(f, issue):
+    ids = (str(f.case.pk), issue.pk)
+    panel = f.read(short_payments.detail, *ids)
+    balance = panel['balance']
+    currency = balance['currency']
+    paid = money(currency, balance['received'])
+    owed = money(currency, balance['owed'])
+    suggestions = ['Check invoice status']
+    if not balance['short_payment']:
+        return receipt(f, issue, f'{issue.number.number} has no verified partial payment with an open balance. '
+                       'Check the invoice status and allocations before deciding how to proceed.',
+                       'No active shortfall', suggestions, reads=f.state['reads'])
+    summary = f"{issue.number.number} · {issue.invoice.preparation.coverage.customer}\n{paid} applied. {owed} still owed."
+    history = next((row for row in panel['history'] if row['current_position']), None)
+    if history:
+        summary += f"\nLatest decision for this balance · {TREATMENTS[history['treatment']]}"
+    if not panel['treatments'] or f.state['action'] == 'shortfall':
+        if panel['correction_pending']:
+            summary += '\nResolve the pending correction before reviewing the shortfall.'
+        elif panel['treatments']:
+            summary += '\nYou can review this payment. A decision leaves the outstanding balance in place.'
+            suggestions.insert(0, 'Review short payment')
+        else:
+            summary += '\n' + panel['rule']
+        return receipt(f, issue, summary, 'Part paid', suggestions, reads=f.state['reads'])
+
+    f.facts.extend([('Applied', paid), ('Still owed', owed)])
+    allocation = f.choose('allocation', 'Allocated payment', [
+        (row['id'], f"{row['reference']} · {money(currency, row['amount'])}", row['reference'])
+        for row in panel['allocations']], prompt=summary + '\nWhich allocated payment should this decision cover?')
+    treatment = f.choose('treatment', 'Decision', [(row['value'], row['label']) for row in panel['treatments']],
+                         auto=False, prompt=summary + '\nWhich decision do you want to record?')
+    reason = f.field('reason', 'Reason', 'What evidence supports this decision?', max_len=2000)
+    body = dict(action='decide', revision=panel['revision'], position=panel['position'],
+                allocation_id=allocation, treatment=treatment, reason=reason)
+    f.confirm('Confirm short payment decision', body,
+              'I’ll record this decision under your name. The debt stays open. Nothing will be released or sent.')
+    saved = invoke(f.actor, short_payments.command, *ids, body=body)
+    checked = invoke(f.actor, short_payments.detail, *ids)
+    if (checked['position'] != panel['position'] or not any(
+            row['id'] == saved['id'] and row['current_position'] and row['treatment'] == treatment
+            and row['allocation_id'] == allocation for row in checked['history'])):
+        raise Unavailable('Check the current decision history before trying again.')
+    return receipt(f, issue, f'{issue.number.number} · Decision #{saved["id"]} recorded · {TREATMENTS[treatment]}.\n'
+                   f'{owed} remains owed. No release or client message was triggered.',
+                   'Decision recorded', ['Check short payment', *suggestions])
+
+
 def apply(f):
     action = f.state['action']
     if action == 'reminder':
@@ -493,6 +552,9 @@ def apply(f):
     if action == 'stages':
         return _stages(f)
     issue = _select(f)
+    if action in SHORT:
+        with transaction.atomic():
+            return _short_payment(f, issue)
     delivery = None
     if action in USAGE_ACTIONS:
         info = printable(f.actor, issue.invoice, issue)

@@ -1,5 +1,11 @@
 # Presenting Finance and PMO in the assistant
 
+In the Finance department conversation, try an unscripted question about the business. Ask Chidi to compare two months, explain what the change means in plain language, and calculate a hypothetical scenario. Check the reading date and the calculation. Chidi can choose tools and pull earlier context. Its interpretation still needs review.
+
+Ask for the month-end pack for a completed month to see four report checks. The cash forecast begins the following month. Use **Check pack status** to refresh. Stop before confirming a preparation in a live demo.
+
+For an existing assignment replace 123 with its actual number in **Show payroll stations for work #123** or **Show BU stations for work #123**. Only confirm after checking the source. Use **Cancel** to discard a proposal. For a short payment, check the outstanding balance and authorised treatment before recording a decision.
+
 Use an authorised test identity in the correct organisation. Start with [Chidi, the Finance assistant](https://psl-factory.up.railway.app/assistant?agent=chidi). On a shared display, check the audience is cleared to see real records before opening the books. Turn off notifications outside the application. Leave the speaker's microphone untouched until they choose dictation.
 
 ## A short live demo
