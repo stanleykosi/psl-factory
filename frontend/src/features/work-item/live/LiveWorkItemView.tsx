@@ -34,6 +34,8 @@ import {
 import { DRAWER_PANELS, ReferenceProvider, useReference } from '@/features/costing/ReferenceDrawer';
 import { panelFor, panelOf, pslPageOf, PslStationBar, StationViewContext } from '@/features/costing/stationPage';
 import { correctItem, invoiceHeading, type InvoiceHeading } from '@/features/finance/invoice-stations/InvoiceHeader';
+import { ledgerHeading } from '@/features/finance/ledger-stations/LedgerHeader';
+import type { Readback as LedgerReadback } from '@/features/ledger-source/labels';
 import { financeHeading, FINANCE_LINES, isFinanceLine } from '@/features/finance/line-stations/heading';
 import type { Readback as InvoiceReadback } from '@/features/finance/invoice-stations/model';
 import { InvoiceViewContext, useInvoiceView } from '@/features/finance/invoice-stations/view';
@@ -92,6 +94,8 @@ const STATION_LINES: Record<string, string> = {
   'delivery-handover/v1': 'Support handover stations in order',
   'delivery-archive/v1': 'Project archive stations in order',
   'delivery-closure/v1': 'Project closure stations in order',
+  'finance-ledger/v1': 'Ledger stations in order',
+  'finance-accounts/v1': 'Management accounts stations in order',
   // 14 Dec 2026: the Finance lines of the FL4, FL5 and FL8 boards
   'finance-ppe/v1': 'Fixed asset stations in order',
   'finance-schedules/v1': 'Schedule stations in order',
@@ -100,6 +104,8 @@ const STATION_LINES: Record<string, string> = {
   'finance-payroll/v1': 'Payroll stations in order',
   'finance-bu/v1': 'Business-unit report stations in order',
 };
+// 14 Dec 2026 (FL2 and FL3 boards): the panels whose station pages draw their own records, so the plain sections are left out beside them
+const STATION_RECORDS = new Set(['weekly-report', 'incumbent-reference', 'accounting', 'ledger-stations']);
 /** The engine panels the two Finance lines' station panels replace; they come back only for a run that was stopped (recovery). */
 const ENGINE_PANELS: Record<string, string[]> = { 'finance-payroll/v1': ['payroll-operations'], 'finance-bu/v1': ['business-units'] };
 const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
@@ -356,7 +362,7 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
   // 7 Dec 2026: on the Costing line's page a panel this reader may not see says so in the reference drawer, not as a line on the page
   if (notYours) return drawn ? drawer && createPortal(<p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>, drawer) : <p className="work-panel-hidden">{PANEL_NOT_YOURS}</p>;
   // the weekly report's station pages draw its records themselves
-  const sections = viewing !== null && panel.key === 'weekly-report' ? [] : ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
+  const sections = viewing !== null && STATION_RECORDS.has(panel.key) ? [] : ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
   const actions = ready && Actions && (
     <PanelBoundary>
       <Actions
@@ -801,8 +807,9 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   const [correcting, setCorrecting] = useState(false);
   const invoiceView = useMemo(() => ({ correcting, setCorrecting }), [correcting, setCorrecting]);
   const invoiceRead = readItem?.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
+  const ledgerRead = readItem?.line === 'finance-ledger/v1' ? (reads['incumbent-reference'] as LedgerReadback | undefined) : undefined;
   const financeRead = readItem && isFinanceLine(readItem.line) ? (reads[FINANCE_LINES[readItem.line].panel] as { st?: Parameters<typeof financeHeading>[1] } | undefined)?.st : undefined;
-  const heading = invoiceRead ? invoiceHeading(invoiceRead, correcting, turn, pslPage !== null && pslPage.current === null) : financeRead && readItem ? financeHeading(readItem.line, financeRead, turn, pslPage !== null && pslPage.current === null) : null;
+  const heading = invoiceRead ? invoiceHeading(invoiceRead, correcting, turn, pslPage !== null && pslPage.current === null) : readItem?.line === 'finance-ledger/v1' ? ledgerHeading(ledgerRead, turn, pslPage !== null && pslPage.current === null) : financeRead && readItem ? financeHeading(readItem.line, financeRead, turn, pslPage !== null && pslPage.current === null) : null;
   const correct = invoiceRead ? correctItem(invoiceRead, () => setCorrecting(true)) : null;
   usePhoneBack(tab === 'history' ? { label: 'Work item', href: base } : { label: 'Queue', href: '/my-work' });
 

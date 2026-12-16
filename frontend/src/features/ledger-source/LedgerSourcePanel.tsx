@@ -42,7 +42,8 @@ function evidenceNotice(error: ApiError): CommandNotice | 'access' | 'stale' {
   }
 }
 
-export function LedgerSourcePanel({ readback, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
+/** The panel's sending and its words, drawn by the form page here and by the station page (finance/ledger-stations). */
+export function useLedgerWrites({ readback, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
   // a new object for every read, so the shared sender sees a read land; its revision is the read's, not the work item's
   const item = useMemo(() => ({ revision: readback.expected_revision, workId: ctx.workId }), [readback, ctx.workId]);
   const send = useWorkCommand({ item, reload, onAccessLost });
@@ -135,6 +136,12 @@ export function LedgerSourcePanel({ readback, ctx, commands, reload, onAccessLos
   const lockedAny = [IDS.observe, IDS.review].some((id) => send.lockedReason(id) !== null);
   const idle = !send.busy && !starting;
 
+  return { observe, review, send, starting, idle, lockedAny, shown, text, detail, resetKey, recordObservation, decide };
+}
+
+export function LedgerSourcePanel(props: LineActionsProps<Readback>) {
+  const { readback, ctx } = props;
+  const { observe, review, send, starting, idle, lockedAny, shown, text, detail, resetKey, recordObservation, decide } = useLedgerWrites(props);
   return (
     <div className="wr-actions">
       {readback.has_attachment && readback.check_id !== null && (

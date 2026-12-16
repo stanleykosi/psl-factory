@@ -48,7 +48,8 @@ const NoticeCallout = ({ notice }: { notice: Notice | CommandNotice | null }) =>
     </Callout>
   );
 
-export function LedgerResolutionActions(props: LineActionsProps<Readback>) {
+/** `bare`: the station page (finance/ledger-stations) draws the observe and review forms itself; only the duplicate, re-check and restart parts are drawn here. */
+export function LedgerResolutionActions(props: LineActionsProps<Readback> & { bare?: boolean }) {
   const { readback, ctx, reload, onAccessLost } = props;
   const { state: read, load } = useResolutions(ctx.caseId);
   const writes = useResolutionWrites({ caseId: ctx.caseId, load, reload, onAccessLost });
@@ -118,7 +119,7 @@ export function LedgerResolutionActions(props: LineActionsProps<Readback>) {
         )}
         {rejected && <p className="wr-line">{TEXT.rejected}</p>}
       </div>
-      <LedgerSourcePanel {...props} />
+      {!props.bare && <LedgerSourcePanel {...props} />}
       <div className="wr-actions">
         {read.status === 'loading' && <Skeleton widths={[60, 40]} />}
         {read.status === 'error' && (

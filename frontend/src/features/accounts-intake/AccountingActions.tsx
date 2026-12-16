@@ -177,7 +177,8 @@ function ReassessForm({ send, command }: { send: Send; command: CommandDescripto
   );
 }
 
-export function AccountingActions({ readback, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
+/** `bare`: the station page (finance/accounts-stations) draws the mapping and the reviews itself; the links, corrected extract, recheck and reassess stay. */
+export function AccountingActions({ readback, ctx, commands, reload, onAccessLost, bare = false }: LineActionsProps<Readback> & { bare?: boolean }) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   // what a press did is a toast, said only from the re-read (D-151)
   useToastWhen(send.notice?.kind === 'success' ? send.notice.text : null);
@@ -206,9 +207,9 @@ export function AccountingActions({ readback, ctx, commands, reload, onAccessLos
           </li>
         ))}
       </ul>
-      {readback.mapping && <MappingBlock key={`${ctx.revision}-${readback.mapping.id}`} mapping={readback.mapping} caseId={readback.caseId} />}
-      {readback.mappingFailed && <Callout kind="warning">We couldn’t load the mapped rows.</Callout>}
-      <ReviewPanels work={w} commands={commands} send={send} onNote={setLastNote} />
+      {!bare && readback.mapping && <MappingBlock key={`${ctx.revision}-${readback.mapping.id}`} mapping={readback.mapping} caseId={readback.caseId} />}
+      {!bare && readback.mappingFailed && <Callout kind="warning">We couldn’t load the mapped rows.</Callout>}
+      {!bare && <ReviewPanels work={w} commands={commands} send={send} onNote={setLastNote} />}
       {lastNote.trim() !== '' && send.notice?.kind === 'error' && send.notice.text === WORK_COMMAND_TEXT.changed && !w.tasks.some((t) => t.can_decide) && <TextArea label="Your unsent note" readOnly value={lastNote} onChange={() => undefined} />}
       {returned && <CorrectedForm readback={readback} send={send} command={upload} />}
       {(recheck || reassess) && (
