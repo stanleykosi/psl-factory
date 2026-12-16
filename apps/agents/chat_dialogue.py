@@ -83,7 +83,8 @@ def tools(conversation):
                 {'process': {'type': 'string', 'pattern': '^F(0[1-9]|[1-3][0-9]|4[0-5])$'}}),
         _schema('work', 'Current responsibilities, waits, exceptions and next steps in your scope.', {}),
         _schema('records', 'Retrieve one authorised Finance register by category. For personal priorities use work '
-                'instead. Topic can include an exact project title or record reference.',
+                'instead. Invoice includes verified allocations and linked receipts. Use the invoice reference '
+                'as topic to trace a settlement. Topic can also be a project title or record reference.',
                 {'category': {'type': 'string', 'enum': list(REGISTERS)},
                  'topic': {'type': 'string', 'maxLength': 180}}, ['category', 'topic']),
         _schema('reports', 'Latest saved Finance report versions and decision status, optionally by YYYY-MM.',
@@ -156,7 +157,7 @@ REGISTERS = ('projects', 'work', 'invoice', 'receipt', 'verified_cash', 'allocat
 
 
 def _facts(conversation, topic, category):
-    from django.db.models import Value
+    from django.db.models import Q, Value
     from django.db.models.functions import Lower, StrIndex
     from . import department_context as department
 
@@ -164,7 +165,10 @@ def _facts(conversation, topic, category):
         raise PermissionDenied
     cases = department.conversation_cases(conversation)
     if topic:
-        named = cases.annotate(mentioned=StrIndex(Lower(Value(topic)), Lower('title'))).filter(mentioned__gt=0)
+        match = Q(mentioned__gt=0)
+        if len(topic.strip()) >= 3:
+            match |= Q(title__icontains=topic.strip()) | Q(rfpcase__reference__iexact=topic.strip())
+        named = cases.annotate(mentioned=StrIndex(Lower(Value(topic)), Lower('title'))).filter(match)
         if named.exists():
             cases = named
     if category == 'projects':
@@ -173,9 +177,13 @@ def _facts(conversation, topic, category):
     group = next((g for g in groups if g.key == category), None)
     if not group:
         raise PermissionDenied
-    rows = [group.source('chidi', row) for row in group.matching_entries(topic)[:4]]
-    return dict(register=group.title, total_in_scope=group.rows.count(),
-                matching_or_recent=[dict(label=r['label'], fact=r['fact']) for r in rows])
+    rows = list(group.matching_entries(topic)[:4])
+    facts = [group.source('chidi', row) for row in rows]
+    result = [dict(label=r['label'], fact=r['fact']) for r in facts]
+    if category == 'invoice' and rows:
+        from .chat_settlement_trace import attach
+        attach(rows, result, cases)
+    return dict(register=group.title, total_in_scope=group.rows.count(), matching_or_recent=result)
 
 
 def current(conversation, state):

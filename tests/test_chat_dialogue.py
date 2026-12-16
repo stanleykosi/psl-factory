@@ -89,7 +89,7 @@ class DialogueChatTests(TestCase):
         entries = chat_lines.finance_starts(self.chat, chat_lines.choices(self.chat))
         self.assertEqual(entries[:4], report_choices(self.lead))
         self.assertEqual(len(entries), 6)
-        menu = self.ask('What can I start?')['result']
+        menu = self.ask('What can I start?')
         for row in entries:
             self.assertIn(row['title'], menu['answer'])
         self.assertNotRegex(menu['answer'], r'F[0-9]{2}')

@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance journeys
 
+Railway PostgreSQL flow01–05 verified a single pack request through four separately approved workbooks with cell checks, forecast review through delivery and partial matching, reviewed income export into accounting, milestone invoice review, and payment evidence through allocation. The first forecast run misclassified review notes. The corrected run passed. Synthetic records, no production approvals.
+
 The production Finance Lead saw six start choices. A plain-language request for November debt flagged three missing inputs. The December forecast flagged two. Both produced private incomplete workbooks. Switching from forecast to invoices exposed an incorrect workspace selection. End-to-end approval tests use isolated synthetic projects.
 
 ## 16 December 2026 · Finance chat execution

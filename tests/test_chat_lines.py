@@ -442,6 +442,13 @@ class BankJourney(TestCase):
             self.assertEqual(receipt.status, 'Recorded', receipt.answer)
             self.assertEqual(cash.open_amount(self.issue), initial - 20)
             self.assertEqual(CashAllocation.objects.get().issue_id, self.issue.pk)
+            from apps.agents.chat_dialogue import _facts
+            lead, _ = admit_department(self.actor, self.case, 'finance-lead')
+            reader = conversation(lead, self.case, 'chidi')
+            facts = _facts(reader, self.issue.invoice.reference, 'invoice')
+            trace = facts['matching_or_recent'][0]['applied_receipts']
+            self.assertEqual(trace[0]['receipt'], CashReceipt.objects.get().transaction_ref)
+            self.assertEqual(Decimal(trace[0]['applied_amount']), 20)
 
 
 class PmoRecords(TestCase):

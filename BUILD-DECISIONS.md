@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance journeys
 
+Show recording, verification and application dates separately. Filter reversed items and limit the number of displayed allocations. Recheck the register before returning saved advice.
+
 Use the six business outcomes as acceptance criteria. Keep process shortcuts for diagnostics only. Native evidence and independent decisions determine completion. Preserve a named billing basis from the current user sentence without accepting model-supplied form fields.
 
 ## 16 December 2026 · Finance chat execution
