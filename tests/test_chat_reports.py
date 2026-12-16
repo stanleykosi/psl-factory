@@ -379,6 +379,55 @@ class ReportChatTests(TestCase):
         self.assertEqual(selected.state['edition'], saved['id'])
         self.assertFalse(ReportAction.objects.exists())
 
+    @patch.object(language, 'today_local', return_value=date(2026, 2, 10))
+    def test_month_end_pack_preparation_and_progress(self, _):
+        from apps.agents.chat_operations import _route
+        prompt = 'Prepare the month-end pack'
+        self.assertEqual(_route(self.chat, prompt, '', {}, []), 'reports')
+        month = self.ask(prompt)
+        self.assertEqual(month.state['stage'], 'pack_month')
+        plan = self.ask('Last month', month)
+        self.assertEqual(plan.state['period'], '2026-01')
+        self.assertIn('February 2026', plan.answer)
+        self.assertEqual(self.ask('Go ahead', plan).state['stage'], 'pack')
+        self.assertFalse(ReportPreparation.objects.exists())
+        self.assertEqual(_route(self.chat, chat.pack.CONFIRM, 'reports', plan.state, []), 'reports')
+        started = self.ask(chat.pack.CONFIRM, plan)
+        self.assertEqual(ReportPreparation.objects.filter(state='queued').count(), 4)
+        self.assertIn('started nothing', self.ask(chat.pack.CONFIRM, plan).answer)
+        for _ in range(4):
+            self.assertTrue(preparation.process())
+        status = self.ask(chat.pack.CHECK, started)
+        self.assertIn('waiting for inputs', status.answer)
+        self.assertEqual(self.ask('Report 3', status).state['kind'], 'receivables')
+        self.bills()
+        self.assertTrue(preparation.process())
+        refreshed = self.ask('Check the month-end pack for January 2026')
+        draft = self.ask('Report 3', refreshed)
+        self.assertEqual(draft.state['status'], 'draft')
+        self.assertIn('receivables', chat.download(self.chat, draft.state)[0])
+        self.assertFalse(ReportAction.objects.filter(action__in=['submitted', 'approved']).exists())
+        self.assertFalse(preparation.process())
+
+    @patch.object(language, 'today_local', return_value=date(2026, 2, 10))
+    def test_month_end_pack_rechecks_scope_and_sources(self, _):
+        prompt = 'Prepare all four reports for January 2026'
+        self.assertEqual(self.ask('Prepare the month-end pack for this month').state['stage'], 'pack_month')
+        plan = self.ask(prompt)
+        excluded = AssistantConversation.objects.create(case=self.case, actor=self.cto, persona='chidi')
+        self.assertFalse(chat.current(excluded, plan.state))
+        self.bills()
+        self.assertFalse(chat.current(self.chat, plan.state))
+        changed = self.ask(chat.pack.CONFIRM, plan)
+        self.assertIn('started nothing', changed.answer)
+        self.assertFalse(ReportPreparation.objects.exists())
+        self.generate('receivables')
+        fresh = self.ask(prompt)
+        self.assertIn('3 new preparations', fresh.answer)
+        self.ask(chat.pack.CONFIRM, fresh)
+        self.assertFalse(ReportPreparation.objects.filter(kind='receivables').exists())
+        self.assertEqual(ReportEdition.objects.count(), 1)
+
     def test_wait_resume_all_templates_and_private_copies(self):
         waiting = self.ask('Prepare management accounts for 2026-01')
         request = self.ask(chat.WATCH, waiting)

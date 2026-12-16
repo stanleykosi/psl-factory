@@ -185,42 +185,13 @@ def completion(model, instructions, data, *, timeout=150, plugins=None, with_rec
         body['provider']['sort'] = 'latency'
     if plugins:
         body['plugins'] = plugins
-    if model == 'deepseek/deepseek-v4.1-flash-1017':
-        # Repeated design readings on this route exhausted 5,000 tokens on short factual checks.
-        body['provider']['ignore'] = ['wafer']
     if response_schema:
         body['response_format'] = {'type':'json_schema','json_schema':response_schema}
         body['provider']['require_parameters'] = True
     if response_schema or temperature is not None:
         body['temperature'] = 0 if temperature is None else temperature
-    request = Request(URL, json.dumps(body).encode(), {
-        'Authorization': 'Bearer ' + os.environ['OPENROUTER_API_KEY'],
-        'Content-Type': 'application/json',
-    })
-    started = monotonic()
-    with open_completion(request, timeout) as response:
-        raw_body = response.read(MAX_RESPONSE_BYTES + 1)
-    if len(raw_body) > MAX_RESPONSE_BYTES:
-        raise ValueError('OpenRouter response exceeded maximum size')
-    payload = json.loads(raw_body)
-    if not isinstance(payload, dict) or payload.get('error'):
-        raise ValueError('OpenRouter returned an error payload')
-    choices = payload.get('choices')
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise ValueError('OpenRouter returned no completion choices')
-    choice = choices[0]
-    usage = payload.get('usage') or {}
+    payload, choice = _request(body, timeout, response_schema)
     details = _RECEIPT.get()
-    if details is not None:
-        details.clear()
-        details.update(generation=payload.get('id'), model=payload.get('model'), provider=payload.get('provider'),
-                       finish_reason=choice.get('finish_reason'), total_tokens=usage.get('total_tokens'),
-                       completion_tokens=usage.get('completion_tokens'), cost=usage.get('cost'),
-                       seconds=round(monotonic()-started,2))
-        if response_schema:
-            details['response_type'] = response_schema['name']
-    logging.getLogger(__name__).info('OpenRouter generation=%s model=%s tokens=%s cost=%s seconds=%.2f',
-        payload.get('id'), payload.get('model'), usage.get('total_tokens'), usage.get('cost'), monotonic()-started)
     message = choice.get('message') or {}
     content = message.get('content')
     if choice.get('finish_reason') == 'length':
@@ -250,4 +221,113 @@ def completion(model, instructions, data, *, timeout=150, plugins=None, with_rec
         if not isinstance(generation, str) or not 1 <= len(generation) <= 240 or not isinstance(actual_model, str) or not 1 <= len(actual_model) <= 240:
             raise ValueError('Missing OpenRouter generation receipt')
         return result, generation, actual_model
+    return result
+
+
+def _request(body, timeout, response_schema=None):
+    if body['model'] == 'deepseek/deepseek-v4.1-flash-1017':
+        # Repeated design readings on this route exhausted 5,000 tokens on short factual checks.
+        body['provider']['ignore'] = ['wafer']
+    request = Request(URL, json.dumps(body).encode(), {
+        'Authorization': 'Bearer ' + os.environ['OPENROUTER_API_KEY'],
+        'Content-Type': 'application/json',
+    })
+    started = monotonic()
+    with open_completion(request, timeout) as response:
+        raw_body = response.read(MAX_RESPONSE_BYTES + 1)
+    if len(raw_body) > MAX_RESPONSE_BYTES:
+        raise ValueError('OpenRouter response exceeded maximum size')
+    try:
+        payload = json.loads(raw_body)
+    except RecursionError as exc:
+        raise ValueError('Excessive OpenRouter response depth') from exc
+    if not isinstance(payload, dict) or payload.get('error'):
+        raise ValueError('OpenRouter returned an error payload')
+    choices = payload.get('choices')
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ValueError('OpenRouter returned no completion choices')
+    choice = choices[0]
+    usage = payload.get('usage') or {}
+    if not isinstance(usage, dict):
+        raise ValueError('Invalid OpenRouter usage receipt')
+    details = _RECEIPT.get()
+    if details is not None:
+        details.clear()
+        details.update(generation=payload.get('id'), model=payload.get('model'), provider=payload.get('provider'),
+                       finish_reason=choice.get('finish_reason'), total_tokens=usage.get('total_tokens'),
+                       completion_tokens=usage.get('completion_tokens'), cost=usage.get('cost'),
+                       seconds=round(monotonic()-started,2))
+        if response_schema:
+            details['response_type'] = response_schema['name']
+    logging.getLogger(__name__).info('OpenRouter generation=%s model=%s tokens=%s cost=%s seconds=%.2f',
+        payload.get('id'), payload.get('model'), usage.get('total_tokens'), usage.get('cost'), monotonic()-started)
+    return payload, choice
+
+
+def _unique_fields(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError('Duplicate tool argument')
+    return value
+
+
+def chat_step(model, messages, tools, *, timeout=35):
+    """Return one assistant turn. Only the caller can authorise and run a proposed operation."""
+    from jsonschema import Draft202012Validator
+
+    schemas = {t['function']['name']: t['function']['parameters'] for t in tools or ()}
+    body = {
+        'model': model, 'messages': messages, 'reasoning': {'enabled': False},
+        'provider': {'data_collection': 'deny', 'sort': 'latency'},
+        'max_tokens': 4096,
+    }
+    if schemas:
+        body.update(tools=tools, tool_choice='auto')
+        body['provider']['require_parameters'] = True
+    _, choice = _request(body, timeout)
+    finish = choice.get('finish_reason')
+    if finish == 'length':
+        raise IncompleteResponse('Incomplete model response')
+    message = choice.get('message')
+    if (choice.get('error') or not isinstance(message, dict) or message.get('role') != 'assistant'
+            or message.get('refusal') or message.get('function_call')):
+        raise ValueError('Unexpected assistant message')
+    content = message.get('content')
+    if content is not None and (not isinstance(content, str) or len(content) > 32768):
+        raise ValueError('Invalid assistant message content')
+    result = {'role': 'assistant', 'content': content}
+    calls = message.get('tool_calls')
+    if calls is None or calls == []:
+        if finish != 'stop' or not content or not content.strip():
+            raise ValueError('Missing complete assistant answer')
+        return result
+    if finish != 'tool_calls' or not schemas or not isinstance(calls, list) or len(calls) > 8:
+        raise ValueError('Unexpected tool calls')
+    ids = set()
+    result['tool_calls'] = []
+    for call in calls:
+        if not isinstance(call, dict) or call.get('type') != 'function' or not isinstance(call.get('function'), dict):
+            raise ValueError('Malformed function call')
+        key = call.get('id')
+        name = call['function'].get('name')
+        args = call['function'].get('arguments')
+        if (not isinstance(key, str) or not key.strip() or len(key) > 256 or key in ids
+                or not isinstance(name, str) or name not in schemas
+                or not isinstance(args, str) or len(args) > 16384):
+            raise ValueError('Unexpected function or call identifier')
+        ids.add(key)
+        try:
+            parsed = json.loads(args, object_pairs_hook=_unique_fields)
+            json.dumps(parsed, allow_nan=False)
+            if not isinstance(parsed, dict) or not Draft202012Validator(schemas[name]).is_valid(parsed):
+                raise ValueError('Arguments outside tool schema')
+        except (ValueError, RecursionError) as exc:
+            raise ValueError('Invalid tool arguments') from exc
+        result['tool_calls'].append({'id': key, 'type': 'function', 'function': {'name': name, 'arguments': args}})
+    # Replay provider signatures only on the next tool turn, never in a final answer.
+    details = message.get('reasoning_details')
+    if details is not None:
+        if not isinstance(details, list) or len(details) > 64 or not all(isinstance(d, dict) for d in details):
+            raise ValueError('Invalid reasoning metadata')
+        result['reasoning_details'] = details
     return result
