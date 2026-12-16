@@ -19,6 +19,7 @@ from .assistant_models import AssistantTurn
 from .chat_types import Reply
 
 PROGRESS = {
+    'stations': 'Checking Finance stations',
     'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
     'register': 'Checking issued invoices', 'ledger_sales': 'Checking posted sales',
     'books': 'Reading QuickBooks', 'lines': 'Checking the current step',
@@ -28,6 +29,9 @@ CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, 
 
 
 def _tool(name):
+    if name == 'stations':
+        from . import chat_finance_stations
+        return chat_finance_stations
     if name == 'ledger_sales':
         from . import chat_ledger_sales
         return chat_ledger_sales
@@ -85,6 +89,8 @@ def _route(conversation, question, active, state, files):
     q = question.casefold().strip()
     if files:
         return active if active in ('reports', 'lines', 'accounting', 'ledger_sales') else ''
+    if conversation.persona == 'chidi' and _tool('stations').matches(question, state if active == 'stations' else {}):
+        return 'stations'
     if chat_lines.pasted.match(conversation, question):
         return 'lines'
     if chat_assignments.matches(question, state if active == 'briefing' else {}):
@@ -294,6 +300,8 @@ def _report_handoff(conversation, prior, name, question):
 
 def _state(conversation, last, name, files, question=''):
     prior = (last.operation or {}) if last and last.status == 'answered' else {}
+    if name == 'stations' and _tool(name).matches(question, {}):
+        return {}
     if (not files and name == prior.get('tool') == 'lines'
             and _tool(name).independent_menu(conversation, question, prior.get('state') or {})):
         return {}

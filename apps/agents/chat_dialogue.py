@@ -43,6 +43,10 @@ def _schema(name, description, properties, required=()):
 def tools(conversation):
     available = [
         chat_calculator.SCHEMA,
+        _schema('open_station', 'Open private payroll or business unit stations using the work number in the request. '
+                'Returns the station directly to the user. Does not make decisions.',
+                {'line': {'type': 'string', 'enum': ['Payroll', 'BU']},
+                 'work': {'type': 'integer', 'minimum': 1, 'maximum': 9999999999999999}}, ['line', 'work']),
         _schema('work', 'Current responsibilities, waits, exceptions and next steps in your scope.', {}),
         _schema('records', 'Find accessible department facts, projects and native records by topic.',
                 {'topic': {'type': 'string', 'maxLength': 180}}, ['topic']),
@@ -265,6 +269,13 @@ class Session:
                     self.trace.append(name)
                     self.used[identity] = call['id']
                     try:
+                        if name == 'open_station':
+                            import re
+                            from . import chat_finance_stations
+                            if str(args['work']) not in re.findall(r'\b[0-9]+\b', self.question):
+                                raise ValueError
+                            prompt = f"{args['line']} stations for work #{args['work']}"
+                            return 'stations', chat_finance_stations.handle(self.c, prompt, {}, self.key)
                         if name == 'prepare_work':
                             return chat_finance_proposals.propose(self.c, self.question, self.key, **args)
                         output = self.invoke(name, args)

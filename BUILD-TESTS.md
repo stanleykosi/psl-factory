@@ -2,7 +2,7 @@
 
 ## 16 December 2026 · Finance conversations and month-end preparation
 
-Railway PostgreSQL passed four department conversation tests using simulated OpenRouter and QuickBooks, three proposal tests and eight Finance phrasing tests. The original conversation fixture opened a project thread. Repeating in the department scope exercised the actual loop. A separate synthetic OpenRouter request with the deployed model chose the calculator. The live browser checks are recorded separately.
+Railway PostgreSQL passed four department conversation tests using simulated OpenRouter and QuickBooks, three proposal tests and eight Finance phrasing tests. The original conversation fixture opened a project thread. Repeating in the department scope exercised the actual loop. A separate synthetic OpenRouter request with the deployed model chose the calculator. The live browser checks are recorded separately. The combined branch also passed two station chat tests covering a stale proposal, BU source review and a payroll reminder on Railway PostgreSQL.
 
 ## 16 December 2026 · Move retired page tests to current services
 
