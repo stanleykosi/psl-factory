@@ -3,13 +3,13 @@ from concurrent.futures import ThreadPoolExecutor
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, transaction, connection, close_old_connections
-from django.test import TestCase, TransactionTestCase, Client
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from apps.core.models import Case, Evidence, Audit
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
 from apps.policy.models import Configuration
-from apps.policy.registry import components
+from apps.policy.registry import components, envelope_schema
 from apps.policy.services import save_draft, transition, resolve, require_operation, PolicyHold
 from apps.pmo.models import Baseline, Decision, Milestone
 from apps.pmo.services import prepare_baseline, decide, sign_baseline, complete_milestone
@@ -22,6 +22,7 @@ from apps.documents.services import review_document
 from apps.baas.models import SupportCase
 from apps.baas.services import support_action
 from adapters.finance import TimeoutAfterAccept
+from . import current_factory_checks as api
 from .helpers import setup_case, project_evidence, envelope, activate, roles, prepared, signed, rev
 
 
@@ -33,25 +34,20 @@ class ApplicationTests(TestCase):
         self.assertEqual(connection.vendor,'postgresql')
 
     def test_real_staff_to_finance_and_agent_path(self):
-        e=prepared(self.actor,self.case)
+        e=signed(self.actor,self.case)
         self.client.force_login(self.actor)
-        url=f'/cases/{self.case.pk}/'
-        for role in ['PM','Head of PMO','CEO','PMO Lead']:
-            response=self.client.post(url,{'action':'decide','role':role,'revision':rev(self.case)})
-            self.assertEqual(response.status_code,302)
-        from tests.signature_helpers import packet_for
-        packet_for(self.actor, self.case, e)
-        self.assertEqual(self.client.post(url,{'action':'sign','evidence':e['signature'].pk,'revision':rev(self.case)}).status_code,302)
-        self.assertEqual(self.client.post(url,{'action':'complete','name':'Delivery A','evidence':e['completion'].pk,'revision':rev(self.case)}).status_code,302)
+        completed = api.send(self, f'projects/{self.case.pk}/milestones/completions', {
+            'name': 'Delivery A', 'revision': rev(self.case), 'evidence_id': e['completion'].pk,
+        }, status=201)
         job=Outbox.objects.get()
         # Persisted lease, then new worker instance after expiration.
         lease=claim(); Outbox.objects.filter(pk=job.pk).update(lease_until=timezone.now()-timedelta(seconds=1))
         self.assertTrue(run_once())
         self.assertEqual(Handoff.objects.get().payload['evidence_id'],e['completion'].pk)
         self.assertFalse(run_once())
-        self.assertEqual(self.client.post(url,{'action':'extract','evidence':e['completion'].pk,'process':'P34','revision':rev(self.case)}).status_code,302)
+        extract_evidence(self.actor, self.case.pk, e['completion'].pk, 'P34')
         self.assertEqual(AgentRun.objects.get().result['facts'][0]['evidence_id'],e['completion'].pk)
-        self.assertContains(self.client.get(url),'Delivery A')
+        self.assertEqual(Milestone.objects.get(case=self.case, pk=completed['id']).name, 'Delivery A')
         self.assertTrue(Audit.objects.filter(case=self.case,action='handoff.confirmed').exists())
 
     def test_no_signature_before_plan_and_cost_decisions(self):
@@ -88,7 +84,7 @@ class ApplicationTests(TestCase):
         admin=get_user_model().objects.create_superuser('admin','admin@example.test','test-only')
         with self.assertRaises(PermissionDenied): add_evidence(admin,self.case.pk,'plan','No','source')
         self.client.force_login(admin)
-        self.assertEqual(self.client.get(f'/cases/{self.case.pk}/').status_code,404)
+        api.read(self, f'projects/{self.case.pk}', status=404)
 
     def test_cross_case_evidence_cannot_form_baseline(self):
         e=project_evidence(self.actor,self.case)
@@ -132,13 +128,14 @@ class ApplicationTests(TestCase):
         self.assertEqual(resolve(config.component,self.case).status,'EXPIRED')
 
     def test_all_components_accept_drafts_and_reject_invalid_activation(self):
-        self.assertEqual(len(components()),179) # Includes the optional in-service fraction rules.
-        for key in components():
+        registered = components()
+        self.assertCountEqual(registered, envelope_schema()['properties']['component_id']['enum'])
+        for key in registered:
             with self.subTest(component=key):
                 self.assertEqual(resolve(key,self.case).status,'MISSING')
                 draft=save_draft(self.actor,self.case.pk,{'component_id':key,'value':None})
                 with self.assertRaises(ValidationError): transition(self.actor,draft.pk,'validated')
-        self.assertEqual(Configuration.objects.count(),179)
+        self.assertCountEqual(Configuration.objects.filter(case=self.case).values_list('component', flat=True), registered)
 
     def test_role_text_and_admin_cannot_forge_approval(self):
         e=project_evidence(self.actor,self.case)
@@ -253,13 +250,18 @@ class ApplicationTests(TestCase):
         with self.assertRaises(DatabaseError), transaction.atomic(): Evidence.objects.filter(pk=e.pk).update(body='Changed')
         e.refresh_from_db();self.assertEqual(e.body,'Original')
 
-    def test_csrf_and_template_escaping(self):
-        e=add_evidence(self.actor,self.case.pk,'document','<script>alert(1)</script>','source')
-        client=Client(enforce_csrf_checks=True);client.force_login(self.actor)
-        url=f'/cases/{self.case.pk}/'
-        self.assertContains(client.get(url),'&lt;script&gt;')
-        self.assertEqual(client.post(url,{'action':'review'}).status_code,403)
-        self.assertEqual(client.get(f'/cases/{self.case.pk}/policy/').status_code,200)
+    def test_project_metadata_excludes_document_content_and_writes_require_csrf(self):
+        private = '<script>alert(1)</script>'
+        add_evidence(self.actor, self.case.pk, 'document', private, 'source')
+        self.client.force_login(self.actor)
+        url = f'projects/{self.case.pk}'
+        project = api.read(self, url)
+        self.assertNotIn(private, str(project))
+        api.csrf_denied(self, self.actor, url + '/milestones/completions', {
+            'name': 'Unsigned', 'revision': rev(self.case), 'evidence_id': 1,
+        })
+        self.assertFalse(Milestone.objects.filter(case=self.case).exists())
+        api.read(self, f'setup/{self.case.pk}/policy-configurations')
 
     def test_all_122_original_ids_visible_in_coverage(self):
         import json
@@ -267,7 +269,9 @@ class ApplicationTests(TestCase):
         rows=json.loads((settings.BASE_DIR/'contracts/implementation-coverage.json').read_text())['rows']
         self.assertEqual(len(rows),122);self.assertEqual(len({r['id'] for r in rows}),122)
         self.client.force_login(self.actor)
-        self.assertContains(self.client.get('/coverage/'),'F45')
+        active = {row['process'] for row in api.read(self, 'processes')['items']}
+        self.assertIn('F45', active)
+        self.assertEqual(active, {row['id'] for row in rows if not row['id'].startswith('B')})
 
 
 class WorkerConcurrencyTests(TransactionTestCase):
@@ -287,14 +291,12 @@ class WorkerConcurrencyTests(TransactionTestCase):
         import subprocess
         import sys
         from django.conf import settings
-        actor,case=setup_case();e=prepared(actor,case)
-        client=Client();client.force_login(actor);url=f'/cases/{case.pk}/'
-        for role in ['PM','Head of PMO','CEO','PMO Lead']:
-            self.assertEqual(client.post(url,{'action':'decide','role':role,'revision':rev(case)}).status_code,302)
-        from tests.signature_helpers import packet_for
-        packet_for(actor, case, e)
-        self.assertEqual(client.post(url,{'action':'sign','evidence':e['signature'].pk,'revision':rev(case)}).status_code,302)
-        self.assertEqual(client.post(url,{'action':'complete','name':'Process restart','evidence':e['completion'].pk,'revision':rev(case)}).status_code,302)
+        actor, case = setup_case()
+        e = signed(actor, case)
+        self.client.force_login(actor)
+        completed = api.send(self, f'projects/{case.pk}/milestones/completions', {
+            'name': 'Process restart', 'evidence_id': e['completion'].pk, 'revision': rev(case),
+        }, status=201)
         env=dict(os.environ,PGDATABASE=connection.settings_dict['NAME'])
         # Process 1 reserves an intent and exits without dispatch. Process 2 is a fresh worker.
         first=subprocess.run([sys.executable,'manage.py','shell','-c','from apps.workflows.services import claim; print(claim())'],
@@ -307,6 +309,6 @@ class WorkerConcurrencyTests(TransactionTestCase):
         self.assertEqual(second.returncode,0,second.stderr)
         self.assertEqual(Outbox.objects.get().status,'confirmed')
         self.assertEqual(Handoff.objects.get().payload['evidence_id'],e['completion'].pk)
-        self.assertEqual(client.post(url,{'action':'extract','evidence':e['completion'].pk,'process':'P34','revision':rev(case)}).status_code,302)
+        extract_evidence(actor, case.pk, e['completion'].pk, 'P34')
         self.assertEqual(AgentRun.objects.get().evidence_id,e['completion'].pk)
-        self.assertContains(client.get(url),'Process restart')
+        self.assertEqual(Milestone.objects.get(case=case, pk=completed['id']).name, 'Process restart')
