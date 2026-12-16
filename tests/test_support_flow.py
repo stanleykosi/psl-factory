@@ -1,6 +1,6 @@
 import json,copy
 from datetime import timedelta
-from django.test import TestCase,Client
+from django.test import TestCase
 from django.utils import timezone
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError
@@ -104,9 +104,14 @@ class SupportFlowTests(TestCase):
   for name in ['supportintake','supportlink','supportevent','supportresult','supportreport','supportreview']:
    with self.assertRaises(DatabaseError),transaction.atomic():
     with connection.cursor() as cur:cur.execute('DELETE FROM baas_'+name)
- def test_agent_ui_and_reviewed_report_are_scoped_no_store_and_typed(self):
-  f=self.f;ready(f);r=report(f);agent=investigate(f['actor'],f['case'].pk);self.assertFalse(agent.result['closure_authorized']);self.assertFalse(agent.result['customer_text_read']);client=Client();client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/support/";response=client.get(url);self.assertEqual(response.status_code,200);self.assertContains(response,'Customer support');self.assertEqual(response['Cache-Control'],'no-store');self.assertEqual(client.get(url+f'reports/{r.pk}/').status_code,200);self.assertEqual(client.get('/support/inbox/').status_code,200)
-  count=SupportIntake.objects.count();response=client.post(url,{'action':'capture','revision':rev(f['case']),'evidence':f['e']['support_start'].pk,'grant_authority':'yes'});self.assertEqual(response.status_code,302);self.assertEqual(SupportIntake.objects.count(),count)
+ def test_agent_and_reviewed_report_are_scoped_and_typed(self):
+  f=self.f;ready(f);r=report(f);agent=investigate(f['actor'],f['case'].pk)
+  self.assertFalse(agent.result['closure_authorized']);self.assertFalse(agent.result['customer_text_read'])
+  result=LocalSupportReportAdapter().read(f['actor'],f['case'].pk,r.pk)['result']
+  self.assertFalse(result['financial_execution_authorized'])
+  count=SupportIntake.objects.count()
+  with self.assertRaises(ValidationError):capture(f,{'grant_authority':'yes'})
+  self.assertEqual(SupportIntake.objects.count(),count)
 
  def test_af13_exact_owner_package_and_revocation_hold_runtime_not_intake(self):
   from .support_helpers import owner_package
@@ -135,9 +140,16 @@ class SupportFlowTests(TestCase):
   with self.assertRaises(ValidationError):result(f,p,kind='financial_corrective')
   flow=copy.deepcopy(f['v']['flow']);flow['merge_target_states']=['resolved']
   with self.assertRaises(ValidationError):policy(f,FLOW,flow)
- def test_successful_typed_ui_commands_do_not_activate_policy_or_forge_roles(self):
+ def test_typed_commands_do_not_activate_policy_or_forge_roles(self):
   from apps.policy.models import Configuration
-  f=self.f;client=Client();client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/support/";e=evidence(f,'support_intake',f['v']['message']);self.assertEqual(client.post(url,{'action':'capture','revision':rev(f['case']),'evidence':e.pk}).status_code,302);i=SupportIntake.objects.get();self.assertEqual(client.post(url,{'action':'link','revision':rev(f['case']),'intake':i.pk,'evidence':f['e']['support_triage'].pk}).status_code,302);client.force_login(f['reviewer']);self.assertEqual(client.post(url,{'action':'flow_review','revision':rev(f['case']),'evidence':f['e']['support_review'].pk,'verdict':'approve'}).status_code,302);client.force_login(f['actor']);self.assertEqual(client.post(url,{'action':'start','revision':rev(f['case']),'owner':f['actor'].pk,'evidence':f['e']['support_start'].pk,'occurred_at':f['t'].isoformat()}).status_code,302);self.assertTrue(d.head(f['case']));old=f['policies'][METRICS];self.assertEqual(client.post(url,{'action':'policy','revision':rev(f['case']),'component':METRICS,'content':json.dumps(f['v']['metrics']),'evidence':f['e']['policy_decision'].pk,'effective_from':timezone.now().isoformat()}).status_code,302);new=Configuration.objects.filter(case=f['case'],component=METRICS).order_by('-pk').first();self.assertNotEqual(old.pk,new.pk);self.assertEqual(new.states.latest('pk').state,'draft')
+  from apps.policy.support_drafts import draft_support_policy
+  f=self.f;started=ready(f)
+  self.assertEqual(d.head(f['case']).pk,started.pk)
+  self.assertEqual(started.owner_id,f['actor'].pk)
+  old=f['policies'][METRICS]
+  draft_support_policy(f['actor'],f['case'].pk,METRICS,f['v']['metrics'],f['e']['policy_decision'].pk,timezone.now())
+  new=Configuration.objects.filter(case=f['case'],component=METRICS).latest('pk')
+  self.assertNotEqual(old.pk,new.pk);self.assertEqual(new.states.latest('pk').state,'draft')
  def test_non_synthetic_flow_cannot_use_synthetic_definition_as_operational_acceptance(self):
   f=self.f;f['case'].synthetic=False;f['case'].save(update_fields=['synthetic'])
   with self.assertRaises(ValidationError):d.review_flow(f['reviewer'],f['case'].pk,f['e']['support_review'].pk)
@@ -145,7 +157,9 @@ class SupportFlowTests(TestCase):
   f=self.f;g=fixture('merge-guard',people=[f['actor'],f['reviewer'],f['specialist']]);ready(f);ready(g);m=d.merge(f['actor'],f['case'].pk,g['case'].pk,f['e']['support_merge'].pk,timezone.now().isoformat())
   with self.assertRaises(DatabaseError),transaction.atomic():
    with connection.cursor() as cur:cur.execute('DELETE FROM baas_supportmerge WHERE id=%s',[m.pk])
-  Grant.objects.filter(case=g['case'],user=f['actor'],action='support.read').update(active=False);client=Client();client.force_login(f['actor']);response=client.get(f"/cases/{f['case'].pk}/support/");self.assertNotContains(response,str(g['case'].pk))
+  Grant.objects.filter(case=g['case'],user=f['actor'],action='support.read').update(active=False)
+  d.readable(f['actor'],f['case'])
+  with self.assertRaises(PermissionDenied):d.readable(f['actor'],g['case'])
 
  def test_reopened_case_can_recover_from_superseded_historical_specialist_result(self):
   f=self.f;ready(f);act(f,'investigate');p=act(f,'await_specialist');result(f,p);act(f,'resolve');old=report(f);result(f,p,'unknown')

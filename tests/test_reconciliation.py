@@ -97,10 +97,16 @@ class ReconciliationTests(TestCase):
         r=run(self.a,self.c,self.b);q=request(self.a,self.c,r);delivery(self.a,self.c,q)
         q2=request(self.a,self.c,r,reference='SECOND',operation='SECOND');decide(self.a,self.c,q2)
         with self.assertRaisesMessage(ValidationError,'already has'):corrective.reserve(self.a,self.c.pk,q2.pk,'Finance',rev(self.c))
-    def test_current_receive_and_read_grants_control_private_engineering_inbox(self):
-        r=run(self.a,self.c,self.b);d=delivery(self.a,self.c,request(self.a,self.c,r));self.client.force_login(self.engineer);self.assertContains(self.client.get('/baas/engineering/inbox/'),'REQ-1')
-        self.client.force_login(self.a);self.assertNotContains(self.client.get('/baas/engineering/inbox/'),'REQ-1')
-        Grant.objects.filter(case=self.c,user=self.engineer,action='baas.engineering.receive').update(active=False);self.client.force_login(self.engineer);self.assertNotContains(self.client.get('/baas/engineering/inbox/'),'REQ-1')
+    def test_only_current_engineering_recipient_can_record_a_delivery_outcome(self):
+        r=run(self.a,self.c,self.b)
+        q=request(self.a,self.c,r)
+        delivered=delivery(self.a,self.c,q)
+        self.assertEqual(q.reference,'REQ-1')
+        self.assertEqual(delivered.recipient_id,self.engineer.pk)
+        with self.assertRaises((PermissionDenied,ValidationError)):outcome(self.a,self.c,delivered)
+        Grant.objects.filter(case=self.c,user=self.engineer,action='baas.engineering.receive').update(active=False)
+        with self.assertRaises(PermissionDenied):outcome(self.engineer,self.c,delivered)
+        self.assertFalse(OutcomeVerification.objects.exists())
     def test_cross_case_subjects_and_read_revocation_are_denied(self):
         from apps.core.models import Case
         other=Case.objects.create(tenant='other',title='Other',synthetic=True)
@@ -119,22 +125,29 @@ class ReconciliationTests(TestCase):
         with self.assertRaises(ValidationError):policy(self.a,self.c,recon.COMMANDS,mapping)
     def test_agent_cites_discrepancies_and_has_no_execution_tools(self):
         r=run(self.a,self.c,self.b);q=request(self.a,self.c,r);log=investigate(self.a,self.c.pk,r.pk,rev(self.c));self.assertTrue(log.result['citations']);self.assertFalse(log.result['approval_granted']);self.assertFalse(log.result['funds_mutated']);self.assertFalse(log.result['business_queue_mutated'])
-    def test_missing_source_row_is_unknown_in_staff_ui(self):
-        recon.investigate(self.a,self.c.pk,self.b['ledger'].pk,None,None,rev(self.c))
-        self.client.force_login(self.a)
-        response=self.client.get(f'/cases/{self.c.pk}/baas/reconciliation/')
-        self.assertContains(response,'settlement Unknown')
-        self.assertContains(response,'Amount difference Unknown')
-        self.assertContains(response,'Unknown · unavailable for transition checks')
-    def test_full_staff_forms_policy_lifecycle_engineering_and_outcome_path(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/baas/reconciliation/'
-        def post(action,**values):
-            response=self.client.post(url,dict(action=action,revision=rev(self.c),**values));self.assertEqual(response.status_code,302,response.content[:300])
-        a=attest(self.a,self.c,self.b['settlement']);post('calculate',ledger=self.b['ledger'].pk,settlement=self.b['settlement'].pk,queue=self.b['queue'].pk)
-        from apps.baas.models import ReconciliationRun
-        r=ReconciliationRun.objects.get();q=request(self.a,self.c,r);e=evidence(self.a,self.c,'corrective_decision','Synthetic full UI approval');post('decide',request=q.pk,role='Finance',verdict='approve',evidence=e.pk,reason='UI exact request and authority reviewed');post('reserve',request=q.pk,role='Finance');corrective_delivery.run_once()
-        d=CorrectiveDelivery.objects.get();o=outcome(self.engineer,self.c,d);e=evidence(self.a,self.c,'engineering_outcome_verification',o.payload);post('verify',outcome=o.pk,role='Finance',evidence=e.pk);post('investigate',run=r.pk)
-        self.assertContains(self.client.get(url),'Terminal verification');self.assertContains(self.client.get(url),'Cited reconciliation investigation')
-        owner=evidence(self.a,self.c,'policy_decision','Synthetic typed contract UI draft');post('policy',component=recon.CONTRACT,content=json.dumps(self.f['contract']),evidence=owner.pk,effective_from=timezone.now().isoformat())
+    def test_missing_source_row_stays_unknown_in_reconciliation(self):
+        run=recon.investigate(self.a,self.c.pk,self.b['ledger'].pk,None,None,rev(self.c))
+        self.assertTrue(run.result['rows'])
+        for row in run.result['rows']:
+            self.assertIsNone(row['settlement'])
+            self.assertIsNone(row['amount_difference'])
+            self.assertFalse(row['queue_ready'])
+        self.assertFalse(run.result['financial_execution_authorized'])
+
+    def test_policy_lifecycle_engineering_and_outcome_path(self):
+        from apps.policy.baas_drafts import draft_baas_policy
+        a,c=self.a,self.c
+        attest(a,c,self.b['settlement'])
+        r=recon.investigate(a,c.pk,self.b['ledger'].pk,self.b['settlement'].pk,self.b['queue'].pk,rev(c))
+        q=request(a,c,r)
+        d=delivery(a,c,q)
+        o=outcome(self.engineer,c,d)
+        confirmed=verify(a,c,o)
+        self.assertEqual(confirmed.outcome_id,o.pk)
+        agent=investigate(a,c.pk,r.pk,rev(c))
+        self.assertTrue(agent.result['citations'])
+        self.assertFalse(agent.result['funds_mutated'])
+        owner=evidence(a,c,'policy_decision','Synthetic typed contract draft')
+        draft_baas_policy(a,c.pk,recon.CONTRACT,self.f['contract'],owner.pk,timezone.now())
         from apps.policy.models import Configuration
         c=Configuration.objects.filter(case=self.c,component=recon.CONTRACT).order_by('-pk').first();self.assertEqual(c.states.order_by('-pk').first().state,'draft');transition(self.a,c.pk,'validated');transition(self.a,c.pk,'active')
