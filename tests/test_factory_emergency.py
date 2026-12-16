@@ -61,7 +61,11 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
         self.policies('coexist');self.glpi()
         for role in ['Incident Lead','Engineering Lead','CTO']:
             self.human('preauthorization_decision',role=role,authority_role='Engineering Lead',verdict='approve',evidence=self.decision.pk,note='Actual prescribed human preauthorization decision')
-        auth=self.human('authorize');self.select(auth);self.advance();self.assertEqual(emergency.report(self.work)['stage'],'implementation')
+        auth = self.human('authorize')
+        self.work.refresh_from_db()
+        self.assertEqual(emergency.source(self.work, self.actor)[1]['inputs']['authorization_id'], auth.pk)
+        self.advance()
+        self.assertEqual(emergency.report(self.work)['stage'], 'implementation')
         self.client.force_login(self.actor)
         api = f'/api/v1/work/{self.work.pk}/emergency'
         def record(action, **fields):
@@ -81,8 +85,10 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
                           evidence_id=self.implementation.pk, note=fields['note'],
                           customers_affected=3, side_effects='A temporary delay in sign-in')
         actual=EmergencyOutcome.objects.get(pk=recorded, profile=self.profile);self.assertGreaterEqual(actual.implemented_at,auth.created_at)
-        self.select(auth,actual);self.clocks()
-        self.assertEqual(self.client.get(api).json()['outcome_impact'],
+        self.clocks()
+        selected = self.client.get(api).json()
+        self.assertEqual((selected['authorization_id'], selected['outcome_id']), (auth.pk, actual.pk))
+        self.assertEqual(selected['outcome_impact'],
                          {'customers_affected': 3, 'side_effects': 'A temporary delay in sign-in'})
         record('record_review', evidence_id=self.review_evidence.pk, note='Actual human post-implementation review')
         for role in ['Product', 'Engineering Lead']:

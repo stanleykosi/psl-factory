@@ -3,7 +3,6 @@ from tests import current_factory_checks as factory_api
 from django.test import TestCase,Client
 from django.utils import timezone
 from apps.policy.services import transition,resolve,reference_values
-from apps.policy.models import Configuration
 from apps.workflows import factory
 from apps.workflows.factory_definitions import definition
 from apps.workflows.models import HumanTask

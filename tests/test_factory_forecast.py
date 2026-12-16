@@ -410,9 +410,13 @@ class ForecastFactoryTests(TestCase):
             service.restart(self.actor,self.work.pk,self.work.revision,rev(self.case),self.selected,self.profile.pk+999,'Wrong exact policy selection')
         self.client.force_login(self.actor)
         data = self.restart_post()
-        data['expected_revision'] -= 1
-        factory_api.send(self, f'work/{self.work.pk}/forecast/lifecycle', data, status=409)
-        self.work.refresh_from_db();self.assertTrue(self.work.cancel_requested)
+        path = f'work/{self.work.pk}/forecast/lifecycle'
+        refused = factory_api.send(self, path, {**data, 'expected_revision': self.work.revision - 1}, status=422)
+        self.assertIn('Only settled stopped forecast', refused['message'])
+        factory_api.send(self, path, {**data, 'case_revision': data['case_revision'] - 1}, status=409)
+        self.work.refresh_from_db()
+        self.assertTrue(self.work.cancel_requested)
+        self.assertEqual(self.work.revision, data['expected_revision'])
         service.restart(self.actor,self.work.pk,self.work.revision,rev(self.case),self.selected,self.profile.pk,'Fresh exact instruction')
         self.advance();review(self.actor,self.case,service.calculation(self.work,self.actor));self.advance();self.assertEqual(self.work.status,'verified')
         with self.assertRaises(ValidationError):

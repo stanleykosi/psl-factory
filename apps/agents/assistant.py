@@ -257,14 +257,6 @@ def _tool_context(conversation):
             status = item.status.replace('_', ' ')
             source(DEFINITIONS[item.definition]['title'],
                    f'Last recorded status: {status}. Updated {item.updated_at.isoformat()}.', record_href('work', case.pk, item.pk))
-        if granted(actor, ['rfp.read', 'agent.rfp', 'rfp.prepare']).filter(pk=case.pk).exists():
-            from apps.pmo.rfp_models import RFPCase
-
-            bid = RFPCase.objects.filter(case=case, current_intake__isnull=False).values(
-                'reference', 'current_intake_id').first()
-            if bid:
-                source('Received bid request', f"Bid reference: {bid['reference']}.",
-                       f'/received-bids/{case.pk}', record={'field': 'rfp_intake', 'pk': bid['current_intake_id']})
         if granted(actor, ['factory.start', 'planning.read']).filter(pk=case.pk).exists():
             try:
                 packet, _ = planning.packet(case)
@@ -507,6 +499,10 @@ def _context_access(conversation):
 
 
 def message_context(conversation, focus, *, question='', cached=False):
+    if focus and conversation.persona == 'tola':
+        from apps.pmo import rfp_estimate_model
+        if question == rfp_estimate_model.QUESTION:
+            return source_focus(rfp_estimate_model.bid_sources(conversation), focus), []
     sources, next_work = (cached_tool_context if cached else tool_context)(conversation, question=question if not focus else '')
     return source_focus(sources, focus), next_work
 

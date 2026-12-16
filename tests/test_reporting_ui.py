@@ -169,7 +169,7 @@ class ReportingUIRegressionTests(TestCase):
         self.assertFalse(packet['can_correct'])
         self.assertFalse(packet['review_verdicts'])
 
-    def test_current_verified_work_is_quiet_and_changed_source_returns_only_to_eligible_owner(self):
+    def test_verified_delivery_stays_listed_and_changed_source_is_visible_in_detail(self):
         self.start_work();self.finish()
         self.assertNotIn(self.work.pk,self.queue_ids(self.actor))
         self.assertIn(self.work.pk,self.queue_ids(self.actor,'verified'))
@@ -178,7 +178,10 @@ class ReportingUIRegressionTests(TestCase):
         self.assertTrue(row['readiness_changed']);self.assertFalse(row['can_advance']);self.assertTrue(row['needs_me'])
         self.assertEqual(row['owner'],self.actor.get_full_name() or self.actor.username)
         self.assertFalse(row['can_manage'])
-        self.assertIn(self.work.pk,self.queue_ids(self.actor));self.assertNotIn(self.work.pk,self.queue_ids(self.actor,'verified'))
+        self.assertNotIn(self.work.pk, self.queue_ids(self.actor))
+        self.assertIn(self.work.pk, self.queue_ids(self.actor, 'verified'))
+        packet = self.client.get(f'/api/v1/work/{self.work.pk}/weekly-report').json()
+        self.assertTrue(packet['sources_changed'])
         self.assertNotIn(self.work.pk,self.queue_ids(self.viewer))
         self.assertEqual(Publication.objects.count(),1);self.assertEqual(PublicationReceipt.objects.count(),1)
 

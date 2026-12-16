@@ -110,6 +110,20 @@ class PayrollWorkingProgressTests(TestCase):
         self.assertEqual([r['employee'] for r in held.json()['rows']], ['E002'])
         self.assertFalse(PayrollReview.objects.exists());self.assertFalse(PayrollPublication.objects.exists())
 
+        from apps.core.read_observation import observation_scope
+
+        run = PayrollRun.objects.get(pk=row['id'])
+        with observation_scope():
+            self.assertEqual(native.check_run_access(f['preparer'], run).pk, run.pk)
+            with self.assertRaisesMessage(ValidationError, 'Read-only observation'):
+                native.combine(f['preparer'], f['case'].pk, f['request'].pk, [item.pk for item in f['inputs']],
+                               'cannot-combine-on-read', rev(f['case']))
+        grant = Grant.objects.filter(case=f['case'], user=f['preparer'], action='payroll.private.read')
+        self.assertEqual(grant.update(active=False), 1)
+        with observation_scope(), self.assertRaises(PermissionDenied):
+            native.check_run_access(f['preparer'], run)
+        self.assertNotContains(self.client.get(rows), 'E002', status_code=403)
+
     def test_an_unnominated_reader_cannot_continue_partial_work(self):
         f=self.f;prepare(f,'combine')
         # Copying action grants cannot nominate another payroll or HR reader.

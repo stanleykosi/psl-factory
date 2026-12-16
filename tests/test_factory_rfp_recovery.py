@@ -19,15 +19,23 @@ from tests.helpers import rev
 def reserved_response(test,data):
     work=helpers.start(data)
     response,document=helpers.reviewed_document(data,work)
-    publication=None
+    # Stop at the durable reservation. The next worker step can deliver it.
+    # Re-read the record even if the claim expired after committing the step.
+    publication=Publication.objects.filter(version=document).first()
     for _ in range(10):
-        publication=Publication.objects.filter(version=document).first()
-        if publication:break
-        test.assertTrue(factory.run_once(work.pk))
+        if publication is not None:break
+        progressed=factory.run_once(work.pk)
         work.refresh_from_db()
-    test.assertIsNotNone(publication,work.finding)
+        publication=Publication.objects.filter(version=document).first()
+        if not progressed:
+            test.assertIsNotNone(work.lease_until, work.finding)
+            test.assertLessEqual(work.lease_until, timezone.now(), work.finding)
+    test.assertIsNotNone(publication, f'{work.status}: {work.finding} (lease {work.lease_until})')
     test.assertEqual(publication.factory_work_id,work.pk)
+    test.assertEqual(publication.factory_source_id,work.source_head_id)
     test.assertEqual(publication.job.status,'pending')
+    test.assertEqual(publication.job.attempts,0)
+    test.assertFalse(PublicationReceipt.objects.filter(publication=publication).exists())
     work.refresh_from_db()
     return work,response,publication
 
@@ -76,10 +84,12 @@ class FactoryRFPAuthorityBoundaryTests(TestCase):
     def test_withdrawn_source_author_holds_new_publication_without_creating_receipts(self):
         data=self.data;work,response,publication=reserved_response(self,data)
         head=work.source_head_id;spent=work.budget_used
-        Grant.objects.filter(case=data['case'],user=data['actor'],action='factory.start').update(active=False)
+        self.assertEqual(Grant.objects.filter(case=data['case'],user=data['actor'],
+            action='factory.start',active=True).update(active=False),1)
         self.assertTrue(run_publication_once(case_id=data['case'].pk,job_id=publication.job.pk))
         publication.job.refresh_from_db();work.refresh_from_db()
         self.assertEqual(publication.job.status,'held')
+        self.assertIn('source owner',publication.job.error)
         self.assertFalse(PublicationReceipt.objects.filter(publication=publication).exists())
         self.assertFalse(RFPSubmission.objects.filter(response=response).exists())
         self.assertEqual((work.source_head_id,work.budget_used),(head,spent))

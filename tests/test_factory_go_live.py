@@ -95,7 +95,7 @@ class FactoryGoLiveDistinctAuthorityTests(TestCase):
         sign_off = factory_api.row(reader, f.work)['go_live']['sign_off']
         self.assertEqual(sign_off, {
             'confirmed_at': anchor.created_at, 'report_number': version.number,
-            'report_version_id': version.pk, 'receipt_id': receipt.pk,
+            'report_version_id': version.pk, 'receipt_id': receipt.pk, 'sent_record_id': None,
             'signatures': [
                 {'role': 'Project Manager', 'signed_at': signed_pm, 'evidence_id': signature_pm.pk,
                  'evidence_version': signature_pm.version},

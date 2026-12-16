@@ -115,5 +115,9 @@ class FixedPaymentOverviewTests(FixedContractFixture, TestCase):
         self.assertIsNone(missing.json()['cursor'])
         self.client.force_login(self.a)
         page = self.client.get(url, {'q': invoice.reference})
-        self.assertContains(page, invoice.reference)
-        self.assertEqual(Decimal(page.json()['items'][0]['face']), invoice.amount)
+        self.assertEqual(page.status_code, 200, page.content)
+        item, = page.json()['items']
+        issued = InvoiceIssue.objects.get(invoice=invoice)
+        self.assertEqual((item['invoice_id'], item['issue_id'], item['reference']),
+                         (invoice.pk, issued.pk, issued.number.number))
+        self.assertEqual(Decimal(item['face']), invoice.amount)

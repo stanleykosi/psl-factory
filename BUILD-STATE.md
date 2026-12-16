@@ -2,7 +2,7 @@
 
 ## 16 December 2026 · Move retired page tests to current services
 
-The audit covers 641 test methods in 226 modules. Staff actions now exercise the session API, with direct service checks for operations that have no public route. One test covered only a retired return URL. The independent recovery URL configuration and protected downloads remain in service.
+The audit covers 641 test methods in 226 modules. Staff actions now exercise the session API, with direct service checks for operations that have no public route. All 640 retained tests passed on Railway. One test covered only a retired return URL. The independent recovery URL configuration and protected downloads remain in service.
 
 ## 15 December 2026 · Verify staff and recovery boundaries
 

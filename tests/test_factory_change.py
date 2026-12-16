@@ -204,7 +204,13 @@ class FactoryChangeTests(TestCase):
         refused = self.client.get(api).json()
         self.assertEqual(next(item for item in refused['decisions'] if item['role'] == 'Client')['status'], 'Rejected')
         self.assertFalse(refused['can_authorize'])
-        self.assertEqual(factory_api.row(self.actor, self.work)['state'], 'Change rejected')
+        self.assertIsNone(refused['authorization_id'])
+        self.assertEqual(refused['authorization_choices'], [])
+        self.assertFalse(refused['deployment_authorized'])
+        factory_api.send(self, f'work/{self.work.pk}/change', {
+            'action': 'authorize', 'change_version_id': self.cv.pk, 'commercial': None,
+            'expected_revision': refused['expected_revision'], 'case_revision': refused['case_revision'],
+        }, status=422)
         self.assertFalse(ChangeAuthorization.objects.filter(version=self.cv).exists())
         self.assertFalse(Publication.objects.filter(factory_work=self.work).exists())
         self.assertEqual(list(self.cv.decisions.filter(role='Client').order_by('pk').values_list('verdict', flat=True)),

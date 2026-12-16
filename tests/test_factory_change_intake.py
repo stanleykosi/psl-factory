@@ -12,6 +12,16 @@ from tests.helpers import rev, setup_case
 from tests.test_change_intake import IntakeFixture, BODY, fields
 
 
+def check_private_confirmation(test, panel, binding):
+    """The PM can see this classification, but the ordinary register lists public sources only."""
+    test.assertEqual(panel['status'], 'PM classification recorded')
+    test.assertEqual(panel['binding'].version_id, binding.version_id)
+    test.assertEqual(panel['binding'].version.change.current_id, binding.version_id)
+    registered = factory_api.read(test, f'projects/{test.case.pk}/ordinary-changes')
+    test.assertNotIn(binding.version_id, [item['version_id'] for item in registered['records']])
+    test.assertNotIn(binding.version.evidence_id, [item['id'] for item in registered['evidence']])
+
+
 class FactoryChangeIntakeTests(IntakeFixture, TestCase):
     def setUp(self):
         super().setUp(); self.client.force_login(self.actor)
@@ -222,8 +232,7 @@ class FactoryChangeIntakeTests(IntakeFixture, TestCase):
         panel = intake.projection(self.actor, receipt)
         self.assertEqual(panel['binding'].payload['fields']['requestor'], 'PRIVATE_REQUESTOR_SENTINEL')
         self.assertEqual(panel['binding'].payload['note'], 'PRIVATE_PM_NOTE_SENTINEL')
-        registered = factory_api.read(self, f'projects/{self.case.pk}/ordinary-changes')
-        self.assertIn(binding.version_id, [item['version_id'] for item in registered['records']])
+        check_private_confirmation(self, panel, binding)
         factory_api.read(self, f'work/{binding.work_id}')
 
 
@@ -248,8 +257,7 @@ class FactoryChangeIntakeTests(IntakeFixture, TestCase):
                 self.assertTrue(panel['followup_blocker']); self.assertEqual(panel['followup_work'].pk, first.work_id)
                 self.assertFalse(panel['can_confirm'])
                 self.assertFalse(panel['can_manage'])
-                registered = factory_api.read(self, f'projects/{self.case.pk}/ordinary-changes')
-                self.assertIn(binding.version_id, [item['version_id'] for item in registered['records']])
+                check_private_confirmation(self, panel, binding)
                 first.work.refresh_from_db(); self.assertTrue(first.work.cancel_requested)
                 self.assertEqual(FactoryWork.objects.filter(case=self.case, request__change=binding.version.change_id).count(), 1)
 
@@ -264,7 +272,9 @@ class FactoryChangeIntakeCompletionTests(TestCase):
         from apps.policy.services import transition
         from tests import test_commercial_changes as native_tests
         self.actor, self.case, self.e, self.t = native_tests.fixture(existing=True)
+        from .signature_helpers import reaffirm_for
         native_tests.change_roles(self.actor, self.case, self.e['policy_decision'])
+        reaffirm_for(self.actor, self.case)
         self.template = native_tests.ChangeExecutionTests.change_template(self)
         value = json.loads(Path('fixtures/factory-change.json').read_text()); value.pop('classification')
         value.update(preparer_id=self.actor.pk, executor_id=self.actor.pk)
@@ -349,8 +359,7 @@ class FactoryChangeIntakeCompletionTests(TestCase):
         self.client.force_login(self.actor)
         self.assertFalse(panel['can_confirm'])
         self.assertFalse(panel['can_manage'])
-        registered = factory_api.read(self, f'projects/{self.case.pk}/ordinary-changes')
-        self.assertIn(binding.version_id, [item['version_id'] for item in registered['records']])
+        check_private_confirmation(self, panel, binding)
         self.assertTrue(PublicationReceipt.objects.filter(pk=delivered.pk).exists())
         self.work.refresh_from_db(); self.assertEqual(self.work.status, 'followup_needed')
         self.assertTrue(self.work.cancel_requested); self.assertEqual(FactoryWork.objects.count(), 1)

@@ -79,10 +79,11 @@ class RFPLossProofTests(TestCase):
         self.assertEqual(read['outcome']['note'], note)
 
     def test_typed_catalog_and_actual_debrief_survive_verified_archive(self):
-        with self.assertRaises(ValidationError):
-            draft_operator_policy(self.actor, self.case.pk, COMPONENT, {'reasons': [
-                {'key': 'sample', 'label': 'Sample timing'}, {'key': 'sample', 'label': 'Duplicate'}]},
+        with self.assertRaisesMessage(ValidationError, 'Enter each loss reason once'), transaction.atomic():
+            duplicate = draft_operator_policy(self.actor, self.case.pk, COMPONENT, {'reasons': [
+                {'key': 'sample', 'label': 'Sample timing'}, {'key': 'other', 'label': 'sample timing'}]},
                 self.proofs['policy_decision'].pk, timezone.now())
+            transition(self.actor, duplicate.pk, 'validated')
         self.assertFalse(Configuration.objects.filter(case=self.case, component=COMPONENT).exists())
         configuration = draft_operator_policy(self.actor, self.case.pk, COMPONENT,
             {'reasons': [{'key': 'sample', 'label': 'Sample delivery timing'}]},

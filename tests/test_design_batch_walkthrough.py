@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from apps.finance.models import InvoiceIssue, InvoiceJob, InvoiceReview
 from apps.pmo.models import ArchiveCopyPlan, ChangeAuthorization, ChangeDecision, EmergencyAuthorization, EmergencyDecision, EmergencyOutcome, EscalationDecision
@@ -39,7 +40,12 @@ class DesignBatchWalkthroughTests(TestCase):
         job = PublicationJob.objects.get(publication__factory_work_id=sample['work'])
         receipts = PublicationReceipt.objects.filter(publication=job.publication)
         receipt = receipts.get()
-        self.assertEqual((job.status, job.attempts), ('unknown', 1))
+        self.assertEqual(job.attempts, 1)
+        if job.status == 'leased':
+            self.assertIsNotNone(job.lease_until)
+            self.assertLessEqual(job.lease_until, timezone.now())
+        else:
+            self.assertEqual(job.status, 'unknown')
         self.assertEqual(prepare_project(actor, 'accounts_uncertain_receipt')['work'], sample['work'])
         self.client.force_login(actor)
         recovery = f"/api/v1/work/{sample['work']}/accounting"

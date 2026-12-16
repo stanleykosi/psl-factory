@@ -119,13 +119,12 @@ class ProtectionAcceptanceTests(TestCase):
   count=Configuration.objects.filter(component=COMPONENT).count()
   from apps.policy.validation_drafts import draft_validation_policy
   draft_validation_policy(f['actor'],f['case'].pk,COMPONENT,rules(f),f['e'].pk,timezone.now())
-  from apps.policy.models import Configuration
   self.assertEqual(Configuration.objects.filter(component=COMPONENT).count(),count+1)
   self.assertEqual(Configuration.objects.filter(component=COMPONENT).latest('pk').envelope['value']['schema_ref'],SCHEMA)
   d.export(f['actor'],f['case'].pk,f['protection_packet'].pk)
   with self.assertRaises(ValidationError):d.report(f['actor'],f['case'].pk,999999)
   http_packet=PrivateProtectionPacket.objects.get(reference='http-packet')
-  af.review(f['recipient'],f['case'].pk,http_packet.package_id,'meaning','return','http-owner-return',f['protection_owner_evidence'].pk,'Actual synthetic owner requests more evidence')
+  af.review(f['recipient'],f['case'].pk,http_packet.package_id,'meaning','return','http-owner-return',f['protection_owner_evidence'].pk,'Actual synthetic owner requests more evidence',rev(f['case']))
   self.assertTrue(http_packet.package.reviews.filter(operation_key='http-owner-return',verdict='return',actor=f['recipient']).exists())
  def test_review_authority_is_limited_to_granted_actions(self):
    f=self.ready()
@@ -133,7 +132,7 @@ class ProtectionAcceptanceTests(TestCase):
     actor=f['recipient' if kind=='meaning' else 'acceptor']
     Grant.objects.filter(case=f['case'],user=actor,action=action).update(active=False)
     with self.assertRaises(PermissionDenied):
-     af.review(actor,f['case'].pk,f['protection_package'].pk,kind,'revoke','denied-'+kind,f['protection_owner_evidence'].pk,'Withdraw a review')
+     af.review(actor,f['case'].pk,f['protection_package'].pk,kind,'revoke','denied-'+kind,f['protection_owner_evidence'].pk,'Withdraw a review',rev(f['case']))
  def test_selected_four_process_synthetic_acceptance_keeps_independent_tester_and_source_policy(self):
   f=self.f;ids=['F01','B13','P13','P15'];original=af.DiscoverySource.objects.get(pk=f['package'].payload['source_ids'][0]);metadata=copy.deepcopy(original.metadata);metadata['process_ids']=ids
   for clause in metadata['clauses']:clause['process_ids']=ids

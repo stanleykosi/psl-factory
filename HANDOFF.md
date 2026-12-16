@@ -1,6 +1,6 @@
 ## 16 December 2026 · Move retired page tests to current services
 
-Use the API contract tests to check named routes after changes to staff or recovery URLs. Keep accounts, private documents and external sends out of the disposable databases. The review covers named routes and the shared setup used by these tests. Older tests using handwritten paths still need a separate inventory.
+Use the API contract tests to check named routes after changes to staff or recovery URLs. Keep accounts, private documents and external sends out of the disposable databases. The 640 retained tests passed in disposable Railway databases. The review covers named routes and the shared setup used by these tests. Older tests using handwritten paths still need a separate inventory.
 
 ## 15 December 2026 · Demonstrate Finance chat
 

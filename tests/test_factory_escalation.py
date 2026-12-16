@@ -236,14 +236,18 @@ class FactoryEscalationTests(TestCase):
         self.advance()
         count, revision = FactoryAttempt.objects.count(), self.w.revision
         page = factory_api.read(self, url)
-        self.assertIn('Head of PMO', [item['role'] for item in page['client_decisions']])
+        self.assertEqual(page['stage'], 'decision')
+        self.assertEqual([item['role'] for item in page['client_decisions']], ['PM'])
+        self.assertIn('approve', page['client_decisions'][0]['verdicts'])
         self.assertEqual(FactoryAttempt.objects.count(), count)
         self.w.refresh_from_db()
         self.assertEqual(self.w.revision, revision)
         factory_api.send(self, url, {
             'action': 'decide_client_action', **factory_api.versions(self.w), 'request_id': self.r.pk,
-            'role': 'Head of PMO', 'verdict': 'approve', 'delegated': False, 'note': 'Human approves client communication',
+            'role': page['client_decisions'][0]['role'], 'verdict': 'approve', 'delegated': False,
+            'note': 'Human approves client communication',
         })
+        self.assertTrue(self.r.decisions.filter(actor=self.a, role='PM', verdict='approve').exists())
         self.advance();v=domain.document(self.w)
         self.assertEqual(connection.vendor,'postgresql')
         self.assertIsNotNone(v,self.w.finding)

@@ -2,7 +2,7 @@
 from tests import current_factory_checks as factory_api
 import tempfile
 from copy import deepcopy
-from django.test import TestCase,TransactionTestCase,Client,override_settings
+from django.test import TestCase,TransactionTestCase,override_settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import connection,transaction,DatabaseError,close_old_connections
 from concurrent.futures import ThreadPoolExecutor

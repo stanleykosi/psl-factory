@@ -163,3 +163,9 @@ class RFPEstimateRequestTests(TestCase):
         read.assert_called_once_with(file)
         self.assertEqual(dispatch.mailbox.payload['body'], 'Human revision of the synthetic model wording')
         self.assertEqual(dispatch.mailbox.payload['attachment']['sha256'], file.sha256)
+
+        from apps.identity.models import Grant
+        grant = Grant.objects.get(case=self.case, user=self.actor, action='agent.rfp')
+        Grant.objects.filter(pk=grant.pk).update(active=False)
+        with self.assertRaises(ValidationError):
+            assistant.turn_context(turn)

@@ -291,12 +291,15 @@ class FactoryPlanningTests(TestCase):
     def test_verified_handoff_detects_changed_sources_and_requires_reviewed_reassessment(self):
         f=setup();observe(f);w=f['work'];factory.run_until_wait(w.pk);w.refresh_from_db()
         self.assertEqual(w.status,'verified',w.finding);spent=w.budget_used
+        case_work = FactoryWork.objects.filter(case=f['c'])
+        original_ids = set(case_work.values_list('pk', flat=True))
+        self.assertEqual(case_work.get(definition=factory_planning.DEFINITION).pk, w.pk)
         with self.assertRaises(ValidationError):factory_planning.reassess(f['a'],w.pk,w.revision,'No changes')
         successor=planning.capture(f['a'],f['c'].pk,f['payload'],f['packet'].pk)
         self.client.force_login(f['a'])
         factory_api.changed_after_verification(self, w)
-        self.assertEqual(factory_api.row(f['a'], w)['state'], 'Prior handoff needs recheck')
         row = factory_api.row(f['a'], w)
+        self.assertEqual(row['state'], 'Prior handoff needs recheck')
         self.assertTrue(row['readiness_changed'])
         self.assertTrue(row['can_reassess'])
         factory_planning.reassess(f['a'],w.pk,w.revision,'Review exact successor planning packet')
@@ -308,7 +311,14 @@ class FactoryPlanningTests(TestCase):
         factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.status,'verified',w.finding)
         self.assertEqual(DeliverySource.objects.filter(dossier__case=f['c']).count(),2)
         self.assertIn(w.pk, [item['id'] for item in factory_api.queue(self, 'verified')])
-        self.assertEqual(FactoryWork.objects.filter(case=f['c']).count(),1)
+        self.assertEqual(case_work.get(definition=factory_planning.DEFINITION).pk, w.pk)
+        # Each packet has its own native delivery candidate and its own Release gate.
+        dossier_ids = list(DeliveryDossier.objects.filter(case=f['c']).values_list('pk', flat=True))
+        self.assertEqual(len(dossier_ids), 2)
+        release = case_work.filter(definition='delivery-release/v1')
+        self.assertCountEqual(release.values_list('request__dossier', flat=True), dossier_ids)
+        self.assertTrue(original_ids <= set(case_work.values_list('pk', flat=True)))
+        self.assertEqual(case_work.count(), 1 + len(dossier_ids))
 
 from django.test import TransactionTestCase
 

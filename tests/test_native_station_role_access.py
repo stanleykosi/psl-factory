@@ -152,7 +152,15 @@ class NativeRoleAccess(KeepsHandoffs, TransactionTestCase):
         self.assertEqual(response.status_code,200,response.content)
         review = response.json()["source_review"]
         self.assertIsNotNone(review)
-        self.assertEqual(client.get(review["readings"][0]["report_url"]).status_code,200)
+        packet = specialist_packets.review_for(work, reviewer)
+        self.assertEqual((review["packet_id"], review["digest"]), (packet["packet"], packet["digest"]))
+        self.assertTrue(review["readings"])
+        self.assertEqual(review["readings"], [
+            {"specialist": row["role"], "assessment": row["assessment"],
+             "report_url": f"/work/{work.pk}#source-{row['task']}"}
+            for row in packet["contributions"] if row["status"] == "ready"
+        ])
+        self.assertIsNone(self.client_for(users["pmo_head"]).get(api).json()["source_review"])
         self.assertEqual(client.get(f"/api/v1/work/{work.pk}").json()["department_handoff_url"], api)
         body = {"packet_id":review["packet_id"], "digest":review["digest"], "reason":"Checked the original account."}
         command = api+"/source-review"

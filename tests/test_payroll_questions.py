@@ -260,9 +260,18 @@ class PayrollQuestionTests(TestCase):
         routing(f)
         question = record(f, self.publication)
 
+        from apps.core.read_observation import observation_scope
+
+        with observation_scope():
+            self.assertTrue(domain.projection(f['manager'], question)['can_send'])
+            with self.assertRaisesMessage(ValidationError, 'Read-only observation'):
+                advance(f, question, f['manager'], 'dispatched')
+        self.assertFalse(question.events.exists())
+
         def queue(**query):
             response = self.client.get('/api/v1/work', query)
             self.assertEqual(response.status_code, 200, response.content)
+            self.assertFalse(response.json()['limited'])
             return response.json()['payroll_questions']
 
         self.client.force_login(f['manager'])

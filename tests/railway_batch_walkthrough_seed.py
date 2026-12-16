@@ -401,15 +401,19 @@ def prepare_reviewed_accounts(actor, case, work):
 
 def prepare_accounts_uncertain_receipt(actor, case):
     from adapters.publications import PublicationTimeoutAfterAccept
-    from apps.documents.models import PublicationJob
+    from apps.documents.models import PublicationJob, PublicationReceipt
 
     work = prepare_accounts(actor, case)
     prepare_reviewed_accounts(actor, case, work)
     for _ in range(25):
         progressed = factory.run_once(work.pk, adapter=PublicationTimeoutAfterAccept())
         job = PublicationJob.objects.filter(publication__factory_work=work).first()
-        if job and job.status == 'unknown':
-            return work
+        # The native recovery endpoint also reconciles expired claims. Delivery can
+        # commit before the worker has time to record the transport timeout.
+        expired = job and job.status == 'leased' and job.lease_until and job.lease_until <= timezone.now()
+        if job and (job.status == 'unknown' or expired):
+            if job.attempts == 1 and PublicationReceipt.objects.filter(publication=job.publication).count() == 1:
+                return work
         if not progressed or job:
             break
     work.refresh_from_db()

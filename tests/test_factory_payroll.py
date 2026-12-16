@@ -315,7 +315,11 @@ class FactoryPayrollTests(TestCase):
         replacement=capture(f,0,'publication-correction',source_version='A-v2')
         corrected=[replacement.pk,f['inputs'][1].pk]
         self.client.force_login(f['preparer'])
-        self.assertEqual(self.client.get(api).json()['publication_id'], p.pk)
+        recovery = factory_api.row(f['preparer'], self.work)
+        self.assertEqual(recovery['state'], 'Published payroll needs follow-up')
+        self.assertTrue(recovery['payroll']['can_correct'])
+        self.assertFalse(recovery['payroll']['can_publish'])
+        self.assertEqual(payroll.publication(self.work).pk, p.pk)
         revised = command('successor', publication_id=p.pk, request_id=f['request'].pk,
                           inputs={'input_ids': corrected, 'hr_snapshot_id': f['hr'].pk},
                           reason='The provider supplied a corrected version.')

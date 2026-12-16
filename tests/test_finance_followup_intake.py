@@ -13,7 +13,8 @@ from apps.identity.models import Grant
 from apps.policy.followup_transport_validators import INBOUND,SCHEMAS,validate_reference
 from adapters import finance_followup_protocol as wire,finance_followup_transport as adapter
 from tests.finance_intake_helpers import registry,configure,envelope,command,SECRET
-from tests.settlement_helpers import fixture,draft,issue
+from tests.settlement_helpers import fixture,draft
+from tests.obligation_helpers import issue_identified as issue
 
 class FinanceFollowupIntakeTests(TransactionTestCase):
     def fixture(self):
@@ -72,6 +73,7 @@ class FinanceFollowupIntakeTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):intake.accept(actor,c,cfg,values,role,binding,v)
             self.assertEqual(Receipt.objects.count(),0);self.assertEqual(source.Request.objects.count(),0)
 
+@override_settings(STATIC_URL='/test-static/', MEDIA_URL='/test-media/')
 class FinanceFollowupHttpTests(LiveServerTestCase):
     def test_actual_django_endpoint_and_signed_adapter_receipt(self):
         a,c,_,p,e=fixture();issued=issue(a,c,draft(a,c,p),e);configure(a,c);v=envelope(c,issued.job)

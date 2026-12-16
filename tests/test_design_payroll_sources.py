@@ -116,10 +116,20 @@ class PayrollSourceTests(TestCase):
             self.assertEqual(row.payload['rows'][0]['employee_id'], 'E002')
             self.assertEqual(row.metadata['status'], 'complete')
             self.assertEqual(post(format_, content, name, control_total='151').status_code, 422)
-        self.assertEqual(post('xlsx', worksheet(formula=True), 'formula').status_code, 422)
         extra = b'Ref,Staff ID,Pay code,Total,private\nB1,E002,BASIC,150,PRIVATE-SENTINEL\n'
-        self.assertNotContains(post('csv', extra, 'extra'), 'PRIVATE-SENTINEL', status_code=201)
-        self.assertEqual(PayrollInput.objects.get(operation_key='extra').payload, {})
+        for format_, content, key, code in [
+            ('xlsx', worksheet(formula=True), 'formula', 'spreadsheet_format'),
+            ('csv', extra, 'extra', 'spreadsheet_columns'),
+        ]:
+            held = post(format_, content, key)
+            self.assertNotContains(held, 'PRIVATE-SENTINEL', status_code=201)
+            self.assertNotContains(held, '100+50', status_code=201)
+            refused = held.json()['input']
+            self.assertFalse(refused['accepted'])
+            self.assertEqual((refused['status'], refused['codes']), ('held', [code]))
+            row = PayrollInput.objects.get(pk=refused['id'], operation_key=key)
+            self.assertEqual(row.payload, {})
+            self.assertEqual(row.source_sha256, sha256(content).hexdigest())
 
     def test_exact_hr_decision_is_private_and_approval_requires_successor_receipt(self):
         f = self.f

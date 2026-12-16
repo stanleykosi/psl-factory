@@ -1,7 +1,7 @@
 {
   "staff_route_test_migration_20261216": {
     "completed": "Replaced named staff route dependencies across the 641-method inventory and its shared fixtures. Added route checks for both URL configurations.",
-    "current": "Reconcile retained cases against Railway PostgreSQL results.",
+    "current": "All 640 retained methods passed on Railway PostgreSQL. The other method tested only the retired redirect.",
     "next": "Inventory older handwritten staff paths separately and preserve intentional isolation checks."
   },
   "finance_receivable_comparison_20261215": {

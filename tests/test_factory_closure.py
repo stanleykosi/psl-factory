@@ -64,10 +64,23 @@ class FactoryClosureDistinctAuthorityTests(TestCase):
             assert_current_baseline_assurance(f.case)
         reaffirm_for(f.actor,f.case)  # Explicit same-document current-authority fixture evidence.
         f.closure_selected=f.closing();f=setup(base=f)
+        # The delivery fixture also assigns the PMO Lead role to its PM. Both PMO leadership
+        # roles can decide closure, so the execution account must relinquish that action.
+        revoked = Grant.objects.filter(case=f.case, user=f.actor, action='delivery.closure_decide',
+                                       active=True).update(active=False)
+        self.assertEqual(revoked, 1)
         factory.run_until_wait(f.work.pk);f.work.refresh_from_db();version=closure.document(f.work)
         self.assertIsNotNone(version)
         self.assertNotIn('approve', factory_api.row(f.actor, f.work)['closure']['verdicts'])
         with self.assertRaises(PermissionDenied):approve(f)
+        unassigned = get_user_model().objects.create_user(username='synthetic-unassigned-reviewer')
+        Grant.objects.bulk_create([Grant(case=f.case, user=unassigned, action=action)
+                                   for action in ('case.read', 'factory.read', 'delivery.read', 'delivery.closure_decide')])
+        self.client.force_login(unassigned)
+        self.assertEqual(factory_api.row(unassigned, f.work)['closure']['verdicts'], [])
+        factory_api.review(self, f.work, 'closure', version_id=version.pk, verdict='approve',
+                           evidence_id=f.e['requirements'].pk, note='No current leadership assignment', status=403)
+        self.assertFalse(DeliveryRecord.objects.filter(dossier=f.d, kind='closure_decision').exists())
         self.client.force_login(head)
         row = factory_api.row(head, f.work)
         self.assertIn('approve', row['closure']['verdicts'])
@@ -75,7 +88,8 @@ class FactoryClosureDistinctAuthorityTests(TestCase):
         self.assertFalse(row['closure']['can_correct'])
         factory_api.review(self, f.work, 'closure', version_id=version.pk, verdict='approve',
                            evidence_id=f.e['requirements'].pk, note='Distinct synthetic Head reviews exact native report')
-        decision=DeliveryRecord.objects.get(dossier=f.d,kind='closure_decision');self.assertEqual(decision.actor_id,head.pk)
+        decision = DeliveryRecord.objects.get(dossier=f.d, kind='closure_decision')
+        self.assertEqual((decision.actor_id, decision.data['role']), (head.pk, 'Head of PMO'))
         self.client.force_login(f.actor)
         history = factory_api.read(self, f'work/{f.work.pk}/history', query={'kind': 'decision'})['items']
         entry = next(item for item in history if item['station'] == 'Closure decision' and item['entry_id'] == decision.pk)
@@ -373,6 +387,10 @@ class FactoryClosureTests(TestCase):
         for item in read_only:
             self.assertNotIn('actor', item)
             self.assertNotIn('reason', item)
+        Grant.objects.filter(case=f.case, user=reader, action='delivery.read').update(active=False)
+        Grant.objects.create(case=f.case, user=reader, action='document.read')
+        denied = factory_api.read(self, f'work/{f.work.pk}/history', query={'kind': 'decision'}, status=404)
+        self.assertNotIn('items', denied)
 
     def test_revoked_finaliser_during_plan_cannot_record_closure_and_fresh_authority_recovers(self):
         f=setup(base=self.base);factory.run_until_wait(f.work.pk);approve(f)

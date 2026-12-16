@@ -102,6 +102,6 @@ class PayrollStartSourceTests(TestCase):
         self.assertEqual(response.json()['work_id'], work.pk)
         selected, source = factory_payroll.source(work, maker)
         self.assertEqual(selected.pk, sample['request'].pk)
-        self.assertEqual(source['inputs'], {'input_ids': sorted((newest.pk, sample['inputs'][1].pk)),
+        self.assertEqual(source['inputs'], {'input_ids': [newest.pk, sample['inputs'][1].pk],
                                              'hr_snapshot_id': sample['hr'].pk})
         self.assertFalse(PayrollRun.objects.filter(request__case=case).exists())

@@ -122,6 +122,9 @@ class RFPTeamInputFactTests(TestCase):
 
         recorder = get_user_model().objects.create_user(username='sample-browser-team-recorder')
         sample = prepare(recorder)
+        self.client.force_login(recorder)
+        self.assertEqual(self.client.get(sample['team_input']).status_code, 200)
+        self.assertEqual(self.client.get(sample['work_path']).status_code, 200)
         case = Case.objects.get(pk=sample['case'])
         bid = rfp.root(case)
         self.assertNotEqual(sample['assigned_pm'], recorder.pk)
