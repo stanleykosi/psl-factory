@@ -11,6 +11,13 @@ def read(test, path, *, client=None, status=200, query=None):
     return response.json()
 
 
+def policy_domains(test, actor, case):
+    """Read the same authorised impact domains that Setup offers to this person."""
+    client = Client()
+    client.force_login(actor)
+    return read(test, f'setup/{case.pk}/policy-impact', client=client)['available_adapters']
+
+
 def send(test, path, values, *, client=None, status=200):
     response = (client or test.client).post('/api/v1/' + path, values, content_type='application/json')
     test.assertEqual(response.status_code, status, response.content[:700])

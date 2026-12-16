@@ -101,15 +101,16 @@ class PlanningComparisonImpactTests(TestCase):
             with self.assertRaises(ValidationError):projection.parse(self.f['c'],self.comparison)
     def test_assessment_review_agent_and_choices_are_scoped(self):
         from apps.agents.policy_impact import investigate
-        from apps.policy.impact_views import choices
+        from tests.current_factory_checks import policy_domains
         from django.contrib.auth import get_user_model
         f=self.f;row=self.assessment();before=self.rows();user=get_user_model().objects.create_user(username='impact794-reviewer')
         Grant.objects.bulk_create([Grant(case=f['c'],user=user,action=g.action) for g in Grant.objects.filter(case=f['c'],user=f['a'])])
         impact.review(user,f['c'].pk,row.pk,'accept',f['e']['policy_decision'].pk,'Independent metadata review')
         result=investigate(user,f['c'].pk,row.pk);self.assertFalse(result['business_approval']);self.assertEqual(result['effect_tools'],[]);self.assertNotIn(self.comparison.body,str(result))
-        self.assertEqual(before[0],self.rows()[0]);self.assertEqual(before[2],self.rows()[2]);self.assertIn(KEY,dict(choices(user,f['c'])))
+        self.assertEqual(before[0],self.rows()[0]);self.assertEqual(before[2],self.rows()[2])
+        self.assertIn(KEY, policy_domains(self, user, f['c']))
         Grant.objects.filter(case=f['c'],user=user,action='document.read').update(active=False)
-        self.assertNotIn(KEY,dict(choices(user,f['c'])))
+        self.assertNotIn(KEY, policy_domains(self, user, f['c']))
         with self.assertRaises(PermissionDenied):investigate(user,f['c'].pk,row.pk)
     def test_sql_rejects_unregistered_variant(self):
         from django.db import DatabaseError,transaction

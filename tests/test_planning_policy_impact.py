@@ -90,7 +90,7 @@ class PlanningPolicyImpactTests(TestCase):
 
     def test_real_review_agent_and_choices_remain_domain_scoped(self):
         from apps.agents.policy_impact import investigate
-        from apps.policy.impact_views import choices
+        from tests.current_factory_checks import policy_domains
         from django.contrib.auth import get_user_model
         f=self.f;row=self.assessment();before=Evidence.objects.filter(kind=planning.KINDS['ready']).count()
         user=get_user_model().objects.create_user(username='impact793-reviewer')
@@ -99,9 +99,9 @@ class PlanningPolicyImpactTests(TestCase):
         result=investigate(user,f['c'].pk,row.pk)
         self.assertEqual(result['effect_tools'],[]);self.assertFalse(result['business_approval']);self.assertNotIn(self.ready.body,str(result))
         self.assertEqual(before,Evidence.objects.filter(kind=planning.KINDS['ready']).count())
-        self.assertIn(KEY,dict(choices(user,f['c'])))
+        self.assertIn(KEY, policy_domains(self, user, f['c']))
         Grant.objects.filter(case=f['c'],user=user,action='planning.read').update(active=False)
-        self.assertNotIn(KEY,dict(choices(user,f['c'])))
+        self.assertNotIn(KEY, policy_domains(self, user, f['c']))
         with self.assertRaises(PermissionDenied):investigate(user,f['c'].pk,row.pk)
 
     def test_unrelated_policy_does_not_parse_or_match_readiness(self):
