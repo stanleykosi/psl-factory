@@ -113,9 +113,23 @@ class CostingTests(TestCase):
         with self.assertRaises(ValidationError):d.current_run(r)
     def test_withdrawal_does_not_erase_proven_historical_calculation(self):
         f=self.f;r=run(f);review(f,f['oracle'],verdict='withdraw',key='withdraw-independent');self.assertEqual(CostingRun.objects.count(),1);self.assertFalse(d.report(f['actor'],f['case'].pk,r.pk)['current_usable'])
-    def test_scoped_ui_report_and_private_source_guards(self):
-        f=self.f;r=run(f);self.client.force_login(f['actor']);base=f"/cases/{f['case'].pk}/costing/";self.assertContains(self.client.get(base),'Costing rules and worked examples');self.assertEqual(self.client.get(base+f'source/rule/{f["rule"].pk}/').status_code,200)
-        Grant.objects.filter(case=f['case'],user=f['actor']).exclude(action__in=['case.read','costing.read']).update(active=False);self.assertContains(self.client.get(base),'Your access allows reading these records.');self.assertEqual(self.client.get(base+f'source/rule/{f["rule"].pk}/').status_code,403);value=self.client.get(base+f'report/{r.pk}/').json();self.assertNotIn('result',value);self.assertNotIn('inputs',value)
+    def test_scoped_api_report_and_private_source_guards(self):
+        from tests import current_factory_checks as api
+        f = self.f
+        r = run(f)
+        self.client.force_login(f['actor'])
+        base = f"projects/{f['case'].pk}/costing"
+        source = f"{base}/sources/rule/{f['rule'].pk}"
+        self.assertIn('calculate', api.read(self, base)['actions'])
+        self.assertEqual(api.read(self, source)['sha256'], f['rule'].sha256)
+        Grant.objects.filter(case=f['case'], user=f['actor']).exclude(action__in=['case.read','costing.read']).update(active=False)
+        controls = api.read(self, base)
+        self.assertEqual(controls['actions'], [])
+        self.assertEqual(controls['rules'], [])
+        api.read(self, source, status=403)
+        value = api.read(self, f'{base}/calculations/{r.pk}')
+        self.assertIsNone(value['outputs'])
+        self.assertNotIn('inputs', value)
     def test_agents_and_generic_readers_cannot_repackage_private_costing(self):
         f=self.f;run(f);agent=investigate(f['actor'],f['case'].pk);self.assertFalse(agent.result['source_body_read']);self.assertFalse(agent.result['expected_outputs_generated'])
         from apps.agents.services import extract_evidence
@@ -158,10 +172,19 @@ class CostingTests(TestCase):
         review(f,f['oracle'],verdict='withdraw',key='withdraw-before-commercial')
         with self.assertRaises(ValidationError):commercial.decide_proposal(f['actor'],f['case'].pk,proposal.pk,'PM','approve','Current evidence required',rev(f['case']))
 
-    def test_server_rendered_calculation_post_calls_real_domain(self):
-        f=self.f;s=f['sources'];self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/costing/"
-        response=self.client.post(url,{'action':'calculate','revision':rev(f['case']),'plan':s['plan'].pk,'engineering':s['engineering_estimate'].pk,'security':s['security_estimate'].pk,'inputs':f['inputs'].pk,'operation_key':'ui-calculation'})
-        self.assertEqual(response.status_code,302);self.assertEqual(CostingRun.objects.get().operation_key,'ui-calculation');self.assertContains(self.client.get(url),'Source reviews')
+    def test_calculation_command_calls_real_domain(self):
+        from tests import current_factory_checks as api
+        f = self.f
+        sources = f['sources']
+        self.client.force_login(f['actor'])
+        base = f"projects/{f['case'].pk}/costing"
+        receipt = api.send(self, base, {
+            'action': 'calculate', 'revision': rev(f['case']), 'plan_id': sources['plan'].pk,
+            'engineering_id': sources['engineering_estimate'].pk, 'security_id': sources['security_estimate'].pk,
+            'inputs_id': f['inputs'].pk, 'operation_key': 'ui-calculation',
+        }, status=201)
+        self.assertEqual(CostingRun.objects.get(pk=receipt['id']).operation_key, 'ui-calculation')
+        self.assertEqual(api.read(self, base)['runs'][0]['id'], receipt['id'])
 
     def test_rule_confirmation_does_not_wait_for_oracle_owner_configuration(self):
         f=self.f;v=copy.deepcopy(f['rule'].payload);v.update(oracle_owner_id=None,oracle_role=None);r=d.capture_rule(f['actor'],f['case'].pk,'pending-oracle-owner',evidence(f,'p14_rule',v).pk)
@@ -190,11 +213,22 @@ class CostingTests(TestCase):
     def test_stored_agent_diagnostics_do_not_retain_private_source_keys(self):
         f=self.f;v=copy.deepcopy(f['oracle'].payload);v['scenarios'][0]['key']='private-client-rate-scenario';v['scenarios'][0]['expected']['values'][0]['value']='999.00';d.capture_oracle(f['tester'],f['case'].pk,f['rule'].pk,'independent',evidence(f,'p14_oracle',v).pk,predecessor=f['oracle'].pk)
         agent=investigate(f['actor'],f['case'].pk);self.assertNotIn('private-client-rate-scenario',str(agent.result));self.assertNotIn('999.00',str(agent.result))
-        Grant.objects.filter(case=f['case'],user=f['actor'],action='costing.source.read').update(active=False);self.client.force_login(f['actor']);response=self.client.get(f"/cases/{f['case'].pk}/costing/");self.assertNotContains(response,'private-client-rate-scenario');self.assertNotContains(response,'999.00')
+        Grant.objects.filter(case=f['case'], user=f['actor'], action='costing.source.read').update(active=False)
+        self.client.force_login(f['actor'])
+        response = self.client.get(f"/api/v1/projects/{f['case'].pk}/costing")
+        self.assertNotContains(response, 'private-client-rate-scenario')
+        self.assertNotContains(response, '999.00')
+        self.assertEqual(response.json()['oracles'], [])
 
     def test_af13_hash_projection_hides_source_controlled_scenario_names(self):
         f=dict(self.f);v=copy.deepcopy(f['oracle'].payload);v['scenarios'][0]['key']='private-customer-scenario';o=d.capture_oracle(f['tester'],f['case'].pk,f['rule'].pk,'independent',evidence(f,'p14_oracle',v).pk,predecessor=f['oracle'].pk);rr=review(f,o,key='private-scenario-reviewed');f['oracle']=o;f['policy_value']=dict(f['policy_value'],oracle_id=o.pk,oracle_sha256=o.sha256,oracle_review_id=rr.pk);policy(f);r=run(f);p=package(f);d.bind_af13(f['actor'],f['case'].pk,r.pk,p.pk)
-        self.assertEqual(d.package_readiness(p,f['owner'])['status'],'local_rule_oracle_verified');self.client.force_login(f['actor']);response=self.client.get(f"/cases/{f['case'].pk}/validation/");self.assertNotContains(response,'private-customer-scenario');self.assertContains(response,'local_rule_oracle_verified')
+        projection = d.package_readiness(p, f['owner'])
+        self.assertEqual(projection['status'], 'local_rule_oracle_verified')
+        self.assertNotIn('private-customer-scenario', str(projection))
+        self.client.force_login(f['actor'])
+        response = self.client.get(f"/api/v1/projects/{f['case'].pk}/validation-intake/{p.pk}")
+        self.assertNotContains(response, 'private-customer-scenario')
+        self.assertEqual(response.json()['id'], p.pk)
 
 class PendingCostingTests(TestCase):
     @classmethod

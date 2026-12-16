@@ -9,6 +9,7 @@ from apps.agents.validation import investigate
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Case
 from apps.core.read_budget import limit_queries
+from apps.core.read_observation import read_observation
 from apps.documents import validation as native
 from apps.documents.validation_models import DiscoverySource, ValidationExample, ValidationPackage
 from apps.finance.acceptance import package_access
@@ -119,6 +120,7 @@ def position(value):
 
 @endpoint(response=obj({**RECORD['properties'], 'case_revision': REVISION, 'purpose': choice('B13', 'P13', 'P15'),
     'status': POSITION}), summary='Read the exact validation package, open holds and current human acceptance decisions')
+@read_observation
 def detail(request, case_id, package_id):
     actor = request.user
     case = case_for(actor, case_id)
@@ -153,6 +155,7 @@ def command(request, case_id, package_id, *, body):
 @endpoint(response=obj({'id': ID, 'verdict': VERDICT, 'package_id': ID, 'sha256': TEXT, 'status': POSITION,
     'requested_record_is_current': BOOLEAN, 'deployment_authorized': {'const': False}}),
     summary='Read the original acceptance report and whether it is current for the exact scoped evidence')
+@read_observation
 def receipt(request, case_id, review_id):
     case = case_for(request.user, case_id)
     with limit_queries(1500):
