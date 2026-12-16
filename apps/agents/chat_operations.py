@@ -91,7 +91,8 @@ def _route(conversation, question, active, state, files):
         return 'briefing'
     if conversation.persona == 'chidi':
         from . import chat_ledger_sales, chat_report_ledger, chat_report_register, chat_service_activity
-        if (chat_reports.corrections.command(question, state if active == 'reports' else {})
+        if (chat_reports.pack.matches(question, state if active == 'reports' else {})
+                or chat_reports.corrections.command(question, state if active == 'reports' else {})
                 or chat_reports.template_check.matches(question, state if active == 'reports' else {})):
             return 'reports'
         if active == 'ledger_sales' and _sales_return(question):
@@ -310,7 +311,8 @@ def _state(conversation, last, name, files, question=''):
         if name in ('register', 'ledger_sales') and not files and _tool(name).matches(conversation, question):
             return {}
         if name == 'reports' and not files and (
-                _tool(name).corrections.command(question, {}) or _tool(name).template_check.matches(question)):
+                _tool(name).pack.matches(question, {}) or _tool(name).corrections.command(question, {})
+                or _tool(name).template_check.matches(question)):
             # Only a new read-only proposal. It must choose scope again and cannot reuse a confirmation.
             return {}
         # A changed source cannot validate an old command, even if the actor says "confirm".
@@ -360,6 +362,17 @@ def reserve(conversation, key, question, files):
     follow_up = (_tool('briefing').follow_up(question, previous.get('state', {}))
                  if active == 'briefing' and not files else '')
     name = 'reports' if follow_up else _route(conversation, question, active, previous.get('state', {}), files)
+    from . import chat_dialogue
+    deliberate = False
+    if not files and not follow_up and name in ('', 'guidance', 'books') and chat_dialogue.enabled(conversation):
+        if name == 'books':
+            books = _tool('books')
+            prior_books = previous.get('state', {}) if active == 'books' else {}
+            view = books._kind(books.text(question), prior_books, {})
+            deliberate = view in ('summary', 'ProfitAndLoss', 'CashFlow', 'BalanceSheet') and (
+                question not in previous.get('result', {}).get('suggestions', []))
+        else:
+            name, deliberate = 'guidance', True
     if not name:
         return None
     engine = _tool(name)
@@ -378,6 +391,8 @@ def reserve(conversation, key, question, files):
         name in ('lines', 'reports', 'accounting', 'register', 'ledger_sales')
         and engine.needs_worker(conversation, follow_up or question, state)))
     operation = dict(tool=name, files=files, prior=str(last.pk) if last and (active == name or follow_up or state) else '')
+    if deliberate:
+        operation['deliberate'] = True
     if follow_up:
         operation['briefing_check'] = True
     turn, created = AssistantTurn.objects.get_or_create(pk=key, defaults=dict(
@@ -385,7 +400,7 @@ def reserve(conversation, key, question, files):
     if not created:
         raise ValidationError('This request key has already been used.')
     cached = (engine.cached_reply(conversation, question, state, str(key))
-              if defer and name in ('books', 'reports') and not files and not follow_up else None)
+              if defer and not deliberate and name in ('books', 'reports') and not files and not follow_up else None)
     if not defer or cached is not None:
         reply = cached
         if reply is None:
@@ -427,8 +442,16 @@ def execute(turn, claim):
     if not claim.exists():
         return False
     start = _tool('processes').line_request(conversation, turn.question) if name == 'lines' and not last else ''
-    reply = engine.handle(conversation, start or prompt, state, str(turn.pk),
-                          hint={'attached': True} if op.get('files') else None)
+    if op.get('deliberate') and name in ('books', 'guidance'):
+        from . import chat_dialogue
+        seed = engine.handle(conversation, prompt, state, str(turn.pk)) if name == 'books' else None
+        if seed and (not seed.state.get('reports') or seed.state.get('view') not in chat_dialogue.VIEWS):
+            reply = seed
+        else:
+            name, reply = chat_dialogue.respond(turn, seed)
+    else:
+        reply = engine.handle(conversation, start or prompt, state, str(turn.pk),
+                              hint={'attached': True} if op.get('files') else None)
     check(conversation.actor, conversation)
     if not reply:
         reply = _changed()
@@ -436,10 +459,12 @@ def execute(turn, claim):
 
 
 def verified(turn):
+    from . import chat_dialogue
     op = turn.operation
     return bool(op and op.get('tool') in PROGRESS and turn.status == 'answered'
                 and turn.context_hash == digest({'operation': op, 'sources': turn.sources})
-                and _tool(op['tool']).current(turn.conversation, op['state']))
+                and _tool(op['tool']).current(turn.conversation, op['state'])
+                and chat_dialogue.current(turn.conversation, op['state']))
 
 
 def project(turn, *, latest):

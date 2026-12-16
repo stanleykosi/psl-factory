@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 16 December 2026 · Finance conversations and month-end preparation
+
+Railway PostgreSQL passed four department conversation tests using simulated OpenRouter and QuickBooks, three proposal tests and eight Finance phrasing tests. The original conversation fixture opened a project thread. Repeating in the department scope exercised the actual loop. A separate synthetic OpenRouter request with the deployed model chose the calculator. The live browser checks are recorded separately.
+
 ## 16 December 2026 · Move retired page tests to current services
 
 Railway design acceptance uses disposable PostgreSQL 16 databases with synthetic records. The first scan found 641 methods with retired reverse calls, and the repeat scan on the factory test service found zero. One return-destination test was removed. All 640 retained methods passed across the two services, including 29 renamed methods. The accounting rehearsal observed a single receipt and reconciled the original attempt. The grouped preparation check reopened all 29 existing workflows. The migration exercise covered forward and reverse installation, eight combinations of existing guards and refusal of unexpected SQL. The combined branch passed 53 further checks in 610 seconds on a clone with Finance migration 0098, including payroll, closure history, schedule access, milestone access, bid estimates, issue drafts and independent recovery. The schema and migration drift checks were clean. Earlier failed attempts are superseded by targeted reruns. These counts cover a named inventory, not every historical suite or live provider.

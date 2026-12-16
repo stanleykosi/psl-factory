@@ -1,0 +1,89 @@
+"""Real Finance chat -> worker -> authenticated history. Only the external providers are fixtures."""
+from datetime import date
+import json
+import os
+from unittest.mock import patch
+
+from django.test import TestCase
+
+from apps.agents import chat_books, chat_dialogue
+from apps.agents.assistant_models import AssistantTurn
+from apps.workflows.models import FactoryWork
+from . import test_chat_operations as ops
+
+
+def call(name, **args):
+    return {'role': 'assistant', 'content': None, 'tool_calls': [
+        {'id': name, 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(args)}}]}
+
+
+def answer(text):
+    return {'role': 'assistant', 'content': text}
+
+
+@patch.dict(os.environ, {'PSL_OPENROUTER_COORDINATION': '0', 'OPENROUTER_MODEL': 'mock/flash',
+                         'OPENROUTER_API_KEY': 'fixture', 'PSL_FINANCE_REASONING': '1'})
+@patch.object(chat_books, '_day', return_value=date(2026, 12, 15))
+class DialogueChatTests(TestCase):
+    sample = ops.OperationTests.sample
+    setUpTestData = classmethod(sample.setUpTestData.__func__)
+    supply, post, bills, generate, url = sample.supply, sample.post, sample.bills, sample.generate, sample.url
+    def setUp(self):
+        ops.OperationTests.setUp(self)
+        self.chat.scope = 'department'
+        self.chat.save(update_fields=['scope'])
+
+    connected = ops.OperationTests.connected
+    ask = ops.OperationTests.ask
+    complete = ops.OperationTests.complete
+
+    def test_model_selects_and_chains_sources_and_calculations(self, _today):
+        self.connected()
+        before = FactoryWork.objects.count()
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('books', view='summary', start='2026-11-01', end='2026-11-30',
+                     compare_start='2026-10-01', compare_end='2026-10-31'),
+                call('calculate', formula='45.95/2'), call('work'), call('reports', month='2026-11'),
+                answer('Our November example. Half is 22.975.')]) as model:
+            result = self.complete(self.ask('Imagine the business as a garden. What deserves watering?'))
+        self.assertEqual(model.call_count, 5)
+        data = str(model.call_args.args[1])
+        for fact in ['22.975', 'Receivables', '2026-11-30', 'workspaces', 'report']:
+            self.assertIn(fact, data)
+        self.assertNotIn('Cash plan.xlsx', data)
+        self.assertIn('Half is 22.975', result['answer'])
+        self.assertTrue(result['result']['comparison']['rows'])
+        self.assertEqual(self.client.get('/api/v1/assistant/turns/' + result['id'] + '/download').status_code, 200)
+        with patch('adapters.openrouter.chat_step', return_value=answer('Here’s the simpler version.')) as model:
+            reply = self.complete(self.ask('Explain that to someone who has never seen a spreadsheet.'))
+        self.assertIn('simpler version', reply['answer'])
+        self.assertIn('Half is 22.975', str(model.call_args.args[1]))
+        self.assertEqual(FactoryWork.objects.count(), before)
+        row = AssistantTurn.objects.get(pk=reply['id'])
+        with patch.object(chat_books, 'evidence_current', return_value=False):
+            self.assertFalse(chat_dialogue.current(row.conversation, row.operation['state']))
+
+    def test_arbitrary_dialogue_can_change_subject_and_recover_from_a_bad_call(self, _today):
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('calculate', formula='1/0'), call('calculate', formula='(4+8)/3'),
+                answer('Each table seats four.')]) as model:
+            reply = self.complete(self.ask('Help me think through a seating puzzle for a party.'))
+        self.assertIn('undefined calculation', str(model.call_args.args[1]))
+        self.assertEqual(reply['result']['metrics'][0]['value'], '4')
+        self.assertIn('Each table', reply['answer'])
+
+    def test_native_evidence_survives_writing_outage(self, _today):
+        self.connected()
+        with patch('adapters.openrouter.chat_step', side_effect=TimeoutError) as model:
+            row = self.complete(self.ask('Why did our profit change in November 2026?'))
+        model.assert_called_once()
+        self.assertIn('November 2026', row['answer'])
+        self.assertTrue(row['result']['links'])
+
+    def test_untrusted_proposal_cannot_set_decision_fields(self, _today):
+        before = FactoryWork.objects.count()
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('prepare_work', target='accounts', approve=True), answer('Choose a report.')]):
+            reply = self.complete(self.ask('Could you organise something suitable for our directors?'))
+        self.assertEqual(reply['answer'], 'Choose a report.')
+        self.assertEqual(FactoryWork.objects.count(), before)

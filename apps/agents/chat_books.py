@@ -14,6 +14,7 @@ from apps.finance.report_layout import Layout
 from apps.finance.revenue import ZONE
 from .chat_types import Reply, link, metric
 from .chat_report_book import ledger_accounts
+from . import chat_book_analysis as analysis
 from . import chat_book_balances as balances, chat_book_periods as book_periods, chat_book_questions as questions
 from .chat_report_intents import has, ledger_query, text
 from .chat_report_analysis import ledger_answer
@@ -643,7 +644,7 @@ def _comparison(titles, changes):
     return dict(current=titles[0], previous=titles[1], rows=rows)
 
 
-def _drivers(reports, periods):
+def _drivers(reports, periods, *, section=''):
     """Rank matched account changes only. A line that disappears is not a zero amount."""
     statements = [report for report in reports if report['name'] == 'ProfitAndLoss' and not report['empty']]
     if len(statements) != 2 or len(periods) != 2:
@@ -656,6 +657,8 @@ def _drivers(reports, periods):
         found = {}
         for row in report['rows']:
             if not row.get('account_id') or row['total'] or row['section'] not in ('Income', 'COGS', 'Expenses'):
+                continue
+            if section and row['section'] != section:
                 continue
             key = row['section'], row['account_id']
             found[key] = None if key in found else row
@@ -783,7 +786,7 @@ def _insight(by_label):
     return lines
 
 
-def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, original=''):
+def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, original='', focus=''):
     names = ('ProfitAndLoss', 'BalanceSheet', 'CashFlow', 'AgedReceivables', 'AgedPayables', 'TrialBalance') if (
         view == 'summary') else (view,)
     # A customer or supplier question needs the net balance and the entries behind it.
@@ -825,12 +828,12 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
             lines.append(f'{label} · QuickBooks returned no report rows for ' + ', '.join(skipped) + '.')
         if not i:
             if view == 'summary':
-                focus = ['Income', 'Net income', 'Closing cash', 'Receivables']
+                metric_names = ['Income', 'Net income', 'Closing cash', 'Receivables']
             elif view == 'ProfitAndLoss':
-                focus = ['Income', 'Gross profit', 'Operating expenses', 'Net income']
+                metric_names = ['Income', 'Gross profit', 'Operating expenses', 'Net income']
             else:
-                focus = list(by_label)[:4]
-            metrics = [metric(name, _number(by_label[name]), label) for name in focus if name in by_label]
+                metric_names = list(by_label)[:4]
+            metrics = [metric(name, _number(by_label[name]), label) for name in metric_names if name in by_label]
         if view == 'summary':
             order = ['Income', 'Operating expenses', 'Net income', 'Closing cash', 'Receivables', 'Payables', 'Total assets']
             shown = [by_label[name] for name in order if name in by_label]
@@ -891,7 +894,10 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
             selected = sorted(diffs, key=lambda item: item[0] not in
                               ('Income', 'Net income', 'Operating expenses', 'Closing cash', 'Receivables'))[:5]
             chart = _comparison(titles, selected)
-            drivers = _drivers(details, periods)
+            section = 'Expenses' if focus and has('expenses?', q) else 'Income' if focus and has('revenues?', q) else ''
+            drivers = _drivers(details, periods, section=section)
+            if section and not drivers:
+                lines.insert(0, 'I found no changes on matched ' + section.lower() + ' accounts with amounts in both periods.')
             if drivers:
                 lines.insert(0, drivers)
             comparison = [f'{label} ' + (('rose by ' if value > 0 else 'fell by ') + _money(abs(value), currency)
@@ -899,6 +905,8 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
             lines.insert(0, f'{titles[0]} compared with {titles[1]}\n' + '\n'.join('• ' + line for line in comparison))
         else:
             lines.append('I couldn’t match reported amounts in the same currency for both periods.')
+    if focus:
+        lines.insert(0, analysis.explain(focus, lists, titles, _money))
     if has(ADVICE, q) and lists and lists[0]:
         lines.insert(0, _review_steps(view, {f['label']: f for f in lists[0]}, bool(result['errors'])))
     status_title = qb.REPORTS.get(view, 'Financial overview')
@@ -912,6 +920,11 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
         suggestions = ['Compare with the same period last year', 'Show my biggest expenses', 'QuickBooks this month']
     if has(book_periods.QUARTER, q):
         lines.insert(0, 'I used calendar quarters. ' + ' compared with '.join(titles) + '.')
+    if view == 'ProfitAndLoss':
+        if focus:
+            state['analysis'] = focus
+        suggestions = ['Which expenses drove that change?', 'What was our net margin?', 'And gross margin?'] if (
+            len(periods) == 2) else ['Compare with the previous month', 'What was our net margin?', 'Show my biggest expenses']
     if balance_check:
         state['balance_check'] = True
         if not expand and balance_check.matches:
@@ -959,11 +972,21 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
         return _latest_dates(conversation, key, fresh, cache_only)
     if view == 'Attachable' and has(INSPECT, q) and not has('list|file names|filenames|details only', q):
         return _inspect_files(conversation, key, previous, q, fresh, cache_only)
+    focus = analysis.focus(q, previous) if view == 'ProfitAndLoss' else ''
+    if view == 'ProfitAndLoss' and previous.get('view') == view and previous.get('analysis') and (
+            has(REFRESH + '|' + book_periods.COMPARE + '|' + book_periods.WHEN, q)
+            and not has(TOP + '|' + ADVICE + r'|profit\w*|loss|income|revenue|expenses?|costs?', q)):
+        focus = focus or previous['analysis']
     try:
-        if (fresh and previous.get('view') == view and previous.get('windows')
+        if (focus and previous.get('view') in ('ProfitAndLoss', 'summary') and len(previous.get('windows', [])) == 2
+                and not has(book_periods.WHEN + '|latest|now|previous period', q)):
+            periods = previous['windows']
+        elif (fresh and previous.get('view') == view and previous.get('windows')
                 and not has(book_periods.WHEN + '|' + book_periods.COMPARE + '|all dates|all time|latest|now', q)):
             periods = previous['windows']
         else:
+            if focus and (focus == 'movement' or has(analysis.MOVEMENT, q)) and not has(book_periods.COMPARE, q):
+                q += ' compare'
             periods = _bounds(q, previous)
     except ValueError:
         return Reply('Which dates should I check? Give me a month or an exact range, such as “from 2026-10-05 to 2026-10-18”. '
@@ -973,7 +996,7 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
         return _listing(conversation, key, view, periods, previous, q, fresh, cache_only)
     if fresh and previous.get('overdue') and view == previous.get('view') and not has(questions.LATE, q):
         q += ' over 90 days late' if previous['overdue'] == '91+' else ' past due'
-    return _summarise(conversation, key, view, periods, q, fresh, cache_only, original=question)
+    return _summarise(conversation, key, view, periods, q, fresh, cache_only, original=question, focus=focus)
 
 
 def download(conversation, state):

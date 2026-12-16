@@ -402,6 +402,25 @@ try {
     }
   }
   if(agent==='chidi'){
+    if (live && mode === 'dialogue') {
+      const questions = [
+        ['arithmetic', 'For a fictional workshop divide 9876.42 equally among three tables. Show the arithmetic.', /3,?292\.14/],
+        ['analogy', 'In one sentence compare those tables to three branches of a tree. Retain the amount.', /3,?292\.14/],
+        ['investigate', 'Why did our profit change last month?', /profit|income|loss|result/i],
+        ['margin', 'What was our net margin?', /margin|revenue|income/i],
+        ['cash', 'If we made a profit where did the cash go? Explain in ordinary words.', /cash|bank/i],
+        ['simplify', 'Can you explain that to a first time founder in two short sentences?', /money|cash|income|profit|bank|paid|cost/i],
+        ['pack', 'Prepare the month-end pack for ' + lastMonth, /month-end pack/i],
+        ['pack status', 'Check pack status', /forecast/i],
+      ];
+      for(const [id, prompt, expected] of questions) {
+        const row = await ask(id, prompt, expected);
+        assert(!row.reply.started_work_id && row.reply.result.status !== 'Interrupted');
+        if (id === 'arithmetic') assert(row.reply.result.metrics.some(m => m.label === 'Calculation'));
+        if (id === 'investigate') assert(row.reply.result.comparison?.rows.length);
+        if (id === 'pack') assert(row.reply.result.suggestions.includes('Check pack status'));
+      }
+    }
     if (mode === 'demo') {
       // Run on a previously checked, incomplete reporting month. Never confirm a saved report.
       await ask('choose report', 'Can you generate a report for me?', /which report/i, 'reports');

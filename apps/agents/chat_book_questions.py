@@ -1,6 +1,7 @@
 """Map ordinary staff questions to existing read-only accounting views."""
 from decimal import Decimal
 
+from . import chat_book_analysis as analysis
 from .chat_report_intents import has
 
 
@@ -50,7 +51,7 @@ def direct(q, previous):
         return 'AgedReceivableDetail'
     if has(CASH, q) and not has(r'owe\w*|make|earn|spend|spent|paid|payroll|invoice|customers?|vendors?|suppliers?', q):
         return 'CashFlow'
-    if has(PROFIT, q):
+    if has(PROFIT, q) or analysis.focus(q, previous):
         return 'ProfitAndLoss'
     if q in ('how do we look', 'what are our financial risks', 'what are our risks right now'):
         return 'summary'
