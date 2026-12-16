@@ -139,3 +139,7 @@ class DialogueChatTests(TestCase):
             self.assertIn('Cached reading', cached['result']['status'])
             self.assertIn(cached['id'], cached['result']['links'][0]['url'])
             self.assertEqual(model.call_count, 1)
+            older = self.complete(self.ask('Why did our profit change in October 2026?'))
+            windows = AssistantTurn.objects.get(pk=older['id']).operation['state']['windows']
+            self.assertEqual([a for a, b in windows], ['2026-10-01', '2026-09-01'])
+            self.assertEqual(model.call_count, 2)

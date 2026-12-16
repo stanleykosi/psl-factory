@@ -407,7 +407,7 @@ class Session:
 
 def repeat(conversation, last, question, state, key):
     """An exact retry can reuse wording only against the same complete, unexpired observation."""
-    if (state.get('calls') != ['books'] or state.get('reading_note')
+    if (state.get('calls') != ['books']
             or any(g['kind'] != 'books' for g in state.get('evidence', []))
             or question != last.question or not current(conversation, state)):
         return None
@@ -422,6 +422,11 @@ def repeat(conversation, last, question, state, key):
     if not verified(last):
         return None
     fresh.answer = last.answer
+    if state.get('reading_note'):
+        suffix = state['reading_note'] + ' Oldest reading · ' + state['as_of']
+        if not last.answer.endswith(suffix):
+            return None
+        fresh.answer = last.answer.removesuffix(suffix) + 'QuickBooks · ' + state['as_of']
     fresh.state.update(dialogue=True, evidence=state['evidence'], calls=['books'], calculations=[], reused=True)
     return fresh
 

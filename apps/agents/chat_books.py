@@ -987,7 +987,11 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
         else:
             if focus and (focus == 'movement' or has(analysis.MOVEMENT, q)) and not has(book_periods.COMPARE, q):
                 q += ' compare'
-            periods = _bounds(q, previous)
+            # A newly named month is the subject of its own movement. Only an explicit
+            # comparison against that month should keep the preceding subject.
+            independent = (focus == 'movement' and has(book_periods.MONTH + r'|20\d\d-\d\d|last month|this month', q)
+                           and not has(r'compared? (?:with|to)|versus|vs|against|relative to', q))
+            periods = _bounds(q, {} if independent else previous)
     except ValueError:
         return Reply('Which dates should I check? Give me a month or an exact range, such as “from 2026-10-05 to 2026-10-18”. '
                      'For a fiscal period, use its actual start and end dates.',
