@@ -452,7 +452,10 @@ def execute(turn, claim):
     start = _tool('processes').line_request(conversation, turn.question) if name == 'lines' and not last else ''
     if op.get('deliberate') and name in ('books', 'guidance'):
         from . import chat_dialogue
-        seed = engine.handle(conversation, prompt, state, str(turn.pk)) if name == 'books' else None
+        # A weak match against the previous topic is not authority to fetch another statement.
+        seed = None
+        if name == 'books' and engine.matches(conversation, prompt):
+            seed = engine.handle(conversation, prompt, state, str(turn.pk))
         if seed and (not seed.state.get('reports') or seed.state.get('view') not in chat_dialogue.VIEWS):
             reply = seed
         else:

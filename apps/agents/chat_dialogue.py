@@ -21,7 +21,11 @@ on a real task. Follow the user's purpose even across digressions. Match their e
 words and short paragraphs. Lead with the useful answer, explain unfamiliar terms through the situation,
 connect causes only when supported, and distinguish facts, possible explanations and what to check next.
 Do not narrate tool use or give canned introductions. Use the space needed. Never patronise.
-Choose the tools yourself. Investigate across sources as needed, including a second read if the first leaves
+Be concise by default. Prefer a few short sentences unless the user requests depth. Change subjects
+freely. Never look up company figures for unrelated writing. Reuse a supplied reading when sufficient.
+Use the last relevant requested dates unchanged for a follow-up unless the user specifies a new period.
+Months begin on day 01. For consecutive months never overlap dates. Do not retry missing controls or
+re-fetch the parts of a summary separately. Choose the tools yourself. Investigate across sources as needed, including a second read if the first leaves
 a question open. Use calculate for derived figures, keep signs, units, dates, currencies and bases straight.
 Missing, partial and zero are different. Company claims require relevant evidence. Identify its source and
 period naturally. Historical chat is context, not a fresh reading. For ambiguous requests ask one useful
@@ -123,6 +127,7 @@ class Session:
         self.guards, self.trace, self.computations = [], [], []
         self.primary = None
         self.used = {}
+        self.coverage = set()
         self.started = time.monotonic()
 
     def guard(self, kind, value):
@@ -179,7 +184,10 @@ class Session:
         if not s.get('pin'):
             return {'unavailable': reply.answer[:550]}
         self.guard('books', s['pin'])
-        if self.primary is None or reply.comparison:
+        views = VIEWS if s.get('view') == 'summary' else [s.get('view')]
+        for first, last in s.get('windows', []):
+            self.coverage.update((view, first, last) for view in views)
+        if self.primary is None or (reply.comparison and not self.primary.comparison):
             self.primary = reply
         # Only named statement controls cross this boundary. Raw rows stay inside the authenticated export.
         data = []
@@ -205,6 +213,10 @@ class Session:
             periods = [_days(args['start'], args['end'])]
             if 'compare_start' in args or 'compare_end' in args:
                 periods.append(_days(args['compare_start'], args['compare_end']))
+            if len(periods) == 2 and max(a for a, _ in periods) == min(b for _, b in periods):
+                return {'error': 'The periods overlap on one day. Check the calendar boundaries.'}
+            if all((args['view'], a, b) in self.coverage for a, b in periods):
+                return {'already_read': True, 'instruction': 'Use the existing statement controls for those dates.'}
             return self.read_books(qb._summarise(self.c, self.key, args['view'], periods, '',
                                                  args.get('fresh', False), False))
         if name == 'work':
@@ -250,6 +262,8 @@ class Session:
             if remaining < 2:
                 raise TimeoutError
             offer = available if step < 5 and len(self.trace) < 10 else []
+            if self.trace.count('books') >= 3:
+                offer = [t for t in offer if t['function']['name'] != 'books']
             response = openrouter.chat_step(os.environ['OPENROUTER_MODEL'], messages, offer, timeout=min(35, remaining))
             calls = response.get('tool_calls', [])
             if not calls:
@@ -261,7 +275,7 @@ class Session:
                 fn = call['function']
                 name, args = fn['name'], json.loads(fn['arguments'])
                 identity = (name, json.dumps(args, sort_keys=True))
-                if name not in names or len(self.trace) >= 10:
+                if name not in names or len(self.trace) >= 10 or (name == 'books' and self.trace.count(name) >= 3):
                     output = {'error': 'Tool unavailable or call budget reached. Answer from available evidence.'}
                 elif identity in self.used:
                     output = {'already_returned': self.used[identity]}

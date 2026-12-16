@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance conversations and month-end preparation
 
+On Railway the combined branch passed 92 focused tests and the ten payroll and business-unit API checks. Signed-in production Chromium completed the nine-turn model and pack rehearsal, six-turn report rehearsal including two synthetic voice captures and the 14-sheet workbook, and a mobile topic-switch test. The mobile question about a fictional cafe exposed a needless read. The cash explanation used seven book calls. The follow-up revision avoids speculative reads from weak topic matches, deduplicates summary coverage and limits book calls to three. Its four focused Railway groups passed 21 checks including a new regression for the topic change.
+
 Railway PostgreSQL passed four department conversation tests using simulated OpenRouter and QuickBooks, three proposal tests and eight Finance phrasing tests. The original conversation fixture opened a project thread. Repeating in the department scope exercised the actual loop. A separate synthetic OpenRouter request with the deployed model chose the calculator. The live browser checks are recorded separately. The combined branch also passed two station chat tests covering a stale proposal, BU source review and a payroll reminder on Railway PostgreSQL.
 
 ## 16 December 2026 · Move retired page tests to current services

@@ -87,3 +87,17 @@ class DialogueChatTests(TestCase):
             reply = self.complete(self.ask('Could you organise something suitable for our directors?'))
         self.assertEqual(reply['answer'], 'Choose a report.')
         self.assertEqual(FactoryWork.objects.count(), before)
+
+    def test_topic_change_does_not_fetch_a_comparison_and_summary_is_reused(self, _today):
+        self.connected()
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('books', view='summary', start='2026-11-01', end='2026-11-30'),
+                call('books', view='CashFlow', start='2026-11-01', end='2026-11-30'),
+                answer('November cash.'), answer('Moon cafe.')]) as model:
+            self.complete(self.ask('Look into our finances for the board.'))
+            self.assertIn('already_read', str(model.call_args.args[1]))
+            before = self.transport.call_count
+            result = self.complete(self.ask('Change gears. Invent a name for a cafe on the moon.'))
+            self.assertEqual(self.transport.call_count, before)
+            self.assertEqual(result['answer'], 'Moon cafe.')
+            self.assertNotIn('initial_reading', model.call_args.args[1][1]['content'])
