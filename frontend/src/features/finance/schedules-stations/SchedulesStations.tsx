@@ -1,0 +1,262 @@
+'use client';
+/* eslint-disable no-restricted-syntax -- the boards draw compact one-line row controls (labelled by aria-label) that the shared fields, which always show a label above, cannot draw */
+
+// 14 Dec 2026 (FL5 Schedules boards 1 to 3): the schedules line's work page, one station on screen at a time. Inventory: Chidi has read the
+// workbook and listed its schedules (what each feeds, who owns it, what it still needs); the person picks owners, decides how monthly
+// performance reporting is handled and saves the inventory. Ask the owners: Chidi has drafted a request for each owner; the person edits and
+// sends them. Waiting for evidence: who was asked and when; remind. Review and Verified read the existing schedule review. The rules and
+// acceptance checks read "PSL to confirm". An owner's reply is not read here (the factory has no inbound channel for it yet): the page says so.
+import { useMemo, useState } from 'react';
+
+import { Select, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
+import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
+import { useReference } from '@/features/stations/useReference';
+import { useViewedStation } from '@/features/stations/viewing';
+import { offeredVerdicts, VERDICTS } from '@/features/workspace/incomeSchedulesAdapter';
+import type { LineActionsProps } from '@/features/workspace/adapter';
+import { useWorkCommand } from '@/features/workspace/useWorkCommand';
+import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
+
+import { buildAction, Chain, chidi, Fact, Foot, Handover, NOTE_LIMIT, plain, plural, PSL_TO_CONFIRM, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
+import { MONTHLY, RECORD_IDS, REMIND, REVIEW, SAVE, SEND, STATIONS, stationOf, type Readback, type SchedStation } from './model';
+
+const IDS = [...RECORD_IDS, REVIEW];
+const REQUEST_LIMIT = 1000;
+const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
+
+export function SchedulesStations({ readback: r, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
+  const send = useWorkCommand({ item: ctx, reload, onAccessLost });
+  const viewed = useViewedStation();
+  const phone = useIsPhone();
+  const st = r.st;
+  const station: SchedStation = STATIONS.find((s) => s === viewed) ?? stationOf(st);
+  const [pressed, setPressed] = useState('');
+  const byId = (id: string) => commands.find((c) => c.id === id);
+  useToastWhen(send.notice?.kind === 'success' ? 'Recorded.' : null);
+  const notice = send.notice?.kind === 'error' ? send.notice : null;
+  const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
+
+  // the owners the person picked and the monthly-performance choice start from what was saved, else from the workbook
+  const saved = useMemo(() => Object.fromEntries(st.schedules.filter((s) => s.owner_id !== null).map((s) => [s.key, String(s.owner_id)])), [st.schedules]);
+  const [owners, setOwners] = useState<Record<string, string>>({});
+  const [monthly, setMonthly] = useState<string | null>(null);
+  const ownerOf = (key: string) => owners[key] ?? saved[key] ?? '';
+  const monthlyNow = monthly ?? st.monthly_performance.recorded ?? (st.monthly_performance.policy === 'undecided' ? null : st.monthly_performance.policy);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [remind, setRemind] = useState<string[]>([]);
+
+  const records = useReference([
+    { key: 'workbook', label: 'The workbook', body: <p className="st-line">{st.workbook ?? 'No workbook is attached.'}{st.coverage ? ` · Coverage: ${st.coverage.replaceAll('_', ' ')}.` : ''}</p> },
+    { key: 'rules', label: 'Schedule rules', body: <p className="st-line">{st.rules === 'confirmed' ? 'The inventory rules are set in Setup.' : `The inventory rules and acceptance checks are ${PSL_TO_CONFIRM}.`}</p> },
+  ]);
+  const act = (id: string, label: string, kind: PrimaryAction['kind'], held: string | null, onClick: () => void): PrimaryAction | undefined => {
+    const c = byId(id);
+    return c ? buildAction(send, IDS, pressed, setPressed, c, label, kind, held, onClick) : undefined;
+  };
+  const toConfirm = st.rules === 'confirmed' ? [] : [{ what: 'Schedule rules and acceptance checks', state: 'Not confirmed. They block only the review step.' }];
+  const unowned = st.schedules.filter((s) => ownerOf(s.key) === '' && !s.restricted).length;
+  const asked = st.schedules.filter((s) => s.request !== null);
+  const common = { st, phone, reference: records.links, toConfirm };
+
+  const chain = (mark: ChainRow['mark'], text: string): ChainRow[] => [
+    { key: 'prep', mark: st.inventory ? 'done' : 'you', who: <>Inventory{st.inventory ? ` · ${st.inventory.by}` : ''}</>, what: st.inventory ? when(st.inventory.at) : 'Your turn' },
+    { key: 'ask', mark: st.requests ? 'done' : mark, who: 'Ask the owners', what: st.requests ? `Sent · ${when(st.requests.at)}` : text },
+    { key: 'rev', mark: 'next', who: <>Review{st.reviewers.length > 0 ? ` · ${st.reviewers.join(', ')}` : ''}</>, what: 'When the evidence is in' },
+  ];
+
+  return (
+    <ReceiptProblem.Provider value={problem}>
+      <div className="wr-actions fls">
+        {station === 'inventory' && (
+          <StationLayout
+            id="station-inventory"
+            label="Inventory"
+            title={chidi(phone ? 'Chidi’s schedule inventory' : 'Chidi’s schedule inventory · change anything', !st.investigated)}
+            badge={<Tag tone={st.investigated ? 'neutral' : 'agent'} pulse={!st.investigated}>{st.investigated ? 'Draft' : 'WORKING'}</Tag>}
+            work={
+              !st.investigated ? (
+                <Foot>Chidi is reading the workbook and listing its schedules. Nothing is needed from you until it has finished.</Foot>
+              ) : (
+                <>
+                  <Handover lead={`${st.header.preparer ?? 'The preparer'}, here are the ${plural(st.schedules.length, 'schedule', 'schedules')} in the workbook.`}>
+                    Chidi read the workbook and listed what each one feeds, who owns it and what it still needs. Choose an owner for each, make the one decision below, then save the inventory.
+                  </Handover>
+                  <ColHead title="Schedules" note={`${st.schedules.length} · from the workbook`} />
+                  {st.schedules.map((s) => (
+                    <FieldRow key={s.key} label={s.key} agent="Chidi" whyHeading="why this is on the list." why={s.restricted ? 'You can’t see the details of this schedule.' : `${s.purpose}${s.feeds.length > 0 ? ` It feeds ${s.feeds.join(', ')}.` : ' Nothing in the workbook says what it feeds.'}${s.needs.length > 0 ? ` Still needs: ${s.needs.join('; ')}.` : ''}`}>
+                      <RowText label={`${s.key}, what it feeds`}>
+                        <strong>{s.restricted ? 'Restricted' : s.feeds.length > 0 ? `Feeds ${s.feeds.join(', ')}` : 'Feeds: not stated'}</strong>
+                        {s.needs.length > 0 && <span className="fls-aside"> · Still needs: {s.needs.join(', ')}</span>}
+                      </RowText>
+                      {!s.restricted && (
+                        <Select
+                          label={`Owner of ${s.key}`}
+                          placeholder="Choose an owner"
+                          options={st.people.map((p) => ({ value: String(p.id), label: p.name }))}
+                          value={ownerOf(s.key) || undefined}
+                          onChange={(v) => setOwners({ ...owners, [s.key]: v })}
+                          disabled={!st.can_record}
+                        />
+                      )}
+                    </FieldRow>
+                  ))}
+                  <ColHead title="One decision" note="Yours" />
+                  <FieldRow label="Monthly performance reporting" agent="Chidi" whyHeading="why I’m asking." why="The workbook is silent on whether monthly performance reporting is part of these schedules or reported separately. Chidi won’t guess.">
+                    <ChoiceGroup label="Monthly performance reporting" choices={MONTHLY} value={monthlyNow} onChange={setMonthly} readOnly={!st.can_record} />
+                    {monthlyNow === null && <span className="st-note">{PSL_TO_CONFIRM}</span>}
+                  </FieldRow>
+                  <Foot>Chidi lists and drafts. Who owns a schedule and how monthly performance is reported are yours to decide.</Foot>
+                </>
+              )
+            }
+            receipt={
+              <Receipt
+                title="Inventory · updates as you change"
+                lines={lines(['Schedules', st.schedules.length], ['With an owner', `${st.schedules.filter((s) => ownerOf(s.key) !== '').length} of ${st.schedules.length}`, unowned > 0 ? `${plural(unowned, 'still needs one', 'still need one')}` : undefined], ['Monthly performance', MONTHLY.find((m) => m.value === monthlyNow)?.label ?? 'Not decided'])}
+                card={phone}
+                action={act(SAVE, 'Save the inventory', 'primary', st.investigated ? null : 'Chidi has not finished reading the workbook.', () => void send.run(byId(SAVE)!, { payload: { owners: Object.fromEntries(Object.entries({ ...saved, ...owners }).filter(([, v]) => v !== '')), monthly_performance: monthlyNow } }))}
+                note={st.inventory ? `Saved by ${st.inventory.by} on ${when(st.inventory.at)}.` : 'Records you, the owners you chose and the time. Next: Chidi drafts a request for each owner.'}
+                reference={records.links}
+              >
+                <ToConfirm items={toConfirm} />
+              </Receipt>
+            }
+          />
+        )}
+        {station === 'ask' && (
+          <StationLayout
+            id="station-ask"
+            label="Ask the owners"
+            title={chidi(phone ? 'Chidi’s requests' : 'Chidi’s requests · edit before they go', false)}
+            badge={<Tag tone={st.requests ? 'done' : 'neutral'}>{st.requests ? 'SENT' : 'Draft'}</Tag>}
+            work={
+              <>
+                <Handover lead="Chidi drafted a request for each owner.">Edit the words if you like. Nothing is sent until you press the button.</Handover>
+                {st.schedules.filter((s) => ownerOf(s.key) !== '' && !s.restricted).map((s) => {
+                  const text = drafts[s.key] ?? s.request ?? `Please send the evidence for ${s.key}${s.needs.length > 0 ? `: ${s.needs.join(', ').toLowerCase()}` : ''}.`;
+                  return (
+                    <FieldRow key={s.key} label={s.key} agent="Chidi" whyHeading="why this is asked." why={s.needs.length > 0 ? `${s.key} still needs: ${s.needs.join('; ')}.` : `${s.key} has nothing listed as missing.`}>
+                      <TextArea label={`Request to ${s.owner ?? 'the owner'} for ${s.key}`} limit={REQUEST_LIMIT} value={text} onChange={(e) => setDrafts({ ...drafts, [s.key]: e.target.value })} disabled={st.requests !== null || !st.can_record} />
+                      <span className="fls-aside">{s.owner ?? UNKNOWN}</span>
+                    </FieldRow>
+                  );
+                })}
+                <Foot>Chidi drafts; you decide what is asked. The requests are recorded here; nothing is sent from the page to the owner’s inbox yet.</Foot>
+              </>
+            }
+            receipt={
+              <Receipt
+                title="Requests · updates as you change"
+                lines={lines(['Requests', st.schedules.filter((s) => ownerOf(s.key) !== '' && !s.restricted).length], ['Owners', new Set(st.schedules.map((s) => ownerOf(s.key)).filter(Boolean)).size])}
+                card={phone}
+                action={st.requests ? undefined : act(SEND, `Send the ${st.schedules.filter((s) => ownerOf(s.key) !== '' && !s.restricted).length} requests`, 'primary', st.inventory ? null : 'Save the inventory first.', () => void send.run(byId(SEND)!, { payload: { requests: st.schedules.filter((s) => ownerOf(s.key) !== '' && !s.restricted).map((s) => ({ schedule: s.key, text: (drafts[s.key] ?? s.request ?? `Please send the evidence for ${s.key}${s.needs.length > 0 ? `: ${s.needs.join(', ').toLowerCase()}` : ''}.`).trim() })) } }))}
+                note={st.requests ? `Recorded by ${st.requests.by} on ${when(st.requests.at)}.` : 'Records you, each request’s words and the time.'}
+                reference={records.links}
+              >
+                <Chain rows={chain('you', 'Your turn')} />
+              </Receipt>
+            }
+          />
+        )}
+        {station === 'wait' && (
+          <StationLayout
+            id="station-wait"
+            label="Waiting for evidence"
+            title={plain('Waiting for the owners’ evidence')}
+            badge={<Tag tone="waiting">WAITING</Tag>}
+            work={
+              <>
+                <Handover lead={`${plural(asked.length, 'request', 'requests')} recorded.`}>The page doesn’t read replies yet: an owner’s answer arrives as evidence on the case. Nothing is recorded as received here.</Handover>
+                <ColHead title="Who was asked" note={st.requests ? when(st.requests.at) : ''} />
+                {asked.map((s) => (
+                  <FieldRow key={s.key} label={s.key} bare>
+                    <RowText label={`${s.key}, request`}>
+                      <strong>{s.owner ?? UNKNOWN}</strong> <span className="fls-aside">{s.request}</span>
+                    </RowText>
+                    <label className="fls-aside">
+                      <input type="checkbox" checked={remind.includes(s.key)} onChange={(e) => setRemind(e.target.checked ? [...remind, s.key] : remind.filter((k) => k !== s.key))} disabled={!st.can_record} /> Remind
+                    </label>
+                    {s.reminded && <span className="fls-pill">REMINDED</span>}
+                  </FieldRow>
+                ))}
+                {asked.length === 0 && <Fact lead={<strong>Nothing recorded yet</strong>} />}
+              </>
+            }
+            receipt={
+              <Receipt
+                title="Waiting · updates as evidence arrives"
+                lines={lines(['Asked', asked.length], ['Reminded', asked.filter((s) => s.reminded).length], ['Replies recorded', 'Nothing yet'])}
+                card={phone}
+                action={act(REMIND, remind.length > 0 ? `Remind ${plural(remind.length, 'owner', 'owners')}` : 'Remind', 'secondary', remind.length > 0 ? null : 'Tick the owners to remind.', () => void send.run(byId(REMIND)!, { payload: { schedules: remind } }).then((o) => o === 'sent' && setRemind([])))}
+                note="Records you and the time. A reminder is recorded on the case."
+                reference={records.links}
+              >
+                <ToConfirm items={toConfirm} />
+              </Receipt>
+            }
+          />
+        )}
+        {(station === 'review' || station === 'verify' || station === 'export') && <ReviewStation {...common} r={r} station={station} act={act} send={send} byId={byId} />}
+        {records.drawer}
+      </div>
+    </ReceiptProblem.Provider>
+  );
+}
+
+type Send = ReturnType<typeof useWorkCommand>;
+
+/** The review, the verified state and the export: the existing schedule review's decision (evidence and a note for every verdict), drawn in the station layout. */
+function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send, byId }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; r: Readback; station: SchedStation; act: (id: string, label: string, kind: PrimaryAction['kind'], held: string | null, onClick: () => void) => PrimaryAction | undefined; send: Send; byId: (id: string) => LineActionsProps<Readback>['commands'][number] | undefined }) {
+  const [evidence, setEvidence] = useState('');
+  const [note, setNote] = useState('');
+  const sch = r.schedule;
+  const verdicts = sch ? offeredVerdicts(sch) : [];
+  const command = byId(REVIEW);
+  const chosen = sch?.evidence.find((e) => String(e.id) === evidence);
+  const held = chosen ? (note.trim() === '' ? 'Add a note.' : note.length > NOTE_LIMIT ? `The note is over ${NOTE_LIMIT} characters.` : null) : 'Choose the evidence this decision rests on.';
+  const mine = verdicts.length > 0 && command !== undefined;
+  const buttons = mine
+    ? VERDICTS.filter(([v]) => verdicts.includes(v))
+        .map(([v, label]) => act(REVIEW, label, v === 'approve' ? 'primary' : v === 'reject' ? 'reject' : 'secondary', held, () => chosen && void send.run(command, { verdict: v, evidence_id: chosen.id, note: note.trim() }).then((o) => o === 'sent' && setNote(''))))
+        .filter((a): a is PrimaryAction => !!a)
+    : [];
+  const done = station !== 'review';
+  const chain: ChainRow[] = [
+    { key: 'inv', mark: 'done', who: <>Inventory{st.inventory ? ` · ${st.inventory.by}` : ''}</>, what: st.inventory ? when(st.inventory.at) : '' },
+    { key: 'rev', mark: done ? 'done' : mine ? 'you' : 'next', who: <>Review{st.reviewers.length > 0 ? ` · ${st.reviewers.join(', ')}` : ''}</>, what: done ? 'Approved' : mine ? 'Your review is needed' : 'Waiting for the reviewer' },
+  ];
+  return (
+    <StationLayout
+      id={`station-${station}`}
+      label={station === 'review' ? 'Review' : station === 'verify' ? 'Verified' : 'Export'}
+      title={plain(station === 'review' ? 'What you are reviewing · the schedule inventory' : station === 'verify' ? 'The schedule inventory · verified' : 'Export')}
+      badge={done ? <Tag tone="done">VERIFIED</Tag> : undefined}
+      work={
+        <>
+          {st.review_hold && <Fact tone="held" lead={<strong>The review is on hold</strong>} mark="!"><span className="fls-aside">{st.review_hold}</span></Fact>}
+          <ColHead title="Schedules" note={plural(st.schedules.length, 'schedule', 'schedules')} />
+          {st.schedules.map((s) => (
+            <FieldRow key={s.key} label={s.key} bare>
+              <RowText label={s.key}>
+                <strong>{s.owner ?? UNKNOWN}</strong> <span className="fls-aside">{s.needs.length > 0 ? `Still needs: ${s.needs.join(', ')}` : 'Nothing missing'}</span>
+              </RowText>
+            </FieldRow>
+          ))}
+          {mine && sch && (
+            <section className="fls-decide" aria-label="Your decision">
+              <Select label="Evidence for this decision" placeholder="Choose the evidence" options={sch.evidence.map((e) => ({ value: String(e.id), label: `${e.kind} · version ${e.version}` }))} value={evidence || undefined} onChange={setEvidence} />
+              <TextArea label="Note" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
+            </section>
+          )}
+          <Foot>{PSL_TO_CONFIRM} for the schedule rules and acceptance checks until PSL sets them.</Foot>
+        </>
+      }
+      receipt={
+        <Receipt title="Review · the schedule inventory" lines={lines(['Schedules', st.schedules.length], ['Still needing something', st.schedules.filter((s) => s.needs.length > 0).length])} card={phone} action={buttons[0]} more={buttons.slice(1)} note={mine ? 'Records you and the time.' : 'Only the schedule reviewer decides this.'} reference={reference}>
+          <ToConfirm items={toConfirm} />
+          <Chain rows={chain} />
+        </Receipt>
+      }
+    />
+  );
+}

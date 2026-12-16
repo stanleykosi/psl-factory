@@ -2456,6 +2456,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/ppe-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the fixed asset line as its stations: the register check, the schedule and what was reviewed */
+        get: operations["finance_stations_ppe_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/schedules-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the schedule inventory as its stations: what each schedule feeds, owns and still needs, the requests and what came back */
+        get: operations["finance_stations_schedules_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/forecast-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the cash forecast as its stations: the inputs, the opening cash, the calculation and what happened after */
+        get: operations["finance_stations_forecast_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/station-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that you checked a Finance station: the register, the inputs, the opening cash, the inventory or the requests */
+        post: operations["finance_stations_station_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/asset-registers": {
         parameters: {
             query?: never;
@@ -22094,6 +22162,453 @@ export interface operations {
                         state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
                         revision: number;
                         record_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_stations_ppe_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expected_revision: number;
+                        case_revision: number;
+                        stage: string;
+                        investigated: boolean;
+                        texts: {
+                            [key: string]: string | null;
+                        };
+                        header: {
+                            entity: string | null;
+                            period: string | null;
+                            finance_lead: string | null;
+                            preparer: string | null;
+                        };
+                        sent: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        register_review: {
+                            verdict: string;
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        schedule_review: {
+                            verdict: string;
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        register: {
+                            currency: string;
+                            as_of: string;
+                            period_end: string;
+                            completeness: string;
+                            assets: number;
+                            opening_cost: string | null;
+                            added: {
+                                count: number;
+                                cost: string | null;
+                                by_category: {
+                                    category: string;
+                                    assets: number;
+                                    cost: string | null;
+                                }[];
+                            };
+                            disposed: {
+                                count: number;
+                                cost: string | null;
+                            };
+                            closing_cost: string | null;
+                            control_cost: string | null;
+                            ties: boolean | null;
+                            undated: {
+                                asset_id: string;
+                                category: string;
+                            }[];
+                        } | null;
+                        schedule: {
+                            status: string;
+                            findings: string[];
+                            currency: string;
+                            by_class: {
+                                category: string;
+                                cost: string | null;
+                                charge: string | null;
+                                book_value: string | null;
+                                unknown: number;
+                            }[];
+                            cost: string | null;
+                            charge_known: string | null;
+                            book_value_known: string | null;
+                            unknown_assets: number;
+                            undated_assets: number;
+                            ties: boolean | null;
+                        } | null;
+                        /** @enum {string} */
+                        rules: "confirmed" | "not_confirmed";
+                        reviewers: string[];
+                        can_record: boolean;
+                        can_review: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_stations_schedules_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expected_revision: number;
+                        case_revision: number;
+                        /** @enum {string} */
+                        kind: "income" | "inventory";
+                        stage: string;
+                        investigated: boolean;
+                        texts: {
+                            [key: string]: string | null;
+                        };
+                        header: {
+                            entity: string | null;
+                            period: string | null;
+                            finance_lead: string | null;
+                            preparer: string | null;
+                        };
+                        workbook: string | null;
+                        coverage: string | null;
+                        schedules: {
+                            key: string;
+                            purpose: string;
+                            feeds: string[];
+                            owner_id: number | null;
+                            owner: string | null;
+                            owner_named_in_workbook: boolean;
+                            needs: string[];
+                            restricted: boolean;
+                            request: string | null;
+                            reminded: boolean;
+                        }[];
+                        people: {
+                            id: number;
+                            name: string;
+                            role: string | null;
+                        }[];
+                        inventory: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        requests: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        reminder: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        monthly_performance: {
+                            policy: string;
+                            recorded: string | null;
+                        };
+                        /** @enum {string} */
+                        rules: "confirmed" | "not_confirmed";
+                        review_hold: string | null;
+                        reviewers: string[];
+                        can_record: boolean;
+                        can_review: boolean;
+                        links: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_stations_forecast_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expected_revision: number;
+                        case_revision: number;
+                        stage: string;
+                        /** @enum {string} */
+                        audience: "internal" | "management" | "group";
+                        investigated: boolean;
+                        texts: {
+                            [key: string]: string | null;
+                        };
+                        header: {
+                            entity: string | null;
+                            period: string | null;
+                            finance_lead: string | null;
+                            preparer: string | null;
+                        };
+                        inputs: {
+                            as_of: string;
+                            months: string[];
+                            currency: string;
+                            entity: string;
+                            receivable: {
+                                count: number;
+                                known: number;
+                                unknown: number;
+                                known_total: string | null;
+                            };
+                            other_inflow: {
+                                count: number;
+                                known: number;
+                                unknown: number;
+                                known_total: string | null;
+                            };
+                            outflow: {
+                                count: number;
+                                known: number;
+                                unknown: number;
+                                known_total: string | null;
+                            };
+                            commitments: {
+                                reported_commitment: {
+                                    count: number;
+                                    known: number;
+                                    unknown: number;
+                                    known_total: string | null;
+                                };
+                                forecast_only: {
+                                    count: number;
+                                    known: number;
+                                    unknown: number;
+                                    known_total: string | null;
+                                };
+                            };
+                            money_in_known: string | null;
+                            money_out_known: string | null;
+                            net_known: string | null;
+                            items: {
+                                key: string;
+                                kind: string;
+                                owner: string;
+                                amount: string | null;
+                                expected_on: string | null;
+                                original_due: string | null;
+                                commitment: string;
+                                uncertainty: string | null;
+                            }[];
+                            openings: {
+                                account: string;
+                                amount: string | null;
+                                observed_on: string;
+                            }[];
+                            opening_total: string | null;
+                            accounts: string[];
+                            inflows: string;
+                            outflows: string;
+                            omissions: string[];
+                        } | null;
+                        inputs_saved: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        opening_saved: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        review: {
+                            verdict: string;
+                            role: string;
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        /** @enum {string} */
+                        method: "confirmed" | "not_confirmed";
+                        lowest: {
+                            month: string;
+                            closing: string | null;
+                        } | null;
+                        opening_cost: string | null;
+                        closing: string | null;
+                        unsettled: {
+                            key: string;
+                            kind: string;
+                            residual: string | null;
+                            expected_on: string | null;
+                        }[];
+                        reviewers: string[];
+                        can_record: boolean;
+                        can_review: boolean;
+                        can_actuals: boolean;
+                        receipts: number;
+                        recipients: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_stations_station_record: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    case_revision: number;
+                    /** @enum {string} */
+                    station: "register" | "inputs" | "opening" | "inventory" | "requests" | "reminder";
+                    note?: string;
+                    payload?: Record<string, never>;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
                     };
                 };
             };

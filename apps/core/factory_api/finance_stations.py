@@ -1,0 +1,375 @@
+"""The work pages of three Finance lines as stations: FL4 Fixed assets, FL5 Schedules and FL8 Cash forecast (design engineer, 14 Dec 2026).
+
+One read per line (GET /work/{id}/ppe-stations, /schedules-stations, /forecast-stations) puts what Chidi found beside the person's
+own recordings and the sums the boards show (added in the month, depreciation by class, known money in and out), worked out here
+with the line's exact decimals so the page never adds anything. Unknown stays null, never 0. The reviews, dates, actuals and
+disclosure commands are the lines' existing ones (assets, finance-schedule, forecast routes); the one new command is
+POST /work/{id}/station-record, which records that the person checked a station (apps/workflows/finance_line_records).
+"""
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import Http404
+
+from apps.finance import ppe
+from apps.finance.models import ForecastReview
+from apps.finance.rules import number, total
+from apps.identity.services import can
+from apps.policy.services import resolve
+from apps.workflows import factory_forecast, factory_ppe, factory_schedules
+from apps.workflows import finance_line_records as records
+
+from .commands import require_line
+from .http import BOOLEAN, DATETIME, ID, TEXT, array, choice, endpoint, nullable, obj
+from .reviews import VERSIONS
+from .work import WORK_RESULT, observed_work
+
+AMOUNT = nullable({'type': 'string'})
+NOTE = {'type': 'string'}
+WHEN = nullable(obj({'by': TEXT, 'at': DATETIME, 'note': NOTE}))
+DECISION = nullable(obj({'verdict': TEXT, 'by': TEXT, 'at': DATETIME, 'note': NOTE}))
+PERSON = obj({'id': ID, 'name': TEXT, 'role': nullable(TEXT)})
+HEADER = obj({'entity': nullable(TEXT), 'period': nullable(TEXT), 'finance_lead': nullable(TEXT), 'preparer': nullable(TEXT)})
+CONFIRMED = choice('confirmed', 'not_confirmed')
+STATION_WORDS = {'texts': {'type': 'object', 'additionalProperties': nullable(TEXT)}}
+
+
+def name(user):
+    return (user.get_full_name() or user.username) if user else None
+
+
+def finance_lead(case):
+    """The Finance Lead named on this workspace, for the board's sub-line."""
+    from apps.identity.team_models import StaffMembership
+    row = (StaffMembership.objects.filter(active=True, role='finance-lead', mode='lead', user__is_active=True,
+                                          case__tenant=case.tenant, case__synthetic=case.synthetic)
+           .select_related('user').order_by('pk').first())
+    return name(row.user) if row else None
+
+
+def header(work, entity=None, period=None):
+    return {'entity': entity, 'period': period, 'finance_lead': finance_lead(work.case), 'preparer': name(work.actor)}
+
+
+def month_name(day):
+    """'2026-11-30' or '2026-11' as 'November 2026'."""
+    from datetime import date
+    if not day:
+        return None
+    try:
+        return date(int(day[:4]), int(day[5:7]), 1).strftime('%B %Y')
+    except (ValueError, TypeError):
+        return None
+
+
+def decision_of(row):
+    return {'verdict': row.verdict, 'by': name(row.actor), 'at': row.created_at, 'note': row.note} if row else None
+
+
+def active(case, key):
+    try:
+        return 'confirmed' if resolve(key, case).status == 'ACTIVE' else 'not_confirmed'
+    except (ValidationError, PermissionDenied, KeyError):
+        return 'not_confirmed'
+
+
+# --- FL4 Fixed assets --------------------------------------------------------------------------------------------------------
+
+def undated(asset):
+    dates = asset.get('dates')
+    return not dates or (not dates.get('delivery_date') and not dates.get('in_service_date'))
+
+
+def register_summary(payload):
+    assets, events = payload['assets'], payload['events']
+    category = {a['asset_id']: a['category'] for a in assets}
+    moved = total(e['cost_delta'] for e in events) if events else Decimal(0)
+    opening = total(a['opening_cost'] for a in assets)
+    closing = None if opening is None or moved is None else opening + moved
+    control = payload['closing_controls']['cost']
+    added = [e for e in events if e['kind'] == 'addition']
+    disposed = [e for e in events if e['kind'] == 'disposal']
+    by_category = {}
+    for e in added:
+        row = by_category.setdefault(category.get(e['asset_id']) or 'Other', {'category': category.get(e['asset_id']) or 'Other', 'assets': set(), 'costs': []})
+        row['assets'].add(e['asset_id'])
+        row['costs'].append(e['cost_delta'])
+    return {
+        'currency': payload['currency'], 'as_of': payload['label_as_of'], 'period_end': payload['period_end'], 'completeness': payload['completeness'],
+        'assets': len(assets), 'opening_cost': number(opening),
+        'added': {'count': len({e['asset_id'] for e in added}), 'cost': number(total(e['cost_delta'] for e in added)) if added else None,
+                  'by_category': [{'category': r['category'], 'assets': len(r['assets']), 'cost': number(total(r['costs']))} for r in by_category.values()]},
+        'disposed': {'count': len({e['asset_id'] for e in disposed}), 'cost': number(total(e['cost_delta'] for e in disposed)) if disposed else None},
+        'closing_cost': number(closing), 'control_cost': control,
+        'ties': None if closing is None or control is None else closing == Decimal(control),
+        'undated': [{'asset_id': a['asset_id'], 'category': a['category']} for a in assets if undated(a)],
+    }
+
+
+def schedule_summary(result, register):
+    rows = result['rows']
+    classes = {}
+    for r in rows:
+        c = classes.setdefault(r['category'], {'category': r['category'], 'cost': [], 'charge': [], 'book': [], 'unknown': 0})
+        for key, field in (('cost', 'closing_cost'), ('charge', 'charge'), ('book', 'book_value')):
+            if r[field] is not None:
+                c[key].append(r[field])
+        c['unknown'] += r['charge'] is None
+    known = lambda values: number(total(values)) if values else None
+    undated_ids = {a['asset_id'] for a in register['assets'] if undated(a)} if register else set()
+    return {
+        'status': result['status'], 'findings': result['findings'], 'currency': result['scope']['currency'],
+        'by_class': [{'category': c['category'], 'cost': known(c['cost']), 'charge': known(c['charge']), 'book_value': known(c['book']), 'unknown': c['unknown']}
+                     for c in classes.values()],
+        'cost': result['totals']['cost'], 'charge_known': known([r['charge'] for r in rows if r['charge'] is not None]),
+        'book_value_known': known([r['book_value'] for r in rows if r['book_value'] is not None]),
+        'unknown_assets': sum(r['charge'] is None for r in rows), 'undated_assets': len(undated_ids),
+        'ties': None if not register or result['totals']['cost'] is None or register['closing_controls']['cost'] is None
+        else Decimal(result['totals']['cost']) == Decimal(register['closing_controls']['cost']),
+    }
+
+
+PPE_REGISTER = obj({
+    'currency': TEXT, 'as_of': TEXT, 'period_end': TEXT, 'completeness': TEXT, 'assets': {'type': 'integer'}, 'opening_cost': AMOUNT,
+    'added': obj({'count': {'type': 'integer'}, 'cost': AMOUNT, 'by_category': array(obj({'category': TEXT, 'assets': {'type': 'integer'}, 'cost': AMOUNT}), limit=100)}),
+    'disposed': obj({'count': {'type': 'integer'}, 'cost': AMOUNT}), 'closing_cost': AMOUNT, 'control_cost': AMOUNT, 'ties': nullable(BOOLEAN),
+    'undated': array(obj({'asset_id': TEXT, 'category': TEXT}), limit=100)})
+PPE_SCHEDULE = obj({
+    'status': TEXT, 'findings': array(TEXT), 'currency': TEXT,
+    'by_class': array(obj({'category': TEXT, 'cost': AMOUNT, 'charge': AMOUNT, 'book_value': AMOUNT, 'unknown': {'type': 'integer'}}), limit=100),
+    'cost': AMOUNT, 'charge_known': AMOUNT, 'book_value_known': AMOUNT, 'unknown_assets': {'type': 'integer'}, 'undated_assets': {'type': 'integer'},
+    'ties': nullable(BOOLEAN)})
+
+
+@endpoint(response=obj({**VERSIONS, 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'], 'header': HEADER,
+    'sent': WHEN, 'register_review': DECISION, 'schedule_review': DECISION, 'register': nullable(PPE_REGISTER), 'schedule': nullable(PPE_SCHEDULE),
+    'rules': CONFIRMED, 'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN}),
+    summary='Read the fixed asset line as its stations: the register check, the schedule and what was reviewed')
+def ppe_read(request, work_id):
+    from apps.policy.ppe_validators import CALC, SOURCE
+    actor = request.user
+    work, row, _ = observed_work(actor, work_id)
+    if work.definition != factory_ppe.DEFINITION:
+        raise Http404
+    panel = row['ppe']
+    stage = (panel['native'] or {}).get('stage') or 'source_review'
+    permitted = can(actor, work.case, 'ppe.report')
+    register = panel['register'].payload if permitted and panel.get('register') else None
+    result = panel['schedule'].result if permitted and panel.get('schedule') and stage in ('output_review', 'complete') else None
+    sent = records.latest(work, 'register')
+    investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
+    texts = {'register': None if investigated else 'Chidi is working', 'prepare': None, 'review': None, 'review_register': None, 'verify': None}
+    if stage == 'returned':
+        texts['register'] = 'Returned to you' if panel['schedule'] is None else None
+    registered = panel.get('register')
+    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'investigated': investigated, 'texts': texts,
+            'header': header(work, register['entity'] if register else None, month_name(register['period_end']) if register else None),
+            'sent': records.said(sent) and {k: v for k, v in records.said(sent).items() if k != 'payload'},
+            'register_review': decision_of(ppe.latest(registered, 'register')) if registered else None,
+            'schedule_review': decision_of(ppe.latest(panel['schedule'], 'schedule')) if panel.get('schedule') else None,
+            'register': register_summary(register) if register else None, 'schedule': schedule_summary(result, register) if result else None,
+            'rules': 'confirmed' if active(work.case, SOURCE) == 'confirmed' and active(work.case, CALC) == 'confirmed' else 'not_confirmed',
+            'reviewers': panel['reviewer_names'], 'can_record': records.may_record(actor, work, 'register'), 'can_review': bool(panel['can_review'])}
+
+
+# --- FL5 Schedules ------------------------------------------------------------------------------------------------------------
+
+GAP_WORDS = {
+    'actual_owner_missing': 'An owner', 'source_links_missing': 'Where its figures come from', 'formula_definition_missing': 'Its formulas',
+    'consumer_links_missing': 'What it feeds', 'owner_validation_package_missing': 'A worked example, normal and exception',
+    'current_owner_examples_acceptance_missing': 'Its examples accepted', 'workbook_missing': 'The workbook',
+}
+
+
+def gap_words(code):
+    if code.startswith('missing_dependency:'):
+        return 'A linked file: ' + code.split(':', 1)[1]
+    if code.startswith('upstream_excluded:'):
+        return 'Its upstream schedule ' + code.split(':', 1)[1]
+    return GAP_WORDS.get(code) or code.replace('_', ' ').capitalize()
+
+
+def people_on(case):
+    """The people a schedule's owner can be chosen from: staff with a live grant on the case."""
+    ids = set(case.grant_set.filter(active=True).order_by().values_list('user_id', flat=True).distinct()[:200])
+    users = get_user_model().objects.filter(is_active=True, pk__in=ids).order_by('first_name', 'username')[:50]
+    return [{'id': u.pk, 'name': name(u), 'role': None} for u in users if can(u, case, 'case.read')]
+
+
+SCHEDULE_ROW = obj({'key': TEXT, 'purpose': TEXT, 'feeds': array(TEXT), 'owner_id': nullable(ID), 'owner': nullable(TEXT), 'owner_named_in_workbook': BOOLEAN,
+                    'needs': array(TEXT), 'restricted': BOOLEAN, 'request': nullable(TEXT), 'reminded': BOOLEAN})
+REQUEST = obj({'schedule': TEXT, 'owner_id': ID, 'owner': TEXT, 'text': TEXT})
+
+
+@endpoint(response=obj({**VERSIONS, 'kind': choice('income', 'inventory'), 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'],
+    'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'schedules': array(SCHEDULE_ROW, limit=100),
+    'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
+    'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
+    'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'}}),
+    summary='Read the schedule inventory as its stations: what each schedule feeds, owns and still needs, the requests and what came back')
+def schedules_read(request, work_id):
+    from apps.finance.schedules import INVENTORY
+    actor = request.user
+    work, row, _ = observed_work(actor, work_id)
+    if work.definition != factory_schedules.DEFINITION:
+        raise Http404
+    panel = row['schedules']
+    kind = (work.request or {}).get('kind', 'income')
+    stage = (panel['native'] or {}).get('stage') or 'preparation'
+    investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
+    body = {}
+    if kind == 'inventory' and can(actor, work.case, 'schedules.read'):
+        body = factory_schedules.source(work, actor, False)[3]
+    saved, asked, reminded = records.latest(work, 'inventory'), records.latest(work, 'requests'), records.latest(work, 'reminder')
+    chosen = records.said(saved)['payload'] if saved else {}
+    sent = {r['schedule']: r['text'] for r in (records.said(asked) or {}).get('payload', {}).get('requests', [])}
+    nudged = set((records.said(reminded) or {}).get('payload', {}).get('schedules', []))
+    keys = {s['key'] for s in body.get('schedules', [])}
+    users = {u.pk: u for u in get_user_model().objects.filter(pk__in={s['owner_id'] for s in body.get('schedules', []) if s['owner_id']}
+                                                              | {int(v) for v in chosen.get('owners', {}).values()})}
+    ready = panel['schedule'].result if panel.get('schedule') else None
+    gaps = {r['key']: r['gaps'] for r in (ready or {}).get('schedules', [])}
+    schedules = []
+    for s in body.get('schedules', []):
+        owner_id = int(chosen.get('owners', {}).get(s['key']) or 0) or s['owner_id']
+        if s['key'] in gaps:
+            codes = gaps[s['key']]
+        else:
+            codes = list(s['gaps'])
+            codes += ['missing_dependency:' + k for k in s['dependencies'] if k not in keys]
+            codes += [c for c, empty in (('actual_owner_missing', not owner_id), ('source_links_missing', not s['source_evidence_ids']),
+                                         ('formula_definition_missing', not s['formula_evidence_ids']), ('consumer_links_missing', not s['consumer_refs'])) if empty]
+        codes = [c for c in codes if not (c == 'actual_owner_missing' and owner_id)]
+        schedules.append({'key': s['key'], 'purpose': s['purpose'], 'feeds': s['consumer_refs'], 'owner_id': owner_id or None,
+                          'owner': name(users.get(owner_id)), 'owner_named_in_workbook': bool(s['owner_id']), 'needs': [gap_words(c) for c in codes],
+                          'restricted': s['restricted'], 'request': sent.get(s['key']), 'reminded': s['key'] in nudged})
+    policy = (ready or {}).get('monthly_performance')
+    if policy is None:
+        try:
+            from apps.policy.services import active_component, reference_values
+            policy = reference_values(active_component(INVENTORY, work.case))[0]['monthly_performance']
+        except (ValidationError, PermissionDenied):
+            policy = 'undecided'
+    texts = {'inventory': None if investigated else 'Chidi is working', 'ask': None, 'wait': None, 'review': None, 'verify': None}
+    from apps.core.factory_api.schedule_work import review_hold
+    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'kind': kind, 'stage': stage, 'investigated': investigated,
+            'texts': texts, 'header': header(work, None, month_name(body.get('period') or '') or None),
+            'workbook': 'The workbook is attached' if body.get('workbook_evidence_id') else None, 'coverage': body.get('coverage'),
+            'schedules': schedules, 'people': people_on(work.case) if can(actor, work.case, 'schedules.prepare') else [],
+            'inventory': records.said(saved) and {k: v for k, v in records.said(saved).items() if k != 'payload'},
+            'requests': records.said(asked) and {k: v for k, v in records.said(asked).items() if k != 'payload'},
+            'reminder': records.said(reminded) and {k: v for k, v in records.said(reminded).items() if k != 'payload'},
+            'monthly_performance': {'policy': policy, 'recorded': chosen.get('monthly_performance')},
+            'rules': active(work.case, INVENTORY), 'review_hold': review_hold(work.case, kind, stage) if can(actor, work.case, 'schedules.read') else None,
+            'reviewers': panel['reviewer_names'], 'can_record': records.may_record(actor, work, 'inventory'), 'can_review': bool(panel['can_review']),
+            'links': len(panel.get('links') or [])}
+
+
+# --- FL8 Cash forecast ------------------------------------------------------------------------------------------------------
+
+def dec_sum(values):
+    values = list(values)
+    return number(total(values)) if values else None
+
+
+def group_sum(items):
+    known = [i['amount'] for i in items if i['amount'] is not None]
+    return {'count': len(items), 'known': len(known), 'unknown': len(items) - len(known), 'known_total': dec_sum(known)}
+
+
+def inputs_summary(payload):
+    items = payload['items']
+    kinds = {'receivable': 'receivable', 'other_inflow': 'other_inflow', 'outflow': 'outflow'}
+    groups = {k: group_sum([i for i in items if i['kind'] == k]) for k in kinds}
+    commitments = {c: group_sum([i for i in items if i['kind'] == 'outflow' and i['commitment'] == c]) for c in ('reported_commitment', 'forecast_only')}
+    money_in = [i['amount'] for i in items if i['kind'] != 'outflow' and i['amount'] is not None]
+    money_out = [i['amount'] for i in items if i['kind'] == 'outflow' and i['amount'] is not None]
+    net = None if not (money_in or money_out) else number((total(money_in) or Decimal(0)) - (total(money_out) or Decimal(0)))
+    return {
+        'as_of': payload['as_of'], 'months': payload['months'], 'currency': payload['currency'], 'entity': payload['entity'],
+        'receivable': groups['receivable'], 'other_inflow': groups['other_inflow'], 'outflow': groups['outflow'], 'commitments': commitments,
+        'money_in_known': dec_sum(money_in), 'money_out_known': dec_sum(money_out), 'net_known': net,
+        'items': [{'key': i['key'], 'kind': i['kind'], 'owner': i['owner'], 'amount': i['amount'], 'expected_on': i['expected_on'], 'original_due': i['original_due'],
+                   'commitment': i['commitment'], 'uncertainty': i.get('uncertainty')} for i in items[:100]],
+        'openings': [{'account': o['account'], 'amount': o['amount'], 'observed_on': o['observed_on']} for o in payload['openings']],
+        'opening_total': dec_sum([o['amount'] for o in payload['openings']]) if all(o['amount'] is not None for o in payload['openings']) else None,
+        'accounts': payload['coverage']['accounts'], 'inflows': payload['coverage']['inflows'], 'outflows': payload['coverage']['outflows'],
+        'omissions': payload['coverage']['omissions'],
+    }
+
+
+GROUP = obj({'count': {'type': 'integer'}, 'known': {'type': 'integer'}, 'unknown': {'type': 'integer'}, 'known_total': AMOUNT})
+INPUTS = obj({
+    'as_of': TEXT, 'months': array(TEXT, limit=24), 'currency': TEXT, 'entity': TEXT, 'receivable': GROUP, 'other_inflow': GROUP, 'outflow': GROUP,
+    'commitments': obj({'reported_commitment': GROUP, 'forecast_only': GROUP}), 'money_in_known': AMOUNT, 'money_out_known': AMOUNT, 'net_known': AMOUNT,
+    'items': array(obj({'key': TEXT, 'kind': TEXT, 'owner': TEXT, 'amount': AMOUNT, 'expected_on': nullable(TEXT), 'original_due': nullable(TEXT),
+                        'commitment': TEXT, 'uncertainty': nullable(TEXT)}), limit=100),
+    'openings': array(obj({'account': TEXT, 'amount': AMOUNT, 'observed_on': TEXT}), limit=100), 'opening_total': AMOUNT,
+    'accounts': array(TEXT, limit=100), 'inflows': TEXT, 'outflows': TEXT, 'omissions': array(TEXT, limit=100)})
+FORECAST_DECISION = nullable(obj({'verdict': TEXT, 'role': TEXT, 'by': TEXT, 'at': DATETIME, 'note': NOTE}))
+
+
+def unsettled(result):
+    """Items with an amount still owed (or unknown) after the month's expected date: what a roll would carry."""
+    return [{'key': i['key'], 'kind': i['kind'], 'residual': i['residual'], 'expected_on': i['expected_on']}
+            for i in result['items'] if i['residual'] is None or Decimal(i['residual']) > 0]
+
+
+@endpoint(response=obj({**VERSIONS, 'stage': TEXT, 'audience': choice('internal', 'management', 'group'), 'investigated': BOOLEAN,
+    'texts': STATION_WORDS['texts'], 'header': HEADER, 'inputs': nullable(INPUTS), 'inputs_saved': WHEN, 'opening_saved': WHEN,
+    'review': FORECAST_DECISION, 'method': CONFIRMED, 'lowest': nullable(obj({'month': TEXT, 'closing': AMOUNT})),
+    'opening_cost': AMOUNT, 'closing': AMOUNT, 'unsettled': array(obj({'key': TEXT, 'kind': TEXT, 'residual': AMOUNT, 'expected_on': nullable(TEXT)}), limit=200),
+    'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'can_actuals': BOOLEAN, 'receipts': {'type': 'integer'},
+    'recipients': array(TEXT, limit=100)}),
+    summary='Read the cash forecast as its stations: the inputs, the opening cash, the calculation and what happened after')
+def forecast_read(request, work_id):
+    from apps.finance.forecast import METHOD
+    actor = request.user
+    work, row, _ = observed_work(actor, work_id)
+    if work.definition != factory_forecast.DEFINITION:
+        raise Http404
+    panel = row['forecast']
+    status = panel['status']
+    permitted = can(actor, work.case, 'finance.read')
+    scenario, run = panel['scenario'], panel['run']
+    stage = status['stage']
+    investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
+    inputs = inputs_summary(scenario.payload) if permitted and panel['intake_current'] else None
+    result = run.result if permitted and run is not None and stage not in ('source', 'rework') else None
+    review = ForecastReview.objects.filter(run=run).select_related('actor').order_by('-pk').first() if result else None
+    periods = result['periods'] if result else []
+    closings = [(p['month'], p['closing']) for p in periods if p['closing'] is not None]
+    low = min(closings, key=lambda c: Decimal(c[1])) if closings else None
+    texts = {'inputs': None if investigated else 'Chidi is working', 'opening': None, 'review': 'Calculating' if stage in ('calculate',) and investigated else None,
+             'versions': None, 'actuals': None, 'roll': None}
+    docs = row.get('jobs') or []
+    recipients = [u['username'] for u in (panel['group_disclosure'] or {}).get('recipients', [])]
+    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': status.get('audience') or (panel.get('selection') or {}).get('audience') or 'internal',
+            'investigated': investigated, 'texts': texts,
+            'header': header(work, scenario.payload['entity'], scenario.payload['as_of'][:7] and month_name(scenario.payload['as_of'])),
+            'inputs': inputs, 'inputs_saved': records.said(records.latest(work, 'inputs')) and {k: v for k, v in records.said(records.latest(work, 'inputs')).items() if k != 'payload'},
+            'opening_saved': records.said(records.latest(work, 'opening')) and {k: v for k, v in records.said(records.latest(work, 'opening')).items() if k != 'payload'},
+            'review': {'verdict': review.verdict, 'role': review.role, 'by': name(review.actor), 'at': review.created_at, 'note': review.reason} if review else None,
+            'method': active(work.case, METHOD), 'lowest': {'month': low[0], 'closing': low[1]} if low else None,
+            'opening_cost': periods[0]['opening'] if periods else None, 'closing': periods[-1]['closing'] if periods else None,
+            'unsettled': unsettled(result) if result else [], 'reviewers': [name(actor)] if panel['review_roles'] else [],
+            'can_record': records.may_record(actor, work, 'inputs'), 'can_review': bool(panel['review_roles']),
+            'can_actuals': can(actor, work.case, 'finance.forecast.actual'), 'receipts': sum(len(j.receipts) for j in docs), 'recipients': recipients}
+
+
+# --- the one new command -------------------------------------------------------------------------------------------------------
+
+@endpoint(method='POST', request=obj({**VERSIONS, 'station': choice('register', 'inputs', 'opening', 'inventory', 'requests', 'reminder'),
+    'note': {'type': 'string', 'maxLength': 2000}, 'payload': {'type': 'object'}}, optional=('note', 'payload')),
+    response=WORK_RESULT, summary='Record that you checked a Finance station: the register, the inputs, the opening cash, the inventory or the requests')
+def station_record(request, work_id, *, body):
+    from .work import result
+    from apps.workflows.models import FactoryWork
+    found = FactoryWork.objects.filter(pk=work_id).first()
+    if found is None or found.definition not in records.STATIONS:
+        raise Http404
+    require_line(request.user, work_id, found.definition)
+    work = records.record(request.user, work_id, body['expected_revision'], body['case_revision'], body['station'],
+                          body.get('note', ''), body.get('payload'))
+    return result(work)

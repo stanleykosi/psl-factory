@@ -86,11 +86,14 @@ export function ColHead({ title, note }: { title: string; note?: string }) {
 }
 
 /** "Why this row?": Tola's reason, and the words it comes from when the server holds them. */
-export function WhyBlock({ children, quote }: { children: ReactNode; quote?: string | null }) {
+export function WhyBlock({ children, quote, agent = 'Tola', heading = 'why this?' }: { children: ReactNode; quote?: string | null; /** The agent whose reason it is (the Finance lines' boards say Chidi). */ agent?: string; /** The words after the agent's name ("why I can't date it."). */ heading?: string }) {
   return (
     <div className="st-why">
       <p>
-        <strong>Tola · why this?</strong> {children}
+        <strong>
+          {agent} · {heading}
+        </strong>{' '}
+        {children}
       </p>
       {quote && <p className="st-why__quote">“{quote}”</p>}
     </div>
@@ -114,10 +117,13 @@ type FieldProps = {
   removed?: boolean;
   onPutBack?: () => void;
   removeLabel?: string;
+  /** The Finance boards' Why? names Chidi and says what it explains ("why this amount."). */
+  agent?: string;
+  whyHeading?: string;
 };
 
 /** One row of the board: label | field | Why? | × (last). A changed field carries one small tag on its top-right edge that never moves the layout. */
-export function FieldRow({ label, bare = false, why, quote, changed = null, note, children, onRemove, removed = false, onPutBack, removeLabel }: FieldProps) {
+export function FieldRow({ label, bare = false, why, quote, changed = null, note, children, onRemove, removed = false, onPutBack, removeLabel, agent, whyHeading }: FieldProps) {
   const [open, setOpen] = useState(false);
   const last = removed || onRemove;
   return (
@@ -151,7 +157,9 @@ export function FieldRow({ label, bare = false, why, quote, changed = null, note
       </div>
       {open && why && (
         <div className="st-whyrow">
-          <WhyBlock quote={quote}>{why}</WhyBlock>
+          <WhyBlock quote={quote} agent={agent} heading={whyHeading}>
+            {why}
+          </WhyBlock>
         </div>
       )}
     </>

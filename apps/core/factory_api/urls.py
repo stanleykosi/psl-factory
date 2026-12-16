@@ -13,7 +13,7 @@ from . import (
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, bu_stations, changes,
     client_records, client_uat, clients, closure, commands, commercial, corrections, costing, costing_setup,
     delivery, documents, emergency, engagements, escalations,
-    finance_operations, financial_corrections, forecasting, go_live_replies, handoffs, hr_handoffs, hypercare,
+    finance_operations, finance_stations, financial_corrections, forecasting, go_live_replies, handoffs, hr_handoffs, hypercare,
     intake, intake_sources, invoice_dispatch, invoice_recovery, invoice_stations, issue_communications, issues, leadership_reports, ledger, meeting_records, minutes, notifications, payment_controls, payroll_identity,
     payroll_questions, payroll_sources, payroll_stations, planning, policy_reviews, presale_setup,
     project_operations, received_bids,
@@ -171,6 +171,10 @@ ROUTES = (
     ('work/<int:work_id>/payroll-operations', payroll_sources.work_options, payroll_sources.operate),
     ('work/<int:work_id>/payroll-stations', payroll_stations.read, payroll_stations.act),
     ('work/<int:work_id>/finance-schedule', schedule_work.detail, schedule_work.command),
+    ('work/<int:work_id>/ppe-stations', finance_stations.ppe_read),
+    ('work/<int:work_id>/schedules-stations', finance_stations.schedules_read),
+    ('work/<int:work_id>/forecast-stations', finance_stations.forecast_read),
+    ('work/<int:work_id>/station-record', finance_stations.station_record),
     ('projects/<uuid:case_id>/asset-registers', assets.registers, assets.capture),
     ('projects/<uuid:case_id>/asset-registers/<int:register_id>/dates', assets.record_dates),
     ('work/<int:work_id>/assets', assets.detail),
@@ -512,7 +516,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.136.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.137.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,
