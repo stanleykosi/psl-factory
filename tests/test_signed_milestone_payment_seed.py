@@ -30,30 +30,32 @@ class SignedMilestonePaymentFixtureTests(TestCase):
         self.assertEqual(same['allocation'], prepared['allocation'])
 
         self.client.force_login(trial)
-        stages = self.client.get(prepared['milestones'])
-        self.assertContains(stages, 'NGN 42.50')
-        self.assertContains(stages, MILESTONE)
-        self.assertContains(stages, REFERENCE)
-        self.assertContains(stages, 'Applied NGN 20.00')
-        self.assertNotContains(stages, 'Recorded completions')
-        self.assertNotContains(stages, 'Additional amount unknown.')
-        ready = self.client.get(prepared['form'])
-        self.assertContains(ready, CHANGE_REFERENCE)
-        self.assertContains(ready, MILESTONE)
-        posted = self.client.post(prepared['form'], {
-            'stage': 'completion', 'plan': prepared['plan'], 'scope_note': CHANGE_SCOPE, 'revision': rev(case),
-        })
-        self.assertRedirects(posted, prepared['milestones'])
-        confirmed = self.client.get(prepared['milestones'])
-        self.assertContains(confirmed, 'NGN 42.50')
-        self.assertContains(confirmed, 'Applied NGN 20.00')
-        self.assertContains(confirmed, 'Additional amount unknown.')
-        self.assertContains(confirmed, CHANGE_SCOPE)
-        self.assertContains(confirmed, f"Original project plan evidence {prepared['original_plan']}")
-        money = self.client.get(prepared['money'])
-        self.assertContains(money, 'Outstanding NGN 22.50')
-        [line] = money.context['money']['selected']['invoices']
-        self.assertEqual((line['paid'], line['owed']), (PART_PAYMENT, Decimal('22.50')))
+        from tests import current_factory_checks as api
+        base = f'projects/{case.pk}'
+        path = base + '/change-milestone-link'
+
+        def balance():
+            stage, = api.read(self, base + '/money', query={'figure': 'completion'})['items']
+            self.assertEqual((stage['currency'], Decimal(stage['amount'])), ('NGN', SIGNED_AMOUNT))
+            self.assertEqual(stage['milestone_id'], prepared['milestone'])
+            invoice, = stage['invoices']
+            self.assertEqual(invoice['id'], prepared['invoice'])
+            self.assertEqual((Decimal(invoice['paid']), Decimal(invoice['owed'])), (PART_PAYMENT, Decimal('22.50')))
+            return stage
+
+        self.assertFalse(balance()['changes'])
+        ready = api.read(self, path)
+        plan = next(row for row in ready['plans'] if row['id'] == prepared['plan'])
+        self.assertIn(CHANGE_REFERENCE, plan['label'])
+        self.assertIn(MILESTONE, next(row['label'] for row in ready['stages'] if row['value'] == 'completion'))
+        self.assertTrue(ready['can_link'])
+        api.send(self, path, {'stage': 'completion', 'plan_event_id': prepared['plan'],
+                 'scope_note': CHANGE_SCOPE, 'revision': rev(case)})
+        change, = balance()['changes']
+        self.assertIsNone(change['additional_amount'])
+        self.assertEqual((change['note'], change['plan_id'], change['version_id']),
+                         (CHANGE_SCOPE, prepared['original_plan'], prepared['change']))
+        self.assertEqual(InvoiceIssue.objects.get(pk=prepared['issue']).invoice.reference, REFERENCE)
 
         saved = ChangeMilestoneLink.objects.get(case=case, actor=trial)
         self.assertEqual((saved.version_id, saved.plan_event_id, saved.signed_id, saved.terms_id),

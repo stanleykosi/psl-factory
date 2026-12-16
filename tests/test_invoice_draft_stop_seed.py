@@ -19,16 +19,23 @@ class InvoiceDraftStopFixtureTests(TestCase):
         work = FactoryWork.objects.get(pk=specimen['work'], case=case)
         self.assertNotEqual(work.actor_id, trial.pk)
         self.client.force_login(trial)
-        self.assertContains(self.client.get(specimen['recovery']), 'Stop this invoice draft')
-        response = self.client.post(specimen['recovery'], {
-            'action': 'stop_invoice_draft', 'revision': work.revision, 'case_revision': rev(case),
-            'reason': REASON, 'existing_invoice': specimen['invoice'],
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}/invoice-draft-stop'
+        controls = api.read(self, path)
+        self.assertTrue(controls['can_stop'])
+        self.assertEqual(controls['existing_issue']['id'], specimen['invoice'])
+        api.send(self, path, {
+            **api.versions(work), 'reason': REASON, 'existing_invoice_id': specimen['invoice'],
         })
-        self.assertRedirects(response, specimen['recovery'])
-        stopped = self.client.get(specimen['recovery'])
-        self.assertContains(stopped, REASON)
-        self.assertContains(stopped, 'Never sent')
-        self.assertContains(stopped, 'Open ' + ORIGINAL)
+        stopped = api.read(self, path)
+        self.assertFalse(stopped['can_stop'])
+        self.assertEqual(stopped['recorded_stop']['reason'], REASON)
+        issue = InvoiceIssue.objects.get(pk=specimen['issue'])
+        self.assertEqual(issue.invoice.reference, ORIGINAL)
+        self.assertEqual(stopped['recorded_stop']['existing_issue']['reference'], issue.number.number)
+        self.assertEqual(stopped['recorded_stop']['existing_issue'], controls['existing_issue'])
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'cancelled')
         self.assertTrue(prepare()['stopped'])
         self.assertEqual(Invoice.objects.filter(case=case).count(), 2)
         self.assertEqual(list(InvoiceIssue.objects.filter(invoice__case=case).values_list('pk', flat=True)), [specimen['issue']])
