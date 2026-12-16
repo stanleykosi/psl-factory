@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -109,8 +108,8 @@ def prepare():
         raise RuntimeError('The choice must remain the exact prepared Trial work and dossier.')
     if DeliveryRecord.objects.filter(dossier_id=data['dossier'], kind__in=('release_ready', 'release_outcome')).exists():
         raise RuntimeError('The specimen has moved beyond the sign-off hold. Preserve its later history.')
-    return {**data, 'case': str(case.pk), 'path': reverse('factory_detail', args=[work.pk]), 'preserved': not created,
-            'setup': reverse('workspace_settings', args=[case.pk]) + '?area=roles#ui-design-signoff'}
+    return {**data, 'case': str(case.pk), 'path': f'/work/{work.pk}', 'preserved': not created,
+            'setup': f'/setup/who-does-what?workspace={case.pk}'}
 
 
 def run():
