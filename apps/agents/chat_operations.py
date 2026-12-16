@@ -19,6 +19,20 @@ from .assistant_models import AssistantTurn
 from .chat_types import Reply
 
 PROGRESS = {
+    'scenarios': 'Checking forecast scenarios',
+    'contract_terms': 'Checking contract terms',
+    'adjustments': 'Checking reporting adjustments',
+    'restatements': 'Checking restatements',
+    'forecast_publication': 'Checking forecast reports',
+    'hr_disclosures': 'Checking HR handoffs',
+    'allocations': 'Checking staff costs',
+    'performance': 'Checking BU performance',
+    'progress': 'Checking progress handoffs',
+    'finance_index': 'Checking Finance records',
+    'budget': 'Checking budget versions',
+    'usage': 'Checking usage evidence',
+    'station_records': 'Checking Finance stations',
+    'forecast_actuals': 'Checking forecast actuals',
     'stations': 'Checking Finance stations',
     'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
     'register': 'Checking issued invoices', 'ledger_sales': 'Checking posted sales',
@@ -29,6 +43,48 @@ CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, 
 
 
 def _tool(name):
+    if name == 'scenarios':
+        from . import chat_scenarios
+        return chat_scenarios
+    if name == 'contract_terms':
+        from . import chat_contract_terms
+        return chat_contract_terms
+    if name == 'adjustments':
+        from . import chat_finance_adjustments
+        return chat_finance_adjustments
+    if name == 'restatements':
+        from . import chat_restatements
+        return chat_restatements
+    if name == 'forecast_publication':
+        from . import chat_forecast_publication
+        return chat_forecast_publication
+    if name == 'hr_disclosures':
+        from . import chat_hr_disclosures
+        return chat_hr_disclosures
+    if name == 'allocations':
+        from . import chat_allocations
+        return chat_allocations
+    if name == 'performance':
+        from . import chat_performance
+        return chat_performance
+    if name == 'progress':
+        from . import chat_progress
+        return chat_progress
+    if name == 'finance_index':
+        from . import chat_finance_index
+        return chat_finance_index
+    if name == 'budget':
+        from . import chat_budget
+        return chat_budget
+    if name == 'usage':
+        from . import chat_usage
+        return chat_usage
+    if name == 'station_records':
+        from . import chat_station_records
+        return chat_station_records
+    if name == 'forecast_actuals':
+        from . import chat_forecast_actuals
+        return chat_forecast_actuals
     if name == 'stations':
         from . import chat_finance_stations
         return chat_finance_stations
@@ -84,13 +140,34 @@ def starters(conversation):
     return ['What do I have left to do?', *extra, 'What can I start?']
 
 
+FINANCE_FORMS = (
+    'station_records',
+    'usage', 'budget', 'finance_index', 'progress', 'performance', 'allocations', 'hr_disclosures', 'forecast_publication',
+    'restatements', 'forecast_actuals', 'scenarios', 'contract_terms', 'adjustments',
+)
+
+
 def _route(conversation, question, active, state, files):
     from . import chat_assignments, chat_briefing, chat_books, chat_guidance, chat_lines, chat_processes, chat_reports
     q = question.casefold().strip()
     if files:
-        return active if active in ('reports', 'lines', 'accounting', 'ledger_sales') else ''
+        return active if active in ('reports', 'lines', 'accounting', 'ledger_sales', 'scenarios', 'budget', 'usage') else ''
+    # A human's review note can itself mention invoices or payments. Keep it inside
+    # the scoped form and out of free-form retrieval until confirmation.
+    if active == 'lines' and state.get('asking') == 'note' and state.get('flow') == 'action':
+        return 'lines'
+    if q in ('cancel', 'never mind') and active in FINANCE_FORMS and (not state or active == 'finance_index'):
+        # Dismiss the last view, even after a permission or evidence hold.
+        return 'processes'
     if conversation.persona == 'chidi' and _tool('stations').matches(question, state if active == 'stations' else {}):
         return 'stations'
+    if conversation.persona == 'tola' and _tool('progress').matches(
+            question, state if active == 'progress' else {}):
+        return 'progress'
+    if conversation.persona == 'chidi':
+        for tool in FINANCE_FORMS:
+            if _tool(tool).matches(question, state if active == tool else {}):
+                return tool
     if chat_lines.pasted.match(conversation, question):
         return 'lines'
     if chat_assignments.matches(question, state if active == 'briefing' else {}):
@@ -300,7 +377,11 @@ def _report_handoff(conversation, prior, name, question):
 
 def _state(conversation, last, name, files, question=''):
     prior = (last.operation or {}) if last and last.status == 'answered' else {}
-    if name == 'stations' and _tool(name).matches(question, {}):
+    if (not files and name == prior.get('tool') and name in ('stations', 'station_records')
+            and question.strip().lower().rstrip('?.') in ('check progress', 'cancel')):
+        # The station reauthorizes the read after a handoff changes its revision.
+        return deepcopy(prior.get('state') or {})
+    if name in ('stations', *FINANCE_FORMS) and _tool(name).matches(question, {}):
         return {}
     if (not files and name == prior.get('tool') == 'lines'
             and _tool(name).independent_menu(conversation, question, prior.get('state') or {})):
@@ -314,7 +395,9 @@ def _state(conversation, last, name, files, question=''):
     if files:
         _file_scope(conversation, prior, files)
         state['attachments'] = files
-    if state and name != 'briefing' and not _tool(name).current(conversation, prior.get('state') or {}):
+    # These handlers re-read and compare their own pins inside the action transaction.
+    if (state and name not in ('briefing', 'forecast_actuals', 'contract_terms')
+            and not _tool(name).current(conversation, prior.get('state') or {})):
         # Reopen from the new request, without reusing a stale month, selection or scope.
         if name in ('register', 'ledger_sales') and not files and _tool(name).matches(conversation, question):
             return {}
@@ -367,12 +450,17 @@ def reserve(conversation, key, question, files):
     last = _last(conversation)
     previous = (last.operation or {}) if last and last.status == 'answered' else {}
     active = previous.get('tool', '')
+    # Exact process shortcuts may open a fresh form, never carry approval or field values.
+    intake = '' if files else _tool('processes').source_intake(conversation, question)
+    if intake or (not files and conversation.persona == 'chidi'
+                  and re.fullmatch(r'(?:start|run|open|launch|begin) f[0-9]{2}', question.strip(), re.I)):
+        previous, active, last = {}, '', None
     follow_up = (_tool('briefing').follow_up(question, previous.get('state', {}))
                  if active == 'briefing' and not files else '')
-    name = 'reports' if follow_up else _route(conversation, question, active, previous.get('state', {}), files)
+    name = 'reports' if follow_up else _route(conversation, intake or question, active, previous.get('state', {}), files)
     from . import chat_dialogue
     deliberate = False
-    if not files and not follow_up and chat_dialogue.enabled(conversation):
+    if not files and not intake and not follow_up and chat_dialogue.enabled(conversation):
         # Keep private forms and explicit commands on their native path. A subject mentioned in
         # prose (especially a draft) does not establish an intent to open a billing action.
         offered = question in previous.get('result', {}).get('suggestions', [])
@@ -401,8 +489,8 @@ def reserve(conversation, key, question, files):
             raise
         state = None
     defer = state is not None and (name in ('books', 'guidance') or files or (
-        name in ('lines', 'reports', 'accounting', 'register', 'ledger_sales')
-        and engine.needs_worker(conversation, follow_up or question, state)))
+        name in ('lines', 'reports', 'accounting', 'register', 'ledger_sales', 'usage')
+        and engine.needs_worker(conversation, intake or follow_up or question, state)))
     operation = dict(tool=name, files=files, prior=str(last.pk) if last and (active == name or follow_up or state) else '')
     if deliberate:
         operation['deliberate'] = True
@@ -412,7 +500,7 @@ def reserve(conversation, key, question, files):
         conversation=conversation, question=question, operation=operation))
     if not created:
         raise ValidationError('This request key has already been used.')
-    cached = (engine.cached_reply(conversation, question, state, str(key))
+    cached = (engine.cached_reply(conversation, intake or question, state, str(key))
               if defer and not deliberate and name in ('books', 'reports') and not files and not follow_up else None)
     if defer and deliberate and name == 'books' and active == name and state.get('dialogue'):
         cached = chat_dialogue.repeat(conversation, last, question, state, str(key))
@@ -420,7 +508,7 @@ def reserve(conversation, key, question, files):
         reply = cached
         if reply is None:
             reply = _changed() if state is None else engine.handle(
-                conversation, follow_up or line_request or question, state, str(key))
+                conversation, intake or follow_up or line_request or question, state, str(key))
         if reply is None:
             reply = Reply('What would you like to check first?', suggestions=starters(conversation))
         _record(turn, reply, name, AssistantTurn.objects.filter(pk=turn.pk, status='queued'))
@@ -445,6 +533,8 @@ def execute(turn, claim):
     try:
         state = _state(conversation, last, name, op.get('files', []), turn.question)
         prompt = turn.question
+        if not last and not op.get('files'):
+            prompt = _tool('processes').source_intake(conversation, turn.question) or prompt
         if op.get('briefing_check'):
             prior = last.operation if last and last.status == 'answered' else {}
             if name != 'reports' or not prior or prior.get('tool') != 'briefing':

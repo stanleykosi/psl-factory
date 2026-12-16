@@ -1,0 +1,311 @@
+'use client';
+
+// 14 Dec 2026 (FL2 Ledger boards): the ledger line's work page, one station on screen at a time. Check a transaction: Chidi's read of the
+// supplied reference, with the one block only the person can fill in (what they saw in QuickBooks, with proof), then "Confirm what I saw".
+// Review the check: a read-only view of the confirmed check and the reviewer's Approve or Send back; the person who confirmed it sees the
+// same page with Approve off and why. Sending, the press lock and the error words are the existing ledger writes (useLedgerWrites);
+// "confirmed" and "approved" are said only from the re-read. Nothing is posted to QuickBooks from here.
+import { useState, type ReactNode } from 'react';
+
+import { AgentAvatar, Button, Callout, FileUpload, formatDate, formatDayTime, PROOF_MAX_BYTES, Tag, TextArea, useIsPhone } from '@/components';
+import { PROOF_ACCEPT, evidenceLabel, type Readback, type State } from '@/features/ledger-source/labels';
+import { useLedgerWrites } from '@/features/ledger-source/LedgerSourcePanel';
+import { LedgerResolutionActions } from '@/features/ledger-source-resolution/LedgerResolutionActions';
+import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
+import { useReference } from '@/features/stations/useReference';
+import { useViewedStation } from '@/features/stations/viewing';
+import type { LineActionsProps } from '@/features/workspace/adapter';
+import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
+
+import { usePersonName } from '../who';
+import { confirmHeld, decideHeld, FOUND_CHOICES, FOUND_WORDS, NOT_RECORDED, onlyEvidence, OUTCOME_WORDS, PSL_TO_CONFIRM, stationOf, working, type Station } from './model';
+
+import '@/features/stations/stations.css';
+import './ledger-stations.css';
+
+const chidi = (title: ReactNode, working = false) => (
+  <span className="sl-work__who">
+    <AgentAvatar agent="chidi" size={32} working={working} />
+    {title}
+  </span>
+);
+const known = (v: string | null | undefined) => (v && v.trim() !== '' ? v : NOT_RECORDED);
+
+export function LedgerStations(props: LineActionsProps<Readback>) {
+  const { readback: r, ctx } = props;
+  const viewed = useViewedStation();
+  const station: Station = viewed === 'observe' || viewed === 'review' ? viewed : stationOf(r);
+  const w = useLedgerWrites(props);
+  const phone = useIsPhone();
+  const [found, setFound] = useState<State | ''>('');
+  const [file, setFile] = useState<File | null>(null);
+  const [chosen, setChosen] = useState('');
+  const [reason, setReason] = useState('');
+  const evidence = chosen || onlyEvidence(r);
+  const s = r.source;
+
+  const references = useReference([
+    {
+      key: 'record',
+      label: 'The supplied record',
+      body: (
+        <ul className="sl-receipt__lines">
+          <li>Reference · {known(s.source_reference)}</li>
+          <li>Supplied by · {known(s.incumbent_user_reference)}</li>
+          <li>Entity · {known(s.entity)}</li>
+          <li>Transaction date · {s.transaction_date ? formatDate(s.transaction_date) : NOT_RECORDED}</li>
+          <li>Accounting period · {known(s.accounting_period)}</li>
+        </ul>
+      ),
+    },
+    ...(r.observation
+      ? [
+          {
+            key: 'check',
+            label: 'The check',
+            body: (
+              <ul className="sl-receipt__lines">
+                <li>Found in QuickBooks · {FOUND_WORDS[r.observation.state]}</li>
+                <li>Observed · {r.observation.observed_at ? formatDayTime(r.observation.observed_at) : NOT_RECORDED}</li>
+                {r.has_attachment && r.check_id !== null && (
+                  <li>
+                    <a className="psl-link cmp-target" href={`/api/v1/work/${ctx.workId}/incumbent-reference/observations/${r.check_id}`}>
+                      Proof attached
+                    </a>
+                  </li>
+                )}
+              </ul>
+            ),
+          },
+        ]
+      : []),
+  ]);
+
+  const problem = w.shown ? (
+    <>
+      {w.text}
+      {w.detail && <> {w.detail}</>}
+    </>
+  ) : null;
+  const duplicate = r.conflict_id !== null;
+  // the older duplicate, re-check and restart controls stay reachable under the station
+  const more = (duplicate || r.verified !== null || ctx.state === 'cancelled') && <LedgerResolutionActions {...props} bare />;
+
+  return (
+    <ReceiptProblem.Provider value={null}>
+      <div className="wr-actions lg">
+        {station === 'observe' && (
+          <CheckStation r={r} w={w} found={found} setFound={setFound} file={file} setFile={setFile} phone={phone} references={references.links} problem={problem} duplicate={duplicate} />
+        )}
+        {station === 'review' && (
+          <ReviewStation r={r} w={w} evidence={evidence} setChosen={setChosen} reason={reason} setReason={setReason} phone={phone} references={references.links} problem={problem} />
+        )}
+        {more}
+        {references.drawer}
+      </div>
+    </ReceiptProblem.Provider>
+  );
+}
+
+type Writes = ReturnType<typeof useLedgerWrites>;
+
+function CheckStation({ r, w, found, setFound, file, setFile, phone, references, problem, duplicate }: { r: Readback; w: Writes; found: State | ''; setFound: (s: State | '') => void; file: File | null; setFile: (f: File | null) => void; phone: boolean; references: ReactNode; problem: ReactNode; duplicate: boolean }) {
+  const name = usePersonName();
+  const s = r.source;
+  const open = w.observe !== undefined && r.can_observe;
+  const wait = working(r);
+  const seen = open ? found : (r.observation?.state ?? '');
+  const held = confirmHeld(r, found, file);
+  const lock = w.observe ? (w.observe.disabledReason ?? w.send.lockedReason(w.observe.id) ?? (w.lockedAny ? 'Check the page before trying again.' : null)) : null;
+  const lines: ReceiptLine[] = [
+    { key: 'ref', label: 'Reference', value: known(s.source_reference), sub: 'As supplied' },
+    { key: 'seen', label: 'Found in QuickBooks', value: seen === '' ? 'Not chosen yet' : FOUND_WORDS[seen], sub: open ? 'What you saw' : 'What was seen' },
+    { key: 'proof', label: 'Proof', value: r.has_attachment ? 'Attached' : file ? file.name : 'Not attached yet' },
+    { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
+  ];
+  const action = open && w.observe ? { label: 'Confirm what I saw', reason: lock ?? held, busy: w.starting || w.send.pending === w.observe.id, busyLabel: 'Working…', disabled: !w.idle, onClick: () => seen !== '' && file && void w.recordObservation(seen, file) } : undefined;
+  return (
+    <StationLayout
+      id="station-incumbent-reference"
+      label="Check a transaction"
+      title={chidi(wait ? 'Chidi is reading the reference' : phone ? <span><strong>Chidi’s check.</strong> Change anything</span> : 'Chidi’s check · change anything', wait)}
+      badge={wait ? <Tag tone="agent" pulse>WORKING</Tag> : open ? <Tag tone="neutral">Draft</Tag> : <Tag tone="done">Confirmed</Tag>}
+      work={
+        <>
+          <p className="st-line" style={{ minHeight: 0 }}>
+            {wait
+              ? 'Chidi is reading the supplied reference and will tell you when it is ready for your check. Nothing is recorded before that.'
+              : 'Chidi read the supplied reference and filled in everything it could. Chidi can’t see QuickBooks, so the last block is the one thing only you can enter. Check it, then confirm what you saw.'}
+          </p>
+          <ColHead title="The reference" note="From the supplied record" />
+          <FieldRow label="Reference" why="The reference is kept exactly as it was supplied. Chidi has not changed the wording.">
+            <RowText label="Reference">{known(s.source_reference)}</RowText>
+          </FieldRow>
+          <FieldRow label="Supplied by" why="The person recorded against the transaction in the supplied record.">
+            <RowText label="Supplied by">{known(s.incumbent_user_reference)}</RowText>
+          </FieldRow>
+          <FieldRow label="Amount" why="The supplied record has no amount field, so none is shown. Chidi doesn’t estimate one.">
+            <RowText label="Amount">{NOT_RECORDED}</RowText>
+          </FieldRow>
+          <FieldRow label="Logged before?" why={duplicate ? 'Another capture uses this reference. The comparison is below the check.' : 'No other capture in this case uses this reference.'}>
+            <RowText label="Logged before?">{duplicate ? 'Logged before' : 'Not logged before'}</RowText>
+          </FieldRow>
+          <FieldRow label="Date and period" why="Read from the supplied record.">
+            <RowText label="Date and period">
+              {s.transaction_date ? formatDate(s.transaction_date) : NOT_RECORDED} · {known(s.accounting_period)}
+            </RowText>
+          </FieldRow>
+          <FieldRow label="What changed" why="A correction extends the capture it replaces. The supplied record does not list which fields were edited.">
+            <RowText label="What changed">{r.predecessor_id === null ? 'Nothing: this is the first capture' : `Replaces an earlier capture (#${r.predecessor_id}). Which fields changed is ${NOT_RECORDED.toLowerCase()}.`}</RowText>
+          </FieldRow>
+          <FieldRow label="Reported as" why="What the supplied record says happened. Chidi has not checked it against QuickBooks.">
+            <RowText label="Reported as">{OUTCOME_WORDS[s.outcome] ?? NOT_RECORDED}</RowText>
+          </FieldRow>
+          <ColHead title="What you saw in QuickBooks" note="Only you can look this up · Chidi can’t see QuickBooks" />
+          <FieldRow label="Found in QuickBooks" why="Chidi can’t see QuickBooks, so it has not chosen an answer for you.">
+            <ChoiceGroup label="Found in QuickBooks" choices={FOUND_CHOICES} value={seen === '' ? null : seen} onChange={(v) => setFound(v as State)} readOnly={!open} />
+          </FieldRow>
+          {open && (
+            <div className="lg-block">
+              <FileUpload
+                label="Proof of what you saw"
+                accept={PROOF_ACCEPT}
+                maxBytes={PROOF_MAX_BYTES}
+                state={file ? { status: 'uploaded', name: file.name, size: file.size } : { status: 'empty' }}
+                onFile={setFile}
+                onRemove={() => setFile(null)}
+              />
+            </div>
+          )}
+          <FieldRow label="Account and treatment">
+            <RowText label="Account and treatment">Finance’s choice. Chidi doesn’t suggest one and nothing here sets it.</RowText>
+          </FieldRow>
+          <p className="st-foot">Chidi read the supplied record. Only you can look the reference up in QuickBooks. Nothing is posted or changed there.</p>
+        </>
+      }
+      receipt={
+        <Receipt
+          title="Check · updates as you change"
+          lines={lines}
+          card={phone}
+          action={action}
+          problem={problem}
+          note={open ? `Records ${name} and the time. Nothing is posted or changed in QuickBooks. Recording what you saw isn’t an approval.` : 'This check was confirmed. Nothing is posted or changed in QuickBooks.'}
+          back={
+            open && (found !== '' || file !== null) ? (
+              <Button
+                kind="text"
+                onClick={() => {
+                  setFound('');
+                  setFile(null);
+                }}
+              >
+                Back to Chidi’s draft
+              </Button>
+            ) : null
+          }
+          reference={references}
+        >
+          <p className="sl-label">Where the check goes next</p>
+          <dl className="lg-next">
+            <dt>Confirmed by</dt>
+            <dd>{open ? 'You, when you press the button' : 'Recorded when the check was confirmed'}</dd>
+            <dt>Reviewed by</dt>
+            <dd>Must be someone else</dd>
+          </dl>
+          <div className="lg-confirm">
+            <span className="lg-confirm__tag">{PSL_TO_CONFIRM} · 1</span>
+            <p>Who may post in QuickBooks. Chidi never posts. Which roles can is not set yet.</p>
+          </div>
+        </Receipt>
+      }
+    />
+  );
+}
+
+function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, references, problem }: { r: Readback; w: Writes; evidence: string; setChosen: (v: string) => void; reason: string; setReason: (v: string) => void; phone: boolean; references: ReactNode; problem: ReactNode }) {
+  const name = usePersonName();
+  const o = r.observation;
+  const d = r.latest_decision;
+  const mine = r.review_hold_code !== null;
+  const canDecide = w.review !== undefined && r.review_options.length > 0;
+  const lock = w.review ? (w.review.disabledReason ?? w.send.lockedReason(w.review.id) ?? (w.lockedAny ? 'Check the page before trying again.' : null)) : null;
+  const decide = (verdict: 'approve' | 'reject') => ({
+    label: verdict === 'approve' ? 'Approve' : 'Send back',
+    kind: verdict === 'approve' ? ('primary' as const) : ('secondary' as const),
+    reason: lock ?? decideHeld(r, verdict, evidence, reason),
+    busy: w.send.pending === w.review?.id,
+    busyLabel: 'Working…',
+    disabled: !w.idle,
+    onClick: () => void w.decide(verdict, Number(evidence), reason),
+  });
+  const off = { label: 'Approve', kind: 'primary' as const, reason: 'You confirmed this reference, so you can’t approve it.', onClick: () => undefined };
+  const buttons = canDecide ? r.review_options.map(decide) : mine ? [off] : [];
+  const done = r.verified !== null;
+  const lines: ReceiptLine[] = [
+    { key: 'seen', label: 'Seen in QuickBooks', value: o ? FOUND_WORDS[o.state] : NOT_RECORDED, sub: 'By the person who confirmed it' },
+    { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
+  ];
+  return (
+    <StationLayout
+      id="station-incumbent-reference"
+      label="Review the check"
+      title={chidi(phone ? <span><strong>What you are reviewing.</strong> Read only</span> : 'What you are reviewing · read only')}
+      badge={done ? <Tag tone="done">APPROVED</Tag> : mine ? <Tag tone="waiting">NOT YOURS TO REVIEW</Tag> : canDecide ? <Tag tone="person">YOUR TURN</Tag> : <Tag tone="waiting">WAITING FOR THE REVIEWER</Tag>}
+      work={
+        <>
+          <p className="st-line" style={{ minHeight: 0 }}>
+            Chidi checked the record for you. Reviewing is your decision, not Chidi’s. Chidi never approves.
+          </p>
+          <ColHead title="What you are reviewing" note="Read only" />
+          <FieldRow label="Reference" why="The reference as it was supplied.">
+            <RowText label="Reference">{known(r.source.source_reference)}</RowText>
+          </FieldRow>
+          <FieldRow label="Seen in QuickBooks" why="Chidi can’t see QuickBooks. This is what the person who confirmed the check saw, so it is their observation, not Chidi’s.">
+            <RowText label="Seen in QuickBooks">
+              {o ? `${FOUND_WORDS[o.state]}${o.observed_at ? ` · ${formatDayTime(o.observed_at)}` : ''}` : NOT_RECORDED}
+            </RowText>
+          </FieldRow>
+          <FieldRow label="Independent" why="The reviewer must be someone other than the person who confirmed the check.">
+            <RowText label="Independent">{mine ? 'You confirmed it. You can’t review your own confirmation.' : 'You didn’t confirm it'}</RowText>
+          </FieldRow>
+          {d && (
+            <FieldRow label="Decision" why="The latest decision on this check.">
+              <RowText label="Decision">
+                {d.reviewer} {d.verdict === 'approve' ? 'approved it' : 'sent it back'}
+                {d.reason ? `: “${d.reason}”` : ''} · {formatDayTime(d.at)}
+              </RowText>
+            </FieldRow>
+          )}
+          <FieldRow label="Account and treatment">
+            <RowText label="Account and treatment">Finance’s choice. Not part of this check.</RowText>
+          </FieldRow>
+          {canDecide && r.review_evidence.length > 1 && (
+            <FieldRow label="Reviewed against" why="The evidence your decision rests on.">
+              <ChoiceGroup label="Reviewed against" choices={r.review_evidence.map((e) => ({ value: String(e.id), label: evidenceLabel(e) }))} value={evidence || null} onChange={setChosen} />
+            </FieldRow>
+          )}
+          {canDecide && (
+            <div className="lg-block">
+              <TextArea label="Reason, needed only if you send it back" limit={2000} value={reason} onChange={(ev) => setReason(ev.target.value)} />
+            </div>
+          )}
+          {mine && <Callout kind="info">You can’t review a reference you confirmed. The ledger reviewer does. Approve is off for you.</Callout>}
+          <p className="st-foot">You see what was confirmed. The decision is the reviewer’s. Nothing is posted.</p>
+        </>
+      }
+      receipt={
+        <Receipt
+          title="Review · the confirmed check"
+          lines={lines}
+          card={phone}
+          action={buttons[0]}
+          more={buttons.slice(1)}
+          problem={problem}
+          note={canDecide ? `Records ${name} and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.` : 'Approve is off because you can’t review your own confirmation. Nothing is posted.'}
+          reference={references}
+        />
+      }
+    />
+  );
+}

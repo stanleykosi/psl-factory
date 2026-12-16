@@ -186,8 +186,8 @@ def matches(question, previous):
     if stage and has(r'upload|import|attach|replace|support|what figures|confirm complete coverage|confirm|sure|ok|okay|do it|please do', q):
         return True
     kind = kind_for(q, previous)
-    if (has(r'invoice|payment|milestone|issue|project|payroll', q) and not kind and not has(REPORT, q)
-            and not (stage and has(r'workspace|switch', q))):
+    if (has(r'invoices?|payments?|milestones?|issues?|projects?|payroll', q) and not kind and not has(REPORT, q)
+            and not (stage and has(r'workspace|switch to (?:the )?project', q))):
         if not (stage == 'note' and not has(r'prepare|record|approve|issue|send|start|process', q)):
             return False
     if has(r'quick\s*books?|qbo', q) and not (

@@ -5,6 +5,11 @@
     "next": "Include the empty migration join when releasing the combined revision. Obtain project-specific source approvals before comparing operational documents.",
     "evidence": "BUILD-TESTS.md records the isolated Railway runs, read-only migration checks and the distinction between historical migration data and verified comparisons."
   },
+  "finance_chat_execution_20261216": {
+    "completed": "Private source forms and model entry points for Finance. All 45 process guides exercised in a saved thread.",
+    "current": "Six user journeys mapped to 45 supporting processes. Combined billing and settlement lookup. Four independent workbook approvals verified on synthetic evidence.",
+    "next": "Validate remaining production sources and grants. Check live delivery separately from synthetic approvals and receipt tests."
+  },
   "finance_dialogue_20261216": {
     "completed": "Model tool selection, report checks, calculations and preparation forms.",
     "current": "Verify the model and the native controls separately on Railway.",

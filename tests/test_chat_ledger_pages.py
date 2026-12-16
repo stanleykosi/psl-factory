@@ -46,15 +46,21 @@ class JournalPages(SimpleTestCase):
                 self.assertEqual(list(self.read()), [str(i) for i in range(1, 512)])
             expected = [(1, 250), (251, 250)]
             expected.extend([(251, 100), (351, 100), (451, 100)] if shrink else [(501, 250)])
-            self.assertEqual(calls, expected)
+            # Requests within each pair can arrive in either order. All offsets
+            # and page sizes must be exact, and the output order is checked above.
+            self.assertCountEqual(calls, expected)
 
     def test_short_duplicate_foreign_currency_and_out_of_period_journals_are_unusable(self):
         second = entries(251, 1)['QueryResponse']['JournalEntry'][0]
         for invalid, code in (([], 'partial'), ([dict(second, Id='1')], 'partial'),
                               ([dict(second, CurrencyRef={'value': 'USD'})], 'wrong_currency'),
                               ([dict(second, TxnDate='2026-12-01')], 'partial')):
-            with self.subTest(code=code), patch.object(qb, '_json_response', side_effect=[
-                    entries(1, 250), {'QueryResponse': {'JournalEntry': invalid}}]):
+            def provider(request):
+                if ' startposition 1 ' in query(request):
+                    return entries(1, 250)
+                return {'QueryResponse': {'JournalEntry': invalid}}
+
+            with self.subTest(code=code), patch.object(qb, '_json_response', provider):
                 with self.assertRaisesRegex(qb.Unavailable, code):
                     self.read(251)
 
@@ -75,11 +81,26 @@ class JournalPages(SimpleTestCase):
             with patch.object(qb, '_json_response', side_effect=qb.Unavailable(code)) as network:
                 with self.assertRaisesRegex(qb.Unavailable, code):
                     self.read()
-                self.assertEqual(network.call_count, 1)
+                offsets = [int(re.search(r' startposition (\d+)', query(call.args[0]))[1])
+                           for call in network.call_args_list]
+                self.assertCountEqual(offsets, [1, 251])  # No retry, fallback or third page.
             with patch.object(qb, '_json_response', side_effect=qb.Unavailable(code)) as network:
                 with self.assertRaisesRegex(qb.Unavailable, code):
                     close.company_counts(COMPANY, TOKEN, {'JournalEntry': True}, *MONTH)
                 self.assertEqual(network.call_count, 1)
+
+    def test_oversize_first_page_cannot_mask_throttle_on_its_neighbour(self):
+        from threading import Barrier
+        pair = Barrier(2)
+
+        def provider(request):
+            pair.wait(timeout=4)
+            raise qb.Unavailable('too_large' if ' startposition 1 ' in query(request) else 'rate_limit')
+
+        with patch.object(qb, '_json_response', side_effect=provider) as network:
+            with self.assertRaisesRegex(qb.Unavailable, 'rate_limit'):
+                self.read()
+            self.assertEqual(network.call_count, 2)
 
     def test_batch_dates_are_canonical_and_cannot_modify_the_query(self):
         with patch.object(qb, '_json_response') as network:

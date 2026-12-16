@@ -16,6 +16,22 @@ At `2b341153d`, moved 14 private file and recovery suites to a shared helper tha
 
 Reconciled GitHub PR #387 in `ee3ddc965`. Preserved both sets of checks in the six overlapping test files and both sets of build notes. The shared commercial and bid pricing services match the published versions. Test discovery caught two newly referenced modules. Restored the permission-checked bid return reader and moved availability checks to the protected service. A second scan found five orphaned forms and a forecast form used only in a privacy test. Replaced the latter assertion with current selector and API checks, then retired all six forms in `3f0736e10`.
 
+## 16 December 2026 · Finance journeys
+
+Production recheck confirmed six choices and one-turn signed billing preparation. Linked verified allocations were visible in ordinary language. A combined billing question opened a form, so the invoice tool now reads available stages alongside allocations.
+
+Reproduced a receipt follow-up opening the receivables period picker in production. Extended the authorised invoice reader with active receipt evidence.
+
+Compared the live Finance Lead launcher with chat. Added shared report choices, named pack follow-ups, separate income export confirmation and protection against invoice questions being absorbed by a prior forecast.
+
+## 16 December 2026 · Finance chat execution
+
+Merged the three new Finance station pages, added their chat checks and aligned the inventory form title with the saved schedule kind.
+
+Live Finance Lead checks exposed missing allocation, comparison and progress forms. Connected them to the underlying services with budget and usage intake. Fixed a missing verdict at the PM attestation stage.
+
+Extended Chidi across Finance source events and refreshed station menus. The saved conversation test opens all 45 guides. Source intake and end-to-end action evidence are tracked separately.
+
 ## 16 December 2026 · Finance conversations and month-end preparation
 
 Added bounded tool calls, conversation recall, report status and input reads, arithmetic, matched account changes, grouped preparation and short payment review. The model can open an empty form. Only a later user turn can confirm an operation.

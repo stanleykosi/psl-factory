@@ -110,6 +110,23 @@ def matches(conversation, question, previous):
     return conversation.persona in GROUP and bool(_intent(_staff_request(conversation, question, previous), previous))
 
 
+def source_intake(conversation, question):
+    if conversation.persona != 'chidi':
+        return ''
+    match = re.fullmatch(r'(?:please )?(?:start|open|launch|begin|run) (?:process )?(f[0-9]{2})[.]?',
+                         question.strip(), re.I)
+    if not match:
+        return ''
+    return {'F02': 'Show QuickBooks trial balance', 'F04': 'Capture a reporting adjustment',
+            'F05': 'Generate management accounts', 'F06': 'Generate management accounts',
+            'F08': 'Generate management accounts', 'F14': 'Generate business unit financials',
+            'F15': 'Generate business unit financials', 'F27': 'Request restatement',
+            'F32': 'Show my invoices', 'F34': 'What can we invoice now?',
+            'F35': 'Request HR disclosure', 'F36': 'Capture forecast scenario',
+            'F37': 'Capture forecast scenario', 'F38': 'Capture forecast scenario',
+            'F42': 'Roll forward forecast'}.get(match[1].upper(), '')
+
+
 def line_request(conversation, question):
     """An exact process can open a supported intake. It cannot emulate a source event."""
     from .chat_line_inputs import catalogue as starts
@@ -161,7 +178,7 @@ def _browse(conversation, q, previous):
         suggestions.append('Next page')
     if page:
         suggestions.append('Previous page')
-    if subset:
+    if subset and conversation.persona != 'chidi':
         suggestions.append('Explain ' + subset[0])
     if not rows:
         return Reply('I couldn’t match that topic. Try one word, such as “invoice”, or ask for the complete process list.',
@@ -170,7 +187,8 @@ def _browse(conversation, q, previous):
             'and how work begins. I’ll check your access before opening anything.']
     for index, pid in enumerate(subset, 1):
         title, _, handoff = available[pid]
-        info.append(f"{index}. {title} · {pid}" + (' · Source event' if handoff else ''))
+        code = '' if conversation.persona == 'chidi' else ' · ' + pid
+        info.append(f"{index}. {title}{code}" + (' · Source event' if handoff else ''))
     return Reply('\n'.join(info), state=dict(mode='browse', page=page, options=subset, search=search, automatic=automatic),
                  title=GROUP[conversation.persona] + ' processes', status='Process guide',
                  metrics=[metric('Matching processes', len(rows)), metric('From a source event', sum(available[p][2] for p in rows))],
@@ -190,30 +208,43 @@ def _explain(conversation, pid):
             parts.append(f'This step belongs to {guide["screen"]}. It follows the source record directly.')
         else:
             parts.extend([f'This begins from a saved record in {guide["screen"]}.', guide['action']])
-            suggestions.append('Track ' + pid)
-        related = {'F02': 'Show QuickBooks trial balance', 'F04': 'Check management accounts inputs',
+            if conversation.persona != 'chidi':
+                suggestions.append('Track ' + pid)
+        related = {'F02': 'Show QuickBooks trial balance', 'F04': 'Capture a reporting adjustment',
                    'F05': 'Generate management accounts', 'F06': 'Show QuickBooks balance sheet',
                    'F08': 'Show QuickBooks balance sheet', 'F10': 'Compare management accounts',
-                   'F11': 'Upload budget', 'F14': 'Generate business unit financials',
-                   'F15': 'Generate business unit financials', 'F19': 'Check business unit inputs',
-                   'F24': 'Generate business unit financials', 'F25': 'Generate business unit financials',
-                   'F26': 'Generate business unit financials', 'F28': 'Prepare an invoice',
-                   'F31': 'Show my invoices', 'F32': 'Show my invoices', 'F34': 'Prepare an invoice',
-                   'F36': 'Check cash forecast inputs', 'F37': 'Check cash forecast inputs',
-                   'F38': 'Show QuickBooks cash flow', 'F40': 'Review forecast scenarios',
-                   'F41': 'Show my invoices', 'F42': 'Start a forecast scenario', 'F43': 'Generate a cash forecast',
+                   'F11': 'Capture budget version', 'F14': 'Generate business unit financials',
+                   'F15': 'Generate business unit financials', 'F19': 'Allocate staff costs by headcount', 'F20': 'Prepare shared-service allocation',
+                   'F24': 'Build BU comparison', 'F25': 'Build BU comparison',
+                   'F26': 'Build BU comparison', 'F28': 'Client usage intake',
+                   'F31': 'Show contract register', 'F32': 'Show my invoices', 'F33': 'Show progress packets', 'F34': 'Prepare an invoice',
+                   'F27': 'Request restatement', 'F35': 'Request HR disclosure',
+                   'F36': 'Capture forecast scenario', 'F37': 'Capture forecast scenario',
+                   'F38': 'Capture forecast scenario', 'F40': 'Show forecast runs', 'F41': 'Show forecast runs',
+                   'F42': 'Roll forward forecast', 'F43': 'Show forecast runs', 'F45': 'Show contract register',
                    'P12': 'Complete a milestone', 'P17': 'Start planning', 'P18': 'Start planning',
                    'P21': 'Start planning', 'P25': 'Start planning', 'P27': 'Draft meeting minutes',
                    'P38': 'Draft meeting minutes', 'P54': 'Show open issues', 'P56': 'Request a change',
                    'P58': 'Show my work', 'P63': 'Check release readiness'}.get(pid)
         if related:
             suggestions.insert(0, related)
+    references = {
+        'F31': 'Show contract preparation #…',
+        'F41': 'Show forecast actuals for work #… in YYYY-MM',
+        'F43': 'Draft forecast report for run #…',
+        'F45': 'Draft contract terms from evidence #…',
+    }
+    if pid in references:
+        parts.append(f"To continue here, replace … with the record number in “{references[pid]}”.")
     if pid == 'P34':
         suggestions.insert(0, 'Complete a milestone')
         parts.append('PMO records completion and hands the billing evidence to Finance.')
     elif line and line in starts(conversation.persona):
         if line in dict(choices(conversation)):
-            suggestions.insert(0, 'Start ' + pid)
+            prompt = 'Start ' + pid
+            if conversation.persona == 'chidi':
+                prompt = line_request(conversation, prompt) or starts(conversation.persona)[line]
+            suggestions.insert(0, prompt)
             parts.append(f'To open the intake here, say “{starts(conversation.persona)[line]}”.')
         else:
             parts.append('This intake isn’t available for your current role and project access.')
@@ -273,7 +304,7 @@ def _tracker(conversation, pid, q, previous):
     else:
         text.insert(0, 'These are the latest handoffs I could verify against their source records.')
     suggestions = (['Next handoffs'] if more else []) + [f"Show handoff #{r['pk']}" for r in rows[:2]]
-    suggestions.append('Explain ' + pid if pid else 'Show all processes')
+    suggestions.append('Explain ' + pid if pid and conversation.persona != 'chidi' else 'Show all processes')
     return Reply('\n'.join(text), state=dict(mode='tracking', pid=pid, page=page, pin=digest(rows)),
                  title='Department handoffs', status='More to check' if more else 'Checked',
                  links=[link(f"Handoff #{r['pk']}", f"/work/{r['pk']}") for r in rows[:4]], suggestions=suggestions)

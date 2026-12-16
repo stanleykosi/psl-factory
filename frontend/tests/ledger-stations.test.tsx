@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+// 14 Dec 2026 (FL2 Ledger boards): the ledger line's two station pages (Check a transaction, Review the check) on the real read shapes of the
+// live-shaped mock (mock/ledger-source-live.mjs, scenarios 8101 to 8106): Chidi's working state, the check with its proof and confirm press
+// (two requests: the evidence, then the observation), the review with Approve and Send back (a reason only to send back), the page of the person
+// who confirmed it (Approve off, and why) and the read-only station after the work is done.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { setCsrfToken } from '@/api/client';
+import { ToastProvider } from '@/components';
+import { ledgerCommands, type Readback } from '@/features/ledger-source/labels';
+import { LedgerStations } from '@/features/finance/ledger-stations/LedgerStations';
+import { confirmHeld, decideHeld, stationOf, working } from '@/features/finance/ledger-stations/model';
+import { StationViewContext } from '@/features/stations/viewing';
+import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
+
+// @ts-expect-error plain ESM module without type declarations
+import { ledgerLive, resetLedgerLive } from '../mock/ledger-source-live.mjs';
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const readOf = (id: number) => (ledgerLive({ method: 'get', url: new URL(`http://m.local/api/v1/work/${id}/incumbent-reference`), persona: 'finance_lead' }) as [number, Readback])[1];
+let fetchStub: ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>>;
+const posts = () => fetchStub.mock.calls.filter(([r]) => r.method === 'POST').map(([r]) => ({ path: new URL(r.url).pathname, request: r }));
+const bodies = async () => Promise.all(posts().filter((p) => p.request.headers.get('content-type')?.startsWith('application/json')).map(async (p) => ({ path: p.path, body: JSON.parse(await p.request.clone().text()) as Record<string, unknown> })));
+
+beforeEach(() => {
+  resetScopedWriteLocks();
+  resetLedgerLive();
+  setCsrfToken('t');
+  fetchStub = vi.fn(async (request: Request) => {
+    if (request.method === 'POST' && /incumbent-evidence$/.test(new URL(request.url).pathname)) return json(201, { id: 77 });
+    return json(201, { id: 5 });
+  });
+  vi.stubGlobal('fetch', fetchStub);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function page(id: number, station: string, patch: Partial<Readback> = {}) {
+  const readback = { ...readOf(id), ...patch } as Readback;
+  const ctx = { workId: id, caseId: `00000000-0000-4000-8000-00000000${id}`, revision: readback.expected_revision, caseRevision: readback.case_revision, state: 'action_needed' as const };
+  render(
+    <ToastProvider>
+      <StationViewContext.Provider value={station}>
+        <LedgerStations readback={readback} ctx={ctx} commands={ledgerCommands(readback, ctx)} reload={async () => null} onAccessLost={() => undefined} />
+      </StationViewContext.Provider>
+    </ToastProvider>,
+  );
+  return readback;
+}
+const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
+
+describe('the ledger line’s Check a transaction station', () => {
+  it('draws the reference, the four answers and a confirm button that is off until the answer and the proof are given', async () => {
+    page(8102, 'observe');
+    expect(screen.getByText('Chidi’s check · change anything')).toBeTruthy();
+    expect(screen.getByText('What you saw in QuickBooks')).toBeTruthy();
+    expect(screen.getAllByRole('radio').map((n) => n.textContent)).toEqual(['Found', 'Not found', 'Unknown', 'More than one']);
+    expect(screen.getByText(/Who may post in QuickBooks/)).toBeTruthy();
+    const confirm = button('Confirm what I saw');
+    expect(confirm.disabled).toBe(true);
+    expect(screen.getByText('Say what you saw in QuickBooks.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Found' }));
+    expect(screen.getByText('Attach a PNG or PDF of what you saw.')).toBeTruthy();
+    expect(button('Confirm what I saw').disabled).toBe(true);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('confirming records the evidence first, then the observation with the proof', async () => {
+    const r = page(8102, 'observe');
+    fireEvent.click(screen.getByRole('radio', { name: 'Found' }));
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['%PDF'], 'proof.pdf', { type: 'application/pdf' })] } });
+    await waitFor(() => expect(button('Confirm what I saw').disabled).toBe(false));
+    fireEvent.click(button('Confirm what I saw'));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    const [evidence] = await bodies();
+    expect(evidence.path).toMatch(/incumbent-evidence$/);
+    expect(evidence.body).toMatchObject({ kind: 'quickbooks_verification', case_revision: r.case_revision, value: { state: 'found', source_reference: r.source.source_reference } });
+    expect(posts()[1].path).toBe('/api/v1/work/8102/incumbent-reference/observations');
+  });
+
+  it('while Chidi has not captured the reference it is the working state, with no button', () => {
+    page(8101, 'observe', { lineage_id: null });
+    expect(screen.getByText('Chidi is reading the reference')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm what I saw' })).toBeNull();
+  });
+
+  it('after the check is confirmed the station is read only and says what was seen', () => {
+    page(8103, 'observe');
+    expect(screen.queryByRole('button', { name: 'Confirm what I saw' })).toBeNull();
+    expect((screen.getByRole('radio', { name: 'Found' }) as HTMLButtonElement).getAttribute('aria-checked')).toBe('true');
+  });
+});
+
+describe('the ledger line’s Review the check station', () => {
+  it('Approve needs no reason; Send back needs one', async () => {
+    const r = page(8103, 'review', { review_evidence: [{ id: 71, version: 1, kind: 'quickbooks_verification' }] });
+    expect(screen.getByText('What you are reviewing · read only')).toBeTruthy();
+    expect(screen.getByText('You didn’t confirm it')).toBeTruthy();
+    expect(button('Approve').disabled).toBe(false);
+    expect(button('Send back').disabled).toBe(true);
+    expect(screen.getByText('Write a reason to send it back.')).toBeTruthy();
+    fireEvent.click(button('Approve'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect((await bodies())[0].body).toMatchObject({ action: 'review', verdict: 'approve', check_id: r.check_id, evidence_id: 71, reason: '' });
+  });
+
+  it('with more than one piece of evidence nothing is chosen for the person', async () => {
+    page(8103, 'review');
+    expect(button('Approve').disabled).toBe(true);
+    expect(screen.getByText('Choose the evidence you reviewed against.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /QuickBooks verification/ }));
+    expect(button('Approve').disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText(/Reason, needed only if you send it back/), { target: { value: 'The amounts differ.' } });
+    expect(button('Send back').disabled).toBe(false);
+    fireEvent.click(button('Send back'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect((await bodies())[0].body).toMatchObject({ verdict: 'reject', evidence_id: 71, reason: 'The amounts differ.' });
+  });
+
+  it('the person who confirmed it sees the same page with Approve off and why', () => {
+    page(8104, 'review');
+    expect(screen.getByText(/You confirmed it\. You can’t review your own confirmation\./)).toBeTruthy();
+    expect(button('Approve').disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Send back' })).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('a reviewed and verified reference is read only', () => {
+    page(8106, 'review');
+    expect(screen.getByText('APPROVED')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+});
+
+describe('the ledger station rules', () => {
+  it('knows the station from the stage, the working state and why a press is held', () => {
+    expect(stationOf(readOf(8102))).toBe('observe');
+    expect(stationOf(readOf(8103))).toBe('review');
+    expect(working({ ...readOf(8101), lineage_id: null })).toBe(true);
+    expect(confirmHeld(readOf(8102), '', null)).toBe('Say what you saw in QuickBooks.');
+    expect(confirmHeld(readOf(8102), 'found', null)).toBe('Attach a PNG or PDF of what you saw.');
+    expect(confirmHeld(readOf(8102), 'found', new File(['x'], 'a.png'))).toBeNull();
+    const r = readOf(8103);
+    expect(decideHeld(r, 'approve', String(r.review_evidence[0].id), '')).toBeNull();
+    expect(decideHeld(r, 'reject', String(r.review_evidence[0].id), '  ')).toBe('Write a reason to send it back.');
+    expect(decideHeld(r, 'approve', '', '')).toBe('Choose the evidence you reviewed against.');
+  });
+});

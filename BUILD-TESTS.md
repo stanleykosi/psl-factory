@@ -46,6 +46,22 @@ The 55-test upgrade group passed, including both PMO histories, conversation acc
 
 **Investigated failures.** An initial combined backend run missed the tracked coverage baseline and an invoice test found no eligible job on one check. Restoring the baseline resolved both coverage tests. The invoice case passed alone and with its 35-test group. The original frontend passed 6,449 checks. After the upstream merge two Git-based assertions failed because the isolated copy lacked repository history. Restoring the historical fixture reference and matching the forecast, work item and workspace trees to the upstream revision restored both affected suites, 341 checks. No assertion was skipped.
 
+## 16 December 2026 · Finance journeys
+
+The earlier serial page expectations failed against concurrent QuickBooks reads. Railway flow09 passed the corrected offset, currency, throttle and fallback tests. Flow10 passed 17 tests including the Finance Lead signing opportunity, receipt evidence and dialogue.
+
+Railway PostgreSQL flow01–05 verified a single pack request through four separately approved workbooks with cell checks, forecast review through delivery and partial matching, reviewed income export into accounting, milestone invoice review, and payment evidence through allocation. The first forecast run misclassified review notes. The corrected run passed. Synthetic records, no production approvals.
+
+The production Finance Lead saw six start choices. A plain-language request for November debt flagged three missing inputs. The December forecast flagged two. Both produced private incomplete workbooks. Switching from forecast to invoices exposed an incorrect workspace selection. End-to-end approval tests use isolated synthetic projects.
+
+## 16 December 2026 · Finance chat execution
+
+The Finance Lead in-app walkthrough submitted Start F01 through Start F45. Among 44 timed starts the median was 1.03 s and the highest was 10.77 s. F27 was inspected separately. These measurements include forms and source holds. They exclude completion of independent decisions.
+
+Railway PostgreSQL fly09 passed 72 tests including all 45 start commands through assistant.reserve in one conversation. The production in-app check read November QuickBooks, reported six missing inputs, downloaded and copied an incomplete management workbook and stopped invoice preparation before confirmation.
+
+Railway isolated PostgreSQL fly04 passed 79 tests across 11 modules including the 45-guide conversation, native forecast and contract journeys, HR handoffs, adjustments, restatements and model fixtures. These are separate from live production tests.
+
 ## 16 December 2026 · Finance conversations and month-end preparation
 
 The same six mobile prompts took 32.97 seconds combined after narrowing register and history reads, down from 275.21 seconds in the slow run. Times are browser observations, not a service guarantee. A changed-month test exposed an inherited comparison date. The subsequent seven-module Railway run passed 99 tests including November then October, with September as the second comparison baseline. Unchanged statements can reuse an explanation after a mixed-age read only when every input now has a complete cache hit.

@@ -14,6 +14,28 @@ from tests.process_role_helpers import role_accounts
 
 
 class ProcessMapTests(SimpleTestCase):
+    def test_finance_outputs_cover_all_sources_without_hidden_review_gates(self):
+        from apps.workflows import native_stations
+        from apps.workflows.process_triggers import TRIGGERS
+        from apps.core.factory_api.intake import STARTS
+        # A dependency map, not an assertion that starting a report runs every branch.
+        paths = {
+            'accounts': set(range(1, 14)) | {33},
+            'units': set(range(14, 28)) | {3, 4, 9, 11, 35, 44},
+            'receivables': {2, 30, 32},
+            'forecast': set(range(36, 44)) | {32},
+            'invoice': {28, 29, 30, 31, 33, 34, 45},
+            'collections': {30, 32, 41},
+        }
+        catalogue = guide.catalogue('chidi')
+        covered = {f'F{i:02d}' for path in paths.values() for i in path}
+        self.assertEqual(covered, set(catalogue))
+        direct = {pid for pid, (_, _, event) in catalogue.items() if event}
+        self.assertEqual(direct, set(TRIGGERS).intersection(covered))
+        self.assertTrue(direct <= native_stations.no_handoff_processes())
+        for pid in covered - direct:
+            self.assertIn(catalogue[pid][1], STARTS, pid)
+
     def test_each_process_is_in_one_role_and_the_current_source_scope(self):
         self.assertEqual(set(guide.catalogue('chidi')), {f'F{x:02d}' for x in range(1, 46)})
         self.assertEqual(set(guide.catalogue('tola')), {f'P{x:02d}' for x in range(1, 64)})

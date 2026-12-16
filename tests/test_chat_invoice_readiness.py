@@ -72,6 +72,10 @@ class InvoiceReadiness(TestCase):
     def test_signing_is_ready_not_a_completed_milestone_and_cancel_does_not_start(self):
         initial = self.ask(ready.QUESTION)
         self.assertIn('Contract signed', initial.answer)
+        from apps.agents.chat_dialogue import _facts
+        billing = _facts(self.room, '', 'invoice')
+        self.assertIn('NGN 6,237,000.00', ' '.join(billing['ready_to_bill']))
+        self.assertEqual(billing['matching_or_recent'], [])
         self.assertIn('NGN 6,237,000.00', initial.answer)
         self.assertIn('Planned end ' + ready.say_day(self.start + timedelta(days=32)), initial.answer)
         self.assertNotIn('Designs approved', initial.answer)

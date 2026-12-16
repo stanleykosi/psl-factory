@@ -112,6 +112,7 @@ RECOVERY = {
 }
 OPERATIONS = {
     **INFORMATION,
+    'export_income': r'export (?:the |this )?(?:reviewed )?income (?:schedule )?adjustment',
     'observe': '(?:record|supply|add) (?:the |a |this )?ledger observation',
     'recheck_ledger': 'recheck (?:the |this )?ledger (?:reference|investigation|check)',
     'restart_ledger': 'restart (?:the |this )?ledger (?:reference|investigation|check)',
