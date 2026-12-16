@@ -1,4 +1,4 @@
-"""Allow a model to offer a blank authorised form, never to answer one."""
+"""Let the model choose an authorised form. Only the actor supplies values."""
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from . import assistant, chat_lines, chat_reports
@@ -67,8 +67,8 @@ def schema(conversation):
 
 
 def propose(conversation, question, key, **kwargs):
-    # Deliberately discard the utterance, including any command, inline fields or pasted document.
-    # Only a later, actor-authored turn can answer the native form.
+    # Discard all model arguments except the target.
+    # A later, actor-authored turn must confirm the native proposal.
     target = kwargs.get('target')
     if set(kwargs) != {'target'} or type(target) is not str or target not in _targets(conversation):
         raise ValidationError('Choose a currently available Finance form.')
@@ -82,7 +82,12 @@ def propose(conversation, question, key, **kwargs):
         return 'reports', chat_reports._choice({'action': 'readiness'}, key)
     if target in chat_reports.TITLES:
         return 'reports', chat_reports._period({'kind': target, 'action': 'readiness'}, key)
-    reply = chat_lines.handle(conversation, '', {}, key, hint={'action': 'start', 'line': target})
+    hint = {'action': 'start', 'line': target}
+    if target == chat_lines.INVOICE and len(question) <= 500 and not any(c in question for c in '\r\n;='):
+        # Only the actor's own short sentence can identify an authorised project and billing basis.
+        # Never feed the utterance into command parsing or let model arguments supply fields.
+        hint['billing_request'] = question
+    reply = chat_lines.handle(conversation, '', {}, key, hint=hint)
     if reply is None or reply.work_id or reply.state.get('flow') not in (None, 'start'):
         raise ValidationError('Please open the Finance form again.')
     return 'lines', reply

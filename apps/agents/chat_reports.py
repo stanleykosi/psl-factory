@@ -232,7 +232,7 @@ def _choose_workspace(conversation, request, previous, question, key):
         search = re.sub(r'^(?:use|choose|pick)\s+(?:the )?', '', q)
     # Never silently substitute another case when a workspace was explicitly requested.
     if search and search not in ('please', 'instead'):
-        filtered = cases.filter(title__iexact=search)
+        filtered = cases.filter(Q(title__iexact=search) | Q(rfpcase__reference__iexact=search))
         matching = list(filtered[:2])
         if len(matching) == 1:
             return matching[0]
@@ -268,7 +268,10 @@ def _choose_workspace(conversation, request, previous, question, key):
     shown = items[:8]
     choices = [str(c.pk) for c in shown]
     intro = ('I couldn’t match that workspace. ' if search else '') + 'Which Finance workspace should I use?'
-    rows = [f'{i}. {_label(c)}' for i, c in enumerate(shown, 1)]
+    from apps.pmo.rfp_models import RFPCase
+    bids = dict(RFPCase.objects.filter(case__in=shown).values_list('case_id', 'reference'))
+    rows = [f'{i}. {_label(c)}' + (f' · {bids[c.pk]}' if bids.get(c.pk) else '')
+            for i, c in enumerate(shown, 1)]
     note = '\n\nYou can also type a workspace name.' if len(items) > 8 else ''
     return Reply(intro + '\n\n' + '\n'.join(rows) + note, title=TITLES[request['kind']],
                  state=_context(request, key, 'workspace', choices=choices),

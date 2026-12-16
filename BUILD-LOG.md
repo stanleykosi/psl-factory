@@ -1,5 +1,9 @@
 # Build progress log
 
+## 16 December 2026 · Finance journeys
+
+Compared the live Finance Lead launcher with chat. Added shared report choices, named pack follow-ups, separate income export confirmation and protection against invoice questions being absorbed by a prior forecast.
+
 ## 16 December 2026 · Finance chat execution
 
 Merged the three new Finance station pages, added their chat checks and aligned the inventory form title with the saved schedule kind.

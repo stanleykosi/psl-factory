@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 16 December 2026 · Finance journeys
+
+The production Finance Lead saw six start choices. A plain-language request for November debt flagged three missing inputs. The December forecast flagged two. Both produced private incomplete workbooks. Switching from forecast to invoices exposed an incorrect workspace selection. End-to-end approval tests use isolated synthetic projects.
+
 ## 16 December 2026 · Finance chat execution
 
 The Finance Lead in-app walkthrough submitted Start F01 through Start F45. Among 44 timed starts the median was 1.03 s and the highest was 10.77 s. F27 was inspected separately. These measurements include forms and source holds. They exclude completion of independent decisions.

@@ -1,5 +1,9 @@
 ## 16 December 2026 · Finance conversations and month-end preparation
 
+## 16 December 2026 · Finance journeys
+
+Use the six-outcome checklist. The in-app Finance Lead test reached incomplete private drafts for receivables and forecast. The Surelinks proposal was cancelled before creation. Reconcile all real approvals and receipts separately.
+
 ## 16 December 2026 · Finance chat execution
 
 Production Finance Lead access blocked budget capture, shared-service allocation and forecast capture. No permissions were added. Check for prepared inputs and obtain the responsible person’s decision before release.

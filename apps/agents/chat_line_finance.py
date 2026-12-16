@@ -1,5 +1,6 @@
 """Read and review the scoped, native Finance packets on active work."""
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 
 from apps.core.factory_api import assets, business_units, forecasting, ledger, reviews, schedule_work
 from apps.documents.contracts import digest
@@ -126,9 +127,65 @@ def describe(f, line, panel):
         return ('approve', 'return', 'revoke') if panel['review_subjects'] else []
 
 
+def _exportable(panel):
+    if not panel['can_export'] or not panel['income']:
+        return {}
+    exported = {row['kind'] for row in panel['exports']}
+    choices = {}
+    for kind in ('additive', 'reclassification'):
+        rows = [row for row in panel['income']['rows'] if row['relationship'] == kind]
+        if kind not in exported and rows and all(row['adjustment_lines'] for row in rows):
+            choices[kind] = [entry for row in rows for entry in row['adjustment_lines']]
+    return choices
+
+
+def _income_export(f, panel):
+    if not panel['can_export']:
+        raise Unavailable('An approved income schedule and adjustment access are required. Check the current schedule.')
+    choices = _exportable(panel)
+    if not choices:
+        if panel['exports']:
+            return _export_receipt(f, panel['exports'], 'The export is already recorded.')
+        raise Unavailable('No additive or reclassification rows have complete adjustment lines. '
+                          'A breakdown of income alone does not create a new adjustment.')
+    kind = f.choose('export_kind', 'Reporting adjustment', [
+        (name, f'{name.capitalize()} · {len(lines)} account lines') for name, lines in choices.items()])
+    lines = choices[kind]
+    if len(lines) > 100:
+        raise Unavailable('The selected adjustment exceeds 100 lines. Check the source schedule before exporting.')
+    f.facts.append(('Reviewed schedule', f"#{panel['schedule_id']} · review #{panel['review_id']}"))
+    f.facts.extend((entry['account'], entry['amount']) for entry in lines)
+    body = dict(**versions(panel), action='export_adjustment', schedule_id=panel['schedule_id'], kind=kind,
+                evidence_id=proof(f, panel['evidence'], kind='finance_adjustment'))
+    f.confirm('Confirm income export', [digest(panel), body],
+              'I’ll create a reporting adjustment from this reviewed schedule. It needs a separate Finance review '
+              'before mapping. No ledger entry will be posted.')
+    work_id = f.state['work_id']
+    with transaction.atomic():
+        saved = invoke(f.actor, schedule_work.command, work_id, body=body)
+        latest = invoke(f.actor, schedule_work.detail, work_id)
+        receipts = [row for row in latest['exports'] if row['id'] == saved['record_id'] and row['kind'] == kind]
+        if len(receipts) != 1 or latest['schedule_id'] != panel['schedule_id']:
+            raise Unavailable('I could not verify the export against this schedule. Reopen the current version.')
+    return _export_receipt(f, receipts, 'The schedule export is recorded. No ledger entry was posted.')
+
+
+def _export_receipt(f, rows, message):
+    suggestions = []
+    for row in rows:
+        pk = row['adjustment_id']
+        message += f"\n{row['kind'].capitalize()} · export #{row['id']} · reporting adjustment #{pk}"
+        suggestions.append(f'Review reporting adjustment #{pk}')
+    result = recorded(f, message + '\nCheck the separate Finance decision before mapping.', suggestions=suggestions)
+    result.refresh = False
+    return result
+
+
 def finance_step(f, action, line):
     panel = f.read(READ[line], f.state['work_id'])
     options = describe(f, line, panel)
+    if line == SCHEDULES and action == 'export_income':
+        return _income_export(f, panel)
     if line == LEDGER and action in ('observe', 'restart_ledger', 'recheck_ledger'):
         return ledger_step(f, action, panel)
     if action == 'preview':
@@ -137,6 +194,11 @@ def finance_step(f, action, line):
         station = {ASSETS: 'fixed asset', SCHEDULES: 'schedule', FORECAST: 'forecast'}.get(line)
         if station:
             suggestions.append(f"Show {station} stations for work #{f.state['work_id']}")
+        if line == SCHEDULES:
+            if _exportable(panel):
+                suggestions.append(f"Export income adjustment for work #{f.state['work_id']}")
+            for export in panel['exports']:
+                suggestions.append(f"Show reporting adjustment #{export['adjustment_id']}")
         if line == FORECAST and panel['result'] and panel['result']['periods']:
             month = panel['result']['periods'][0]['month']
             suggestions.append(f"Show forecast actuals for work #{f.state['work_id']} in {month}")

@@ -1,5 +1,9 @@
 # Build decisions
 
+## 16 December 2026 · Finance journeys
+
+Use the six business outcomes as acceptance criteria. Keep process shortcuts for diagnostics only. Native evidence and independent decisions determine completion. Preserve a named billing basis from the current user sentence without accepting model-supplied form fields.
+
 ## 16 December 2026 · Finance chat execution
 
 Free-form questions can use the workflow lookup to inspect inputs and required decisions without assigning a scripted answer. A procedure description is never a receipt.

@@ -362,6 +362,19 @@ class WeeklyJourney(TestCase):
 
 
 class InvoiceJourney(TransactionTestCase):
+    def test_model_selected_intake_retains_the_customer_and_basis_but_never_confirms(self):
+        from apps.agents.chat_finance_proposals import propose
+        fixture = factory_helpers.fixture(start=False)
+        actor, case = fixture['actor'], fixture['case']
+        room = conversation(actor, case, 'chidi')
+        question = f'{case.title} finished their milestone. Can you get their bill ready for me?'
+        _, proposal = propose(room, question, str(uuid4()), target=INVOICE)
+        self.assertEqual(proposal.state.get('asking'), 'confirm', proposal.answer)
+        self.assertEqual(proposal.state['values']['mode'], 'completion')
+        _, ambiguous = propose(room, 'They signed but is the milestone complete?', str(uuid4()), target=INVOICE)
+        self.assertEqual(ambiguous.state['asking'], 'mode')
+        self.assertFalse(FactoryWork.objects.exists())
+
     def test_exact_milestone_to_invoice_review_requires_each_human_action(self):
         fixture = factory_helpers.fixture(start=False)
         actor, case = fixture['actor'], fixture['case']

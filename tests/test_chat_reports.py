@@ -380,6 +380,45 @@ class ReportChatTests(TestCase):
         self.assertFalse(ReportAction.objects.exists())
 
     @patch.object(language, 'today_local', return_value=date(2026, 2, 10))
+    def test_one_month_end_request_through_four_independent_approvals(self, _):
+        self.finances()
+        self.bills()
+        self.cash_plan()
+        plan = self.ask('Can you put together our month-end pack for January 2026?')
+        started = self.ask(chat.pack.CONFIRM, plan)
+        self.assertEqual(ReportPreparation.objects.count(), 4)
+        for _ in range(4):
+            self.assertTrue(preparation.process())
+        for kind, month, sheet, cell, amount in [
+                ('accounts', '2026-01', 'Income statement', 'H27', '0.65'),
+                ('units', '2026-01', 'Income stat', 'U14', '650'),
+                ('receivables', '2026-01', 'SUMMARY', 'B168', '650'),
+                ('forecast', '2026-02', 'Sheet1', 'F35', '600')]:
+            with self.subTest(kind=kind):
+                status = self.ask(chat.pack.CHECK, started)
+                title = chat.TITLES[kind]
+                draft = self.ask('Open ' + title, status)
+                self.assertEqual(draft.state.get('period'), month, draft.answer)
+                self.assertEqual(draft.state.get('status'), 'draft', draft.answer)
+                note = self.ask('Submit for review', draft)
+                summary = self.ask('Checked the underlying records and reconciled the amounts.', note)
+                sent = self.ask('Confirm submission', summary)
+                self.assertEqual(sent.state['status'], 'submitted')
+                lead = self.supervisor
+                view = self.ask(f'Show {title} for {language.month_label(month)}', conversation=lead)
+                check = self.ask('Approve this report because I checked the supporting records', view, conversation=lead)
+                approved = self.ask('Confirm approval', check, conversation=lead)
+                self.assertEqual(approved.state.get('status'), 'approved', approved.answer)
+                filename, content = chat.download(lead, approved.state)
+                self.assertIn('approved', filename)
+                self.assertEqual(Book(content).value(sheet, cell), Decimal(amount))
+                for _ in range(4):
+                    if not preparation.process():
+                        break
+        self.assertEqual(ReportEdition.objects.count(), 4)
+        self.assertEqual(ReportAction.objects.filter(action='approved').count(), 4)
+
+    @patch.object(language, 'today_local', return_value=date(2026, 2, 10))
     def test_month_end_pack_preparation_and_progress(self, _):
         from apps.agents.chat_operations import _route
         prompt = 'Prepare the month-end pack'

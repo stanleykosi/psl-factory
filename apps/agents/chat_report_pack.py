@@ -17,6 +17,15 @@ CHECK = 'Check pack status'
 STAGES = ('pack', 'pack_month', 'pack_workspace')
 
 
+def _selection(q):
+    # A pack's forecast belongs to the following month. Keep that period when opening by name.
+    for i, title in enumerate(TITLES.values()):
+        if re.fullmatch(r'(?:(?:open|show|show me|inspect|view) )?(?:the )?' +
+                        re.escape(language.text(title)) + r'(?: report)?(?: please)?', q):
+            return i
+    return language.selection(q, len(TITLES))
+
+
 def matches(question, previous):
     q = language.text(question)
     stage = previous.get('stage')
@@ -30,7 +39,7 @@ def matches(question, previous):
         return language.selection(q, len(previous['choices'])) is not None or q.startswith('workspace ')
     return (q in (CONFIRM.lower(), CHECK.lower(), 'status', 'check again', 'refresh the pack',
                   'start the pack', 'yes', 'go ahead', 'what is missing', "what's missing")
-            or language.selection(q, len(TITLES)) is not None)
+            or _selection(q) is not None)
 
 
 def _rows(actor, case, month):
@@ -97,9 +106,9 @@ def _show(case, month, rows, key, note=''):
                      'Existing work stays in place. Nothing will be submitted or approved. '
                      f'Say “{CONFIRM}” to start.')
         suggestions.insert(0, CONFIRM)
-    lines.append('Choose a report number to inspect the inputs, open its draft or check the next step.')
+    lines.append('Name a report to inspect the inputs, open its draft or check the next step.')
     return Reply('\n\n'.join(lines), title='Month-end pack', status='Review preparation' if count else 'Pack status',
-                 suggestions=suggestions + ['Report 1', 'Report 3'],
+                 suggestions=suggestions + ['Open ' + title for title in TITLES.values()],
                  state=dict(stage='pack', case_id=str(case.pk), period=month, pack_rows=rows, key=str(key)))
 
 
@@ -140,7 +149,7 @@ def handle(conversation, question, previous, key):
     new = language.has(PACK, q)
     if not new and previous.get('stage') == 'pack':
         case = chat._workspace(conversation, previous['case_id'])
-        selected = language.selection(q, len(TITLES))
+        selected = _selection(q)
         if selected is not None:
             return _open(conversation, case, previous['pack_rows'][selected], key)
         if q == CONFIRM.lower():

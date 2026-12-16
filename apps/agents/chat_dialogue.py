@@ -24,6 +24,8 @@ Separate snapshots from activity. Equal balances show zero net change only. A cl
 ageing, recurrence, data quality or cause needs independent evidence. Cite the dates and scope of the
 observations. When several explanations fit, say what evidence would distinguish them. Never invent
 a likely cause or imply that you checked transactions when you only read closing totals.
+Use Start work for the main choices. Supporting processes are conditional steps, not extra launch options.
+Use ordinary business names. Never ask the user to remember internal process IDs or type a numbered command.
 Do not narrate tool use or give canned introductions. Use the space needed. Never patronise.
 Use the smallest set of tools that answers the question. Stop when the evidence is sufficient.
 The work tool already checks assignments, line status, invoices and report gaps across the user's workspaces.
@@ -120,6 +122,11 @@ def freeform(conversation, name, active, state, question):
     if state.get('attachments') or state.get('asking') or re.search(
             r'\b(?:payroll|staff costs?|work #?\d+|invoice #?\d+|psl.inv|upload|attach\w*|download|export)\b|[;\n@]', question, re.I):
         return False
+    if (active == 'reports' and name in ('lines', 'reports') and state.get('stage') not in ('note', 'confirm')
+            and qb.has('invoices?|payments?|milestones?', q)
+            and not qb.has('reports?|workbooks?|forecasts?|receivables?|inputs?|ledger|source|template', q)
+            and ('?' in question or qb.has('switch|instead', q))):
+        return True
     if name == 'books':
         if qb.has(qb.INSPECT, q) and qb.has(r'files?|attachments?|documents?', q):
             return False
@@ -254,6 +261,13 @@ class Session:
         for index, row in enumerate(turns):
             op = row.operation
             state = op.get('state', {})
+            # A topic label orients follow-ups without exposing the form, its values or a record ID.
+            if not term and index < 4 and op.get('tool') == 'lines' and not op.get('files'):
+                from .chat_line_inputs import catalogue
+                label = catalogue('chidi').get(state.get('line'))
+                if label:
+                    history.append(dict(earlier_topic=label, detail='Check current records before inferring progress.'))
+                continue
             # Never pass file contents, invoice names, form answers, approval reasons or private uploads.
             if op.get('tool') not in ('guidance', 'books', 'reports', 'briefing') or op.get('files'):
                 continue
@@ -373,7 +387,9 @@ class Session:
             from . import chat_processes
             catalogue = chat_processes.catalogue(self.c.persona)
             if not args.get('process'):
-                return {pid: record[0] for pid, record in catalogue.items()}
+                from . import chat_lines
+                return {'Start work': chat_lines.finance_starts(self.c, chat_lines.choices(self.c)),
+                        'Process directory': {pid: record[0] for pid, record in catalogue.items()}}
             pid = args['process']
             if pid not in catalogue:
                 raise ValueError

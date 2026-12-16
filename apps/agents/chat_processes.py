@@ -178,7 +178,7 @@ def _browse(conversation, q, previous):
         suggestions.append('Next page')
     if page:
         suggestions.append('Previous page')
-    if subset:
+    if subset and conversation.persona != 'chidi':
         suggestions.append('Explain ' + subset[0])
     if not rows:
         return Reply('I couldn’t match that topic. Try one word, such as “invoice”, or ask for the complete process list.',
@@ -187,7 +187,8 @@ def _browse(conversation, q, previous):
             'and how work begins. I’ll check your access before opening anything.']
     for index, pid in enumerate(subset, 1):
         title, _, handoff = available[pid]
-        info.append(f"{index}. {title} · {pid}" + (' · Source event' if handoff else ''))
+        code = '' if conversation.persona == 'chidi' else ' · ' + pid
+        info.append(f"{index}. {title}{code}" + (' · Source event' if handoff else ''))
     return Reply('\n'.join(info), state=dict(mode='browse', page=page, options=subset, search=search, automatic=automatic),
                  title=GROUP[conversation.persona] + ' processes', status='Process guide',
                  metrics=[metric('Matching processes', len(rows)), metric('From a source event', sum(available[p][2] for p in rows))],
@@ -207,7 +208,8 @@ def _explain(conversation, pid):
             parts.append(f'This step belongs to {guide["screen"]}. It follows the source record directly.')
         else:
             parts.extend([f'This begins from a saved record in {guide["screen"]}.', guide['action']])
-            suggestions.append('Track ' + pid)
+            if conversation.persona != 'chidi':
+                suggestions.append('Track ' + pid)
         related = {'F02': 'Show QuickBooks trial balance', 'F04': 'Capture a reporting adjustment',
                    'F05': 'Generate management accounts', 'F06': 'Show QuickBooks balance sheet',
                    'F08': 'Show QuickBooks balance sheet', 'F10': 'Compare management accounts',
@@ -239,7 +241,10 @@ def _explain(conversation, pid):
         parts.append('PMO records completion and hands the billing evidence to Finance.')
     elif line and line in starts(conversation.persona):
         if line in dict(choices(conversation)):
-            suggestions.insert(0, 'Start ' + pid)
+            prompt = 'Start ' + pid
+            if conversation.persona == 'chidi':
+                prompt = line_request(conversation, prompt) or starts(conversation.persona)[line]
+            suggestions.insert(0, prompt)
             parts.append(f'To open the intake here, say “{starts(conversation.persona)[line]}”.')
         else:
             parts.append('This intake isn’t available for your current role and project access.')
@@ -299,7 +304,7 @@ def _tracker(conversation, pid, q, previous):
     else:
         text.insert(0, 'These are the latest handoffs I could verify against their source records.')
     suggestions = (['Next handoffs'] if more else []) + [f"Show handoff #{r['pk']}" for r in rows[:2]]
-    suggestions.append('Explain ' + pid if pid else 'Show all processes')
+    suggestions.append('Explain ' + pid if pid and conversation.persona != 'chidi' else 'Show all processes')
     return Reply('\n'.join(text), state=dict(mode='tracking', pid=pid, page=page, pin=digest(rows)),
                  title='Department handoffs', status='More to check' if more else 'Checked',
                  links=[link(f"Handoff #{r['pk']}", f"/work/{r['pk']}") for r in rows[:4]], suggestions=suggestions)

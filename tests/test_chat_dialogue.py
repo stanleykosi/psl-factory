@@ -83,6 +83,22 @@ class DialogueChatTests(TestCase):
         self.assertEqual(seen, set(range(1, 46)))
         self.assertEqual(FactoryWork.objects.count(), before)
 
+    def test_discovery_uses_the_launcher_and_switching_topics_drops_the_report(self, _today):
+        from apps.agents import chat_lines
+        from apps.core.factory_api.intake import report_choices
+        entries = chat_lines.finance_starts(self.chat, chat_lines.choices(self.chat))
+        self.assertEqual(entries[:4], report_choices(self.lead))
+        self.assertEqual(len(entries), 6)
+        menu = self.ask('What can I start?')['result']
+        for row in entries:
+            self.assertIn(row['title'], menu['answer'])
+        self.assertNotRegex(menu['answer'], r'F[0-9]{2}')
+        from apps.agents import chat_reports
+        question = 'Switch to the invoices. Did the client pay for signing? Check what we can bill next.'
+        state = dict(stage='draft', kind='forecast', period='2026-12')
+        self.assertFalse(chat_reports.matches(self.chat, question, state))
+        self.assertTrue(chat_dialogue.freeform(self.chat, 'lines', 'reports', state, question))
+
     def test_model_can_offer_but_not_fill_a_private_intake(self, _today):
         with patch('adapters.openrouter.chat_step', side_effect=[
                 call('prepare_work', target='new_forecast')]):

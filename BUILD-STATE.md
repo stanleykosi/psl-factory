@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 16 December 2026 · Finance journeys
+
+Four reports and two billing choices are visible in production. See docs/runbooks/finance-chat-coverage.md for ownership, conditional branches and required evidence. Native report preparations and source workflows have independent receipts.
+
 ## 16 December 2026 · Finance chat execution
 
 Chidi can open the same fixed asset, schedule and forecast checks as the work page. Recording an inspection requires the current work revision and explicit confirmation.

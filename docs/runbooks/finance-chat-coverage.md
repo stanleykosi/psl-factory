@@ -2,6 +2,21 @@
 
 Source review at cebe7a438. This is a checklist for live verification. No row certifies a successful production run. The historical names come from reference/08-agent-architecture/process-agent-assignments.json. Current entry points come from apps/workflows/factory_processes.py and process_triggers.py.
 
+## Acceptance by outcome
+
+The signed-in Finance Lead sees six choices on Start work. Start with a business question. Follow the resulting evidence through review, independent decisions and receipt. An incomplete download verifies only a private draft. Process numbers below are audit references.
+
+| Goal | What must join | Condition to verify |
+| --- | --- | --- |
+| Close the month | Ledger and trial balance, adjustments, mapping, notes, assets, schedules, performance and budget (F01–13), earned work (F33) | Reconcile dated sales, pay, expenses, position, cash and budget. Check the approved workbook. QuickBooks access alone cannot confirm manual evidence. |
+| Explain unit results | Company controls, revenue, direct and shared costs, payroll, headcount, allocation, performance, scope changes (F14–27), HR disclosure (F35), attribution (F44) | Reconcile totals and review the allocation basis. HR starts restricted payroll work. Reopening history is conditional. |
+| Find outstanding debt | Invoices, opening debt, applied cash, reversals, tax and ledger control (F02, F30, F32) | Reconcile at the requested cutoff. Check the register before linking records. |
+| Plan next month's cash | Verified receipts and obligations, bank availability, assumptions, priorities and approvals (F32, F36–43) | Follow a reviewed scenario to the intended audience. Check actuals, carry-forward and delivery receipts separately. |
+| Bill a client | Agreement, term coverage, accepted usage or completed milestone, pricing and preparation (F28–31, F33–34, F45) | Match a single eligible basis, independently review, then verify issue and delivery separately. Recognition and billing are distinct. |
+| Verify a payment | Issued invoice, bank proof, verification and allocation (F30, F32), then optional forecast matching (F41) | Check remaining debt and exact allocation. A payment report alone cannot settle the invoice. |
+
+The 16 line-bound processes share eight native definitions including payroll. Another 29 use a source event. The release deliberately suppresses hidden Finance reviews in native_stations.no_handoff_processes. Look for the domain record and visible decision. A missing background review row alone is expected. The template generator consumes versioned inputs. Generating a workbook does not execute all the upstream workflows or turn missing records into verified facts.
+
 ## December execution checks
 
 Use the original process numbers to inspect the handoff in context. An empty list means no eligible match was found in the checked window. Approval, source ownership and receipt requirements still apply.
@@ -25,7 +40,7 @@ The production Finance Lead walkthrough reached the private November draft, copi
 
 ## How to read the checklist
 
-- For each ID, ask Chidi to explain the process and track its latest handoff. Check the source, scope, outstanding decision and evidence for the output. See chat_processes.py and tests/test_chat_processes.py for the guide and existing event paths. A guide creates no source.
+- Trace the business outcome first. Use the directory only to diagnose an unexpected stop. Check the source, scope, outstanding decision and evidence for the output. See chat_processes.py and tests/test_chat_processes.py for the guide and existing event paths. A guide creates no source.
 - Routes ending in /v1 group 16 IDs into eight lines. Thirteen IDs share seven chat starts through chat_processes.line_request and chat_line_inputs. The payroll line needs HR intake. A line start can serve several IDs. Check each output independently.
 - For the other 29 IDs, the route names the native source that triggers work. The checklist describes the operation to verify. A row listing only processes has guide or tracking coverage identified in this review. Direct chat creation of that source still needs evidence. Related station actions, data reads and management report exports alone cannot establish completion.
 - Test entries are suffixes of tests/test_chat_<suffix>.py. They identify related suites to inspect, sometimes only for a prerequisite. In particular finance_stations covers a source review and a reminder. For native coordinator checks see tests/test_finance_coordinator_accounts.py and tests/test_finance_coordinator_operations.py.

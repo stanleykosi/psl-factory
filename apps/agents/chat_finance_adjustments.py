@@ -11,7 +11,7 @@ from apps.core.models import Case
 from apps.finance import analysis
 from apps.finance.models import FinanceAdjustment, FinanceSource
 from apps.finance.rules import decimal, number, total
-from apps.identity.services import require
+from apps.identity.services import can, require
 from apps.policy.services import active_component, reference_values
 
 from .chat_line_inputs import project
@@ -132,6 +132,14 @@ def _receipt(f, pk, text, status):
                  state=dict(case_id=str(f.case.pk), revision=f.case.revision, action='show'))
 
 
+def _mapping_step(f, row, reply):
+    if can(f.actor, f.case, 'finance.calculate'):
+        reply.answer += (f"\nFor the next mapping, choose source #{row['source_id']} and "
+                         f"{row['reference']} v{row['version']}. The source and approvals will be checked again.")
+        reply.suggestions = ['Map the reviewed source', f"Show reporting adjustment #{row['id']}"]
+    return reply
+
+
 def _inspect(f):
     review = f.state['action'] == 'review'
     if review:
@@ -148,7 +156,8 @@ def _inspect(f):
     details = [f"{row['kind'].capitalize()} · evidence #{row['evidence_id']} · {row['review_verdict'] or 'awaiting review'}"]
     details.extend(f"{line['account']} · {line['amount']}" for line in row['lines'])
     if not review:
-        return _receipt(f, pk, '\n'.join([f.facts[-1][1], *details]), 'Checked')
+        reply = _receipt(f, pk, '\n'.join([f.facts[-1][1], *details]), 'Checked')
+        return _mapping_step(f, row, reply) if row['review_verdict'] == 'approve' else reply
     detail = '\n'.join(details)
     f.facts.append(('Details', detail))
     matrix = reference_values(active_component('D05.decision_action_matrix', f.case))[0]
@@ -164,7 +173,8 @@ def _inspect(f):
     body = dict(case_revision=row['case_revision'], role=role, verdict=verdict, evidence_id=proof, note=note)
     f.confirm('Confirm adjustment review', body, 'I’ll record your decision for this exact version.')
     receipt = invoke(f.actor, accounting.review_adjustment, str(f.case.pk), pk, body=body)
-    return _receipt(f, pk, f"Review #{receipt['id']} recorded for adjustment #{pk} · {verdict}. The ledger is unchanged.", 'Recorded')
+    reply = _receipt(f, pk, f"Review #{receipt['id']} recorded for adjustment #{pk} · {verdict}. The ledger is unchanged.", 'Recorded')
+    return _mapping_step(f, row, reply) if verdict == 'approve' else reply
 
 
 def handle(c, question, previous, key, *, hint=None):
