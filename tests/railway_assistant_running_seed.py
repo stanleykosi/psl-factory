@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.agents import assistant
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
@@ -88,7 +87,7 @@ def prepare():
                      packet=source['packet'].pk, meeting=meeting.pk).data
         selected_records(conversation, data)
     conversation, data = pinned(viewer)
-    return {**data, 'case': str(case.pk), 'path': reverse('assistant_thread', args=[conversation.pk]), 'preserved': not created}
+    return {**data, 'case': str(case.pk), 'path': f'/assistant/{conversation.pk}', 'preserved': not created}
 
 
 def observe(conversation_id):
@@ -124,7 +123,7 @@ def observe(conversation_id):
             or result.started_work_id is not None or result.draft_versions.exists()):
         raise RuntimeError('Expected a cited answer awaiting an explicit Planning draft review.')
     return {'turn': str(result.pk), 'conversation': str(conversation.pk), 'started_at': result.started_at.isoformat(),
-            'packet': data['packet'], 'meeting': data['meeting'], 'path': reverse('assistant_thread', args=[conversation.pk])}
+            'packet': data['packet'], 'meeting': data['meeting'], 'path': f'/assistant/{conversation.pk}'}
 
 
 def run():

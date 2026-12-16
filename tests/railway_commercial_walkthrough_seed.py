@@ -6,7 +6,6 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -86,7 +85,7 @@ def prepare(actor, scenario):
     sources = dict(case.evidence.filter(source__startswith='synthetic:commercial-batch-').values_list('source', 'pk'))
     submission = RFPSubmission.objects.filter(response__rfp__case=case).order_by('-pk').first()
     result = {'case': str(case.pk), 'work': work.pk, 'submission': submission.pk if submission else None,
-        'path': reverse('factory_work_response', args=[work.pk]), 'sources': sources,
+        'path': f'/work/{work.pk}/respond', 'sources': sources,
         'existing_work_preserved': not created}
     return result
 
