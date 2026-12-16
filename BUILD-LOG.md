@@ -1,5 +1,15 @@
 # Build progress log
 
+## 16 December 2026 · Consolidate the former PMO branch on local main
+
+Compared the four PMO revisions and reconciled their 25 affected paths against the current API, staff client, background workers and migration graph. Replaced the historical design-only runner with opt-in Railway tests. Kept the original PMO migration, split out the worker, retained existing decision ownership, regenerated OpenAPI and the client types on Railway, and updated the separate Next.js handoff. Restored the original signer and time on older bid reviews.
+
+The old PMO tip `c3861d097` and the three earlier versions changed the same 25 paths. The code differences among them were line endings. Retained the assistant command from upstream unchanged and used the worker supervisor to run the PMO queue separately. Applied project and recorder checks to signed-file comparisons, including readback of older rows. The bid recovery test now rechecks the committed reservation on lease expiry and stops before dispatch.
+
+Removed the disconnected form modules, wrappers, obsolete views and unused client components after tracing their references. Retired 30 local branch references and 11 unused checkouts. Moved 96 old deployment packs outside the workspace. The divergent tips and uncommitted drafts are recoverable outside the repository. The active agent checkout, its work, the existing stash, local documents and remote branches were left alone. No shared deployment changed.
+
+Both branches had independently used API version `1.134.0`. Assigned `1.135.0` to the combined contract and verified the exported schema and client types against the handoff.
+
 ## 15 December 2026 · Verify the combined release
 
 Checked both lead accounts on the combined Finance, chat and Setup release. Reconciled existing work references, confirmed that the old staff templates cannot load, and corrected the developer handoff. Moved tests for assistant entry, private source access, shared bids and ledger decisions to the live API and native services. See the [production checks](BUILD-TESTS.md#15-december-2026--production-chat-rehearsal-and-django-retirement).

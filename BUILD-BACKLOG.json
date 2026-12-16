@@ -1,4 +1,10 @@
 {
+  "local_pmo_reconciliation_20261215": {
+    "completed": "Consolidated PMO comparisons for signed work, ordinary changes and emergencies. Joined the original PMO and conversation histories. Kept bid authority checks on the recorded decision. Removed unused modules and aligned the Next.js contract and screen map.",
+    "current": "Changes are on local main. The separate Railway test service exercises synthetic PostgreSQL data and opt-in private document comparisons. No production rollout or policy activation is implied.",
+    "next": "When the independent test work is ready, compare overlapping commercial tests before combining branches. Retest document checks and both recorded migration histories on the combined revision. Obtain project-specific source approvals before comparing operational documents.",
+    "evidence": "BUILD-TESTS.md records the isolated Railway runs, read-only migration checks and the distinction between historical migration data and verified comparisons."
+  },
   "finance_receivable_comparison_20261215": {
     "completed": "The receivables report and Chidi distinguish matching closing balances from possible individual matches. The same reviewed control selection limits the report and the workbook. Earlier evidence is preserved.",
     "current": "Use the private comparison to confirm the accounts, resolve the first month with differences and identify payment batches by invoice. Keep ambiguous and unapplied cash separate.",

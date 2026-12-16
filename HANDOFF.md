@@ -1,3 +1,12 @@
+## 16 December 2026 · Local cleanup and PMO integration
+
+The local branch contains the upstream changes through `2c621a3b4`, the integrated PMO work and the refreshed [Next.js handoff](handoffs/nextjs/README.md). See the [test record](BUILD-TESTS.md) for the Railway checks. These commits are local. The two running applications keep their existing releases.
+
+* Keep `agents.0026_pmo_document_check` and `agents.0026_assistant_operations` as independent migrations. The join at `0028_merge_pmo_and_conversations` preserves the deployed histories. Deploying the interim table creation in `ea709ebdd` alone would fail on design.
+* The worker checks the exact signed agreement or proposed change. Reviewers see the comparison inside the existing screens. For operational files, confirm permission for the model, process, specialist and sources. A missing approval holds that comparison only. Historical comparisons with no verifiable file and approval link need direct review.
+* The independent staff chat and test work remains in its own checkout. If it is later combined, compare `test_commercial_client_response.py`, `test_commercial_rework.py`, `test_factory_commercial.py` and `test_rfp.py` before resolving any overlapping tests. Keep coverage for original bid approval authority, current signature evidence, return for changes and the live API. No unpublished branch work was imported.
+* The recovery bundle and old working files are outside Git. All 30 retired branch tips are recoverable. Preserve the current stash, independent working copies and private documents.
+
 ## 15 December 2026 · Demonstrate Finance chat
 
 Use the [six-question rehearsal](docs/runbooks/agent-chat-demo.md) with the Finance Lead. Prepare dictation on the presenting laptop. A partly cached answer reports the number of reused readings and the oldest time. If complete freshness matters, ask Chidi to refresh the selected view. Check the missing inputs on the private workbook before presenting figures. Keep real decisions and communications out of the rehearsal.
