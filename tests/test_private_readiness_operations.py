@@ -1,9 +1,7 @@
 import copy,json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from django.test import TestCase,override_settings
-from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,connection,DatabaseError
 from django.utils import timezone
@@ -22,7 +20,7 @@ from apps.core.evidence_access import public_timeline
 from apps.policy.operator_validators import PROTECTION,PRIVATE_SCHEMA
 from adapters.operator_protection import TimeoutAfterMetadataAccept,restore_receipt,storage_root
 from .private_operations_helpers import fixture,effect,plan
-from .operator_helpers import policy,evidence,provision_test_database
+from .operator_helpers import policy,evidence,operator_scratch,provision_test_database
 from .readiness_helpers import endpoint
 from .helpers import rev
 
@@ -32,7 +30,9 @@ class PrivateReadinessOperationsTests(TestCase):
  def setUpTestData(cls):
   cls.enterClassContext(endpoint());provision_test_database();cls.base=fixture()
  def setUp(self):
-  self.f=dict(self.base);tmp=self.enterContext(TemporaryDirectory(prefix='accepted-private-ops-',dir=settings.BASE_DIR/'.runtime'));self.enterContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
+  self.f=dict(self.base)
+  tmp=self.enterContext(operator_scratch('accepted-private-ops-'))
+  self.enterContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
  def test_actual_export_backup_restore_and_independent_protection_review(self):
   f=self.f;export=effect(f,'export');backup=effect(f,'backup',export.pk);restore=effect(f,'restore',backup.pk)
   self.assertEqual(export.manifest,restore.manifest);self.assertFalse(restore.manifest['current_authority_restored']);self.assertEqual(restore.manifest['accepted_private_readiness'][0]['packet'],f['packet'].pk)

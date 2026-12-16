@@ -1,11 +1,9 @@
 import copy,json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from datetime import timedelta
 from uuid import uuid4
 from django.test import TestCase,override_settings
-from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
 from django.utils import timezone
@@ -26,13 +24,16 @@ from .private_file_helpers import assessed,capture
 from .readiness_helpers import endpoint
 from .helpers import rev
 from .validation_helpers import policy
-from .operator_helpers import evidence
+from .operator_helpers import evidence, operator_scratch
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
 class FileAcceptanceTests(TestCase):
  @classmethod
  def setUpTestData(cls):
-  cls.enterClassContext(endpoint());cls.root=Path(cls.enterClassContext(TemporaryDirectory(prefix='file-owner-',dir=settings.BASE_DIR/'.runtime')));cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root));cls.base=fixture()
+  cls.enterClassContext(endpoint())
+  cls.root=Path(cls.enterClassContext(operator_scratch('file-owner-')))
+  cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root))
+  cls.base=fixture()
  def setUp(self):self.f=dict(self.base)
  def ready(self):
   f=self.f;f['protection_owner_policy']=owners(f);f['protection_policy']=configure(f);f['protection_reviews']=reviews(f);return f

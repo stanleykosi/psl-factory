@@ -1,6 +1,5 @@
 import copy,json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from datetime import timedelta
 from django.test import TestCase,override_settings
@@ -23,7 +22,7 @@ from apps.policy.models import Configuration
 from adapters.operator_protection import NativeMetadataProtectionAdapter,TimeoutAfterMetadataAccept,restore_receipt,file_receipt
 from adapters.accepted_protection_operations import AcceptedProtectionOperatorAdapter as Adapter
 from .file_acceptance_helpers import fixture,owners,configure,reviews
-from .operator_helpers import policy,evidence,provision_test_database
+from .operator_helpers import policy,evidence,operator_scratch,provision_test_database
 from .readiness_helpers import endpoint
 from .helpers import rev
 
@@ -31,7 +30,10 @@ from .helpers import rev
 class AcceptedProtectionOperationsTests(TestCase):
  @classmethod
  def setUpTestData(cls):
-  cls.enterClassContext(endpoint());cls.root=Path(cls.enterClassContext(TemporaryDirectory(prefix='accepted-protection-ops-',dir=settings.BASE_DIR/'.runtime')));cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root));provision_test_database()
+  cls.enterClassContext(endpoint())
+  cls.root=Path(cls.enterClassContext(operator_scratch('accepted-protection-ops-')))
+  cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root))
+  provision_test_database()
   f=fixture('accepted-protection-ops');owners(f);configure(f);reviews(f)
   w.operate(f['actor'],f['case'].pk,f['file_backup'].pk,'cancel','Keep original not-found evidence; use a distinct export plan')
   f['source_plan']=f['plan'];f['rules']={domain.FIELD:[f['protection_packet'].pk],'private_disclosure':'accepted_metadata_only'};f['ops_policy']=policy(f,domain.COMPONENT,f['rules'])
@@ -175,7 +177,12 @@ class AcceptedRestoreOperationsTests(TestCase):
  @classmethod
  def setUpTestData(cls):
   from .accepted_protection_operations_helpers import fixture as restore_fixture
-  cls.enterClassContext(endpoint());cls.root=Path(cls.enterClassContext(TemporaryDirectory(prefix='accepted-restore-ops-',dir=settings.BASE_DIR/'.runtime')));cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root));provision_test_database();cls.base=restore_fixture('accepted-restore-ops',kind='restore',configured=False);cls.now=timezone.now()
+  cls.enterClassContext(endpoint())
+  cls.root=Path(cls.enterClassContext(operator_scratch('accepted-restore-ops-')))
+  cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root))
+  provision_test_database()
+  cls.base=restore_fixture('accepted-restore-ops',kind='restore',configured=False)
+  cls.now=timezone.now()
  def test_restore_acceptance_plan_before_missing_policy_then_distinct_metadata_effect(self):
   from .accepted_protection_operations_helpers import plan
   with patch('django.utils.timezone.now',return_value=self.now):

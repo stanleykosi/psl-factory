@@ -2,7 +2,6 @@ import os,sys,subprocess
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from django.test import TransactionTestCase,override_settings,Client
 from django.conf import settings
@@ -17,13 +16,16 @@ from apps.workflows import operator_delivery as w
 from apps.workflows.operator_models import RecoveryArtifact
 from adapters.operator_protection import NativeMetadataProtectionAdapter
 from .private_operations_helpers import fixture,effect
-from .operator_helpers import provision_test_database
+from .operator_helpers import operator_scratch, provision_test_database
 from .readiness_helpers import endpoint
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
 class PrivateOperationsConcurrencyTests(TransactionTestCase):
  def setUp(self):
-  self.enterContext(endpoint());provision_test_database();tmp=self.enterContext(TemporaryDirectory(prefix='private-ops-race-',dir=settings.BASE_DIR/'.runtime'));self.enterContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
+  self.enterContext(endpoint())
+  provision_test_database()
+  tmp=self.enterContext(operator_scratch('private-ops-race-'))
+  self.enterContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
  def task(self,call):
   close_old_connections()
   try:return call()

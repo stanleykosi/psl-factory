@@ -1,10 +1,8 @@
 import copy,json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from datetime import timedelta
 from django.test import TestCase,override_settings
-from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
 from django.utils import timezone
@@ -22,7 +20,7 @@ from adapters.operator_protection import NativeMetadataProtectionAdapter
 from adapters.readiness import ReadinessAdapter
 from .private_protection_helpers import fixture,capture,configure,probe,assessed
 from .readiness_helpers import endpoint,policy
-from .operator_helpers import provision_test_database
+from .operator_helpers import operator_scratch, provision_test_database
 from .helpers import rev
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
@@ -30,7 +28,7 @@ class PrivateProtectionReadinessTests(TestCase):
  @classmethod
  def setUpTestData(cls):
   cls.enterClassContext(endpoint());provision_test_database()
-  tmp=cls.enterClassContext(TemporaryDirectory(prefix='private-protection-',dir=settings.BASE_DIR/'.runtime'))
+  tmp=cls.enterClassContext(operator_scratch('private-protection-'))
   cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
   cls.base=fixture()
  def setUp(self):self.f=dict(self.base)

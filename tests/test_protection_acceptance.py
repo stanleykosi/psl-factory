@@ -1,10 +1,8 @@
 import copy,json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from datetime import timedelta
 from django.test import TestCase,override_settings
-from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
 from django.utils import timezone
@@ -21,7 +19,7 @@ from adapters.operator_protection import NativeMetadataProtectionAdapter
 from .protection_acceptance_helpers import fixture,package,prepare,rules,owners,configure,reviews
 from .private_protection_helpers import assessed
 from .readiness_helpers import endpoint
-from .operator_helpers import provision_test_database,evidence
+from .operator_helpers import evidence, operator_scratch, provision_test_database
 from .validation_helpers import policy
 from .helpers import rev
 
@@ -29,7 +27,10 @@ from .helpers import rev
 class ProtectionAcceptanceTests(TestCase):
  @classmethod
  def setUpTestData(cls):
-  cls.enterClassContext(endpoint());provision_test_database();tmp=cls.enterClassContext(TemporaryDirectory(prefix='protection-owner-',dir=settings.BASE_DIR/'.runtime'));cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
+  cls.enterClassContext(endpoint())
+  provision_test_database()
+  tmp=cls.enterClassContext(operator_scratch('protection-owner-'))
+  cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
   cls.base=fixture();cls.fixture_now=timezone.now()
  def setUp(self):
   self.f=dict(self.base)

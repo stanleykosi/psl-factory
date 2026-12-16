@@ -1,6 +1,5 @@
 import sys,json,subprocess,hashlib
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -15,7 +14,7 @@ from apps.workflows import operator_delivery as ow
 from adapters.operator_protection import NativeMetadataProtectionAdapter
 from .private_file_helpers import fixture,configure as native_configure,assessed
 from .file_acceptance_helpers import package,owners,configure,reviews,rules
-from .operator_helpers import evidence
+from .operator_helpers import evidence, operator_scratch
 from .readiness_helpers import endpoint
 from .helpers import worker_test_environment
 
@@ -26,7 +25,10 @@ class FileAcceptanceConcurrencyTests(TransactionTestCase):
   try:return call()
   finally:close_old_connections()
  def test_actual_file_duplicate_packet_review_fresh_process_and_foreign_revocation(self):
-  self.enterContext(endpoint());root=Path(self.enterContext(TemporaryDirectory(prefix='file-owner-race-',dir=settings.BASE_DIR/'.runtime')));self.enterContext(patch('adapters.operator_protection.storage_root',return_value=root));f=fixture('file-owner-race',foreign=True)
+  self.enterContext(endpoint())
+  root=Path(self.enterContext(operator_scratch('file-owner-race-')))
+  self.enterContext(patch('adapters.operator_protection.storage_root',return_value=root))
+  f=fixture('file-owner-race',foreign=True)
   lease=ow.claim();self.assertEqual(lease[0],f['file_backup'].pk);receipt=ow.dispatch(*lease,NativeMetadataProtectionAdapter());ow.finish(*lease,'confirmed',receipt);path=root/(f['file_backup'].operation_key+'.json');before=hashlib.sha256(path.read_bytes()).hexdigest()
   native_configure(f);assessed(f);package(f,'file-race-package')
   call=lambda:d.prepare(f['actor'],f['case'].pk,f['file_assessment'].pk,f['protection_package'].pk,'file-race',native_kind='backup').pk
@@ -46,7 +48,6 @@ import django;django.setup()
 from django.test import override_settings
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.conf import settings
 from apps.core.models import Case
 from apps.documents.protection_acceptance import export
 assert connection.settings_dict['NAME']==os.environ['PGDATABASE'] and os.environ['PGDATABASE'].startswith('test_')
