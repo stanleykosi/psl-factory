@@ -52,6 +52,23 @@ def complete(f):
     factory.run_until_wait(f['w'].pk);assign(f);factory.run_until_wait(f['w'].pk);register(f);factory.run_until_wait(f['w'].pk);f['w'].refresh_from_db();return d.verified_output(f['w'])
 
 
+def nominate_two_managers(f):
+    """One current appointment is automatic. Two require the lead's choice."""
+    from apps.policy.role_assignments import draft
+
+    actor, case = f['a'], f['c']
+    other = get_user_model().objects.create_user(username='second-current-pm')
+    Grant.objects.bulk_create([
+        Grant(user=other, case=case, action=action) for action in ('case.read', 'engagement.read')
+    ])
+    values = [{'role': role, 'user_id': actor.pk} for role in ('PM', 'Head of PMO', 'PMO Lead', 'CEO', 'Finance')]
+    values.append({'role': 'PM', 'user_id': other.pk})
+    rule = draft(actor, case.pk, values, f['policy'].pk, timezone.now())
+    transition(actor, rule.pk, 'validated')
+    transition(actor, rule.pk, 'active')
+    return other
+
+
 class FactoryEngagementTests(TestCase):
     def test_api_engagement_assignment_details_and_registered_planning_handoff(self):
         f = setup()
@@ -60,7 +77,7 @@ class FactoryEngagementTests(TestCase):
         self.assertEqual(self.client.get(f'/api/v1/projects/{case.pk}/engagement-intake').json()['capture']['evidence_id'], f['e'].pk)
         detail = f'/api/v1/work/{work.pk}/engagement'
         values = json.loads(Path('fixtures/engagement-intake.json').read_text())
-        roles(actor, case, f['policy'])
+        other = nominate_two_managers(f)
         activate(actor, case, ASSIGN, values['assignment'], f['policy'])
         activate(actor, case, REGISTER, values['registration'], f['policy'])
         factory.run_until_wait(work.pk)
@@ -73,7 +90,8 @@ class FactoryEngagementTests(TestCase):
             return response.json()['record_id']
 
         available = self.client.get(detail).json()
-        self.assertIn(actor.pk, [manager['id'] for manager in available['managers']])
+        self.assertFalse(available['assignment_automatic'])
+        self.assertEqual({actor.pk, other.pk}, {manager['id'] for manager in available['managers']})
         assignment = write('assign', pm_id=actor.pk, role='PMO Lead', evidence_id=f['e'].pk, key='api-assignment')
         factory.run_until_wait(work.pk)
         self.assertEqual(self.client.get(detail).json()['assignment_id'], assignment)
@@ -95,13 +113,19 @@ class FactoryEngagementTests(TestCase):
         from apps.workflows import factory_progress
         from apps.workflows.models import FactoryProgress
         f=setup();factory.run_until_wait(f['w'].pk)
-        roles(f['a'],f['c'],f['policy'])
+        nominate_two_managers(f)
         values=json.loads(Path('fixtures/engagement-intake.json').read_text())
         activate(f['a'],f['c'],ASSIGN,values['assignment'],f['policy'])
         f['w'].refresh_from_db()
         factory_progress.set_progress(f['a'],f['w'].pk,f['w'].revision,True)
-        factory_progress.run_once()
-        job=FactoryProgress.objects.get(work=f['w']);self.assertEqual(job.status,'waiting')
+        job = FactoryProgress.objects.get(work=f['w'])
+        for _ in range(12):
+            factory_progress.run_once(work_id=f['w'].pk)
+            job.refresh_from_db()
+            if job.status != 'queued':
+                break
+        self.assertEqual(job.status, 'waiting')
+        self.assertIsNone(engagement.latest(f['c'], 'assignment'))
         self.assertTrue(job.observation)
         f['w'].refresh_from_db()
         d.human(f['a'],f['w'].pk,f['w'].revision,rev(f['c']),'assign',

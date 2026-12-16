@@ -34,7 +34,9 @@ def initiation_source(case, capture, source_id):
     allowed = Q(kind='plan')
     if not case.synthetic:
         allowed |= Q(pk=capture.evidence_id)
-    return public_evidence(case.evidence.filter(allowed, pk=source_id)).first()
+    # Registration binds the retained source by identity and digest. Reading the
+    # project facts must never fetch the contents of the underlying document.
+    return public_evidence(case.evidence.filter(allowed, pk=source_id)).only('pk', 'sha256').first()
 
 
 def current(case,details_id):
