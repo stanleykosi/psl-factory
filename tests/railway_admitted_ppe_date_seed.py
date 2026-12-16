@@ -5,11 +5,10 @@ import os
 from datetime import date, timedelta
 from functools import partial
 from unittest.mock import patch
-from urllib.parse import urlencode
+from apps.core.factory_api.intake import derived_reference
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import add_evidence, event
@@ -84,14 +83,14 @@ def prepare(invitation_id, user_id):
         if any(marker.data.get(key) != value for key, value in identities.items()):
             raise RuntimeError('Preserve the existing sample bound to a different role or admission.')
 
-    current = FactoryWork.objects.filter(case=case, definition=flow.DEFINITION, request__reference=reference)
+    api_reference = derived_reference(case, flow.DEFINITION, {})
+    current = FactoryWork.objects.filter(case=case, definition=flow.DEFINITION, request__reference__in=(reference, api_reference))
     if current.exclude(actor=maker).exists():
         raise RuntimeError('Preserve the existing asset work with a different preparer.')
     details = {key: value for key, value in marker.data.items() if key not in identities}
     return {'case': str(case.pk), 'preparer': maker.username, 'reference': reference, **details,
             'existing_work': current.values_list('pk', flat=True).first(),
-            'start_path': reverse('factory_create') + '?' + urlencode({'definition': flow.DEFINITION, 'case': case.pk}),
-            'evidence_path': reverse('case', args=[case.pk])}
+            'start_path': '/api/v1/work'}
 
 
 def corrected_explanation(sample):

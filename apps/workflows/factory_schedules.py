@@ -76,9 +76,12 @@ def start(actor,case_id,key,kind,parent_id,evidence_id,payload,reference,expecte
     w=Work.objects.create(case=c,actor=actor,key=key,definition=DEFINITION,request=request,request_hash=sha,business_key=business,source_head=capture(actor,c,data,'factory.schedules_intake'))
     event(actor,c,'factory.started',work=w.pk,definition=DEFINITION);return w
 
-def schedule(work):
+def schedule(work, *, metadata_only=False):
     pk=Attempt.objects.filter(activity__work=work,phase='observed',result__head=work.source_head_id,result__has_key='schedule').order_by('-pk').values_list('result__schedule',flat=True).first()
-    return ScheduleWork.objects.select_related('case','actor','parent').filter(pk=pk,case=work.case,kind=work.request['kind'],reference=work.request['reference']).first()
+    rows = ScheduleWork.objects.filter(pk=pk, case=work.case, kind=work.request['kind'], reference=work.request['reference'])
+    if metadata_only:
+        return rows.only('pk').first()
+    return rows.select_related('case', 'actor', 'parent').first()
 
 def match(work,w,data,e,parent,body):
     if w.evidence_id!=e.pk or w.parent_id!=(parent.pk if parent else None) or w.payload!=body:raise ValidationError('Exact selected evidence, mapping note and supplied detail required')

@@ -1,5 +1,5 @@
+from tests import current_factory_checks as factory_api
 from django.test import TestCase
-from django.urls import reverse
 from apps.core.models import Case
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
@@ -25,17 +25,16 @@ class FactoryIntakeTests(TestCase):
         actor, case = setup_case(username='engagement-background')
         self.client.force_login(actor)
         source = add_evidence(actor, case.pk, 'engagement_source', 'Synthetic client request', 'synthetic:email')
-        url = reverse('factory_create') + f'?definition=engagement/v1&case={case.pk}'
-        self.assertContains(self.client.get(url), 'Continue in background after starting')
-        data = {'definition': 'engagement/v1', 'case': case.pk, 'route': 'B', 'key': 'DIRECT-ENGAGEMENT',
-                'reference': 'SYNTHETIC-ENGAGEMENT', 'evidence': source.pk, 'background': 'on'}
+        def submit():
+            return factory_api.start(self, case, rev(case), 'engagement/v1', 'DIRECT-ENGAGEMENT',
+                                     {'route': 'B', 'evidence_id': source.pk}, background=True)
         Grant.objects.filter(user=actor, case=case, action='factory.execute').update(active=False)
-        result = self.client.post(url, dict(data, revision=rev(case)))
-        self.assertEqual(result.status_code, 302)
+        result = submit()
+        self.assertEqual(result['background'], 'held')
         work = FactoryWork.objects.get(case=case)
         self.assertFalse(hasattr(work, 'background_progress'))
         Grant.objects.filter(user=actor, case=case, action='factory.execute').update(active=True)
-        self.assertRedirects(self.client.post(url, dict(data, revision=rev(case))), result.url, fetch_redirect_response=False)
+        self.assertEqual(submit()['background'], 'queued')
         work.refresh_from_db()
         self.assertEqual(work.background_progress.status, 'queued')
         self.assertEqual(FactoryWork.objects.filter(case=case).count(), 1)
@@ -53,58 +52,44 @@ class FactoryIntakeTests(TestCase):
         Grant.objects.create(user=actor,case=other,action='finance.read')
         Grant.objects.create(user=actor,case=other,action='case.read')
         self.assertEqual(intake_options(actor),[])
-        page=self.client.get(reverse('factory_intake'));self.assertContains(page,'You have no projects available to start work in yet.')
-        self.assertContains(page,'data-start-work="default"')
-        self.assertContains(page,'Invoice preparation and delivery')
-        self.assertNotContains(page,'Private other project');self.assertEqual(page['Cache-Control'],'no-store')
+        line = 'pmo-finance/v1'
+        self.assertEqual(factory_api.read(self, 'lines/projects', query={'line': line})['items'], [])
+        self.assertNotIn('Private other project', str(factory_api.read(self, 'lines')))
         Grant.objects.update_or_create(user=actor,case=case,action='finance.read',defaults={'active':True})
         self.assertEqual([o['definition'] for o in intake_options(actor)],['pmo-finance/v1'])
-        self.assertRedirects(self.client.get(reverse('factory_intake'),{'entry':'default'}),
-                             reverse('factory_create')+'?definition=pmo-finance%2Fv1&queue=needs_me&q=',
-                             fetch_redirect_response=False)
+        items = factory_api.read(self, 'lines/projects', query={'line': line})['items']
+        self.assertEqual([item['case_id'] for item in items], [str(case.pk)])
         Grant.objects.filter(user=actor,case=case,action='factory.start').update(active=False)
         self.assertEqual(intake_options(actor),[])
 
     def test_queue_has_one_context_preserving_start_action_and_chooser_reuses_native_forms(self):
         actor,case=setup_case(username='synthetic-intake-layout');self.client.force_login(actor)
-        page=self.client.get(reverse('home'),{'queue':'active','q':'<script>& project'})
-        self.assertContains(page,'data-start-work="default"',count=1);self.assertNotContains(page,'Start planning work')
-        self.assertContains(page,reverse('factory_intake')+'?queue=active&amp;q=%3Cscript%3E%26+project')
-        page=self.client.get(reverse('factory_intake'),{'queue':'active','q':'<script>& project'})
-        self.assertContains(page,'Choose a line');self.assertNotContains(page,'<script>')
-        self.assertContains(page,'data-start-work-page')
-        self.assertNotContains(page,'Factory intake');self.assertContains(page,'studio.css?v=4')
-        self.assertEqual({row['definition'] for row in page.context['options']},EXPECTED_DEFINITIONS)
-        for option in page.context['options']:
-            form=self.client.get(reverse('factory_create'),{'definition':option['definition']})
-            self.assertEqual(form.status_code,200)
-            self.assertContains(form,'data-start-work-page')
-            if True:
-                with self.subTest(definition=option['definition']):
-                    selected = self.client.get(reverse('factory_create'), {
-                        'definition': option['definition'], 'case': case.pk,
-                    })
-                    if option['definition'] == 'pmo-emergency/v1':
-                        self.assertContains(selected, 'The current project manager must submit this incident plan.')
-                        self.assertNotContains(selected, 'name="background"')
-                        existing = self.client.get(reverse('factory_create'), {
-                            'definition': option['definition'], 'case': case.pk, 'mode': 'existing',
-                        })
-                        self.assertContains(existing, 'name="background"')
-                    else:
-                        self.assertContains(selected, 'name="background"')
-        # D-242: RFP response is no longer offered, and opening or starting it is refused in plain words.
-        refused=self.client.get(reverse('factory_create'),{'definition':'rfp-response/v1'})
-        self.assertEqual(refused.status_code,403);self.assertContains(refused,'RFP response now happens on the Costing line.',status_code=403)
-        self.assertFalse(any(o['definition']=='rfp-response/v1' for o in page.context['options']))
+        self.assertEqual(factory_api.queue(self, 'active', q='<script>& project'), [])
+        menu = factory_api.read(self, 'lines')
+        keys = {item['key'] for item in menu['items']}
+        expected = EXPECTED_DEFINITIONS
+        if menu['report_lines']:
+            self.assertEqual({item['kind'] for item in menu['report_lines']},
+                             {'accounts', 'units', 'receivables', 'forecast'})
+            expected = {line for line in expected if not line.startswith('finance-')}
+        self.assertEqual(keys, expected)
+        for option in menu['items']:
+            with self.subTest(line=option['key']):
+                self.assertTrue(option['can_submit_via_api'])
+                self.assertEqual(option['submit_url'], '/api/v1/work')
+                self.assertIn('background', option['request_schema']['properties'])
+                choices = factory_api.read(self, 'lines/projects', query={'line': option['key']})
+                self.assertIn(str(case.pk), [item['case_id'] for item in choices['items']])
+        self.assertNotIn('rfp-response/v1', keys)
+        factory_api.read(self, 'lines/projects', query={'line': 'rfp-response/v1'}, status=403)
         self.assertEqual(FactoryWork.objects.count(),0)
 
     def test_authentication_method_revocation_and_legacy_invoice_entry_are_preserved(self):
-        url=reverse('factory_intake');self.assertEqual(self.client.get(url).status_code,302)
+        factory_api.read(self, 'lines', status=401)
         actor,case=setup_case(username='synthetic-intake-method');self.client.force_login(actor)
-        self.assertEqual(self.client.post(url,{'definition':'planning/v1'}).status_code,405)
-        page=self.client.get(url,{'queue':'not-a-queue'});self.assertEqual(page.context['queue'],'needs_me')
-        self.assertContains(self.client.get(reverse('factory_create')),'Invoice reference')
+        factory_api.send(self, 'lines', {'line': 'planning/v1'}, status=405)
+        factory_api.read(self, 'work', query={'queue': 'not-a-queue'}, status=422)
+        self.assertIn('pmo-finance/v1', [item['key'] for item in factory_api.read(self, 'lines')['items']])
         actor.is_active=False;actor.save(update_fields=['is_active'])
-        self.assertEqual(self.client.get(url).status_code,302)
+        factory_api.read(self, 'lines', status=401)
         self.assertEqual(FactoryWork.objects.count(),0)

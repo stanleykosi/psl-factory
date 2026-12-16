@@ -4,8 +4,12 @@ The local branch contains the upstream changes through `2c621a3b4`, the integrat
 
 * Keep `agents.0026_pmo_document_check` and `agents.0026_assistant_operations` as independent migrations. The join at `0028_merge_pmo_and_conversations` preserves the deployed histories. Deploying the interim table creation in `ea709ebdd` alone would fail on design.
 * The worker checks the exact signed agreement or proposed change. Reviewers see the comparison inside the existing screens. For operational files, confirm permission for the model, process, specialist and sources. A missing approval holds that comparison only. Historical comparisons with no verifiable file and approval link need direct review.
-* The independent staff chat and test work remains in its own checkout. If it is later combined, compare `test_commercial_client_response.py`, `test_commercial_rework.py`, `test_factory_commercial.py` and `test_rfp.py` before resolving any overlapping tests. Keep coverage for original bid approval authority, current signature evidence, return for changes and the live API. No unpublished branch work was imported.
+* GitHub main received the staff test changes in pull request 387. The independent staff chat checkout remains separate. Keep coverage for original bid approval authority, current signature evidence, return for changes and the live API.
 * The recovery bundle and old working files are outside Git. All 30 retired branch tips are recoverable. Preserve the current stash, independent working copies and private documents.
+
+## 16 December 2026 · Move retired page tests to current services
+
+Use the API contract tests to check named routes after changes to staff or recovery URLs. Keep accounts, private documents and external sends out of the disposable databases. The 640 retained tests passed in disposable Railway databases. The review covers named routes and the shared setup used by these tests. Older tests using handwritten paths still need a separate inventory.
 
 ## 15 December 2026 · Demonstrate Finance chat
 

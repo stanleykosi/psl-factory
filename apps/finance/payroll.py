@@ -26,10 +26,23 @@ REQUEST=obj({'entity':KEY,'period':{'type':'string','pattern':r'^\d{4}-(0[1-9]|1
 STAGE_POLICY={'combine':MERGE,'match':MATCH,'aggregate':REPORT}
 INPUT_REPLACED = 'factory.payroll_input_replaced'
 
-def locked(actor,case_id,action,expected=None):
- c=lock_case(actor,case_id,action,expected);list(Grant.objects.select_for_update().filter(case=c).order_by('pk'))
- for k in [action,'case.read','payroll.read']:require(actor,c,k)
- return c
+def read_case(actor, case_id, action='case.read'):
+    """Lock a consistent payroll read without entering a command in a read-only observation."""
+    case = Case.objects.select_for_update().get(pk=case_id)
+    require(actor, case, action)
+    return case
+
+
+def _locked_access(actor, case, action):
+    list(Grant.objects.select_for_update().filter(case=case).order_by('pk'))
+    for permission in (action, 'case.read', 'payroll.read'):
+        require(actor, case, permission)
+    return case
+
+
+def locked(actor, case_id, action, expected=None):
+    case = lock_case(actor, case_id, action, expected)
+    return _locked_access(actor, case, action)
 
 def exact(case,model,pk):
  path='case' if model==PayrollRequest else 'request__case'
@@ -126,9 +139,10 @@ def run_reader(actor,r):
   if row.hr_snapshot_id:hr.snapshot_access(actor,hr.exact(q.case,HRReadSnapshot,row.hr_snapshot_id))
 
 @transaction.atomic
-def check_run_access(actor,r):
- locked(actor,r.request.case_id,'payroll.private.read')
- return run_access(actor,r)
+def check_run_access(actor, r):
+    case = read_case(actor, r.request.case_id, 'payroll.private.read')
+    _locked_access(actor, case, 'payroll.private.read')
+    return run_access(actor, r)
 
 @transaction.atomic
 def private_run(actor,case_id,pk):

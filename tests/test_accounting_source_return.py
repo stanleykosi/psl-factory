@@ -7,7 +7,6 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.core.models import Audit, Case, Evidence
 from apps.documents.models import Publication
@@ -39,14 +38,14 @@ class AccountingSourceReturnTests(TestCase):
         cls.csv = Path(settings.BASE_DIR, seed.CSV_PATH).read_bytes()
 
     def decide(self, work, task, verdict, reason):
-        path = reverse('factory_invoice_decision', args=[work.pk])
-        decision_queue = f'{path}?queue=needs_me&q='
-        self.assertRedirects(self.client.post(path, {'action': 'claim', 'task': task.pk, 'task_revision': task.revision}),
-                             decision_queue, fetch_redirect_response=False)
-        task.refresh_from_db()
-        self.assertRedirects(self.client.post(path, {'action': 'decide', 'task': task.pk, 'task_revision': task.revision,
-            'verdict': verdict, 'evidence': self.sample['review_proof'], 'reason': reason}),
-            decision_queue, fetch_redirect_response=False)
+        path = f'/api/v1/tasks/{task.pk}'
+        self.assertEqual(task.context['work'], work.pk)
+        claim = self.client.post(path + '/claim', {'expected_revision': task.revision}, content_type='application/json')
+        self.assertEqual(claim.status_code, 200, claim.content)
+        decision = self.client.post(path + '/decision', {'expected_revision': claim.json()['revision'],
+            'verdict': verdict, 'evidence_id': self.sample['review_proof'], 'note': reason}, content_type='application/json')
+        self.assertEqual(decision.status_code, 200, decision.content)
+        self.assertEqual(decision.json()['verdict'], verdict)
 
     def returned(self):
         self.client.force_login(self.reviewer)
@@ -57,19 +56,16 @@ class AccountingSourceReturnTests(TestCase):
         return FinanceReview.objects.get(source_id=self.sample['source'], verdict='return')
 
     def form(self, decision, data=None):
-        page = self.client.get(self.sample['correction'])
-        self.assertContains(page, 'Correct a returned trial balance')
-        self.assertContains(page, self.sample['return_reason'])
-        form = page.context['supplied_form']
-        self.assertEqual(form.initial['correction_decision'], decision.pk)
+        page = self.client.get(self.sample['recovery']).json()
+        pin = page['correction']
+        self.assertEqual((pin['decision'], pin['status_reason']), (decision.pk, self.sample['return_reason']))
         return {
-            'action': 'supplied', 'supplied-key': form.initial['key'], 'supplied-revision': rev(self.case),
-            'supplied-correction_head': self.work.source_head_id, 'supplied-correction_decision': decision.pk,
-            'supplied-source_evidence': self.sample['extraction_proof'],
-            'supplied-extracted_at': self.sample['extracted_at'], 'supplied-completeness': 'complete',
-            'supplied-reference': 'Corrected fictional October accounts', 'supplied-inventory_confirmed': 'on',
-            'supplied-control_total': self.sample['control_total'],
-            'supplied-upload': SimpleUploadedFile('corrected.csv', self.csv if data is None else data),
+            'case_revision': page['case_revision'], 'idempotency_key': 'corrected-trial-balance',
+            'head_id': pin['head'], 'decision_id': pin['decision'],
+            'source_evidence_id': self.sample['extraction_proof'],
+            'extracted_at': self.sample['extracted_at'], 'completeness': 'complete',
+            'reference': 'Corrected-October-accounts', 'control_total': self.sample['control_total'],
+            'file': SimpleUploadedFile('corrected.csv', self.csv if data is None else data),
         }
 
     def test_source_return_upload_and_units_lead_to_fresh_exact_review_with_history(self):
@@ -80,37 +76,39 @@ class AccountingSourceReturnTests(TestCase):
                 seed.run()
         decision = self.returned()
         original_head, original_revision = self.work.source_head_id, self.work.revision
-        self.assertNotContains(self.client.get(self.sample['recovery']), 'Correct and resubmit')
-        self.assertEqual(self.client.get(self.sample['correction']).status_code, 404)
+        self.assertIsNone(self.client.get(self.sample['recovery']).json()['correction'])
         self.client.force_login(self.maker)
-        self.assertContains(self.client.get(self.sample['recovery']), 'Correct and resubmit')
+        command = self.form(decision)
+        self.client.force_login(self.reviewer)
+        self.assertEqual(self.client.post(self.sample['correction'], command).status_code, 403)
+        self.client.force_login(self.maker)
         uploaded = self.client.post(self.sample['correction'], self.form(decision))
-        self.assertEqual(uploaded.status_code, 302)
+        self.assertEqual(uploaded.status_code, 201, uploaded.content)
         original_receipt = Audit.objects.get(case=self.case, action=intake.RECEIPT)
         held = intake.latest(original_receipt)
         self.assertEqual(held['status'], 'source_units_needed')
         self.assertNotEqual(held['batch'], self.sample['batch'])
         self.assertFalse(Audit.objects.filter(case=self.case, action=LINKED).exists())
         self.assertEqual(FactoryWork.objects.filter(case=self.case).count(), 1)
-        page = self.client.get(uploaded.url)
-        units = page.context['receipts'][0]['confirm_url']
-        self.assertContains(page, 'Confirm file units')
-        self.assertContains(self.client.get(units), 'Confirm units and resubmit')
+        self.assertEqual(uploaded.json()['status'], 'source_units_needed')
+        units = f"/api/v1/projects/{self.case.pk}/accounting-intake/{uploaded.json()['id']}"
         accepted = self.client.post(units, {'action': 'confirm_units', 'unit': 'major_currency',
-            'proof': self.sample['extraction_proof'], 'note': 'The corrected fictional extract is in individual naira.',
-            'revision': rev(self.case)})
+            'evidence_id': self.sample['extraction_proof'], 'note': 'The corrected fictional extract is in individual naira.',
+            'case_revision': rev(self.case)}, content_type='application/json')
+        self.assertEqual(accepted.status_code, 200, accepted.content)
         link = Audit.objects.get(case=self.case, action=LINKED)
         new = FactoryWork.objects.get(case=self.case, pk=link.data['work'])
-        self.assertRedirects(accepted, reverse('factory_detail', args=[new.pk]), fetch_redirect_response=False)
+        self.assertEqual(accepted.json()['work_id'], new.pk)
         self.assertEqual((link.data['previous_work'], link.data['previous_head'], link.data['return_decision']),
                          (self.work.pk, original_head, decision.pk))
         self.assertEqual(link.data['new_batch'], held['batch'])
         current = FinanceSource.objects.get(pk=link.data['source'])
         self.assertEqual(next(row['amount'] for row in current.batch.rows if row['account'] == 'direct_cost'), '199')
         self.assertFalse(FinanceReview.objects.filter(source=current).exists())
-        self.assertContains(self.client.get(accepted.url), 'Review the original returned work')
-        self.assertContains(self.client.get(self.sample['recovery']), 'Open corrected accounting work')
-        self.assertNotContains(self.client.get(self.sample['recovery']), 'Record reviewed inputs')
+        self.assertEqual(self.client.get(f'/api/v1/work/{new.pk}/accounting').json()['predecessor_id'], self.work.pk)
+        earlier = self.client.get(self.sample['recovery']).json()
+        self.assertEqual(earlier['successor_id'], new.pk)
+        self.assertFalse(earlier['can_reassess'])
         with self.assertRaisesMessage(ValidationError, 'Open the corrected accounting work'):
             accounts.recheck(self.maker, self.work.pk, original_revision, self.sample['source'], [], 'Attempt to reopen')
         self.work.refresh_from_db()
@@ -163,19 +161,21 @@ class AccountingSourceReturnTests(TestCase):
         decision = self.returned()
         self.client.force_login(self.maker)
         count = Evidence.objects.filter(case=self.case, kind='financial_input').count()
-        wrong_pin = self.form(decision) | {'supplied-correction_decision': decision.pk + 1}
-        self.assertContains(self.client.post(self.sample['correction'], wrong_pin), 'original returned source changed')
+        wrong_pin = self.form(decision) | {'decision_id': decision.pk + 1}
+        self.assertContains(self.client.post(self.sample['correction'], wrong_pin), 'original returned source changed', status_code=422)
         self.assertEqual(Evidence.objects.filter(case=self.case, kind='financial_input').count(), count)
         original = FinanceSource.objects.get(pk=self.sample['source']).batch.evidence.body.encode()
         self.assertContains(self.client.post(self.sample['correction'], self.form(decision, original)),
-                            'Select a changed trial-balance extract')
+                            'Select a changed trial-balance extract', status_code=422)
         self.assertFalse(Audit.objects.filter(case=self.case, action=intake.RECEIPT).exists())
         reviewer_grant = Grant.objects.filter(case=self.case, user=self.reviewer, action='finance.review')
+        command = self.form(decision)
         reviewer_grant.update(active=False)
-        self.assertEqual(self.client.get(self.sample['correction']).status_code, 403)
+        self.assertIsNone(self.client.get(self.sample['recovery']).json()['correction'])
+        self.assertEqual(self.client.post(self.sample['correction'], command).status_code, 403)
         reviewer_grant.update(active=True)
         wrong_period = self.form(decision, self.csv.replace(b'2026-10', b'2026-09'))
-        self.assertEqual(self.client.post(self.sample['correction'], wrong_period).status_code, 302)
+        self.assertEqual(self.client.post(self.sample['correction'], wrong_period).status_code, 201)
         receipt = Audit.objects.get(case=self.case, action=intake.RECEIPT)
         self.assertEqual(intake.latest(receipt)['status'], 'quarantined')
         self.assertIn('period', str(intake.latest(receipt)['findings']))

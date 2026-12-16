@@ -8,6 +8,10 @@ The signed agreement and ordinary and emergency change screens can show cited di
 
 The combined API is version `1.135.0`. The app contract, Next.js handoff, generated types and screen map include the PMO comparisons alongside QuickBooks Setup and the revenue overview.
 
+## 16 December 2026 · Move retired page tests to current services
+
+The audit covers 641 test methods in 226 modules. Staff actions now exercise the session API, with direct service checks for operations that have no public route. All 640 retained tests passed on Railway. One test covered only a retired return URL. The independent recovery URL configuration and protected downloads remain in service.
+
 ## 15 December 2026 · Verify staff and recovery boundaries
 
 Both Railway environments use the same application code. The former staff Django archive, preview switch and static client are gone. Staff sign-in and navigation run in Next.js. The [test ledger](BUILD-TESTS.md) records the separate recovery checks, workbook verification and live chat rehearsal.

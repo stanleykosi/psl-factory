@@ -8,7 +8,6 @@ from django.conf import settings
 from django.utils import timezone
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
-from django.urls import reverse
 from apps.workflows import readiness as r,readiness_delivery as w,operator_delivery as ow,accepted_protection_readiness as n
 from apps.workflows.readiness_models import AcceptedProtectionReadiness,IntegrationObservation,IntegrationProbe
 from apps.workflows.operator_models import RecoveryArtifact,RecoveryJob
@@ -96,19 +95,20 @@ class AcceptedProtectionReadinessTests(TestCase):
   af.review(f['acceptor'],f['case'].pk,f['protection_package'].pk,'acceptance','revoke','withdraw-native-source',f['protection_owner_evidence'].pk,'Withdraw AF13 source',None)
   self.assertFalse(r.report(f['actor'],f['case'].pk,a.pk)['current_ready']);r.review(f['reviewer'],f['case'].pk,a.pk,'withdraw','transport-withdraw',f['review_evidence'].pk)
   with self.assertRaises(ValidationError):self.probe(f['contract'],'health','held-owner')
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('integration_source',args=[f['case'].pk,'contract',f['contract'].pk])).status_code,200)
+  r.contract_access(f['actor'],f['contract'])
  def test_private_http_agents_ui_recheck_source_and_no_generic_persistence(self):
-  f=self.f;self.configure();a=self.ready();self.client.force_login(f['actor']);u=reverse('integration_readiness',args=[f['case'].pk]);response=self.client.get(u);self.assertEqual(response.status_code,200);self.assertContains(response,'AF13 protection operator readiness');self.assertEqual(response['Cache-Control'],'no-store')
+  f=self.f;self.configure();a=self.ready()
+  self.assertTrue(r.visible_contracts(f['actor'],f['case']).filter(pk=f['contract'].pk).exists())
   count=AgentRun.objects.count();v=agent.investigate(f['actor'],f['case']);self.assertEqual(v['effect_tools'],[]);self.assertEqual(AgentRun.objects.count(),count);self.assertEqual(v['findings'][0]['operator_job'],f['backup'].pk)
   from apps.agents.integrations import investigate
   run=investigate(f['actor'],f['case'].pk);self.assertNotIn(str(f['contract'].pk),json.dumps(run.result['probe_findings']))
   self.assertNotIn('accepted_private_protection',json.dumps(v));self.assertNotIn(str(self.root),json.dumps(v));self.assertNotIn('TX-001',json.dumps(v))
-  from apps.workflows.readiness_views import commands
-  form=next(x['form'] for x in commands(f['actor'],f['case']) if x['form'].initial['action']=='capture');self.assertTrue(form.fields['native_accepted_protection_job'].queryset.filter(pk=f['backup'].pk).exists())
+  self.assertTrue(n.visible_jobs(f['actor'],f['case']).filter(pk=f['backup'].pk).exists())
   prepared=agent.prepare(f['actor'],f['case'].pk,'typed-agent',f['file_payload'],f['contract_evidence'].pk,f['backup'].pk);self.assertTrue(n.binding(prepared));self.assertEqual(AgentRun.objects.count(),count+1)
-  f['case'].refresh_from_db();response=self.client.post(u,{'action':'capture','revision':f['case'].revision,'reference':'http-af13-native','payload':json.dumps(f['file_payload']),'evidence':f['contract_evidence'].pk,'native_accepted_protection_job':f['backup'].pk});self.assertEqual(response.status_code,302);http_contract=r.IntegrationContract.objects.get(case=f['case'],reference='http-af13-native');self.assertEqual(n.binding(http_contract).job_id,f['backup'].pk)
+  captured=self.capture(f['backup'],'af13-native');self.assertEqual(n.binding(captured).job_id,f['backup'].pk)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
-  self.assertEqual(self.client.get(reverse('integration_source',args=[f['case'].pk,'contract',f['contract'].pk])).status_code,403);self.assertFalse(n.visible_jobs(f['actor'],f['case']).exists());self.assertEqual(agent.investigate(f['actor'],f['case'])['findings'],[])
+  with self.assertRaises(PermissionDenied):r.contract_access(f['actor'],f['contract'])
+  self.assertFalse(n.visible_jobs(f['actor'],f['case']).exists());self.assertEqual(agent.investigate(f['actor'],f['case'])['findings'],[])
  def test_actual_bytes_missing_corrupt_and_storage_identity_changes_hold_current_proof(self):
   f=self.f;self.configure();self.effect(f['backup']);a=self.ready();o=IntegrationObservation.objects.get(contract=f['contract'],payload__kind='receipt');self.assertTrue(o.payload['accepted_protection_receipt']['receipt']['file_verified'])
   from adapters import operator_protection as storage
@@ -144,8 +144,10 @@ class AcceptedProtectionReadinessTests(TestCase):
  def test_pending_native_sql_export_enrollment_and_receipt_successor(self):
   f=self.f;ow.operate(f['actor'],f['case'].pk,f['backup'].pk,'cancel','Use a pending native SQL export test plan');plan(f,'pending-native');j=ow.reserve(f['actor'],f['case'].pk,f['plan'].pk,'export');c=self.capture(j,'pending-native');self.configure(dict(f['native_rules'],accepted_protection_job_ids=[j.pk]));a=self.ready(c,'pending-native');self.assertEqual(Adapter().receipts(j)['receipt']['state'],'not_found');r.select(f['actor'],f['case'].pk,c.pk,f['selection_evidence'].pk);artifact=self.effect(j);self.assertEqual(artifact.sha256,n.binding(c).snapshot['manifest_sha256']);self.assertEqual(Adapter().receipts(j)['receipt']['state'],'found');self.assertFalse(r.report(f['actor'],f['case'].pk,a.pk)['current_ready'])
  def test_human_capture_without_agent_authority_and_descriptive_source_filtered_choice(self):
-  f=self.f;Grant.objects.filter(case=f['case'],user=f['actor'],action='agent.integrations').update(active=False);self.client.force_login(f['actor']);url=reverse('integration_readiness',args=[f['case'].pk]);response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertContains(response,'AF13 protection operator job');self.assertContains(response,f"#{f['backup'].pk} backup / accepted-protection v1 / pending")
-  f['case'].refresh_from_db();response=self.client.post(url,{'action':'capture','revision':f['case'].revision,'reference':'human-af13','payload':json.dumps(f['file_payload']),'evidence':f['contract_evidence'].pk,'native_accepted_protection_job':f['backup'].pk});self.assertEqual(response.status_code,302);c=r.IntegrationContract.objects.get(case=f['case'],reference='human-af13');self.assertEqual(n.binding(c).job_id,f['backup'].pk)
+  f=self.f;Grant.objects.filter(case=f['case'],user=f['actor'],action='agent.integrations').update(active=False)
+  job=n.visible_jobs(f['actor'],f['case']).get(pk=f['backup'].pk)
+  self.assertEqual((job.kind,job.plan.reference,job.plan.version,job.status),('backup','accepted-protection',1,'pending'))
+  c=self.capture(job,'human-af13');self.assertEqual(n.binding(c).job_id,job.pk)
   with self.assertRaises(PermissionDenied):agent.prepare(f['actor'],f['case'].pk,'agent-denied',f['file_payload'],f['contract_evidence'].pk,f['backup'].pk)
  def test_sql_null_extra_health_receipt_and_missing_required_probe_fields_are_denied(self):
   f=self.f;self.configure();j=w.reserve(f['actor'],f['case'].pk,f['contract'].pk,'shape-health','health')

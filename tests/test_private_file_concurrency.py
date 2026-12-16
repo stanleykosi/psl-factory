@@ -9,7 +9,6 @@ from django.test import TransactionTestCase,override_settings,Client
 from django.conf import settings
 from django.db import transaction,close_old_connections,connection
 from django.utils import timezone
-from django.urls import reverse
 from apps.core.models import Case
 from apps.identity.models import Grant
 from apps.workflows import readiness as r,readiness_delivery as w,operator_delivery as ow
@@ -37,15 +36,21 @@ class PrivateFileConcurrencyTests(TransactionTestCase):
   lease=ow.claim();self.assertEqual(lease[0],f['file_backup'].pk);ow.dispatch(*lease,NativeMetadataProtectionAdapter());path=tmp/(f['file_backup'].operation_key+'.json');before=hashlib.sha256(path.read_bytes()).hexdigest();self.assertFalse(RecoveryArtifact.objects.filter(job=f['file_backup']).exists());RecoveryJob.objects.filter(pk=lease[0]).update(lease_until=timezone.now()-timedelta(seconds=1))
   from apps.agents.private_file_readiness import investigate
   advice=next(x for x in investigate(f['actor'],f['case'])['findings'] if x['contract']==f['file_contract'].pk);self.assertTrue(advice['source_receipt_recovery_needed']);self.assertEqual(advice['receipt_state'],'found')
-  observation=IntegrationObservation.objects.filter(contract=f['file_contract'],payload__kind='receipt').get();client=Client();client.force_login(f['actor']);url=reverse('integration_source',args=[f['case'].pk,'observation',observation.pk]);self.assertEqual(client.get(url).status_code,200);locked=Event();release=Event()
+  observation=IntegrationObservation.objects.filter(contract=f['file_contract'],payload__kind='receipt').get();from django.core.exceptions import PermissionDenied
+  def check_access():
+   with transaction.atomic():
+    r.contract_access(f['actor'],observation.contract)
+  check_access()
+  locked=Event();release=Event()
   def revoke():
    with transaction.atomic():
     Case.objects.select_for_update().get(pk=f['foreign_case'].pk);locked.set()
     if not release.wait(10):raise AssertionError('Coordination timeout')
     Grant.objects.filter(case=f['foreign_case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with ThreadPoolExecutor(max_workers=2) as pool:
-   first=pool.submit(self.task,revoke);self.assertTrue(locked.wait(10));second=pool.submit(self.task,lambda:client.get(url).status_code);release.set();first.result(timeout=60);self.assertEqual(second.result(timeout=240),403)
-  self.assertEqual(connection.settings_dict['NAME'],'test_psl');self.assertTrue(f['case'].synthetic);env=os.environ.copy();env.update(PGDATABASE='test_psl',PSL_TEST_NATIVE_FILE_ROOT=str(tmp),PSL_TEST_NATIVE_FILE_JOB=str(f['file_backup'].pk),PYTHONIOENCODING='utf-8')
+   first=pool.submit(self.task,revoke);self.assertTrue(locked.wait(10));second=pool.submit(self.task,check_access);release.set();first.result(timeout=60)
+   with self.assertRaises(PermissionDenied):second.result(timeout=240)
+  self.assertEqual(connection.settings_dict['NAME'], 'test_' + (os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl'));self.assertTrue(f['case'].synthetic);env=os.environ.copy();env.update(PGDATABASE=connection.settings_dict['NAME'],PSL_TEST_NATIVE_FILE_ROOT=str(tmp),PSL_TEST_NATIVE_FILE_JOB=str(f['file_backup'].pk),PYTHONIOENCODING='utf-8')
   code="""import os
 from pathlib import Path
 from unittest.mock import patch
@@ -55,7 +60,7 @@ from django.conf import settings
 from django.db import connection
 from apps.workflows.operator_models import RecoveryJob
 from apps.workflows import operator_delivery as worker
-assert connection.settings_dict['NAME']=='test_psl'
+assert connection.settings_dict['NAME'] == os.environ['PGDATABASE'] and os.environ['PGDATABASE'].startswith('test_')
 root=Path(os.environ['PSL_TEST_NATIVE_FILE_ROOT']);assert root.resolve().is_relative_to((settings.BASE_DIR/'.runtime').resolve())
 j=RecoveryJob.objects.select_related('plan__case').get(pk=int(os.environ['PSL_TEST_NATIVE_FILE_JOB']));assert j.plan.case.synthetic and j.kind=='backup'
 with patch('adapters.operator_protection.storage_root',return_value=root):assert worker.run_once()

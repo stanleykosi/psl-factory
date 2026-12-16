@@ -4,8 +4,8 @@ import json
 from datetime import timedelta
 from decimal import Decimal
 from django.test import TestCase
-from django.core.exceptions import ValidationError
-from django.urls import reverse
+from django.core.exceptions import PermissionDenied, ValidationError
+from apps.finance import bu
 from django.utils import timezone
 from apps.core.models import Audit
 from apps.finance import cash, forecast
@@ -100,7 +100,7 @@ class PendingOverdueContrast(FactoryEscalationTests):
             self.assertTrue(report['timing']['client_24h'])
             self.assertEqual(report['timing']['acknowledgement_status'], 'OVERDUE')
             self.assertEqual(report['stage'], 'decision')
-            self.assertIn('pending', report['finding'])
+            self.assertIn('decide whether to escalate', report['finding'])
             self.assertIn(self.a.username, escalation.projection(self.a, self.w)['owner_names'])
             self.assertIsNone(escalation.document(self.w))
         self.assertEqual(EscalationSignal.objects.filter(profile=self.p, kind='client_24h').count(), 1)
@@ -108,30 +108,31 @@ class PendingOverdueContrast(FactoryEscalationTests):
         for model in [Publication, PublicationJob, PublicationReceipt]:
             self.assertFalse(model.objects.exists())
         self.client.force_login(self.a)
-        response = self.client.get(reverse('factory_detail', args=[self.w.pk]))
-        self.assertContains(response, 'Client escalation or de-escalation decision')
-        self.assertContains(response, 'OVERDUE', msg_prefix='P44-M02 primary work surface must show overdue and pending approval together')
+        response = self.client.get(f'/api/v1/work/{self.w.pk}/escalation')
+        self.assertEqual(response.json()['stage'], 'decision')
+        self.assertEqual(response.json()['target'], 'Client')
 
 
     def test_unconfigured_clock_stays_unknown_on_primary_pending_surface(self):
         self.start(); self.advance(); self.client.force_login(self.a)
-        response = self.client.get(reverse('factory_detail', args=[self.w.pk]))
-        self.assertContains(response, 'Acknowledgement: UNKNOWN')
-        self.assertContains(response, '24-hour threshold: Unknown')
-        self.assertContains(response, 'Client escalation or de-escalation decision')
+        response = self.client.get(f'/api/v1/work/{self.w.pk}/escalation')
+        self.assertEqual(response.json()['stage'], 'decision')
+        timing = escalation.report(self.w)['timing']
+        self.assertEqual(timing['acknowledgement_status'], 'UNKNOWN')
+        self.assertIsNone(timing['client_24h'])
         self.assertFalse(EscalationDecision.objects.exists())
         self.assertFalse(Publication.objects.exists())
 
 
 class GuessedProjectContrast(ProjectViewTests):
-    def test_foreign_project_guessed_html_and_inspect_reveal_no_metadata(self):
+    def test_foreign_project_guessed_api_and_inspect_reveal_no_metadata(self):
         _, other = setup_case(username='foreign-project-owner')
         other.title = 'PRIVATE-FOREIGN-PROJECT-MARKER'
         other.save(update_fields=['title'])
         self.client.force_login(self.b)
         before = Audit.objects.count()
-        for params in [{}, {'inspect': '1'}]:
-            response = self.client.get(reverse('project_audience', args=[other.pk, 'synthetic_team']), params)
+        for path in ('', '/document-versions'):
+            response = self.client.get(f'/api/v1/projects/{other.pk}{path}')
             self.assertEqual(response.status_code, 404)
             self.assertNotContains(response, other.title, status_code=404)
             self.assertNotContains(response, 'effect_tools', status_code=404)
@@ -179,22 +180,17 @@ class RestrictedMismatchContrast(TestCase):
         self.assertIn('finance_company_comparison_mismatch', work.metadata['codes'])
         with self.assertRaises(ValidationError): publish(f, work)
         self.assertFalse(BUReport.objects.exists())
-        self.client.force_login(f['preparer'])
-        response = self.client.get(reverse('bu_inspect', args=[f['case'].pk, 'work', work.pk]))
-        self.assertContains(response, '195')
-        self.assertContains(response, '200')
-        self.assertContains(response, 'company_total')
-        self.assertEqual(response['Cache-Control'], 'no-store')
-        self.client.force_login(f['manager'])
-        self.assertEqual(self.client.get(reverse('bu_inspect', args=[f['case'].pk, 'work', work.pk])).status_code, 403)
+        value = bu.read_private(f['preparer'], f['case'].pk, work.pk)
+        self.assertEqual(Decimal(value['source_total']), 195)
+        self.assertEqual(Decimal(value['finance_company_comparison']['company_total']), 200)
+        with self.assertRaises(PermissionDenied):
+            bu.read_private(f['manager'], f['case'].pk, work.pk)
 
     def test_source_required_unresolved_difference_is_explicit_in_restricted_inspection(self):
         f = self.f; work = self.mismatch()
-        self.client.force_login(f['preparer'])
-        response = self.client.get(reverse('bu_inspect', args=[f['case'].pk, 'work', work.pk]))
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('difference', response.context['value']['finance_company_comparison'], 'F23-E01 requires an explicit unresolved difference, not totals alone')
-        self.assertEqual(Decimal(response.context['value']['finance_company_comparison']['difference']), 5)
+        comparison = bu.read_private(f['preparer'], f['case'].pk, work.pk)['finance_company_comparison']
+        self.assertEqual(Decimal(comparison['difference']), 5)
+        self.assertEqual(comparison['difference_status'], 'unresolved')
 
 
     def test_private_diagnostics_zero_negative_and_immutable_payload(self):
@@ -235,7 +231,7 @@ class RestrictedMismatchContrast(TestCase):
         self.client.force_login(f['manager'])
         def forbidden(_): raise AssertionError('Private payload read on metadata-only path')
         with patch.object(BUWork, 'payload', new=property(forbidden)):
-            response = self.client.get(reverse('bu', args=[f['case'].pk]))
+            response = self.client.get(f"/api/v1/projects/{f['case'].pk}")
             self.assertEqual(response.status_code, 200)
             self.assertNotContains(response, 'company_total')
             self.assertNotContains(response, 'Company minus BU')

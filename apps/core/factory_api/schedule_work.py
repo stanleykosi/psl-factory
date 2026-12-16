@@ -88,6 +88,16 @@ def detail(request, work_id):
         can_read = 'schedules.report' in grants
         if can_read:
             work.case = schedules.locked(actor, work.case_id, 'schedules.report')
+        else:
+            schedules.readable(actor, work.case)
+            selected = native.schedule(work, metadata_only=True)
+            last_id = selected.reviews.order_by('-pk').values_list('pk', flat=True).first() if selected else None
+            return {'expected_revision': work.revision, 'case_revision': work.case.revision,
+                    'schedule_id': selected.pk if selected else None, 'kind': work.request['kind'],
+                    'stage': 'restricted', 'finding': 'Schedule values require report access.',
+                    'duplicates': [], 'returned': None, 'review_id': last_id, 'review_verdicts': [],
+                    'review_hold_code': None, 'can_export': False, 'evidence': [], 'exports': [],
+                    'income': None, 'inventory': None, 'result': None}
         current = native.schedule(work)
         facts = native.report(work, actor)
         last = current.reviews.order_by('-pk').first() if current else None

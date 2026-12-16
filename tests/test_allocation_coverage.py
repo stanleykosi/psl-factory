@@ -5,7 +5,6 @@ from datetime import timedelta
 from django.test import SimpleTestCase, TestCase
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.utils import timezone
-from django.urls import reverse
 from apps.core.services import add_evidence
 from apps.policy.allocation_coverage import checked_weights, evidence_payload
 from apps.policy.bu_validators import STAFF
@@ -106,8 +105,20 @@ class CoverageNativeTests(TestCase):
         value['weight_contract']['evidence_id']=value['pool_contract_evidence_id']=e.pk;policy(f,STAFF,value)
         with self.assertRaisesMessage(ValidationError,'Rule entity/effective period does not match'):staff(f,key='future',rules=[])
     def test_ui_draft_shows_explicit_contract_without_private_data(self):
-        f=self.f;self.client.force_login(f['preparer']);response=self.client.get(reverse('bu',args=[f['case'].pk]))
-        self.assertContains(response,'declared_shares');self.assertContains(response,'No operational default');self.assertNotContains(response,'E900')
+        f=self.f
+        value=staff_value(f)
+        policy(f,STAFF,value)
+        self.assertEqual(staff(f).payload['weight_contract']['mode'],'declared_shares')
+        self.client.force_login(f['preparer'])
+        url=f"/api/v1/projects/{f['case'].pk}/business-unit-intake"
+        response=self.client.get(url)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertIn(f['match'].pk,[row['id'] for row in response.json()['payroll']])
+        self.assertTrue(response.json()['rules'])
+        for row in response.json()['rules']:
+            self.assertEqual(set(row), {'id','reference','version','payroll_id'})
+        self.client.force_login(f['manager'])
+        self.assertNotContains(self.client.get(url),'E900',status_code=403)
     def test_independent_pool_and_future_evidence_do_not_stale_current_pool(self):
         f=self.f;value=staff_value(f);policy(f,STAFF,value);w=staff(f);report=publish(f,w)
         other=evidence_payload(value,True);other['pool']='independent-pool-B'

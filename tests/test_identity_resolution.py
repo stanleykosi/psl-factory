@@ -3,10 +3,9 @@ from pathlib import Path
 from threading import Barrier
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
-from django.test import TransactionTestCase,Client
+from django.test import TransactionTestCase
 from django.db import transaction,DatabaseError,close_old_connections
 from django.core.exceptions import ValidationError,PermissionDenied
-from django.urls import reverse
 from django.utils import timezone
 from apps.core.models import Case
 from apps.core.services import add_evidence
@@ -38,7 +37,7 @@ class ProjectIdentityResolutionTests(TransactionTestCase):
     def resolve(self,a,c,other,e,oe,key='identity-alias',relation='alias'):
         return d.resolve(a,c.pk,other.pk,relation,'PMO Lead',e.pk,oe.pk,'Synthetic human identity finding; no business merge',key)
 
-    def test_missing_policy_holds_only_resolution_current_findings_ui_and_revocation(self):
+    def test_missing_policy_holds_only_resolution_current_findings_and_revocation(self):
         a,cases,e,p=self.fixture();c,other,_=cases
         with self.assertRaises(ValidationError):self.resolve(a,c,other,e[0],e[1])
         self.assertEqual(engagement.Record.objects.filter(kind='capture').count(),3);self.assertFalse(d.Decision.objects.exists())
@@ -48,17 +47,16 @@ class ProjectIdentityResolutionTests(TransactionTestCase):
         with self.assertRaises(DatabaseError),transaction.atomic():
             d.Decision.objects.create(case=c,other_case=other,relation='unresolved',operation_key='forged-cross-proof',data=r.data,evidence=e[1],other_evidence=e[0],actor=a)
         value=d.report(a,c.pk);self.assertTrue(value['decisions'][0]['currently_accepted']);self.assertFalse(value['access_transferred']);self.assertFalse(value['financial_authority'])
-        client=Client();client.force_login(a);url=reverse('identity_resolution',args=[c.pk])
-        self.assertContains(client.get(url,{'other_case':str(other.pk)}),'Finding against')
-        response=client.post(url,{'action':'resolve','other_case_id':str(other.pk),'relation':'distinct','role':'PMO Lead','evidence_id':e[0].pk,'other_evidence_id':e[1].pk,'reason':'Synthetic owner concluded separate engagements','key':'distinct-findings'})
-        self.assertEqual(response.status_code,302);self.assertEqual(d.report(a,c.pk)['decisions'][0]['relation'],'distinct')
+        self.assertEqual(value['decisions'][0]['relation'],'alias')
+        self.resolve(a,c,other,e[0],e[1],'distinct-findings','distinct')
+        self.assertEqual(d.report(a,c.pk)['decisions'][0]['relation'],'distinct')
         self.assertEqual(engagement.report(a,c.pk)['identity_resolution']['decisions'][0]['relation'],'distinct')
         Grant.objects.filter(case=other,user=a,action='engagement.resolve_identity').update(active=False)
         self.assertFalse(d.report(a,c.pk)['decisions'][0]['currently_accepted'])
         with self.assertRaises(PermissionDenied):self.resolve(a,c,other,e[0],e[1],'revoked-write')
         Grant.objects.filter(case=other,user=a,action='case.read').update(active=False)
         row=d.report(a,c.pk)['decisions'][0];self.assertEqual(row,{'id':row['id'],'status':'other_case_access_held'})
-        self.assertNotContains(client.get(url),str(other.pk))
+        self.assertNotIn(str(other.pk),str(engagement.report(a,c.pk)['identity_resolution']))
         for action in ['update','delete']:
             with self.assertRaises(DatabaseError),transaction.atomic():
                 q=d.Decision.objects.all();q.update(relation='unresolved') if action=='update' else q.delete()

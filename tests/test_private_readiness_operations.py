@@ -6,7 +6,6 @@ from django.test import TestCase,override_settings
 from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,connection,DatabaseError
-from django.urls import reverse
 from django.utils import timezone
 from datetime import timedelta
 from apps.workflows import protection as d,operator_delivery as w,private_readiness_operations as private
@@ -61,20 +60,14 @@ class PrivateReadinessOperationsTests(TestCase):
   readable_manifest(f['actor'],f['case'],export.manifest)
   with self.assertRaises(ValidationError):w.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',export.pk)
   self.assertFalse(d.report(f['actor'],f['case'].pk,assessment.pk)['current_documentary_complete'])
-  self.client.force_login(f['actor']);response=self.client.get(reverse('operator_artifact',args=[f['case'].pk,export.pk]));self.assertEqual(response.status_code,200);self.assertFalse(json.loads(response.content)['current_authority_restored'])
+  self.assertFalse(export.manifest['current_authority_restored'])
  def test_revoked_source_denies_cached_artifact_plan_inventory_and_http_choices(self):
-  from apps.workflows.operator_views import visible_plans,commands
+  from apps.workflows.operator_views import visible_plans
   f=self.f;export=effect(f,'export');record=snapshot(f['actor'],f['case'].pk,'with-private-protection')
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):readable_manifest(f['actor'],f['case'],export.manifest)
   with self.assertRaises(PermissionDenied):snapshot(f['actor'],f['case'].pk,'with-private-protection')
   self.assertFalse(visible_plans(f['actor'],f['case']).filter(pk=f['plan'].pk).exists())
-  self.client.force_login(f['actor'])
-  for url in [reverse('operator_artifact',args=[f['case'].pk,export.pk]),reverse('operator_proof',args=[f['case'].pk,'plan',f['plan'].pk])]:self.assertEqual(self.client.get(url).status_code,403)
-  for row in commands(f['actor'],f['case']):
-   for field in row['form'].fields.values():
-    q=getattr(field,'queryset',None)
-    if q is not None and q.model is RecoveryPlan:self.assertFalse(q.filter(pk=f['plan'].pk).exists())
  def test_actual_backup_receipt_recovery_precedes_revoked_source_and_owner_authority(self):
   f=self.f;export=effect(f,'export');job=w.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',export.pk);w.run_once(TimeoutAfterMetadataAccept());job.refresh_from_db();self.assertEqual(job.status,'unknown')
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False);w.run_once();job.refresh_from_db();self.assertEqual(job.status,'confirmed');self.assertEqual(RecoveryArtifact.objects.filter(job=job).count(),1)
@@ -96,10 +89,11 @@ class PrivateReadinessOperationsTests(TestCase):
   rows,_,_=jobs(f['actor'],f['case'],include_private=False);self.assertFalse(any(x['family']=='protection' for x in rows))
  def test_http_selected_packet_plan_policy_ui_and_historical_artifact_download(self):
   from apps.policy.models import Configuration
-  f=self.f;self.client.force_login(f['actor']);url=reverse('operations',args=[f['case'].pk]);response=self.client.get(url);self.assertEqual(response.status_code,200);self.assertContains(response,'Accepted private readiness metadata');self.assertEqual(response['Cache-Control'],'no-store')
-  response=self.client.post(url,{'action':'policy','revision':rev(f['case']),'component':PROTECTION,'content':json.dumps(f['protection_rules']),'evidence':f['e'].pk,'effective_from':(timezone.now()-timedelta(seconds=1)).isoformat()});self.assertEqual(response.status_code,302);cfg=Configuration.objects.filter(case=f['case'],component=PROTECTION).latest('pk');self.assertEqual(cfg.envelope['value']['schema_ref'],PRIVATE_SCHEMA);self.assertEqual(cfg.states.latest('pk').state,'draft')
-  payload=dict(f['plan'].payload);payload.pop(private.FIELD);before=AgentRun.objects.count();response=self.client.post(url,{'action':'plan','revision':rev(f['case']),'reference':'http-selected','payload':json.dumps(payload),'evidence':f['plan'].evidence_id,'predecessor':'','private_readiness_packets':[f['packet'].pk]});self.assertEqual(response.status_code,302);p=RecoveryPlan.objects.get(reference='http-selected');self.assertEqual(p.payload[private.FIELD],[f['packet'].pk]);self.assertEqual(AgentRun.objects.count(),before)
-  self.assertEqual(self.client.get(reverse('operator_report',args=[f['case'].pk,999999])).status_code,404)
+  f=self.f
+  from apps.policy.operator_drafts import draft_operator_policy
+  draft_operator_policy(f['actor'],f['case'].pk,PROTECTION,f['protection_rules'],f['e'].pk,timezone.now());cfg=Configuration.objects.filter(case=f['case'],component=PROTECTION).latest('pk');self.assertEqual(cfg.envelope['value']['schema_ref'],PRIVATE_SCHEMA);self.assertEqual(cfg.states.latest('pk').state,'draft')
+  payload=dict(f['plan'].payload);before=AgentRun.objects.count();d.capture_plan(f['actor'],f['case'].pk,'http-selected',payload,f['plan'].evidence_id,expected=rev(f['case']));p=RecoveryPlan.objects.get(reference='http-selected');self.assertEqual(p.payload[private.FIELD],[f['packet'].pk]);self.assertEqual(AgentRun.objects.count(),before)
+  with self.assertRaises(ValidationError):d.report(f['actor'],f['case'].pk,999999)
 
  def test_private_receipt_cannot_enter_a_public_readiness_contract(self):
   from apps.workflows import readiness as r,readiness_delivery as rw

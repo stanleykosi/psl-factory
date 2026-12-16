@@ -9,7 +9,6 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import Client, TestCase
-from django.urls import reverse
 from django.utils import timezone
 from pypdf import PdfWriter
 
@@ -128,28 +127,31 @@ class PaymentReminderTests(TestCase):
 
     def test_edited_exact_reminder_reaches_synthetic_inbox_once(self):
         self.client.force_login(self.actor)
-        url = reverse('design_payment_reminder', args=[self.case.pk, self.issue.pk])
+        url = f'/api/v1/projects/{self.case.pk}/invoices/{self.issue.pk}/reminder'
         self.assertContains(self.client.get(url), 'billing@example.invalid')
-        post = {'action':'draft', 'subject':'Finance follow-up', 'body':'A human-edited message.', 'revision':rev(self.case)}
-        self.assertContains(self.client.post(url, post, follow=True), 'A human-edited message.')
+        post = {'subject':'Finance follow-up', 'message':'A human-edited message.', 'revision':rev(self.case)}
+        self.assertContains(self.client.post(url, post, content_type='application/json'), 'A human-edited message.', status_code=201)
         first = self.issue.reminder_drafts.get()
-        send = {'action':'send', 'draft':first.pk, 'revision':rev(self.case)}
-        self.assertEqual(self.client.post(url, send).status_code, 200)
+        send = {'action':'send', 'draft_id':first.pk, 'revision':rev(self.case)}
+        self.assertEqual(self.client.post(url + '/actions', send, content_type='application/json').status_code, 422)
         self.assertEqual(PaymentReminderDispatch.objects.count(), 0)
         self.activate_delivery('synthetic_inbox')
-        post.update(body='Revised message with source figures.', revision=rev(self.case))
-        self.assertEqual(self.client.post(url, post).status_code, 302)
-        self.assertEqual(self.client.post(url, {**send, 'revision':rev(self.case)}).status_code, 200)
+        post.update(message='Revised message with source figures.', revision=rev(self.case))
+        self.assertEqual(self.client.post(url, post, content_type='application/json').status_code, 201)
+        stale = self.client.post(url + '/actions', {**send, 'revision':rev(self.case)}, content_type='application/json')
+        self.assertEqual(stale.status_code, 422, stale.content)
         current = self.issue.reminder_drafts.order_by('-pk').first()
-        send.update(draft=current.pk, revision=rev(self.case))
-        self.assertContains(self.client.post(url, send, follow=True), 'Awaiting delivery confirmation')
+        send.update(draft_id=current.pk, revision=rev(self.case))
+        sent = self.client.post(url + '/actions', send, content_type='application/json')
+        self.assertEqual(sent.status_code, 200, sent.content)
+        self.assertIsNone(sent.json()['dispatch']['receipt'])
         operation = PaymentReminderDispatch.objects.get()
         a = reminders.simulate(operation.pk)
         b = reminders.simulate(operation.pk)
         self.assertEqual(a.pk, b.pk)
         self.assertEqual(a.sha256, current.sha256)
         self.assertEqual(PaymentReminderReceipt.objects.count(), 1)
-        self.assertContains(self.client.get(url), 'Delivery confirmed')
+        self.assertTrue(self.client.get(url).json()['history'][0]['dispatch']['receipt']['delivered'])
 
     def test_manual_evidence_must_match_original_and_blocks_unresolved_resend(self):
         self.activate_delivery('manual_evidence')
@@ -177,18 +179,20 @@ class PaymentReminderTests(TestCase):
         pdf = file.getvalue()
         upload = CaseUpload.objects.create(case=c,actor=a,key='synthetic-invoice-pdf',name='test-invoice.pdf',
                                            sha256=sha256(pdf).hexdigest(),size=len(pdf))
-        url = reverse('design_payment_reminder', args=[c.pk, issue.pk])
+        url = f'/api/v1/projects/{c.pk}/invoices/{issue.pk}/reminder'
         self.client.force_login(a)
-        values = {'action':'draft','revision':rev(c),'body':'Synthetic payment reminder.','subject':'Scheduled reminder',
-                  'attachment':upload.pk}
-        self.assertContains(self.client.post(url,values), 'Check the exact invoice')
+        values = {'revision':rev(c),'message':'Synthetic payment reminder.','subject':'Scheduled reminder',
+                  'attachment_id':upload.pk}
+        self.assertEqual(self.client.post(url,values,content_type='application/json').status_code,422)
         with patch('adapters.case_uploads.read',return_value=pdf):
-            self.assertEqual(self.client.post(url,{**values,'attachment_checked':'on'}).status_code,302)
+            saved = self.client.post(url,{**values,'attachment_checked':True},content_type='application/json')
+            self.assertEqual(saved.status_code,201,saved.content)
             item = issue.reminder_drafts.get()
             planned = (timezone.now()+timedelta(minutes=5)).replace(microsecond=0)
-            result = self.client.post(url, {'action':'schedule','revision':rev(c),'draft':item.pk,
-                                            'scheduled_for':planned.isoformat()},follow=True)
-            self.assertContains(result,'Scheduled for')
+            result = self.client.post(url + '/actions', {'action':'send','revision':rev(c),'draft_id':item.pk,
+                                      'scheduled_for':planned.isoformat()},content_type='application/json')
+            self.assertEqual(result.status_code,200,result.content)
+            self.assertIsNotNone(result.json()['dispatch']['scheduled_for'])
             dispatched = PaymentReminderDispatch.objects.get()
             self.assertEqual(dispatched.scheduled_for,planned)
             self.assertIsNone(reminders.run_mailbox(dispatched.pk))
@@ -204,7 +208,7 @@ class PaymentReminderTests(TestCase):
         parsed = BytesParser(policy=policy.default).parsebytes(bytes(message.message))
         self.assertEqual(str(parsed['To']), 'billing@example.invalid')
         self.assertEqual(next(parsed.iter_attachments()).get_payload(decode=True),pdf)
-        route = reverse('design_reminder_download',args=[c.pk,issue.pk,item.pk,'email'])
+        route = self.client.get(url).json()['history'][0]['mailbox_download_url']
         response = self.client.get(route)
         self.assertEqual(b''.join(response.streaming_content),bytes(message.message))
         self.assertIn('no-store',response['Cache-Control'])
@@ -260,27 +264,34 @@ class StaffLifecycleTests(TestCase):
                                proof.pk,timezone.now()-timedelta(seconds=1)))
         due = timezone.now()+timedelta(days=3)
         item = create_action(a,c.pk,'staff-action','Verify synthetic milestone',user.pk,due,proof.pk,'Synthetic action',rev(c))
-        departure = reverse('staff_departure',args=[c.pk,user.pk])
+        departure = f'/api/v1/setup/{c.pk}/people/{user.pk}/departure'
         self.assertContains(self.client.get(departure),'Verify synthetic milestone')
-        result = self.client.post(departure,{'revision':rev(c),'reason':'Synthetic handover complete','evidence':proof.pk,
-                                            f'reassign_{item.pk}':self.successor.pk}, follow=True)
-        self.assertContains(result,'Workspace access removed')
+        result = self.client.post(departure,{'revision':rev(c),'reason':'Synthetic handover complete','evidence_id':proof.pk,
+            'actions':[{'action_id':item.pk,'successor_id':self.successor.pk}]},content_type='application/json')
+        self.assertEqual(result.status_code,200,result.content)
+        self.assertEqual(result.json()['person_id'],user.pk)
         user.refresh_from_db()
         self.assertFalse(user.is_active)
         item.refresh_from_db()
         self.assertEqual((item.current.owner_id,item.current.due_at),(self.successor.pk,due))
         self.assertEqual(item.states.get(number=1).owner_id,user.pk)
-        self.assertEqual(visitor.get(reverse('case',args=[c.pk])).status_code,302)
+        self.assertEqual(visitor.get('/api/v1/me').status_code,401)
 
     def test_secure_invitation_form_keeps_same_origin_csrf_protection(self):
         case = self.case
         browser = Client(enforce_csrf_checks=True)
         browser.force_login(self.operator)
-        path = reverse('staff_invites', args=[case.pk])
-        page = browser.get(path, secure=True)
-        self.assertEqual(page['Referrer-Policy'], 'same-origin')
-        values = {**page.context['form'].initial,'name':'HTTPS staff','username':'https-staff','email':'https-staff@example.invalid',
-                  'base_role':'ceo','role_mode':'standalone','csrfmiddlewaretoken':browser.cookies['csrftoken'].value}
-        self.assertEqual(browser.post(path, values, secure=True, headers={'Origin':'https://other.example'}).status_code,403)
-        self.assertContains(browser.post(path, values, secure=True, headers={'Referer':'https://testserver'+path}), 'Invitation is ready')
-        self.assertEqual(browser.get(reverse('staff_accept_invite'), secure=True)['Referrer-Policy'], 'same-origin')
+        path = f'/api/v1/setup/{case.pk}/invitations'
+        token = browser.get('/api/v1/session', secure=True).json()['csrf_token']
+        page = browser.get(path, secure=True).json()
+        values = {'name':'HTTPS staff','username':'https-staff','email':'https-staff@example.invalid',
+                  'role':'ceo','mode':'standalone','revision':page['revision'],'authority_id':page['authority_id'],
+                  'membership_id':None,'team_id':None,'preceding_id':None}
+        headers = {'X-CSRFToken':token}
+        denied = browser.post(path, values, secure=True, content_type='application/json',
+                              headers={**headers,'Origin':'https://other.example'})
+        self.assertEqual(denied.status_code,403)
+        saved = browser.post(path, values, secure=True, content_type='application/json',
+                             headers={**headers,'Referer':'https://testserver'+path})
+        self.assertEqual(saved.status_code,201,saved.content)
+        self.assertTrue(saved.json()['join_url'].startswith('/staff/join#'))

@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -78,8 +77,8 @@ def prepare(operator):
     if data['operator'] != operator.pk:
         raise RuntimeError('Preserve the original exact operator scope.')
     work = FactoryWork.objects.get(pk=data['work'], case=case, actor=operator, definition=factory_hypercare.DEFINITION)
-    return {**data, 'case': str(case.pk), 'preserved': not created, 'path': reverse('factory_detail', args=[work.pk]),
-            'issue_path': reverse('issues', args=[case.pk]) + f"#issue-{data['issue']}"}
+    return {**data, 'case': str(case.pk), 'preserved': not created, 'path': f'/work/{work.pk}',
+            'issue_path': f'/projects/{case.pk}/registers' + f"#issue-{data['issue']}"}
 
 
 def run():

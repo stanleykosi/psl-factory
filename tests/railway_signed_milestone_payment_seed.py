@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -163,9 +162,9 @@ def prepare():
             'paid': str(allocation.amount), 'reference': REFERENCE, 'milestone_name': MILESTONE,
             'change_reference': CHANGE_REFERENCE, 'change_scope': CHANGE_SCOPE,
             'linked': linked.pk if linked else None, 'preserved': not created,
-            'milestones': reverse('design_project_tab', args=[case.pk, 'milestones']),
-            'money': reverse('design_project_tab', args=[case.pk, 'money']) + '?figure=completion',
-            'form': reverse('design_change_milestone_link', args=[case.pk])}
+            'milestones': f'/projects/{case.pk}/milestones',
+            'money': f'/projects/{case.pk}/money?figure=completion',
+            'form': f'/projects/{case.pk}/milestones'}
 
 
 def run():

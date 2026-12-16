@@ -10,6 +10,10 @@ Removed the disconnected form modules, wrappers, obsolete views and unused clien
 
 Both branches had independently used API version `1.134.0`. Assigned `1.135.0` to the combined contract and verified the exported schema and client types against the handoff.
 
+## 16 December 2026 · Move retired page tests to current services
+
+Converted named staff routes in test methods and shared setup. The tests exposed stale bid role handling and missing access checks for draft bodies, closure notes, prior schedules and impact assessments. Workflow migration 0141 restores the existing change assurance and workbook source predicates lost when migration 0088 rebuilt the identity trigger. It checks each expected clause and marks its own repairs for rollback. Payroll readbacks now retain access checks without entering the command path. Milestone details use the same project scope as the list. Tola rechecks the selected bid for a Security estimate and leaves it out of ordinary chat context.
+
 ## 15 December 2026 · Verify the combined release
 
 Checked both lead accounts on the combined Finance, chat and Setup release. Reconciled existing work references, confirmed that the old staff templates cannot load, and corrected the developer handoff. Moved tests for assistant entry, private source access, shared bids and ledger decisions to the live API and native services. See the [production checks](BUILD-TESTS.md#15-december-2026--production-chat-rehearsal-and-django-retirement).

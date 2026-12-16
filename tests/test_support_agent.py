@@ -2,7 +2,6 @@ import json
 from django.test import TestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
-from django.urls import reverse
 from apps.identity.models import Grant
 from apps.core.services import add_evidence
 from apps.agents import boundary as gateway,boundary_delivery as worker
@@ -27,7 +26,7 @@ class SupportAgentTests(TestCase):
  def test_missing_native_policy_holds_only_projection_not_support_or_configuration(self):
   f=fixture('native-missing',False)
   with self.assertRaises(ValidationError):project(f)
-  self.assertTrue(SupportEvent.objects.filter(case=f['case']).exists());self.client.force_login(f['actor']);self.assertContains(self.client.get(reverse('support_agents',args=[f['case'].pk])),'MISSING')
+  self.assertTrue(SupportEvent.objects.filter(case=f['case']).exists())
  def test_native_policy_validators_fields_principals_unknowns_and_case_scope(self):
   f=self.f
   for change in [{'fields':['arbitrary_body']},{'projector_id':f['specialist'].pk},{'reviewer_id':f['actor'].pk},{'max_draft_chars':None},{'intake_ids':[999999]}]:
@@ -51,7 +50,8 @@ class SupportAgentTests(TestCase):
   f=self.f
   with endpoint() as remote:
    project(f);integration(f);gateway.review_projection(f['reviewer'],f['case'].pk,f['projection'].pk,'confirm');j=gateway.reserve(f['actor'],f['case'].pk,f['projection'].pk,'held');Grant.objects.filter(case=f['case'],user=f['actor'],action='support.private.read').update(active=False);worker.run_once(f['case'].pk);j.refresh_from_db();self.assertEqual(j.status,'held');self.assertNotIn('private_inputs',remote)
-  self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('private_projection',args=[f['case'].pk,f['projection'].pk])).status_code,403)
+  with self.assertRaises(PermissionDenied):gateway.source_access(f['actor'], f['projection'])
+  self.assertFalse(gateway.visible_projections(f['actor'], f['case']).filter(pk=f['projection'].pk).exists())
  def test_flow_event_and_native_policy_changes_invalidate_projection_and_reuse(self):
   f=self.f
   with endpoint():
@@ -87,10 +87,14 @@ class SupportAgentTests(TestCase):
    r=extracted(f);draft=d.reuse(f['actor'],f['case'].pk,r.pk,'sql');review=d.review(f['reviewer'],f['case'].pk,draft.pk,'approve')
    with self.assertRaises(DatabaseError),transaction.atomic():d.Draft.objects.filter(pk=draft.pk).update(body='rewrite')
    with self.assertRaises(DatabaseError),transaction.atomic():d.Review.objects.filter(pk=review.pk).delete()
- def test_actual_ui_source_reuse_revision_review_and_private_access(self):
-  f=self.f;url=reverse('support_agents',args=[f['case'].pk]);self.client.force_login(f['actor']);self.assertContains(self.client.get(url),'Private support projections and drafts');self.assertEqual(self.client.post(url,{'action':'project','revision':rev(f['case']),'intake':f['intake'].pk,'reference':'ui'}).status_code,302);self.assertEqual(d.SupportProjection.objects.count(),1);f['binding']=d.SupportProjection.objects.get();f['projection']=f['binding'].projection
+ def test_projection_reuse_review_and_private_access(self):
+  f=self.f;project(f);self.assertEqual(d.SupportProjection.objects.count(),1)
   with endpoint():
-   r=extracted(f);self.client.post(url,{'action':'reuse','revision':rev(f['case']),'receipt':r.pk,'reference':'ui-draft'});draft=d.Draft.objects.get();self.client.force_login(f['reviewer']);self.client.post(url,{'action':'review','revision':rev(f['case']),'draft':draft.pk,'verdict':'approve'});self.assertTrue(self.client.get(reverse('support_agent_report',args=[f['case'].pk,draft.pk])).json()['currently_approved']);Grant.objects.filter(case=f['case'],user=f['reviewer'],action='support.private.read').update(active=False);self.assertEqual(self.client.get(url).status_code,403)
+   r=extracted(f);d.reuse(f['actor'],f['case'].pk,r.pk,'draft',rev(f['case']))
+   draft=d.Draft.objects.get();d.review(f['reviewer'],f['case'].pk,draft.pk,'approve',rev(f['case']))
+   self.assertTrue(d.report(f['reviewer'],f['case'].pk,draft.pk)['currently_approved'])
+   Grant.objects.filter(case=f['case'],user=f['reviewer'],action='support.private.read').update(active=False)
+   with self.assertRaises(PermissionDenied):d.report(f['reviewer'],f['case'].pk,draft.pk)
  def test_original_summary_independence_cannot_be_disabled_by_projection_policy(self):
   f=fixture('independent-native',owner_summary=True)
   policy(f,COMPONENT,dict(f['native_rules'],reviewer_id=f['actor'].pk,independent_review=False))
@@ -107,8 +111,14 @@ class SupportAgentTests(TestCase):
    r=extracted(f);draft=d.reuse(f['actor'],f['case'].pk,r.pk,'revoked');d.review(f['reviewer'],f['case'].pk,draft.pk,'approve');transition(f['actor'],f['native_policy'].pk,'revoked');self.assertFalse(d.report(f['actor'],f['case'].pk,draft.pk)['currently_approved'])
    with self.assertRaises(ValidationError):d.reuse(f['actor'],f['case'].pk,r.pk,'cannot-reuse')
  def test_source_field_labels_are_private_and_historical_projection_remains_inspectable(self):
-  f=self.f;project(f);self.client.force_login(f['reviewer']);value=self.client.get(reverse('private_projection',args=[f['case'].pk,f['projection'].pk])).json();self.assertEqual(set(value['domain_source']['packet']['fields']),set(f['native_rules']['fields']));self.assertFalse(value['domain_source']['packet']['content_reference_dereferenced'])
-  Grant.objects.filter(case=f['case'],user=f['reviewer'],action='support.private.read').update(active=False);self.assertEqual(self.client.get(reverse('private_projection',args=[f['case'].pk,f['projection'].pk])).status_code,403)
+  f=self.f
+  project(f)
+  projection = gateway.visible_projections(f['reviewer'], f['case']).get(pk=f['projection'].pk)
+  self.assertEqual(projection.pk, f['binding'].projection_id)
+  self.assertEqual(set(json.loads(projection.evidence.body)['fields']), set(f['native_rules']['fields']))
+  self.assertFalse(json.loads(projection.evidence.body)['content_reference_dereferenced'])
+  Grant.objects.filter(case=f['case'],user=f['reviewer'],action='support.private.read').update(active=False)
+  with self.assertRaises(PermissionDenied):gateway.source_access(f['reviewer'], f['projection'])
  def test_current_reviewed_flow_requires_explicit_case_adoption_before_new_projection(self):
   from apps.baas import support
   f=self.f;support.review_flow(f['reviewer'],f['case'].pk,f['e']['support_review'].pk,'approve')
@@ -119,4 +129,5 @@ class SupportAgentTests(TestCase):
   f=self.f;Case.objects.filter(pk=f['case'].pk).update(tenant='changed-tenant')
   with self.assertRaises(ValidationError):project(f)
  def test_distinct_packets_do_not_silently_supersede_unchanged_native_sources(self):
-  f=self.f;p=project(f).projection;second=d.project(f['actor'],f['case'].pk,f['intake'].pk,'second-packet');self.assertNotEqual(p.pk,second.projection_id);self.assertTrue(d.current(p));self.assertTrue(d.current(second.projection));self.client.force_login(f['actor']);self.assertEqual(self.client.get(reverse('support_agent_report',args=[f['case'].pk,999999])).status_code,404)
+  f=self.f;p=project(f).projection;second=d.project(f['actor'],f['case'].pk,f['intake'].pk,'second-packet');self.assertNotEqual(p.pk,second.projection_id);self.assertTrue(d.current(p));self.assertTrue(d.current(second.projection))
+  with self.assertRaises(ValidationError):d.report(f['actor'],f['case'].pk,999999)

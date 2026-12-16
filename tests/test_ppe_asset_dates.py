@@ -8,7 +8,6 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
@@ -54,11 +53,11 @@ class PPEAssetDateTests(TestCase):
     def test_typed_dates_need_independent_review_and_exact_explicit_fraction_rule(self):
         original = self.f['register']
         self.client.force_login(self.maker)
-        native_page = reverse('ppe', args=[self.case.pk])
-        saved = self.client.post(native_page, {'action': 'record_dates', 'register': original.pk, 'asset_id': 'A1',
+        native_page = f'/api/v1/projects/{self.case.pk}/asset-registers/{original.pk}/dates'
+        saved = self.client.post(native_page, {'asset_id': 'A1',
             'delivery_date': '2026-10-02', 'in_service_date': '2026-10-10', 'fraction_basis': ppe_dates.DERIVED,
-            'evidence': self.f['e']['ppe_event'].pk, 'revision': rev(self.case)})
-        self.assertRedirects(saved, native_page, fetch_redirect_response=False)
+            'evidence_id': self.f['e']['ppe_event'].pk, 'case_revision': rev(self.case)})
+        self.assertEqual(saved.status_code, 201, saved.content)
         dated = ScheduleWork.objects.get(case=self.case, kind='ppe_register', reference=original.reference,
                                          version=original.version + 1)
         self.assertEqual((dated.reference, dated.version), (original.reference, original.version + 1))
@@ -87,14 +86,13 @@ class PPEAssetDateTests(TestCase):
         work.refresh_from_db()
         self.assertEqual(factory_ppe.report(work, self.reviewer)['stage'], 'basis_review')
         self.assertIsNone(factory_ppe.schedule(work))
-        decision = reverse('factory_invoice_decision', args=[work.pk])
+        decision = api + '/assets'
         self.client.force_login(self.maker)
-        self.assertContains(self.client.get(decision), 'Delivery and in-service dates for independent review')
-        self.assertNotContains(self.client.get(decision), 'Approve exact basis')
+        self.assertFalse(self.client.get(decision).json()['review_options'])
         self.client.force_login(self.reviewer)
         page = self.client.get(decision)
         self.assertContains(page, '2026-10-10')
-        self.assertContains(page, 'Approve exact basis')
+        self.assertIn('basis', [option['purpose'] for option in page.json()['review_options']])
         basis = ppe_helpers.review(self.f, dated, 'basis')
         held = ppe_helpers.prepare(self.f, dated, reference='asset-date-native')
         self.assertEqual(held.snapshot['basis_review'], basis.pk)
@@ -135,8 +133,8 @@ class PPEAssetDateTests(TestCase):
             ppe.current(repackaged)
         self.assertFalse(self.sql_current(repackaged_schedule))
         response = self.client.get(decision)
-        self.assertNotContains(response, 'Delivery and in-service dates for independent review')
-        self.assertNotContains(response, '2026-10-10')
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertNotContains(response, '2026-10-10', status_code=403)
 
     def test_unknown_dates_and_optional_review_do_not_change_the_supplied_fraction_method(self):
         unknown = self.record(service=None)

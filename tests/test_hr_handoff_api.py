@@ -5,7 +5,6 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.finance.hrfinance_models import HRHandoffRecord, HRReadSnapshot
@@ -72,7 +71,8 @@ class HRHandoffAPITests(TestCase):
         rows = self.client.get(rows_url)
         self.assertEqual(rows.status_code, 200, rows.content)
         self.assertEqual(rows.json()['rows'][0]['employee_id'], 'private-staff-001')
-        self.assertContains(self.client.get(reverse('hrfinance_snapshot', args=[self.case.pk, snapshot])), 'private-staff-001')
+        self.assertIn('no-store', rows['Cache-Control'])
+        self.assertEqual(rows.json()['snapshot_id'], snapshot)
         proof = proofs['hr_disclosure_decision'].pk
         receipt = self.command(finance, 'receive', snapshot_id=snapshot, operation_key='read-receipt', evidence_id=proof)
         correction = self.command(finance, 'correction', snapshot_id=snapshot, operation_key='request-correction',

@@ -252,6 +252,7 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
         self.assertIsNone(page.json()['packet'])
         blocked = self.submit({'action':'adopt','case_revision':rev(self.case),'response_id':page.json()['witness']['response_id']})
         self.assertEqual(blocked.status_code,422,blocked.content)
+        self.assertFalse(BaselineAdoption.objects.exists())
         self.assertNotContains(page, contract.PREFIX)
         download = self.client.get(f'{self.url}/{metadata.pk}/files/{self.proof.pk}')
         self.assertEqual(b''.join(download.streaming_content), self.source)
@@ -320,6 +321,7 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
         self.assertContains(page, 'Synthetic client representative')
         self.assertFalse(page.json()['can_record'])
         self.assertEqual(page.json()['signature_proofs'],[])
+        self.assertIsNone(page.json()['packet'])
         for command in [self.witness_command(predecessor_id=metadata.pk),signature_command(self.case,response,prd,proof),
                         {'action':'adopt','case_revision':rev(self.case),'response_id':response.pk}]:
             self.assertEqual(self.submit(command).status_code,403)
@@ -376,6 +378,7 @@ class CommercialClientResponseTests(CommercialClientFixture, TestCase):
         Grant.objects.create(user=reader, case=self.case, action='commercial.proof.read')
         authorised = self.client.get(self.url)
         self.assertEqual(authorised.json()['witness']['id'],metadata.pk)
+        self.assertEqual(authorised.json()['witness']['response_id'], response.pk)
         self.assertNotContains(authorised, response.note)
         Grant.objects.filter(user=self.actor, case=self.case, action='commercial.response').update(active=False)
         self.assertIsNone(self.client.get(self.url).json()['witness'])

@@ -1,7 +1,8 @@
 """Native human work needs its own current authority, not a functioning planner."""
+from tests import current_factory_checks as factory_api
+from apps.workflows import factory_invoice_review
 from django.test import TestCase
 from django.contrib.auth import get_user_model
-from django.urls import reverse
 from django.core.exceptions import PermissionDenied,ValidationError
 from apps.identity.models import Grant
 from apps.policy.services import transition
@@ -25,13 +26,13 @@ class IndependentInvoiceReviewTests(TestCase):
 
     def withdraw(self):
         f=self.data;transition(f['actor'],self.coordination.pk,'revoked');self.client.force_login(f['actor'])
-        return f,reverse('factory_detail',args=[f['work'].pk])
+        return f, f"work/{f['work'].pk}"
 
     def test_exact_native_review_continues_but_no_agent_or_invoice_effect_is_authorised(self):
         f,url=self.withdraw();work=f['work'];spent=work.budget_used;runs=AgentRun.objects.count()
-        page=self.client.get(url);self.assertEqual(page.status_code,200)
-        self.assertTrue(next(t for t in page.context['row']['tasks'] if t.pk==self.task.pk).can_claim)
-        self.assertEqual(page.context['row']['state'],'Awaiting Finance decision')
+        page = factory_api.read(self, url)
+        self.assertTrue(factory_api.task(self, self.task.pk)['can_claim'])
+        self.assertEqual(page['status_label'], 'Awaiting Finance decision')
         task=factory.claim_task(f['actor'],self.task.pk,self.task.revision)
         review=factory.decide(f['actor'],task.pk,task.revision,'approve',f['proof'].pk,'Synthetic exact invoice review while planning is unavailable')
         self.assertEqual(review.publication_packet,self.task.context['packet']);self.assertEqual(InvoiceReview.objects.count(),1)
@@ -42,8 +43,7 @@ class IndependentInvoiceReviewTests(TestCase):
         f,url=self.withdraw();Grant.objects.filter(case=f['case'],user=f['actor'],action='finance.invoice.review').update(active=False)
         with self.assertRaisesMessage(ValidationError,'STALE_AUTHORITY'):
             factory.claim_task(f['actor'],self.task.pk,self.task.revision)
-        page=self.client.get(url)
-        self.assertFalse(next(t for t in page.context['row']['tasks'] if t.pk==self.task.pk).can_claim)
+        self.assertFalse(factory_api.task(self, self.task.pk)['can_claim'])
         self.assertFalse(InvoiceReview.objects.exists())
 
     def test_changed_native_routing_still_invalidates_the_old_subject(self):
@@ -59,48 +59,46 @@ class IndependentInvoiceReviewTests(TestCase):
             for action in ['case.read', 'factory.read', 'finance.read']
         ])
         self.client.force_login(reader)
-        page = self.client.get(reverse('home'), {'queue': 'waiting'})
-        self.assertEqual(page.status_code, 200)
-        self.assertEqual([row['work'].pk for row in page.context['rows']], [f['work'].pk])
-        self.assertFalse(page.context['rows'][0]['needs_me'])
-        self.assertContains(page, 'Waiting on others')
+        self.assertEqual([item['id'] for item in factory_api.queue(self, 'waiting')], [f['work'].pk])
+        self.assertFalse(factory_api.row(reader, f['work'])['needs_me'])
         self.client.force_login(f['actor'])
-        page = self.client.get(reverse('home'), {'queue': 'waiting'})
-        self.assertEqual(page.context['rows'], [])
+        self.assertEqual(factory_api.queue(self, 'waiting'), [])
         self.client.force_login(reader)
         Grant.objects.filter(case=f['case'], user=reader, action='factory.read').update(active=False)
-        page = self.client.get(reverse('home'), {'queue': 'waiting'})
-        self.assertEqual(page.context['rows'], [])
+        self.assertEqual(factory_api.queue(self, 'waiting'), [])
 
     def test_reading_finance_user_can_comment_on_exact_other_review_without_any_decision(self):
         f = self.data
         reader = get_user_model().objects.create_user(username='synthetic-commenter')
         Grant.objects.bulk_create([Grant(case=f['case'], user=reader, action=action)
                                    for action in ['case.read', 'factory.read', 'finance.read']])
-        url = reverse('factory_invoice_decision', args=[f['work'].pk])
+        url = f'tasks/{self.task.pk}/comments'
         self.client.force_login(reader)
-        page = self.client.get(url)
-        self.assertContains(page, 'Assigned to another Finance reviewer')
-        self.assertNotContains(page, 'Claim task')
-        self.assertNotContains(page, 'Approve exact packet')
-        self.assertContains(page, 'Comment for the Finance reviewer')
+        task = factory_api.task(self, self.task.pk)
+        self.assertFalse(task['can_claim'])
+        self.assertFalse(task['can_decide'])
+        row = factory_api.row(reader, f['work'])
+        row['invoice_context'] = factory_invoice_review.context(reader, row)
+        self.assertTrue(row['invoice_context']['waiting_for_other'])
+        factory_invoice_review.annotate_comments(row)
+        self.assertTrue(next(item for item in row['tasks'] if item.pk == self.task.pk).can_comment)
         body = 'The fictional source was checked separately. Please confirm the signed milestone evidence.'
-        payload = {'action': 'invoice_comment', 'task': self.task.pk, 'task_revision': self.task.revision,
-                   'comment': body}
-        for _ in range(2):
-            self.assertEqual(self.client.post(url, payload).status_code, 302)
-        api = f'/api/v1/tasks/{self.task.pk}/comments'
-        self.assertEqual(self.client.post(api, {'revision': self.task.revision, 'body': body},
-                                          content_type='application/json').status_code, 200)
+        payload = {'revision': self.task.revision, 'body': body}
+        saved = factory_api.send(self, url, payload)
+        self.assertEqual(factory_api.send(self, url, payload)['comment_id'], saved['comment_id'])
         self.assertEqual(TaskEvent.objects.filter(task=self.task, action='factory.invoice_comment').count(), 1)
         self.assertFalse(InvoiceReview.objects.exists())
         self.assertFalse(InvoiceJob.objects.exists())
         self.client.force_login(f['actor'])
-        self.assertContains(self.client.get(url), body)
-        self.assertContains(self.client.get(url), 'Claim task')
+        row = factory_api.row(f['actor'], f['work'])
+        row['invoice_context'] = factory_invoice_review.context(f['actor'], row)
+        factory_invoice_review.annotate_comments(row)
+        review = next(item for item in row['tasks'] if item.pk == self.task.pk)
+        self.assertEqual([item.data['body'] for item in review.comments], [body])
+        self.assertTrue(factory_api.task(self, self.task.pk)['can_claim'])
         outside = get_user_model().objects.create_user(username='synthetic-unrelated-commenter')
         self.client.force_login(outside)
-        self.assertEqual(self.client.post(url, payload).status_code, 404)
+        factory_api.send(self, url, payload, status=404)
 
     def test_newer_draft_locks_previous_decision_and_shows_same_obligation_successor(self):
         from apps.finance import invoices
@@ -111,13 +109,15 @@ class IndependentInvoiceReviewTests(TestCase):
         current = invoices.draft(f['actor'], f['case'].pk, old.preparation_id, old.reference,
                                  old.due_date, rev(f['case']))
         self.client.force_login(f['actor'])
-        url = reverse('factory_invoice_decision', args=[work.pk])
-        page = self.client.get(url)
-        self.assertContains(page, 'A newer invoice draft is available')
-        self.assertContains(page, f'Review version {current.version}')
-        self.assertNotContains(page, 'Claim task')
-        claim = self.client.post(url, {'action': 'claim', 'task': self.task.pk, 'task_revision': self.task.revision})
-        self.assertContains(claim, 'The earlier Finance decision requires a current invoice draft.')
+        row = factory_api.row(f['actor'], work)
+        successor = factory_invoice_review.context(f['actor'], row)['successor']
+        self.assertEqual((successor.pk, successor.version), (current.pk, current.version))
+        detail = factory_api.read(self, f'tasks/{self.task.pk}')
+        self.assertIsNotNone(detail['decision_hold_code'])
+        with self.assertRaisesMessage(ValidationError, 'The earlier Finance decision requires a current invoice draft.'):
+            factory.assert_review_task_current(work, self.task)
+        self.assertFalse(detail['task']['can_claim'])
+        factory_api.claim(self, self.task, status=422)
         self.assertFalse(InvoiceReview.objects.exists())
         self.assertFalse(InvoiceJob.objects.exists())
 
@@ -150,8 +150,8 @@ class IndependentInformationTests(TestCase):
         policy=configure(f['actor'],f['case'],f['evidence']['policy_decision']);factory.run_until_wait(f['work'].pk)
         work=f['work'];work.refresh_from_db();spent=work.budget_used
         transition(f['actor'],policy.pk,'revoked');task=HumanTask.objects.get(case=f['case'],kind='factory_information',status='open')
-        self.client.force_login(f['actor']);page=self.client.get(reverse('factory_detail',args=[work.pk]))
-        self.assertTrue(next(t for t in page.context['row']['tasks'] if t.pk==task.pk).can_claim)
+        self.client.force_login(f['actor'])
+        self.assertTrue(next(t for t in factory_api.row(f['actor'], work)['tasks'] if t.pk == task.pk).can_claim)
         task=factory.claim_task(f['actor'],task.pk,task.revision)
         proof=factory.provide_information(f['actor'],task.pk,task.revision,rev(f['case']),'factory_information',
             'Synthetic requested acceptance reference supplied by the configured owner','synthetic:human-information')
@@ -167,8 +167,9 @@ class IndependentResponsibilityTests(TestCase):
         factory.run_until_wait(f['work'].pk);f['work'].refresh_from_db();spent=f['work'].budget_used
         transition(f['actor'],policy.pk,'revoked');task=HumanTask.objects.get(case=f['case'],kind='factory_governance',status='open')
         task=factory.claim_task(f['actor'],task.pk,task.revision);route_configuration(f)
-        self.client.force_login(f['actor']);page=self.client.get(reverse('home'),{'queue':'needs_me'})
-        row=next(row for row in page.context['rows'] if row['work'].pk==f['work'].pk)
+        self.client.force_login(f['actor'])
+        self.assertIn(f['work'].pk, [item['id'] for item in factory_api.queue(self, 'needs_me')])
+        row = factory_api.row(f['actor'], f['work'])
         self.assertEqual(row['next_action'],'Review responsibility assignments and recheck the current Finance route')
         factory_routing.recheck(f['actor'],task.pk,task.revision,'Synthetic current owners validated independently of planning')
         self.assertFalse(TaskEvent.objects.get(task=task,action='factory.owners_rechecked').data['approval_granted'])

@@ -1,11 +1,12 @@
 """Synthetic dates from typed intake through owner-separated configuration and final review."""
 
-import json
+from django.core.exceptions import PermissionDenied
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from django.urls import reverse
+from apps.core.services import add_evidence
+from apps.policy.ppe_drafts import draft_ppe_policy
 from django.utils import timezone
 
 from apps.core.models import Case, Evidence
@@ -14,7 +15,7 @@ from apps.finance.models import ScheduleWork
 from apps.identity import staff
 from apps.identity.models import Grant
 from apps.policy.models import Configuration
-from apps.policy.services import resolve
+from apps.policy.services import resolve, transition
 from apps.workflows import factory, factory_ppe as flow
 from apps.workflows.models import FactoryWork
 from tests import railway_admitted_ppe_asset_dates_seed as seed, railway_admitted_schedule_seed as admission_seed
@@ -65,36 +66,36 @@ class AdmittedPPEAssetDatesWalkthroughTests(TestCase):
 
         def record(register, date, proof):
             self.client.force_login(maker)
-            posted = self.client.post(sample['asset_path'], {'action': 'record_dates', 'register': register.pk,
+            posted = self.client.post(f"{sample['asset_path']}/{register.pk}/dates", {
                 'asset_id': sample['asset'], 'delivery_date': sample['delivery_date'], 'in_service_date': date,
-                'fraction_basis': ppe_dates.DERIVED, 'evidence': proof, 'revision': rev(case)})
-            self.assertRedirects(posted, sample['asset_path'], fetch_redirect_response=False)
+                'fraction_basis': ppe_dates.DERIVED, 'evidence_id': proof, 'case_revision': rev(case)})
+            self.assertEqual(posted.status_code, 201, posted.content)
             return ScheduleWork.objects.get(case=case, kind='ppe_register', reference=original.reference,
                                             version=register.version + 1)
 
         unknown = record(original, '', sample['missing_support'])
-        started = self.client.post(sample['start_path'], {'definition': flow.DEFINITION,
-            'key': 'individual-asset-dates', 'reference': sample['reference'], 'case': case.pk,
-            'revision': rev(case), 'register_id': unknown.pk, 'ledger_id': sample['mapping'], 'background': 'on'})
-        work = FactoryWork.objects.get(case=case, actor=maker, definition=flow.DEFINITION)
-        self.assertRedirects(started, reverse('factory_detail', args=[work.pk]), fetch_redirect_response=False)
-        decision = reverse('factory_invoice_decision', args=[work.pk])
-        recovery = reverse('factory_invoice_recovery', args=[work.pk])
+        started = self.client.post(sample['start_path'], {
+            'line': flow.DEFINITION, 'case_id': str(case.pk), 'case_revision': rev(case),
+            'idempotency_key': 'individual-asset-dates', 'background': True,
+            'intake': {'register_id': unknown.pk, 'prior_id': None, 'ledger_id': sample['mapping']},
+        }, content_type='application/json')
+        self.assertEqual(started.status_code, 200, started.content)
+        work = FactoryWork.objects.get(pk=started.json()['work_id'], case=case, actor=maker, definition=flow.DEFINITION)
+        decision = f'/api/v1/work/{work.pk}/reviews'
+        detail = f'/api/v1/work/{work.pk}/assets'
 
         def approve(target, purpose, evidence_id):
             work.refresh_from_db()
-            response = self.client.post(decision, {'action': 'review', 'target': target.pk, 'purpose': purpose,
-                'verdict': 'approve', 'evidence': evidence_id, 'note': 'Independent review of the exact synthetic source.',
-                'revision': work.revision, 'case_revision': rev(case)})
-            self.assertRedirects(response, decision, fetch_redirect_response=False)
+            response = self.client.post(decision, {'kind': 'asset', 'target_id': target.pk, 'purpose': purpose,
+                'verdict': 'approve', 'evidence_id': evidence_id, 'note': 'Independent review of the exact synthetic source.',
+                'expected_revision': work.revision, 'case_revision': rev(case)}, content_type='application/json')
+            self.assertEqual(response.status_code, 200, response.content)
 
         def rebuild(register):
             self.client.force_login(maker)
             work.refresh_from_db()
-            response = self.client.post(recovery, {'action': 'correct', 'register_id': register.pk,
-                'ledger_id': sample['mapping'], 'reason': 'Use the exact current supplied dates and reviewed rule.',
-                'revision': work.revision, 'case_revision': rev(case)})
-            self.assertRedirects(response, recovery, fetch_redirect_response=False)
+            flow.correct(maker, work.pk, work.revision, rev(case), register.pk, None, sample['mapping'],
+                         'Use the exact current supplied dates and reviewed rule.')
 
         self.client.force_login(reviewer)
         approve(unknown, 'register', sample['review_evidence'])
@@ -105,25 +106,19 @@ class AdmittedPPEAssetDatesWalkthroughTests(TestCase):
         held_unknown = flow.schedule(work)
         self.assertIn('in_service_date_unknown', held_unknown.result['rows'][0]['findings'])
         self.assertIsNone(held_unknown.result['rows'][0]['charge'])
-        self.assertContains(self.client.get(decision), 'Supply the missing in-service date for Finance review.')
-        self.assertNotContains(self.client.get(decision), 'Open exact reviewed schedule and note reference')
+        self.assertIsNone(self.client.get(detail).json()['schedule'])
 
-        proof = self.client.post(sample['evidence_path'], {'action': 'evidence', 'kind': 'finance_oracle',
-            'body': seed.oracle_body(sample), 'source': seed.ORACLE_SOURCE, 'revision': rev(case)})
-        self.assertRedirects(proof, sample['evidence_path'], fetch_redirect_response=False)
+        add_evidence(reviewer, case.pk, 'finance_oracle', seed.oracle_body(sample), seed.ORACLE_SOURCE, rev(case))
         oracle = Evidence.objects.get(case=case, kind='finance_oracle', source=seed.ORACLE_SOURCE, created_by=reviewer)
         dated = record(unknown, sample['in_service_date'], sample['supplied_support'])
         rebuild(dated)
-        self.assertNotContains(self.client.get(decision), 'Approve exact basis')
-        draft = self.client.post(sample['asset_path'], {'action': 'policy', 'component': ppe_dates.COMPONENT,
-            'content': json.dumps(seed.configuration(sample, oracle.pk)), 'evidence': sample['policy_evidence'],
-            'effective_from': timezone.localtime().strftime('%Y-%m-%d %H:%M:%S'), 'revision': rev(case)})
-        self.assertRedirects(draft, sample['asset_path'], fetch_redirect_response=False)
+        self.assertEqual(self.client.get(detail).json()['review_options'], [])
+        draft_ppe_policy(maker, case.pk, ppe_dates.COMPONENT, seed.configuration(sample, oracle.pk),
+                         sample['policy_evidence'], timezone.now())
         rule = Configuration.objects.get(case=case, component=ppe_dates.COMPONENT)
-        validate = self.client.post(sample['policy_path'], {'configuration': rule.pk, 'action': 'validated'})
-        self.assertRedirects(validate, sample['policy_path'], fetch_redirect_response=False)
-        denied = self.client.post(sample['policy_path'], {'configuration': rule.pk, 'action': 'active'})
-        self.assertEqual(denied.status_code, 403)
+        transition(maker, rule.pk, 'validated')
+        with self.assertRaises(PermissionDenied):
+            transition(maker, rule.pk, 'active')
         self.assertEqual(rule.states.order_by('-pk').first().state, 'validated')
 
         self.client.force_login(reviewer)
@@ -134,9 +129,8 @@ class AdmittedPPEAssetDatesWalkthroughTests(TestCase):
         held_rule = flow.schedule(work)
         self.assertIn('in_service_fraction_rule_required', held_rule.result['rows'][0]['findings'])
         self.assertIsNone(held_rule.result['rows'][0]['charge'])
-        self.assertContains(self.client.get(decision), 'Activate a reviewed in-service fraction rule and rebuild')
-        activated = self.client.post(sample['policy_path'], {'configuration': rule.pk, 'action': 'active'})
-        self.assertRedirects(activated, sample['policy_path'], fetch_redirect_response=False)
+        self.assertIsNone(self.client.get(detail).json()['schedule'])
+        transition(reviewer, rule.pk, 'active')
         self.assertEqual(rule.states.order_by('-pk').first().actor_id, reviewer.pk)
 
         rebuild(dated)
@@ -156,7 +150,9 @@ class AdmittedPPEAssetDatesWalkthroughTests(TestCase):
         self.assertEqual(work.status, 'verified', work.finding)
         self.assertEqual(flow.verify(work, reviewer)['ledger'], sample['mapping'])
         self.assertFalse(flow.verify(work, reviewer)['ledger_posted'])
-        self.assertContains(self.client.get(decision), 'Open exact reviewed schedule and note reference')
+        final = self.client.get(detail).json()
+        self.assertEqual((final['stage'], final['accounting_note_id']), ('complete', sample['mapping']))
+        self.assertIsNotNone(final['schedule'])
         for historical in (held_unknown, held_rule):
             self.assertEqual(ScheduleWork.objects.get(pk=historical.pk).result['status'], 'held')
         self.assertEqual(seed.prepare(invitation.pk, maker.pk)['existing_work'], work.pk)

@@ -51,27 +51,26 @@ def worker_test_environment(connection):
 
 
 def check_investigation_progress(test, actor, work, label):
-    from django.urls import reverse
     from apps.agents.factory_catalogue import SyntheticFactoryCoordinator
     from apps.workflows import factory
 
     client = test.client
     client.force_login(actor)
-    url = reverse('factory_detail', args=[work.pk])
     api = f'/api/v1/work/{work.pk}'
 
     class ObserveInvestigation(SyntheticFactoryCoordinator):
         def choose(self, context):
             test.assertEqual(context['eligible'], ['ACT04'])
-            test.assertContains(client.get(url), label)
-            active = client.get(api).json()
+            response = client.get(api)
+            test.assertEqual(response.status_code, 200, response.content)
+            test.assertIn('no-store', response['Cache-Control'])
+            active = response.json()
             test.assertEqual(active['state'], 'processing')
             test.assertEqual(active['current_activity'], {'label': label, 'watching': True})
             return super().choose(context)
 
-    test.assertNotContains(client.get(url), label)
+    test.assertNotIn('current_activity', client.get(api).json())
     test.assertTrue(factory.run_once(work.pk, provider=ObserveInvestigation()))
-    test.assertNotContains(client.get(url), label)
     test.assertNotIn('current_activity', client.get(api).json())
 
 

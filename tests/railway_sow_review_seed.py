@@ -5,7 +5,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import add_evidence, event
@@ -114,8 +113,8 @@ def prepare(key):
         raise RuntimeError('Preserve the exact separate Trial review outcome.')
     return {**data, 'case': str(case.pk), 'preparer': marker.actor_id, 'preserved': not created,
             'task_status': task.status, 'review': review.pk if review else None,
-            'previous': reverse('design_sow_review', args=[case.pk, original.pk]),
-            'url': reverse('design_sow_review', args=[case.pk, current.pk])}
+            'previous': f'/projects/{case.pk}/documents/{original.pk}',
+            'url': f'/projects/{case.pk}/documents/{current.pk}'}
 
 
 def run():

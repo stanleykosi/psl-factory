@@ -1,7 +1,6 @@
-from django.test import TransactionTestCase,Client
+from django.test import TransactionTestCase
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.urls import reverse,resolve
 from django.utils import timezone
 from apps.core import workbench
 from apps.core.models import Audit
@@ -23,10 +22,9 @@ class CoordinationWorkTests(TransactionTestCase):
         routing.run_once();receipt=ApprovalRouteReceipt.objects.get(job=job)
         before=(Audit.objects.count(),GateVerification.objects.count(),ApprovalRouteReceipt.objects.count())
         rows=self.rows(b,'received_department_request');self.assertEqual([r['record_id'] for r in rows],[receipt.pk])
-        self.assertEqual(rows[0]['status'],'awaiting_source');self.assertNotIn('subject',rows[0]);resolve(rows[0]['url'])
+        self.assertEqual(rows[0]['status'],'awaiting_source');self.assertNotIn('subject',rows[0]);self.assertEqual(rows[0]['url'],f'/projects/{c.pk}')
         self.assertFalse(self.rows(a,'received_department_request'))
-        client=Client();client.force_login(b);response=client.get(reverse('work_inbox'))
-        self.assertContains(response,'Received department request');self.assertEqual(response['Cache-Control'],'no-store')
+        self.assertEqual(rows[0]['label'],'Received department request')
         self.assertEqual(before,(Audit.objects.count(),GateVerification.objects.count(),ApprovalRouteReceipt.objects.count()))
         source=capture(f);observe(f,source)
         self.assertFalse(self.rows(b,'received_department_request'));self.assertTrue(ApprovalRouteReceipt.objects.filter(pk=receipt.pk).exists())
@@ -84,15 +82,14 @@ class CoordinationWorkTests(TransactionTestCase):
         from apps.pmo import rfp
         from apps.pmo.models import RFPAssignment
         a,c,e,_,_=fixture();rows=self.rows(a,'assigned_rfp');self.assertEqual(len(rows),1)
-        self.assertIsNone(rows[0]['recorded_due_at']);self.assertEqual(rows[0]['deadline_basis'],'not_stated');resolve(rows[0]['url'])
+        self.assertIsNone(rows[0]['recorded_due_at']);self.assertEqual(rows[0]['deadline_basis'],'not_stated');self.assertEqual(rows[0]['url'],f'/received-bids/{c.pk}')
         before=(Audit.objects.count(),RFPAssignment.objects.count())
-        client=Client();client.force_login(a);self.assertContains(client.get(reverse('work_inbox')),'Assigned RFP coordination')
+        self.assertEqual(rows[0]['label'],'Assigned RFP coordination')
         self.assertEqual(before,(Audit.objects.count(),RFPAssignment.objects.count()))
         rfp.intake(a,c.pk,'RFP-001',e['rfp_intake'].pk,timezone.now(),'unknown',None,None,'Revised unknown deadline',rev(c))
         self.assertFalse(self.rows(a,'assigned_rfp'))
         rfp.assign(a,c.pk,a,'CEO',e['policy_decision'].pk,'Current source assignment',rev(c))
         self.assertEqual(self.rows(a,'assigned_rfp')[0]['deadline_basis'],'unknown')
-        self.assertContains(client.get(reverse('work_inbox')),'Deadline source: unknown')
         Grant.objects.filter(user=a,case=c,action='rfp.prepare').update(active=False)
         self.assertFalse(self.rows(a,'assigned_rfp'))
         Grant.objects.filter(user=a,case=c,action='rfp.prepare').update(active=True)

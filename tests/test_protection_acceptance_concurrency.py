@@ -11,7 +11,6 @@ from threading import Event
 from django.test import TransactionTestCase,override_settings,Client
 from django.conf import settings
 from django.db import transaction,close_old_connections,connection
-from django.urls import reverse
 from apps.core.models import Case
 from apps.identity.models import Grant
 from apps.documents import protection_acceptance as d,validation as af
@@ -37,8 +36,8 @@ class ProtectionAcceptanceConcurrencyTests(TransactionTestCase):
   call=lambda:af.review(f['recipient'],f['case'].pk,f['protection_package'].pk,'meaning','approve','owner-meaning',f['protection_owner_evidence'].pk,'Explicit synthetic protection evidence meaning',None).pk
   with ThreadPoolExecutor(max_workers=2) as pool:ids=[x.result(timeout=240) for x in [pool.submit(self.task,call) for _ in range(2)]]
   self.assertEqual(ids[0],ids[1]);self.assertEqual(f['protection_package'].reviews.count(),1);reviews(f)
-  self.assertEqual(connection.settings_dict['NAME'],'test_psl');self.assertTrue(f['case'].synthetic)
-  env=os.environ.copy();env.update(PGDATABASE='test_psl',PSL_OPERATOR_DRILL_DB=settings.OPERATOR_DRILL_DATABASE,PSL_READINESS_DATABASE_REVISION='fixture-v1',PYTHONIOENCODING='utf-8',PSL_TEST_OWNER_ACTOR=str(f['actor'].pk),PSL_TEST_OWNER_CASE=str(f['case'].pk),PSL_TEST_OWNER_PACKET=str(f['protection_packet'].pk),PSL_TEST_OWNER_ENDPOINTS=json.dumps(settings.READINESS_ENDPOINTS),PSL_TEST_OWNER_SECRETS=json.dumps(settings.READINESS_SECRET_REFS))
+  self.assertEqual(connection.settings_dict['NAME'], 'test_' + (os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl'));self.assertTrue(f['case'].synthetic)
+  env=os.environ.copy();env.update(PGDATABASE=connection.settings_dict['NAME'],PSL_OPERATOR_DRILL_DB=settings.OPERATOR_DRILL_DATABASE,PSL_READINESS_DATABASE_REVISION='fixture-v1',PYTHONIOENCODING='utf-8',PSL_TEST_OWNER_ACTOR=str(f['actor'].pk),PSL_TEST_OWNER_CASE=str(f['case'].pk),PSL_TEST_OWNER_PACKET=str(f['protection_packet'].pk),PSL_TEST_OWNER_ENDPOINTS=json.dumps(settings.READINESS_ENDPOINTS),PSL_TEST_OWNER_SECRETS=json.dumps(settings.READINESS_SECRET_REFS))
   code="""import os,json
 os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings')
 import django;django.setup()
@@ -47,7 +46,7 @@ from django.contrib.auth import get_user_model
 from django.db import connection
 from apps.core.models import Case
 from apps.documents.protection_acceptance import export
-assert connection.settings_dict['NAME']=='test_psl'
+assert connection.settings_dict['NAME'] == os.environ['PGDATABASE'] and os.environ['PGDATABASE'].startswith('test_')
 c=Case.objects.get(pk=os.environ['PSL_TEST_OWNER_CASE']);assert c.synthetic
 with override_settings(READINESS_ENDPOINTS=json.loads(os.environ['PSL_TEST_OWNER_ENDPOINTS']),READINESS_SECRET_REFS=json.loads(os.environ['PSL_TEST_OWNER_SECRETS'])):
  v=export(get_user_model().objects.get(pk=os.environ['PSL_TEST_OWNER_ACTOR']),c.pk,int(os.environ['PSL_TEST_OWNER_PACKET']))
@@ -84,13 +83,19 @@ with override_settings(READINESS_ENDPOINTS=json.loads(os.environ['PSL_TEST_OWNER
     with self.assertRaisesMessage(ValidationError,'Expired protection worker fence'):future.result(timeout=240)
   finally:blocker.close()
   self.assertIsNone(restore_receipt(f['restore']))
-  client=Client();client.force_login(f['actor']);url=reverse('protection_acceptance_export',args=[f['case'].pk,f['protection_packet'].pk]);self.assertEqual(client.get(url).status_code,200);locked=Event();release=Event()
+  from django.core.exceptions import PermissionDenied
+  def check_access():
+   with transaction.atomic():
+    d.export(f['actor'],f['case'].pk,f['protection_packet'].pk)
+  check_access()
+  locked=Event();release=Event()
   def revoke():
    with transaction.atomic():
     Case.objects.select_for_update().get(pk=f['foreign_case'].pk);locked.set()
     if not release.wait(10):raise AssertionError('Coordination timeout')
     Grant.objects.filter(case=f['foreign_case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with ThreadPoolExecutor(max_workers=2) as pool:
-   first=pool.submit(self.task,revoke);self.assertTrue(locked.wait(10));second=pool.submit(self.task,lambda:client.get(url).status_code);release.set();first.result(timeout=60);self.assertEqual(second.result(timeout=240),403)
+   first=pool.submit(self.task,revoke);self.assertTrue(locked.wait(10));second=pool.submit(self.task,check_access);release.set();first.result(timeout=60)
+   with self.assertRaises(PermissionDenied):second.result(timeout=240)
   self.assertFalse(Grant.objects.get(case=f['foreign_case'],user=f['actor'],action='ledger.private.read').active);self.assertEqual(f['protection_package'].reviews.filter(kind='acceptance').count(),1)
 

@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -101,10 +100,10 @@ def prepare(witness, reviewer, admission):
     if release.pk != marker.data['release']:
         raise RuntimeError('The specimen no longer has its original fictional release source.')
     return {**marker.data, 'case': str(case.pk), 'author': marker.actor_id, 'preserved': not created,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'response_path': reverse('factory_work_response', args=[work.pk]),
-            'recovery_path': reverse('factory_invoice_recovery', args=[work.pk]),
-            'evidence_path': reverse('case', args=[case.pk]) + '#add-document'}
+            'decision_path': f'/work/{work.pk}/decide',
+            'response_path': f'/work/{work.pk}/respond',
+            'recovery_path': f'/work/{work.pk}',
+            'evidence_path': f'/projects/{case.pk}/documents'}
 
 
 @transaction.atomic

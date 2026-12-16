@@ -5,7 +5,6 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -46,8 +45,9 @@ PREPARED = 'sample.started_work_departure_prepared'
 FOLLOW_UP = 'sample.departure_successor_follow_up_observed'
 DEFINITION = 'pmo-finance/v1'
 COMMON = {'case.read', 'factory.read', 'factory.execute', 'finance.read', 'agent.extract'}
-TARGET_ACTIONS = COMMON | {'factory.start', 'document.read', 'document.review_controlled'}
 SUCCESSOR_ACTIONS = COMMON | {'finance.billing.prepare', 'finance.invoice.draft'}
+# Both workers qualify to prepare. A starter without these actions waits for a department handoff.
+TARGET_ACTIONS = SUCCESSOR_ACTIONS | {'factory.start', 'document.read', 'document.review_controlled'}
 
 
 def install(actor, case, component, value, proof):
@@ -119,7 +119,8 @@ def populate(trial, case, authority):
     work = factory.start(target, case.pk, 'sample-started-finance-work-departure', scope.pk, handoff.pk,
                          WORK_REFERENCE, rev(case))
     if not factory.run_once(work.pk):
-        raise RuntimeError('Original worker must complete the real initial investigation before handover.')
+        work.refresh_from_db()
+        raise RuntimeError(f'Original worker must complete investigation before handover ({work.status}, {work.finding}).')
     work.refresh_from_db()
     original = FactoryAttempt.objects.get(activity__work=work, activity__kind='ACT04', phase='observed')
     if work.invoice_id or work.preparation_id or work.lease_until:
@@ -167,10 +168,9 @@ def prepare():
         populate(trial, case, authority)
     case, work, data = read_sample(trial)
     return {**data, 'case': str(case.pk), 'preserved': exists,
-            'departure': reverse('staff_account_departure', args=[data['person']]),
-            'worker_review': reverse('factory_execution_review', args=[work.pk]),
-            'work_path': reverse('factory_detail', args=[work.pk]),
-            'earlier_review': reverse('design_document_review', args=[case.pk, data['older_version']])}
+            'departure': f"/api/v1/staff/{data['person']}/deactivation",
+            'work_path': f'/api/v1/work/{work.pk}',
+            'earlier_review': f"/api/v1/projects/{case.pk}/document-reviews/{data['older_version']}"}
 
 
 def follow_up():

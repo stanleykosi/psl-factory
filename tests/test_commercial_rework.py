@@ -89,6 +89,7 @@ class CommercialReworkTests(ReworkFixture, TestCase):
         result=self.submit({'action':'prepare_revision','case_revision':rev(self.case),'draft_id':draft.pk})
         self.assertEqual(result.status_code,201,result.content)
         revision=CommercialRevision.objects.get(previous=self.proposal)
+        self.assertEqual(result.json()['record_ids'], [revision.pk])
         self.assertEqual(self.client.get(self.url).json()['current_revision_id'],revision.pk)
         self.assertFalse(revision.decisions.exists())
 

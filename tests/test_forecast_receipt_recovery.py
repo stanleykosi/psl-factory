@@ -4,7 +4,6 @@ from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import TestCase
-from django.urls import reverse
 
 from adapters.publications import InternalPublicationAdapter, PublicationTimeoutAfterAccept
 from apps.core.models import Audit
@@ -42,49 +41,53 @@ class ForecastReceiptRecoveryTests(TestCase):
         self.job = PublicationJob.objects.get(publication__factory_work=self.work)
         self.assertEqual((self.work.status, self.job.status), ('waiting_effect', 'unknown'), self.work.finding)
         self.assertEqual(PublicationReceipt.objects.filter(publication=self.job.publication).exists(), accepted)
-        self.path = reverse('factory_invoice_recovery', args=[self.work.pk])
+        self.path = f'/api/v1/work/{self.work.pk}'
+        self.observations = self.path + '/forecast/observations'
         self.client.force_login(self.actor)
 
     def observation(self, outcome, **fields):
-        return {'action': 'reconcile', 'record_observation': '1', 'job': self.job.pk, 'revision': self.work.revision,
+        return {'job_id': self.job.pk, 'expected_revision': self.work.revision,
                 'case_revision': rev(self.case), 'outcome': outcome, **fields}
 
     def test_human_outcomes_and_private_proof_only_append_observations(self):
         self.waiting_delivery()
-        page = self.client.get(self.path)
-        self.assertContains(page, 'Record what happened')
-        self.assertNotContains(page, 'Retry exact eligible delivery')
-        self.assertNotContains(page, 'Cancel original delivery')
-        self.assertNotContains(page, 'Recheck prerequisites')
-        response = self.client.post(self.path, {'action': 'resume', 'revision': self.work.revision})
-        self.assertContains(response, 'Check the original forecast delivery before continuing.')
-        self.assertContains(response, 'Reconcile original delivery')
+        panel = self.client.get(self.path + '/forecast').json()
+        job, = panel['jobs']
+        self.assertEqual((job['id'], job['status']), (self.job.pk, 'unknown'))
+        self.assertFalse(job['can_retry'])
+        self.assertFalse(job['can_operate'])
+        response = self.client.post(self.path + '/control', {'action': 'resume', 'expected_revision': self.work.revision},
+                                    content_type='application/json')
+        self.assertContains(response, 'Check the original forecast delivery before continuing.', status_code=422)
+        self.assertIn('reconcile', self.client.get(self.path).json()['actions'])
         self.work.refresh_from_db()
         self.assertEqual(self.work.status, 'waiting_effect')
-        self.assertContains(self.client.post(self.path, self.observation('delivered')), 'Choose one proof file')
-        self.assertContains(self.client.post(self.path, self.observation('unknown', job=self.job.pk + 1)),
-                            'Choose the original uncertain forecast delivery')
+        self.assertContains(self.client.post(self.observations, self.observation('delivered')),
+                            'Choose one proof file', status_code=422)
+        self.assertContains(self.client.post(self.observations, self.observation('unknown', job_id=self.job.pk + 1)),
+                            'Choose the original uncertain forecast delivery', status_code=422)
         initial_attempts = self.job.attempts
         with patch.object(delivery, 'run_publication_once', side_effect=AssertionError('Observations cannot dispatch')):
             for outcome in ('not_delivered', 'unknown'):
-                self.assertRedirects(self.client.post(self.path, self.observation(outcome)), self.path,
-                                     fetch_redirect_response=False)
+                response = self.client.post(self.observations, self.observation(outcome))
+                self.assertEqual(response.status_code, 200, response.content)
                 self.work.refresh_from_db()
             contents = b'Synthetic receipt screenshot text'
             with patch.object(recovery.case_uploads, 'put') as put:
                 submission = self.observation('delivered', proof=SimpleUploadedFile('sample-proof.txt', contents))
-                self.assertRedirects(self.client.post(self.path, submission), self.path, fetch_redirect_response=False)
+                response = self.client.post(self.observations, submission)
+                self.assertEqual(response.status_code, 200, response.content)
                 proof = Audit.objects.get(action=recovery.OBSERVED, data__outcome='delivered')
                 put.assert_called_once_with(proof.data['proof']['key'], contents)
-                self.assertContains(self.client.post(self.path, dict(submission, proof=SimpleUploadedFile('replay.txt', contents))),
-                                    'Refresh the original forecast delivery')
+                retry = self.client.post(self.observations, dict(submission, proof=SimpleUploadedFile('replay.txt', contents)))
+                self.assertContains(retry, 'Refresh the original forecast delivery', status_code=422)
                 self.assertEqual(put.call_count, 1)
         self.assertEqual(list(recovery.observations(self.work).order_by('pk').values_list('data__outcome', flat=True)),
                          ['not_delivered', 'unknown', 'delivered'])
-        proof_path = self.path + f'?observation_proof={proof.pk}'
+        proof_path = f'{self.observations}/{proof.pk}'
         with patch.object(recovery.case_uploads, 'read', return_value=contents) as read:
             response = self.client.get(proof_path)
-            self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            self.assertIn('no-store', response.headers['Cache-Control'])
             self.assertEqual(b''.join(response.streaming_content), contents)
             Grant.objects.filter(case=self.case, user=self.actor, action='evidence.add').update(active=False)
             self.assertEqual(self.client.get(proof_path).status_code, 403)
@@ -98,11 +101,13 @@ class ForecastReceiptRecoveryTests(TestCase):
         self.assertTrue(delivery.run_publication_once(job_id=self.job.pk, lookup_only=True))
         self.work.refresh_from_db();self.job.refresh_from_db()
         self.assertEqual((self.work.status, self.job.status), ('waiting_effect', 'confirmed'))
-        self.assertContains(self.client.get(self.path), 'Check recorded forecast receipt')
+        self.assertIn('reconcile', self.client.get(self.path).json()['actions'])
         attempts = self.job.attempts
         with patch.object(delivery, 'run_publication_once', side_effect=AssertionError('Recorded receipt needs no lookup')):
-            response = self.client.post(self.path, {'action': 'reconcile', 'revision': self.work.revision, 'job': self.job.pk})
-            self.assertRedirects(response, self.path, fetch_redirect_response=False)
+            response = self.client.post(self.path + '/forecast/lifecycle', {
+                'action': 'lookup', 'expected_revision': self.work.revision, 'job_id': self.job.pk
+            }, content_type='application/json')
+            self.assertEqual(response.status_code, 200, response.content)
         self.work.refresh_from_db();self.progress.refresh_from_db();self.job.refresh_from_db()
         self.assertEqual((self.work.status, self.progress.status, self.job.attempts), ('ready', 'paused', attempts))
         receipt = PublicationReceipt.objects.get(publication=self.job.publication)
@@ -204,8 +209,8 @@ class ForecastReceiptRecoveryTests(TestCase):
         revision = self.work.revision
         with (patch.object(recovery.case_uploads, 'put', side_effect=OSError) as put,
               patch.object(recovery.case_uploads, 'discard_unbound') as discard):
-            response = self.client.post(self.path, self.observation('delivered', proof=SimpleUploadedFile('proof.txt', b'test')))
-            self.assertContains(response, 'Private proof storage is unavailable')
+            response = self.client.post(self.observations, self.observation('delivered', proof=SimpleUploadedFile('proof.txt', b'test')))
+            self.assertContains(response, 'Private proof storage is unavailable', status_code=422)
             discard.assert_called_once_with(put.call_args.args[0])
         self.work.refresh_from_db()
         self.assertEqual(self.work.revision, revision)

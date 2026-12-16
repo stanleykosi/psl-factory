@@ -5,8 +5,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError
-from django.test import TestCase,Client
-from django.urls import reverse
+from django.test import TestCase
 from apps.core.models import Audit
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
@@ -81,13 +80,9 @@ class DocumentGuardTests(TestCase):
         a,c,e,source,template,v,storage=fixture();selected=contract(a,c)
         b=get_user_model().objects.create_user(username='document-guard-reviewer')
         Grant.objects.bulk_create([Grant(user=b,case=c,action=k) for k in Grant.objects.filter(user=a,case=c).values_list('action',flat=True)])
-        client=Client(enforce_csrf_checks=True);client.force_login(a);url=reverse('pilot_bindings',args=[c.pk,selected.pk])
-        self.assertContains(client.get(url),'Exact controlled document version');self.assertEqual(client.post(url,{}).status_code,403)
-        value=payload(a,c,v);d=value['deployment']
-        response=client.post(url,dict(operation='document.publish',participant=a.pk,expected_revision=rev(c),version_id=v.pk,
-            deployment_ref=d['ref'],revision=d['revision'],web_key_ref=d['web_key_ref'],worker_key_ref=d['worker_key_ref'],families=d['families'],freshness_seconds=d['freshness_seconds'],
-            csrfmiddlewaretoken=client.cookies['csrftoken'].value,**d['expected']))
-        self.assertEqual(response.status_code,302);binding=PilotBinding.objects.get()
+        value=payload(a,c,v)
+        binding=bindings.configure(a,c.pk,selected.pk,value)
+        self.assertEqual(binding.payload['guards'],value['guards'])
         bindings.review(b,c.pk,binding.pk,'accept','Read-only engineering review, no publication approval')
         pack=pilot.capture(a,c.pk,selected.pk);self.assertTrue(pilot.inspect(a,c.pk,pack.pk)['current'])
         self.assertFalse(Publication.objects.exists());self.assertFalse(PublicationJob.objects.exists())

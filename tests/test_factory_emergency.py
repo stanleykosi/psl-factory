@@ -1,5 +1,6 @@
 """Native P61/P62 station connection; only outward publication transport is mocked."""
 import json
+from tests import current_factory_checks as factory_api
 from pathlib import Path
 from unittest.mock import patch
 from tests.test_authority_recovery import RecoveryFixture
@@ -60,7 +61,11 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
         self.policies('coexist');self.glpi()
         for role in ['Incident Lead','Engineering Lead','CTO']:
             self.human('preauthorization_decision',role=role,authority_role='Engineering Lead',verdict='approve',evidence=self.decision.pk,note='Actual prescribed human preauthorization decision')
-        auth=self.human('authorize');self.advance();self.assertEqual(emergency.report(self.work)['stage'],'implementation')
+        auth = self.human('authorize')
+        self.work.refresh_from_db()
+        self.assertEqual(emergency.source(self.work, self.actor)[1]['inputs']['authorization_id'], auth.pk)
+        self.advance()
+        self.assertEqual(emergency.report(self.work)['stage'], 'implementation')
         self.client.force_login(self.actor)
         api = f'/api/v1/work/{self.work.pk}/emergency'
         def record(action, **fields):
@@ -81,6 +86,7 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
                 'note':'Human records actual external implementation, not a dispatch request'}
         wrong=self.client.post(f'/api/v1/work/{self.work.pk}/invoice-stations/approve',fields,content_type='application/json')
         self.assertEqual(wrong.status_code,422,wrong.content)
+        factory_api.send(self, f'work/{self.work.pk}/reviews', fields, status=422)
         naive=self.client.post(api,{**fields,'implemented_at':timezone.now().replace(tzinfo=None).isoformat()},
                                content_type='application/json')
         self.assertEqual(naive.status_code,422,naive.content)
@@ -89,7 +95,8 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
                           evidence_id=self.implementation.pk, note=fields['note'],
                           customers_affected=3, side_effects='A temporary delay in sign-in')
         actual=EmergencyOutcome.objects.get(pk=recorded, profile=self.profile);self.assertGreaterEqual(actual.implemented_at,auth.created_at)
-        self.assertEqual(self.client.get(api).json()['outcome_id'],actual.pk)
+        selected = self.client.get(api).json()
+        self.assertEqual((selected['authorization_id'], selected['outcome_id']), (auth.pk, actual.pk))
         self.clocks()
         self.assertEqual(self.client.get(api).json()['outcome_impact'],
                          {'customers_affected': 3, 'side_effects': 'A temporary delay in sign-in'})
@@ -136,6 +143,7 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
         refusal_id = response.json()['record_id']
         self.assertEqual(command('preauthorization_decision', **decision).status_code, 422)
         refused = self.client.get(api).json()
+        self.assertEqual(refused['stage'], 'refused')
         self.assertNotIn('authorize', refused['actions'])
         self.assertIn('capture_outcome', refused['actions'])
         self.assertIn({'id':refusal_id,'verdict':'reject','role':'CTO','authority_role':'CTO'},refused['decisions'])
@@ -174,6 +182,8 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
         self.advance()
         self.client.force_login(self.actor)
         self.assertIn('Report delivery needs setup. No configured recipients for the intended audience',self.work.finding)
+        self.assertIn('Report delivery needs setup. No configured recipients for the intended audience',
+                      factory_api.read(self, f'work/{self.work.pk}')['next_step'])
         self.assertFalse(Publication.objects.filter(factory_work=self.work).exists())
         self.assertEqual(self.client.get(api + '/emergency').json()['receipt_ids'], [])
         approved = version.reviews.get(verdict='approve')
@@ -319,9 +329,11 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
     def test_profile_settings_and_private_work_read_boundary(self):
         self.start_work();self.client.force_login(self.actor)
         _,settings=factory.profile(self.work)
+        self.assertEqual(settings['preparer_id'], self.actor.pk)
         self.assertEqual(emergency.principal(self.work,settings,'preparer_id'),self.actor)
         url=f'/api/v1/work/{self.work.pk}/emergency'
         self.assertEqual(self.client.get(url).json()['profile_id'],self.profile.pk)
         Grant.objects.filter(case=self.case,user=self.actor,action='emergency.read').update(active=False)
         with self.assertRaises(PermissionDenied):emergency.source(self.work)
         self.assertIn(self.client.get(url).status_code,(403,404))
+        factory_api.read(self, f'work/{self.work.pk}', status=404)
