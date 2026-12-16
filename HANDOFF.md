@@ -1,5 +1,7 @@
 ## 17 December 2026 · Finance continuity
 
+Keep planning recovery coverage on historical requests. New internal decisions never create this external effect.
+
 For payroll progress testing, retain the counts-only contract and check report links, receipt identity and staff values after permission changes.
 
 Review docs/runbooks/finance-handoffs-2026-12-17.md before treating a saved event as a trigger. The long-thread follow-up now passed. Repeat the browser timings on the same network and wait for authorised inputs and recipients before any real publication or settlement.

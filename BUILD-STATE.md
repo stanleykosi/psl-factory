@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Historical payroll recovery uses an already reserved provider operation. New work uses the internal coordinator.
+
 The counts-only payroll assertions now also cover loss of private permission and a publication tied to another request.
 
 Railway traced all 45 references across multiple current-policy journeys. See [the six outcomes and their test evidence](docs/runbooks/finance-handoffs-2026-12-17.md). Production verification ends at incomplete workbooks, a cancelled proposal and an existing settlement.

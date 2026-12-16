@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Railway trace160 passed all ten accounting cases. Payroll trace23 passed 22 of 23. After correcting the historical planner setup, trace260 and trace261 passed all six cases from the affected group, covering all 23 across the runs. The original attempt received a valid receipt with no new provider submission.
+
 Railway trace220 and trace221 passed the private-source revocation and wrong-request payroll tests. Each reader retained counts. Neither received a report or output link.
 
 Railway PostgreSQL passed the four current accounts journeys, the role-based invoice test, the overnight invoice rerun the six payroll station tests and all seven receipt tests including both revocation paths. The latest dialogue and phrasing checks passed in groups of 25, 3 and 8. See docs/runbooks/finance-handoffs-2026-12-17.md for the passing test behind each reference and the production limits.

@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Exercise historical response loss at the persisted request boundary. Do not enable retired provider dispatch for new payroll work.
+
 Use the same progress-only assertions for preparers and recipients when they retain payroll.read. Check private service denial and exact request binding independently.
 
 Replay the legacy specialist waits in a separate test class. In current-policy tests, check the observed receiving object before and after the native decision. A manager retaining payroll progress access can see counts after report access ends. Verify that the aggregate, receipt and private fields remain unavailable.

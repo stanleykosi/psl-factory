@@ -424,10 +424,17 @@ class FactoryPayrollTests(TestCase):
             readiness.review(a,case.pk,assessment.pk,'confirm','payroll-planner-ready',proof('integration_review').pk);readiness.select(a,case.pk,contract.pk,proof('integration_selection').pk)
             p=draft_operator_policy(a,case.pk,'OPS.factory_coordinator',{'mode':'authenticated_planner_v1','contract_id':contract.pk,'planner_id':a.pk,'data_scope':SCOPE,'max_output_chars':2048},f['e']['policy_decision'].pk,timezone.now())
             transition(a,p.pk,'validated');transition(a,p.pk,'active')
+            coordination = p
             profile=json.loads(Path('fixtures/factory-payroll.json').read_text());profile.pop('classification');profile['provider']='governed_factory_v1'
             p=draft_operator_policy(a,case.pk,'OPS.factory_payroll_execution',profile,f['e']['policy_decision'].pk,timezone.now());transition(a,p.pk,'validated');transition(a,p.pk,'active')
-            self.start();state['lose_planning_response']=True
-            self.assertFalse(factory.run_once(self.work.pk));self.work.refresh_from_db();self.assertEqual(self.work.status,'waiting_effect',self.work.finding)
+            # New work uses internal planning. Only a reservation from before the
+            # upgrade can still need a provider receipt after cancellation.
+            from tests.factory_coordinator_helpers import historical_request
+            self.start()
+            attempt = historical_request({'work': self.work, 'coordination': coordination}, state)
+            self.work.refresh_from_db()
+            self.assertEqual(self.work.status, 'waiting_effect')
+            self.assertFalse(FactoryPlanningReceipt.objects.exists())
             spent=self.work.budget_used;self.assertEqual(state['planning_calls'],1)
             new=capture(f,0,'uncertain-source-replacement',source_version='A-v2')
             with self.assertRaises(ValidationError):payroll.correct(a,self.work.pk,self.work.revision,rev(case),f['request'].pk,dict(self.inputs,input_ids=[new.pk,f['inputs'][1].pk]),'Source owner supplied a new native version')
@@ -435,9 +442,15 @@ class FactoryPayrollTests(TestCase):
             coordinator.reconcile(a,self.work.pk,self.work.revision);self.work.refresh_from_db()
             self.assertEqual(self.work.status,'cancelled');self.assertEqual(self.work.budget_used,spent);self.assertEqual(state['planning_calls'],1)
             self.assertEqual(FactoryPlanningReceipt.objects.count(),1);self.assertFalse(PayrollRun.objects.exists());self.assertFalse(PayrollPublication.objects.exists());self.assertFalse(PayrollReportReceipt.objects.exists())
-            for body in state['planning_inputs']:
-                self.assertEqual(set(body),{'protocol','model_id','data_scope','eligible','citation_handles','tools','token_limit','max_output_chars'})
-                for private in ['E001','E002','employee_id','BU-A',str(case.pk),a.username]:self.assertNotIn(private,json.dumps(body))
+            receipt = FactoryPlanningReceipt.objects.get()
+            self.assertEqual(receipt.attempt_id, attempt.pk)
+            self.assertTrue(receipt.valid)
+            self.assertFalse(state.get('planning_inputs'))
+            body = attempt.result['payload']
+            self.assertEqual(set(body), {'protocol', 'model_id', 'data_scope', 'eligible', 'citation_handles',
+                                        'tools', 'token_limit', 'max_output_chars'})
+            for private in ['E001', 'E002', 'employee_id', 'BU-A', str(case.pk), a.username]:
+                self.assertNotIn(private, json.dumps(body))
 
     def test_shared_schema_uses_exact_accepted_emergency_predecessor(self):
         from importlib import import_module
