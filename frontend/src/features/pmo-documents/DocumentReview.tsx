@@ -3,32 +3,73 @@
 import { useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
+import { ApiError } from '@/api/errors';
 import type { operations } from '@/api/live-schema';
 import { Button, FileUpload } from '@/components';
 import { uploadErrorMessage } from '@/features/workspace/evidence';
+import { useScopedWriteLock } from '@/features/workspace/useWriteLock';
 
 type ChangeCheckRead = Pick<operations['changes_detail']['responses'][200]['content']['application/json'],
   'case_revision' | 'change_version_id' | 'can_upload_document_check' | 'document_checks'>;
 type Checks = ChangeCheckRead['document_checks'];
 type Reload = () => Promise<unknown> | void;
 
-export function DocumentUpload({ label, upload }: { label: string; upload: (file: File) => Promise<void> }) {
-  const [uploading, setUploading] = useState<string | null>(null);
+// A receipt and the subsequent read are different outcomes. Keep a hold across
+// panel remounts, without keeping the private file or its name in the lock.
+const saved = { message: 'File saved. Refresh the work to see it before uploading another file.' };
+const unconfirmed = { message: 'We could not confirm the upload. Refresh the work and check the files before trying again.' };
+const stale = { message: 'This work has changed. Refresh it before attaching a file.' };
+
+export function DocumentUpload({ label, scope, upload, reload }: {
+  label: string; scope: string; upload: (file: File) => Promise<void>; reload: Reload;
+}) {
+  const { begin, end, pending, unread, setUnread } = useScopedWriteLock(`pmo-upload:${scope}`);
+  const [uploading, setUploading] = useState<string>();
   const [error, setError] = useState<string>();
+  const refresh = async (hold: object) => {
+    try {
+      if (await reload()) {
+        setUnread(null);
+        return;
+      }
+    } catch {
+      // A read error cannot change the outcome of a write.
+    }
+    setUnread(hold);
+  };
+  if (unread && 'message' in unread && typeof unread.message === 'string') {
+    return (
+      <div className="wr-block">
+        <p className="wr-line" role="alert">{unread.message}</p>
+        <Button kind="secondary" busy={pending !== null} busyLabel="Refreshing…" onClick={() => {
+          if (begin('refresh')) void refresh(unread).finally(end);
+        }}>Refresh work</Button>
+      </div>
+    );
+  }
   const send = async (file: File) => {
+    if (!begin('upload')) return;
     setUploading(file.name);
     setError(undefined);
     try {
       await upload(file);
+      await refresh(saved);
     } catch (problem) {
-      setError(uploadErrorMessage(problem));
+      if (!(problem instanceof ApiError) || problem.kind === 'network' || problem.kind === 'server') {
+        setUnread(unconfirmed);
+      } else if (problem.kind === 'stale') {
+        setUnread(stale);
+      } else {
+        setError(uploadErrorMessage(problem));
+      }
     } finally {
-      setUploading(null);
+      setUploading(undefined);
+      end();
     }
   };
 
   return <FileUpload label={label} accept={['.pdf', '.docx']} maxBytes={5 * 1024 * 1024}
-    pending={uploading !== null} state={uploading ? { status: 'uploading', name: uploading } : undefined}
+    pending={pending !== null} state={uploading ? { status: 'uploading', name: uploading } : undefined}
     onFile={(file) => void send(file)} onRemove={() => setError(undefined)} error={error} />;
 }
 
@@ -78,14 +119,14 @@ export function ChangeDocumentReview({ kind, workId, change, reload, disabled }:
       body: { file: '', case_revision: change.case_revision, change_version_id: change.change_version_id },
       bodySerializer: () => body,
     }));
-    await reload();
   };
 
   return (
     <>
       {change.can_upload_document_check && !disabled && (
         <section className="wr-block" aria-label="Upload a change request for Tola">
-          <DocumentUpload label="Upload the change request for Tola to compare" upload={upload} />
+          <DocumentUpload label="Upload the change request for Tola to compare" upload={upload}
+            scope={`${kind}:${workId}:${change.change_version_id}`} reload={reload} />
         </section>
       )}
       <DocumentReview checks={change.document_checks} reload={reload} />
