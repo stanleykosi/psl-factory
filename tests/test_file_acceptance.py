@@ -34,7 +34,11 @@ class FileAcceptanceTests(TestCase):
   cls.root=Path(cls.enterClassContext(operator_scratch('file-owner-')))
   cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root))
   cls.base=fixture()
- def setUp(self):self.f=dict(self.base)
+  cls.observed_at=timezone.now()
+ def setUp(self):
+  # Each test starts at the shared evidence snapshot. Expiry cases advance explicitly.
+  self.enterContext(patch('django.utils.timezone.now',return_value=self.observed_at))
+  self.f=dict(self.base)
  def ready(self):
   f=self.f;f['protection_owner_policy']=owners(f);f['protection_policy']=configure(f);f['protection_reviews']=reviews(f);return f
  def test_exact_backup_evidence_three_owner_decisions_and_original_source_independence(self):

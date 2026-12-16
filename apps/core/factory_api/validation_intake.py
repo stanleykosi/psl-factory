@@ -155,7 +155,6 @@ def command(request, case_id, package_id, *, body):
 @endpoint(response=obj({'id': ID, 'verdict': VERDICT, 'package_id': ID, 'sha256': TEXT, 'status': POSITION,
     'requested_record_is_current': BOOLEAN, 'deployment_authorized': {'const': False}}),
     summary='Read the original acceptance report and whether it is current for the exact scoped evidence')
-@read_observation
 def receipt(request, case_id, review_id):
     case = case_for(request.user, case_id)
     with limit_queries(1500):
