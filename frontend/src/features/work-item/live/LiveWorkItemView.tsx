@@ -91,7 +91,12 @@ const STATION_LINES: Record<string, string> = {
   'delivery-handover/v1': 'Support handover stations in order',
   'delivery-archive/v1': 'Project archive stations in order',
   'delivery-closure/v1': 'Project closure stations in order',
+  // 14 Dec 2026 (FL6 and FL7 boards): the payroll line's seven stations and the business-unit report's eight
+  'finance-payroll/v1': 'Payroll stations in order',
+  'finance-bu/v1': 'Business-unit report stations in order',
 };
+/** The engine panels the two Finance lines' station panels replace; they come back only for a run that was stopped (recovery). */
+const ENGINE_PANELS: Record<string, string[]> = { 'finance-payroll/v1': ['payroll-operations'], 'finance-bu/v1': ['business-units'] };
 const stationLine = (line: string) => Object.hasOwn(STATION_LINES, line);
 const UNAVAILABLE = 'This record is unavailable.';
 const PANEL_NOT_YOURS = 'Some details on this work aren’t available to your role.';
@@ -574,9 +579,11 @@ function Overview({
             Open issued invoice and delivery history
           </Link>}
           <StationViewContext.Provider value={engageViewing}>
-            {item.panels.map((panel) => (
-              <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
-            ))}
+            {item.panels
+              .filter((panel) => !(ENGINE_PANELS[item.line]?.includes(panel.key) && item.state !== 'cancelled' && item.state !== 'followup_needed'))
+              .map((panel) => (
+                <PanelView key={panel.key} panel={panel} ctx={ctx} version={`${item.updated_at}#${pass}`} reloadItem={reload} onAccessLost={lose} onRead={onRead} lead={false} />
+              ))}
           </StationViewContext.Provider>
           <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         </div>
