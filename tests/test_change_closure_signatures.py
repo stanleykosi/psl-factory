@@ -161,16 +161,17 @@ class ChangeClosureSignatureTests(TestCase):
             cursor.execute('SELECT psl_change_signature_current(r) FROM pmo_changeclosuresignaturebinding r WHERE id=%s',[row.pk])
             self.assertEqual(cursor.fetchone(),(False,))
 
-    def test_http_requires_explicit_declaration_and_transports_actual_facts(self):
-        import json
-        items=self.prepared();auth,receipt,pm,client,value=items
-        self.client.force_login(self.actor)
-        data={'action':'close','authorization':auth.pk,'receipt':receipt.pk,'pm_signature':pm.pk,'client_signature':client.pk,'note':'Actual signed change','revision':rev(self.case)}
-        self.client.post(f'/cases/{self.case.pk}/changes/',data)
+    def test_closure_requires_explicit_declaration_and_pins_actual_facts(self):
+        from apps.pmo.change_signatures import current_closure
+        items = self.prepared()
+        auth, receipt, pm, client, declaration = items
+        with self.assertRaises(ValidationError):
+            close_change(self.actor, self.case.pk, auth.pk, receipt.pk, pm.pk, client.pk,
+                         'Actual signed change', rev(self.case))
         self.assertFalse(ChangeClosure.objects.exists())
-        data.update(attestation=json.dumps(value),revision=rev(self.case))
-        self.client.post(f'/cases/{self.case.pk}/changes/',data)
-        self.assertEqual(ChangeClosure.objects.count(),1)
+        closed = self.close_prepared(items)
+        self.assertEqual(current_closure(closed).declaration, declaration)
+        self.assertEqual(ChangeClosure.objects.count(), 1)
 
     def second_prepared(self):
         from apps.pmo.changes import log_change
