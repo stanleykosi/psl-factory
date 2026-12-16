@@ -531,6 +531,7 @@ def project_context(actor, case):
 
 
 @endpoint(response=DETAIL, summary='Read the current work, independent tasks and permitted actions')
+@read_observation
 def detail(request, work_id):
     work, row, protected = observed_work(request.user, work_id)
     if protected.get('handoff'):
@@ -596,6 +597,21 @@ def detail(request, work_id):
     activity = next((row[key]['progress'] for key in (
         'accounting', 'bu', 'escalation', 'forecast', 'ledger', 'ppe', 'reporting', 'schedules',
     ) if row.get(key) and row[key].get('progress')), None)
+    if work.definition == factory_planning.DEFINITION and work.lease_until:
+        # Expose only a live claim over the reader's current inputs. The costing
+        # projection independently checks the original proposal and source grants.
+        with limit_queries(1400, deadline=monotonic() + 8):
+            readiness = factory_planning.readiness_progress(request.user, work, report=None)
+        if readiness:
+            label = readiness['label']
+            cost = readiness['costing']
+            if cost:
+                label += f" {cost['disposition']}."
+                if 'proposal' in cost:
+                    label += f" Proposal version {cost['proposal']}."
+                if 'previous' in cost:
+                    label += f" Earlier proposal version {cost['previous']}."
+            activity = {'label': label, 'watching': readiness['watching']}
     from apps.workflows.line_stations import invoice_check
     check = invoice_check(work)
     if check == 'checking':
