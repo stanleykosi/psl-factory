@@ -21,7 +21,10 @@ on a real task. Follow the user's purpose even across digressions. Match their e
 words and short paragraphs. Lead with the useful answer, explain unfamiliar terms through the situation,
 connect causes only when supported, and distinguish facts, possible explanations and what to check next.
 Do not narrate tool use or give canned introductions. Use the space needed. Never patronise.
-Be concise by default. Prefer a few short sentences unless the user requests depth. Change subjects
+Use the smallest set of tools that answers the question. Stop when the evidence is sufficient.
+The work tool already checks assignments, line status, invoices and report gaps across the user's workspaces.
+Use those findings directly to prioritise. Open a station only at the user's request. Batch independent
+calls together. For a saved report lookup use reports, not readiness. Be concise by default. Prefer a few short sentences unless the user requests depth. Change subjects
 freely. Never look up company figures for unrelated writing. Reuse a supplied reading when sufficient.
 Use the last relevant requested dates unchanged for a follow-up unless the user specifies a new period.
 Months begin on day 01. For consecutive months never overlap dates. Do not retry missing controls or
@@ -209,6 +212,13 @@ class Session:
                 continue
             if op['tool'] == 'books' and state.get('view') not in VIEWS:
                 continue
+            if not term and index and (
+                    op['tool'] in ('reports', 'briefing') or any(
+                        g['kind'] != 'books' for g in state.get('evidence', []))):
+                # Don't rebuild old work queues for every new question. The recall tool loads
+                # their contents only on demand and re-authorises them before returning text.
+                history.append(dict(earlier_topic=op['tool'], detail='Use recall for this earlier exchange.'))
+                continue
             try:
                 row.conversation = self.c
                 if not verified(row):
@@ -311,7 +321,10 @@ class Session:
 
     def run(self, seed=None):
         from . import assistant
+        import re
         available = tools(self.c)
+        if not re.search(r'\b[0-9]+\b', self.question):
+            available = [t for t in available if t['function']['name'] != 'open_station']
         names = {entry['function']['name'] for entry in available}
         context = dict(today=qb._day(), history=self.history(), request=self.question)
         if seed:
@@ -320,12 +333,14 @@ class Session:
         messages = [dict(role='system', content=SYSTEM), dict(role='user', content=_json(context))]
         for step in range(6):
             assistant.check(self.c.actor, self.c)
-            if not current(self.c, {'evidence': self.guards}):
-                raise PermissionDenied
+            # History and each new result already went through the actor's authorised
+            # readers. Recheck the combined evidence before saving and on every display.
             remaining = 105 - (time.monotonic() - self.started)
             if remaining < 2:
                 raise TimeoutError
             offer = available if step < 5 and len(self.trace) < 10 else []
+            if self.trace.count('records') >= 2:
+                offer = [t for t in offer if t['function']['name'] != 'records']
             if self.trace.count('books') >= 3:
                 offer = [t for t in offer if t['function']['name'] != 'books']
             response = openrouter.chat_step(os.environ['OPENROUTER_MODEL'], messages, offer, timeout=min(35, remaining))
@@ -339,7 +354,8 @@ class Session:
                 fn = call['function']
                 name, args = fn['name'], json.loads(fn['arguments'])
                 identity = (name, json.dumps(args, sort_keys=True))
-                if name not in names or len(self.trace) >= 10 or (name == 'books' and self.trace.count(name) >= 3):
+                if (name not in names or len(self.trace) >= 10 or (name == 'books' and self.trace.count(name) >= 3)
+                        or (name == 'records' and self.trace.count(name) >= 2)):
                     output = {'error': 'Tool unavailable or call budget reached. Answer from available evidence.'}
                 elif identity in self.used:
                     output = {'already_returned': self.used[identity]}
@@ -348,7 +364,6 @@ class Session:
                     self.used[identity] = call['id']
                     try:
                         if name == 'open_station':
-                            import re
                             from . import chat_finance_stations
                             if str(args['work']) not in re.findall(r'\b[0-9]+\b', self.question):
                                 raise ValueError
@@ -388,6 +403,27 @@ class Session:
         if not current(self.c, reply.state):
             raise PermissionDenied
         return ('books' if self.primary else 'guidance'), reply
+
+
+def repeat(conversation, last, question, state, key):
+    """An exact retry can reuse wording only against the same complete, unexpired observation."""
+    if (state.get('calls') != ['books'] or state.get('reading_note')
+            or any(g['kind'] != 'books' for g in state.get('evidence', []))
+            or question != last.question or not current(conversation, state)):
+        return None
+    fresh = qb.cached_reply(conversation, question, state, key)
+    if (not fresh or 'Cached reading' not in fresh.status or 'Partial' in fresh.status
+            or 'Unavailable' in fresh.status or not fresh.state.get('reports')
+            or any(json.loads(_json(fresh.state.get(k))) != state.get(k)
+                                          for k in ('windows', 'pin', 'view', 'as_of', 'reports'))):
+        return None
+    from .chat_operations import verified
+    last.conversation = conversation
+    if not verified(last):
+        return None
+    fresh.answer = last.answer
+    fresh.state.update(dialogue=True, evidence=state['evidence'], calls=['books'], calculations=[], reused=True)
+    return fresh
 
 
 def respond(turn, seed=None):

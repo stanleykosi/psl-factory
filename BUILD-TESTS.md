@@ -2,6 +2,8 @@
 
 ## 16 December 2026 · Finance conversations and month-end preparation
 
+After the full-register scan was removed, the mobile queue prompt improved from 66.0 to 21.5 seconds. Added on-demand historical queue retrieval and reuse of the immediately preceding model wording only against the same complete authorised cached statements. The initial comparison failed on JSON key order. Comparing the parsed values passed all 94 focused Railway checks including the exact retry and a new download link.
+
 Production retesting confirmed the mixed comparison, founder briefing, long-context puzzle and pack handoff. A register search made following turns too slow. Replaced the full department context scan with a scoped register selector and request-local readback checks. Older all-register answers require a new read. The six focused Railway modules passed 93 checks including retrieval and stale source rejection.
 
 A wider browser rehearsal found that a multi-statement question could open only ageing, private wording could select billing, and a puzzle fact could fall out of the last ten exchanges. Added compact earlier prompts, explicit recall guidance and model disambiguation outside protected actions. The updated Railway run passed all 92 tests across six modules. These tests use external fixtures.

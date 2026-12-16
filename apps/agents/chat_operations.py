@@ -414,6 +414,8 @@ def reserve(conversation, key, question, files):
         raise ValidationError('This request key has already been used.')
     cached = (engine.cached_reply(conversation, question, state, str(key))
               if defer and not deliberate and name in ('books', 'reports') and not files and not follow_up else None)
+    if defer and deliberate and name == 'books' and active == name and state.get('dialogue'):
+        cached = chat_dialogue.repeat(conversation, last, question, state, str(key))
     if not defer or cached is not None:
         reply = cached
         if reply is None:

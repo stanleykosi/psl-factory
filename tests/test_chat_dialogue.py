@@ -127,3 +127,15 @@ class DialogueChatTests(TestCase):
         result = AssistantTurn.objects.get(pk=row['id'])
         with patch.object(chat_dialogue, '_facts', return_value={}):
             self.assertFalse(chat_dialogue.current(result.conversation, result.operation['state']))
+
+    def test_exact_statement_retry_reuses_text_only_with_identical_authorised_data(self, _today):
+        self.connected()
+        question = 'Why did our profit change in November 2026?'
+        with patch('adapters.openrouter.chat_step', return_value=answer('Reading for November.')) as model:
+            original = self.complete(self.ask(question))
+            cached = self.ask(question)
+            self.assertEqual(cached['status'], 'answered')
+            self.assertEqual(cached['answer'], original['answer'])
+            self.assertIn('Cached reading', cached['result']['status'])
+            self.assertIn(cached['id'], cached['result']['links'][0]['url'])
+            self.assertEqual(model.call_count, 1)
