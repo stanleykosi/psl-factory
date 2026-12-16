@@ -1,5 +1,15 @@
 # Actual test execution ledger
 
+## 17 December 2026 · Combined Finance and PMO checks
+
+**Source and API.** Railway compared 5,209 tracked application, test, contract and client files at `dc34066e3` with Git. The generated OpenAPI file matched the main and handoff copies. The comparison with `cd7520e50` retained 532 operations. The resulting 534 operations on 388 paths add two upload routes, five optional response properties across three screens and two allowed source types. The coverage export identifies 262 states, 59 groups, 108 release processes and no remaining group that requires a Django form. This checks the mapping. The historical browser walkthroughs were not repeated.
+
+**Staff application.** The intermediate ledger build passed 6,523 tests in 309 files. The Management accounts build passed 6,542 tests in 310 files, type generation and comparison, type checking, lint and the production build. The archive needed the tracked Git comparison baseline for two fixture tests. Restoring that baseline fixed both without changing the assertions.
+
+**Private HTTP checks.** The Django development server reset a connection on one sign-out. Repeated both journeys three times with the built Next.js app and two Gunicorn workers on private Railway loopback. Both ordinary and emergency change returned 200 for the owner, 404 outside the project, 403 on missing CSRF, 409 for a different version, 422 for an unsupported file and 401 before sign-in and after sign-out. Session rotation and unchanged case and decision readbacks passed.
+
+**PostgreSQL.** Both isolated databases applied the ledger and Management accounts migrations. A clone with earlier PMO work upgraded through migration 0100 and served both journeys. Django checked 519 applied migration records and reported no model drift. The protected template and UI evidence tests passed 33 checks. Two Assistant claim and draft tests passed. The partner, reconciliation, support and settlement group passed 126 checks. The escalation, forecast continuity, ledger and statement of work group passed 124 checks. These regression suites use synthetic records and their declared external fixtures.
+
 ## 16 December 2026 · PMO reconciliation and local cleanup
 
 **Published Finance changes and PMO comparisons.** Railway matched 5,139 source and test inputs to the Git blobs at `0fb76b2cb`. The dependency scan covered 2,840 Python files and 1,156 frontend files, including 6,198 frontend import sites. No imports of the 48 removed Python or seven removed frontend modules remained. Django discovered 6,819 distinct tests. There were four renamed policy tests and no lost test identifiers. Discovery is separate from the executed counts.

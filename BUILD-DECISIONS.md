@@ -1,8 +1,10 @@
 # Build decisions
 
-## 16 December 2026 · Preserve both PMO and assistant histories
+## 17 December 2026 · Preserve both PMO and assistant histories
 
-The published payroll and business-unit work took API version `1.135.0` while the PMO work was local. Use `1.136.0` for the combined contract so an integration can identify the additional routes. The only new operations accept ordinary and emergency comparison files. The existing response additions are optional. Existing approval and posting powers stay with their current owners.
+Use the contract produced by the combined Django route table. The published Finance work through PR #393 has 532 operations. The two additional operations accept ordinary and emergency documents for comparison. The combined revision uses `1.139.0` and preserves the published fields and decisions. Keep both generated handoff copies together with the screen map.
+
+Use a single observation for related reads of work and validation status. Check access to a validation receipt inside the locked export before calculating its status. Display active Planning work and costing context only when the current reader may see it. Keep the forecast history reader because a returned forecast needs its original decision and current authority checked. Replacing the old forms does not grant access to another person's private work.
 
 Test policy impact through the authenticated Setup API. Test restricted pilot choices through the current planning, approval, ledger and recognition services. This removes an unused form dependency while keeping checks for wrong evidence, revoked grants and excluded records. A fixture that changes provider settings must restore the complete previous environment in reverse order on exit.
 

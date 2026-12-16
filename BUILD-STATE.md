@@ -1,12 +1,12 @@
 # PSL Operations Factory build state
 
-## 16 December 2026 · Local cleanup and PMO reconciliation
+## 17 December 2026 · Local cleanup and PMO reconciliation
 
-Local main includes the published staff chat, QuickBooks Setup, revenue overview, payroll and business-unit changes through `261f5a032` (PR #389). The cleanup retires 48 unused Python modules, seven unused frontend modules and one duplicate build log. It keeps the recovery interface, decision controls, all 122 process entries, the 108 release processes and the 14 deferred BaaS entries. The [test ledger](BUILD-TESTS.md) distinguishes the isolated Railway results from the running application.
+Local main includes the published staff chat, QuickBooks Setup, revenue overview, payroll, business-unit, ledger and Management accounts changes through `cd7520e50` (PR #393). The cleanup removed 47 unused Python modules, seven unused frontend modules and one duplicate build log. The forecast return reader now has a caller in work history. All 122 process entries remain, with 108 release processes and 14 deferred BaaS entries.
 
-The signed agreement and ordinary and emergency change screens can show cited differences from a private comparison. Recording the comparison cannot approve a bid, sign a document, change a baseline or clear a release. Earlier checks without evidence of the exact file and approval remain available for audit and require review of the originals. Bid pricing recognises the historical Head of PMO decision under its original authority.
+The signed agreement and ordinary and emergency change screens show comparisons against authorised records. A comparison cannot approve a bid, sign a document, change a baseline or clear a release. Older checks without proof of the exact file and approval remain available for audit and require review of the originals. Bid pricing recognises the historical Head of PMO decision under its original authority.
 
-The combined API at `0fb76b2cb` is version `1.136.0` with 526 operations on 382 paths. It retains every operation in the published Finance release and adds the two PMO document uploads. The app, standalone Next.js handoff, generated types and screen map agree. The client at `631708e59` distinguishes a saved file from an uncertain upload and requires a successful read before allowing another attempt.
+The combined API at `dc34066e3` is version `1.139.0` with 534 operations on 388 paths. It retains all 532 operations in PR #393. The app, standalone Next.js handoff, generated types and screen map agree. If a refresh fails after an upload, the client preserves the receipt or flags the uncertain result. A successful read is required before another attempt. See [Railway checks](BUILD-TESTS.md).
 
 ## 16 December 2026 · Finance journeys
 
