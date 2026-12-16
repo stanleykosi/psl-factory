@@ -171,7 +171,7 @@ def project(flow, line, *, rows=None):
         flow.state['option_cases'] = [r[0] for r in choices]
         if flow.waiting != 'project' and not term and len(choices) > 1:
             # A named project or bid reference inside a sentence, never the first fuzzy result.
-            text = ' ' + normal(flow.text) + ' '
+            text = ' ' + normal(getattr(flow, 'billing_request', flow.text)) + ' '
             named = [r for r in choices if any(x and len(normal(x)) >= 3 and ' '+normal(x)+' ' in text for x in r[2:])]
             if len(named) == 1:
                 flow.raw['project'] = named[0][1]
@@ -501,6 +501,8 @@ def start(f):
     if line not in catalogue(f.conversation.persona):
         raise PermissionDenied
     f.title = MENU[line][0]
+    if line == 'finance-schedules/v1' and f.values.get('kind', f.raw.get('kind')) == 'inventory':
+        f.title = 'Prepare an inventory schedule'
     f.state.setdefault('request_key', f.key)
     if line == BID:
         return capture_bid(f)

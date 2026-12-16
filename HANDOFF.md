@@ -1,5 +1,21 @@
 ## 16 December 2026 · Finance conversations and month-end preparation
 
+## 16 December 2026 · Finance journeys
+
+Check the Finance journeys suite in GitHub Actions. The paired journal requests may arrive in either order. The ordered result must still match all expected IDs.
+
+Check the settled invoice against its active allocations. Never treat a zero outstanding balance as independent proof of a bank transfer.
+
+Use the six-outcome checklist. The in-app Finance Lead test reached incomplete private drafts for receivables and forecast. The Surelinks proposal was cancelled before creation. Reconcile all real approvals and receipts separately.
+
+## 16 December 2026 · Finance chat execution
+
+Production Finance Lead access blocked budget capture, shared-service allocation and forecast capture. No permissions were added. Check for prepared inputs and obtain the responsible person’s decision before release.
+
+See the Finance execution checklist. The production role has no saved forecast run or sealed Finance period in scope. Verify prerequisites and separate authorities before real effects.
+
+See docs/runbooks/finance-chat-coverage.md. Rehearse the three separate outcomes of guide, authorised action and verified receipt. Keep external posting, disclosure and delivery tests on isolated fixtures.
+
 Use the Finance dialogue and demo browser modes separately. Use synthetic records for actual confirmations. For a production rehearsal, stop at the month-end proposal, keep short payments unchanged and inspect the private workbook before presenting it.
 
 ## 16 December 2026 · Move retired page tests to current services

@@ -362,6 +362,19 @@ class WeeklyJourney(TestCase):
 
 
 class InvoiceJourney(TransactionTestCase):
+    def test_model_selected_intake_retains_the_customer_and_basis_but_never_confirms(self):
+        from apps.agents.chat_finance_proposals import propose
+        fixture = factory_helpers.fixture(start=False)
+        actor, case = fixture['actor'], fixture['case']
+        room = conversation(actor, case, 'chidi')
+        question = f'{case.title} finished their milestone. Can you get their bill ready for me?'
+        _, proposal = propose(room, question, str(uuid4()), target=INVOICE)
+        self.assertEqual(proposal.state.get('asking'), 'confirm', proposal.answer)
+        self.assertEqual(proposal.state['values']['mode'], 'completion')
+        _, ambiguous = propose(room, 'They signed but is the milestone complete?', str(uuid4()), target=INVOICE)
+        self.assertEqual(ambiguous.state['asking'], 'mode')
+        self.assertFalse(FactoryWork.objects.exists())
+
     def test_exact_milestone_to_invoice_review_requires_each_human_action(self):
         fixture = factory_helpers.fixture(start=False)
         actor, case = fixture['actor'], fixture['case']
@@ -429,6 +442,13 @@ class BankJourney(TestCase):
             self.assertEqual(receipt.status, 'Recorded', receipt.answer)
             self.assertEqual(cash.open_amount(self.issue), initial - 20)
             self.assertEqual(CashAllocation.objects.get().issue_id, self.issue.pk)
+            from apps.agents.chat_dialogue import _facts
+            lead, _ = admit_department(self.actor, self.case, 'finance-lead')
+            reader = conversation(lead, self.case, 'chidi')
+            facts = _facts(reader, self.issue.invoice.reference, 'invoice')
+            trace = facts['matching_or_recent'][0]['applied_receipts']
+            self.assertEqual(trace[0]['receipt'], CashReceipt.objects.get().transaction_ref)
+            self.assertEqual(Decimal(trace[0]['applied_amount']), 20)
 
 
 class PmoRecords(TestCase):

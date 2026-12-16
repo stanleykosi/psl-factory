@@ -29,10 +29,11 @@ class FinancePhrasing(SimpleTestCase):
                 'Show unit totals.', 'Add payroll to the BU totals.', 'Review the November BU totals.',
                 'Review the cash forecast.',
             ],
+            'allocations': ['Share the other staff costs by headcount.', 'Prepare the shared-service allocation.'],
             'processes': [
                 'Add the accrual and the prepayment.', 'Prepare the notes for November.',
                 'Here are the November payroll files.', 'Combine the payroll inputs.', 'Match the payroll to HR.',
-                'What’s waiting for me on payroll?', 'Share the other staff costs by headcount.',
+                'What’s waiting for me on payroll?',
                 'Set up the cash in and out for 13 weeks.', 'Set the opening cash.', 'Match the actuals.',
                 'Move the horizon to January.',
             ],

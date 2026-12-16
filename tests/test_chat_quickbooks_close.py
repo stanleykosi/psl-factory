@@ -140,3 +140,24 @@ class CompanyCloseTests(SimpleTestCase):
         del expected['sales']
         expected['issues']['sales'] = 'unavailable'
         self.assertEqual(self.capture(annual_unavailable=True), expected)
+
+
+class JournalWindowTests(SimpleTestCase):
+    def test_parallel_pages_are_reassembled_in_order_with_original_validation(self):
+        from threading import Barrier
+        pair = Barrier(2)
+
+        def fetch(*args, offset, **kwargs):
+            pair.wait(timeout=4)
+            return [journal(i, END) for i in range(offset, min(offset + 250, 301))]
+
+        with patch.object(qb, '_query', side_effect=fetch):
+            rows = quickbooks_close.journal_entries(None, None, END, END, 300, annual=True)
+        self.assertEqual(list(rows), list(map(str, range(1, 301))))
+
+    def test_duplicate_across_pages_is_rejected(self):
+        def fetch(*args, offset, **kwargs):
+            return [journal(i, END) for i in range(1, 251)] if offset == 1 else [journal(1, END)]
+
+        with patch.object(qb, '_query', side_effect=fetch), self.assertRaises(qb.Unavailable):
+            quickbooks_close.journal_entries(None, None, END, END, 251, annual=True)
