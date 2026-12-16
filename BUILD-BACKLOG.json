@@ -1,6 +1,6 @@
 {
   "local_pmo_reconciliation_20261215": {
-    "completed": "Consolidated PMO comparisons for signed work, ordinary changes and emergencies. Joined both deployed histories and incorporated GitHub PR #387. Verified workflow migration 0141 on fresh and upgraded PostgreSQL. Kept bid authority checks and private Finance boundaries. Removed 46 unused modules and aligned the Next.js contract and screen map.",
+    "completed": "Consolidated PMO comparisons for signed work, ordinary changes and emergencies. Joined both deployed histories and incorporated GitHub main through PR #389. Verified workflow migration 0141 on fresh and upgraded PostgreSQL. Kept bid authority checks and private Finance boundaries. Removed 55 unused modules and verified that the 1.136.0 Next.js contract retains all 524 existing operations.",
     "current": "Local main contains the reconciled code. The isolated Railway runs use synthetic PostgreSQL data and opt-in private document comparisons. No production rollout or policy activation is implied.",
     "next": "Include the empty migration join when releasing the combined revision. Obtain project-specific source approvals before comparing operational documents.",
     "evidence": "BUILD-TESTS.md records the isolated Railway runs, read-only migration checks and the distinction between historical migration data and verified comparisons."

@@ -2,6 +2,12 @@
 
 ## 16 December 2026 · Preserve both PMO and assistant histories
 
+The published payroll and business-unit work took API version `1.135.0` while the PMO work was local. Use `1.136.0` for the combined contract so an integration can identify the additional routes. The only new operations accept ordinary and emergency comparison files. The existing response additions are optional. Existing approval and posting powers stay with their current owners.
+
+Test policy impact through the authenticated Setup API. Test restricted pilot choices through the current planning, approval, ledger and recognition services. This removes an unused form dependency while keeping checks for wrong evidence, revoked grants and excluded records. A fixture that changes provider settings must restore the complete previous environment in reverse order on exit.
+
+Keep document upload recovery separate from approval authority. An acknowledged save followed by a failed refresh must still be described as saved. A lost response leaves the upload unconfirmed. Scope the hold to that work and document version and retain it when the panel is opened again. The shared write lock stores only the recovery message. A fresh read resolves the hold without resending the file.
+
 Read-only inspection showed that design had already applied the PMO document migration and both assistant migrations. Production had applied only the assistant migrations. Preserve the original `agents.0026_pmo_document_check` and both assistant identifiers. The empty `0028_merge_pmo_and_conversations` joins their histories. This avoids a second table creation on design and adds the missing table on a production-shaped database. Declare the staff-role dependency used by the leadership SQL on new installations.
 
 Use a dedicated document worker with the existing supervisor. Keep the assistant worker independent. Compare only current, authorised sources. Require the configured specialist, model, process and source approval for operating data. An older receipt missing those links cannot authorise reuse. A historical job title can identify the original decision but cannot confer a new grant. These are engineering safeguards. No new department policy or real approver was selected.
