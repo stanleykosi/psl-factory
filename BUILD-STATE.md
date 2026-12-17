@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+A single requested draft now loads only the selected card. Comparison requests retain access to the conversation.
+
 An ordinal draft reference in the current chat resolves to one verified preview before a model call. A default current-month reading cannot replace it.
 
 The model can compare cash with other measures without treating the request as a prior-month comparison.

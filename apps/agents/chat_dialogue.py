@@ -575,20 +575,24 @@ class Session:
         if not re.search(r'\b[0-9]+\b', self.question):
             available = [t for t in available if t['function']['name'] not in ('open_station', 'inspect_finance')]
         names = {entry['function']['name'] for entry in available}
-        history = self.history()
-        context = dict(today=qb._day(), history=history)
         position = _draft_position(self.question)
-        if position is not None:
-            drafts = [row for row in history if row.get('earlier_topic') == 'private report preview'
-                      or row.get('stage') == 'preview']
-            truncated = position >= 0 and self.c.turns.filter(
-                status='answered', operation__isnull=False).exclude(pk=self.key).order_by('-created_at')[30:31].exists()
-            if not truncated and drafts and position < len(drafts):
-                target = drafts[position]
-                verified = self.history(target['recall']) if target.get('recall') else [target]
-                context['requested_preview'] = verified or 'Unavailable. Ask for the period and report.'
-            else:
-                context['requested_preview'] = 'No matching preview in recent history. Ask for the period and report.'
+        single = position is not None and not qb.has(r'compare|versus|contrast|both|another|other draft', qb.text(self.question))
+        history = [] if single else self.history()
+        context = dict(today=qb._day(), history=history)
+        if single:
+            # Count only preview cards. Recalling older discussion of a different
+            # preview must not import its figures, pins or tool results.
+            turns = self.c.turns.filter(status='answered', operation__isnull=False).exclude(pk=self.key)
+            cards = list(turns.order_by('-created_at', '-pk').values_list(
+                'operation__tool', 'operation__state__stage')[:31])
+            slots = [i + 1 for i, pair in enumerate(cards[:30]) if pair == ('reports', 'preview')][::-1]
+            selected = []
+            if slots and position < len(slots) and (position < 0 or len(cards) <= 30):
+                selected = self.history(f'prior-{slots[position]}')
+            context['requested_preview'] = selected or 'Unavailable. Ask for the period and report.'
+            context['preview_number'] = position + 1 if position >= 0 else 'latest'
+            available = [t for t in available if t['function']['name'] != 'recall']
+            names.discard('recall')
             seed = None
         elif history and history[-1].get('displayed_figures') and history[-1]['turns_ago'] == 1:
             report = history[-1]

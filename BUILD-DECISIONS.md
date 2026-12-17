@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+For an explicit single preview, suppress additional recall calls that could substitute unrelated drafts. Keep other data tools available.
+
 Limit ordinal selection to the recent 30 answered operations. Avoid guessing the first preview in truncated history. Require a new selection when the original is unavailable.
 
 Distinguish cash as a measure from cash as the bookkeeping basis before selecting a single QuickBooks report. Leave tool selection for multi-statement questions to the model.

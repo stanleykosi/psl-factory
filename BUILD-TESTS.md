@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+Railway passed 109 focused checks with isolated ordinal lookup. The preceding integrated chat run passed 532 tests across all 77 modules. The release before isolation passed 163 focused tests.
+
 All 109 focused Railway checks passed with ordinal preview resolution, including the explicit QuickBooks follow-up without a current-month seed.
 
 Railway passed 74 focused tests including a single-date supplier comparison, preserving the cash-basis control. Production recovered the management accounts after the bakery detour in 10.23 seconds.

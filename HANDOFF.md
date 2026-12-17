@@ -1,5 +1,7 @@
 ## 17 December 2026 · Chat response time
 
+Verify the third preview after four different workbooks, an invoice question and a topic change.
+
 Test the first private preview after switching reports, discussing invoices and changing topic. Check the figure and the displayed period.
 
 The final browser test should compare cash and payables for a single date and explain what remains unverified.

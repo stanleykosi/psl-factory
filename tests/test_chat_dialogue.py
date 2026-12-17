@@ -193,13 +193,12 @@ class DialogueChatTests(TestCase):
         history = json.loads(model.call_args.args[1][1]['content'])['history']
         self.assertIn({'earlier_topic': 'private report preview', 'recall': 'prior-3'}, history)
 
-        with patch('adapters.openrouter.chat_step', side_effect=[
-                call('recall', term='prior-4'), answer('First was unit performance.')]) as model:
+        with patch('adapters.openrouter.chat_step', return_value=answer('First was unit performance.')) as model:
             self.complete(self.ask('Back to the first report we made in this chat. What was our November '
                                    'net income, and which inputs would you chase before relying on it?'))
         messages = model.call_args.args[1]
-        self.assertEqual(json.loads(messages[-1]['content'])[0]['kind'], 'units')
-        self.assertEqual(json.loads(messages[-1]['content'])[0]['stage'], 'preview')
+        self.assertEqual(json.loads(messages[1]['content'])['history'], [])
+        self.assertNotIn('recall', [tool['function']['name'] for tool in model.call_args.args[2]])
         chosen = json.loads(messages[1]['content'])['requested_preview'][0]
         self.assertEqual((chosen['kind'], chosen['period']), ('units', '2026-11'))
         with patch('adapters.openrouter.chat_step', return_value=answer('November.')) as model:
@@ -208,6 +207,13 @@ class DialogueChatTests(TestCase):
         context = json.loads(model.call_args.args[1][1]['content'])
         self.assertEqual(context['requested_preview'][0]['kind'], 'units')
         self.assertNotIn('initial_reading', context)
+        self.complete(self.ask('Prepare December 2026 cash forecast for the whole company'))
+        self.complete(self.ask('Yes, please prepare that draft.'))
+        with patch('adapters.openrouter.chat_step', return_value=answer('December.')) as model:
+            self.complete(self.ask('What was the third private draft in this chat?'))
+        context = json.loads(model.call_args.args[1][1]['content'])
+        self.assertEqual(context['preview_number'], 3)
+        self.assertEqual(context['requested_preview'][0]['kind'], 'forecast')
 
     def test_empty_approval_history_does_not_start_preparation(self, _today):
         self.connected()
