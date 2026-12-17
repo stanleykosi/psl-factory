@@ -1,5 +1,9 @@
 # Build decisions
 
+## 17 December 2026 · One design workspace
+
+The owner selected Railway `design-acceptance` for demonstrations. Retire the local PSL sample-company generator and its dependent tools. Keep project permission and Finance review tests independent of sample accounts. This decision does not authorise any changes to existing Railway data.
+
 ## 17 December 2026 · Preserve both PMO and assistant histories
 
 Use the contract produced by the combined Django route table. The published Finance work at `c1a2964e0` has 533 operations. The two additional operations accept ordinary and emergency documents for comparison. The combined revision uses `1.140.0` and preserves the published fields and decisions. Keep both generated handoff copies together with the screen map.

@@ -106,9 +106,7 @@ class FinanceReviewChat(TestCase):
         self.assertFalse(InvoiceIssue.objects.filter(invoice=work.invoice).exists())
 
     def test_fixed_asset_schedule_is_assigned_without_touching_its_register(self):
-        from apps.core.management.commands._psl_demo_finance_reviewer import reconfirm
         from apps.finance import ppe
-        from apps.finance.analysis_models import FinanceRun
         from apps.policy.ppe_validators import AUTH as PPE_AUTH
         from tests import ppe_helpers
 
@@ -120,8 +118,7 @@ class FinanceReviewChat(TestCase):
         authority['assignments'] = [*authority['assignments'],
                                     dict(user_id=self.member.user_id, role='Finance', purposes=['schedule'])]
         ppe_helpers.policy(f, PPE_AUTH, authority)
-        reconfirm(lambda text: None, case)
-        f['parent'] = FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk').first()
+        ppe_helpers.refresh_after_nomination(f)
         schedule = ppe_helpers.prepare(f, reference='chat-review-assets')
         room, proposal = self.assignment(case, 'Assign a fixed asset schedule review')
         self.assertIn(schedule.reference, proposal.answer)

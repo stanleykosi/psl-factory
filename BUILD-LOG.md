@@ -1,5 +1,9 @@
 # Build progress log
 
+## 17 December 2026 · Remove the local sample company
+
+Removed eight commands, eleven private helpers and eight test files specific to that setup. Minutes and PMO access checks now exercise project grants directly. Finance desk and schedule assignment checks use the fixed asset fixture's own evidence, reviewer and mapping. Kept unrelated domain fixtures and the existing Railway workspaces.
+
 ## 17 December 2026 · Reconcile the published Finance work with PMO
 
 Integrated the published conversation, reporting, ledger and Management accounts changes through PR #393. Rebuilt the paired contracts and client definitions. Preserved the published assistant worker byte for byte. Reconnected authorised forecast return reasons to work history, corrected related client links and Planning progress, and moved acceptance receipt checks inside the authorised export.

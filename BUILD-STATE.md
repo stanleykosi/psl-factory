@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Local cleanup and PMO reconciliation
 
+Railway `design-acceptance` is the design and demo workspace. Local main no longer creates a parallel sample company. Existing accounts, projects, permissions, migrations and screens are unchanged by this removal.
+
 Local main includes the published staff chat, QuickBooks Setup, revenue overview, payroll, business-unit, ledger and Management accounts changes through `c1a2964e0` (including #397 and #395). The cleanup removed 47 unused Python modules, seven unused frontend modules and one duplicate build log. The forecast return reader now has a caller in work history. All 122 process entries remain, with 108 release processes and 14 deferred BaaS entries.
 
 The signed agreement and ordinary and emergency change screens show comparisons against authorised records. A comparison cannot approve a bid, sign a document, change a baseline or clear a release. Older checks without proof of the exact file and approval remain available for audit and require review of the originals. Bid pricing recognises the historical Head of PMO decision under its original authority.

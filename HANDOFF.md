@@ -1,5 +1,7 @@
 ## 17 December 2026 · Local main and the PMO reconciliation
 
+Use Railway `design-acceptance` for design reviews and demos. The local sample-company generator and its follow-up commands have been removed. Older setup instructions below are historical. Keep the existing Railway records and use isolated test databases for automated checks.
+
 Local main includes GitHub `c1a2964e0` with ledger, forecast and schedule replies, the separate PMO document worker and the [Next.js handoff](handoffs/nextjs/README.md). The merge at `e96d02332` preserves all 533 published operations and the two PMO uploads in contract `1.140.0`. The cleanup is local. Neither shared application was redeployed. Check the [Railway evidence](BUILD-TESTS.md) before release. Coordinate any future screen edits with the design engineer.
 
 * Keep `agents.0026_pmo_document_check` and `agents.0026_assistant_operations` as independent migrations. The join at `0028_merge_pmo_and_conversations` preserves the deployed histories. Deploying the interim table creation in `ea709ebdd` alone would fail on design.

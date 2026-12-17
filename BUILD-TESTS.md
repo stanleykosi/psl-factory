@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 17 December 2026 · Local demo retirement
+
+Railway verified the 27 deletions, the six retained test files and removal of all eight command registrations. Django checks passed. After restoring the dependency lock and five support scripts to the isolated package, discovery loaded 6,887 tests without import errors. Only seven affected tests ran. PostgreSQL 16 applied 519 migrations. Six tests passed initially and the database refused a direct grant to an unassigned member. The revised test checks that refusal. All seven passed together on rerun in 36.061 seconds, including minutes recovery, department permissions and both fixed asset review journeys. No shared workspace data was used.
+
 ## 17 December 2026 · Combined Finance and PMO checks
 
 **Source and API.** Railway compared 5,209 tracked application, test, contract and client files at `dc34066e3` with Git. The generated OpenAPI file matched the main and handoff copies. The comparison with `cd7520e50` retained 532 operations. The resulting 534 operations on 388 paths add two upload routes, five optional response properties across three screens and two allowed source types. The coverage export identifies 262 states, 59 groups, 108 release processes and no remaining group that requires a Django form. This checks the mapping. The historical browser walkthroughs were not repeated.
@@ -16,7 +20,7 @@
 
 **Combined revision.** After integrating GitHub changes #397 and #395, Railway matched contract `1.140.0` and both TypeScript copies, retained all 534 earlier operations and added the schedule reply. Coverage lists 535 operations on 389 paths, 262 states in 59 groups and no remaining Django form step. The five affected frontend suites passed 71 tests. The combined revision passed 11 PMO and worker checks, 16 Start work checks and nine cross-department role checks. Shared design and production returned 200 for sign-in and both unsigned sessions and 401 for the protected schema. No shared deployment was initiated by the cleanup.
 
-**Earlier demo data.** An additional historical demo setup failed before 38 examples ran. The seed attempts to approve an empty recipient list. A trial without that step then expected an old bid submission that was never recorded. That trial was discarded. The seed and its tests remain for separate review with the designer. These are sample-data failures, independent of the PMO upload, access and worker checks.
+**Earlier demo data.** The historical setup failed before 38 examples ran. Its empty recipient list failed validation and a trial without that step expected an absent bid submission. The owner subsequently retired this setup and its dedicated tests in favour of Railway design-acceptance. Those examples did not pass and are excluded from the verification totals.
 
 **Backend checks.** The 20 configured groups at `917fb0046` ran 1,547 checks covering 1,540 distinct methods. Fifteen groups passed outright. Parallel test database cleanup exhausted the isolated PostgreSQL lock table, which left rows for subsequent tests. A separate assertion compared a UTC date with a Lagos date. The repeat used fresh clones, 512 locks per transaction, memory-mapped dynamic shared memory and fsync. The bid test now checks when the outcome was recorded. All 12 affected methods passed on the targeted repeat at `7fb4a0b06`. No shared database settings changed.
 

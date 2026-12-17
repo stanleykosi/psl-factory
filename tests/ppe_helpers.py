@@ -22,6 +22,19 @@ def capture(f,body=None,reference='asset-register-oct'):
 def prepare(f,register=None,reference='ppe-oct',prior=None,ledger=True):return ppe.prepare(f['actor'],f['case'].pk,reference,(register or f['register']).pk,prior.pk if prior else None,f['parent'].pk if ledger else None,rev(f['case']))
 def review(f,w,purpose='schedule',verdict='approve'):
  return ppe.review(f['reviewer'],f['case'].pk,w.pk,purpose,verdict,f['e']['ppe_basis_explanation' if purpose=='basis' else 'finance_review'].pk,'Explicit synthetic Finance '+purpose+' decision',rev(f['case']))
+def refresh_after_nomination(f):
+    """Rebuild only this fixture's approvals and mapping after the Finance role changes."""
+    from apps.finance import analysis
+
+    actor, case = f['actor'], f['case']
+    targets = [('source', f['source']), *((purpose, f['configs'][key]) for key, purpose in analysis.PURPOSE.items())]
+    for purpose, target in targets:
+        analysis.review(actor, case.pk, purpose, target.pk, 'Finance', 'approve', f['e']['finance_review'].pk,
+                        'Review after Finance reviewer nomination', rev(case))
+    review(f, f['register'], 'register')
+    f['parent'] = analysis.map_source(actor, case.pk, f['source'].pk, [], rev(case))
+
+
 def owner_package(f):
  from apps.documents import validation as av
  from apps.policy.validation_drafts import draft_validation_policy
