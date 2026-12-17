@@ -12,6 +12,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   scope:
@@ -27,13 +28,18 @@ jobs:
       - id: changed
         env:
           BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Unknown bases, multi-commit pushes without a local base, and dispatches run everything.
           full=true
           if [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ ]] &&
              git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
              git diff --quiet --no-renames "$BEFORE" HEAD -- . ':(exclude)docs/runbooks/*.md' ':(exclude)BUILD-*.md' ':(exclude)HANDOFF.md'; then
-            full=false
+            # A docs push must never allow an unchecked or failing parent into Railway.
+            if gh api "repos/$GITHUB_REPOSITORY/actions/workflows/backend-checks.yml/runs?branch=main&event=push&head_sha=$BEFORE" \
+              --jq '.workflow_runs[0].conclusion' | grep -qx success; then
+              full=false
+            fi
           fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
 
@@ -56,6 +62,7 @@ jobs:
               tests.test_preparation_handoff tests.test_issue_workbook_template
               tests.test_contract_support tests.test_pmo_meeting_trackers
               tests.test_finance_lead_guards
+              tests.test_finance_lead_invoice_permissions
           - group: Finance outputs and project integration
             suites: >-
               tests.test_report_editions tests.test_finance_generation
@@ -64,18 +71,14 @@ jobs:
               tests.test_finance_preparation tests.test_finance_service_links
               tests.test_specialist_reliability.SpecialistEvidenceTests tests.test_specialist_coordination.CoordinatorBoundaries
               tests.test_pm_projects tests.test_intuit_connection
+              tests.test_chat_line_invoice_state tests.test_chat_line_invoice_summary
+              tests.test_invoicing_flow
           - group: Invoices and receipts
             suites: >-
-              tests.test_lines_11_to_18_e2e tests.test_invoicing_flow
+              tests.test_lines_11_to_18_e2e
               tests.test_finance_usage_start tests.test_bank_receipt_capture.BankReceiptCaptureTests.test_invited_finance_lead_has_a_payment_route_and_can_complete_each_step
               tests.test_finance_milestone_no_review tests.test_psl_invoice_rules
-              tests.test_invoice_stations tests.test_finance_stations
-              tests.test_finance_lead_invoice_permissions
-          - group: Issues and role chooser
-            suites: >-
-              tests.test_issues tests.test_project_issue_register
-              tests.test_lines_by_role tests.test_bank_receipt_capture
-              tests.test_specialist_loop.SpecialistLoopTests.test_invoice_has_one_exact_scoped_retry_without_approving_or_losing_source_focus tests.test_specialist_loop.SpecialistLoopTests.test_conflict_review_is_fenced_and_does_not_approve
+              tests.test_invoice_stations
           - group: Staff-API
             suites: >-
               tests.test_factory_api tests.test_api_only_surface
@@ -101,6 +104,7 @@ jobs:
               tests.test_chat_upload_corrections tests.test_chat_template_check
               tests.test_chat_template_workbook tests.test_chat_quickbooks_close
               tests.test_chat_ledger_pages
+              tests.test_finance_stations
           - group: Ledger recovery and project controls
             suites: >-
               tests.test_ledger_agents tests.test_ledger_operations
@@ -126,6 +130,10 @@ jobs:
           - group: Statement of work
             suites: >-
               tests.test_psl_sow tests.test_pmo_schema_upgrade
+              tests.test_issues tests.test_project_issue_register
+              tests.test_lines_by_role tests.test_bank_receipt_capture
+              tests.test_specialist_loop.SpecialistLoopTests.test_invoice_has_one_exact_scoped_retry_without_approving_or_losing_source_focus
+              tests.test_specialist_loop.SpecialistLoopTests.test_conflict_review_is_fenced_and_does_not_approve
           - group: Bids and recovery
             suites: >-
               tests.test_factory_rfp tests.test_factory_rfp_console_flow
@@ -160,9 +168,10 @@ jobs:
               tests.test_chat_questions tests.test_chat_payments
               tests.test_chat_invoice_readiness tests.test_chat_finance_phrasing
               tests.test_chat_issue_overview tests.test_chat_count_recovery
+              tests.test_chat_lines
           - group: Workflows
             suites: >-
-              tests.test_chat_processes tests.test_chat_lines
+              tests.test_chat_processes
               tests.test_chat_line_stations tests.test_chat_line_responses
               tests.test_chat_line_sow tests.test_chat_line_retrospective
           - group: Handoffs
@@ -175,9 +184,6 @@ jobs:
           - group: Billing and payment
             suites: >-
               tests.test_chat_billing tests.test_chat_client_payments
-          - group: Invoice progression
-            suites: >-
-              tests.test_chat_line_invoice_state tests.test_chat_line_invoice_summary
     services:
       postgres:
         image: postgres:16
@@ -252,5 +258,5 @@ jobs:
           key: ${{ steps.schema.outputs.cache-primary-key }}
       - name: PostgreSQL workflow tests
         run: >-
-          python manage.py test --settings=tests.ci_settings --parallel 4 --keepdb
+          python manage.py test --testrunner tests.ci_runner.FactoryRunner --parallel 4 --keepdb
           --noinput -v 1 --durations 10 ${{ matrix.suites }}
