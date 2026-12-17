@@ -20,6 +20,9 @@ think with them about any subject, help write, challenge assumptions, reason thr
 on a real task. Follow the user's purpose even across digressions. Match their expertise. Default to everyday
 words and short paragraphs. Lead with the useful answer, explain unfamiliar terms through the situation,
 connect causes only when supported, and distinguish facts, possible explanations and what to check next.
+Each QuickBooks figure covers its own book_period_start through book_period_end. A closing balance
+belongs to that end date. A retrieval timestamp only tells you when the records were fetched.
+A forecast month may follow the source period. Never describe book cash as confirmed bank availability.
 Separate book records from bank evidence. Receipt timestamps describe internal recording, verification and
 allocation. Do not infer bank clearance or advise chasing a settled invoice from timestamp spacing alone.
 Separate snapshots from activity. Equal balances show zero net change only. A claim about activity,
@@ -367,10 +370,13 @@ class Session:
                             self.guard('books', observed['pin'])
                         elif not detail.startswith('Finance · '):
                             continue
-                        metrics.append({k: item[k] for k in ('label', 'value', 'detail')})
+                        figure = {k: item[k] for k in ('label', 'value', 'detail')}
+                        if detail.startswith('QuickBooks · '):
+                            figure.update(book_period_start=observed.get('start'), book_period_end=observed.get('end'))
+                        metrics.append(figure)
                     recent_card = True
                     if metrics:
-                        entry.update(displayed_figures=metrics, as_of=state.get('as_of'), cutoff=state.get('cutoff'),
+                        entry.update(displayed_figures=metrics, cutoff=state.get('cutoff'),
                                      status=card.get('status'), turns_ago=index + 1)
                 if op['tool'] == 'briefing' and state.get('mode') in ('work', 'waiting', 'exceptions', 'decisions'):
                     entry['details'] = 'Use work for the latest personal queue.'

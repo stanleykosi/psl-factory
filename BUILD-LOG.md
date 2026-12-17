@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Merged the ledger, schedule and forecast changes. The production API check caught the model using a December retrieval date for November closing cash. Added book dates to the conversation evidence.
+
 Replaced the obsolete expectation of a new planner call with the existing pre-upgrade reservation fixture. The test checks cancellation, receipt identity and unchanged budget.
 
 Consolidated four payroll API checks for readers with progress access, testing native refusal and redaction separately.

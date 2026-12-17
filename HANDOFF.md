@@ -1,5 +1,7 @@
 ## 17 December 2026 · Finance continuity
 
+When checking December forecasts, verify that the prior November book balance is distinct from both the retrieval date and confirmed spendable cash.
+
 Keep planning recovery coverage on historical requests. New internal decisions never create this external effect.
 
 For payroll progress testing, retain the counts-only contract and check report links, receipt identity and staff values after permission changes.

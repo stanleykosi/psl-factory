@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Do not supply the card retrieval time as a financial cutoff. Use the underlying book window on each QuickBooks figure, including the headline.
+
 Exercise historical response loss at the persisted request boundary. Do not enable retired provider dispatch for new payroll work.
 
 Use the same progress-only assertions for preparers and recipients when they retain payroll.read. Check private service denial and exact request binding independently.

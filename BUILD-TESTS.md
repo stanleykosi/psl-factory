@@ -2,6 +2,10 @@
 
 ## 17 December 2026 · Finance continuity
 
+Railway passed 17 dialogue, eight phrasing and three proposal tests after the correction, including the prior-month source window on every displayed forecast figure.
+
+Combined Railway checks passed 93 tests across six modules. Authenticated production API timings for December forecast inputs were 6.71 seconds and 0.95 seconds on repeat. The plain-language follow-up used the wrong date before the cutoff correction.
+
 Railway trace160 passed all ten accounting cases. Payroll trace23 passed 22 of 23. After correcting the historical planner setup, trace260 and trace261 passed all six cases from the affected group, covering all 23 across the runs. The original attempt received a valid receipt with no new provider submission.
 
 Railway trace220 and trace221 passed the private-source revocation and wrong-request payroll tests. Each reader retained counts. Neither received a report or output link.

@@ -147,6 +147,20 @@ class DialogueChatTests(TestCase):
         with patch.object(chat_books, 'evidence_current', return_value=False):
             self.assertFalse(chat_dialogue.current(row.conversation, row.operation['state']))
 
+    def test_forecast_followup_uses_prior_books_cutoff_instead_of_retrieval_date(self, _today):
+        self.connected()
+        self.complete(self.ask('Check report inputs for December 2026 cash forecast'))
+        with patch('adapters.openrouter.chat_step', return_value=answer('These are book balances.')) as model:
+            self.complete(self.ask('What would you need from me before you could trust that number?'))
+        context = json.loads(model.call_args.args[1][1]['content'])
+        self.assertEqual(context['current_focus']['period'], '2026-12')
+        self.assertNotIn('as_of', context['history'][-1])
+        figures = context['history'][-1]['displayed_figures']
+        self.assertEqual(context['current_focus']['headline'], figures[0])
+        for figure in figures:
+            self.assertEqual(figure['book_period_start'], '2026-11-01')
+            self.assertEqual(figure['book_period_end'], '2026-11-30')
+
     def test_verified_report_figures_survive_a_hypothetical_and_a_calculation(self, _today):
         self.connected()
         card = self.complete(self.ask('Check report inputs for November 2026 receivables'))

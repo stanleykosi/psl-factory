@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance continuity
 
+Chidi now receives the QuickBooks period on each reported figure. Forecast opening balances still need spendable cash evidence.
+
 Historical payroll recovery uses an already reserved provider operation. New work uses the internal coordinator.
 
 The counts-only payroll assertions now also cover loss of private permission and a publication tied to another request.
