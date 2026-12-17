@@ -89,6 +89,7 @@ class ForecastJourneyTests(TestCase):
         self.assertFalse(PublicationReceipt.objects.exists())
         decision = self.offered(review, 'Confirm approval', 'lines')
         self.assertEqual(ForecastReview.objects.get(run=run).evidence_id, self.review_proof.pk)
+        forecast_helpers.released(self.room.actor, self.room.case, run)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)

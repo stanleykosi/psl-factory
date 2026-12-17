@@ -15,7 +15,7 @@ from apps.documents.models import Publication, PublicationJob, PublicationReceip
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
-from tests.forecast_helpers import fixture,scenario,publication,review,actual
+from tests.forecast_helpers import fixture,scenario,publication,review,actual,released
 from tests.billing_helpers import evidence
 from tests.helpers import check_investigation_progress, rev
 
@@ -82,6 +82,7 @@ class ForecastFactoryTests(TestCase):
         decision = post('review', run_id=state['run_id'], role='Finance', verdict='approve', evidence_id=proof.pk,
                         reason='The exact configured reviewer checked the synthetic forecast.')
         self.assertEqual(decision.status_code, 201, decision.content)
+        released(self.actor, self.case, service.calculation(self.work, self.actor))
         self.advance()
         state = read()
         original = PublicationReceipt.objects.get(publication__factory_work=self.work)
@@ -329,6 +330,7 @@ class ForecastFactoryTests(TestCase):
         self.assertFalse(ForecastReview.objects.filter(run=r).exists())
         factory_api.send(self, url, command, status=201)
         self.assertEqual(ForecastReview.objects.get(run=r).actor_id,self.actor.pk)
+        released(self.actor,self.case,r)
         self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         receipt=PublicationReceipt.objects.get(publication__factory_work=self.work)
         jobs = factory_api.read(self, url)['jobs']

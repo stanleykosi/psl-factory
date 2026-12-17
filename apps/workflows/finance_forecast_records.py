@@ -1,0 +1,259 @@
+"""FL8 Cash forecast: what the person changes, who releases it, what is rolled and the weeks (15 Dec 2026).
+
+The native scenario is evidence-backed and append-only, so a person's change of an input or an opening balance is recorded beside it
+(finance_line_records, 'factory.station_recorded') with the value it replaced and the person's reason. The station pages read the scenario with
+those changes laid over it; the native calculation and the reviewer's approval keep reading the scenario itself. The release approver is whoever
+Setup names for the audience (D10.audience_projection_rules, publisher_roles); with none named nothing is released and the page says so.
+Unknown stays None, never 0.
+"""
+import re
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.core.exceptions import PermissionDenied, ValidationError
+
+from apps.finance.rules import decimal, number, total
+from apps.identity.models import Grant
+from apps.identity.services import can
+
+WHY_LIMIT = 500
+NOT_SET = 'PSL to confirm who approves the forecast.'
+ITEM_KEYS = {'key', 'amount', 'expected_on', 'why'}
+OPENING_KEYS = {'account', 'amount', 'why'}
+ROLL_KEYS = {'start', 'weeks', 'items'}
+ROLL_ITEM_KEYS = {'key', 'new_date', 'why'}
+
+
+def _day(value):
+    try:
+        if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value):
+            raise ValueError
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValidationError('Use a calendar date written YYYY-MM-DD.') from None
+
+
+def _amount(value, *, signed=False):
+    """An amount written as plain digits with up to eight decimals: no exponent, spaces, signs or other digits."""
+    if not isinstance(value, str) or not re.fullmatch(r'-?[0-9]{1,23}(\.[0-9]{1,8})?' if signed else r'[0-9]{1,23}(\.[0-9]{1,8})?', value):
+        raise ValidationError('Write the amount in digits only, with at most eight decimals.')
+    return number(decimal(value))
+
+
+def _why(row):
+    why = row.get('why')
+    if not isinstance(why, str) or not why.strip() or len(why) > WHY_LIMIT:
+        raise ValidationError(f'Give a reason for each change (up to {WHY_LIMIT} characters).')
+    return why.strip()
+
+
+def _rows(given, name, allowed):
+    rows = given.get(name) if isinstance(given, dict) else None
+    if set(given) != {name} or not isinstance(rows, list) or len(rows) > 100:
+        raise ValidationError('Send the changes you made.')
+    if any(not isinstance(r, dict) or set(r) - allowed for r in rows):
+        raise ValidationError('A change may carry only its own fields.')
+    return rows
+
+
+def scenario_of(work, actor):
+    from . import factory_forecast as native
+    return native.source(work, actor, False)[0]
+
+
+def inputs_payload(actor, work, given):
+    items = {i['key']: i for i in scenario_of(work, actor).payload['items']}
+    out, seen = [], set()
+    for row in _rows(given, 'changes', ITEM_KEYS):
+        key = row.get('key')
+        if key not in items or key in seen:
+            raise ValidationError('Change each item of the forecast once.')
+        seen.add(key)
+        change = {'key': key, 'why': _why(row)}
+        if 'amount' in row:
+            if row['amount'] is None:
+                raise ValidationError('An amount you do not know stays as the source gives it; leave it unchanged.')
+            amount = _amount(row['amount'])
+            if amount != items[key]['amount']:
+                change['amount'] = amount
+        if 'expected_on' in row:
+            on = _day(row['expected_on']).isoformat()
+            if on != items[key]['expected_on']:
+                change['expected_on'] = on
+        if set(change) == {'key', 'why'}:
+            raise ValidationError('Each listed item must change its amount or its date.')
+        out.append(change)
+    return {'changes': out}
+
+
+def opening_payload(actor, work, given):
+    openings = {o['account']: o for o in scenario_of(work, actor).payload['openings']}
+    out, seen = [], set()
+    for row in _rows(given, 'changes', OPENING_KEYS):
+        account = row.get('account')
+        if account not in openings or account in seen or row.get('amount') is None:
+            raise ValidationError('Change each account of the opening cash once, to an amount.')
+        seen.add(account)
+        amount = _amount(row['amount'], signed=True)
+        if amount == openings[account]['amount']:
+            raise ValidationError('Each listed account must change its amount.')
+        out.append({'account': account, 'amount': amount, 'why': _why(row)})
+    return {'changes': out}
+
+
+def overlaid(payload, inputs, opening):
+    """The scenario with the person's saved changes laid over it, and what each changed value was."""
+    items = {i['key']: dict(i) for i in payload['items']}
+    openings = {o['account']: dict(o) for o in payload['openings']}
+    for change in ((inputs or {}).get('changes') or []):
+        item = items.get(change['key'])
+        if item is None:
+            continue
+        item['was'] = {k: item[k] for k in ('amount', 'expected_on') if k in change}
+        item['why'] = change['why']
+        item.update({k: change[k] for k in ('amount', 'expected_on') if k in change})
+    for change in ((opening or {}).get('changes') or []):
+        row = openings.get(change['account'])
+        if row is not None:
+            row['was'] = {'amount': row['amount']}
+            row['why'] = change['why']
+            row['amount'] = change['amount']
+    return dict(payload, items=list(items.values()), openings=list(openings.values()))
+
+
+# --- the release approval ----------------------------------------------------------------------------------------------------
+
+def release_roles(case, audience):
+    """The roles Setup names to release this audience's forecast; none when it names none."""
+    from apps.policy.services import active_component, reference_values
+    try:
+        rows = reference_values(active_component('D10.audience_projection_rules', case))[0].get('forecast', [])
+    except (ValidationError, PermissionDenied, KeyError):
+        return []
+    return [r for row in rows if row.get('audience') == audience for r in row.get('publisher_roles', [])]
+
+
+def holds_release(user, case, roles):
+    from apps.policy.services import decision_authority
+    for role in roles:
+        try:
+            decision_authority(user, case, role)
+            return True
+        except (ValidationError, PermissionDenied):
+            continue
+    return False
+
+
+def approvers(case, roles):
+    """The people who may release: a current right to publish and read Finance and one of the configured roles."""
+    if not roles:
+        return []
+    from django.contrib.auth import get_user_model
+    ids = set(Grant.objects.filter(case=case, action='finance.publish', active=True).values_list('user_id', flat=True)[:100])
+    users = get_user_model().objects.filter(pk__in=ids, is_active=True).order_by('first_name', 'username')
+    return [u for u in users if can(u, case, 'finance.read') and holds_release(u, case, roles)]
+
+
+def release_payload(actor, work, given):
+    from apps.finance import forecast
+    from . import factory_forecast as native
+    if given:
+        raise ValidationError('The release records your approval and nothing else.')
+    audience = native.source(work, actor, False)[1]['audience']
+    if audience == 'group':
+        raise ValidationError('The group version is released by its own reviewer.')
+    roles = release_roles(work.case, audience)
+    if not roles:
+        raise ValidationError(NOT_SET)
+    if not holds_release(actor, work.case, roles):
+        raise PermissionDenied('You are not named to approve this forecast.')
+    run = native.calculation(work, actor)
+    if run is None:
+        raise ValidationError('The forecast has not been calculated yet.')
+    forecast.approved(run)
+    return {'run': run.pk, 'run_hash': run.sha256, 'audience': audience}
+
+
+def released(work, run):
+    """True when the latest release was approved for this exact calculation."""
+    from . import finance_line_records as records
+    row = records.latest(work, 'release')
+    return row is not None and run is not None and row.data.get('payload', {}).get('run_hash') == run.sha256
+
+
+# --- the roll forward ----------------------------------------------------------------------------------------------------------
+
+def unsettled(run):
+    return {i['key']: i for i in run.result['items'] if i['residual'] is None or Decimal(i['residual']) > 0}
+
+
+def roll_payload(actor, work, given):
+    from . import factory_forecast as native
+    from . import finance_line_records as records
+    if records.latest(work, 'release') is None:
+        raise ValidationError('Release the forecast before you roll it forward.')
+    run = native.calculation(work, actor)
+    left = unsettled(run)
+    if not isinstance(given, dict) or set(given) != ROLL_KEYS:
+        raise ValidationError('Send the new start, the number of weeks and the items you carry.')
+    start, weeks = _day(given['start']), given['weeks']
+    if start <= _day(run.result['as_of']):
+        raise ValidationError('The new forecast starts after the one you are rolling.')
+    if type(weeks) is not int or not 1 <= weeks <= 13:
+        raise ValidationError('Choose between 1 and 13 weeks.')
+    rows, seen, out = given['items'], set(), []
+    if not isinstance(rows, list) or len(rows) > 100 or any(not isinstance(r, dict) or set(r) != ROLL_ITEM_KEYS for r in rows):
+        raise ValidationError('Each carried item needs its own new date and a reason.')
+    for row in rows:
+        key = row['key']
+        item = left.get(key)
+        if item is None or key in seen:
+            raise ValidationError('Carry only items that are still owed, once each.')
+        if item['residual'] is None:
+            raise ValidationError('An item whose amount is unknown stays unknown and is not rolled.')
+        seen.add(key)
+        new = _day(row['new_date'])
+        if not start <= new < start + timedelta(weeks=weeks):
+            raise ValidationError('A new date falls inside the new horizon.')
+        out.append({'key': key, 'new_date': new.isoformat(), 'was_expected_on': item['expected_on'], 'amount': item['residual'], 'why': _why(row)})
+    return {'start': start.isoformat(), 'weeks': weeks, 'items': out}
+
+
+def rolled_times(work, key):
+    from . import finance_line_records as records
+    return sum(any(i['key'] == key for i in (r.data.get('payload') or {}).get('items', [])) for r in records.records(work, 'roll'))
+
+
+# --- the weeks -------------------------------------------------------------------------------------------------------------------
+
+def weeks(result):
+    """Weekly money in, out and closing cash from the calculation's items; a week that cannot be known stays None, never 0.
+
+    Weeks start on the as-of day. An item counts in the week of its expected date (an earlier one in the first week). An item with an
+    unknown amount makes its direction unknown from its week on, and an item with no date in the horizon makes every week unknown. Recorded
+    actuals are in the monthly figures, not here.
+    """
+    if not result or not result['periods']:
+        return []
+    start = _day(result['as_of'])
+    last_month = result['periods'][-1]['month']
+    end = date(int(last_month[:4]) + (int(last_month[5:]) == 12), int(last_month[5:]) % 12 + 1, 1) - timedelta(days=1)
+    count = min(13, max(1, -(-((end - start).days + 1) // 7)))
+    months = {p['month'] for p in result['periods']}
+    undated = any(not i['expected_on'] or i['expected_on'][:7] not in months for i in result['items'])
+    out, closing = [], result['periods'][0]['opening']
+    closing = None if undated or closing is None else Decimal(closing)
+    for n in range(count):
+        first = start + timedelta(days=7 * n)
+        last = first + timedelta(days=6)
+        flow = {}
+        for direction in ('inflow', 'outflow'):
+            rows = [i for i in result['items'] if i['expected_on'] and i['expected_on'][:7] in months
+                    and (i['kind'] == 'outflow') == (direction == 'outflow')
+                    and (first <= _day(i['expected_on']) <= last or (n == 0 and _day(i['expected_on']) < first))]
+            flow[direction] = Decimal(0) if not rows else total([i['residual'] for i in rows])
+        # once a week is unknown every later closing stands on it and stays unknown
+        closing = None if closing is None or None in flow.values() else closing + flow['inflow'] - flow['outflow']
+        out.append({'week': n + 1, 'from': first.isoformat(), 'to': min(last, end).isoformat(), 'inflow': number(flow['inflow']),
+                    'outflow': number(flow['outflow']), 'closing': number(closing)})
+    return out

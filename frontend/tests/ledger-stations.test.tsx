@@ -53,6 +53,18 @@ function page(id: number, station: string, patch: Partial<Readback> = {}) {
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
 describe('the ledger line’s Check a transaction station', () => {
+  it('fills who supplied the record, the amount and what changed from the read, and says Not recorded where nothing gives them', () => {
+    page(8102, 'observe');
+    expect(screen.getAllByText(/Temisan Agbeyegbe · /).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(0);          // no QuickBooks read of the record: the amount is not 0
+    expect(screen.getByText('Nothing: this is the first capture')).toBeTruthy();
+    cleanup();
+    page(8102, 'observe', { amount: { value: '2350000.00', currency: 'NGN', at: '2026-12-02T11:00:00Z' }, changed: [{ field: 'Transaction date', was: '2026-10-01', now: '2026-10-02' }] });
+    expect(screen.getByText('₦2,350,000 · from QuickBooks')).toBeTruthy();
+    expect(screen.getByText('Transaction date: was 2026-10-01, now 2026-10-02')).toBeTruthy();
+  });
+
+
   it('draws the reference, the four answers and a confirm button that is off until the answer and the proof are given', async () => {
     page(8102, 'observe');
     expect(screen.getByText('Chidi’s check · change anything')).toBeTruthy();

@@ -15,9 +15,11 @@ from apps.core.evidence_access import public_evidence
 from apps.core.models import Audit, Case
 from apps.core.read_budget import limit_queries
 from apps.core.services import add_evidence
-from apps.finance import ledger as domain, ledger_resolution as resolution
+from apps.finance import ledger as domain, ledger_check_facts as facts, ledger_resolution as resolution
 from apps.finance.models import LedgerCheck, LedgerLineage, LedgerResolution
+from apps.identity.factory_access import finance_lead_membership
 from apps.identity.services import active_case_grants
+from apps.workflows.factory_execution import available_actor
 from apps.workflows import factory_ledger as native, factory_ledger_observation_proof as proof_storage
 from apps.workflows.factory_progress import wake_waiting
 
@@ -45,7 +47,11 @@ VERIFIED = obj({'lineage_id': ID, 'source': domain.SOURCE, 'check_id': ID, 'revi
     'review_hold_code': nullable(choice('independent_reviewer_required')),
     'review_options': array(VERDICT), 'can_observe': BOOLEAN, 'has_attachment': BOOLEAN,
     'verification_evidence': array(PROOF, limit=30), 'review_evidence': array(PROOF, limit=30),
-    'verified': nullable(VERIFIED)}),
+    'verified': nullable(VERIFIED),
+    'supplied': obj({'by': TEXT, 'at': DATETIME}),
+    'amount': nullable(obj({'value': TEXT, 'currency': nullable(TEXT), 'at': DATETIME})),
+    'changed': nullable(array(obj({'field': TEXT, 'was': TEXT, 'now': TEXT}), limit=20)),
+    'finance_lead': nullable(TEXT)}),
     summary='Read the exact private incumbent source, duplicate status, observation and verified original reference')
 def detail(request, work_id):
     actor = request.user
@@ -87,7 +93,10 @@ def detail(request, work_id):
         choices = work.case.evidence.only('id', 'kind', 'version').order_by('-pk')
         reason = Audit.objects.filter(case=work.case, action='ledger.review', data__decision=decision.pk).values_list(
             'data__reason', flat=True).first() if rejected else None
+        lead = available_actor(work)
         return {'expected_revision': work.revision, 'case_revision': work.case.revision,
+                'supplied': facts.supplied(evidence), 'amount': facts.amount(work.case, lineage), 'changed': facts.changes(lineage),
+                'finance_lead': facts.name(lead) if lead is not None and finance_lead_membership(lead, work.case) else None,
                 'stage': 'duplicate' if conflict else 'rejected' if rejected else panel['native']['stage'],
                 'finding': panel['finding'], 'source_id': evidence.pk, 'source': source,
                 'lineage_id': lineage.pk if lineage else None, 'predecessor_id': data['predecessor_id'],
