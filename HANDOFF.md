@@ -12,6 +12,10 @@ Compare the same follow-up in a fresh thread and in a thread with conflicting ol
 
 Recheck the hypothetical collection delay using the same November cutoff. Confirm the model uses the displayed amount, distinguishes planned cash from booked debt and performs no business action.
 
+## 17 December 2026 · Railway release parity
+
+Use the [Railway release check](docs/runbooks/railway.md) after publishing main. If Railway is ahead, preserve the running changes before promotion. Design and production use separate data.
+
 ## 16 December 2026 · Finance handoffs
 
 Keep the Finance Lead test separate from signed business outputs. Follow the existing preparation through source replacement and approval. A complete production run still needs the actual missing records and accountable decisions.

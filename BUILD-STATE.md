@@ -14,6 +14,10 @@ A fresh report takes precedence over an older clarification when interpreting a 
 
 Chidi can carry the verified amounts shown on a report into conversation. Source and connection changes invalidate dependent answers.
 
+## 17 December 2026 · Railway release parity
+
+Local cleanup and published Finance changes reconciled through 54baeff16. The release check now detects differences across main and the two Railway workspaces.
+
 ## 16 December 2026 · Finance handoffs
 
 Month-end chat shows reconciliation differences, changed editions and the link from planned collections to the previous approved receivables. Management accounts work uses the shared station API for preparation and publication.

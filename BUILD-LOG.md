@@ -14,6 +14,10 @@ In production the clean thread calculated half of receivables. The long thread r
 
 The in-app production test reproduced a missing figure after opening a receivables card. Carry the displayed numbers under their original access checks. Keep ordinary QuickBooks explanations on their source-backed path when the writing service fails.
 
+## 17 December 2026 · Railway release parity
+
+Preserved both histories in the five conflicting build records. Added a read-only release verifier and documented the design-to-production check.
+
 ## 16 December 2026 · Finance handoffs
 
 Replayed the November close to December forecast question. Both the task briefing and the legacy project lookup intercepted it. Corrected routing, traced all four report preparation audits and followed applied project cash into a company forecast.

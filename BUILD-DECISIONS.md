@@ -14,6 +14,10 @@ Keep short follow-ups tied to the latest card without copying a previous answer 
 
 A report can supply at most three displayed headline figures to model history. Keep the input version and QuickBooks access guards with the derived answer. Do not transfer the report body or uploaded evidence.
 
+## 17 December 2026 · Railway release parity
+
+Promote the same immutable build inputs across both workspaces. Verify source on each service because a successful CLI deployment may lack Git commit metadata. Never copy databases or environment secrets to synchronise code.
+
 ## 16 December 2026 · Finance handoffs
 
 Only plans referencing an invoice subscribe to prior debt changes. Preserve historical sign-offs and recheck new work. Limit interactive QuickBooks socket waits to two seconds per attempt. File, close and non-chat reads retain their ordinary budget. Keep human decisions separate from model-selected forms.
