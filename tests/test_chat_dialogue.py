@@ -200,6 +200,14 @@ class DialogueChatTests(TestCase):
         messages = model.call_args.args[1]
         self.assertEqual(json.loads(messages[-1]['content'])[0]['kind'], 'units')
         self.assertEqual(json.loads(messages[-1]['content'])[0]['stage'], 'preview')
+        chosen = json.loads(messages[1]['content'])['requested_preview'][0]
+        self.assertEqual((chosen['kind'], chosen['period']), ('units', '2026-11'))
+        with patch('adapters.openrouter.chat_step', return_value=answer('November.')) as model:
+            self.complete(self.ask('I mean the first private draft you gave me here. '
+                                   'What did its QuickBooks profit and loss show?'))
+        context = json.loads(model.call_args.args[1][1]['content'])
+        self.assertEqual(context['requested_preview'][0]['kind'], 'units')
+        self.assertNotIn('initial_reading', context)
 
     def test_empty_approval_history_does_not_start_preparation(self, _today):
         self.connected()

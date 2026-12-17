@@ -1,5 +1,7 @@
 ## 17 December 2026 · Chat response time
 
+Test the first private preview after switching reports, discussing invoices and changing topic. Check the figure and the displayed period.
+
 The final browser test should compare cash and payables for a single date and explain what remains unverified.
 
 On both Railway environments the API, worker and frontend matched 9b0f7e39d before the final recall change. Repeat the source check after deployment.

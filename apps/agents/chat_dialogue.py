@@ -36,7 +36,8 @@ A report's readiness in history has already been verified for this request. Use 
 and dependencies directly. Fetch readiness for other periods, missing detail or failed check names.
 Use the smallest set of tools that answers the question. Stop when the evidence is sufficient.
 History is chronological. Private preview markers are ordered by when each draft was offered.
-Resolve a reference to a specific older draft using its recall token before quoting any figures. The current focus identifies the most recent displayed report, including its
+requested_preview is the verified selection for an explicit draft reference. Use its figures and period,
+not a readiness check or the saved register. If absent, recall the relevant marker before quoting figures. The current focus identifies the most recent displayed report, including its
 headline and supporting figures. Resolve references in that context before searching earlier turns.
 An older clarification or earlier topic does not override a newly displayed amount. State the basis of
 your interpretation. Ask for a choice only when genuinely ambiguous. For a scenario, calculate from
@@ -129,6 +130,16 @@ def tools(conversation):
     return available
 
 
+def _draft_position(question):
+    """Resolve ordinal references within the bounded conversation, never the official register."""
+    import re
+    match = re.search(r'\b(first|second|third|fourth|earliest|last|latest|most recent) '
+                      r'(?:(?:private|incomplete|excel) )?(?:draft|preview|report|workbook)\b', qb.text(question))
+    if not match or not qb.has(r'chat|conversation|thread|here|we made|you gave|private|preview', qb.text(question)):
+        return None
+    return {'first': 0, 'earliest': 0, 'second': 1, 'third': 2, 'fourth': 3}.get(match[1], -1)
+
+
 def freeform(conversation, name, active, state, question):
     """Native controls own form answers. Let the model disambiguate overlapping read intents."""
     import re
@@ -152,9 +163,10 @@ def freeform(conversation, name, active, state, question):
         return True
     # References to the conversation itself need the chronological history. The
     # report picker only knows the current form and cannot resolve older turns.
-    if (name == 'reports' and active in ('guidance', 'reports', 'books', '')
+    if (name in ('reports', 'books') and active in ('guidance', 'reports', 'books', '')
             and state.get('stage') not in ('note', 'confirm')
-            and qb.has(r'in (?:this|our) (?:chat|conversation|thread)|back to|earlier (?:in|on)|we discussed', q)
+            and (_draft_position(question) is not None or qb.has(
+                r'in (?:this|our) (?:chat|conversation|thread)|back to|earlier (?:in|on)|we discussed', q))
             and qb.has(r'what|why|how|which|explain|remind|recall', q)
             and not qb.has(r'confirm|submit|approve|publish|sign off|generate|prepare|make|create|send|cancel', q)):
         return True
@@ -565,7 +577,20 @@ class Session:
         names = {entry['function']['name'] for entry in available}
         history = self.history()
         context = dict(today=qb._day(), history=history)
-        if history and history[-1].get('displayed_figures') and history[-1]['turns_ago'] == 1:
+        position = _draft_position(self.question)
+        if position is not None:
+            drafts = [row for row in history if row.get('earlier_topic') == 'private report preview'
+                      or row.get('stage') == 'preview']
+            truncated = position >= 0 and self.c.turns.filter(
+                status='answered', operation__isnull=False).exclude(pk=self.key).order_by('-created_at')[30:31].exists()
+            if not truncated and drafts and position < len(drafts):
+                target = drafts[position]
+                verified = self.history(target['recall']) if target.get('recall') else [target]
+                context['requested_preview'] = verified or 'Unavailable. Ask for the period and report.'
+            else:
+                context['requested_preview'] = 'No matching preview in recent history. Ask for the period and report.'
+            seed = None
+        elif history and history[-1].get('displayed_figures') and history[-1]['turns_ago'] == 1:
             report = history[-1]
             context['current_focus'] = dict(report=report['kind'], period=report['period'],
                                             headline=report['displayed_figures'][0])

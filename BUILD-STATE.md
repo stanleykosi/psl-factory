@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+An ordinal draft reference in the current chat resolves to one verified preview before a model call. A default current-month reading cannot replace it.
+
 The model can compare cash with other measures without treating the request as a prior-month comparison.
 
 Questions about earlier drafts in the conversation can use the model’s recall tool instead of reopening the report selector.

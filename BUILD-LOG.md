@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+A longer thread confused a close checklist with the first workbook. The model now receives a verified draft selection and avoids seeding a different month.
+
 After an unrelated bakery explanation Chidi returned to the first November draft without a menu. A separate supplier question exposed a comparison of two months instead of two measures.
 
 Tested an unrelated question followed by a return to the first report. Routed questions about earlier chat content through authorised recall.
