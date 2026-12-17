@@ -185,7 +185,13 @@ def eligible(work, value, state, latest, missing, stale, tasks, jobs):
     if stage == 'complete':
         return ['ACT13'], 'Verify reviewed forecast and every aggregate recipient receipt'
     binding = document(work)
-    return (['ACT09'], 'Prepare the owner-permitted group rows' if state['native']['audience']=='group' else 'Prepare the reviewed aggregate forecast') if not binding else (['ACT11'], 'Reserve current reviewed aggregate report delivery')
+    if not binding:
+        return ['ACT09'], 'Prepare the owner-permitted group rows' if state['native']['audience']=='group' else 'Prepare the reviewed aggregate forecast'
+    if state['native']['audience'] != 'group':
+        from .finance_forecast_records import released
+        if not released(work, calculation(work)):
+            return [], 'Await the release approval of this forecast before it is sent'
+    return ['ACT11'], 'Reserve current reviewed aggregate report delivery'
 
 
 def act(work, choice, value, latest, missing, tasks, jobs):

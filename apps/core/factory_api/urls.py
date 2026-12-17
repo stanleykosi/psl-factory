@@ -175,6 +175,7 @@ ROUTES = (
     ('work/<int:work_id>/schedules-stations', finance_stations.schedules_read),
     ('work/<int:work_id>/forecast-stations', finance_stations.forecast_read),
     ('work/<int:work_id>/station-record', finance_stations.station_record),
+    ('work/<int:work_id>/schedule-reply', finance_stations.schedule_reply),
     ('projects/<uuid:case_id>/asset-registers', assets.registers, assets.capture),
     ('projects/<uuid:case_id>/asset-registers/<int:register_id>/dates', assets.record_dates),
     ('work/<int:work_id>/assets', assets.detail),
