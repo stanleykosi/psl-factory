@@ -70,6 +70,8 @@ class Observation:
     sync_token: str | None = None
     transaction_date: str | None = None
     retry_after_seconds: int | None = None
+    amount: str | None = None
+    currency: str | None = None
     # Never a ledger SOURCE/RESPONSE; no accounting period, treatment or business key.
 
 
@@ -127,6 +129,14 @@ def invalid_constant(_):
     raise ValueError('Nonfinite JSON')
 
 
+def total(obj):
+    """The invoice total and its currency when the reply gives them to the cent; a missing or odd total is left out, never 0."""
+    value, currency = obj.get('TotalAmt'), (obj.get('CurrencyRef') or {}).get('value')
+    if type(value) not in (int, float) or not math.isfinite(value) or abs(value) >= 1e15 or round(value, 2) != value:
+        return {}
+    return {'amount': format(round(value, 2), '.2f'), 'currency': currency if isinstance(currency, str) and re.fullmatch('[A-Z]{3}', currency) else None}
+
+
 def read(intent, current_binding, secrets, resolve_secret, *, send=transport):
     """Single bounded read. Caller must recheck permission/currentness before recording.
 
@@ -173,4 +183,4 @@ def read(intent, current_binding, secrets, resolve_secret, *, send=transport):
         date.fromisoformat(txn_date)
     except (ValueError, TypeError, KeyError, RecursionError):
         return result('protocol_mismatch')
-    return result('observed_object', sync_token=version, transaction_date=txn_date)
+    return result('observed_object', sync_token=version, transaction_date=txn_date, **total(obj))

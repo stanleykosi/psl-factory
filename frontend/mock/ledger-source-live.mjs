@@ -75,6 +75,10 @@ const base = (patch = {}) => ({
   verification_evidence: [],
   review_evidence: [],
   verified: null,
+  supplied: { by: 'Temisan Agbeyegbe', at: '2026-12-02T10:12:00Z' },
+  amount: null,
+  changed: null,
+  finance_lead: null,
   state: 'processing',
   ...patch,
 });

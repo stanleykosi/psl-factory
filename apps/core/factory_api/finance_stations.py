@@ -18,6 +18,7 @@ from apps.finance.rules import number, total
 from apps.identity.services import can
 from apps.policy.services import resolve
 from apps.workflows import factory_forecast, factory_ppe, factory_schedules
+from apps.workflows import finance_forecast_records as forecast_records
 from apps.workflows import finance_line_records as records
 
 from .commands import require_line
@@ -27,6 +28,7 @@ from .work import WORK_RESULT, observed_work
 
 AMOUNT = nullable({'type': 'string'})
 NOTE = {'type': 'string'}
+UNKNOWN_PERSON = 'Someone no longer on the case'
 WHEN = nullable(obj({'by': TEXT, 'at': DATETIME, 'note': NOTE}))
 DECISION = nullable(obj({'verdict': TEXT, 'by': TEXT, 'at': DATETIME, 'note': NOTE}))
 PERSON = obj({'id': ID, 'name': TEXT, 'role': nullable(TEXT)})
@@ -190,6 +192,17 @@ def gap_words(code):
     return GAP_WORDS.get(code) or code.replace('_', ' ').capitalize()
 
 
+def delivery_of(audit, people, seen, reminders):
+    """The receipt of a request: who it was delivered to, when, and when they opened it."""
+    if audit is None:
+        return None
+    return {'to': name(people.get(audit.data['to'])) or UNKNOWN_PERSON, 'at': audit.created_at, 'seen_at': seen.get(records.delivery_key(audit)), 'reminders': reminders}
+
+
+def reply_of(audit):
+    return {'by': name(audit.actor), 'at': audit.created_at, 'note': audit.data['note'], 'evidence_id': audit.data['evidence_id']} if audit else None
+
+
 def people_on(case):
     """The people a schedule's owner can be chosen from: staff with a live grant on the case."""
     ids = set(case.grant_set.filter(active=True).order_by().values_list('user_id', flat=True).distinct()[:200])
@@ -198,7 +211,10 @@ def people_on(case):
 
 
 SCHEDULE_ROW = obj({'key': TEXT, 'purpose': TEXT, 'feeds': array(TEXT), 'owner_id': nullable(ID), 'owner': nullable(TEXT), 'owner_named_in_workbook': BOOLEAN,
-                    'needs': array(TEXT), 'restricted': BOOLEAN, 'request': nullable(TEXT), 'reminded': BOOLEAN})
+                    'needs': array(TEXT), 'restricted': BOOLEAN, 'request': nullable(TEXT), 'reminded': BOOLEAN,
+                    'delivery': nullable(obj({'to': TEXT, 'at': DATETIME, 'seen_at': nullable(DATETIME), 'reminders': {'type': 'integer'}})),
+                    'reply': nullable(obj({'by': TEXT, 'at': DATETIME, 'note': NOTE, 'evidence_id': ID}))})
+MINE = obj({'schedule': TEXT, 'text': TEXT, 'at': DATETIME, 'answered': BOOLEAN})
 REQUEST = obj({'schedule': TEXT, 'owner_id': ID, 'owner': TEXT, 'text': TEXT})
 
 
@@ -206,7 +222,8 @@ REQUEST = obj({'schedule': TEXT, 'owner_id': ID, 'owner': TEXT, 'text': TEXT})
     'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
-    'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'}}),
+    'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
+    'mine': array(MINE, limit=100), 'replies': {'type': 'integer'}}),
     summary='Read the schedule inventory as its stations: what each schedule feeds, owns and still needs, the requests and what came back')
 def schedules_read(request, work_id):
     from apps.finance.schedules import INVENTORY
@@ -228,6 +245,14 @@ def schedules_read(request, work_id):
     keys = {s['key'] for s in body.get('schedules', [])}
     users = {u.pk: u for u in get_user_model().objects.filter(pk__in={s['owner_id'] for s in body.get('schedules', []) if s['owner_id']}
                                                               | {int(v) for v in chosen.get('owners', {}).values()})}
+    sent_rows, answers = records.deliveries(work), records.replies(work)
+    from apps.core.alert_models import AlertRead
+    from apps.core.models import Audit
+    seen = dict(AlertRead.objects.filter(key__in=[records.delivery_key(a) for a in sent_rows.values()]).values_list('key', 'read_at'))
+    nudges = {}
+    for r in Audit.objects.filter(case_id=work.case_id, action=records.REMINDER, data__work=work.pk, data__source=work.source_head_id):
+        nudges[r.data['schedule']] = nudges.get(r.data['schedule'], 0) + 1
+    people = {u.pk: u for u in get_user_model().objects.filter(pk__in={a.data['to'] for a in sent_rows.values()})}
     ready = panel['schedule'].result if panel.get('schedule') else None
     gaps = {r['key']: r['gaps'] for r in (ready or {}).get('schedules', [])}
     schedules = []
@@ -243,7 +268,8 @@ def schedules_read(request, work_id):
         codes = [c for c in codes if not (c == 'actual_owner_missing' and owner_id)]
         schedules.append({'key': s['key'], 'purpose': s['purpose'], 'feeds': s['consumer_refs'], 'owner_id': owner_id or None,
                           'owner': name(users.get(owner_id)), 'owner_named_in_workbook': bool(s['owner_id']), 'needs': [gap_words(c) for c in codes],
-                          'restricted': s['restricted'], 'request': sent.get(s['key']), 'reminded': s['key'] in nudged})
+                          'restricted': s['restricted'], 'request': sent.get(s['key']), 'reminded': s['key'] in nudged,
+                          'delivery': delivery_of(sent_rows.get(s['key']), people, seen, nudges.get(s['key'], 0)), 'reply': reply_of(answers.get(s['key']))})
     policy = (ready or {}).get('monthly_performance')
     if policy is None:
         try:
@@ -263,7 +289,9 @@ def schedules_read(request, work_id):
             'monthly_performance': {'policy': policy, 'recorded': chosen.get('monthly_performance')},
             'rules': active(work.case, INVENTORY), 'review_hold': review_hold(work.case, kind, stage) if can(actor, work.case, 'schedules.read') else None,
             'reviewers': panel['reviewer_names'], 'can_record': records.may_record(actor, work, 'inventory'), 'can_review': bool(panel['can_review']),
-            'links': len(panel.get('links') or [])}
+            'links': len(panel.get('links') or []),
+            'mine': [{'schedule': k, 'text': a.data['text'], 'at': a.created_at, 'answered': k in answers} for k, a in sent_rows.items() if a.data['to'] == actor.pk],
+            'replies': len(answers)}
 
 
 # --- FL8 Cash forecast ------------------------------------------------------------------------------------------------------
@@ -291,8 +319,10 @@ def inputs_summary(payload):
         'receivable': groups['receivable'], 'other_inflow': groups['other_inflow'], 'outflow': groups['outflow'], 'commitments': commitments,
         'money_in_known': dec_sum(money_in), 'money_out_known': dec_sum(money_out), 'net_known': net,
         'items': [{'key': i['key'], 'kind': i['kind'], 'owner': i['owner'], 'amount': i['amount'], 'expected_on': i['expected_on'], 'original_due': i['original_due'],
-                   'commitment': i['commitment'], 'uncertainty': i.get('uncertainty')} for i in items[:100]],
-        'openings': [{'account': o['account'], 'amount': o['amount'], 'observed_on': o['observed_on']} for o in payload['openings']],
+                   'commitment': i['commitment'], 'uncertainty': i.get('uncertainty'), 'changed': sorted(i.get('was', {})),
+                   'was_amount': i.get('was', {}).get('amount'), 'was_expected_on': i.get('was', {}).get('expected_on'), 'why': i.get('why')} for i in items[:100]],
+        'openings': [{'account': o['account'], 'amount': o['amount'], 'observed_on': o['observed_on'], 'changed': 'was' in o,
+                      'was_amount': o.get('was', {}).get('amount'), 'why': o.get('why')} for o in payload['openings']],
         'opening_total': dec_sum([o['amount'] for o in payload['openings']]) if all(o['amount'] is not None for o in payload['openings']) else None,
         'accounts': payload['coverage']['accounts'], 'inflows': payload['coverage']['inflows'], 'outflows': payload['coverage']['outflows'],
         'omissions': payload['coverage']['omissions'],
@@ -304,22 +334,36 @@ INPUTS = obj({
     'as_of': TEXT, 'months': array(TEXT, limit=24), 'currency': TEXT, 'entity': TEXT, 'receivable': GROUP, 'other_inflow': GROUP, 'outflow': GROUP,
     'commitments': obj({'reported_commitment': GROUP, 'forecast_only': GROUP}), 'money_in_known': AMOUNT, 'money_out_known': AMOUNT, 'net_known': AMOUNT,
     'items': array(obj({'key': TEXT, 'kind': TEXT, 'owner': TEXT, 'amount': AMOUNT, 'expected_on': nullable(TEXT), 'original_due': nullable(TEXT),
-                        'commitment': TEXT, 'uncertainty': nullable(TEXT)}), limit=100),
-    'openings': array(obj({'account': TEXT, 'amount': AMOUNT, 'observed_on': TEXT}), limit=100), 'opening_total': AMOUNT,
+                        'commitment': TEXT, 'uncertainty': nullable(TEXT), 'changed': array(TEXT, limit=2), 'was_amount': AMOUNT,
+                        'was_expected_on': nullable(TEXT), 'why': nullable(TEXT)}), limit=100),
+    'openings': array(obj({'account': TEXT, 'amount': AMOUNT, 'observed_on': TEXT, 'changed': BOOLEAN, 'was_amount': AMOUNT, 'why': nullable(TEXT)}), limit=100),
+    'opening_total': AMOUNT,
     'accounts': array(TEXT, limit=100), 'inflows': TEXT, 'outflows': TEXT, 'omissions': array(TEXT, limit=100)})
 FORECAST_DECISION = nullable(obj({'verdict': TEXT, 'role': TEXT, 'by': TEXT, 'at': DATETIME, 'note': NOTE}))
 
 
-def unsettled(result):
-    """Items with an amount still owed (or unknown) after the month's expected date: what a roll would carry."""
-    return [{'key': i['key'], 'kind': i['kind'], 'residual': i['residual'], 'expected_on': i['expected_on']}
+def unsettled(result, work, carried):
+    """Items with an amount still owed (or unknown) after the month's expected date: what a roll would carry, and what was chosen."""
+    return [{'key': i['key'], 'kind': i['kind'], 'residual': i['residual'], 'expected_on': i['expected_on'], 'owner': i['owner'],
+             'rolled': forecast_records.rolled_times(work, i['key']), 'carry': carried.get(i['key'])}
             for i in result['items'] if i['residual'] is None or Decimal(i['residual']) > 0]
+
+
+WEEK = obj({'week': {'type': 'integer'}, 'from': TEXT, 'to': TEXT, 'inflow': AMOUNT, 'outflow': AMOUNT, 'closing': AMOUNT})
+RELEASE = obj({'configured': BOOLEAN, 'roles': array(TEXT, limit=20), 'approvers': array(TEXT, limit=50), 'done': WHEN, 'for_this_forecast': BOOLEAN,
+               'can_release': BOOLEAN, 'hold': nullable(TEXT)})
+CARRY = obj({'new_date': TEXT, 'why': TEXT})
+ROLL = obj({'done': WHEN, 'start': nullable(TEXT), 'weeks': nullable({'type': 'integer'}), 'can_roll': BOOLEAN, 'new_version': nullable(TEXT),
+            'carried': {'type': 'integer'}})
 
 
 @endpoint(response=obj({**VERSIONS, 'stage': TEXT, 'audience': choice('internal', 'management', 'group'), 'investigated': BOOLEAN,
     'texts': STATION_WORDS['texts'], 'header': HEADER, 'inputs': nullable(INPUTS), 'inputs_saved': WHEN, 'opening_saved': WHEN,
     'review': FORECAST_DECISION, 'method': CONFIRMED, 'lowest': nullable(obj({'month': TEXT, 'closing': AMOUNT})),
-    'opening_cost': AMOUNT, 'closing': AMOUNT, 'unsettled': array(obj({'key': TEXT, 'kind': TEXT, 'residual': AMOUNT, 'expected_on': nullable(TEXT)}), limit=200),
+    'opening_cost': AMOUNT, 'closing': AMOUNT, 'weeks': array(WEEK, limit=13), 'lowest_week': nullable(obj({'week': {'type': 'integer'}, 'closing': AMOUNT})),
+    'release': RELEASE, 'roll': ROLL, 'changes': {'type': 'integer'},
+    'unsettled': array(obj({'key': TEXT, 'kind': TEXT, 'residual': AMOUNT, 'expected_on': nullable(TEXT), 'owner': TEXT, 'rolled': {'type': 'integer'},
+                            'carry': nullable(CARRY)}), limit=200),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'can_actuals': BOOLEAN, 'receipts': {'type': 'integer'},
     'recipients': array(TEXT, limit=100)}),
     summary='Read the cash forecast as its stations: the inputs, the opening cash, the calculation and what happened after')
@@ -335,7 +379,9 @@ def forecast_read(request, work_id):
     scenario, run = panel['scenario'], panel['run']
     stage = status['stage']
     investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
-    inputs = inputs_summary(scenario.payload) if permitted and panel['intake_current'] else None
+    saved_inputs, saved_opening = records.latest(work, 'inputs'), records.latest(work, 'opening')
+    laid = forecast_records.overlaid(scenario.payload, saved_inputs and saved_inputs.data.get('payload'), saved_opening and saved_opening.data.get('payload'))
+    inputs = inputs_summary(laid) if permitted and panel['intake_current'] else None
     result = run.result if permitted and run is not None and stage not in ('source', 'rework') else None
     review = ForecastReview.objects.filter(run=run).select_related('actor').order_by('-pk').first() if result else None
     periods = result['periods'] if result else []
@@ -345,22 +391,42 @@ def forecast_read(request, work_id):
              'versions': None, 'actuals': None, 'roll': None}
     docs = row.get('jobs') or []
     recipients = [u['username'] for u in (panel['group_disclosure'] or {}).get('recipients', [])]
-    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': status.get('audience') or (panel.get('selection') or {}).get('audience') or 'internal',
+    audience = status.get('audience') or (panel.get('selection') or {}).get('audience') or 'internal'
+    weekly = forecast_records.weeks(result) if result else []
+    known_weeks = [(w['week'], w['closing']) for w in weekly if w['closing'] is not None]
+    low_week = min(known_weeks, key=lambda w: Decimal(w[1])) if known_weeks else None
+    roles = forecast_records.release_roles(work.case, audience) if audience != 'group' else []
+    approvers = forecast_records.approvers(work.case, roles)
+    released = records.latest(work, 'release')
+    approved = review is not None and review.verdict == 'approve'
+    rolled = records.latest(work, 'roll')
+    carried = {i['key']: {'new_date': i['new_date'], 'why': i['why']} for i in ((rolled.data.get('payload') or {}).get('items', []) if rolled else [])}
+    release = {'configured': bool(roles), 'roles': roles, 'approvers': [name(u) for u in approvers], 'done': records.said(released) and {k: v for k, v in records.said(released).items() if k != 'payload'},
+               'for_this_forecast': bool(released and run is not None and forecast_records.released(work, run)),
+               'can_release': approved and bool(roles) and records.holds(actor, work.case, 'finance.publish', 'finance.read') and forecast_records.holds_release(actor, work.case, roles),
+               'hold': None if roles or audience == 'group' else forecast_records.NOT_SET}
+    roll = {'done': records.said(rolled) and {k: v for k, v in records.said(rolled).items() if k != 'payload'},
+            'start': (rolled.data.get('payload') or {}).get('start') if rolled else None, 'weeks': (rolled.data.get('payload') or {}).get('weeks') if rolled else None,
+            'can_roll': released is not None and records.may_record(actor, work, 'roll') and audience != 'group',
+            'new_version': 'A new forecast version needs the bank statements for the new start before it can be made.' if rolled else None, 'carried': len(carried)}
+    return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': audience,
             'investigated': investigated, 'texts': texts,
             'header': header(work, scenario.payload['entity'], scenario.payload['as_of'][:7] and month_name(scenario.payload['as_of'])),
-            'inputs': inputs, 'inputs_saved': records.said(records.latest(work, 'inputs')) and {k: v for k, v in records.said(records.latest(work, 'inputs')).items() if k != 'payload'},
-            'opening_saved': records.said(records.latest(work, 'opening')) and {k: v for k, v in records.said(records.latest(work, 'opening')).items() if k != 'payload'},
+            'inputs': inputs, 'inputs_saved': records.said(saved_inputs) and {k: v for k, v in records.said(saved_inputs).items() if k != 'payload'},
+            'opening_saved': records.said(saved_opening) and {k: v for k, v in records.said(saved_opening).items() if k != 'payload'},
             'review': {'verdict': review.verdict, 'role': review.role, 'by': name(review.actor), 'at': review.created_at, 'note': review.reason} if review else None,
             'method': active(work.case, METHOD), 'lowest': {'month': low[0], 'closing': low[1]} if low else None,
             'opening_cost': periods[0]['opening'] if periods else None, 'closing': periods[-1]['closing'] if periods else None,
-            'unsettled': unsettled(result) if result else [], 'reviewers': [name(actor)] if panel['review_roles'] else [],
+            'weeks': weekly, 'lowest_week': {'week': low_week[0], 'closing': low_week[1]} if low_week else None, 'release': release, 'roll': roll,
+            'changes': sum(len((r.data.get('payload') or {}).get('changes', [])) for r in (saved_inputs, saved_opening) if r),
+            'unsettled': unsettled(result, work, carried) if result else [], 'reviewers': [name(actor)] if panel['review_roles'] else [],
             'can_record': records.may_record(actor, work, 'inputs'), 'can_review': bool(panel['review_roles']),
             'can_actuals': can(actor, work.case, 'finance.forecast.actual'), 'receipts': sum(len(j.receipts) for j in docs), 'recipients': recipients}
 
 
 # --- the one new command -------------------------------------------------------------------------------------------------------
 
-@endpoint(method='POST', request=obj({**VERSIONS, 'station': choice('register', 'inputs', 'opening', 'inventory', 'requests', 'reminder'),
+@endpoint(method='POST', request=obj({**VERSIONS, 'station': choice('register', 'inputs', 'opening', 'release', 'roll', 'inventory', 'requests', 'reminder'),
     'note': {'type': 'string', 'maxLength': 2000}, 'payload': {'type': 'object'}}, optional=('note', 'payload')),
     response=WORK_RESULT, summary='Record that you checked a Finance station: the register, the inputs, the opening cash, the inventory or the requests')
 def station_record(request, work_id, *, body):
@@ -373,3 +439,15 @@ def station_record(request, work_id, *, body):
     work = records.record(request.user, work_id, body['expected_revision'], body['case_revision'], body['station'],
                           body.get('note', ''), body.get('payload'))
     return result(work)
+
+
+@endpoint(method='POST', request=obj({'schedule': TEXT, 'note': {'type': 'string', 'maxLength': records.REPLY_LIMIT}}),
+          response=WORK_RESULT, summary='Answer a request sent to you for a schedule: your words are kept as evidence and the waiting station picks them up')
+def schedule_reply(request, work_id, *, body):
+    from .work import result
+    from apps.workflows.models import FactoryWork
+    found = FactoryWork.objects.filter(pk=work_id).first()
+    if found is None or found.definition != factory_schedules.DEFINITION:
+        raise Http404
+    require_line(request.user, work_id, found.definition)
+    return result(records.reply(request.user, work_id, body['schedule'], body['note']))

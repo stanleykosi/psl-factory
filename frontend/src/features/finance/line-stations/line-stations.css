@@ -59,6 +59,7 @@
 .fls-chart__bar { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; height: 100%; font-size: 11px; text-align: center; }
 .fls-chart__fill { background: var(--ink); min-height: 2px; }
 .fls-chart__bar[data-low='true'] .fls-chart__fill { background: var(--signal); }
+.fls-chart__bar[data-unknown='true'] { border-bottom: 2px dotted var(--rule-soft); }
 .fls-chart__bar span { padding: 3px 0; color: var(--ink-muted); }
 
 /* two versions side by side (the internal and the group forecast) */

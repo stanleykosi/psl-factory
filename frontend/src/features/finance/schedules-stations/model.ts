@@ -4,7 +4,7 @@
 import type { paths } from '@/api/live-schema';
 import type { LiveSchedule } from '@/api/types';
 import { scheduleCommands } from '@/features/workspace/incomeSchedulesAdapter';
-import type { CommandDescriptor, LineContext } from '@/features/workspace/adapter';
+import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
 
 import { recordCommand } from '../line-stations/record';
 
@@ -16,6 +16,7 @@ export const STATIONS: SchedStation[] = ['inventory', 'ask', 'wait', 'review', '
 export const SAVE = 'schedules.inventory';
 export const SEND = 'schedules.requests';
 export const REMIND = 'schedules.reminder';
+export const REPLY = 'schedules.reply';
 export const REVIEW = 'income-schedules.review';
 export const RECORD_IDS = [SAVE, SEND, REMIND];
 export const MONTHLY = [
@@ -37,5 +38,7 @@ export function scheduleStationCommands(r: Readback, ctx: LineContext): CommandD
   if (r.st.can_record) {
     out.push(recordCommand(SAVE, 'Save the inventory', 'inventory', ctx.workId, r.st), recordCommand(SEND, 'Send the requests', 'requests', ctx.workId, r.st), recordCommand(REMIND, 'Remind', 'reminder', ctx.workId, r.st));
   }
+  // an owner answers the request sent to them: no station recording, the server checks the request was sent to this person
+  if (r.st.mine.some((m) => !m.answered)) out.push(makeCommand({ id: REPLY, label: 'Send the evidence', url: `/api/v1/work/${ctx.workId}/schedule-reply`, tokens: {}, action: null, successStatuses: [200] }));
   return [...out, ...(r.schedule ? scheduleCommands(r.schedule, ctx) : [])];
 }

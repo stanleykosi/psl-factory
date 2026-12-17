@@ -1,27 +1,126 @@
 """The ledger line's later stations (FL2 boards, 14 Dec 2026): Trial balance, Business units and Review unit totals.
 
 The reference check (stations 1 and 2) is the native ledger. These three follow it on records a person makes
-(apps/finance/ledger_station_models): a supplied trial balance CSV that Chidi reads and adds up, the person's decision on any
+(apps/finance/ledger_station_models): a supplied trial balance CSV or Excel file that Chidi reads and adds up, the person's decision on any
 difference, the acceptance of the extract as a source, the month's transactions placed in business units, and the BU reviewer's
 decision on the unit totals. Nothing here posts to QuickBooks or sets a rule. A figure the file or the policy does not give is None
 ("PSL to confirm" or "Not recorded" on the page), never 0.
 """
+import base64
+import binascii
 import csv
 import io
 import re
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
+from adapters import upload_text
 from apps.core.services import add_evidence, bump, event
 from apps.identity.services import can, require
 
 from .ledger_station_models import LedgerStationRecord
 
 MAX_CHARS = 100000
+MAX_XLSX_CHARS = 400000
+MAX_SHEET_ROWS = 20000
 PERIOD = re.compile(r'^\d{4}-(0[1-9]|1[0-2])$')
 SPLIT = re.compile(r'\s*(?:[;/|+&]|\band\b)\s*', re.I)
+
+
+# --- reading an Excel export -------------------------------------------------------------------------------------------------
+# QuickBooks exports .xlsx as well as CSV. Read with the standard library only (zipfile + xml, bounded by adapters.upload_text). The first
+# sheet becomes CSV text row for row (a blank row stays blank, so "Row N" is the row number in Excel), and that text is what is kept.
+
+def _column_number(ref):
+    letters = re.match(r'[A-Z]+', ref or '')
+    if letters is None:
+        raise ValidationError('The spreadsheet has a cell without a position.')
+    n = 0
+    for ch in letters.group():
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
+def _date_styles(data):
+    """The cell style numbers that show a date (built-in date formats or a custom one with day/month/year letters)."""
+    ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+    parts = dict(upload_text.xml_parts(data, lambda name: name == 'xl/styles.xml'))
+    root = parts.get('xl/styles.xml')
+    if root is None:
+        return set()
+    custom = {f.get('numFmtId'): f.get('formatCode', '') for f in root.iter(ns + 'numFmt')}
+    def is_date(fmt_id):
+        if fmt_id is None:
+            return False
+        if fmt_id in custom:
+            return re.search(r'[dmy]', re.sub(r'"[^"]*"|\\.|\[[^\]]*\]', '', custom[fmt_id]).lower()) is not None
+        return fmt_id.isdigit() and (14 <= int(fmt_id) <= 22 or 45 <= int(fmt_id) <= 47)
+    xfs = root.find(ns + 'cellXfs')
+    return {str(i) for i, xf in enumerate(xfs if xfs is not None else []) if is_date(xf.get('numFmtId'))}
+
+
+def _number(text):
+    """A stored Excel number as written, with floating-point noise (2350000.0000000002) removed; anything else is left as it is."""
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        return text
+    if not value.is_finite():
+        return text
+    rounded = value.quantize(Decimal('0.01'))
+    return format(rounded.normalize(), 'f') if abs(value - rounded) < Decimal('0.000001') else text
+
+
+def xlsx_to_csv(data):
+    """The first sheet of an .xlsx workbook as CSV text. Raises ValidationError when it cannot be read."""
+    ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+    sheets, strings = upload_text.excel_parts(data)
+    if not sheets:
+        raise ValidationError('The Excel file has no sheet to read.')
+    dates = _date_styles(data)
+    table = {}
+    for row in sheets[0][1].iter(ns + 'row'):
+        number = int(row.get('r') or len(table) + 1)
+        if not 1 <= number <= MAX_SHEET_ROWS:
+            raise ValidationError('The Excel file has too many rows.')
+        cells = {}
+        for cell in row.findall(ns + 'c'):
+            value = upload_text.excel_value(cell, strings)
+            if value and cell.get('t') in (None, 'n') and value.strip():
+                value = (date(1899, 12, 30) + timedelta(days=int(Decimal(value)))).isoformat() if cell.get('s') in dates else _number(value)
+            if value != '':
+                cells[_column_number(cell.get('r'))] = value
+        if cells:
+            table[number] = [cells.get(i, '') for i in range(max(cells) + 1)]
+    if not table:
+        raise ValidationError('The Excel file has no rows to read.')
+    out = io.StringIO()
+    writer = csv.writer(out)
+    for number in range(1, max(table) + 1):
+        writer.writerow(table.get(number, []))
+    return out.getvalue()
+
+
+def file_text(filename, csv_text, xlsx):
+    """(the CSV text to read and keep, the format, the fingerprint of an Excel original) for what the person added."""
+    from hashlib import sha256
+    if not isinstance(filename, str) or len(filename) > 200 or not filename.lower().endswith(('.csv', '.xlsx')):
+        raise ValidationError('Choose the file as a CSV or Excel (.xlsx) export.')
+    excel = filename.lower().endswith('.xlsx')
+    if excel != (xlsx is not None) or (csv_text is not None) == excel:
+        raise ValidationError('Send the Excel file or the CSV text that matches the file name.')
+    if not excel:
+        return csv_text, 'csv', None
+    if not isinstance(xlsx, str) or not xlsx or len(xlsx) > MAX_XLSX_CHARS:
+        raise ValidationError('Choose an Excel file of up to about 300 KB.')
+    try:
+        data = base64.b64decode(xlsx, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValidationError('The Excel file could not be read.') from None
+    return xlsx_to_csv(data), 'xlsx', sha256(data).hexdigest()
 
 
 # --- reading a file ----------------------------------------------------------------------------------------------------------
@@ -47,6 +146,7 @@ def _amount(cell):
         return False
     if not value.is_finite() or abs(value) >= Decimal('1e15') or value.as_tuple().exponent < -2:
         return False
+    value = value.quantize(Decimal('0.01'))   # a whole number reads as 5.00, so a difference of nothing is always 0.00
     return -value if negative else value
 
 
@@ -218,12 +318,17 @@ def reviews_units(actor, case):
 
 
 def unit_list(work, trial_file):
-    """The business units PSL has configured for this company and month, or None (PSL to confirm)."""
+    """The business units PSL has configured for the entity this work is about (the captured ledger source's own entity, not the
+    company text typed with the file) and the trial balance's month, or None (PSL to confirm the business units)."""
+    from apps.workflows import factory_ledger
     from . import bu
     if trial_file is None:
         return None
     try:
-        return bu.catalog(work.case, {'entity': trial_file.payload['company'], 'period': trial_file.payload['period']})[1]
+        lineage = factory_ledger.lineage(work)
+        if lineage is None:
+            return None
+        return bu.catalog(work.case, {'entity': lineage.payload['entity'], 'period': trial_file.payload['period']})[1]
     except (ValidationError, PermissionDenied, KeyError):
         return None
 
@@ -292,17 +397,16 @@ def _text(value, limit):
 
 
 @transaction.atomic
-def add_trial_balance(actor, work, case_revision, filename, csv_text, company, period):
+def add_trial_balance(actor, work, case_revision, filename, csv_text, company, period, xlsx=None):
     case = _prepare(actor, work, case_revision)
-    if not isinstance(filename, str) or not filename.lower().endswith('.csv') or len(filename) > 200:
-        raise ValidationError('Choose the trial balance as a CSV export.')
+    text, form, original = file_text(filename, csv_text, xlsx)
     company = _text(company, 100)
     if not isinstance(period, str) or not PERIOD.fullmatch(period):
         raise ValidationError('Give the month as YYYY-MM.')
-    read_trial_balance(csv_text)
-    evidence = add_evidence(actor, case.pk, 'ledger_trial_balance', csv_text, f'psl:ledger-trial-balance/{work.pk}/{filename[:120]}', case_revision)
-    return _record(actor, work, 'trial_file', {'filename': filename, 'company': company, 'period': period, 'evidence_id': evidence.pk,
-                                               'sha256': evidence.sha256, 'rows': read_trial_balance(csv_text)['rows_total']}, evidence)
+    rows = read_trial_balance(text)['rows_total']
+    evidence = add_evidence(actor, case.pk, 'ledger_trial_balance', text, f'psl:ledger-trial-balance/{work.pk}/{filename[:120]}', case_revision)
+    return _record(actor, work, 'trial_file', {'filename': filename, 'format': form, 'company': company, 'period': period, 'evidence_id': evidence.pk,
+                                               'sha256': original or evidence.sha256, 'rows': rows}, evidence)
 
 
 @transaction.atomic
@@ -334,16 +438,15 @@ def accept_trial_balance(actor, work, case_revision):
 
 
 @transaction.atomic
-def add_transactions(actor, work, case_revision, filename, csv_text):
+def add_transactions(actor, work, case_revision, filename, csv_text, xlsx=None):
     case = _prepare(actor, work, case_revision)
     file, _, accept = current_trial(work)
     if accept is None:
         raise ValidationError('Accept the trial balance first.')
-    if not isinstance(filename, str) or not filename.lower().endswith('.csv') or len(filename) > 200:
-        raise ValidationError('Choose the transactions as a CSV export.')
-    rows = read_transactions(csv_text, unit_list(work, file))
-    evidence = add_evidence(actor, case.pk, 'ledger_transactions', csv_text, f'psl:ledger-transactions/{work.pk}/{filename[:120]}', case_revision)
-    return _record(actor, work, 'units_file', {'filename': filename, 'evidence_id': evidence.pk, 'sha256': evidence.sha256, 'rows': len(rows)}, evidence)
+    text, form, original = file_text(filename, csv_text, xlsx)
+    rows = read_transactions(text, unit_list(work, file))
+    evidence = add_evidence(actor, case.pk, 'ledger_transactions', text, f'psl:ledger-transactions/{work.pk}/{filename[:120]}', case_revision)
+    return _record(actor, work, 'units_file', {'filename': filename, 'format': form, 'evidence_id': evidence.pk, 'sha256': original or evidence.sha256, 'rows': len(rows)}, evidence)
 
 
 def units_figures(work, choices=None, row_units=None):
@@ -392,7 +495,7 @@ def send_units(actor, work, case_revision, choices, row_units):
         raise ValidationError('The unit proposals are already with the reviewer.')
     units = unit_list(work, trial)
     if units is None:
-        raise ValidationError('PSL to confirm how many business units there are. Nothing is sent until the unit list is set.')
+        raise ValidationError('PSL to confirm the business units. Nothing is sent until the unit list is set.')
     if not isinstance(choices, dict) or not isinstance(row_units, dict):
         raise ValidationError('Choose a unit for each suggestion you change.')
     figures = units_figures(work)

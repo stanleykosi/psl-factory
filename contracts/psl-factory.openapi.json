@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.139.0",
+    "version": "1.140.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -56541,6 +56541,82 @@
                           },
                           "reminded": {
                             "type": "boolean"
+                          },
+                          "delivery": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "to": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "seen_at": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "date-time"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "reminders": {
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "to",
+                                  "at",
+                                  "seen_at",
+                                  "reminders"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reply": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "by": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "note": {
+                                    "type": "string"
+                                  },
+                                  "evidence_id": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9223372036854775807
+                                  }
+                                },
+                                "required": [
+                                  "by",
+                                  "at",
+                                  "note",
+                                  "evidence_id"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -56553,7 +56629,9 @@
                           "needs",
                           "restricted",
                           "request",
-                          "reminded"
+                          "reminded",
+                          "delivery",
+                          "reply"
                         ],
                         "additionalProperties": false
                       },
@@ -56740,6 +56818,40 @@
                     },
                     "links": {
                       "type": "integer"
+                    },
+                    "mine": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "schedule": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "answered": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "schedule",
+                          "text",
+                          "at",
+                          "answered"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 100
+                    },
+                    "replies": {
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -56763,7 +56875,9 @@
                     "reviewers",
                     "can_record",
                     "can_review",
-                    "links"
+                    "links",
+                    "mine",
+                    "replies"
                   ],
                   "additionalProperties": false
                 }
@@ -57212,6 +57326,46 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "changed": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "maxItems": 2
+                                  },
+                                  "was_amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "was_expected_on": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "why": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -57222,7 +57376,11 @@
                                   "expected_on",
                                   "original_due",
                                   "commitment",
-                                  "uncertainty"
+                                  "uncertainty",
+                                  "changed",
+                                  "was_amount",
+                                  "was_expected_on",
+                                  "why"
                                 ],
                                 "additionalProperties": false
                               },
@@ -57250,12 +57408,39 @@
                                   "observed_on": {
                                     "type": "string",
                                     "minLength": 1
+                                  },
+                                  "changed": {
+                                    "type": "boolean"
+                                  },
+                                  "was_amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "why": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "account",
                                   "amount",
-                                  "observed_on"
+                                  "observed_on",
+                                  "changed",
+                                  "was_amount",
+                                  "why"
                                 ],
                                 "additionalProperties": false
                               },
@@ -57478,6 +57663,259 @@
                         }
                       ]
                     },
+                    "weeks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "week": {
+                            "type": "integer"
+                          },
+                          "from": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "to": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "inflow": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "outflow": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "closing": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "week",
+                          "from",
+                          "to",
+                          "inflow",
+                          "outflow",
+                          "closing"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 13
+                    },
+                    "lowest_week": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "week": {
+                              "type": "integer"
+                            },
+                            "closing": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "week",
+                            "closing"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "release": {
+                      "type": "object",
+                      "properties": {
+                        "configured": {
+                          "type": "boolean"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "maxItems": 20
+                        },
+                        "approvers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "maxItems": 50
+                        },
+                        "done": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "by": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "at": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "note": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "by",
+                                "at",
+                                "note"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "for_this_forecast": {
+                          "type": "boolean"
+                        },
+                        "can_release": {
+                          "type": "boolean"
+                        },
+                        "hold": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "configured",
+                        "roles",
+                        "approvers",
+                        "done",
+                        "for_this_forecast",
+                        "can_release",
+                        "hold"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "roll": {
+                      "type": "object",
+                      "properties": {
+                        "done": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "by": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "at": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "note": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "by",
+                                "at",
+                                "note"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "start": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "weeks": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "can_roll": {
+                          "type": "boolean"
+                        },
+                        "new_version": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "carried": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "done",
+                        "start",
+                        "weeks",
+                        "can_roll",
+                        "new_version",
+                        "carried"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "changes": {
+                      "type": "integer"
+                    },
                     "unsettled": {
                       "type": "array",
                       "items": {
@@ -57511,13 +57949,48 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "owner": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "rolled": {
+                            "type": "integer"
+                          },
+                          "carry": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "new_date": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "why": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "new_date",
+                                  "why"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
                           "key",
                           "kind",
                           "residual",
-                          "expected_on"
+                          "expected_on",
+                          "owner",
+                          "rolled",
+                          "carry"
                         ],
                         "additionalProperties": false
                       },
@@ -57568,6 +58041,11 @@
                     "lowest",
                     "opening_cost",
                     "closing",
+                    "weeks",
+                    "lowest_week",
+                    "release",
+                    "roll",
+                    "changes",
                     "unsettled",
                     "reviewers",
                     "can_record",
@@ -57761,6 +58239,8 @@
                       "register",
                       "inputs",
                       "opening",
+                      "release",
+                      "roll",
                       "inventory",
                       "requests",
                       "reminder"
@@ -57778,6 +58258,150 @@
                   "expected_revision",
                   "case_revision",
                   "station"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/work/{work_id}/schedule-reply": {
+      "post": {
+        "summary": "Answer a request sent to you for a schedule: your words are kept as evidence and the waiting station picks them up",
+        "operationId": "finance_stations_schedule_reply",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "work_id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "waiting",
+                        "action_needed",
+                        "owner_needed",
+                        "setup_needed",
+                        "verified",
+                        "cancelled",
+                        "awaiting_reconciliation",
+                        "followup_needed",
+                        "processing",
+                        "effect_uncertain"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    }
+                  },
+                  "required": [
+                    "work_id",
+                    "state",
+                    "revision"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Http413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Http415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Http429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schedule": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "schedule",
+                  "note"
                 ],
                 "additionalProperties": false
               }
@@ -81439,6 +82063,13 @@
                                   "type": "string",
                                   "minLength": 1
                                 },
+                                "format": {
+                                  "type": "string",
+                                  "enum": [
+                                    "csv",
+                                    "xlsx"
+                                  ]
+                                },
                                 "rows": {
                                   "type": "integer",
                                   "minimum": 0
@@ -81458,6 +82089,7 @@
                               },
                               "required": [
                                 "name",
+                                "format",
                                 "rows",
                                 "fingerprint",
                                 "by",
@@ -81769,6 +82401,13 @@
                                   "type": "string",
                                   "minLength": 1
                                 },
+                                "format": {
+                                  "type": "string",
+                                  "enum": [
+                                    "csv",
+                                    "xlsx"
+                                  ]
+                                },
                                 "by": {
                                   "type": "string",
                                   "minLength": 1
@@ -81780,6 +82419,7 @@
                               },
                               "required": [
                                 "name",
+                                "format",
                                 "by",
                                 "at"
                               ],
@@ -82361,6 +83001,12 @@
                         "minLength": 1,
                         "maxLength": 100000
                       },
+                      "xlsx": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 400000,
+                        "contentEncoding": "base64"
+                      },
                       "company": {
                         "type": "string",
                         "minLength": 1,
@@ -82376,7 +83022,6 @@
                       "expected_revision",
                       "case_revision",
                       "filename",
-                      "csv",
                       "company",
                       "period"
                     ],
@@ -82476,14 +83121,19 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 100000
+                      },
+                      "xlsx": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 400000,
+                        "contentEncoding": "base64"
                       }
                     },
                     "required": [
                       "action",
                       "expected_revision",
                       "case_revision",
-                      "filename",
-                      "csv"
+                      "filename"
                     ],
                     "additionalProperties": false
                   },
@@ -84040,6 +84690,106 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "supplied": {
+                      "type": "object",
+                      "properties": {
+                        "by": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "by",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "amount": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "currency": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "currency",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "changed": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "was": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "now": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "field",
+                              "was",
+                              "now"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 20
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "finance_lead": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -84061,7 +84811,11 @@
                     "has_attachment",
                     "verification_evidence",
                     "review_evidence",
-                    "verified"
+                    "verified",
+                    "supplied",
+                    "amount",
+                    "changed",
+                    "finance_lead"
                   ],
                   "additionalProperties": false
                 }

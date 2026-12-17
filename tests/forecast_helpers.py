@@ -47,9 +47,22 @@ def scenario(a,c,value=None,reference='FORECAST-1',parent=None):
 def run(a,c,value=None):
     s=scenario(a,c,value);return forecast.prepare(a,c.pk,s.pk,rev(c))
 
-def review(a,c,r,verdict='approve'):
+def review(a,c,r,verdict='approve',release=True):
     e=evidence(a,c,'forecast_review','Synthetic exact assumptions, priorities, source and audience readiness review')
-    return forecast.review(a,c.pk,r.pk,'Finance',verdict,e.pk,'Synthetic exact forecast approved with coverage explicit',rev(c))
+    result=forecast.review(a,c.pk,r.pk,'Finance',verdict,e.pk,'Synthetic exact forecast approved with coverage explicit',rev(c))
+    if release and verdict=='approve':released(a,c,r)
+    return result
+
+def released(a,c,r):
+    """The release approval of the internal version, for every work that carries this run (the factory holds delivery until it is given)."""
+    from django.core.exceptions import ValidationError
+    from apps.workflows import factory_forecast as flow,finance_forecast_records as stations,finance_line_records as records
+    from apps.workflows.models import FactoryWork
+    for w in FactoryWork.objects.filter(case=c,definition=flow.DEFINITION):
+        try:run=flow.calculation(w,a);audience=flow.source(w,a,False)[1]['audience']
+        except ValidationError:continue
+        if run is not None and run.pk==r.pk and audience!='group' and stations.release_roles(c,audience) and records.holds(a,c,'finance.publish','finance.read'):
+            records.record(a,w.pk,w.revision,rev(c),'release')
 
 def actual(a,c,amount='15',direction='inflow',transaction='TX-1',verified=True):
     value={'entity':'synthetic-company','account':'account-1','currency':'NGN','basis':'gross_cash','source':'supplied-source','transaction':transaction,'direction':direction,'amount':amount,'occurred_on':timezone.localdate().isoformat()}

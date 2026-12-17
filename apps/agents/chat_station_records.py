@@ -237,6 +237,8 @@ def handle(c, question, previous, key, *, hint=None):
                 if len(value) > 2000:
                     return Reply('Keep the note under 2,000 characters.', title=title, state=state, status='Your input')
                 body['note'] = detail = value
+                if line == records.FORECAST:
+                    body['payload'] = {'changes': []}      # checked as the source gives it; changes are made on the page
             state['body'] = body
             effect = 'This records your check. It does not approve the work or send an external message.'
             if station in ('requests', 'reminder'):

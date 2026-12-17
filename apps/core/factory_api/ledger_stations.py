@@ -2,7 +2,7 @@
 
 One read (GET /work/{id}/ledger-stations) and one write (POST /work/{id}/ledger-stations). The reference check (stations 1 and 2) is
 the native ledger and keeps its own panel. These three sit on records a person makes (apps/finance/ledger_stations): a supplied trial
-balance CSV that Chidi reads and adds up, the person's decision on a difference, the acceptance of the extract, the month's transactions
+balance CSV or Excel file that Chidi reads and adds up, the person's decision on a difference, the acceptance of the extract, the month's transactions
 placed in business units, and the BU reviewer's decision on the unit totals. Every figure is the file's or the policy's own: whatever
 PSL has not set (the accounting basis, who may accept a difference, the unit list, the shared-cost shares, whether totals may be approved
 with transactions left without a unit) is returned as `null` and drawn as "PSL to confirm". Unknown is never 0. Nothing is posted.
@@ -21,11 +21,12 @@ NOTE = {'type': 'string', 'maxLength': 2000}
 AMOUNT = nullable({'type': 'string'})
 COUNT = {'type': 'integer', 'minimum': 0}
 CSV = {'type': 'string', 'minLength': 1, 'maxLength': stations.MAX_CHARS}
+XLSX = {'type': 'string', 'minLength': 1, 'maxLength': stations.MAX_XLSX_CHARS, 'contentEncoding': 'base64'}
 FILENAME = {**TEXT, 'maxLength': 200}
 SIDE = obj({'file': AMOUNT, 'chidi': AMOUNT, 'difference': AMOUNT})
 WHEN = obj({'by': TEXT, 'at': DATETIME})
 TRIAL = obj({
-    'file': obj({'name': TEXT, 'rows': COUNT, 'fingerprint': TEXT, 'by': TEXT, 'at': DATETIME}),
+    'file': obj({'name': TEXT, 'format': choice('csv', 'xlsx'), 'rows': COUNT, 'fingerprint': TEXT, 'by': TEXT, 'at': DATETIME}),
     'company': TEXT, 'period': TEXT, 'basis': nullable(TEXT), 'accepted_rows': COUNT,
     'left_out': array(obj({'row': COUNT, 'why': TEXT}), limit=1000),
     'totals': obj({'debit': SIDE, 'credit': SIDE}),
@@ -34,7 +35,7 @@ TRIAL = obj({
     'accepted': nullable(WHEN), 'held': nullable(TEXT),
 })
 UNITS = obj({
-    'file': obj({'name': TEXT, 'by': TEXT, 'at': DATETIME}),
+    'file': obj({'name': TEXT, 'format': choice('csv', 'xlsx'), 'by': TEXT, 'at': DATETIME}),
     'unit_list': nullable(array(TEXT, limit=100)), 'shares': nullable(TEXT), 'transactions': COUNT,
     'counts': obj({'direct': COUNT, 'shared': COUNT, 'none': COUNT, 'two': COUNT}),
     'groups': array(obj({'supplier': TEXT, 'rows': array(COUNT, limit=1000), 'amount': AMOUNT, 'suggested': TEXT, 'others': COUNT}), limit=500),
@@ -65,7 +66,7 @@ def _trial(work):
         return None
     read, skip, mine, totals, diff = stations.trial_figures(file, decision)
     p = file.payload
-    return {'file': {'name': p['filename'], 'rows': p['rows'], 'fingerprint': p['sha256'], 'by': stations.name(file.actor), 'at': file.created_at},
+    return {'file': {'name': p['filename'], 'format': p.get('format', 'csv'), 'rows': p['rows'], 'fingerprint': p['sha256'], 'by': stations.name(file.actor), 'at': file.created_at},
             'company': p['company'], 'period': p['period'], 'basis': None, 'accepted_rows': len(read['accepted']) - len(skip),
             'left_out': read['left_out'] + [{'row': r, 'why': 'Left out by your decision'} for r in sorted(skip)],
             'totals': {side: {'file': totals[side], 'chidi': mine[side], 'difference': diff[side]} for side in ('debit', 'credit')},
@@ -85,7 +86,7 @@ def _units(work):
     returned = review if review and review.payload['verdict'] == 'return' else None
     sent = proposal.payload if proposal and not returned else None
     figures = stations.units_figures(work, sent and sent['choices'], sent and sent['row_units'])
-    return {'file': {'name': file.payload['filename'], 'by': stations.name(file.actor), 'at': file.created_at},
+    return {'file': {'name': file.payload['filename'], 'format': file.payload.get('format', 'csv'), 'by': stations.name(file.actor), 'at': file.created_at},
             'unit_list': figures['units'], 'shares': None, 'transactions': figures['transactions'], 'counts': figures['counts'],
             'groups': figures['groups'], 'no_unit': figures['no_unit'], 'placed': figures['placed'], 'shared': figures['shared'],
             'in_units': figures['in_units'], 'gap': figures['gap'], 'ledger': figures['ledger'],
@@ -108,17 +109,21 @@ def read(request, work_id):
 
 
 ACTIONS = {
-    'add_trial_balance': {'filename': FILENAME, 'csv': CSV, 'company': {**TEXT, 'maxLength': 100}, 'period': {'type': 'string', 'pattern': r'^\d{4}-(0[1-9]|1[0-2])$'}},
+    'add_trial_balance': {'filename': FILENAME, 'csv': CSV, 'xlsx': XLSX, 'company': {**TEXT, 'maxLength': 100}, 'period': {'type': 'string', 'pattern': r'^\d{4}-(0[1-9]|1[0-2])$'}},
     'decide': {'kind': choice('keep_both', 'leave_out', 'new_export'), 'row': nullable(COUNT)},
     'accept': {},
-    'add_transactions': {'filename': FILENAME, 'csv': CSV},
+    'add_transactions': {'filename': FILENAME, 'csv': CSV, 'xlsx': XLSX},
     'send_units': {'choices': {'type': 'object', 'additionalProperties': {**TEXT, 'maxLength': 100}},
                    'row_units': {'type': 'object', 'additionalProperties': {**TEXT, 'maxLength': 100}}},
     'review_units': {'verdict': choice('approve', 'return'), 'note': NOTE},
 }
 
 
-@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}) for action, fields in ACTIONS.items()]},
+FILE_ACTIONS = ('add_trial_balance', 'add_transactions')
+
+
+@endpoint(method='POST', request={'oneOf': [obj({'action': {'const': action}, **VERSIONS, **fields}, optional=('csv', 'xlsx') if action in FILE_ACTIONS else ())
+                                            for action, fields in ACTIONS.items()]},
           response=RESPONSE, status=201,
           summary='Add the trial balance, decide a difference, accept it, add the transactions, send or review the unit totals')
 def act(request, work_id, *, body):
@@ -128,13 +133,13 @@ def act(request, work_id, *, body):
         raise Problem(409, 'stale_version', 'The work changed. Refresh the page and try again.')
     action, case_revision = body['action'], body['case_revision']
     if action == 'add_trial_balance':
-        row = stations.add_trial_balance(actor, work, case_revision, body['filename'], body['csv'], body['company'], body['period'])
+        row = stations.add_trial_balance(actor, work, case_revision, body['filename'], body.get('csv'), body['company'], body['period'], body.get('xlsx'))
     elif action == 'decide':
         row = stations.decide_difference(actor, work, case_revision, body['kind'], body['row'])
     elif action == 'accept':
         row = stations.accept_trial_balance(actor, work, case_revision)
     elif action == 'add_transactions':
-        row = stations.add_transactions(actor, work, case_revision, body['filename'], body['csv'])
+        row = stations.add_transactions(actor, work, case_revision, body['filename'], body.get('csv'), body.get('xlsx'))
     elif action == 'send_units':
         row = stations.send_units(actor, work, case_revision, body['choices'], body['row_units'])
     else:

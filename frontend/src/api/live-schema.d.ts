@@ -2524,6 +2524,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/work/{work_id}/schedule-reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer a request sent to you for a schedule: your words are kept as evidence and the waiting station picks them up */
+        post: operations["finance_stations_schedule_reply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{case_id}/asset-registers": {
         parameters: {
             query?: never;
@@ -22395,6 +22412,20 @@ export interface operations {
                             restricted: boolean;
                             request: string | null;
                             reminded: boolean;
+                            delivery: {
+                                to: string;
+                                /** Format: date-time */
+                                at: string;
+                                seen_at: string | null;
+                                reminders: number;
+                            } | null;
+                            reply: {
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                                note: string;
+                                evidence_id: number;
+                            } | null;
                         }[];
                         people: {
                             id: number;
@@ -22430,6 +22461,14 @@ export interface operations {
                         can_record: boolean;
                         can_review: boolean;
                         links: number;
+                        mine: {
+                            schedule: string;
+                            text: string;
+                            /** Format: date-time */
+                            at: string;
+                            answered: boolean;
+                        }[];
+                        replies: number;
                     };
                 };
             };
@@ -22535,11 +22574,18 @@ export interface operations {
                                 original_due: string | null;
                                 commitment: string;
                                 uncertainty: string | null;
+                                changed: string[];
+                                was_amount: string | null;
+                                was_expected_on: string | null;
+                                why: string | null;
                             }[];
                             openings: {
                                 account: string;
                                 amount: string | null;
                                 observed_on: string;
+                                changed: boolean;
+                                was_amount: string | null;
+                                why: string | null;
                             }[];
                             opening_total: string | null;
                             accounts: string[];
@@ -22575,11 +22621,57 @@ export interface operations {
                         } | null;
                         opening_cost: string | null;
                         closing: string | null;
+                        weeks: {
+                            week: number;
+                            from: string;
+                            to: string;
+                            inflow: string | null;
+                            outflow: string | null;
+                            closing: string | null;
+                        }[];
+                        lowest_week: {
+                            week: number;
+                            closing: string | null;
+                        } | null;
+                        release: {
+                            configured: boolean;
+                            roles: string[];
+                            approvers: string[];
+                            done: {
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                                note: string;
+                            } | null;
+                            for_this_forecast: boolean;
+                            can_release: boolean;
+                            hold: string | null;
+                        };
+                        roll: {
+                            done: {
+                                by: string;
+                                /** Format: date-time */
+                                at: string;
+                                note: string;
+                            } | null;
+                            start: string | null;
+                            weeks: number | null;
+                            can_roll: boolean;
+                            new_version: string | null;
+                            carried: number;
+                        };
+                        changes: number;
                         unsettled: {
                             key: string;
                             kind: string;
                             residual: string | null;
                             expected_on: string | null;
+                            owner: string;
+                            rolled: number;
+                            carry: {
+                                new_date: string;
+                                why: string;
+                            } | null;
                         }[];
                         reviewers: string[];
                         can_record: boolean;
@@ -22627,9 +22719,66 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     /** @enum {string} */
-                    station: "register" | "inputs" | "opening" | "inventory" | "requests" | "reminder";
+                    station: "register" | "inputs" | "opening" | "release" | "roll" | "inventory" | "requests" | "reminder";
                     note?: string;
                     payload?: Record<string, never>;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        work_id: number;
+                        /** @enum {string} */
+                        state: "ready" | "waiting" | "action_needed" | "owner_needed" | "setup_needed" | "verified" | "cancelled" | "awaiting_reconciliation" | "followup_needed" | "processing" | "effect_uncertain";
+                        revision: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_stations_schedule_reply: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    schedule: string;
+                    note: string;
                 };
             };
         };
@@ -28997,6 +29146,8 @@ export interface operations {
                         trial: {
                             file: {
                                 name: string;
+                                /** @enum {string} */
+                                format: "csv" | "xlsx";
                                 rows: number;
                                 fingerprint: string;
                                 by: string;
@@ -29048,6 +29199,8 @@ export interface operations {
                         units: {
                             file: {
                                 name: string;
+                                /** @enum {string} */
+                                format: "csv" | "xlsx";
                                 by: string;
                                 /** Format: date-time */
                                 at: string;
@@ -29155,7 +29308,8 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     filename: string;
-                    csv: string;
+                    csv?: string;
+                    xlsx?: string;
                     company: string;
                     period: string;
                 } | {
@@ -29177,7 +29331,8 @@ export interface operations {
                     expected_revision: number;
                     case_revision: number;
                     filename: string;
-                    csv: string;
+                    csv?: string;
+                    xlsx?: string;
                 } | {
                     /** @constant */
                     action: "send_units";
@@ -29613,6 +29768,23 @@ export interface operations {
                             /** @constant */
                             posting_performed: false;
                         } | null;
+                        supplied: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                        };
+                        amount: {
+                            value: string;
+                            currency: string | null;
+                            /** Format: date-time */
+                            at: string;
+                        } | null;
+                        changed: {
+                            field: string;
+                            was: string;
+                            now: string;
+                        }[] | null;
+                        finance_lead: string | null;
                     };
                 };
             };
