@@ -17,7 +17,36 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.changed.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Unknown bases, multi-commit pushes without a local base, and dispatches run everything.
+          full=true
+          if [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             git diff --quiet --no-renames "$BEFORE" HEAD -- . ':(exclude)docs/runbooks/*.md' ':(exclude)BUILD-*.md' ':(exclude)HANDOFF.md'; then
+            full=false
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+
   checks:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [tests, build]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -40,9 +69,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # tests/mock-contract.test.ts diffs fixtures against an older commit
+          fetch-depth: ${{ matrix.task == 'tests' && '0' || '1' }}  # tests/mock-contract.test.ts diffs fixtures against an older commit
 
       - uses: actions/setup-python@v5
+        if: matrix.task == 'build'
         with:
           python-version: '3.13'
           cache: pip
@@ -50,8 +80,10 @@ jobs:
             requirements.lock
             requirements.deploy.txt
       - name: backend · install
+        if: matrix.task == 'build'
         run: pip install -r requirements.lock -r requirements.deploy.txt  # as the Dockerfile does
       - name: backend · django system check
+        if: matrix.task == 'build'
         run: python manage.py check
 
       - uses: actions/setup-node@v4
@@ -63,14 +95,18 @@ jobs:
         working-directory: frontend
         run: npm ci --prefer-offline --no-audit --no-fund
       - name: frontend · lint
+        if: matrix.task == 'build'
         working-directory: frontend
         run: npm run lint
       - name: frontend · typecheck
+        if: matrix.task == 'build'
         working-directory: frontend
         run: npm run typecheck
       - name: frontend · unit tests
+        if: matrix.task == 'tests'
         working-directory: frontend
         run: npm test --if-present
       - name: frontend · build
+        if: matrix.task == 'build'
         working-directory: frontend
         run: npm run build
