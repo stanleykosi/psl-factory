@@ -1,3 +1,21 @@
+## 17 December 2026 · Finance continuity
+
+When checking December forecasts, verify that the prior November book balance is distinct from both the retrieval date and confirmed spendable cash.
+
+Keep planning recovery coverage on historical requests. New internal decisions never create this external effect.
+
+For payroll progress testing, retain the counts-only contract and check report links, receipt identity and staff values after permission changes.
+
+Review docs/runbooks/finance-handoffs-2026-12-17.md before treating a saved event as a trigger. The long-thread follow-up now passed. Repeat the browser timings on the same network and wait for authorised inputs and recipients before any real publication or settlement.
+
+Compare the same follow-up in a fresh thread and in a thread with conflicting older figures. Use the native audit and resulting workbook or receipt to substantiate an outcome.
+
+Recheck the hypothetical collection delay using the same November cutoff. Confirm the model uses the displayed amount, distinguishes planned cash from booked debt and performs no business action.
+
+## 16 December 2026 · Finance handoffs
+
+Keep the Finance Lead test separate from signed business outputs. Follow the existing preparation through source replacement and approval. A complete production run still needs the actual missing records and accountable decisions.
+
 ## 16 December 2026 · Finance conversations and month-end preparation
 
 ## 16 December 2026 · Finance journeys

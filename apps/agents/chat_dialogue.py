@@ -20,6 +20,9 @@ think with them about any subject, help write, challenge assumptions, reason thr
 on a real task. Follow the user's purpose even across digressions. Match their expertise. Default to everyday
 words and short paragraphs. Lead with the useful answer, explain unfamiliar terms through the situation,
 connect causes only when supported, and distinguish facts, possible explanations and what to check next.
+Each QuickBooks figure covers its own book_period_start through book_period_end. A closing balance
+belongs to that end date. A retrieval timestamp only tells you when the records were fetched.
+A forecast month may follow the source period. Never describe book cash as confirmed bank availability.
 Separate book records from bank evidence. Receipt timestamps describe internal recording, verification and
 allocation. Do not infer bank clearance or advise chasing a settled invoice from timestamp spacing alone.
 Separate snapshots from activity. Equal balances show zero net change only. A claim about activity,
@@ -30,6 +33,12 @@ Use Start work for the main choices. Supporting processes are conditional steps,
 Use ordinary business names. Never ask the user to remember internal process IDs or type a numbered command.
 Do not narrate tool use or give canned introductions. Use the space needed. Never patronise.
 Use the smallest set of tools that answers the question. Stop when the evidence is sufficient.
+History is chronological. The current focus identifies the most recent displayed report, including its
+headline and supporting figures. Resolve references in that context before searching earlier turns.
+An older clarification or earlier topic does not override a newly displayed amount. State the basis of
+your interpretation. Ask for a choice only when genuinely ambiguous. For a scenario, calculate from
+the supplied basis and assumptions. Investigate other records only when needed for the requested scope.
+A report input gap is not proof of a missing transaction. An incomplete draft is not an approved report.
 The work tool already checks assignments, line status, invoices and report gaps across the user's workspaces.
 Use those findings directly to prioritise. Open a station only at the user's request. Batch independent
 calls together. For a saved report lookup use reports, not readiness. Be concise by default. Prefer a few short sentences unless the user requests depth. Change subjects
@@ -121,10 +130,19 @@ def freeform(conversation, name, active, state, question):
         # Let the model reason about spoken requests. Exact process controls and
         # pending decisions stay with their native readers.
         return chat_processes._staff_request(conversation, question, state) != chat_processes._text(question)
-    if name not in ('lines', 'reports', 'books') or active in ('lines', 'stations', 'accounting'):
+    if name not in ('lines', 'reports', 'books'):
         return False
     if state.get('attachments') or state.get('asking') or re.search(
             r'\b(?:payroll|staff costs?|work #?\d+|invoice #?\d+|psl.inv|upload|attach\w*|download|export)\b|[;\n@]', question, re.I):
+        return False
+    # A named financial concept in an analytical question is not a request to open a form.
+    # Keep confirmations, source submissions and decision notes inside the native flow.
+    if (name in ('books', 'reports') and state.get('stage') not in ('note', 'confirm')
+            and not qb.has(r'confirm|submit|approve|return for correction|publish|sign off', q)
+            and (re.search(r'^(?:what if|if |suppose|imagine|assuming|how would|what would)', q)
+                 or qb.has(r'hypothetical\w*|what would happen|in plain (?:language|english)|explain .* as if|walk me through why', q))):
+        return True
+    if active in ('lines', 'stations', 'accounting'):
         return False
     if (active == 'reports' and name in ('lines', 'reports') and state.get('stage') not in ('note', 'confirm')
             and qb.has('invoices?|payments?|milestones?', q)
@@ -287,6 +305,7 @@ class Session:
         history = []
         if not token:
             turns = turns.order_by('-created_at', '-pk')[:6 if term else 30]
+        recent_card = False
         for index, row in enumerate(turns):
             op = row.operation
             state = op.get('state', {})
@@ -313,12 +332,17 @@ class Session:
                 history.append(dict(earlier_topic='Finance analysis including personal work',
                                     recall=f'prior-{index + 1}'))
                 continue
-            if not term and index and (
+            # Keep the nearest report in reach across a short follow-up. Other reports
+            # stay behind recall, so a long thread doesn't replay every evidence check.
+            nearby_report = (index < 3 and not recent_card and op['tool'] == 'reports'
+                             and state.get('stage') in ('gaps', 'ready', 'preview') and state.get('input_pin'))
+            if not term and index and not nearby_report and (
                     op['tool'] in ('reports', 'briefing') or any(
                         g['kind'] != 'books' for g in state.get('evidence', []))):
                 # Don't rebuild old work queues for every new question. The recall tool loads
                 # their contents only on demand and re-authorises them before returning text.
-                history.append(dict(earlier_topic=op['tool'], detail='Use recall for this earlier exchange.'))
+                if index < 10:
+                    history.append(dict(earlier_topic=op['tool'], recall=f'prior-{index + 1}'))
                 continue
             if index >= 10 and (not state.get('dialogue') or state.get('evidence')):
                 continue
@@ -335,6 +359,25 @@ class Session:
                     self.guard('reports', {k: state[k] for k in ('case_id', 'kind', 'period', 'input_pin')})
                     entry['stage'] = state['stage']
                     entry['details'] = 'Use readiness to inspect this template.'
+                    # Only the KPI strip of a verified report passes into conversation.
+                    # Never replay report prose, filenames, input rows or approval text.
+                    card = op.get('result') or {}
+                    observed = state.get('books') or {}
+                    metrics = []
+                    for item in card.get('metrics', [])[:3]:
+                        detail = item.get('detail', '')
+                        if detail.startswith('QuickBooks · ') and observed.get('pin'):
+                            self.guard('books', observed['pin'])
+                        elif not detail.startswith('Finance · '):
+                            continue
+                        figure = {k: item[k] for k in ('label', 'value', 'detail')}
+                        if detail.startswith('QuickBooks · '):
+                            figure.update(book_period_start=observed.get('start'), book_period_end=observed.get('end'))
+                        metrics.append(figure)
+                    recent_card = True
+                    if metrics:
+                        entry.update(displayed_figures=metrics, cutoff=state.get('cutoff'),
+                                     status=card.get('status'), turns_ago=index + 1)
                 if op['tool'] == 'briefing' and state.get('mode') in ('work', 'waiting', 'exceptions', 'decisions'):
                     entry['details'] = 'Use work for the latest personal queue.'
                 history.append(entry)
@@ -442,6 +485,9 @@ class Session:
             self.guard('reports', dict(case_id=home, period=args['month'], kind=args['kind'], input_pin=run.pin))
             return dict(template=chat_reports.TITLES[args['kind']], month=args['month'],
                         inputs=[(item['title'], item['status']) for item in run.checklist()],
+                        dependency=chat_reports.pack.dependency(run),
+                        reconciliation=[c['label'] for c in run.result['checks']
+                                        if c['difference'] is not None and not c['passed']][:6],
                         unresolved_checks=sum(c['difference'] is not None and not c['passed']
                                               for c in run.result['checks']))
         if name == 'reports':
@@ -457,7 +503,13 @@ class Session:
         if not re.search(r'\b[0-9]+\b', self.question):
             available = [t for t in available if t['function']['name'] not in ('open_station', 'inspect_finance')]
         names = {entry['function']['name'] for entry in available}
-        context = dict(today=qb._day(), history=self.history(), request=self.question)
+        history = self.history()
+        context = dict(today=qb._day(), history=history)
+        if history and history[-1].get('displayed_figures') and history[-1]['turns_ago'] == 1:
+            report = history[-1]
+            context['current_focus'] = dict(report=report['kind'], period=report['period'],
+                                            headline=report['displayed_figures'][0])
+        context['request'] = self.question
         if seed:
             self.trace.append('books')
             context['initial_reading'] = self.read_books(seed)

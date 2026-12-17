@@ -95,6 +95,9 @@ class ReadContractTests(SimpleTestCase):
                 builder.return_value.open.side_effect = error
                 result, retry = book_observations._read_group(('sandbox', '123'), 'temporary-auth', names, None)
                 self.assertEqual(builder.return_value.open.call_count, 2 if retry else 1)
+                self.assertEqual([call.kwargs['timeout'] for call in builder.return_value.open.call_args_list],
+                                 [2, 2] if retry else [2])
+                self.assertEqual(qb.read_timeout.get(), 8)
                 self.assertEqual(set(result), set(names))
                 return retry, result[names[0]]['error']
 

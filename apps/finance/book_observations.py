@@ -127,7 +127,18 @@ def _count_group(company, token, names):
 
 def _read_group(company, token, names, single, *, retry_errors=None, pause=None):
     """One retry of a fixed, read-only operation after a transient transport failure."""
+    interactive = single is None or single[0] not in ('files', 'company_close')
+
     def attempt():
+        if not interactive:
+            return fetch()
+        scope = qb.read_timeout.set(2)
+        try:
+            return fetch()
+        finally:
+            qb.read_timeout.reset(scope)
+
+    def fetch():
         if single is not None:
             packets = {names[0]: _request(company, token, single)}
         else:

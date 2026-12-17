@@ -1,7 +1,9 @@
 """The real role-managed work item through review, internal issue, client delivery and cash."""
 from django.test import TransactionTestCase, override_settings
+from django.utils import timezone
 
 from apps.agents import chat_lines as lines
+from apps.finance import signed_billing
 from apps.finance.models import InvoiceDelivery, InvoiceIssue, InvoiceReview, InvoiceSend
 from apps.identity import teams
 from apps.identity.team_models import StaffMembership
@@ -90,12 +92,25 @@ class InvoiceStations(roles.FinanceLeadInvoiceLine, TransactionTestCase):
         self.assertEqual(payment.state.get('issue_id'), issued.pk, payment.answer)
         self.confirm(ask(self.room, 'Skip', payment), 'Confirm invoice payment')
         part = self.progress()
-        self.assertEqual(part.status, 'Part paid', part.answer)
+        # A long-running journey can cross midnight in Lagos after issue.
+        due = signed_billing.due(issued.invoice, issued)
+        self.assertEqual(part.status, 'Overdue' if due and timezone.localdate() > due else 'Part paid', part.answer)
+        self.assertEqual(part.metrics[-2]['value'], 'NGN 2,000,000.00')
         history = ask(self.room, 'Show invoice history', part)
         self.assertIn('NGN 2,000,000.00 allocated', history.answer)
         self.assertIn('Client office', history.answer)
         self.assertEqual(part.metrics[-1]['value'], 'NGN 4,237,000.00')
         self.assertNotIn('Request invoice correction', part.suggestions)
+        final = ask(self.room, 'Record invoice payment; amount: 4237000; received on: today; '
+                    'how: Bank transfer; bank reference: CHAT-FINAL', part)
+        self.confirm(ask(self.room, 'Skip', final), 'Confirm invoice payment')
+        paid = self.progress()
+        self.assertEqual(paid.status, 'Paid', paid.answer)
+        self.assertEqual(paid.metrics[-1]['value'], 'NGN 0.00')
+        self.assertNotIn('Record invoice payment', paid.suggestions)
+        history = ask(self.room, 'Show invoice history', paid)
+        self.assertIn('NGN 4,237,000.00 allocated', history.answer)
+        self.assertIn('NGN 2,000,000.00 allocated', history.answer)
         teams.revoke(self.setup, self.home.pk, StaffMembership.objects.get(user=self.lead, active=True).pk,
                      'Moved out of Finance for the test')
         self.room.actor = roles.fresh(self.lead)

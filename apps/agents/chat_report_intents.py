@@ -81,7 +81,7 @@ def legacy_input(question):
     """The exact-figure reader can answer a dated standalone source question in one project."""
     q = text(question)
     return bool(has(r'what|which|how|where', q) and has('inputs?|missing|supply', q)
-                and not has(GENERATE + '|check|upload|import|attach|quickbooks|qbo', q)
+                and not has(GENERATE + '|check|upload|import|attach|quickbooks|qbo|my input|closing figures|closing balances?', q)
                 and kind_for(q, {})
                 and (has(r'20\d\d-\d\d', q) or re.search(r'\b(?:' + MONTH + r')\s+20\d\d\b', q)))
 
@@ -419,6 +419,14 @@ def intent(question, previous, hint=None, *, template=False):
     try:
         resolved = month_words(q, today, previous.get('period', ''), previous.get('cutoff', ''))
         periods = dates(resolved, today, kind)
+        # A closing balance can describe the source month of a subsequent forecast.
+        # Keep ambiguous ranges, cutoffs and comparisons explicit.
+        if (kind == 'forecast' and action != 'compare' and len(periods) == 2
+                and not any(day for _, day in periods)
+                and re.search(r'\b(?:' + MONTH + r')(?:\s+20\d\d)?(?:.s)?\s+closing(?: cash)? '
+                              r'(?:figures?|balances?|numbers?)\s+for (?:a |the )?(?:' + MONTH + r')\b', q)
+                and period_after(date.fromisoformat(periods[0][0] + '-01'), 1) == periods[1][0]):
+            periods = periods[1:]
     except ValueError:
         return {'action': action, 'kind': kind, 'invalid_date': True}
     if (has(r'q[1-4]|quarter|this week|last week|fiscal year|annual|yearly', q)

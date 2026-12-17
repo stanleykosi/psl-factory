@@ -1,5 +1,23 @@
 # PSL Operations Factory build state
 
+## 17 December 2026 · Finance continuity
+
+Chidi now receives the QuickBooks period on each reported figure. Forecast opening balances still need spendable cash evidence.
+
+Historical payroll recovery uses an already reserved provider operation. New work uses the internal coordinator.
+
+The counts-only payroll assertions now also cover loss of private permission and a publication tied to another request.
+
+Railway traced all 45 references across multiple current-policy journeys. See [the six outcomes and their test evidence](docs/runbooks/finance-handoffs-2026-12-17.md). Production verification ends at incomplete workbooks, a cancelled proposal and an existing settlement.
+
+A fresh report takes precedence over an older clarification when interpreting a short follow-up. Recent supporting figures can remain available over a short digression, subject to current access.
+
+Chidi can carry the verified amounts shown on a report into conversation. Source and connection changes invalidate dependent answers.
+
+## 16 December 2026 · Finance handoffs
+
+Month-end chat shows reconciliation differences, changed editions and the link from planned collections to the previous approved receivables. Management accounts work uses the shared station API for preparation and publication.
+
 ## 16 December 2026 · Finance journeys
 
 Invoice lookup includes eligible signed billing stages alongside applied cash. Calculator cards shorten recurring fractions without changing numeric evidence.

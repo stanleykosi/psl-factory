@@ -19,6 +19,7 @@ INTAKE = {
     'forecast_runs': ('finance_index', 'Show forecast runs'),
     'contract_coverage': ('finance_index', 'Show contract register'),
     'payroll_stations': ('finance_index', 'Show my payroll work'),
+    'accounts_stations': ('accounting', 'Check accounts progress'),
     'bu_stations': ('finance_index', 'Show BU stations'),
     'restatement': ('restatements', 'Request restatement'),
     'hr_request': ('hr_disclosures', 'Request HR disclosure'),

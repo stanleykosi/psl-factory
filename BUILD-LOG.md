@@ -1,5 +1,23 @@
 # Build progress log
 
+## 17 December 2026 · Finance continuity
+
+Merged the ledger, schedule and forecast changes. The production API check caught the model using a December retrieval date for November closing cash. Added book dates to the conversation evidence.
+
+Replaced the obsolete expectation of a new planner call with the existing pre-upgrade reservation fixture. The test checks cancellation, receipt identity and unchanged budget.
+
+Consolidated four payroll API checks for readers with progress access, testing native refusal and redaction separately.
+
+Replayed the production follow-up in the busy thread. Chidi selected the latest headline and correctly halved it. The same hypothetical collection delay used four calls in 5.23 seconds server-side, previously nine in 13.96 seconds. Observed 8.74 seconds in the browser on the repeat.
+
+In production the clean thread calculated half of receivables. The long thread recalled competing figures and asked for clarification. Prioritised the immediately displayed headline and compacted older report references.
+
+The in-app production test reproduced a missing figure after opening a receivables card. Carry the displayed numbers under their original access checks. Keep ordinary QuickBooks explanations on their source-backed path when the writing service fails.
+
+## 16 December 2026 · Finance handoffs
+
+Replayed the November close to December forecast question. Both the task briefing and the legacy project lookup intercepted it. Corrected routing, traced all four report preparation audits and followed applied project cash into a company forecast.
+
 ## 15 December 2026 · Cash forecast and Schedules gaps
 
 Cash forecast: the inputs and the opening cash are editable in place (each change keeps what it was and the person's reason, and the summary recalculates), the review chart is weekly (a week that cannot be known stays blank), the internal release needs the approver Setup names (the page says PSL to confirm who approves the forecast when none is named, and the factory holds only the sending), and Roll forward records the items carried with new dates and reasons. Schedules: each request is delivered to its owner as an in-app alert with a receipt, reminders are delivered too, and an owner's reply on the request is kept as evidence and picked up by the waiting station.
