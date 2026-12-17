@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 17 December 2026 · Finance chat latency
+
+Baseline production close took 11.15 seconds in the browser and 6.33 seconds from creation to finish on Railway. The prior replay took 9.33 seconds, so the stricter target is 1.87 seconds.
+
 ## 17 December 2026 · GitHub check time
 
 Final overlapping migration 0102 replays. Backend 50075487191 and 50075615010 passed in 8m55s and 8m56s including queue time. Both logs confirm matching clean and upgraded databases. All 182 selectors preserved. Frontend 50075607542 and 50075703747 passed in 6m42s and 5m17s. Last backend jobs started within 37s and 44s of workflow creation. The slower full run saved 76.7% against 38m19s and missed the 7m39s target by 77s.

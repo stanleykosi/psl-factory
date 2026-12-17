@@ -1,5 +1,9 @@
 # Build decisions
 
+## 17 December 2026 · Finance chat latency
+
+Keep analytical questions in the model loop. Return the live close checklist directly for dated status reads, with separate explicit confirmation before any jobs. Reuse only short-lived permission-scoped QuickBooks evidence.
+
 ## 17 December 2026 · GitHub check time
 
 Budget ten concurrent test jobs per branch so two branches can share twenty slots. Keep event and ref in each concurrency key to protect other branches and distinct push and pull request checks. Only superseded runs on the same event and ref can be cancelled. Run migration verification with two Django workers on the same runner but separate databases. Both exit statuses must pass before the clean dump can be saved. Keep all 182 backend selections and frontend lint, type checks, tests and production build. This is a scheduling target, not reserved capacity.

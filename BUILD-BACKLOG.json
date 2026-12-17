@@ -1,4 +1,5 @@
 {
+  "finance_chat_latency_20261217": {"current": "Measure dated close readiness, follow-up reads and private draft responses on Railway.", "next": "Monitor cold and warm browser timings separately."},
   "ci_speed_20261217": {
     "completed": "Full warm benchmark passed with unchanged test selections in 7m30s against 38m19s.",
     "current": "Two overlapping migration 0102 runs passed with ten test runners per branch. Last runners started within 44s. Total times 8m55s and 8m56s.",
