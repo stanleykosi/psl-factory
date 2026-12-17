@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.changed.outputs.full }}
+      parent: ${{ steps.key.outputs.parent }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +44,76 @@ jobs:
           fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
 
+      - id: base
+        if: steps.changed.outputs.full == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          bash .github/scripts/test-migration-base.sh
+          bash .github/scripts/migration-base.sh "$BASE"
+      - id: key
+        if: steps.base.outputs.append == 'true'
+        env:
+          DIGEST: ${{ hashFiles('.previous-schema/apps/**/migrations/**/*.py', '.previous-schema/requirements.lock', '.previous-schema/requirements.deploy.txt', '.previous-schema/config/settings.py') }}
+        run: |
+          test -n "$DIGEST"
+          echo "parent=pg16-py313-v1-$DIGEST" >> "$GITHUB_OUTPUT"
+
+  migration-equivalence:
+    needs: scope
+    if: needs.scope.outputs.parent != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: psl
+          POSTGRES_PASSWORD: psl
+          POSTGRES_DB: psl
+        ports: ['5432:5432']
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=2048m
+          --health-cmd "pg_isready -U psl" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGDATABASE: psl
+      PGUSER: psl
+      PGPASSWORD: psl
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PSL_ENV: development
+      PSL_OPENROUTER_COORDINATION: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            requirements.deploy.txt
+
+      - name: backend · install
+        run: pip install -r requirements.lock -r requirements.deploy.txt
+
+      - name: Restore exact previous schema
+        uses: actions/cache/restore@v4
+        id: previous
+        with:
+          path: ${{ runner.temp }}/clean.dump
+          key: ${{ needs.scope.outputs.parent }}
+      - name: Compare fresh install with upgraded PostgreSQL
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          HIT: ${{ steps.previous.outputs.cache-hit }}
+        run: bash .github/scripts/verify-migrations.sh
+      - name: Save clean database for the new schema
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/clean.dump
+          key: pg16-py313-v1-${{ hashFiles('apps/**/migrations/**/*.py', 'requirements.lock', 'requirements.deploy.txt', 'config/settings.py') }}
+
   backend:
     needs: scope
     if: needs.scope.outputs.full == 'true'
@@ -63,6 +134,7 @@ jobs:
               tests.test_contract_support tests.test_pmo_meeting_trackers
               tests.test_finance_lead_guards
               tests.test_finance_lead_invoice_permissions
+              tests.test_chat_line_bid_reader tests.test_chat_line_notes
           - group: Finance outputs and project integration
             suites: >-
               tests.test_report_editions tests.test_finance_generation
@@ -79,6 +151,7 @@ jobs:
               tests.test_finance_usage_start tests.test_bank_receipt_capture.BankReceiptCaptureTests.test_invited_finance_lead_has_a_payment_route_and_can_complete_each_step
               tests.test_finance_milestone_no_review tests.test_psl_invoice_rules
               tests.test_invoice_stations
+              tests.test_chat_line_recovery tests.test_chat_line_support
           - group: Staff-API
             suites: >-
               tests.test_factory_api tests.test_api_only_surface
@@ -119,6 +192,7 @@ jobs:
               tests.test_commercial_response_http tests.test_commercial_client_response
               tests.test_commercial_signatures tests.test_commercial_rework
               tests.test_independent_commercial_recording tests.test_factory_commercial
+              tests.test_chat_line_bid_intake tests.test_chat_line_bid_answers
           - group: Changes and minutes
             suites: >-
               tests.test_commercial_changes tests.test_factory_change
@@ -148,6 +222,7 @@ jobs:
               tests.test_chat_finance_proposals tests.test_chat_accounting_journey
               tests.test_chat_asset_journey tests.test_chat_forecast_journey
               tests.test_chat_station_records
+              tests.test_chat_line_bid_prices tests.test_chat_line_bid_delivery
           - group: History and permissions
             suites: >-
               tests.test_assistant_history tests.test_department_assistant
@@ -174,12 +249,6 @@ jobs:
               tests.test_chat_processes
               tests.test_chat_line_stations tests.test_chat_line_responses
               tests.test_chat_line_sow tests.test_chat_line_retrospective
-          - group: Handoffs
-            suites: >-
-              tests.test_chat_line_recovery tests.test_chat_line_support
-              tests.test_chat_line_bid_intake tests.test_chat_line_bid_answers
-              tests.test_chat_line_bid_prices tests.test_chat_line_bid_delivery
-              tests.test_chat_line_bid_reader tests.test_chat_line_notes
               tests.test_chat_line_pmo_requests tests.test_chat_release_preview
           - group: Billing and payment
             suites: >-
@@ -230,28 +299,40 @@ jobs:
           PSL_ALLOWED_HOSTS: ci.example.com
         run: python manage.py check --deploy
 
-      # Restore only a fully migrated, empty PostgreSQL database. Never cache test rows.
+      # Appended migrations must run against the parent, even on a rerun.
       - name: Restore empty PostgreSQL schema
+        if: needs.scope.outputs.parent == ''
         id: schema
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/clean.dump
           key: pg16-py313-v1-${{ hashFiles('apps/**/migrations/**/*.py', 'requirements.lock', 'requirements.deploy.txt', 'config/settings.py') }}
+      - name: Restore migration baseline
+        if: needs.scope.outputs.parent != ''
+        uses: actions/cache/restore@v4
+        id: previous
+        with:
+          path: ${{ runner.temp }}/clean.dump
+          key: ${{ needs.scope.outputs.parent }}
       - name: Prepare isolated test database
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
           HIT: ${{ steps.schema.outputs.cache-hit }}
+          UPGRADE: ${{ steps.previous.outputs.cache-hit }}
         run: |
           docker exec "$PG_CONTAINER" createdb -U psl test_psl
-          if [[ "$HIT" == true ]]; then
+          if [[ "$HIT" == true || "$UPGRADE" == true ]]; then
             docker exec -i "$PG_CONTAINER" pg_restore --exit-on-error -U psl -d test_psl < "$RUNNER_TEMP/clean.dump"
-          else
+          fi
+          if [[ "$HIT" != true ]]; then
             PGDATABASE=test_psl python manage.py migrate --noinput --verbosity 0
+          fi
+          if [[ "$HIT" != true && "$UPGRADE" != true ]]; then
             docker exec "$PG_CONTAINER" pg_dump -U psl -Fc test_psl > "$RUNNER_TEMP/clean.dump"
           fi
           PGDATABASE=test_psl python manage.py migrate --check
       - name: Save pristine schema before the first test
-        if: strategy.job-index == 0 && steps.schema.outputs.cache-hit != 'true'
+        if: needs.scope.outputs.parent == '' && strategy.job-index == 0 && steps.schema.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/clean.dump
