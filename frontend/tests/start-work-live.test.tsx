@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-// F-86: Start work on the live API: the chooser, the project and source reads, the weekly start and its answers, the upload
-// wrapper and the registry. The fetch stand-in is the mock itself (mock/start-live.mjs), so the shapes are the browser's.
+// Start work uses the browser contract for the chooser, projects, source reads, weekly reports and uploads.
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +13,8 @@ import { localMidnight, weeklyReport } from '@/features/start-work/lines/weeklyR
 import { mapProblems, useStart } from '@/features/start-work/useStart';
 import { fetchProjects, fetchSources, useLines } from '@/features/start-work/useStartWork';
 import type { WeeklyBody } from '@/features/start-work/types';
-import { StartUpload } from '@/features/start-work/StartUpload';
+import { CHOOSE_PROJECT_FIRST, FileControl } from '@/features/start-work/engine/controls';
+import { EvidencePicker } from '@/features/workspace/EvidencePicker';
 
 // @ts-expect-error plain ESM module without type declarations
 import { resetStartLive, startLive, startLiveLog } from '../mock/start-live.mjs';
@@ -481,9 +481,9 @@ describe('the start', () => {
   });
 });
 
-describe('StartUpload (AC12)', () => {
+describe('Project files (AC12)', () => {
   it('is closed until a project is chosen and says why', () => {
-    render(<StartUpload caseId={null} value={null} onChange={vi.fn()} />);
+    render(<FileControl name="notes" label="Notes" value={null} onChange={vi.fn()} disabledReason={CHOOSE_PROJECT_FIRST} error={undefined} />);
     expect(screen.getByText('Choose a project first.')).toBeTruthy();
     expect(fetchStub).not.toHaveBeenCalled();
   });
@@ -494,19 +494,20 @@ describe('StartUpload (AC12)', () => {
         ? json(200, { upload_id: 8001, name: 'a.pdf', size: 3, sha256: 'a'.repeat(64), download_url: '/x' })
         : undefined;
     const onChange = vi.fn();
-    const { container } = render(<StartUpload caseId={PROJECT.case_id} value={null} onChange={onChange} />);
+    const { container } = render(<EvidencePicker caseId={PROJECT.case_id} value={null} onChange={onChange} />);
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(['abc'], 'a.pdf', { type: 'application/pdf' })] } });
     await waitFor(() => expect(onChange).toHaveBeenCalled());
-    expect(onChange.mock.calls[0][0]).toBe(8001);
+    expect(onChange.mock.calls[0][0]).toMatchObject({ upload_id: 8001, name: 'a.pdf' });
     expect(new URL(requests()[0].url).pathname).toBe(`/api/v1/cases/${PROJECT.case_id}/files`);
   });
 
   it('starts empty again when the project changes', () => {
-    const file = { upload_id: 8001, name: 'a.pdf', size: 3, sha256: 'x', download_url: '/x' } as never;
-    const view = render(<StartUpload caseId="c1" value={file} onChange={vi.fn()} />);
+    const file = new File(['abc'], 'a.pdf', { type: 'application/pdf' });
+    const props = { name: 'notes', label: 'Notes', onChange: vi.fn(), disabledReason: undefined, error: undefined };
+    const view = render(<FileControl {...props} value={file} />);
     expect(screen.getByText('a.pdf')).toBeTruthy();
-    view.rerender(<StartUpload caseId="c2" value={null} onChange={vi.fn()} />);
+    view.rerender(<FileControl {...props} value={null} />);
     expect(screen.queryByText('a.pdf')).toBeNull();
   });
 });
@@ -533,7 +534,7 @@ describe('the registry and the source (AC15, AC16)', () => {
     // F-92: the one FormData is the minutes start; the upload helper stays F-85's
     expect(all.filter((f) => /FormData/.test(text(f))).map((f) => f.replace(`${dir}/`, ''))).toEqual(['engine/minutes.ts']);
     expect(all.filter((f) => /uploadCaseFile/.test(text(f))).filter((f) => /\/(engine|lines)\//.test(f))).toEqual([]);
-    expect(text(join(dir, 'StartUpload.tsx'))).toMatch(/EvidencePicker/);
-    expect(text(join(dir, 'lines/weeklyReport.tsx'))).not.toMatch(/StartUpload|StartProof/);
+    expect(text(join(dir, 'engine/engine.tsx'))).toMatch(/FileControl/);
+    expect(text(join(dir, 'lines/weeklyReport.tsx'))).not.toMatch(/FileControl|EvidencePicker/);
   });
 });

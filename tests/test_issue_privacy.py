@@ -23,18 +23,22 @@ class IssuePrivacyTests(IssueTests):
         secret=add_evidence(self.a,self.c.pk,'planning_readiness','Secret readiness','synthetic:private')
         self.assertEqual(subject(self.c,secret.pk).pk,secret.pk)
         self.client.force_login(self.a)
-        url=f'/cases/{self.c.pk}/issues/'
+        from tests import current_factory_checks as api
+        url=f'projects/{self.c.pk}/issues'
         before=IssueState.objects.count()
-        response=self.client.post(url,{'action':'work','revision':rev(self.c),'issue':s.issue_id,'state':s.pk,'operation':'acknowledge','evidence':secret.pk,'note':'Attempt private binding'})
-        self.assertEqual(response.status_code,200)
+        rejected=api.send(self, f'{url}/{s.issue_id}', {'action':'update','case_revision':rev(self.c),
+                'state_id':s.pk,'operation':'acknowledge','evidence_id':secret.pk,'note':'Attempt private binding',
+                'next_action':None,'owner_id':None,'severity':None,'fix_id':None,'root_cause_id':None},status=422)
+        self.assertNotEqual(rejected['code'],'invalid_input')
         self.assertEqual(IssueState.objects.count(),before)
-        self.assertNotContains(response,f'<option value="{secret.pk}">')
+        self.assertNotIn('Secret readiness',str(rejected))
         # A retained legacy private state is immutable; hide its projection, do not rewrite it.
         old=Issue.objects.create(tenant=self.c.tenant,case=self.c,reference='LEGACY-PRIVATE')
         hidden=IssueState.objects.create(issue=old,number=1,title='Private legacy issue',kind='Delivery',severity=None,owner=self.a,next_action='Private followup',status='Open',evidence=secret,note='Private binding',actor=self.a)
         old.current=hidden;old.save(update_fields=['current'])
-        page=self.client.get(url)
-        self.assertNotContains(page,'LEGACY-PRIVATE')
+        page=api.read(self,url)
+        self.assertNotIn('LEGACY-PRIVATE',str(page))
+        api.read(self,f'{url}/{old.pk}',status=404)
         run=investigate_issues(self.a,self.c.pk,rev(self.c))
         self.assertEqual([f['issue_id'] for f in run.result['findings']],[s.issue_id])
         self.assertTrue(IssueState.objects.filter(pk=hidden.pk,evidence=secret).exists())

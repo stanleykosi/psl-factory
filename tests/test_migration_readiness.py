@@ -88,12 +88,21 @@ class MigrationReadinessTests(TestCase):
    with self.assertRaises(DatabaseError):
     with transaction.atomic():
      with connection.cursor() as cur:cur.execute('UPDATE '+model._meta.db_table+' SET id=id WHERE id=%s',[row.pk])
- def test_agent_and_ui_are_scoped_and_read_only_without_action_grants(self):
-  f=self.f;r,b=bound(f);run=investigate(f['actor'],f['case'].pk);self.assertFalse(run.result['source_body_read']);self.assertFalse(run.result['migration_executed'])
-  self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/migration/";self.assertContains(self.client.get(url),'Migration evidence and AF13 readiness');self.assertEqual(self.client.get(url+f'report/{r.pk}/').status_code,200)
-  Grant.objects.filter(case=f['case'],user=f['actor']).exclude(action__in=['case.read','migration.read']).update(active=False)
-  self.assertContains(self.client.get(url),'Read-only access.');self.assertEqual(self.client.get(url+f'evidence/{f["plan"].pk}/').status_code,403)
-  self.assertNotContains(self.client.get(f"/cases/{f['case'].pk}/"),'synthetic-operator');self.assertEqual(d.package_readiness(f['package'],f['tester'])['status'],'access_required')
+ def test_migration_report_is_distinct_from_source_and_execution_authority(self):
+  from apps.identity.services import require
+  f=self.f;r,b=bound(f)
+  actor,case=f['actor'],f['case']
+  run=investigate(actor,case.pk)
+  self.assertFalse(run.result['source_body_read'])
+  self.assertFalse(run.result['migration_executed'])
+  self.assertEqual(d.report(actor,case.pk,r.pk)['assessment'],r.pk)
+  require(actor,case,'migration.evidence.read')
+  Grant.objects.filter(case=case,user=actor).exclude(action__in=['case.read','migration.read']).update(active=False)
+  d.readable(actor,case)
+  with self.assertRaises(PermissionDenied):require(actor,case,'migration.evidence.read')
+  with self.assertRaises(PermissionDenied):d.observe_inventory(actor,case.pk,f['plan'].pk,rev(case))
+  self.assertNotIn('synthetic-operator',str(d.report(actor,case.pk,r.pk)))
+  self.assertEqual(d.package_readiness(f['package'],f['tester'])['status'],'access_required')
  def test_source_receipt_cannot_be_repackaged_as_general_af13_source(self):
   f=self.f;p=proof(f)
   with self.assertRaises(ValidationError):af.capture_source(f['actor'],f['case'].pk,'leak',p.evidence_id,f['source'].metadata,None)
@@ -104,10 +113,11 @@ class MigrationReadinessTests(TestCase):
   f=self.f;r,b=bound(f);v=copy.deepcopy(f['plan'].payload);v['target_version']='target-v2';d.capture_plan(f['actor'],f['case'].pk,f['plan'].reference,v,f['plan_evidence'].pk,f['package'].pk,predecessor=f['plan'].pk)
   self.assertEqual(d.package_readiness(f['package'],f['actor'])['status'],'stale_or_held')
   with self.assertRaises(ValidationError):d.current_assessment(r)
- def test_ui_successful_typed_inventory_and_assessment_commands(self):
-  f=self.f;self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/migration/"
-  for action in ['inventory','assess']:
-   self.assertEqual(self.client.post(url,{'action':action,'plan':f['plan'].pk,'revision':rev(f['case'])}).status_code,302)
+ def test_migration_inventory_and_assessment_use_the_exact_plan(self):
+  f=self.f
+  for command in (d.observe_inventory,d.assess):
+   row=command(f['actor'],f['case'].pk,f['plan'].pk,rev(f['case']))
+   self.assertEqual(row.plan_id,f['plan'].pk)
   self.assertEqual(MigrationObservation.objects.count(),1);self.assertEqual(MigrationAssessment.objects.count(),1)
  def test_af13_missing_context_and_open_gaps_prevent_ready_review(self):
   f=self.f;v=copy.deepcopy(f['package'].payload);v['manual_fallback']='';v['gaps']=[{'key':'missing-sop','description':'Actual SOP still missing','process_ids':['B13'],'state':'open','evidence_id':None}]
@@ -123,11 +133,20 @@ class MigrationReadinessTests(TestCase):
  def test_plan_cannot_claim_readiness_for_a_broader_af13_package(self):
   f=self.f;v=copy.deepcopy(f['plan'].payload);v['process_ids']=['P15']
   with self.assertRaises(ValidationError):d.capture_plan(f['actor'],f['case'].pk,'narrower-scope',v,f['plan_evidence'].pk,f['package'].pk)
- def test_af13_read_only_ui_hides_ungranted_decision_forms(self):
-  f=self.f;Grant.objects.get_or_create(case=f['case'],user=f['tester'],action='migration.read');self.client.force_login(f['tester']);url=f"/cases/{f['case'].pk}/validation/"
-  # The tester has replay permission, but no source, owner decision or policy authority.
-  response=self.client.get(url);self.assertNotContains(response,'Record owner review or acceptance decision');self.assertNotContains(response,'Draft typed owner, acceptance or SOP policy');self.assertNotContains(response,'Capture procedure or clarification')
-  self.assertEqual(self.client.post(url,{'action':'review','package':f['package'].pk,'kind':'acceptance','verdict':'approve','operation_key':'not-granted','evidence':f['decision_evidence'].pk,'reason':'Cannot grant authority','revision':rev(f['case'])}).status_code,200)
+ def test_replay_authority_cannot_record_owner_decision(self):
+  from tests import current_factory_checks as api
+  f=self.f;Grant.objects.get_or_create(case=f['case'],user=f['tester'],action='migration.read')
+  self.client.force_login(f['tester'])
+  package=f['package']
+  path=f"projects/{f['case'].pk}/validation-intake/{package.pk}"
+  record=api.read(self,path)
+  self.assertFalse(record['status']['production_authorized'])
+  self.assertFalse(record['status']['policy_activated'])
+  before=package.reviews.count()
+  api.send(self,path,{'action':'review','purpose':'acceptance','verdict':'approve',
+           'operation_key':'not-granted','evidence_id':f['decision_evidence'].pk,
+           'reason':'Cannot grant authority','case_revision':rev(f['case'])},status=403)
+  self.assertEqual(package.reviews.count(),before)
  def test_synthetic_execution_receipt_cannot_enter_operational_case(self):
   f=self.f
   from apps.core.models import Case

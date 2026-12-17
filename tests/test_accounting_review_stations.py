@@ -2,7 +2,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from django.urls import reverse
 
 from apps.core.models import Case
 from apps.documents.models import Publication
@@ -11,6 +10,7 @@ from apps.identity.models import Grant
 from apps.policy.services import transition
 from apps.workflows import factory, factory_accounting as accounting
 from apps.workflows.models import FactoryWork, HumanTask
+from tests import current_factory_checks as api
 from tests import railway_accounting_review_stations_seed as sample
 from tests.factory_accounting_helpers import configured
 from tests.finance_analysis_helpers import METRICS, fixture
@@ -28,22 +28,24 @@ class AccountingReviewStationsTests(TestCase):
             self.assertTrue(sample.prepare('setup')['preserved'])
             self.assertTrue(sample.prepare('reviews')['preserved'])
         self.client.force_login(trial)
-        setup=self.client.get(held['work_path'])
-        for text in ('Calculation is held','Statement contract','Business-unit metrics',
-                     'Account-to-business-unit map','Open Finance rules','Reviews · one per part'):
-            self.assertContains(setup,text)
-        self.assertContains(setup,'Not set',count=2)
-        self.assertContains(setup,held['rules'])
-        self.assertContains(setup,'Approved')
-        self.assertNotContains(setup,'Continue eligible accounting work')
-        self.assertNotContains(setup,'shared_opex,100.01')
-        self.assertContains(self.client.get(held['rules']),'Business-unit metrics')
+        def report(station):
+            desk = api.read(self, f'work/{station["work"]}/accounting')
+            self.assertNotIn('shared_opex,100.01', str(desk))
+            return desk
 
-        page=self.client.get(reviews['decision'])
-        for text in ('Trial-balance source','Mapping rules','Allocation rules','Formula rules','Reporting adjustments',
-                     'Prepared output','After calculation','Needs your review'):
-            self.assertContains(page,text)
-        self.assertNotContains(page,'shared_opex,100.01')
+        setup = report(held)
+        self.assertCountEqual(setup['setup_missing'], ['Statement contract', 'Business-unit metrics'])
+        self.assertEqual(held['rules'], '/setup/rules/finance')
+        self.assertFalse(api.row(trial, FactoryWork.objects.get(pk=held['work']))['can_advance'])
+        approved = {item['review_id'] for station in setup['review_stations'] for item in station['subjects']
+                    if item['status'] == 'Approved'}
+        self.assertTrue({held['source_review'], held['mapping_review']} <= approved)
+        stations = {entry['label']: entry['subjects'] for entry in report(reviews)['review_stations']}
+        for name in ('Trial-balance source', 'Mapping rules', 'Allocation rules', 'Formula rules',
+                     'Reporting adjustments', 'Prepared output'):
+            self.assertIn(name, stations)
+        for name in ('Mapping rules', 'Reporting adjustments'):
+            self.assertIn('Needs your review', {row['status'] for row in stations[name]})
         work=FactoryWork.objects.get(pk=reviews['work'])
         tasks=HumanTask.objects.filter(case=work.case,kind='factory_accounting_review',status='open',context__work=work.pk)
 
@@ -51,29 +53,24 @@ class AccountingReviewStationsTests(TestCase):
             return list(tasks.order_by('pk'))
 
         def review(task):
-            self.assertEqual(self.client.post(reviews['decision'],{
-                'action':'claim','task':task.pk,'task_revision':task.revision,
-            }).status_code,302)
+            api.claim(self, task)
             task.refresh_from_db()
             self.assertEqual(task.claimed_by_id,trial.pk)
-            self.assertEqual(self.client.post(reviews['decision'],{
-                'action':'decide','task':task.pk,'task_revision':task.revision,'verdict':'approve',
-                'evidence':reviews['proof'],'reason':'Independent review of this exact synthetic accounting subject.',
-            }).status_code,302)
+            api.decide(self, task, 'approve', reviews['proof'],
+                       'Independent review of this exact synthetic accounting subject.')
 
         pending=open_tasks()
         self.assertEqual({task.context['purpose'] for task in pending},{'mapping','adjustment'})
         self.client.force_login(work.actor)
-        self.assertEqual(self.client.post(reviews['decision'],{
-            'action':'claim','task':pending[0].pk,'task_revision':pending[0].revision,
-        }).status_code,403)
+        api.claim(self, pending[0], status=403)
         self.client.force_login(trial)
         for task in pending:
             review(task)
         factory.run_until_wait(work.pk)
         mapping_and_allocation=open_tasks()
         self.assertIn('allocation',{task.context['purpose'] for task in mapping_and_allocation})
-        self.assertContains(self.client.get(reviews['decision']),'Review the allocation rule')
+        self.assertTrue(any('allocation rule' in task['label'] and task['can_claim']
+                            for task in report(reviews)['tasks']))
         for task in mapping_and_allocation:
             review(task)
         factory.run_until_wait(work.pk)
@@ -87,7 +84,7 @@ class AccountingReviewStationsTests(TestCase):
         unscoped=get_user_model().objects.create_user('unscoped-accounting-reader')
         Grant.objects.create(user=unscoped,case=work.case,action='case.read')
         self.client.force_login(unscoped)
-        self.assertEqual(self.client.get(reviews['decision']).status_code,404)
+        api.read(self, f'work/{work.pk}/accounting', status=404)
 
     def test_v3_missing_statement_contract_preserves_reviewed_formula_and_holds_only_output(self):
         a,c,e,_,_,source,template,_=fixture()

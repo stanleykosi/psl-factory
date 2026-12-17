@@ -70,10 +70,9 @@ class PaymentPolicyImpactTests(TestCase):
         for call in (impact.inspect,investigate):
             with self.assertRaises(PermissionDenied):call(self.f.actor,self.f.case.pk,row.pk)
     def test_choices_route_and_inactive_observer(self):
-        from apps.policy.impact_views import choices
-        from django.urls import reverse
-        f=self.f;self.assertIn(KEY,dict(choices(f.actor,f.case)))
-        self.assertTrue(reverse(adapter.ROUTES[KEY],args=[f.case.pk]))
+        from tests.current_factory_checks import policy_domains
+        f=self.f
+        self.assertIn(KEY, policy_domains(self, f.actor, f.case))
         f.actor.is_active=False;f.actor.save()
         with self.assertRaises(PermissionDenied):adapter.query(self.config,KEY,actor=f.actor)
     def test_cross_case_config_and_row_rejected(self):
@@ -128,7 +127,7 @@ class PaymentPolicyImpactTests(TestCase):
         import json
         from django.contrib.auth import get_user_model
         from apps.agents.policy_impact import investigate
-        from apps.policy.impact_views import choices
+        from tests.current_factory_checks import policy_domains
         row=self.capture();f=self.f
         reviewer=get_user_model().objects.create_user(username='impact795-reviewer')
         Grant.objects.bulk_create([Grant(case=f.case,user=reviewer,action=g.action) for g in Grant.objects.filter(case=f.case,user=f.actor)])
@@ -148,7 +147,7 @@ class PaymentPolicyImpactTests(TestCase):
         for action in ('payment.read','finance.read','delivery.read'):
             grant=Grant.objects.get(case=f.case,user=reviewer,action=action)
             grant.active=False;grant.save()
-            self.assertNotIn(KEY,dict(choices(reviewer,f.case)))
+            self.assertNotIn(KEY, policy_domains(self, reviewer, f.case))
             for call in (impact.inspect,investigate):
                 with self.assertRaises(PermissionDenied):call(reviewer,f.case.pk,row.pk)
             grant.active=True;grant.save()

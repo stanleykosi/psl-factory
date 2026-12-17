@@ -103,14 +103,31 @@ class PartnerTests(TestCase):
         self.assertEqual(BillingUsage.objects.count(),0);self.assertEqual(PartnerMeterClaim.objects.count(),0)
     def test_source_revision_or_withdrawn_review_holds_pending_delivery(self):
         r=report(self.a,self.c);review(self.fin,self.c,r);j=domain.reserve(self.a,self.c.pk,r.pk,'PM',rev(self.c));capture(self.a,self.c,'activity');partner_delivery.run_once();j.refresh_from_db();self.assertEqual(j.status,'held');self.assertEqual(PartnerFinanceReceipt.objects.count(),0)
-    def test_private_finance_inbox_requires_current_receive_and_finance_read(self):
-        receipt=delivered(self.a,self.c,self.fin,report(self.a,self.c));self.client.force_login(self.fin);url='/finance/partner-activity/inbox/';self.assertContains(self.client.get(url),'Receipt #')
-        response=self.client.get(url);self.assertContains(response,'Active kinds: use');self.assertContains(response,'Excluded kinds: test');self.assertContains(response,'Period timezone: Africa/Lagos');self.assertContains(response,'Source extracted:');self.assertNotContains(response,'user-1');self.assertNotContains(response,'event-1');self.assertNotContains(response,'synthetic-admin')
-        Grant.objects.filter(case=self.c,user=self.fin,action='finance.read').update(active=False);self.assertNotContains(self.client.get(url),'Receipt #')
+    def test_private_finance_delivery_rechecks_receive_and_finance_read(self):
+        r=report(self.a,self.c)
+        receipt=delivered(self.a,self.c,self.fin,r)
+        self.assertEqual(receipt.recipient_id,self.fin.pk)
+        self.assertEqual(receipt.payload,domain.finance_intent(self.a,r,'PM')['public'])
+        for label in ('user-1','event-1','synthetic-admin'):
+            self.assertNotIn(label,json.dumps(receipt.payload))
+        for grant in ('finance.read','partner.finance.receive'):
+            permission=Grant.objects.filter(case=self.c,user=self.fin,action=grant)
+            permission.update(active=False)
+            with self.assertRaises(PermissionDenied):domain.finance_intent(self.a,r,'PM')
+            permission.update(active=True)
+        self.assertEqual(PartnerFinanceReceipt.objects.count(),1)
+
     def test_receipt_metric_statement_uses_pinned_historical_policy(self):
-        delivered(self.a,self.c,self.fin,report(self.a,self.c));policy(self.a,self.c,ACTIVITY,dict(self.f['activity'],active_kinds=['login']))
-        self.client.force_login(self.fin);response=self.client.get('/finance/partner-activity/inbox/')
-        self.assertContains(response,'Active kinds: use');self.assertNotContains(response,'Active kinds: login')
+        from apps.policy.models import Configuration
+        from apps.policy.services import reference_values
+        receipt=delivered(self.a,self.c,self.fin,report(self.a,self.c))
+        policy(self.a,self.c,ACTIVITY,dict(self.f['activity'],active_kinds=['login']))
+        original=Configuration.objects.get(pk=receipt.report.snapshot['policy'],case=self.c,component=ACTIVITY)
+        rule=reference_values(original)[0]
+        self.assertEqual(rule['active_kinds'],['use'])
+        self.assertEqual(rule['excluded_kinds'],['test'])
+        self.assertEqual(rule['timezone'],'Africa/Lagos')
+        self.assertEqual(domain.rule(self.c,ACTIVITY)[1][0]['active_kinds'],['login'])
     def test_superuser_flag_does_not_appoint_stage_or_agreement_authority(self):
         self.fin.is_superuser=True;self.fin.save();r=capture(self.a,self.c,'agreement')
         with self.assertRaises(PermissionDenied):terms(self.fin,self.c,r)
@@ -135,27 +152,35 @@ class PartnerTests(TestCase):
     def test_agent_cites_facts_and_has_no_completion_notice_or_financial_tools(self):
         capture(self.a,self.c,'agreement');capture(self.a,self.c,'onboarding');report(self.a,self.c);r=investigate(self.a,self.c.pk,rev(self.c))
         self.assertEqual(len(r.result['citations']),3);self.assertFalse(r.result['invoice_created']);self.assertFalse(r.result['renewal_executed']);self.assertFalse(r.result['onboarding_completed'])
-    def test_staff_forms_and_typed_policy_draft_lifecycle(self):
-        r=capture(self.a,self.c,'activity');self.client.force_login(self.a);url=f'/cases/{self.c.pk}/partners/'
-        response=self.client.post(url,{'action':'report','revision':rev(self.c),'record':r.pk});self.assertEqual(response.status_code,302)
-        self.assertContains(self.client.get(url),'Active users')
-        e=evidence(self.a,self.c,'policy_decision','Synthetic draft from staff form')
-        response=self.client.post(url,{'action':'policy','revision':rev(self.c),'component':STAGES,'content':json.dumps(self.f['stages']),'evidence':e.pk,'effective_from':timezone.now().isoformat()});self.assertEqual(response.status_code,302)
+    def test_activity_report_and_typed_policy_draft_lifecycle(self):
+        from apps.policy.partner_drafts import draft_partner_policy
+        r=capture(self.a,self.c,'activity')
+        calculated=domain.build_report(self.a,self.c.pk,r.pk,rev(self.c))
+        self.assertEqual(calculated.result['rows'][0]['active_users'],2)
+        e=evidence(self.a,self.c,'policy_decision','Synthetic stage draft')
+        draft_partner_policy(self.a,self.c.pk,STAGES,self.f['stages'],e.pk,timezone.now())
         from apps.policy.models import Configuration
         c=Configuration.objects.filter(case=self.c,component=STAGES).order_by('-pk').first();transition(self.a,c.pk,'validated');transition(self.a,c.pk,'active')
-    def test_staff_review_handoff_and_finance_import_forms(self):
-        url=f'/cases/{self.c.pk}/partners/'
-        def post(person,action,**values):
-            self.client.force_login(person);response=self.client.post(url,dict(action=action,revision=rev(self.c),**values));self.assertEqual(response.status_code,302,response.content[:300])
-        a=capture(self.a,self.c,'agreement');e=evidence(self.a,self.c,'partner_decision','Synthetic actual owner review')
-        post(self.a,'agreement',record=a.pk,purpose='terms',verdict='approve',role='PM',evidence=e.pk,reason='Explicit synthetic clause validation')
-        post(self.a,'followup',record=a.pk,source_key='notice_on',owner_id=self.a.pk,due_at=timezone.now().isoformat(),role='PM',evidence=e.pk,reason='Owned internal notice review')
-        o=capture(self.a,self.c,'onboarding');stage_e=evidence(self.a,self.c,'partner_stage','Actual entry');doc=evidence(self.a,self.c,'document','Actual source document')
-        post(self.a,'stage',record=o.pk,operation='enter',stage='review',occurred_at=(timezone.now()-timedelta(hours=2)).isoformat(),role='PM',evidence=stage_e.pk,required_evidence_ids=json.dumps([doc.pk]))
-        r=report(self.a,self.c);proof=evidence(self.fin,self.c,'partner_decision','Finance review')
-        post(self.fin,'review',report=r.pk,role='Finance',verdict='approve',evidence=proof.pk);post(self.a,'reserve',report=r.pk,role='PM');partner_delivery.run_once();receipt=PartnerFinanceReceipt.objects.get()
-        post(self.fin,'import',receipt=receipt.pk,role='Finance',evidence=proof.pk);post(self.a,'investigate')
-        self.assertContains(self.client.get(url),'Meter acceptance');self.assertContains(self.client.get(url),'Cited partner investigation');self.assertContains(self.client.get(url),'Current approval')
+    def test_review_handoff_and_finance_import_with_agent_lineage(self):
+        a,c=self.a,self.c
+        agreement=capture(a,c,'agreement')
+        proof=evidence(a,c,'partner_decision','Synthetic actual owner review')
+        domain.decide_agreement(a,c.pk,agreement.pk,'terms','approve','PM',proof.pk,'Synthetic clause validation',rev(c))
+        notice=domain.followup(a,c.pk,agreement.pk,'notice_on',a.pk,timezone.now().isoformat(),'PM',proof.pk,'Owned notice review',rev(c))
+        onboarding=capture(a,c,'onboarding')
+        stage_proof=evidence(a,c,'partner_stage','Actual entry')
+        doc=evidence(a,c,'document','Actual source document')
+        domain.transition_stage(a,c.pk,onboarding.pk,'enter','review',(timezone.now()-timedelta(hours=2)).isoformat(),
+                                'PM',stage_proof.pk,[doc.pk],rev(c))
+        r=report(a,c)
+        receipt=delivered(a,c,self.fin,r)
+        proof=evidence(self.fin,c,'partner_decision','Finance review')
+        accepted=domain.import_finance_usage(self.fin,c.pk,receipt.pk,'Finance',proof.pk,rev(c))
+        findings=investigate(a,c.pk,rev(c)).result
+        self.assertEqual(findings['handoff_lineage'][0]['meter_acceptance'],accepted.pk)
+        self.assertEqual(findings['owned_followups'][0]['followup'],notice.pk)
+        self.assertTrue(findings['citations'])
+        self.assertFalse(findings['invoice_created'])
     def test_meter_import_connects_to_real_finance_pricing_without_issuing_invoice(self):
         receipt=delivered(self.a,self.c,self.fin,report(self.a,self.c));e=evidence(self.fin,self.c,'partner_decision','Exact meter acceptance');accepted=domain.import_finance_usage(self.fin,self.c.pk,receipt.pk,'Finance',e.pk,rev(self.c))
         from apps.finance import billing

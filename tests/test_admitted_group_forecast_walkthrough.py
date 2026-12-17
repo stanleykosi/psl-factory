@@ -14,6 +14,7 @@ from apps.policy.services import active_component, transition
 from apps.workflows import factory, factory_forecast as flow
 from apps.workflows.models import FactoryWork
 from tests import railway_admitted_group_forecast_seed as seed, railway_admitted_schedule_seed as admission_seed
+from tests import current_factory_checks as api
 from tests.helpers import rev
 from tests.railway_batch_walkthrough_seed import PREVIEW_PROJECT
 from tests.test_staff_profiles import configured
@@ -43,54 +44,58 @@ class AdmittedGroupForecastWalkthroughTests(TestCase):
         self.assertFalse(old.version.reviews.exists())
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())
         self.assertEqual(old.version.created_by_id, maker.pk)
-        decision_path = sample['decision_path']
+        decision_path = f'work/{work.pk}/forecast'
+
+        def history():
+            result = api.read(self, f'work/{work.pk}/history', query={'kind': 'decision'})
+            self.assertIsNone(result['next_before'])
+            return result['items']
 
         returned_reason = 'Remove the expected date before this sample report is shared with the group.'
         approval_reason = 'The narrowed report and its exact recipient are approved.'
 
-        def review_fields(verdict, version_id):
-            return {'action': 'group_review', 'work_revision': work.revision, 'revision': rev(case),
-                    'selected_scenario': sample['selection']['scenario_id'], 'version': version_id,
-                    'role': 'Finance', 'verdict': verdict, 'reason': returned_reason if verdict == 'return' else approval_reason}
+        def review(verdict, version_id, status=201):
+            return api.send(self, decision_path, {
+                'action': 'group_review', **api.versions(work), 'scenario_id': sample['selection']['scenario_id'],
+                'version_id': version_id, 'role': 'Finance', 'verdict': verdict,
+                'reason': returned_reason if verdict == 'return' else approval_reason,
+            }, status=status)
 
         self.client.force_login(maker)
-        self.assertEqual(self.client.post(decision_path, review_fields('approve', old.version_id)).status_code, 403)
+        review('approve', old.version_id, status=403)
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(decision_path), 'Exact group disclosure decision')
-        self.assertRedirects(self.client.post(decision_path, review_fields('return', old.version_id)), decision_path,
-                             fetch_redirect_response=False)
-        self.assertEqual(ControlledReview.objects.get(version=old.version).verdict, 'return')
-        returned = self.client.get(decision_path)
-        self.assertContains(returned, 'Returned for correction')
-        self.assertContains(returned, returned_reason)
-        self.assertEqual(returned.context['group_decisions']['current']['version'], old.version_id)
-        self.assertIn('no-store', returned['Cache-Control'])
-
+        self.assertEqual(api.read(self, decision_path)['version_id'], old.version_id)
+        review('return', old.version_id)
+        original = ControlledReview.objects.get(version=old.version)
+        self.assertEqual(original.verdict, 'return')
+        returned, = history()
+        self.assertEqual((returned['entry_id'], returned['status'], returned['reason']),
+                         (original.pk, 'return', returned_reason))
         observer = get_user_model().objects.create_user('sample-forecast-work-reader')
         Grant.objects.bulk_create([Grant(case=case, user=observer, action=action) for action in
                                    ('case.read', 'factory.read', 'finance.read', 'document.review_controlled')])
         self.client.force_login(observer)
         with CaptureQueriesContext(connection) as observed:
-            self.assertNotContains(self.client.get(decision_path), returned_reason)
+            self.assertEqual(history(), [])
         self.assertFalse(any('"documents_controlledreview"."note"' in query['sql'] for query in observed))
 
         self.client.force_login(maker)
-        self.assertContains(self.client.get(decision_path), returned_reason)
+        self.assertEqual(history()[0]['reason'], returned_reason)
         for holder, permission in ((reviewer, 'document.review_controlled'), (maker, 'finance.forecast.capture')):
             grant = Grant.objects.get(case=case, user=holder, action=permission)
             Grant.objects.filter(pk=grant.pk).update(active=False)
             try:
                 with CaptureQueriesContext(connection) as observed:
-                    self.assertNotContains(self.client.get(decision_path), returned_reason)
+                    self.assertEqual(history(), [])
                 self.assertFalse(any('"documents_controlledreview"."note"' in query['sql'] for query in observed))
             finally:
                 Grant.objects.filter(pk=grant.pk).update(active=True)
-        disclosure = {'action': 'group_rules', 'work_revision': work.revision, 'case_revision': rev(case),
-            'base_configuration': sample['configuration'], 'rows': ['receipt-1'], 'fields': ['kind', 'residual'],
-            'metadata': ['currency', 'basis', 'as_of'], 'recipients': [sample['recipient']], 'reviewer_roles': ['Finance'],
-            'publisher_roles': ['Finance'], 'allow_preparer_review': 'no', 'oracle': sample['corrected_oracle'],
-            'decision': sample['decision'], 'effective_from': timezone.now().isoformat()}
-        self.assertRedirects(self.client.post(decision_path, disclosure), decision_path, fetch_redirect_response=False)
+        disclosure = {**api.versions(work), 'run_id': sample['run'], 'base_configuration': sample['configuration'],
+            'rows': ['receipt-1'], 'fields': ['kind', 'residual'], 'metadata': ['currency', 'basis', 'as_of'],
+            'recipients': [sample['recipient']], 'reviewer_roles': ['Finance'], 'publisher_roles': ['Finance'],
+            'allow_preparer_review': False, 'oracle': sample['corrected_oracle'], 'decision': sample['decision'],
+            'effective_from': timezone.now().isoformat()}
+        api.send(self, decision_path + '/disclosure', disclosure, status=201)
         successor = Configuration.objects.filter(case=case, component='D10.audience_projection_rules').latest('pk')
         self.assertEqual(active_component('D10.audience_projection_rules', case).pk, sample['configuration'])
         transition(reviewer, successor.pk, 'validated')
@@ -105,12 +110,10 @@ class AdmittedGroupForecastWalkthroughTests(TestCase):
         self.assertFalse(fresh.version.reviews.exists())
 
         self.client.force_login(reviewer)
-        waiting = self.client.get(decision_path)
-        self.assertContains(waiting, 'Earlier group forecast decisions')
-        self.assertContains(waiting, returned_reason)
-        self.assertIsNone(waiting.context['group_decisions']['current'])
-        self.assertRedirects(self.client.post(decision_path, review_fields('approve', fresh.version_id)), decision_path,
-                             fetch_redirect_response=False)
+        previous, = history()
+        self.assertEqual((previous['entry_id'], previous['station'], previous['reason']),
+                         (original.pk, 'Earlier group forecast', returned_reason))
+        review('approve', fresh.version_id)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
@@ -118,8 +121,8 @@ class AdmittedGroupForecastWalkthroughTests(TestCase):
         self.assertEqual((receipt.publication.version_id, receipt.recipient_id), (fresh.version_id, sample['recipient']))
         self.assertEqual(old.version.reviews.get().verdict, 'return')
         with CaptureQueriesContext(connection) as observed:
-            readback = self.client.get(decision_path)
-        self.assertContains(readback, approval_reason)
-        self.assertEqual(readback.context['group_decisions']['current']['version'], fresh.version_id)
-        self.assertEqual([decision['version'] for decision in readback.context['group_decisions']['history']], [old.version_id])
+            current, prior = history()
+        self.assertEqual((current['entry_id'], current['station'], current['status'], current['reason']),
+                         (fresh.version.reviews.get().pk, 'Group forecast', 'approve', approval_reason))
+        self.assertEqual(prior, previous)
         self.assertTrue(any('"documents_controlledreview"' in query['sql'] and 'LIMIT 12' in query['sql'] for query in observed))

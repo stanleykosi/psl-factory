@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -150,8 +149,8 @@ def prepare():
     review = CostingProposalDecision.objects.filter(proposal=proposed).first()
     if review and (review.actor_id != trial.pk or review.evidence_id != data['trial_proof'] or review.verdict != 'confirm'):
         raise RuntimeError('Preserve the separate Trial confirmation with its exact prepared proof.')
-    url = reverse('costing_proposal', args=[case.pk, proposed.pk])
-    return {**data, 'case': str(case.pk), 'url': url, 'comparison': f"{url}?proposed_examples={data['example_proof']}",
+    url = f'/api/v1/projects/{case.pk}/costing/proposals/{proposed.pk}'
+    return {**data, 'case': str(case.pk), 'url': url, 'comparison': f"{url}?proposed_evidence_id={data['example_proof']}",
             'decision': review.pk if review else None, 'preserved': not created}
 
 

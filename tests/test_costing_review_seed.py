@@ -26,30 +26,30 @@ class CostingReviewFixtureTests(TestCase):
         proof = Evidence.objects.get(pk=data['example_proof'])
         self.assertEqual(proof.created_by_id, data['oracle_owner'])
         self.assertNotEqual(proof.created_by_id, self.trial.pk)
-        default = self.client.get(data['url'])
-        self.assertContains(default, 'Compare proposed examples')
-        self.assertContains(default, 'Sample independent version 2 examples')
-        normal = default.context['selected_example']
+        default = self.client.get(data['url']).json()
+        self.assertIn('confirm', default['verdicts'])
+        self.assertIn(proof.pk, [item['id'] for item in default['proposed_examples']])
+        examples = {row['key']: row for row in self.client.get(data['comparison']).json()['comparison']}
+        normal = examples['normal']
         self.assertFalse(normal['before_matches'])
         self.assertTrue(normal['after_matches'])
-        self.assertEqual((normal['before']['values'][0]['value'], normal['after']['values'][0]['value'],
-                          normal['expected']['values'][0]['value']), ('20.00', '24.00', '24.00'))
-        cases = self.client.get(data['comparison'] + '&example=rounding')
-        self.assertContains(cases, '1.21')
-        self.assertTrue(cases.context['selected_example']['after_matches'])
-        unknown = self.client.get(data['comparison'] + '&example=unknown')
-        self.assertEqual(unknown.context['selected_example']['after']['status'], 'held')
-        self.assertIsNone(unknown.context['selected_example']['after']['values'][0]['value'])
-        self.assertTrue(unknown.context['selected_example']['after_matches'])
-        original = self.client.get(data['url'], {'examples': data['oracle']}).context['selected_example']
-        self.assertEqual(original['expected']['values'][0]['value'], '20.00')
-        self.assertFalse(original['after_matches'])
+        self.assertEqual((normal['before'][0]['value'], normal['after'][0]['value']), ('20.00', '24.00'))
+        self.assertEqual(examples['rounding']['after'][0]['value'], '1.21')
+        self.assertTrue(examples['rounding']['after_matches'])
+        self.assertIsNone(examples['unknown']['after'][0]['value'])
+        self.assertTrue(examples['unknown']['after_matches'])
+        original = self.client.get(data['url'], {'oracle_id': data['oracle']}).json()['comparison']
+        initial = next(item for item in original if item['key'] == 'normal')
+        self.assertTrue(initial['before_matches'])
+        self.assertFalse(initial['after_matches'])
 
-        self.assertRedirects(self.client.post(data['url'], {'revision': rev(self.case), 'verdict': 'confirm',
-            'note': 'SAMPLE checked all independent matches', 'evidence': data['trial_proof']}), data['url'])
-        reviewed = self.client.get(data['url'])
-        self.assertContains(reviewed, 'SAMPLE checked all independent matches')
-        self.assertNotContains(reviewed, 'is active for new calculations')
+        response = self.client.post(data['url'], {'revision': rev(self.case), 'verdict': 'confirm',
+            'reason': 'SAMPLE checked all independent matches', 'evidence_id': data['trial_proof']},
+            content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        reviewed = self.client.get(data['url']).json()
+        self.assertEqual(reviewed['recorded_verdict'], 'confirm')
+        self.assertFalse(reviewed['active_successor'])
         confirmed = CostingProposalDecision.objects.get(proposal_id=data['proposal'], actor=self.trial)
         self.assertFalse(CostingOracle.objects.filter(rule=confirmed.rule).exists())
         activation = activate_reviewed()
@@ -58,7 +58,7 @@ class CostingReviewFixtureTests(TestCase):
         self.assertEqual(CostingOracle.objects.get(rule=confirmed.rule).evidence_id, proof.pk)
         self.assertEqual(CostingRun.objects.get(pk=activation['new_run']).result['values'][0]['value'], '24.00')
         self.assertEqual(CostingRun.objects.get(pk=data['old_run']).result['values'][0]['value'], '20.00')
-        self.assertContains(self.client.get(data['url']), 'Version 2 is active for new calculations')
+        self.assertTrue(self.client.get(data['url']).json()['active_successor'])
         self.assertTrue(activate_reviewed()['activation_preserved'])
 
     def test_only_current_independent_author_is_eligible_to_supply_the_proposal_examples(self):
@@ -66,10 +66,11 @@ class CostingReviewFixtureTests(TestCase):
         maker = get_user_model().objects.get(pk=data['maker'])
         proof = Evidence.objects.get(pk=data['example_proof'])
         wrong_actor = supplied(maker, self.case, 'p14_oracle', proof.body, 'same-payload-wrong-author')
-        self.assertEqual(self.client.get(data['url'], {'proposed_examples': wrong_actor.pk}).status_code, 404)
+        self.assertEqual(self.client.get(data['url'], {'proposed_evidence_id': wrong_actor.pk}).status_code, 404)
         Grant.objects.filter(case=self.case, user_id=data['oracle_owner'], action='costing.oracle.review').update(active=False)
         self.assertEqual(self.client.get(data['comparison']).status_code, 404)
-        default = self.client.get(data['url'])
-        self.assertNotContains(default, 'Sample independent version 2 examples')
-        self.assertContains(default, 'Differs from expected result')
+        default = self.client.get(data['url']).json()
+        self.assertEqual(default['proposed_examples'], [])
+        original = self.client.get(data['url'], {'oracle_id': data['oracle']}).json()['comparison']
+        self.assertTrue(any(not item['after_matches'] for item in original))
         self.assertFalse(CostingProposalDecision.objects.filter(proposal_id=data['proposal']).exists())

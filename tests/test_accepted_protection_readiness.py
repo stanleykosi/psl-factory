@@ -21,14 +21,17 @@ from adapters.accepted_protection_readiness import AcceptedProtectionReadinessAd
 from adapters.readiness import ReadinessAdapter
 from adapters.operator_protection import NativeMetadataProtectionAdapter
 from .accepted_protection_operations_helpers import fixture,plan
-from .operator_helpers import evidence,provision_test_database
+from .operator_helpers import evidence, operator_scratch, provision_test_database
 from .readiness_helpers import endpoint,policy
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
 class AcceptedProtectionReadinessTests(TestCase):
  @classmethod
  def setUpTestData(cls):
-  cls.enterClassContext(endpoint());provision_test_database();cls.root=Path(cls.enterClassContext(TemporaryDirectory(prefix='af13-native-',dir=settings.BASE_DIR/'.runtime')));cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root))
+  cls.enterClassContext(endpoint())
+  provision_test_database()
+  cls.root=Path(cls.enterClassContext(operator_scratch('af13-native-')))
+  cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root))
   f=fixture('af13-native');plan(f);j=ow.reserve(f['actor'],f['case'].pk,f['plan'].pk,'export');lease=ow.claim();assert lease[0]==j.pk;value=ow.dispatch(*lease,NativeMetadataProtectionAdapter());ow.finish(*lease,'confirmed',value);f['export']=j;f['artifact']=RecoveryArtifact.objects.get(job=j);f['backup']=ow.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',f['artifact'].pk)
   f['contract_evidence']=evidence(f,'integration_contract');f['review_evidence']=evidence(f,'integration_review');f['selection_evidence']=evidence(f,'integration_selection')
   f['contract']=r.capture(f['actor'],f['case'].pk,'af13-native',f['file_payload'],f['contract_evidence'].pk,native_accepted_protection_job=f['backup'].pk)

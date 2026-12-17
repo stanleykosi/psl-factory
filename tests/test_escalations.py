@@ -60,7 +60,9 @@ class EscalationTests(TestCase):
         pub=publish(a,c,r,self.t)
         receipt=PublicationReceipt.objects.get(publication=pub)
         self.assertEqual(receipt.recipient_id,self.recipient.pk)
-        self.assertEqual(receipt.payload['sections'][0]['text'],'Issue ESC-001, Blocking dependency: escalation to the client is requested.')
+        opening=receipt.payload['sections'][0]['text']
+        self.assertEqual(opening,f'Hello,\n\nWe are writing to you about one thing on {c.title}: Blocking dependency.')
+        self.assertNotIn('ESC-001',opening)
         self.assertEqual(Publication.objects.count(),1)
         self.assertEqual(timing(p)['clock_status'],'UNCONFIGURED')
 
@@ -249,17 +251,26 @@ class EscalationTests(TestCase):
         with self.assertRaises(ValidationError):scan_profile(a,c.pk,p.pk,timezone.now()+timedelta(days=5))
         self.assertFalse(EscalationSignal.objects.filter(profile=p).exists())
 
-    def test_real_staff_profile_request_decision_and_draft_forms(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/escalations/'
-        self.assertEqual(self.client.post(url,{'action':'profile','revision':rev(self.c),'state':self.state.pk,'classification':'client_dependent',
-            'timeline_impact':'2','evidence':self.source.pk,'note':'Staff impact evidence'}).status_code,302)
-        p=EscalationProfile.objects.get()
-        self.assertEqual(self.client.post(url,{'action':'request','revision':rev(self.c),'profile':p.pk,'direction':'escalate','target':'Client','evidence':self.source.pk,'note':'Please investigate'}).status_code,302)
-        r=EscalationRequest.objects.get()
-        self.assertEqual(self.client.post(url,{'action':'decision','revision':rev(self.c),'request':r.pk,'role':'PMO Lead','verdict':'approve','note':'Human source decision'}).status_code,302)
-        self.assertEqual(self.client.post(url,{'action':'draft','revision':rev(self.c),'request':r.pk,'template':self.t.pk}).status_code,302)
-        self.assertContains(self.client.get(url),'Request #')
-        self.assertContains(self.client.get(f'/cases/{self.c.pk}/issues/'),'Escalation decisions')
+    def test_staff_register_request_and_independent_decision_then_draft(self):
+        from tests import current_factory_checks as api
+        self.client.force_login(self.a)
+        base = f'projects/{self.c.pk}/escalation-register'
+        url = '/api/v1/' + base
+        source = api.send(self, base, {
+            'action': 'classify', 'revision': rev(self.c), 'issue_id': self.state.issue_id, 'state_id': self.state.pk,
+            'classification': 'client_dependent', 'timeline_impact': True, 'trigger_at': None,
+            'evidence_id': self.source.pk, 'note': 'Staff impact evidence',
+        }, status=201)
+        request = api.send(self, base, {
+            'action': 'request', 'revision': source['revision'], 'profile_id': source['id'], 'direction': 'escalate',
+            'target': 'Client', 'evidence_id': self.source.pk, 'note': 'Please investigate',
+        }, status=201)
+        r = EscalationRequest.objects.get(pk=request['id'])
+        decide_escalation(self.a, self.c.pk, r.pk, 'Head of PMO', 'approve', 'Human source decision', rev(self.c))
+        draft = draft_escalation(self.a, self.c.pk, r.pk, self.t.pk, rev(self.c))
+        self.assertIsNotNone(draft.pk)
+        self.assertEqual(api.read(self, f'{base}/{r.pk}')['id'], r.pk)
+        self.assertIn(r.pk, [item['id'] for item in api.read(self, base)['requests']])
         admin=get_user_model().objects.create_superuser('admin','admin@example.test','test-only')
         self.client.force_login(admin);self.assertEqual(self.client.get(url).status_code,404)
 

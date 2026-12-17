@@ -4,7 +4,6 @@ import os
 from uuid import UUID
 
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
@@ -87,8 +86,8 @@ def prepare():
     return {**data, 'case': str(case.pk), 'maker': maker.pk, 'hr': actor.pk,
             'decision': decision.pk if decision else None,
             'finance_receipt': contract.records.filter(kind='receipt', snapshot=successor, actor=maker).exists(),
-            'decision_path': reverse('design_hr_payroll_correction', args=[case.pk, link.pk]),
-            'receipt_path': reverse('hrfinance', args=[case.pk])}
+            'decision_path': f'/finance/payroll/corrections/{case.pk}',
+            'receipt_path': f'/projects/{case.pk}/payroll'}
 
 
 def run():

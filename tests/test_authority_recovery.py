@@ -171,9 +171,12 @@ class AuthorityRecoveryTests(RecoveryFixture,TestCase):
 
     def test_ui_agent_scope_stale_and_admin_cannot_grant_authority(self):
         outcome=self.outcome(self.authorized());self.recovery_policy();self.client.force_login(self.actor)
-        url=f'/cases/{self.case.pk}/authority/'
-        self.assertContains(self.client.get(url),'Historical authority and Emergency follow-up')
-        self.assertEqual(self.client.post(url,{'action':'request','kind':'emergency_outcome','target':outcome.pk,'evidence':self.decision.pk,'note':'UI request','revision':rev(self.case)}).status_code,302)
+        url = f'/api/v1/projects/{self.case.pk}/authority-recoveries'
+        self.assertEqual(self.client.get(url).status_code, 200)
+        response = self.client.post(url, {'action': 'request', 'kind': 'emergency_outcome', 'target_id': outcome.pk,
+                                         'evidence_id': self.decision.pk, 'note': 'Review outcome authority',
+                                         'revision': rev(self.case)}, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
         r=AuthorityRecoveryRequest.objects.get();run=investigate_recovery(self.actor,self.case.pk,r.pk,rev(self.case))
         self.assertFalse(run.result['approval_granted']);self.assertIn(outcome.evidence_id,run.result['source_evidence_ids'])
         with self.assertRaises(ValidationError):decide_recovery(self.actor,self.case.pk,r.pk,'PMO Lead','approve',self.decision.pk,'Stale',rev(self.case)-1)

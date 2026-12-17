@@ -29,10 +29,8 @@ class HandoverCurrentDocumentTests(DeliveryFixture,TestCase):
         for status in ['gaps','received']:
             with self.assertRaisesMessage(ValidationError,'newer document revision'):
                 acknowledge_handover(self.actor,self.case.pk,self.d.pk,receipt.pk,status,self.e['requirements'].pk,'Cannot acknowledge obsolete package',rev(self.case))
-        self.client.force_login(self.actor)
-        response=self.client.post(f'/cases/{self.case.pk}/delivery/',{'action':'handover','revision':rev(self.case),'dossier':self.d.pk,
-            'receipt':receipt.pk,'status':'received','evidence':self.e['requirements'].pk,'note':'Obsolete package remains blocked'})
-        self.assertContains(response,'newer document revision');self.assertEqual(DeliveryRecord.objects.filter(dossier=self.d,kind='handover').count(),1)
+        # Both native acknowledgement paths above must leave the original receipt untouched.
+        self.assertEqual(DeliveryRecord.objects.filter(dossier=self.d,kind='handover').count(),1)
         self.assertTrue(DeliveryRecord.objects.filter(pk=gap.pk,data__status='gaps').exists());self.assertTrue(PublicationReceipt.objects.filter(pk=receipt.pk).exists())
         successor=draft_delivery_document(self.actor,self.case.pk,self.d.pk,'handover',self.t.pk,data,rev(self.case));new_receipt=self.publish(successor)
         received=acknowledge_handover(self.actor,self.case.pk,self.d.pk,new_receipt.pk,'received',self.e['requirements'].pk,'Current exact package received',rev(self.case))

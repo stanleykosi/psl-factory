@@ -89,8 +89,8 @@ class ForecastContinuationTests(TestCase):
         with patch('django.utils.timezone.localdate',return_value=date(2026,10,1)):
             review(self.a,self.c,r);agent=investigate(self.a,self.c.pk,r.pk,rev(self.c))
             self.assertTrue(agent.result['assumptions'][0]['provenance']['continued_review_required'])
-            self.client.force_login(self.a);response=self.client.get(f'/cases/{self.c.pk}/finance/forecast/')
-            self.assertContains(response,'Continued review');self.assertEqual(response['Cache-Control'],'no-store')
+            self.assertEqual(forecast.approved(r).run_id,r.pk)
+            self.assertTrue(r.result['items'][0]['provenance']['continued_review_required'])
             t,_=publication(self.a,self.c);v=forecast_documents.draft(self.a,self.c.pk,r.pk,t.pk,'management',rev(self.c))
             projected=json.loads(v.fields['financial_metrics']['text'])
             self.assertEqual(projected['continuation']['label'],'continued_review_uncertainty')
@@ -221,4 +221,6 @@ class ForecastContinuationTests(TestCase):
         for secret in ['PRIVATE_ITEM','PRIVATE_SOURCE','PRIVATE_OWNER','7331','receipt-1','original_evidence_id']:
             self.assertNotIn(secret,text)
         self.assertFalse(Grant.objects.filter(user=reader,action='finance.read').exists())
-        self.client.force_login(reader);self.assertContains(self.client.get('/documents/inbox/'),'continued_review_uncertainty')
+        group_forecast.recipient_access(reader, receipt)
+        Grant.objects.filter(case=self.c,user=reader,action='document.receive:group').update(active=False)
+        with self.assertRaises(PermissionDenied):group_forecast.recipient_access(reader,receipt)

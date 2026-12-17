@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import add_evidence, event
@@ -72,9 +71,9 @@ def prepare(invitation_id, user_id, *, hosted=False):
     if (not version or version.pk != data['version'] or version.payload_sha256 != data['version_sha256']
             or task.status not in ('open', 'returned') or Publication.objects.filter(version=version).exists()):
         raise RuntimeError('Preserve the current controlled review or its recorded Return.')
-    return {**data, 'case': str(case.pk), 'work_path': reverse('factory_detail', args=[work.pk]),
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'readback_path': reverse('design_document_review', args=[case.pk, version.pk]),
+    return {**data, 'case': str(case.pk), 'work_path': f'/work/{work.pk}',
+            'decision_path': f'/work/{work.pk}/decide',
+            'readback_path': f'/projects/{case.pk}/documents/{version.pk}',
             'note': NOTE, 'preserved': not created}
 
 

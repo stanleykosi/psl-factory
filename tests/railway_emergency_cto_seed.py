@@ -5,7 +5,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -93,8 +92,8 @@ def prepare(viewer):
     if saved.data['operator'] != viewer.pk:
         raise RuntimeError('Preserve the original synthetic technology decision scope.')
     return {
-        **saved.data, 'case': str(case.pk), 'decision': reverse('factory_invoice_decision', args=[saved.data['work']]),
-        'response': reverse('factory_work_response', args=[saved.data['work']]), 'preserved': not created,
+        **saved.data, 'case': str(case.pk), 'decision': f"/work/{saved.data['work']}/decide",
+        'response': f"/work/{saved.data['work']}/respond", 'preserved': not created,
     }
 
 

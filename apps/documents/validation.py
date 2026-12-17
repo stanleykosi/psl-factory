@@ -294,9 +294,11 @@ def position(p,actor=None):
 @transaction.atomic
 @evaluation.evaluated
 def acceptance_report(actor,case_id,review_id):
-    from apps.core.models import Case
+    from apps.core.read_observation import observation_scope
     case=locked(actor,case_id,'validation.export')
     r=ValidationReview.objects.select_related('package__case').filter(package__case=case,pk=review_id,kind='acceptance').first()
     if not r:raise ValidationError('Select this case acceptance record')
-    state=position(r.package,actor)
+    # The export lock and its authority checks must run outside the read cache.
+    with observation_scope():
+        state=position(r.package,actor)
     return {'review':r.pk,'verdict':r.verdict,'package':r.package_id,'sha256':r.package.sha256,'status':state,'requested_record_is_current':state['reviews']['acceptance']['latest']==r.pk and state['reviews']['acceptance']['use_status']=='current_approved','reported_evidence_only':True,'deployment_authorized':False,'whole_product_accepted':False}

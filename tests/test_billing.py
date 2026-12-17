@@ -79,7 +79,8 @@ class BillingTests(TestCase):
         self.a.is_superuser=True;self.a.is_staff=True;self.a.save()
         Grant.objects.filter(user=self.a,case=self.c,action='finance.billing.capture').update(active=False)
         with self.assertRaises(PermissionDenied):usage(self.a,self.c,self.cov)
-        self.client.force_login(self.a);self.assertEqual(self.client.get(f'/cases/{other.pk}/finance/billing/').status_code,404)
+        with self.assertRaises(PermissionDenied):
+            billing.capture_usage(self.a, other.pk, self.cov.pk, self.cov.pk, rev(other))
     def test_stale_revision_and_wrong_usage_selection_rejected(self):
         u=usage(self.a,self.c,self.cov)
         with self.assertRaises(ValidationError):billing.prepare(self.a,self.c.pk,self.cov.pk,'usage',u.pk,None,0)
@@ -105,16 +106,21 @@ class BillingTests(TestCase):
         policy(self.a,self.c,'D12.stage_terms',[{'coverage_id':self.cov.pk,'stage':'signed_sow','amount':None,'due_date':None}])
         p=prepare(self.a,self.c,self.cov,kind='signed_sow');self.assertIsNone(p.result['total']);self.assertIsNone(p.result['due_date'])
         self.assertIn('Stage amount unknown',p.result['findings'])
-    def test_policy_and_usage_screens_call_real_services_and_keep_holds_visible(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/finance/billing/'
-        e=evidence(self.a,self.c,'billing_usage',json.loads(FIXTURE.read_text(encoding='utf-8'))['csv'])
-        self.assertEqual(self.client.post(url,{'action':'usage','coverage':self.cov.pk,'evidence':e.pk,'completeness':'unknown','revision':rev(self.c)}).status_code,302)
-        u=BillingUsage.objects.get()
-        self.assertEqual(self.client.post(url,{'action':'prepare','coverage':self.cov.pk,'kind':'usage','usage':u.pk,'revision':rev(self.c)}).status_code,302)
-        response=self.client.get(url);self.assertContains(response,'D08.effective_price_rule_refs: MISSING');self.assertContains(response,'Unknown')
-        f=json.loads(FIXTURE.read_text(encoding='utf-8'));e=evidence(self.a,self.c,'policy_decision','Synthetic UI decision')
-        response=self.client.post(url,{'action':'policy','component':'D08.effective_price_rule_refs','content':json.dumps([dict(f['rule'],coverage_id=self.cov.pk)]),'evidence':e.pk,'effective_from':timezone.now().isoformat(),'revision':rev(self.c)})
-        self.assertEqual(response.status_code,302)
+    def test_usage_holds_are_visible_and_drafting_cannot_activate_prices(self):
+        from apps.policy.services import resolve
+        fixture = json.loads(FIXTURE.read_text(encoding='utf-8'))
+        e = evidence(self.a, self.c, 'billing_usage', fixture['csv'])
+        u = billing.capture_usage(self.a, self.c.pk, self.cov.pk, e.pk, rev(self.c))
+        self.assertEqual(u.source_context['completeness'], 'unknown')
+        run = billing.prepare(self.a, self.c.pk, self.cov.pk, 'usage', u.pk, None, rev(self.c))
+        key = 'D08.effective_price_rule_refs'
+        self.assertIn(key + ': MISSING', run.result['findings'])
+        self.assertIsNone(run.result['total'])
+        decision = evidence(self.a, self.c, 'policy_decision', 'Synthetic price draft')
+        config = draft_finance_policy(self.a, self.c.pk, key, [dict(fixture['rule'], coverage_id=self.cov.pk)],
+                                      decision.pk, timezone.now())
+        self.assertIsNotNone(config.pk)
+        self.assertNotEqual(resolve(key, self.c).status, 'ACTIVE')
     def test_current_agent_cites_oracle_and_has_no_approval_or_effect_tools(self):
         prices(self.a,self.c,self.cov);u=usage(self.a,self.c,self.cov);p=prepare(self.a,self.c,self.cov,u=u)
         run=investigate(self.a,self.c.pk,self.cov.pk,p.pk,rev(self.c));self.assertTrue(run.result['current'])

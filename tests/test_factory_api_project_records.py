@@ -39,6 +39,11 @@ class ProjectRecordApiTests(TestCase):
         root = f'/api/v1/projects/{self.case.pk}/intake-sources'
         for line in STARTS:
             listing = self.client.get(root, {'line': line})
+            if line == 'rfp-response/v1':
+                # Existing responses still have a definition, new ones start within Costing.
+                self.assertEqual(listing.status_code, 403)
+                self.assertEqual(listing.json()['code'], 'line_not_in_role')
+                continue
             self.assertEqual(listing.status_code, 200, (line, listing.content))
             for field in listing.json()['fields']:
                 with self.subTest(line=line, field=field):

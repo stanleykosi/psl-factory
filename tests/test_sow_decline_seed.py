@@ -36,9 +36,12 @@ class SowDeclineFixtureTests(TestCase):
             domain.receipt_for(case, sample['proposal'], 0)
 
         self.client.force_login(recorder)
-        self.assertContains(self.client.get(sample['documents']), 'Reserve publication')
-        self.assertEqual(self.client.post(sample['documents'], {'action': 'publish',
-            'version': sample['version'], 'revision': rev(case)}).status_code, 302)
+        from apps.documents.controlled import reserve_publication
+        from tests import current_factory_checks as api
+        path = f'projects/{case.pk}/commercial-response'
+        self.assertEqual(sample['response'], '/api/v1/' + path)
+        self.assertTrue(api.read(self, path)['can_record'])
+        reserve_publication(recorder, case.pk, sample['version'], rev(case))
         self.assertTrue(run_publication_once(case_id=case.pk))
         receipt = PublicationReceipt.objects.get(publication__version_id=sample['version'])
         self.assertEqual(receipt.recipient_id, recorder.pk)
@@ -48,15 +51,16 @@ class SowDeclineFixtureTests(TestCase):
         def observe(variant, predecessor):
             proof = seed.sample_proof(sample, receipt.pk, variant)
             self.assertIn(str(receipt.pk).encode(), proof)
-            upload = self.client.post(sample['response'], {'action': 'upload', 'revision': rev(case),
+            upload = self.client.post(sample['response'] + '/files', {'case_revision': rev(case),
                 'file': SimpleUploadedFile(seed.PROOF_NAMES[variant], proof)})
-            self.assertEqual(upload.status_code, 302)
+            self.assertEqual(upload.status_code, 201, upload.content[:500])
             source = CaseUpload.objects.get(case=case, actor=recorder, name=seed.PROOF_NAMES[variant])
-            post = self.client.post(sample['response'], {'action': 'record', 'revision': rev(case),
-                'operation_key': uuid4(), 'predecessor': predecessor or '', 'receipt': receipt.pk,
+            self.assertEqual(upload.json()['id'], source.pk)
+            api.send(self, path, {'action': 'witness', 'case_revision': rev(case), 'revision_id': sample['proposal'],
+                'operation_key': str(uuid4()), 'predecessor_id': predecessor, 'receipt_id': receipt.pk,
                 'client_name': seed.CLIENT_NAMES[variant], 'responded_at': replied_at, 'outcome': 'declined',
-                'proofs': [source.pk], 'genuine': 'on', 'note': f'SAMPLE {variant} witnessed reply to this exact delivery.'})
-            self.assertEqual(post.status_code, 302)
+                'proof_ids': [source.pk], 'genuine': True, 'party_ref': None,
+                'note': f'SAMPLE {variant} witnessed reply to this exact delivery.'}, status=201)
             metadata = domain.latest(case)
             value, response = domain.read(recorder, case, metadata)
             self.assertEqual((value['receipt'], value['document_sha256'], value['predecessor']),
@@ -66,12 +70,14 @@ class SowDeclineFixtureTests(TestCase):
 
         with patch('adapters.case_uploads.bucket', return_value=(PrivateStore(), 'private-sample')):
             initial, original = observe('initial', None)
-            self.assertContains(self.client.get(sample['response']), 'Record a correction')
+            desk = api.read(self, path)
+            self.assertTrue(desk['can_record'])
+            self.assertEqual(desk['witness']['id'], initial.pk)
             corrected, current = observe('corrected', initial.pk)
-            page = self.client.get(sample['response'])
-            self.assertContains(page, 'The client declined')
-            self.assertContains(page, seed.CLIENT_NAMES['corrected'])
-            self.assertNotContains(page, 'Use the verified signed documents as the project baseline')
+            desk = api.read(self, path)
+            self.assertEqual(desk['witness']['outcome'], 'declined')
+            self.assertEqual(desk['witness']['client_name'], seed.CLIENT_NAMES['corrected'])
+            self.assertIsNone(desk['adoption'])
         self.assertNotEqual(initial.pk, corrected.pk)
         self.assertEqual(list(ClientResponse.objects.filter(receipt=receipt).order_by('pk').values_list('pk', flat=True)),
             [original.pk, current.pk])

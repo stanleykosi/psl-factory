@@ -51,9 +51,11 @@ class FactoryCommercialTests(TestCase):
         self.client.force_login(f['actor'])
         url = f'work/{w.pk}/commercial-decisions'
         for role in commercial.ROLES:
-            w.refresh_from_db()
-            data = {'action': 'decide', 'role': role, 'verdict': 'approve', 'expected_revision': w.revision,
-                    'case_revision': rev(f['case']), 'note': 'Synthetic exact source review'}
+            current = factory_api.read(self, url)
+            self.assertEqual([row['role'] for row in current['approvals'] if row['can_decide']], [role])
+            data = {'action': 'decide', 'role': role, 'verdict': 'approve',
+                    'expected_revision': current['expected_revision'], 'case_revision': current['case_revision'],
+                    'note': 'Synthetic exact source review'}
             factory_api.send(self, url, data, status=201)
             count = CommercialDecision.objects.count()
             factory_api.send(self, url, data, status=409)
@@ -64,8 +66,9 @@ class FactoryCommercialTests(TestCase):
         panel = factory_api.read(self, url)
         self.assertEqual(panel['document_version_id'], version.pk)
         self.assertTrue(panel['can_review_document'])
+        self.assertTrue(all(item['status'] == 'approved' for item in panel['approvals']))
         self.assertIsNotNone(factory_commercial.projection(f['actor'], w)['costing_report'])
-        self.assertIn('scope', [part['heading'] for part in version.payload['sections']])
+        self.assertTrue(next(part['text'] for part in version.payload['sections'] if part['heading'] == 'scope'))
         factory_api.send(self, url, {
             'action': 'review_document', 'version_id': version.pk, 'verdict': 'approve',
             'expected_revision': w.revision, 'case_revision': rev(f['case']), 'note': 'Synthetic exact client payload',
@@ -74,6 +77,8 @@ class FactoryCommercialTests(TestCase):
         self.assertFalse(HumanTask.objects.filter(case=f['case'],kind='factory_review').exists())
         factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.status,'verified',w.finding)
         self.assertEqual(factory_api.read(self, f'work/{w.pk}')['state'], 'verified')
+        self.assertEqual(factory_commercial.verify(w)['receipt_ids'],
+                         [PublicationReceipt.objects.get(publication__version=version).pk])
 
     def test_corrected_source_before_dispatch_preserves_the_original_unsent_publication(self):
         f=setup();version=self.prepared_review(f);factory.run_once(f['work'].pk)
@@ -151,6 +156,13 @@ class FactoryCommercialTests(TestCase):
         head=commercial_intake.capture(f['actor'],f['case'].pk,values,f['head'].pk)
         self.client.force_login(f['actor'])
         factory_api.changed_after_verification(self, w)
+        stale = factory_api.read(self, f'work/{w.pk}')
+        self.assertEqual(stale['state'], 'verified')
+        self.assertEqual(stale['status_label'], 'Prior commercial submission needs review')
+        self.assertIsNone(stale['verified_at'])
+        self.assertIsNone(stale['output_url'])
+        with self.assertRaisesMessage(ValidationError, 'Commercial inputs changed after publication'):
+            factory_commercial.verify(w)
         self.assertEqual(factory_api.row(f['actor'], w)['state'], 'Prior commercial submission needs review')
         self.assertTrue(factory_api.row(f['actor'], w)['readiness_changed'])
         factory_commercial.reassess(f['actor'],w.pk,w.revision,'Review actual source-owned client scope successor')
@@ -163,6 +175,7 @@ class FactoryCommercialTests(TestCase):
         factory.run_until_wait(w.pk);w.refresh_from_db();self.assertEqual(w.status,'verified',w.finding)
         self.assertEqual(PublicationReceipt.objects.filter(publication__factory_work=w).count(),2);self.assertEqual(FactoryWork.objects.filter(case=f['case']).count(),1)
         self.assertIn(w.pk, [row['id'] for row in factory_api.queue(self, 'verified')])
+        self.assertEqual(factory_api.read(self, f'work/{w.pk}')['state'], 'verified')
 
     def test_missing_business_model_owner_retains_capture_and_never_approves_or_calculates(self):
         from copy import deepcopy
@@ -270,14 +283,24 @@ class FactoryCommercialTests(TestCase):
         self.assertEqual(run.evidence_id,f['head'].pk)
         self.client.force_login(f['actor'])
         self.assertFalse(factory_api.public_runs(f['actor'], f['case']).filter(pk=run.pk).exists())
-        self.assertEqual(factory_api.read(self, f"work/{f['work'].pk}")['line'], 'commercial/v1')
+        page = factory_api.read(self, f"work/{f['work'].pk}")
+        self.assertEqual(page['line'], 'commercial/v1')
+        self.assertIn('commercial-decisions', [item['key'] for item in page['panels']])
+        self.assertNotIn('synthetic_factory_v1', json.dumps(page))
+        self.assertNotIn('commercial_intake', json.dumps(page))
 
     def test_primary_commercial_intake_and_configuration_use_plain_native_source_choices(self):
         f=setup();self.client.force_login(f['actor'])
         choices = factory_api.sources(self, f['case'], 'commercial/v1', 'head_id')
         self.assertEqual([item['id'] for item in choices], [f['head'].pk])
         self.assertNotIn('Case object (', choices[0]['label'])
-        self.assertEqual(factory.profile(f['work'])[1]['executor_id'], f['actor'].pk)
+        costs = factory_api.read(self, f"projects/{f['case'].pk}/costing")
+        self.assertNotIn('Case object (', json.dumps(costs))
+        for field, source in [('rules', 'rule'), ('oracles', 'oracle'), ('evidence', 'inputs')]:
+            self.assertIn(f[source].pk, [row['id'] for row in costs[field]])
+        profile, values = factory.profile(f['work'])
+        self.assertEqual(profile.pk, f['execution_profile'].pk)
+        self.assertEqual(values['executor_id'], f['actor'].pk)
 
 
 from django.test import TransactionTestCase

@@ -8,7 +8,6 @@ from apps.agents import financial_corrections as investigator
 from apps.core.evidence_access import public_evidence
 from apps.core.views import accessible_case
 from apps.finance import cash, cash_successors, corrections, financial_reviews
-from apps.finance.correction_forms import DISPLAY_GRANTS, RESERVATION_GRANTS
 from apps.finance.fixed_charge import preparation_access
 from apps.finance.models import (
     CashAllocation, CashReversal, CashSuccessor, CashSuccessorAcceptance, CashVerification,
@@ -25,6 +24,15 @@ REASON = {**TEXT, 'maxLength': 4000}
 SUBJECT = choice('invoice', 'cash')
 ROLE = choice(*ROLES)
 VERDICT = choice('approve', 'return', 'reject')
+ACTION_GRANTS = {
+    'invoice_note': {'finance.invoice.correction.draft'},
+    'cash_successor': {'finance.cash.successor.request'},
+    'review': {'finance.correction.review'},
+    'apply_successor': {'finance.cash.successor.apply', 'finance.cash.verify'},
+    'reverse_cash': {'finance.cash.reverse'},
+    'investigate': {'agent.financial_corrections'},
+}
+RESERVATION_GRANTS = {'adjust': 'finance.invoice.correct', 'adjust_deliver': 'finance.invoice.correction_deliver'}
 COMMANDS = {
     'invoice_note': {'issue_id': ID, 'evidence_id': ID, 'allocation_evidence_id': nullable(ID), 'reason': REASON},
     'cash_successor': {'parent_id': ID, 'report_evidence_id': ID, 'verification_evidence_id': ID, 'legal_evidence_id': ID,
@@ -66,10 +74,7 @@ def options(request, case_id):
     actor = request.user
     case = case_for(actor, case_id)
     grants = {action for _, action in active_case_grants(actor, [case.pk])}
-    permission = {'invoice_note': DISPLAY_GRANTS['note'], 'cash_successor': DISPLAY_GRANTS['successor'],
-                  'review': DISPLAY_GRANTS['review'], 'apply_successor': DISPLAY_GRANTS['apply_successor'],
-                  'reverse_cash': {'finance.cash.reverse'}, 'investigate': DISPLAY_GRANTS['investigate']}
-    actions = [action for action, required in permission.items() if required <= grants]
+    actions = [action for action, required in ACTION_GRANTS.items() if required <= grants]
     effects = [effect for effect, grant in RESERVATION_GRANTS.items() if grant in grants]
     if effects:
         actions.append('invoice_effect')

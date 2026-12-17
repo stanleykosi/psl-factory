@@ -80,8 +80,7 @@ class EmergencyRecoveryPolicyImpactTests(TestCase):
     def test_review_agent_saved_no_body_and_current_observer(self):
         from django.contrib.auth import get_user_model
         from apps.agents.policy_impact import investigate
-        from apps.policy.impact_views import choices
-        from django.urls import reverse
+        from tests.current_factory_checks import policy_domains
         f=self.f;row=self.capture();reader=get_user_model().objects.create_user(username='impact800-reviewer')
         Grant.objects.bulk_create([Grant(user=reader,case=f['c'],action=g.action) for g in Grant.objects.filter(user=f['a'],case=f['c'])])
         impact.review(reader,f['c'].pk,row.pk,'accept',f['e']['policy_decision'].pk,'Independent engineering observation')
@@ -89,7 +88,7 @@ class EmergencyRecoveryPolicyImpactTests(TestCase):
         self.assertFalse(result['business_approval']);self.assertEqual(result['effect_tools'],[])
         for key in ("'authority_state':","'source':","'user_id':","'signatures':","'note':","'finding':"):
             self.assertNotIn(key,str(result));self.assertNotIn(key,str(row.observation))
-        self.assertIn(KEY,dict(choices(reader,f['c'])));self.assertTrue(reverse(adapter.ROUTES[KEY],args=[f['c'].pk]))
+        self.assertIn(KEY, policy_domains(self, reader, f['c']))
         Grant.objects.filter(user=reader,case=f['c'],action='authority.read').update(active=False)
         for call in (impact.inspect,investigate):
             with self.assertRaises(PermissionDenied):call(reader,f['c'].pk,row.pk)

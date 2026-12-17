@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 
 from apps.core.models import Audit, Case
 from apps.core.services import event
@@ -121,8 +120,8 @@ def prepare(mode):
     open_reviews=list(HumanTask.objects.filter(case=case, context__work=work.pk, status='open',
         kind='factory_accounting_review').values_list('pk','context__purpose'))
     return {**data,'case':str(case.pk),'mode':mode,'preserved':not created,'open_reviews':open_reviews,
-            'work_path':reverse('factory_detail',args=[work.pk]),'decision':reverse('factory_invoice_decision',args=[work.pk]),
-            'rules':reverse('workspace_settings',args=[case.pk])+'?area=finance'}
+            'work_path':f'/work/{work.pk}','decision':f'/work/{work.pk}/decide',
+            'rules':'/setup/rules/finance'}
 
 
 def run(mode):

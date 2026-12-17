@@ -164,20 +164,26 @@ class SettlementTests(TransactionTestCase):
         log=investigate(self.a,self.c.pk,s.pk,rev(self.c));self.assertTrue(log.result['current']);self.assertFalse(log.result['allocation_executed'])
         self.assertTrue(any(x['kind']=='cash_verification' for x in log.result['citations']))
         receipt(self.a,self.c,ref='new-pending',verify=False);log=investigate(self.a,self.c.pk,s.pk,rev(self.c));self.assertFalse(log.result['current'])
-    def test_staff_forms_and_recipient_inbox_use_real_services_and_scoped_projection(self):
-        from tests.obligation_helpers import approve_identified as approve, issue_identified as issue
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/finance/settlement/'
-        response=self.client.post(url,{'action':'draft','preparation':self.p.pk,'reference':'UI-INVOICE','due_date':timezone.localdate().isoformat(),'revision':rev(self.c)})
-        self.assertEqual(response.status_code,302);i=Invoice.objects.get();issue(self.a,self.c,i,self.e)
-        invoices.reserve(self.a,self.c.pk,i.pk,'deliver','Finance',rev(self.c));invoice_delivery.run_once()
-        self.assertContains(self.client.get('/finance/invoices/inbox/'),'UI-INVOICE');self.assertNotContains(self.client.get('/finance/invoices/inbox/'),'preparation_key')
-        self.assertContains(self.client.get(url),'Issued obligation')
-        Grant.objects.filter(case=self.c,user=self.a,action='finance.invoice.receive').update(active=False)
-        self.assertNotContains(self.client.get('/finance/invoices/inbox/'),'UI-INVOICE')
+    def test_delivery_uses_scoped_projection_and_current_recipient_grant(self):
+        from tests.obligation_helpers import issue_identified
+        a,c=self.a,self.c
+        invoice=invoices.draft(a,c.pk,self.p.pk,'UI-INVOICE',timezone.localdate(),rev(c))
+        issued=issue_identified(a,c,invoice,self.e)
+        invoices.reserve(a,c.pk,invoice.pk,'deliver','Finance',rev(c))
+        invoice_delivery.run_once()
+        receipt=InvoiceDelivery.objects.get(invoice=invoice,recipient=a)
+        self.assertEqual(receipt.payload['reference'],'UI-INVOICE')
+        self.assertNotIn('preparation_key',receipt.payload)
+        self.assertEqual(cash.open_amount(issued),Decimal('32.25'))
+        self.assertEqual(invoices.intent(a,invoice,'deliver','Finance')['recipient'],a.pk)
+        Grant.objects.filter(case=c,user=a,action='finance.invoice.receive').update(active=False)
+        with self.assertRaises(PermissionDenied):invoices.intent(a,invoice,'deliver','Finance')
+        self.assertEqual(InvoiceDelivery.objects.count(),1)
     def test_cross_case_and_stale_revision_are_denied(self):
         with self.assertRaises(ValidationError):invoices.draft(self.a,self.c.pk,self.p.pk,'STALE',None,0)
         private=Case.objects.create(tenant=self.c.tenant,title='Private',kind='project',synthetic=True)
-        self.client.force_login(self.a);self.assertEqual(self.client.get(f'/cases/{private.pk}/finance/settlement/').status_code,404)
+        with self.assertRaises(PermissionDenied):
+            receivables.snapshot(self.a,private.pk,timezone.localdate(),rev(private))
         with self.assertRaises(ValidationError):cash.verify(self.a,self.c.pk,999999,'Finance',self.e['cash_correction'].pk,rev(self.c))
     def test_postgresql_guards_protect_history_and_reserved_intent(self):
         from tests.obligation_helpers import approve_identified as approve, issue_identified as issue
@@ -244,27 +250,33 @@ class SettlementTests(TransactionTestCase):
         self.assertTrue(suggestion['human_selection_required']);self.assertTrue(suggestion['alternatives_not_combined']);self.assertEqual(Decimal(suggestion['maximum_individual_amount']),Decimal('32.25'));self.assertEqual(CashAllocation.objects.count(),0)
 
     def test_full_cash_staff_path_calls_real_services_including_full_reversal(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/finance/settlement/'
-        def post(action,**data):
-            result=self.client.post(url,dict(action=action,revision=rev(self.c),**data));self.assertEqual(result.status_code,302,result.content[:500]);return result
+        a,c=self.a,self.c
         i=draft(self.a,self.c,self.p)
         from tests.obligation_helpers import identified
         identified(self.a,self.c,i)
-        post('review',invoice=i.pk,role='Finance',verdict='approve',evidence=self.e['invoice_review'].pk,reason='UI exact configured review')
-        post('reserve',invoice=i.pk,kind='issue',role='Finance');invoice_delivery.run_once();iss=InvoiceIssue.objects.get()
+        invoices.review(a,c.pk,i.pk,'Finance','approve',self.e['invoice_review'].pk,'Exact configured review',rev(c))
+        invoices.reserve(a,c.pk,i.pk,'issue','Finance',rev(c))
+        invoice_delivery.run_once()
+        iss=InvoiceIssue.objects.get(invoice=i)
         value={'source':'synthetic-bank','transaction_ref':'ui-cash','customer':self.cov.customer,'amount':'50','currency':'NGN','amount_basis':'gross_including_tax','received_at':timezone.now().isoformat()}
         e=evidence(self.a,self.c,'cash_report',json.dumps(value));proof=evidence(self.a,self.c,'cash_verification',json.dumps(value))
-        post('report',evidence=e.pk);r=CashReceipt.objects.get();post('verify',receipt=r.pk,role='Finance',evidence=proof.pk);l=CashVerification.objects.get()
-        post('assign',receipt=r.pk,coverage=self.cov.pk,role='Finance',evidence=self.e['cash_correction'].pk,reason='UI contract assignment')
-        post('allocate',lot=l.pk,issue=iss.pk,amount='20.00',operation_key='ui-match',role='Finance',evidence=self.e['cash_allocation'].pk)
-        post('snapshot',as_of=timezone.localdate().isoformat());s=ReceivableSnapshot.objects.get();self.assertEqual(Decimal(s.result['groups'][0]['receivable']),Decimal('12.25'))
-        self.assertContains(self.client.get(url),'Current captured records');post('investigate',snapshot=s.pk)
-        post('reverse',target='lot',lot=l.pk,role='Finance',evidence=self.e['cash_correction'].pk,reason='UI evidenced full reversal')
-        self.assertEqual(cash.open_amount(iss),Decimal('32.25'));self.assertContains(self.client.get(url),'Historical snapshot')
-    def test_invoice_policy_draft_ui_uses_versioned_semantic_lifecycle(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/finance/settlement/';f=json.loads(FIXTURE.read_text(encoding='utf-8'));e=evidence(self.a,self.c,'policy_decision','UI synthetic draft, not operational approval')
-        response=self.client.post(url,{'action':'policy','component':'D14.allocation_rule_ref','content':json.dumps(f['matching']),'evidence':e.pk,'effective_from':timezone.now().isoformat(),'revision':rev(self.c)})
-        self.assertEqual(response.status_code,302)
+        reported=cash.report(a,c.pk,e.pk,rev(c))
+        lot=cash.verify(a,c.pk,reported.pk,'Finance',proof.pk,rev(c))
+        cash.assign(a,c.pk,reported.pk,self.cov.pk,'Finance',self.e['cash_correction'].pk,'Contract assignment',rev(c))
+        cash.allocate(a,c.pk,lot.pk,iss.pk,'20.00','ui-match','Finance',self.e['cash_allocation'].pk,rev(c))
+        snapshot=self.snap()
+        self.assertEqual(Decimal(snapshot.result['groups'][0]['receivable']),Decimal('12.25'))
+        self.assertTrue(investigate(a,c.pk,snapshot.pk,rev(c)).result['current'])
+        cash.reverse(a,c.pk,'lot',lot.pk,'Finance',self.e['cash_correction'].pk,'Evidenced full reversal',rev(c))
+        self.assertEqual(cash.open_amount(iss),Decimal('32.25'))
+        self.assertFalse(investigate(a,c.pk,snapshot.pk,rev(c)).result['current'])
+        self.assertEqual(Decimal(self.snap().result['groups'][0]['receivable']),Decimal('32.25'))
+
+    def test_invoice_policy_draft_uses_versioned_semantic_lifecycle(self):
+        from apps.policy.finance_drafts import draft_finance_policy
+        f=json.loads(FIXTURE.read_text(encoding='utf-8'))
+        e=evidence(self.a,self.c,'policy_decision','Synthetic draft, not operational approval')
+        draft_finance_policy(self.a,self.c.pk,'D14.allocation_rule_ref',f['matching'],e.pk,timezone.now())
         from apps.policy.models import Configuration
         cfg=Configuration.objects.filter(case=self.c,component='D14.allocation_rule_ref').order_by('-pk').first()
         self.assertEqual(cfg.states.order_by('-pk').first().state,'draft');transition(self.a,cfg.pk,'validated');transition(self.a,cfg.pk,'active')

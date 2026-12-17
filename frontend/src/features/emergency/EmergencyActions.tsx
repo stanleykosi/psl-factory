@@ -11,6 +11,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 
 import { call, liveApi } from '@/api/client';
+import { ChangeDocumentReview } from '@/features/pmo-documents/DocumentReview';
 import { AgentAvatar, Button, buttonClass, Callout, formatDayTime, Tag, useIsPhone, useToastWhen } from '@/components';
 import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText, Stepper } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
@@ -777,6 +778,7 @@ export function EmergencyActions({ readback, ctx, commands, reload, onAccessLost
         {station === 'outcome' && <OutcomeStation m={m} />}
         {station === 'retro' && <RetroStation m={m} />}
         {station === 'report' && <ReportStation m={m} />}
+        <ChangeDocumentReview kind="emergency" workId={ctx.workId} change={e} reload={reload} disabled={send.busy || showUnconfirmed} />
         {reference.drawer}
       </div>
     </ReceiptProblem.Provider>

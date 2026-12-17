@@ -3,8 +3,7 @@
 // SCR-04 intake fields by kind, labelled from the contract: `label`, `placeholder`, `help` as the hint and
 // `required` as aria-required ("(optional)" on the label otherwise). A 422 message sits under the control with
 // aria-invalid and aria-describedby. Values are kept as typed; intake.ts turns them into the submitted shapes.
-// As the boards draw them: a date range is one field box, a display value and a 422 for a field this drawer does
-// not render are read-only boxes. Proof (evidence) fields are StartProof's.
+// Date ranges share a field. Display values and errors for fields outside this drawer are read-only.
 import { useId, type ReactNode } from 'react';
 
 import { DateField, Icon, Segmented, Select, TextArea, TextField } from '@/components';

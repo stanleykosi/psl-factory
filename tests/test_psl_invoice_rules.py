@@ -160,9 +160,17 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         from apps.policy.models import Configuration
         from apps.workflows.models import HumanTask
 
-        today = timezone.localdate()
-        year = today.year
-        f, coverage = self.ready(today + timedelta(days=7 - today.weekday()))
+        # This journey may span midnight in Lagos. Check each invoice against
+        # its issue date, including a new series if the year changes mid-run.
+        counts = {}
+
+        def expected_number(issued):
+            year = timezone.localdate(issued.created_at).year
+            counts[year] = counts.get(year, 0) + 1
+            return f'PSL-INV-{year}-{counts[year]:04d}'
+
+        start_day = timezone.localdate()
+        f, coverage = self.ready(start_day + timedelta(days=7 - start_day.weekday()))
         lead, c = f['actor'], f['case']             # the project's Finance in Who does what (and its PM, as test data)
         member = self.person(f, 'finance-member', MEMBER_ACTIONS)
         outsider = self.person(f, 'no-finance', ('case.read', 'evidence.add'))
@@ -205,8 +213,9 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual(work.invoice.actor, member)
         self.assertEqual(obligations.current(work.invoice).local_key.claim.key, f'sow:{coverage.pk}:stage:1')
         issue = self.approve(lead, work)
+        issued_on = timezone.localdate(issue.created_at)
         first = of_invoice(issue.invoice)
-        self.assertEqual(first, f'PSL-INV-{year}-0001')
+        self.assertEqual(first, expected_number(issue))
         self.assertEqual(invoice_state.stage_list(c)[1]['invoice_reference'], first)
         url = f'/api/v1/projects/{c.pk}/billing-invoices/{work.invoice_id}'
         self.client.force_login(outsider)
@@ -267,8 +276,12 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual(self.client.get(url+'/pdf').content,download)
         copy = self.client.get(url).json()['printable']['delivery']
         self.assertTrue(copy['copy'])
-        manual = dict(action='record',revision=copy['revision'],how='by_hand',recipient='Client finance office',
-                      date=today.isoformat(),address='')
+        manual = dict(action='record', revision=copy['revision'], how='by_hand', recipient='Client finance office',
+                      date=emailed.sent_on.isoformat(), address='')
+        early = {**manual, 'date': (issued_on - timedelta(days=1)).isoformat()}
+        refused = self.client.post(url + '/send', early, content_type='application/json')
+        self.assertEqual(refused.status_code, 422)
+        self.assertIn('cannot predate issue', refused.json()['message'])
         recorded = self.client.post(url+'/send',manual,content_type='application/json')
         self.assertEqual(recorded.status_code,200,recorded.content[:300])
         by_hand = invoice_sends.InvoiceSend.objects.get(pk=recorded.json()['id'])
@@ -284,7 +297,7 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         with override_settings(**EMAIL):
             attempt, _ = invoice_sends._reserve(lead,c.pk,issue.pk,dict(
                 kind='email',how='email',sent_to=emailed.sent_to,address=emailed.address,
-                sent_on=today,status='pending'))
+                sent_on=emailed.sent_on,status='pending'))
         reconcile = dict(action='reconcile',send_id=attempt.pk,sent=False,
                          note='Checked the mailbox and transport records for this copy.')
         self.assertEqual(self.client.post(url+'/send',reconcile,content_type='application/json').status_code,422)
@@ -305,12 +318,12 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
 
         # Payments: someone without Finance permission cannot record one; an overpayment stays for PSL to confirm.
         with self.assertRaises(PermissionDenied):
-            payment_records.record(outsider, c.pk, issue.pk, '1000.00', today, 'Bank transfer', 'GTB-1')
+            payment_records.record(outsider, c.pk, issue.pk, '1000.00', emailed.sent_on, 'Bank transfer', 'GTB-1')
         with self.assertRaisesMessage(ValidationError, 'PSL to confirm'):
-            payment_records.record(lead, c.pk, issue.pk, '9000000.00', today, 'Bank transfer', 'GTB-1')
+            payment_records.record(lead, c.pk, issue.pk, '9000000.00', emailed.sent_on, 'Bank transfer', 'GTB-1')
         stored = {}
         with mock.patch('adapters.case_uploads.put', side_effect=stored.__setitem__):    # the private file store (provider)
-            part = payment_records.record(lead, c.pk, issue.pk, '3000000.00', today, 'Bank transfer', 'GTB-1',
+            part = payment_records.record(lead, c.pk, issue.pk, '3000000.00', emailed.sent_on, 'Bank transfer', 'GTB-1',
                                           proof=SimpleUploadedFile('remittance.pdf', b'%PDF-1.4 remittance advice'))
         self.assertEqual(list(stored.values()), [b'%PDF-1.4 remittance advice'])
         self.assertEqual(part['proof'].name, 'remittance.pdf')
@@ -319,14 +332,15 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         self.assertEqual(state['code'], 'part_paid')
         self.assertIn('₦5,316,000 owed', state['detail'])
         with self.assertRaises(ValidationError):                     # the same payment twice is refused
-            payment_records.record(lead, c.pk, issue.pk, '3000000.00', today, 'Bank transfer', 'GTB-1')
-        rest = payment_records.record(lead, c.pk, issue.pk, '5316000.00', today, 'Bank transfer', 'GTB-2')
+            payment_records.record(lead, c.pk, issue.pk, '3000000.00', emailed.sent_on, 'Bank transfer', 'GTB-1')
+        rest = payment_records.record(lead, c.pk, issue.pk, '5316000.00', emailed.sent_on, 'Bank transfer', 'GTB-2')
         self.assertEqual(rest['owed'], Decimal('0'))
         self.assertEqual(invoice_state.of_invoice(issue.invoice)['code'], 'paid')
 
         # A second invoice (the stage billed on signing) takes the next number.
         second = self.approve(lead, self.prepare(member, f, coverage, None, 'INV-SIGNING'))
-        self.assertEqual(of_invoice(second.invoice), f'PSL-INV-{year}-0002')
+        second_number = expected_number(second)
+        self.assertEqual(of_invoice(second.invoice), second_number)
 
         # Its correction: Finance asks, the Finance Lead approves, the original is voided; the replacement names it.
         correction = invoice_replacements.request_void(member, c.pk, second.pk, 'The due date was wrong', rev(c))
@@ -341,7 +355,7 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
                         'Checked the replacement', rev(c))
         third = invoice_replacements.issue(lead, c.pk, replacement.pk)
         number = InvoiceNumber.objects.get(issue=third)
-        self.assertEqual((number.number, number.replaces.number), (f'PSL-INV-{year}-0003', f'PSL-INV-{year}-0002'))
+        self.assertEqual((number.number, number.replaces.number), (expected_number(third), second_number))
         self.assertEqual(invoice_state.of_invoice(second.invoice)['code'], 'voided')         # the original stays, Voided
         self.assertEqual(invoice_state.stage_list(c)[0]['invoice_reference'], number.number)
         self.assertEqual(invoice_state.stage_list(c)[0]['state']['code'], 'issued')
@@ -349,9 +363,9 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         row = project_stage(1)
         self.assertEqual({i['reference']: i['state']['code'] for i in row['invoices']},
                          {number.number:'issued',number.replaces.number:'voided'})
-        self.assertIn(f'Replaces invoice PSL-INV-{year}-0002', text_of(invoice_sends.pdf(member, c.pk, third.pk)[1]))
+        self.assertIn(f'Replaces invoice {second_number}', text_of(invoice_sends.pdf(member, c.pk, third.pk)[1]))
         with self.assertRaisesMessage(ValidationError, 'voided'):
-            invoice_sends.record_sent(lead, c.pk, second.pk, 'by_hand', 'Client', today)
+            invoice_sends.record_sent(lead, c.pk, second.pk, 'by_hand', 'Client', timezone.localdate(second.created_at))
 
         # Design engineer decided 14 Dec 2026: the Finance Lead may approve an invoice she prepared herself, and a correction
         # she asked for herself. Each issues with the next number; the replacement names the voided one.
@@ -360,7 +374,8 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         own = self.prepare(lead, f, coverage, Handoff.objects.get(case=c, milestone__name='Go-live'), 'INV-GO-LIVE')
         self.assertEqual(own.invoice.actor, lead)
         fourth = self.approve(lead, own)
-        self.assertEqual(of_invoice(fourth.invoice), f'PSL-INV-{year}-0004')
+        fourth_number = expected_number(fourth)
+        self.assertEqual(of_invoice(fourth.invoice), fourth_number)
         mine = invoice_replacements.request_void(lead, c.pk, fourth.pk, 'The wrong client office', rev(c))
         financial_reviews.review(lead, c.pk, 'invoice', mine.pk, 'Finance', 'approve',
                                  evidence(lead, c, 'financial_correction_review', 'Own void').pk, 'Own void approved', rev(c))
@@ -370,7 +385,7 @@ class PslInvoiceRulesTests(SignedSow, TransactionTestCase):
         invoices.review(lead, c.pk, redo.pk, 'Finance', 'approve', evidence(lead, c, 'invoice_review', 'Checked').pk,
                         'Checked my own replacement', rev(c))
         fifth = InvoiceNumber.objects.get(issue=invoice_replacements.issue(lead, c.pk, redo.pk))
-        self.assertEqual((fifth.number, fifth.replaces.number), (f'PSL-INV-{year}-0005', f'PSL-INV-{year}-0004'))
+        self.assertEqual((fifth.number, fifth.replaces.number), (expected_number(fifth.issue), fourth_number))
         self.assertEqual(invoice_state.stage_list(c)[2]['invoice_reference'], fifth.number)
 
         # Nothing on the path waited for a missing rule or an owner.

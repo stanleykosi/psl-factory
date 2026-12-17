@@ -187,13 +187,19 @@ class PaymentTests(DeliveryFixture,TestCase):
         self.assertTrue(run.result['citations']);self.assertTrue(run.result['drafts']);self.assertFalse(run.result['deployment_dispatched'])
         self.assertEqual(PaymentDecision.objects.count(),0)
 
-    def test_server_rendered_ui_and_post_use_real_services(self):
-        self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/payment-controls/'
-        response=self.client.post(url,{'action':'assess','revision':rev(self.case),'dossier':self.d.pk,'coverage':self.cov.pk})
-        self.assertEqual(response.status_code,302);self.assertEqual(PaymentAssessment.objects.count(),1)
-        response=self.client.get(url);self.assertContains(response,'UNKNOWN');self.assertContains(response,'independent');self.assertNotContains(response,self.actor.password)
+    def test_assessment_api_rechecks_read_authority_and_returns_unknown_without_a_release(self):
+        from tests import current_factory_checks as api
+        self.client.force_login(self.actor)
+        url=f'projects/{self.case.pk}/payment-controls'
+        assessment=api.send(self,url,{'action':'assess','revision':rev(self.case),
+                            'dossier_id':self.d.pk,'coverage_id':self.cov.pk},status=201)
+        result=api.read(self,f"{url}/assessments/{assessment['id']}")['result']
+        self.assertEqual(PaymentAssessment.objects.count(),1)
+        self.assertEqual(result['status'],'UNKNOWN')
+        self.assertFalse(result['deployment_authorized'])
+        self.assertNotIn(self.actor.password,str(result))
         Grant.objects.filter(case=self.case,user=self.actor,action='payment.read').update(active=False)
-        self.assertEqual(self.client.get(url).status_code,403)
+        api.read(self,url,status=403)
 
     def test_corrected_invoice_denominator_and_cash_successor_are_canonical(self):
         from .correction_helpers import configure as corrections_config,note,apply,successor,review
@@ -245,11 +251,20 @@ class PaymentTests(DeliveryFixture,TestCase):
         with self.assertRaises(ValidationError):domain.request_exception(self.actor,self.case.pk,r.pk,'cross-case','Review scope',other.pk,timezone.now(),timezone.now()+timedelta(minutes=2),rev(self.case))
         with self.assertRaises(ValidationError):domain.assess(self.actor,self.case.pk,self.d.pk,self.cov.pk,0)
 
-    def test_ui_rejects_caller_approval_claims_and_displays_unknown_waiting_state(self):
-        r=self.assess();q=self.request(r);self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/payment-controls/'
-        response=self.client.get(url);self.assertContains(response,'awaiting_authority_configuration');self.assertContains(response,'NGN / UNKNOWN');self.assertContains(response,'Open debt UNKNOWN')
-        response=self.client.post(url,{'action':'assess','revision':rev(self.case),'dossier':self.d.pk,'coverage':self.cov.pk,'approved':'true','role':'CEO'})
-        self.assertEqual(response.status_code,200);self.assertContains(response,'Unexpected command fields');self.assertEqual(PaymentAssessment.objects.count(),1);self.assertEqual(PaymentDecision.objects.count(),0)
+    def test_api_rejects_caller_approval_claims_and_displays_unknown_waiting_state(self):
+        from tests import current_factory_checks as api
+        r=self.assess();q=self.request(r);self.client.force_login(self.actor)
+        url=f'projects/{self.case.pk}/payment-controls'
+        result=api.read(self,f'{url}/assessments/{r.pk}')['result']
+        self.assertEqual((result['currency'],result['status']),('NGN','UNKNOWN'))
+        self.assertIsNone(result.get('open_debt'))
+        self.assertEqual(api.read(self,f'{url}/exceptions/{q.pk}')['decisions'],[])
+        self.assertNotIn('approve',api.read(self,url)['verdicts'])
+        rejected=api.send(self,url,{'action':'assess','revision':rev(self.case),'dossier_id':self.d.pk,
+                         'coverage_id':self.cov.pk,'approved':True,'role':'CEO'},status=422)
+        self.assertEqual(rejected['code'],'invalid_input')
+        self.assertEqual(PaymentAssessment.objects.count(),1)
+        self.assertEqual(PaymentDecision.objects.count(),0)
 
     def test_agent_treats_source_instructions_as_evidence_and_recognises_current_approval(self):
         self.config();r=self.assess()
@@ -259,7 +274,13 @@ class PaymentTests(DeliveryFixture,TestCase):
         run=investigate(self.actor,self.case.pk,rev(self.case));self.assertIn(text.pk,run.result['citations']);self.assertEqual(PaymentDecision.objects.count(),0)
         self.decide(q);run=investigate(self.actor,self.case.pk,rev(self.case));self.assertFalse(run.result['drafts']);self.assertTrue(any('current human exception exists' in p['action'] for p in run.result['plan']))
         self.assertEqual(receivables.calculate(self.case,timezone.localdate())[1],before)
-        self.client.force_login(self.actor);response=self.client.get(f'/cases/{self.case.pk}/payment-controls/');self.assertContains(response,'31.01%');self.assertContains(response,'threshold uses exact amounts')
+        from tests import current_factory_checks as api
+        self.client.force_login(self.actor)
+        endpoint=f'projects/{self.case.pk}/payment-controls/assessments/{r.pk}'
+        result=api.read(self,endpoint)['result']
+        self.assertEqual(Decimal(result['percentage']).quantize(Decimal('0.01')),Decimal('31.01'))
+        self.assertLess(Decimal(result['qualifying_funds'])*100,Decimal(result['denominator'])*80)
+        self.assertEqual(result['status'],'BELOW_EXPECTATION')
 
     def test_exception_cannot_be_applied_to_a_different_deployment(self):
         from apps.pmo.gates import register_candidate

@@ -22,9 +22,23 @@ A fresh report takes precedence over an older clarification when interpreting a 
 
 Chidi can carry the verified amounts shown on a report into conversation. Source and connection changes invalidate dependent answers.
 
+## 17 December 2026 · Railway release parity
+
+Local cleanup and published Finance changes reconciled through 54baeff16. The release check now detects differences across main and the two Railway workspaces.
+
 ## 16 December 2026 · Finance handoffs
 
 Month-end chat shows reconciliation differences, changed editions and the link from planned collections to the previous approved receivables. Management accounts work uses the shared station API for preparation and publication.
+
+## 17 December 2026 · Local cleanup and PMO reconciliation
+
+Railway `design-acceptance` is the design and demo workspace. Local main no longer creates a parallel sample company. Existing accounts, projects, permissions, migrations and screens are unchanged by this removal.
+
+Local main includes the published staff chat, QuickBooks Setup, revenue overview, payroll, business-unit, ledger and Management accounts changes through `c1a2964e0` (including #397 and #395). The cleanup removed 47 unused Python modules, seven unused frontend modules and one duplicate build log. The forecast return reader now has a caller in work history. All 122 process entries remain, with 108 release processes and 14 deferred BaaS entries.
+
+The signed agreement and ordinary and emergency change screens show comparisons against authorised records. A comparison cannot approve a bid, sign a document, change a baseline or clear a release. Older checks without proof of the exact file and approval remain available for audit and require review of the originals. Bid pricing recognises the historical Head of PMO decision under its original authority.
+
+The combined API at `e96d02332` is version `1.140.0` with 535 operations on 389 paths. It retains all 534 operations from the previous combined version and adds the Finance schedule reply. The app, standalone Next.js handoff, generated types and screen map agree. If a refresh fails after an upload, the client preserves the receipt or flags the uncertain result. A successful read is required before another attempt. See [Railway checks](BUILD-TESTS.md).
 
 ## 16 December 2026 · Finance journeys
 

@@ -3,11 +3,15 @@ from pathlib import PurePath
 from uuid import uuid4
 from apps.identity.models import Grant
 from apps.policy.payroll_validators import SCHEMAS
-from .forms import CommandForm
 from .payroll_models import PayrollRequest,PayrollInput,PayrollRun,PayrollPublication
 from .hrfinance_models import HRReadSnapshot
 
-class PayrollCaptureForm(CommandForm):
+class PayrollCommandForm(forms.Form):
+ action = forms.CharField(widget=forms.HiddenInput)
+ revision = forms.IntegerField(widget=forms.HiddenInput)
+
+
+class PayrollCaptureForm(PayrollCommandForm):
  file = forms.FileField(required=False, label='Payroll export file', widget=forms.ClearableFileInput(attrs={'accept':'.json,.csv,.xlsx'}))
  source_version = forms.CharField(required=False,max_length=100,label='Source export version',
   help_text='For a CSV or Excel file, use the version recorded by its source owner.')
@@ -80,7 +84,7 @@ def commands(actor,case,data=None,files=None):
   permission='agent.payroll' if action=='investigate' else 'policy.configure' if action=='policy' else 'payroll.report.receive' if action=='receive' else 'payroll.'+action
   if permission not in grants:continue
   bound=data is not None and data.get('action')==action
-  base=PayrollCaptureForm if action=='capture' else CommandForm
+  base=PayrollCaptureForm if action=='capture' else PayrollCommandForm
   if action=='capture':
    fields['request_record'].label='Payroll period'
    fields['provider'].label='Payroll source'

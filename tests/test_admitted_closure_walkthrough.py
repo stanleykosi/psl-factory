@@ -16,6 +16,7 @@ from apps.identity.models import Grant, StaffAdmission
 from apps.pmo.models import DeliveryDossier, DeliveryDocumentBinding
 from apps.workflows import factory_closure
 from apps.workflows.models import FactoryProgress, FactoryWork, HumanTask
+from tests import current_factory_checks as api
 from tests import railway_admitted_schedule_seed as admission_seed, railway_closure_walkthrough_seed as seed
 from tests.helpers import rev
 from tests.test_staff_profiles import configured
@@ -97,28 +98,25 @@ class AdmittedClosureWalkthroughTests(TestCase):
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
         self.assertFalse(version.reviews.exists())
         self.assertFalse(dossier.records.filter(kind__in=('closure_decision', 'closure')).exists())
-        path = sample['decision_path']
+        self.assertEqual(sample['decision_path'], f'/work/{work.pk}/decide')
+        note = 'Checked the exact fictional closure report.'
 
-        def post(action, verdict, evidence=None):
-            work.refresh_from_db()
-            values = {'action': action, 'revision': work.revision, 'case_revision': rev(case), 'version': version.pk,
-                      'verdict': verdict, 'note': 'Checked the exact fictional closure report.'}
-            if evidence is not None:
-                values['evidence'] = evidence
-            return self.client.post(path, values)
+        def send_back(status):
+            return api.review(self, work, 'closure', version_id=version.pk, verdict='return',
+                              evidence_id=sample['decision_evidence'], note=note, status=status)
 
         self.client.force_login(head)
-        self.assertNotContains(self.client.get(path), 'Approve exact closure report')
-        self.assertContains(post('decide', 'return', sample['decision_evidence']),
-                            'approval of this exact outward projection is required')
+        self.assertNotIn('approve', api.row(head, work)['closure']['verdicts'])
+        send_back(422)
+        self.assertFalse(dossier.records.filter(kind='closure_decision').exists())
         self.client.force_login(quality)
-        self.assertContains(self.client.get(path), 'Approve exact document')
-        self.assertRedirects(post('review', 'approve'), path, fetch_redirect_response=False)
+        self.assertIn('approve', api.row(quality, work)['closure']['review_verdicts'])
+        api.review(self, work, 'document', version_id=version.pk, verdict='approve', note=note)
         self.assertEqual(version.reviews.get().actor_id, quality.pk)
-        self.assertEqual(post('decide', 'return', sample['decision_evidence']).status_code, 403)
+        send_back(403)
         self.client.force_login(head)
-        self.assertContains(self.client.get(path), 'Return exact closure report')
-        self.assertRedirects(post('decide', 'return', sample['decision_evidence']), path, fetch_redirect_response=False)
+        self.assertIn('return', api.row(head, work)['closure']['verdicts'])
+        send_back(200)
         returned = dossier.records.get(kind='closure_decision')
         self.assertEqual((returned.actor_id, returned.data['version_id']), (head.pk, version.pk))
         self.assertFalse(dossier.records.filter(kind='closure').exists())

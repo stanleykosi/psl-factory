@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from adapters.publications import InternalPublicationAdapter
 from apps.core.models import Audit, Case
@@ -141,8 +140,8 @@ def prepare():
     _, publication = sample_scope(job)
     proof = case.evidence.get(kind='handover_receipt', source=REPLY_SOURCE)
     return {**manifest(job, work, publication), 'preserved': not created, 'proof': proof.pk,
-            'recovery_path': reverse('factory_invoice_recovery', args=[work.pk]),
-            'work_path': reverse('factory_detail', args=[work.pk])}
+            'recovery_path': f'/work/{work.pk}',
+            'work_path': f'/work/{work.pk}'}
 
 
 def reveal(work_id):

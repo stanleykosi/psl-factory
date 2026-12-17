@@ -22,9 +22,41 @@ In production the clean thread calculated half of receivables. The long thread r
 
 The in-app production test reproduced a missing figure after opening a receivables card. Carry the displayed numbers under their original access checks. Keep ordinary QuickBooks explanations on their source-backed path when the writing service fails.
 
+## 17 December 2026 · Railway release parity
+
+Preserved both histories in the five conflicting build records. Added a read-only release verifier and documented the design-to-production check.
+
 ## 16 December 2026 · Finance handoffs
 
 Replayed the November close to December forecast question. Both the task briefing and the legacy project lookup intercepted it. Corrected routing, traced all four report preparation audits and followed applied project cash into a company forecast.
+
+## 17 December 2026 · Remove the local sample company
+
+Removed eight commands, eleven private helpers and eight test files specific to that setup. Minutes and PMO access checks now exercise project grants directly. Finance desk and schedule assignment checks use the fixed asset fixture's own evidence, reviewer and mapping. Kept unrelated domain fixtures and the existing Railway workspaces.
+
+## 17 December 2026 · Reconcile the published Finance work with PMO
+
+Integrated the published conversation, reporting, ledger and Management accounts changes through PR #393. Rebuilt the paired contracts and client definitions. Preserved the published assistant worker byte for byte. Reconnected authorised forecast return reasons to work history, corrected related client links and Planning progress, and moved acceptance receipt checks inside the authorised export.
+
+Updated the former staff page tests to exercise the current session APIs and domain services. Checked the actual transitions, including access withdrawn after review, corrected invoice references, source units and assignment, and return of an item for more work. The operator tests use private checkout storage and fresh processes against synthetic databases.
+
+Local merge `e96d02332` includes the published ledger, forecast and schedules work. The only manual merge was this log. Synchronized the two API and client type copies. The existing PMO screen implementation was left intact. Moved 11 additional staging folders with 34,168 hash-checked files to local recovery, bringing the total to 158. Verified all 30 retired tips, including four preserved in the history bundle.
+
+## 16 December 2026 · Consolidate the former PMO branch on local main
+
+Compared the four PMO revisions and reconciled their 25 affected paths against the current API, staff client, background workers and migration graph. Replaced the historical design-only runner with opt-in Railway tests. Kept the original PMO migration, split out the worker, retained existing decision ownership, regenerated OpenAPI and the client types on Railway, and updated the separate Next.js handoff. Restored the original signer and time on older bid reviews.
+
+The old PMO tip `c3861d097` and the three earlier versions changed the same 25 paths. The code differences among them were line endings. Retained the assistant command from upstream unchanged and used the worker supervisor to run the PMO queue separately. Applied project and recorder checks to signed-file comparisons, including readback of older rows. The bid recovery test now rechecks the committed reservation on lease expiry and stops before dispatch.
+
+Removed the disconnected form modules, wrappers, obsolete views and unused client components after tracing their references. Retired 30 local branch references and 11 unused checkouts. Moved 147 old deployment and test packages outside the workspace, including the last 21 historical packages with 7,990 verified files. Archived 17 unused generated API declarations separately. Kept the two packages holding costing workbooks and the staging helpers’ inputs in place. The divergent tips and uncommitted drafts are recoverable outside the repository. The active agent checkout, its work, the existing stash, local documents and remote branches were left alone. No shared deployment changed.
+
+The old PMO and QuickBooks changes had both used API version `1.134.0`. GitHub PR #389 subsequently used `1.135.0` for the Finance stations. Merged that published work in `830593f5a` and gave the combined contract version `1.136.0` in `0fb76b2cb`. Verified the exported schema against both copies and regenerated the client types on Railway.
+
+Kept project facts limited to evidence identifiers and hashes. Covered both automatic appointment of a sole manager and the PMO Lead’s choice between eligible managers. Updated invoice correction and allocation checks to use the printed invoice number and the current review path. Replaced obsolete policy sidebar and binding assertions with current Setup, access and evidence checks.
+
+At `2b341153d`, moved 14 private file and recovery suites to a shared helper that prepares test storage in a clean checkout. At `631708e59`, separated the upload receipt from the following read in the signed agreement, ordinary change and emergency screens. Refreshing an unconfirmed result performs no second upload.
+
+Reconciled GitHub PR #387 in `ee3ddc965`. Preserved both sets of checks in the six overlapping test files and both sets of build notes. The shared commercial and bid pricing services match the published versions. Test discovery caught two newly referenced modules. Restored the permission-checked bid return reader and moved availability checks to the protected service. A second scan found five orphaned forms and a forecast form used only in a privacy test. Replaced the latter assertion with current selector and API checks, then retired all six forms in `3f0736e10`.
 
 ## 15 December 2026 · Cash forecast and Schedules gaps
 

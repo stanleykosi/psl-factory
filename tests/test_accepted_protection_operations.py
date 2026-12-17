@@ -1,6 +1,5 @@
 import copy,json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from datetime import timedelta
 from django.test import TestCase,override_settings
@@ -23,7 +22,7 @@ from apps.policy.models import Configuration
 from adapters.operator_protection import NativeMetadataProtectionAdapter,TimeoutAfterMetadataAccept,restore_receipt,file_receipt
 from adapters.accepted_protection_operations import AcceptedProtectionOperatorAdapter as Adapter
 from .file_acceptance_helpers import fixture,owners,configure,reviews
-from .operator_helpers import policy,evidence,provision_test_database
+from .operator_helpers import policy,evidence,operator_scratch,provision_test_database
 from .readiness_helpers import endpoint
 from .helpers import rev
 
@@ -31,7 +30,10 @@ from .helpers import rev
 class AcceptedProtectionOperationsTests(TestCase):
  @classmethod
  def setUpTestData(cls):
-  cls.enterClassContext(endpoint());cls.root=Path(cls.enterClassContext(TemporaryDirectory(prefix='accepted-protection-ops-',dir=settings.BASE_DIR/'.runtime')));cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root));provision_test_database()
+  cls.enterClassContext(endpoint())
+  cls.root=Path(cls.enterClassContext(operator_scratch('accepted-protection-ops-')))
+  cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root))
+  provision_test_database()
   f=fixture('accepted-protection-ops');owners(f);configure(f);reviews(f)
   w.operate(f['actor'],f['case'].pk,f['file_backup'].pk,'cancel','Keep original not-found evidence; use a distinct export plan')
   f['source_plan']=f['plan'];f['rules']={domain.FIELD:[f['protection_packet'].pk],'private_disclosure':'accepted_metadata_only'};f['ops_policy']=policy(f,domain.COMPONENT,f['rules'])
@@ -67,13 +69,16 @@ class AcceptedProtectionOperationsTests(TestCase):
   readable_manifest(f['actor'],f['case'],e.manifest)
   with self.assertRaises(ValidationError):w.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',e.pk)
   domain.plan_access(f['actor'],f['plan'])
- def test_source_revocation_denies_cached_download_plan_inventory_ui_and_agent(self):
-  from apps.workflows.operator_views import visible_plans
+ def test_source_revocation_denies_cached_download_plan_inventory_and_agent(self):
   f=self.f;self.plan();e=self.effect('export');snapshot(f['actor'],f['case'].pk,'cached')
+  def visible_exports():
+   return {row['id'] for row in jobs(f['actor'],f['case'])[0] if row['family']=='protection'}
+  self.assertIn(e.job_id,visible_exports())
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   for action in [lambda:readable_manifest(f['actor'],f['case'],e.manifest),lambda:snapshot(f['actor'],f['case'].pk,'cached'),lambda:agent.prepare(f['actor'],f['case'].pk,'denied',f['plan'].payload,f['plan'].evidence_id)]:
    with self.assertRaises(PermissionDenied):action()
-  self.assertFalse(visible_plans(f['actor'],f['case']).filter(pk=f['plan'].pk).exists());self.assertEqual(agent.investigate(f['actor'],f['case'].pk)['findings'],[])
+  self.assertNotIn(e.job_id,visible_exports())
+  self.assertEqual(agent.investigate(f['actor'],f['case'].pk)['findings'],[])
   with self.assertRaises(PermissionDenied):domain.plan_access(f['actor'],f['plan'])
   self.assertFalse(source.visible(f['actor'],f['case']).filter(pk=f['protection_packet'].pk).exists())
  def test_actual_committed_backup_receipt_recovery_precedes_revocation_and_preserves_budget(self):
@@ -172,7 +177,12 @@ class AcceptedRestoreOperationsTests(TestCase):
  @classmethod
  def setUpTestData(cls):
   from .accepted_protection_operations_helpers import fixture as restore_fixture
-  cls.enterClassContext(endpoint());cls.root=Path(cls.enterClassContext(TemporaryDirectory(prefix='accepted-restore-ops-',dir=settings.BASE_DIR/'.runtime')));cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root));provision_test_database();cls.base=restore_fixture('accepted-restore-ops',kind='restore',configured=False);cls.now=timezone.now()
+  cls.enterClassContext(endpoint())
+  cls.root=Path(cls.enterClassContext(operator_scratch('accepted-restore-ops-')))
+  cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root))
+  provision_test_database()
+  cls.base=restore_fixture('accepted-restore-ops',kind='restore',configured=False)
+  cls.now=timezone.now()
  def test_restore_acceptance_plan_before_missing_policy_then_distinct_metadata_effect(self):
   from .accepted_protection_operations_helpers import plan
   with patch('django.utils.timezone.now',return_value=self.now):

@@ -39,26 +39,24 @@ class PayrollCombineReturnFixtureTests(TestCase):
         original = PayrollRun.objects.get(pk=sample['combined'], request__case=case, actor=maker, kind='combine')
         self.assertFalse(original.reviews.exists())
         self.assertEqual(seed.prepare(invitation.pk, maker.pk), {**sample, 'preserved': True})
-        decision, recovery = sample['decision_path'], sample['recovery_path']
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}/payroll-operations'
+
+        def can_return(target):
+            panel = api.read(self, path)
+            self.assertIn(target.pk, [row['subject_id'] for row in panel['review']['subjects']
+                          if row['kind'] == 'combine' and 'return' in row['verdicts']])
 
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(decision), 'Review combined payroll')
-        result = self.client.post(decision, {
-            'action': 'review', 'revision': work.revision, 'case_revision': rev(case), 'kind': 'run',
-            'subject_id': original.pk, 'verdict': 'return', 'operation_key': 'exact-combine-return',
-            'evidence_id': sample['review_proof'], 'note': seed.RETURN_NOTE,
-        })
-        self.assertRedirects(result, decision)
+        can_return(original)
+        api.review(self, work, 'payroll', subject='run', subject_id=original.pk, verdict='return',
+                   operation_key='exact-combine-return', evidence_id=sample['review_proof'], note=seed.RETURN_NOTE)
         returned = PayrollReview.objects.get(run=original, verdict='return', actor=reviewer)
-        self.assertContains(self.client.get(decision), seed.RETURN_NOTE)
+        self.assertEqual(PayrollReviewNote.objects.get(review=returned).note, seed.RETURN_NOTE)
 
         self.client.force_login(maker)
-        work.refresh_from_db()
-        result = self.client.post(recovery, {
-            'action': 'correct', 'revision': work.revision, 'case_revision': rev(case), 'request_id': sample['request'],
-            'input_ids': sample['inputs'], 'hr_snapshot_id': sample['snapshot'], 'reason': seed.REBUILD_REASON,
-        })
-        self.assertRedirects(result, recovery, fetch_redirect_response=False)
+        api.correct(self, work, {'request_id': sample['request'], 'inputs': {
+                    'input_ids': sample['inputs'], 'hr_snapshot_id': sample['snapshot']}}, seed.REBUILD_REASON)
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         rebuilt = factory_payroll.run(work, 'combine')
@@ -70,5 +68,5 @@ class PayrollCombineReturnFixtureTests(TestCase):
         self.assertEqual(PayrollReviewNote.objects.get(review=returned).note, seed.RETURN_NOTE)
         self.assertFalse(PayrollPublication.objects.filter(request__case=case).exists())
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(decision), f'Inspect exact working result {rebuilt.pk}')
+        can_return(rebuilt)
         self.assertEqual(seed.prepare(invitation.pk, maker.pk)['current_combine'], rebuilt.pk)

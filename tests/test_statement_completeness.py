@@ -52,7 +52,7 @@ class StatementCompletenessTests(TestCase):
             self.a, self.c.pk, 'finance_oracle', json.dumps(payload),
             'synthetic:independent-required-check').pk
 
-    def test_typed_native_coverage_exact_provenance_and_http_view(self):
+    def test_typed_native_coverage_exact_provenance_and_readback(self):
         value = self.value()
         contract = self.configure(value)
         self.assertEqual(reference_values(contract)[0], value)
@@ -74,13 +74,12 @@ class StatementCompletenessTests(TestCase):
         log = investigate_finance(self.a, self.c.pk, run.pk, rev(self.c))
         self.assertFalse(log.result['approval_granted'])
         self.assertTrue(set(coverage['evidence_ids']) <= {item['id'] for item in log.result['citations']})
-        self.client.force_login(self.a)
         before_rows = self.rowsets()
+        self.c.refresh_from_db()
         before = self.c.revision
-        response = self.client.get(f'/cases/{self.c.pk}/finance/')
-        self.assertContains(response, 'Whole-statement certification: not established')
-        self.assertContains(response, 'HOD statement decisions still needed')
-        self.assertContains(response, 'equity_exact')
+        self.assertTrue(analysis.assert_run_current(run))
+        self.assertEqual([item['key'] for item in coverage['checks']], ['equity_exact'])
+        self.assertFalse(coverage['whole_statement_certified'])
         self.c.refresh_from_db()
         self.assertEqual(before, self.c.revision)
         self.assertEqual(before_rows, self.rowsets())

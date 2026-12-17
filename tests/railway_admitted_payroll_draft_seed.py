@@ -10,7 +10,6 @@ from uuid import NAMESPACE_URL, uuid5
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -124,8 +123,8 @@ def prepare(invitation_id, user_id):
     work_id = marker.data['work']
     FactoryWork.objects.get(case=case, actor=maker, pk=work_id, definition=flow.DEFINITION)
     return {**marker.data, 'case': str(case.pk), 'preserved': not created,
-            'decision_path': reverse('factory_invoice_decision', args=[work_id]),
-            'recovery_path': reverse('factory_invoice_recovery', args=[work_id])}
+            'decision_path': f'/work/{work_id}/decide',
+            'recovery_path': f'/work/{work_id}'}
 
 
 def run(invitation_id, user_id):

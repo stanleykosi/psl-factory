@@ -1,6 +1,5 @@
 from django.test import TransactionTestCase
 from decimal import Decimal
-from django.test import TestCase
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError,connection
 import copy,json
@@ -12,6 +11,7 @@ from .settlement_helpers import receipt,assign,allocate
 from .correction_helpers import fixture,note,apply,successor,review,FIXTURE
 from .billing_helpers import policy,evidence
 from apps.policy.services import active_component,reference_values,transition
+from apps.policy.finance_drafts import draft_finance_policy
 from apps.finance.models import InvoiceIssue,InvoiceJob,InvoiceCorrection,InvoiceCorrectionDelivery,CashReceipt,CashAllocation,FinancialCorrectionReview
 from apps.identity.models import Grant
 from adapters.invoices import TimeoutAfterInvoiceAccept
@@ -19,14 +19,7 @@ from apps.agents.financial_corrections import investigate
 
 class FinancialCorrectionTests(TransactionTestCase):
     def setUp(self):
-        identity = self._testMethodName in {
-            'test_api_exact_credit_receipt_and_reversed_cash_successor',
-            'test_full_correction_staff_ui_calls_real_services_and_preserves_one_debt',
-            'test_pending_and_unknown_note_never_erase_proven_debt',
-            'test_successor_after_full_reversal_counts_only_new_verified_lot',
-            'test_timeout_after_applied_note_reconciles_before_revoked_executor',
-        }
-        self.a,self.c,self.cov,self.iss,self.e=fixture(identity=identity)
+        self.a,self.c,self.cov,self.iss,self.e=fixture(identity=True)
     def test_credit_debit_void_adjust_existing_canonical_obligation(self):
         for kind,amount,expected,ref in [('credit','5.00','27.25','CR-1'),('debit','3.00','30.25','DB-1'),('void',None,'0.00','VD-1')]:
             n=note(self.a,self.c,self.iss,self.e,kind,amount,ref);j=apply(self.a,self.c,n,self.e);j.refresh_from_db();self.assertEqual(j.status,'confirmed',j.error)
@@ -107,11 +100,21 @@ class FinancialCorrectionTests(TransactionTestCase):
         self.assertEqual(InvoiceIssue.objects.count(),1)
     def test_applied_credit_delivery_is_independent_and_private_projection(self):
         n=note(self.a,self.c,self.iss,self.e);apply(self.a,self.c,n,self.e);self.assertEqual(InvoiceCorrectionDelivery.objects.count(),0)
+        recipient = Grant.objects.get(case=self.c,user=self.a,action='finance.invoice.receive')
+        Grant.objects.filter(pk=recipient.pk).update(active=False)
+        with self.assertRaises(PermissionDenied):
+            corrections.reserve(self.a,self.c.pk,n.pk,'adjust_deliver','Finance',rev(self.c))
+        self.assertFalse(InvoiceCorrectionDelivery.objects.exists())
+        Grant.objects.filter(pk=recipient.pk).update(active=True)
         corrections.reserve(self.a,self.c.pk,n.pk,'adjust_deliver','Finance',rev(self.c));invoice_delivery.run_once();d=InvoiceCorrectionDelivery.objects.get()
         self.assertEqual(d.payload['kind'],'credit');self.assertNotIn('source_hash',d.payload);self.assertNotIn('obligation_key',d.payload)
-        self.client.force_login(self.a);self.assertContains(self.client.get('/finance/invoices/inbox/'),n.reference)
-        Grant.objects.filter(case=self.c,user=self.a,action='finance.invoice.receive').update(active=False)
-        self.assertNotContains(self.client.get('/finance/invoices/inbox/'),n.reference)
+        self.client.force_login(self.a)
+        url = f'/api/v1/projects/{self.c.pk}/financial-corrections/invoice/{n.pk}'
+        self.assertEqual(self.client.get(url).json()['delivery_receipt_id'], d.pk)
+        Grant.objects.filter(case=self.c,user=self.a,action='finance.read').update(active=False)
+        denied = self.client.get(url)
+        self.assertEqual(denied.status_code, 403)
+        self.assertNotIn(n.reference, denied.content.decode())
     def test_returned_review_and_case_admin_cannot_authorize_credit(self):
         n=note(self.a,self.c,self.iss,self.e);review(self.a,self.c,n,self.e)
         financial_reviews.review(self.a,self.c.pk,'invoice',n.pk,'Finance','return',self.e['review'].pk,'Return exact note',rev(self.c))
@@ -180,30 +183,41 @@ class FinancialCorrectionTests(TransactionTestCase):
                 with connection.cursor() as cursor:cursor.execute(sql,[pk])
 
     def test_full_correction_staff_ui_calls_real_services_and_preserves_one_debt(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/finance/corrections/'
-        def post(action,**data):
-            response=self.client.post(url,dict(action=action,revision=rev(self.c),**data));self.assertEqual(response.status_code,302,response.content[:500])
-        doc={'document_ref':'UI-CREDIT','invoice_reference':self.iss.invoice.reference,'kind':'credit','amount':'5','currency':'NGN','amount_basis':'gross_including_tax'}
-        source=evidence(self.a,self.c,'invoice_credit_note',json.dumps(doc))
-        post('note',issue=self.iss.pk,evidence=source.pk,allocation_evidence=self.e['cash_correction'].pk,reason='UI exact legal note')
-        n=InvoiceCorrection.objects.get();post('review',kind='invoice',correction=n.pk,role='Finance',verdict='approve',evidence=self.e['review'].pk,reason='UI exact current correction approved')
-        post('reserve',correction=n.pk,effect='adjust',role='Finance');invoice_delivery.run_once();self.assertContains(self.client.get(url),'Applied')
-        post('reserve',correction=n.pk,effect='adjust_deliver',role='Finance');invoice_delivery.run_once();self.assertEqual(InvoiceCorrectionDelivery.objects.count(),1)
-        r,l=receipt(self.a,self.c);cash.reverse(self.a,self.c.pk,'lot',l.pk,'Finance',self.e['cash_correction'].pk,'UI predecessor preparation',rev(self.c))
-        value=dict(cash.lot_payload(l),amount='40');reported=evidence(self.a,self.c,'cash_report',json.dumps(value));verified=evidence(self.a,self.c,'cash_verification',json.dumps(value))
-        post('successor',parent=l.pk,report=reported.pk,verification=verified.pk,legal=self.e['cash_correction'].pk,reason='UI corrected cash statement')
-        from apps.finance.models import CashSuccessor
-        s=CashSuccessor.objects.get();post('review',kind='cash',successor=s.pk,role='Finance',verdict='approve',evidence=self.e['review'].pk,reason='UI exact successor approved')
-        post('apply_successor',successor=s.pk,role='Finance');self.assertContains(self.client.get(url),'Accepted lot')
-        post('investigate',kind='cash',successor=s.pk);self.assertEqual(InvoiceIssue.objects.count(),1);self.assertEqual(CashVerification.objects.count(),2)
-    def test_correction_policy_ui_retains_draft_then_validates_typed_version(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/finance/corrections/'
+        self.client.force_login(self.a)
+        url = f'/api/v1/projects/{self.c.pk}/financial-corrections'
+        credit = note(self.a, self.c, self.iss, self.e, reference='UI-CREDIT')
+        initial = self.client.get(url).json()
+        self.assertEqual(set(initial['actions']), {'invoice_note', 'cash_successor', 'review',
+                         'apply_successor', 'investigate', 'reverse_cash', 'invoice_effect'})
+        self.assertEqual(set(initial['effects']), {'adjust', 'adjust_deliver'})
+        [row] = initial['invoice_corrections']
+        self.assertEqual((row['id'], row['source_id'], row['accepted_id']), (credit.pk, self.iss.pk, None))
+        self.assertIsNone(row['latest_review'])
+        review(self.a, self.c, credit, self.e)
+        body = {'action': 'invoice_effect', 'revision': rev(self.c), 'record_id': credit.pk,
+                'role': 'Finance', 'effect': 'adjust'}
+        grant = Grant.objects.filter(case=self.c, user=self.a, action='finance.invoice.correct')
+        grant.update(active=False)
+        self.assertEqual(self.client.get(url).json()['effects'], ['adjust_deliver'])
+        self.assertEqual(self.client.post(url, body, content_type='application/json').status_code, 403)
+        self.assertEqual(cash.open_amount(self.iss), Decimal('32.25'))
+        grant.update(active=True)
+        reserved = self.client.post(url, body, content_type='application/json')
+        self.assertEqual(reserved.status_code, 201, reserved.content)
+        invoice_delivery.run_once()
+        [applied] = self.client.get(url).json()['invoice_corrections']
+        self.assertEqual(applied['accepted_id'], InvoiceCorrectionAcceptance.objects.get().pk)
+        self.assertEqual(applied['latest_review'], 'approve')
+        self.assertEqual(InvoiceIssue.objects.count(), 1)
+        self.assertEqual(cash.open_amount(self.iss), Decimal('27.25'))
+
+    def test_correction_policy_retains_draft_then_validates_typed_version(self):
         content=reference_values(active_component('D08.duplicate_correction_rules',self.c))[0];owner=evidence(self.a,self.c,'policy_decision','Synthetic correction-method UI draft')
-        response=self.client.post(url,{'action':'policy','component':'D08.duplicate_correction_rules','content':json.dumps(content),'evidence':owner.pk,'effective_from':timezone.now().isoformat(),'revision':rev(self.c)})
-        self.assertEqual(response.status_code,302)
-        from apps.policy.models import Configuration
-        c=Configuration.objects.filter(case=self.c,component='D08.duplicate_correction_rules').order_by('-pk').first();self.assertEqual(c.states.order_by('-pk').first().state,'draft');self.assertEqual(c.envelope['value']['schema_ref'],'schema:psl/invoice-identity/v2')
+        c=draft_finance_policy(self.a,self.c.pk,'D08.duplicate_correction_rules',content,owner.pk,timezone.now())
+        self.assertEqual(c.states.order_by('-pk').first().state,'draft')
+        self.assertEqual(c.envelope['value']['schema_ref'],'schema:psl/invoice-identity/v2')
         transition(self.a,c.pk,'validated');transition(self.a,c.pk,'active')
+        self.assertEqual(active_component('D08.duplicate_correction_rules',self.c).pk, c.pk)
 
     def test_api_exact_credit_receipt_and_reversed_cash_successor(self):
         self.client.force_login(self.a)
@@ -251,6 +265,8 @@ class FinancialCorrectionTests(TransactionTestCase):
         self.assertEqual(cash.cash_remaining(lot), Decimal('0'))
         self.assertEqual(cash.cash_remaining(accepted.lot), Decimal('40'))
         self.assertEqual(cash.open_amount(self.iss), Decimal('27.25'))
+        self.assertEqual(InvoiceIssue.objects.count(), 1)
+        self.assertEqual(CashVerification.objects.count(), 2)
 
     def test_successor_review_checks_current_source_precision_before_approval(self):
         r,l=receipt(self.a,self.c);cash.reverse(self.a,self.c.pk,'lot',l.pk,'Finance',self.e['cash_correction'].pk,'Parent reversal',rev(self.c));s=successor(self.a,self.c,l,self.e,'40.001')

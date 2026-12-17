@@ -51,41 +51,40 @@ class AdmittedBidReturnFixtureTests(TestCase):
         self.assertEqual(set(Grant.objects.filter(user=reviewer).exclude(case=case)
                              .values_list('case_id', 'action', 'active')), original_grants)
 
-        def decision(target, verdict, note):
-            work.refresh_from_db()
-            return self.client.post(sample['decision'], {'action': 'response', 'target': target, 'role': seed.ROLE,
-                'verdict': verdict, 'note': note, 'evidence': sample['review_proof'], 'revision': work.revision,
-                'case_revision': rev(case)})
+        from tests import current_factory_checks as api
+        from apps.workflows import factory_rfp_returns
 
-        def correction():
+        def decision(target, verdict, note, status=200):
+            api.review(self, work, 'bid', subject='response', target_id=target, role=seed.ROLE,
+                       verdict=verdict, note=note, evidence_id=sample['review_proof'], status=status)
+
+        def correction(status=200):
             work.refresh_from_db()
-            payload = factory_rfp.inputs(work)
-            return self.client.post(sample['correction'].split('#')[0], {'action': 'correct',
-                'revision': work.revision, 'case_revision': rev(case), 'reason': seed.RETURN_REASON,
-                'response_evidence': payload['response_evidence'], 'public_terms': payload['public_terms'],
-                'lessons': payload['lessons'], **payload['sources'], 'requirements-INITIAL_FORMS': 1,
-                'requirements-TOTAL_FORMS': 1, 'requirements-0-key': 'R1',
-                'requirements-0-evidence_id': sample['requirement'], 'requirements-0-response': seed.CORRECTED_ANSWER,
-                'requirements-0-disposition': 'addressed'})
+            recorded = factory_rfp.inputs(work)
+            payload = {field: recorded[field] for field in factory_rfp.FIELDS}
+            row, = payload['matrix']
+            payload['matrix'] = [{**row, 'response': seed.CORRECTED_ANSWER, 'disposition': 'addressed'}]
+            api.correct(self, work, {'payload': payload}, seed.RETURN_REASON, status=status)
 
         original = sample['original_response']
         self.client.force_login(trial)
-        self.assertEqual(decision(original, 'return', seed.RETURN_REASON).status_code, 403)
+        decision(original, 'return', seed.RETURN_REASON, status=403)
         self.client.force_login(reviewer)
-        page = self.client.get(sample['decision'])
-        self.assertContains(page, 'Return exact Response')
-        self.assertContains(page, seed.INITIAL_ANSWER)
-        self.assertEqual(decision(original, 'return', seed.RETURN_REASON).status_code, 302)
-        self.assertNotContains(self.client.get(sample['decision']), '#correct-response')
-        self.assertEqual(correction().status_code, 403)
+        panel = api.row(reviewer, work)['rfp']
+        self.assertTrue(any(option['target'] == original and 'return' in option['verdicts']
+                            for option in panel['decisions']))
+        self.assertEqual(panel['response'].matrix[0]['response'], seed.INITIAL_ANSWER)
+        decision(original, 'return', seed.RETURN_REASON)
+        self.assertFalse(api.row(reviewer, work)['can_correct'])
+        correction(status=403)
         returned = RFPReview.objects.get(response_id=original, actor=reviewer, verdict='return')
         self.assertEqual(returned.evidence_id, sample['review_proof'])
 
         self.client.force_login(trial)
-        page = self.client.get(sample['decision'])
-        self.assertContains(page, seed.RETURN_REASON)
-        self.assertContains(page, '#correct-response')
-        self.assertEqual(correction().status_code, 302)
+        current = factory_rfp_returns.project(trial, work)['current']
+        self.assertEqual(current['note'], seed.RETURN_REASON)
+        self.assertTrue(api.row(trial, work)['can_correct'])
+        correction()
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         successor = factory_rfp.response_for(work)
@@ -96,10 +95,10 @@ class AdmittedBidReturnFixtureTests(TestCase):
         self.assertFalse(successor.reviews.exists())
 
         self.client.force_login(reviewer)
-        self.assertContains(decision(original, 'approve', seed.APPROVE_REASON), 'Review the exact current response')
-        self.assertContains(self.client.get(sample['decision']), seed.CORRECTED_ANSWER)
-        self.assertEqual(decision(successor.pk, 'approve', seed.APPROVE_REASON).status_code, 302)
-        self.assertContains(self.client.get(sample['decision']), 'Earlier returns')
+        decision(original, 'approve', seed.APPROVE_REASON, status=422)
+        self.assertEqual(api.row(reviewer, work)['rfp']['response'].matrix[0]['response'], seed.CORRECTED_ANSWER)
+        decision(successor.pk, 'approve', seed.APPROVE_REASON)
+        self.assertIn(current, factory_rfp_returns.project(trial, work)['history'])
         self.assertEqual(successor.reviews.get().actor_id, reviewer.pk)
         self.assertFalse(Publication.objects.filter(version__document__case=case).exists())
         self.assertFalse(RFPSubmission.objects.filter(response__rfp__case=case).exists())

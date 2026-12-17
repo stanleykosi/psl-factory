@@ -19,12 +19,9 @@ class ServedSchemaTests(SimpleTestCase):
     def schema(self, line):
         return intake.INPUTS_BY_LINE[line]
 
-    def test_bounded_reference_lines_serve_the_real_pattern(self):
+    def test_finance_derives_its_own_references(self):
         for line in ('finance-schedules/v1', 'finance-ppe/v1', 'pmo-finance/v1'):
-            field = self.schema(line)['properties']['reference']
-            self.assertEqual((field['maxLength'], field['pattern']), (100, '^' + reference_rule.PATTERN + '$'), line)
-            self.assertIn('no spaces', field['description'])
-        self.assertNotIn('pattern', self.schema('pmo-escalation/v1')['properties']['reference'])
+            self.assertNotIn('reference', self.schema(line)['properties'], line)
 
     def test_minutes_reference_is_optional_and_other_lines_still_require_it(self):
         self.assertNotIn('reference', self.schema('pmo-minutes/v1')['required'])
@@ -45,11 +42,10 @@ class ServedSchemaTests(SimpleTestCase):
         full = intake.served_schema('pmo-leadership-report/v1', False, None)
         self.assertIn('selections', full['properties']['intake']['properties']['inputs']['properties'])
 
-    def test_error_body_documents_next_step_and_version_moved(self):
+    def test_error_body_documents_next_step_and_refusal_code(self):
         self.assertIn('next', urls.ERROR['properties'])
         self.assertNotIn('next', urls.ERROR['required'])
         document = urls.contract()
-        self.assertEqual(document['info']['version'], '1.88.0')
         self.assertIn('rfp_intake_missing', document['components']['schemas']['Error']['properties']['code']['description'])
 
 
@@ -168,7 +164,7 @@ class StartThroughTheApiTests(TestCase):
         self.assertEqual([item['id'] for item in answer['items']], [head.pk])
         self.assertRegex(answer['items'][0]['label'], r'^Commercial intake, v1, \d+ \w{3} \d{4}$')
         started = self.post({'line': 'commercial/v1', 'case_id': str(case.pk), 'case_revision': rev(case),
-                             'idempotency_key': 'COMM-API', 'background': False, 'reference': 'Commercial via the form',
+                             'idempotency_key': 'COMM-API', 'background': False,
                              'intake': {'head_id': answer['items'][0]['id']}})
         self.assertEqual(started.status_code, 200, started.content)
         self.assertEqual(started.json()['work_id'], found['work'].pk)
@@ -178,17 +174,9 @@ class StartThroughTheApiTests(TestCase):
         actor, case = setup_case(username='start-refused')
         self.client.force_login(actor)
         body = {'line': 'rfp-response/v1', 'case_id': str(case.pk), 'case_revision': rev(case), 'background': False,
-                'idempotency_key': 'RFP-1', 'reference': 'Response',
+                'idempotency_key': 'RFP-1',
                 'intake': {'payload': {'response_evidence': None, 'public_terms': None, 'lessons': None,
                                        'sources': {'requirements': None, 'plan': None, 'costing': None}, 'matrix': []}}}
         answer = self.post(body)
         self.assertEqual(answer.status_code, 403, answer.content)
         self.assertEqual(answer.json()['message'], 'RFP response now happens on the Costing line.')
-
-    def test_a_reference_with_spaces_is_refused_before_the_start_with_the_served_pattern(self):
-        actor, case = setup_case(username='start-reference')
-        self.client.force_login(actor)
-        answer = self.post({'line': 'finance-ppe/v1', 'case_id': str(case.pk), 'case_revision': rev(case), 'background': False,
-                            'idempotency_key': 'PPE-1', 'reference': 'has spaces',
-                            'intake': {'register_id': 1, 'prior_id': None, 'ledger_id': None}})
-        self.assertEqual(answer.status_code, 422)

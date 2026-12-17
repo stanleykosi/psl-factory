@@ -81,19 +81,40 @@ class OperatorRecoveryTests(TestCase):
         j=worker.reserve(f['actor'],f['case'].pk,f['plan'].pk,'export');policy(f,PROTECTION,f['values']['protection']);worker.run_once();j.refresh_from_db();self.assertEqual(j.status,'held')
         with self.assertRaises(ValidationError):worker.operate(f['actor'],f['case'].pk,j.pk,'retry','Intent changed')
         worker.operate(f['actor'],f['case'].pk,j.pk,'replace_intent','Explicit current policy');worker.run_once();self.assertEqual(RecoveryArtifact.objects.count(),1)
-    def test_actual_ui_post_snapshot_and_source_access(self):
-        f=self.f;self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/operations/";self.assertContains(self.client.get(url),'Operator recovery and protection evidence');self.assertEqual(self.client.post(url,{'action':'snapshot','revision':rev(f['case']),'operation_key':'ui-snapshot'}).status_code,302);self.assertEqual(OperatorInventory.objects.count(),1)
-        self.assertEqual(self.client.get(url+f'source/plan/{f["plan"].pk}/').status_code,200);Grant.objects.filter(case=f['case'],user=f['actor']).exclude(action__in=['case.read','ops.read']).update(active=False);self.assertContains(self.client.get(url),'Read-only access.');self.assertEqual(self.client.get(url+f'source/plan/{f["plan"].pk}/').status_code,403)
-    def test_native_effect_assessment_and_review_forms_use_real_services(self):
-        f=self.f;url=f"/cases/{f['case'].pk}/operations/";self.client.force_login(f['actor']);input_id=None
-        for kind in ['export','backup','restore']:
-            data={'action':kind,'revision':rev(f['case']),'plan':f['plan'].pk}
-            if input_id:data['artifact']=input_id
-            self.assertEqual(self.client.post(url,data).status_code,302);worker.run_once();artifact=RecoveryArtifact.objects.get(job__plan=f['plan'],job__kind=kind);input_id=artifact.pk
-        self.assertEqual(self.client.post(url,{'action':'assess','revision':rev(f['case']),'plan':f['plan'].pk,'operation_key':'ui-assess'}).status_code,302);r=RecoveryAssessment.objects.get(plan=f['plan']);self.client.force_login(f['reviewer'])
-        self.assertEqual(self.client.post(url,{'action':'review','revision':rev(f['case']),'assessment':r.pk,'verdict':'confirm','operation_key':'ui-review','evidence':f['review_evidence'].pk}).status_code,302);self.assertTrue(d.report(f['actor'],f['case'].pk,r.pk)['review_current'])
-    def test_export_download_rechecks_every_original_source_grant(self):
-        f=self.f;_,e=effect(f,'export');self.client.force_login(f['actor']);url=f"/cases/{f['case'].pk}/operations/artifact/{e.pk}/";self.assertEqual(self.client.get(url).status_code,200);Grant.objects.filter(case=f['case'],user=f['actor'],action='finance.read').update(active=False);self.assertEqual(self.client.get(url).status_code,403)
+    def test_snapshot_and_source_access_are_separate(self):
+        from apps.workflows.operator_recovery import readable
+        f=self.f;actor,case=f['actor'],f['case']
+        snapshot(actor,case.pk,'operator-snapshot',rev(case))
+        self.assertEqual(OperatorInventory.objects.count(),1)
+        readable(actor,case,source=True)
+        Grant.objects.filter(case=case,user=actor).exclude(action__in=['case.read','ops.read']).update(active=False)
+        readable(actor,case)
+        with self.assertRaises(PermissionDenied):
+            readable(actor,case,source=True)
+        with self.assertRaises(PermissionDenied):
+            snapshot(actor,case.pk,'another-snapshot',rev(case))
+        self.assertEqual(OperatorInventory.objects.count(),1)
+
+    def test_native_protection_chain_preserves_each_parent_artifact_and_the_separate_review(self):
+        f=self.f;actor,case=f['actor'],f['case'];input_id=None
+        for kind in ('export','backup','restore'):
+            job=worker.reserve(actor,case.pk,f['plan'].pk,kind,input_id,rev(case))
+            self.assertEqual(job.intent['input_artifact'],input_id)
+            worker.run_once()
+            artifact=RecoveryArtifact.objects.get(job=job)
+            input_id=artifact.pk
+        result=d.assess(actor,case.pk,f['plan'].pk,'assess-parents',rev(case))
+        self.assertFalse(d.report(actor,case.pk,result.pk)['review_current'])
+        d.review(f['reviewer'],case.pk,result.pk,'confirm','review-parents',f['review_evidence'].pk,rev(case))
+        self.assertTrue(d.report(actor,case.pk,result.pk)['review_current'])
+
+    def test_reading_the_export_rechecks_every_original_source_grant(self):
+        from apps.workflows.operator_inventory import readable_manifest
+        f=self.f;_,artifact=effect(f,'export')
+        readable_manifest(f['actor'],f['case'],artifact.manifest)
+        Grant.objects.filter(case=f['case'],user=f['actor'],action='finance.read').update(active=False)
+        with self.assertRaises(PermissionDenied):
+            readable_manifest(f['actor'],f['case'],artifact.manifest)
     def test_private_reports_cannot_be_repackaged_and_agent_keeps_no_raw_source(self):
         f=self.f;r=proof(f);agent=investigate(f['actor'],f['case'].pk);self.assertFalse(agent.result['source_body_read']);self.assertFalse(agent.result['recovery_executed'])
         from apps.agents.services import extract_evidence

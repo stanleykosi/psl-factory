@@ -2,7 +2,7 @@
 superseding the 3 Dec three-approval chain); the planning department owners, who cannot sign in, have their source
 decisions recorded by the PM with proof.
 
-Real services and PostgreSQL. The demo-level walks (Kora, Agege, the PSL leadership reports) are in test_seed_demo_lines.
+Uses real services and PostgreSQL.
 """
 from datetime import timedelta
 from unittest.mock import patch

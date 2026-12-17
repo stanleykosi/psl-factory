@@ -3,12 +3,10 @@
 import json
 import os
 from unittest.mock import patch
-from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -126,8 +124,8 @@ def prepare(invitation_id, user_id, *, hosted=False):
               'availability_mode': 'not_applied', 'evidence': marker.data['nomination_evidence']}
     return {'case': str(case.pk), **marker.data, 'worker': worker.pk, 'preserved': not created, 'status': work.status,
             'task_status': task.status, 'claimed_by': task.claimed_by_id, 'nomination_fields': fields,
-            'decision_path': reverse('factory_invoice_decision', args=[work.pk]),
-            'responsibility_path': reverse('factory_responsibility', args=[case.pk]) + '?' + urlencode({'work': work.pk}),
+            'decision_path': f'/work/{work.pk}/decide',
+            'responsibility_path': f'/work/{work.pk}',
             'recheck_reason': RECHECK_REASON}
 
 

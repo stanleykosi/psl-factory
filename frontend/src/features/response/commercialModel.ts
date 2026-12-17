@@ -1,10 +1,8 @@
 // F-136: the client's response and SOW signature (SCR-16) on the live work item. Turns GET /projects/{case_id}/commercial-response
 // into the Section objects the workspace renderer draws and describes the three writes of POST on the same route. Presentation only:
 // what is offered comes from the response (can_record, the served lists), never from a rule here. A value the response does not give
-// reads Not recorded, never a guess. Proofs are chosen from the served lists; nothing is uploaded.
-// HELD, not drawn: uploading a proof file (the person picks from files already on the project), the "who may sign" rule (the
-// server's own answer), the signature contract's method words (typed by the person from the proof), and a finding that holds the
-// item (the desk read carries none; the work item's own blocker line is drawn by the page).
+// reads Not recorded, never a guess. This model lists saved proof. CommercialActions uploads a private file and
+// refreshes that list before the user records the response. A comparison never supplies a signature or a decision.
 import { formatDate, formatDayTime } from '@/components';
 import type { paths } from '@/api/live-schema';
 import { makeCommand, type CommandDescriptor } from '@/features/workspace/adapter';

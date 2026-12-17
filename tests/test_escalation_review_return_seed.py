@@ -34,29 +34,27 @@ class EscalationReviewReturnFixtureTests(TestCase):
         self.assertEqual((version.pk, version.created_by_id, task.created_by_id, task.required_role),
                          (sample['version'], maker.pk, maker.pk, 'PMO Lead'))
         self.assertEqual((task.status, version.payload_sha256), ('open', sample['version_sha256']))
-        decision = {'action': 'review', 'revision': work.revision, 'case_revision': rev(work.case),
-                    'version': version.pk, 'verdict': 'return', 'note': sample['note']}
-
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}/escalation'
+        decision = {'version_id': version.pk, 'verdict': 'return', 'note': sample['note']}
         self.client.force_login(maker)
-        self.assertNotContains(self.client.get(sample['decision_path']), 'Return exact communication')
-        self.assertEqual(self.client.post(sample['decision_path'], decision).status_code, 403)
-        self.assertFalse(version.reviews.exists())
+        self.assertNotIn('return', api.read(self, path)['review_verdicts'])
+        api.review(self, work, 'document', status=403, **decision)
+
         self.client.force_login(trial)
-        page = self.client.get(sample['decision_path'])
-        self.assertContains(page, f'Exact version record {version.pk}')
-        self.assertContains(page, 'Return exact communication')
-        self.assertContains(page, 'Document review rationale')
-        response = self.client.post(sample['decision_path'], decision)
-        self.assertEqual(response.status_code, 302)
+        page = api.read(self, path)
+        self.assertEqual(page['document_version_id'], version.pk)
+        self.assertIn('return', page['review_verdicts'])
+        api.review(self, work, 'document', **decision)
         task.refresh_from_db()
         review = version.reviews.get()
         self.assertEqual((task.status, review.actor_id, review.verdict, review.note, review.payload_sha256),
                          ('returned', trial.pk, 'return', sample['note'], version.payload_sha256))
         self.assertEqual(review.authority['D05.decision_action_matrix'], sample['rules'])
-        self.assertNotContains(self.client.get(sample['decision_path']), 'Approve exact communication')
+        self.assertNotIn('approve', api.read(self, path)['review_verdicts'])
 
         self.client.force_login(maker)
-        self.assertContains(self.client.get(sample['readback_path']), sample['note'])
+        self.assertEqual(api.read(self, path)['rework']['note'], sample['note'])
         factory.run_until_wait(work.pk)
         self.assertFalse(Publication.objects.filter(version=version).exists())
         self.assertFalse(PublicationReceipt.objects.filter(publication__version=version).exists())

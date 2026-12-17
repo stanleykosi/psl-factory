@@ -1180,11 +1180,13 @@ class PslLineTests(TestCase):
         none = self.record_outcome_http(f, 'lost', '  ', upload, data, only=[])
         self.assertEqual(none.status_code, 422, none.content)
         self.assertIn('reason the bid was lost', none.json()['message'])
+        before = timezone.now()
         saved = self.record_outcome_http(f, 'lost', 'The client chose a cheaper supplier', upload, data, only=[])
         self.assertEqual(saved.status_code, 201, saved.content)
         lost = RFPOutcome.objects.get(rfp__case=f['case'])
         self.assertEqual((lost.result, lost.submission_id, lost.evidence_id, lost.note), ('lost', None, None, 'The client chose a cheaper supplier'))
-        self.assertEqual(lost.observed_at.date(), timezone.localdate())
+        self.assertLessEqual(before, lost.observed_at)
+        self.assertLessEqual(lost.observed_at, timezone.now())
         self.assertEqual(RFPDisposition.objects.get(rfp__case=f['case']).kind, 'loss_archive')
         closed = stations.closure(f['case'], revision)
         self.assertEqual((closed['kind'], closed['reason']), ('bid_lost', 'The client chose a cheaper supplier'))
@@ -1242,7 +1244,7 @@ class PslLineTests(TestCase):
         for definition, (stations_of_line, _) in line_stations.LINES.items():
             with mock.patch.dict(line_stations.LINES, {definition: (stations_of_line, lambda work, row: {})}), \
                     mock.patch.object(line_stations, 'verified', return_value=False):
-                got = line_station(SimpleNamespace(definition=definition), {})
+                got = line_station(SimpleNamespace(definition=definition, request={}), {})
             self.assertEqual((definition, got['index'], got['count']), (definition, 1, len(stations_of_line)))
         work = f['work']
         work.refresh_from_db()

@@ -15,6 +15,7 @@ from apps.identity.models import Grant
 from apps.pmo import delivery, delivery_workarounds
 from apps.pmo.models import DeliverySource, Issue
 from apps.workflows import factory_delivery
+from tests import current_factory_checks as api
 from apps.workflows.models import FactoryProgress, FactoryWork
 from tests import railway_admitted_schedule_seed as admission_seed, railway_planning_workaround_seed as seed
 from tests.helpers import rev
@@ -83,49 +84,46 @@ class PlanningWorkaroundWalkthroughTests(TestCase):
             self.assertEqual(CaseUpload.objects.get(pk=sample['upload']).actor_id, pm.pk)
             self.assertFalse(dossier.candidate.gates.exists())
             self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
-            path = sample['decision_path']
+            self.assertEqual(sample['decision_path'], f'/work/{work.pk}/decide')
+            path = f'work/{work.pk}/planning-exit'
 
             self.client.force_login(lead)
-            self.assertContains(self.client.get(path), sample['issue_ref'])
-            self.assertNotContains(self.client.get(path), 'Approve exact Planning exit')
-            self.assertNotContains(self.client.get(path), 'Link reviewed client workaround')
+            held = api.read(self, path)
+            self.assertEqual(held['latest_decision']['id'], returned.pk)
+            self.assertEqual(factory_delivery.projection(lead, work)['return_issue'].reference, sample['issue_ref'])
+            self.assertNotIn('approve', held['verdicts'])
+            self.assertIsNone(held['workaround'])
             self.client.force_login(pm)
-            self.assertContains(self.client.get(path), 'Link reviewed client workaround')
-            self.assertContains(self.client.get(sample['client_path']), response.payload['workaround'])
-            command = {'action': 'delivery_workaround', 'revision': work.revision, 'case_revision': rev(work.case),
-                       'return_id': returned.pk, 'issue_state_id': sample['issue_state'], 'response_id': response.pk,
-                       'review_id': review.pk, 'note': 'The written acceptance covers this exact sample issue and build.'}
-            self.assertContains(self.client.post(path, command | {'issue_state_id': sample['issue_state'] + 1}),
-                                'The linked issue changed.')
+            pins = {'return_id': returned.pk, 'issue_state_id': sample['issue_state'],
+                    'response_id': response.pk, 'review_id': review.pk}
+            self.assertEqual(api.read(self, path)['workaround'], pins)
+            command = {**api.versions(work), **pins,
+                       'note': 'The written acceptance covers this exact sample issue and build.'}
+            stale = api.send(self, path + '/workaround', command | {'issue_state_id': sample['issue_state'] + 1},
+                             status=422)
+            self.assertIn('The linked issue changed.', stale['message'])
             self.assertFalse(dossier.sources.filter(kind=delivery_workarounds.KIND).exists())
-            api = f'/api/v1/work/{work.pk}/planning-exit'
-            options = self.client.get(api)
-            self.assertEqual(options.status_code, 200, options.content)
-            option = options.json()['workaround']
-            self.assertEqual(option, {key: command[key] for key in ('return_id', 'issue_state_id', 'response_id', 'review_id')})
-            linked = self.client.post(api + '/workaround', {**option, 'note': command['note'],
-                'expected_revision': work.revision, 'case_revision': rev(work.case)}, content_type='application/json')
-            self.assertEqual(linked.status_code, 201, linked.content)
+            self.assertEqual(api.read(self, path)['workaround'], pins)
+            api.send(self, path + '/workaround', command, status=201)
             link = dossier.sources.get(kind=delivery_workarounds.KIND)
             self.assertEqual((link.actor_id, link.payload['return_id'], link.payload['review_id']),
                              (pm.pk, returned.pk, review.pk))
-            self.assertNotContains(self.client.get(path), 'Approve exact Planning exit')
+            self.assertNotIn('approve', api.read(self, path)['verdicts'])
 
             self.client.force_login(lead)
-            page = self.client.get(path)
-            self.assertContains(page, 'Approve exact Planning exit')
-            self.assertContains(page, response.payload['workaround'])
+            page = api.read(self, path)
+            self.assertIn('approve', page['verdicts'])
             work.refresh_from_db()
-            decision = {'action': 'delivery_decision', 'revision': work.revision, 'case_revision': rev(work.case),
-                        'packet': factory_delivery.projection(lead, work)['decision_packet'], 'verdict': 'approve',
-                        'evidence': sample['planning_evidence'], 'note': 'Independently checked this exact Planning update.'}
-            self.assertRedirects(self.client.post(path, decision), path, fetch_redirect_response=False)
+            self.assertIn(response.payload['workaround'], factory_delivery.projection(lead, work)['workaround_statement'])
+            api.send(self, path, {**api.versions(work), 'packet': page['packet'], 'verdict': 'approve',
+                                  'evidence_id': sample['planning_evidence'],
+                                  'note': 'Independently checked this exact Planning update.'})
             approved = delivery.approved_plan(dossier)
             self.assertEqual((approved.actor_id, approved.parent_id, approved.data['issue_remedy']['source_id']),
                              (lead.pk, returned.pk, link.pk))
             issue = Issue.objects.select_related('current').get(pk=sample['issue'])
             self.assertEqual((issue.current.status, issue.current_id), ('Open', sample['issue_state']))
-            self.assertContains(self.client.get(path), 'Previous decision')
+            self.assertEqual(api.read(self, path)['latest_decision']['id'], approved.pk)
             self.assertFalse(dossier.records.exclude(kind='planning_decision').exists())
             self.assertFalse(dossier.candidate.gates.exists())
             self.assertFalse(FactoryProgress.objects.filter(work=work).exists())

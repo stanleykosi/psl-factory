@@ -50,7 +50,7 @@ def directory(http):
     return {'projects': [project_row(case, case.client_name, case.billing_status) for case in projects],
             'next_page': next_page(projects),
             'groups': [{'key': row['group_key'], 'label': row['label'], 'project_count': row['project_count'],
-                        'contacts_needed': row['contacts_needed'], 'api_url': f"/api/v1/clients/{row['group_key']}"}
+                        'contacts_needed': row['contacts_needed'], 'api_url': f"/api/v1/clients/groups/{row['group_key']}"}
                        for row in groups],
             'next_group_page': next_page(groups)}
 

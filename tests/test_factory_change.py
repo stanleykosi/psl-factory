@@ -12,7 +12,7 @@ from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
 from apps.pmo.changes import log_change,assess_change
-from apps.pmo.models import ChangeClosure,ChangeAuthorization
+from apps.pmo.models import ChangeClosure,ChangeAuthorization,ChangeDocumentBinding
 from apps.documents.models import Publication,PublicationReceipt,PublicationJob
 from apps.workflows import factory,factory_change as change
 from apps.workflows.models import FactoryWork
@@ -53,7 +53,10 @@ class FactoryChangeTests(TestCase):
         url = f'work/{self.work.pk}/change'
         before=self.work.revision
         with patch.object(change, 'published', wraps=change.published) as published:
-            self.assertTrue(factory_api.read(self, url)['can_close'])
+            ready = factory_api.read(self, url)
+        self.assertTrue(ready['can_close'])
+        self.assertIsNone(ready['closure_id'])
+        self.assertEqual({row['purpose'] for row in ready['documents'] if row['receipt_ids']}, {'notice', 'go_live'})
         self.assertEqual([call.args[1] for call in published.call_args_list], ['notice', 'go_live'])
         self.work.refresh_from_db();self.assertEqual(self.work.revision,before)
         from .change_signature_helpers import declaration_for
@@ -72,6 +75,10 @@ class FactoryChangeTests(TestCase):
         self.assertEqual(len(change.verify(self.work)['receipt_ids']),2);self.assertFalse(change.verify(self.work)['deployment_authorized'])
         complete = factory_api.read(self, url)
         self.assertEqual(complete['closure_id'], closed['record_id'])
+        self.assertEqual(complete['closure_id'], ChangeClosure.objects.get().pk)
+        self.assertEqual(complete['stage'], 'complete')
+        self.assertFalse(complete['can_close'])
+        self.assertEqual(complete['documents'], ready['documents'])
         self.assertIn('Inspect the recorded signed closure', complete['next_action'])
         self.assertFalse(change.projection(self.actor, self.work)['can_correct'])
         self.assertIn('executive_summary', [part['heading'] for part in receipt.payload['sections']])
@@ -204,6 +211,7 @@ class FactoryChangeTests(TestCase):
         refused = self.client.get(api).json()
         self.assertEqual(next(item for item in refused['decisions'] if item['role'] == 'Client')['status'], 'Rejected')
         self.assertFalse(refused['can_authorize'])
+        self.assertIn('Change rejected', refused['finding'])
         self.assertIsNone(refused['authorization_id'])
         self.assertEqual(refused['authorization_choices'], [])
         self.assertFalse(refused['deployment_authorized'])
@@ -231,6 +239,7 @@ class FactoryChangeTests(TestCase):
         with self.assertRaises(PermissionDenied):change.source(self.work)
         self.client.force_login(self.actor)
         factory_api.read(self, f'work/{self.work.pk}', status=404)
+        self.assertIn(self.client.get(f'/api/v1/work/{self.work.pk}/change').status_code, (403, 404))
     def test_changed_assessment_invalidates_authorization_and_no_draft_is_prepared(self):
         auth=self.authorized();self.start(auth)
         assess_change(self.actor,self.case.pk,self.cv.pk,'QA',False,False,False,self.source.pk,'Fresh owner assessment',rev(self.case))
@@ -271,6 +280,11 @@ class FactoryChangeTests(TestCase):
         history = change.projection(self.actor, self.work)['document_history']
         self.assertIn(v.pk, [version for version, head in history])
         self.assertNotIn(new.pk, [version for version, head in history])
+        self.client.force_login(self.actor)
+        current = factory_api.read(self, f'work/{self.work.pk}/change')['documents']
+        self.assertEqual([row['id'] for row in current], [new.pk])
+        self.assertEqual(set(ChangeDocumentBinding.objects.filter(authorization=auth, purpose='notice')
+                             .values_list('version_id', flat=True)), {v.pk, new.pk})
         self.assertFalse(Publication.objects.filter(version=v).exists());self.review('notice');self.advance()
         self.assertEqual(PublicationReceipt.objects.filter(publication__factory_work=self.work).count(),1)
 
@@ -278,7 +292,9 @@ class FactoryChangeTests(TestCase):
         self.start()
         self.client.force_login(self.actor)
         url = f'work/{self.work.pk}/change'
-        self.assertIn('QA', factory_api.read(self, url)['assessors'])
+        page = factory_api.read(self, url)
+        self.assertEqual(page['stage'], 'impact')
+        self.assertIn('QA', page['assessors'])
         factory_api.send(self, url, {
             **factory_api.versions(self.work), 'action': 'assess', 'change_version_id': self.cv.pk,
             'contributor': 'QA', 'cost_impact': None, 'timeline_impact': False, 'client_facing': False,
@@ -286,7 +302,12 @@ class FactoryChangeTests(TestCase):
             'effort_person_days': None, **native_tests.impact_fixture('QA'),
         }, status=201)
         self.assertIsNone(self.cv.assessments.get().cost_impact)
+        self.work.refresh_from_db()
         with self.assertRaises(ValidationError):change.human_action(self.actor,self.work.pk,self.work.revision,rev(self.case),self.cv.pk+999,'authorize',{})
+        config, profile = factory.profile(self.work)
+        self.assertEqual(config.pk, self.profile.pk)
+        for role in ('preparer_id', 'executor_id'):
+            self.assertEqual(change.principal(self.work, profile, role), self.actor)
         from apps.policy.execution_settings import FIELD_LABELS
         settings = factory_api.read(self, f'setup/{self.case.pk}/execution-settings')['items']
         row = next(item for item in settings if item['line'] == change.DEFINITION)
@@ -327,6 +348,9 @@ class FactoryChangeTests(TestCase):
         held = next(item for item in change.projection(self.actor, self.work)['jobs'] if item.pk == job.pk)
         self.assertTrue(held.can_operate)
         self.assertFalse(held.can_retry)
+        page = factory_api.read(self, url)
+        self.assertEqual([(row['id'], row['can_retry']) for row in page['jobs']], [(job.pk, False)])
+        self.assertFalse(page['can_restart'])
         factory_api.send(self, url, {
             **factory_api.versions(self.work), 'action': 'operate_delivery', 'change_version_id': self.cv.pk,
             'job_id': job.pk, 'operation': 'cancel', 'reason': 'Stop original undispatched effect',

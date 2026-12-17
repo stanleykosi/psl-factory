@@ -64,21 +64,18 @@ class WeeklyReturnWalkthroughTests(TestCase):
         self.assertEqual(weekly.document(work).pk, original.pk)
         self.assertEqual(len({ids['evidence_ids'][0] for ids in specimen['original_sections'].values()}), 4)
 
-        def post(path, action, **fields):
-            work.refresh_from_db()
-            return self.client.post(path, {'action': action, 'revision': work.revision,
-                                           'case_revision': rev(case), **fields})
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}/weekly-report'
 
-        def decide(version, verdict, note):
-            return post(specimen['decision_path'], 'review', version=version.pk, verdict=verdict, note=note)
+        def decide(version, verdict, note, status=200):
+            return api.review(self, work, 'document', version_id=version.pk, verdict=verdict, note=note, status=status)
 
         self.client.force_login(maker)
-        self.assertNotContains(self.client.get(specimen['decision_path']), 'Approve exact report')
-        self.assertEqual(decide(original, 'approve', 'A maker cannot review their own report.').status_code, 403)
+        self.assertNotIn('approve', api.read(self, path)['review_verdicts'])
+        decide(original, 'approve', 'A maker cannot review their own report.', status=403)
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(specimen['decision_path']), 'Return exact report')
-        self.assertRedirects(decide(original, 'return', specimen['return_reason']), specimen['decision_path'],
-                             fetch_redirect_response=False)
+        self.assertIn('return', api.read(self, path)['review_verdicts'])
+        decide(original, 'return', specimen['return_reason'])
         returned = original.reviews.get()
         self.assertEqual((returned.actor_id, returned.verdict, returned.note),
                          (reviewer.pk, 'return', specimen['return_reason']))
@@ -87,23 +84,24 @@ class WeeklyReturnWalkthroughTests(TestCase):
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())
 
         self.client.force_login(maker)
-        edit = specimen['edit_path'].split('#', 1)[0]
-        before = self.client.get(edit)
-        self.assertContains(before, 'Returned for changes')
-        self.assertContains(before, specimen['return_reason'])
-        values = before.context['inputs_form'].initial
-        self.assertEqual(values['template_id'], specimen['template'])
-        for name, section in specimen['original_sections'].items():
-            self.assertEqual(values[name], section['text'])
-            self.assertEqual(values[f'{name}_citations'], section['evidence_ids'])
-        fields = {'start_at': specimen['start'], 'end_at': specimen['end'], 'template_id': specimen['template'],
-                  'reason': specimen['correction_reason']}
-        sections = {**specimen['original_sections'], 'risks': specimen['revised_risks']}
-        for name, section in sections.items():
-            fields[name] = section['text']
-            fields[f'{name}_citations'] = section['evidence_ids']
-        self.assertRedirects(post(edit, 'correct', **fields), edit, fetch_redirect_response=False)
-        self.assertRedirects(post(specimen['path'], 'advance'), specimen['path'], fetch_redirect_response=False)
+        before = api.read(self, path)
+        self.assertTrue(before['can_correct'])
+        self.assertEqual(before['return_review_id'], returned.pk)
+        # Drafting alone cannot reveal a document reviewer's private note.
+        self.assertIsNone(before['return_note'])
+        from django.db import transaction
+        from apps.identity.models import Grant
+        with transaction.atomic():
+            Grant.objects.create(case=work.case, user=maker, action='document.read')
+            self.assertEqual(api.read(self, path)['return_note'], specimen['return_reason'])
+            transaction.set_rollback(True)
+        self.assertEqual(before['selection']['template_id'], specimen['template'])
+        self.assertEqual(before['editable_parts'], specimen['original_sections'])
+        sections = {**before['editable_parts'], 'risks': specimen['revised_risks']}
+        api.send(self, path, {'action': 'correct', **api.versions(work), 'draft_id': None,
+                 'selection': {**before['selection'], 'content_id': None}, 'parts': sections,
+                 'reason': specimen['correction_reason']}, status=201)
+        api.advance(self, work)
         progress = FactoryProgress.objects.get(work=work, requested_by=maker)
         for _ in range(20):
             self.assertEqual(factory_progress.run_once(), progress.pk)
@@ -123,13 +121,18 @@ class WeeklyReturnWalkthroughTests(TestCase):
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())
 
         self.client.force_login(reviewer)
-        page = self.client.get(specimen['decision_path'])
-        self.assertContains(page, specimen['revised_risks']['text'])
-        self.assertContains(page, 'Approve exact report')
-        self.assertContains(decide(original, 'approve', 'Attempt a stale report approval.'),
-                            'STALE_VERSION: select exact current weekly report')
-        self.assertRedirects(decide(successor, 'approve', 'The later sample record supports this corrected version.'),
-                             specimen['decision_path'], fetch_redirect_response=False)
+        page = api.read(self, path)
+        self.assertIn(specimen['revised_risks']['text'], str(page['preview']))
+        self.assertIn('approve', page['review_verdicts'])
+        stale = decide(original, 'approve', 'Attempt a stale report approval.', status=409)
+        self.assertEqual(stale['code'], 'stale_version')
+        self.assertFalse(successor.reviews.exists())
+        refused = decide(successor, 'approve', 'Approval requires the current source checks.', status=422)
+        self.assertIn('current source checks', refused['message'])
+        self.assertFalse(successor.reviews.exists())
+        api.review(self, work, 'document', version_id=successor.pk, verdict='approve',
+                   source_check=page['source_checks']['token'],
+                   note='The later sample record supports this corrected version.')
         self.assertEqual(successor.reviews.get().actor_id, reviewer.pk)
         for _ in range(24):
             self.assertEqual(factory_progress.run_once(), progress.pk)
@@ -144,8 +147,8 @@ class WeeklyReturnWalkthroughTests(TestCase):
         self.assertEqual(weekly.verify(work)['receipt_ids'], [receipt.pk])
         self.assertEqual(original.reviews.get().pk, returned.pk)
         self.assertFalse(Publication.objects.filter(version=original).exists())
-        self.assertContains(self.client.get(specimen['recovery_path']), 'Delivery by recipient')
-        self.assertContains(self.client.get(specimen['recovery_path']), 'Sample weekly inbox')
+        delivery, = api.read(self, path)['recipients']
+        self.assertEqual((delivery['name'], delivery['receipt_id']), ('Sample weekly inbox', receipt.pk))
         self.assertEqual(rev(origin), scope_revision)
         self.assertEqual(list(Audit.objects.filter(case=origin).order_by('pk').values_list('pk', flat=True)), scope_audits)
         self.assertEqual(seed.prepare(maker, reviewer, admission), specimen | {'preserved': True})

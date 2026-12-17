@@ -1,6 +1,5 @@
 import os,sys,json,subprocess,hashlib
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -16,7 +15,7 @@ from apps.workflows import operator_delivery as w
 from apps.workflows.operator_models import RecoveryArtifact
 from adapters.operator_protection import NativeMetadataProtectionAdapter
 from .accepted_protection_operations_helpers import fixture,plan
-from .operator_helpers import provision_test_database
+from .operator_helpers import operator_scratch, provision_test_database
 from .readiness_helpers import endpoint
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
@@ -26,7 +25,12 @@ class AcceptedProtectionConcurrencyTests(TransactionTestCase):
   try:return call()
   finally:close_old_connections()
  def test_duplicate_reservations_workers_foreign_revocation_and_fresh_process_receipt_recovery(self):
-  self.enterContext(endpoint());root=Path(self.enterContext(TemporaryDirectory(prefix='accepted-protection-race-',dir=settings.BASE_DIR/'.runtime')));self.enterContext(patch('adapters.operator_protection.storage_root',return_value=root));provision_test_database();f=fixture('accepted-protection-race',foreign=True);plan(f)
+  self.enterContext(endpoint())
+  root=Path(self.enterContext(operator_scratch('accepted-protection-race-')))
+  self.enterContext(patch('adapters.operator_protection.storage_root',return_value=root))
+  provision_test_database()
+  f=fixture('accepted-protection-race',foreign=True)
+  plan(f)
   with ThreadPoolExecutor(max_workers=2) as pool:ids=[x.result(timeout=360) for x in [pool.submit(self.task,lambda:w.reserve(f['actor'],f['case'].pk,f['plan'].pk,'export').pk) for _ in range(2)]]
   self.assertEqual(ids[0],ids[1])
   with ThreadPoolExecutor(max_workers=2) as pool:[x.result(timeout=360) for x in [pool.submit(self.task,w.run_once) for _ in range(2)]]
@@ -62,8 +66,8 @@ from pathlib import Path
 from unittest.mock import patch
 os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings')
 import django;django.setup()
-from django.db import connection
 from django.conf import settings
+from django.db import connection
 from apps.workflows.operator_delivery import run_once
 assert connection.settings_dict['NAME']==os.environ['PGDATABASE'] and os.environ['PGDATABASE'].startswith('test_')
 root=Path(os.environ['PSL_TEST_PROTECTION_ROOT']);assert root.resolve().is_relative_to((settings.BASE_DIR/'.runtime').resolve())

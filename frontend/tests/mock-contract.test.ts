@@ -467,8 +467,7 @@ describe('mock work items: per-id fixtures, fallback and history parameters', ()
   const validPresentation = ajv.compile(presentationSchema);
   const boardFixture = (name: string) => /^W-17\d\d(\.history)?\.json$/.test(name);
 
-  // PROPOSAL (F-16 board data): the decision board fixtures' `decide_presentation` block, as typed in
-  // src/features/decide/presentation.ts; W-19xx also carry F-14's `presentation.facts` for the facts' details.
+  // The decision board fixtures carry both the board layout and the earlier presentation facts.
   const decideBoardFixture = (name: string) => /^W-19\d\d(\.[a-z]+)?\.json$/.test(name);
   const decidePresentationSchema = {
     type: 'object',

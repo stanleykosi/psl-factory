@@ -11,8 +11,7 @@ from apps.finance import ledger
 from apps.finance.models import LedgerDecision,InvoiceJob
 from apps.policy import pilot,pilot_bindings,pilot_binding_validators
 from apps.policy.models import PilotBinding
-from apps.policy.pilot_binding_views import BindingForm
-from adapters import pilot_guards
+from adapters import ledger_review_guard, pilot_guards
 from tests.ledger_helpers import fixture,capture,verify,policy
 from tests.helpers import rev,setup_case
 from tests.test_pilot_preflight import selection
@@ -71,12 +70,16 @@ class LedgerReviewPreviewTests(TestCase):
         self.assertIsNone(self.check(self.g(ledger_check_id=x.pk))['head']['ledger_review'])
         with self.assertRaises(PermissionDenied):self.check(self.g(ledger_review_evidence_id=foreign['e'].pk))
         with self.assertRaises(PermissionDenied):self.check(self.g(ledger_review_evidence_id=self.w.evidence_id))
-    def test_binding_form_agent_projection_and_sql_types(self):
+    def test_binding_exact_ledger_head_agent_projection_and_sql_types(self):
         contract,value=self.contract();pilot_binding_validators.validate(contract,value)
         binding=pilot_bindings.configure(self.a,self.c.pk,contract.pk,value)
         self.assertEqual(binding.payload['guards'][0]['operation'],'ledger.review')
-        form=BindingForm(self.a,contract);self.assertEqual(form.fields['ledger_check_id'].label_from_instance(self.x),'#'+str(self.x.pk))
-        self.assertNotIn(self.w.evidence_id,list(form.fields['ledger_review_evidence_id'].queryset.values_list('pk',flat=True)))
+        arguments = binding.payload['guards'][0]['arguments']
+        head = ledger_review_guard.head(self.a, self.c, arguments)
+        self.assertEqual(head['verification_id'], self.x.pk)
+        self.assertNotIn(self.w.payload['source_reference'], json.dumps(head))
+        with self.assertRaises(PermissionDenied):
+            ledger_review_guard.head(self.a, self.c, dict(arguments, ledger_review_evidence_id=self.w.evidence_id))
         from apps.agents.pilot import investigate
         observation=pilot.capture(self.a,self.c.pk,contract.pk)
         result=investigate(self.a,self.c.pk,observation.pk)
@@ -102,13 +105,14 @@ class LedgerReviewPreviewTests(TestCase):
         self.assertFalse(LedgerDecision.objects.exists())
 
         contract,value=self.contract()
-        allowed=BindingForm(self.a,contract)
-        self.assertTrue(allowed.fields['ledger_check_id'].queryset.filter(pk=self.x.pk).exists())
-        self.assertTrue(allowed.fields['ledger_review_evidence_id'].queryset.filter(pk=self.e.pk).exists())
-        self.assertFalse(allowed.fields['ledger_review_evidence_id'].queryset.filter(pk=proof.pk).exists())
+        arguments = value['guards'][0]['arguments']
+        self.assertEqual(arguments['ledger_review_evidence_id'], self.e.pk)
+        self.assertEqual(ledger_review_guard.head(self.a, self.c, arguments)['verification_id'], self.x.pk)
+        with self.assertRaises(PermissionDenied):
+            ledger_review_guard.head(self.a, self.c, dict(arguments, ledger_review_evidence_id=proof.pk))
         Grant.objects.filter(case=self.c,user=self.a,action='ledger.read').update(active=False)
-        form=BindingForm(self.a,contract)
-        self.assertFalse(form.fields['ledger_check_id'].queryset.exists());self.assertFalse(form.fields['ledger_review_evidence_id'].queryset.exists())
+        with self.assertRaises(PermissionDenied):
+            ledger_review_guard.head(self.a, self.c, arguments)
         with self.assertRaises(PermissionDenied):pilot_bindings.configure(self.a,self.c.pk,contract.pk,value)
         body['case_revision']=rev(self.c)
         revoked=client.post(url,body,content_type='application/json',HTTP_X_CSRFTOKEN=token)

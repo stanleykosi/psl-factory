@@ -66,13 +66,11 @@ class RecognitionPolicyImpactTests(TestCase):
         config=resolve('D05.role_principal_assignments',c).configuration
         self.assertFalse(adapter.query(config,KEY).exists())
     def test_ui_choices_and_route_are_domain_scoped(self):
-        from apps.policy.impact_views import choices
-        from django.urls import reverse
+        from tests.current_factory_checks import policy_domains
         f=self.f
-        self.assertIn(KEY,dict(choices(f['actor'],f['case'])))
-        self.assertTrue(reverse(adapter.ROUTES[KEY],args=[f['case'].pk]))
+        self.assertIn(KEY, policy_domains(self, f['actor'], f['case']))
         Grant.objects.filter(case=f['case'],user=f['actor'],action='recognition.read').update(active=False)
-        self.assertNotIn(KEY,dict(choices(f['actor'],f['case'])))
+        self.assertNotIn(KEY, policy_domains(self, f['actor'], f['case']))
     def test_exact_d05_authority_pin_matches_both_human_records(self):
         from apps.policy.services import resolve
         f=self.f;config=resolve('D05.role_principal_assignments',f['case']).configuration

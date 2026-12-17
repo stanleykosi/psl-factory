@@ -4,7 +4,6 @@ import psycopg
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -18,7 +17,7 @@ from apps.documents.protection_models import PrivateProtectionPacket
 from .private_protection_helpers import fixture as native_fixture,capture as native_capture,configure as native_configure,assessed
 from .protection_acceptance_helpers import package,owners,configure,reviews
 from .readiness_helpers import endpoint
-from .operator_helpers import provision_test_database,evidence
+from .operator_helpers import evidence, operator_scratch, provision_test_database
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
 class ProtectionAcceptanceConcurrencyTests(TransactionTestCase):
@@ -27,7 +26,10 @@ class ProtectionAcceptanceConcurrencyTests(TransactionTestCase):
   try:return call()
   finally:close_old_connections()
  def test_duplicate_packet_review_foreign_revocation_and_fresh_process_acceptance_reads(self):
-  self.enterContext(endpoint());provision_test_database();tmp=self.enterContext(TemporaryDirectory(prefix='protection-owner-race-',dir=settings.BASE_DIR/'.runtime'));self.enterContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
+  self.enterContext(endpoint())
+  provision_test_database()
+  tmp=self.enterContext(operator_scratch('protection-owner-race-'))
+  self.enterContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
   f=native_fixture('protection-owner-race',foreign=True);f['private_contract']=native_capture(f);native_configure(f);assessed(f);package(f)
   call=lambda:d.prepare(f['actor'],f['case'].pk,f['private_assessment'].pk,f['protection_package'].pk,'protection-owner').pk
   with ThreadPoolExecutor(max_workers=2) as pool:ids=[x.result(timeout=240) for x in [pool.submit(self.task,call) for _ in range(2)]]

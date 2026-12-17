@@ -1,7 +1,7 @@
 'use client';
 
 // F-85: the shared evidence picker, on FileUpload (D-171). It uploads into the given case only and hands back the `upload_id`.
-// Not used by any page yet (F-87 wires it); a failed upload is never retried by itself, only by Try again.
+// The person uploading chooses when to retry a failed upload.
 import { useState } from 'react';
 
 import { FileUpload, type FileState } from '@/components';

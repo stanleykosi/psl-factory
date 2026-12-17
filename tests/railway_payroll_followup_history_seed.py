@@ -6,7 +6,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Audit, Case
@@ -121,8 +120,8 @@ def prepare(invitation_id, user_id):
     if current and (current.actor_id != maker.pk or current.run_id != successor.pk or current.version != 2):
         raise RuntimeError('Only the exact reviewed successor may be released on this specimen.')
     return {**data, 'case': str(case.pk), 'preserved': not created, 'successor_publication': current.pk if current else None,
-            'prepared_history_is_synthetic': True, 'publish_path': reverse('factory_work_response', args=[work.pk]),
-            'recipient_path': reverse('factory_invoice_recovery', args=[work.pk])}
+            'prepared_history_is_synthetic': True, 'publish_path': f'/work/{work.pk}/respond',
+            'recipient_path': f'/work/{work.pk}'}
 
 
 def run(invitation_id, user_id):

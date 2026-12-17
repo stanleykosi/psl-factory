@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 
 from apps.core import client_workspace_links as links
 from apps.core.client_contacts import save as save_contact
@@ -95,15 +94,15 @@ def prepare(invitation_id, user_id, *, hosted=False):
         current = links.current(case)
         result[key] = {'case': str(case.pk), 'title': title, 'coverage': scope.pk, 'proof': proof.pk,
                        'original_link': original, 'current_link': current.pk if current else None,
-                       'detail': reverse('design_client_workspace_link', args=[case.pk]),
+                       'detail': f'/clients/{case.pk}',
                        'contact': ClientContactRevision.objects.filter(case=case, purpose='billing').exists()}
     if len(set(newly_created)) != 1:
         raise RuntimeError('Prepare both related projects together or preserve their original state.')
-    index = reverse('design_clients')
+    index = '/clients'
     group = links.group_key(TENANT, ISSUER, REFERENCE)
     return {'tenant': TENANT, 'client': NAME, **identities, 'projects': result,
             'directory': index + '?' + urlencode({'q': NAME}),
-            'group': index + '?' + urlencode({'client': group, 'q': NAME}),
+            'group': f'{index}/{group}',
             'missing_filter': index + '?' + urlencode({'q': NAME, 'billing': 'needed'}),
             'preserved': not newly_created[0]}
 

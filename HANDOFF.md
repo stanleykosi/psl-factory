@@ -20,9 +20,27 @@ Compare the same follow-up in a fresh thread and in a thread with conflicting ol
 
 Recheck the hypothetical collection delay using the same November cutoff. Confirm the model uses the displayed amount, distinguishes planned cash from booked debt and performs no business action.
 
+## 17 December 2026 · Railway release parity
+
+Use the [Railway release check](docs/runbooks/railway.md) after publishing main. If Railway is ahead, preserve the running changes before promotion. Design and production use separate data.
+
 ## 16 December 2026 · Finance handoffs
 
 Keep the Finance Lead test separate from signed business outputs. Follow the existing preparation through source replacement and approval. A complete production run still needs the actual missing records and accountable decisions.
+
+## 17 December 2026 · Local main and the PMO reconciliation
+
+Use Railway `design-acceptance` for design reviews and demos. The local sample-company generator and its follow-up commands have been removed. Older setup instructions below are historical. Keep the existing Railway records and use isolated test databases for automated checks.
+
+Local main includes GitHub `c1a2964e0` with ledger, forecast and schedule replies, the separate PMO document worker and the [Next.js handoff](handoffs/nextjs/README.md). The merge at `e96d02332` preserves all 533 published operations and the two PMO uploads in contract `1.140.0`. The cleanup is local. Neither shared application was redeployed. Check the [Railway evidence](BUILD-TESTS.md) before release. Coordinate any future screen edits with the design engineer.
+
+* Keep `agents.0026_pmo_document_check` and `agents.0026_assistant_operations` as independent migrations. The join at `0028_merge_pmo_and_conversations` preserves the deployed histories. Deploying the interim table creation in `ea709ebdd` alone would fail on design.
+* The worker checks the exact signed agreement or proposed change. Reviewers see the comparison inside the existing screens. For operational files, confirm permission for the model, process, specialist and sources. A missing approval holds that comparison only. Historical comparisons with no verifiable file and approval link need direct review.
+* If the upload receipt or the following read is lost, use **Refresh work** and check the files. The refresh performs a read only. The hold belongs to the specific work and change version.
+* Leave the active operations chat checkout and its branches alone. Keep the scoped bid and forecast return readers. A returned decision exposes a reason only after the original reviewer and current reader still qualify. Standalone report and forecast choices exclude accepted private Finance records.
+* For an isolated test copy, include the tracked design tokens, component CSS and the Git history used by the fixture checks. Keep application secrets, staff data, local uploads and previous test folders out of the package. For parallel PostgreSQL migrations and transaction tests use an isolated server with sufficient lock capacity. The private run used 512 locks per transaction with memory-mapped dynamic shared memory and fsync enabled.
+* The previous PMO branch is already reconciled. Its one-off deployment script was replaced by the opt-in `tests.test_railway_pmo_document_checks` suite. Run it only in an isolated Railway test database with synthetic files and the approved test provider. The regular backend checks cover the two migration histories and worker separation without provider access.
+* The recovery bundle and old working files are outside Git. All 30 retired branch tips are recoverable. Preserve the current stash, independent working copies and private documents.
 
 ## 16 December 2026 · Finance conversations and month-end preparation
 

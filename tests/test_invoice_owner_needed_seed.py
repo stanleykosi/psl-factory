@@ -45,42 +45,43 @@ class InvoiceOwnerNeededSeedTests(TestCase):
         self.assertFalse(work.actor.has_usable_password())
         self.assertEqual(set(Grant.objects.filter(user=reader).exclude(case=case)
                              .values_list('case_id', 'action', 'active')), previous)
-        decision = sample['decision_path']
-        setup = sample['responsibility_path']
-        claim = {'action': 'claim', 'task': task.pk, 'task_revision': task.revision}
+        from django.utils import timezone
+        from apps.policy.factory_routing_validators import METHOD_V3
+        from apps.policy.operator_drafts import draft_operator_policy
+        from apps.policy.services import reference_values
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}/information/{task.pk}'
+        claim = {'action': 'claim', 'task_revision': task.revision}
 
         self.client.force_login(reader)
-        page = self.client.get(decision)
-        self.assertContains(page, 'Owner needed')
-        self.assertContains(page, 'NGN 42.00')
-        self.assertNotContains(page, 'Review invoice responsibilities')
-        self.assertNotContains(page, 'Approve exact packet')
-        self.assertEqual(self.client.get(setup).status_code, 403)
+        self.assertEqual(api.read(self, f'work/{work.pk}')['state'], 'owner_needed')
+        self.assertFalse(api.read(self, path)['can_claim'])
+        config_path = f'setup/{case.pk}/policy-configurations'
+        api.read(self, config_path, status=403)
         self.client.force_login(resolver)
-        self.assertNotContains(self.client.get(decision), 'Claim responsibility review')
-        self.assertEqual(self.client.post(decision, claim).status_code, 403)
-        self.assertContains(self.client.get(setup), 'Responsibility resolver')
-        response = self.client.post(setup, {'action': 'draft', 'work': work.pk, **sample['nomination_fields']})
-        self.assertEqual(response.status_code, 302)
+        self.assertFalse(api.read(self, path)['can_claim'])
+        api.send(self, path, claim, status=403)
+        routing = dict(reference_values(active_component(seed.COMPONENT, case))[0])
+        fields = dict(sample['nomination_fields'])
+        evidence_id = fields.pop('evidence')
+        routing.update(method=METHOD_V3, **fields)
+        draft_operator_policy(resolver, case.pk, seed.COMPONENT, routing, evidence_id, timezone.now())
         current = Configuration.objects.filter(case=case, component=seed.COMPONENT).latest('pk')
         self.assertNotEqual(current.pk, sample['initial_configuration'])
         for state in ('validated', 'active'):
-            response = self.client.post(setup, {'action': 'transition', 'work': work.pk,
-                                               'configuration': current.pk, 'state': state})
-            self.assertEqual(response.status_code, 302)
+            api.policy_review(self, case, current, state)
         self.assertEqual(active_component(seed.COMPONENT, case).pk, current.pk)
-        self.assertContains(self.client.get(decision), 'Claim responsibility review')
-        self.assertRedirects(self.client.post(decision, claim), decision, fetch_redirect_response=False)
+        self.assertTrue(api.read(self, path)['can_claim'])
+        api.send(self, path, claim)
         task.refresh_from_db()
-        recheck = {'action': 'responsibility_recheck', 'task': task.pk, 'task_revision': task.revision,
-                   'reason': sample['recheck_reason']}
+        recheck = {'action': 'recheck', 'task_revision': task.revision, 'reason': sample['recheck_reason']}
         review_grant = Grant.objects.filter(case=case, user=resolver, action='finance.invoice.review')
         review_grant.update(active=False)
-        self.assertContains(self.client.post(decision, recheck), 'native Finance review eligibility')
+        api.send(self, path, recheck, status=422)
         task.refresh_from_db()
         self.assertEqual(task.status, 'open')
         review_grant.update(active=True)
-        self.assertRedirects(self.client.post(decision, recheck), decision, fetch_redirect_response=False)
+        api.send(self, path, recheck)
         event = TaskEvent.objects.get(task=task, actor=resolver, action='factory.owners_rechecked')
         self.assertFalse(event.data['approval_granted'])
         work.refresh_from_db()

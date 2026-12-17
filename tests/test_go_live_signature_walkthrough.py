@@ -136,6 +136,10 @@ class GoLiveSignatureWalkthroughTests(TestCase):
         signed = post(response, **fields)
         self.assertEqual(signed.status_code, 200, signed.content)
         accepted = dossier.records.get(kind='go_live')
+        for role in ('PM', 'Client'):
+            stored = accepted.data['attestation']['signatures'][role]
+            self.assertEqual(stored['signed_at'], fields['signers'][role]['signed_at'])
+            self.assertEqual(stored['decision_id'], fields['signers'][role]['decision_id'])
         self.assertEqual((accepted.actor_id, accepted.data['receipt_id'], accepted.data['pm_signature_id'],
                           accepted.data['client_signature_id']), (witness.pk, receipt.pk, pm.pk, client.pk))
         self.assertFalse(Grant.objects.filter(case=case, user=witness, action__in=(

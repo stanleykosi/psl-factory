@@ -23,7 +23,7 @@ from .models import FactoryAttempt, FactoryWork
 
 ARTIFACT_LIMIT = 8
 HISTORY_LIMIT = 12
-DECISIONS = {'approve': 'Approved', 'return': 'Returned for correction', 'reject': 'Rejected'}
+DECISIONS = frozenset({'approve', 'return', 'reject'})
 CURRENT_STAGES = {'group_review', 'publication', 'complete'}
 PREPARER_ACTIONS = ('factory.manage', 'finance.publish', 'document.draft')
 SOURCE_ACTIONS = {'factory.forecast_intake': 'factory.start', 'factory.forecast_source': 'factory.manage'}
@@ -39,6 +39,7 @@ def management_readback(actor, work, forecast_row):
 
     case = Case.objects.select_for_update().get(pk=work.case_id)
     access(actor, case, 'factory.read', flow.DEFINITION)
+    require(actor, case, 'finance.read')
     current_head = FactoryWork.objects.filter(case=case, pk=work.pk).values_list('source_head_id', flat=True).get()
     if current_head != work.source_head_id or flow.observed(work, 'forecast_run') != run.pk:
         return None
@@ -71,7 +72,7 @@ def management_readback(actor, work, forecast_row):
         return None
     forecast.ensure_current(run)
     reason = ForecastReview.objects.values_list('reason', flat=True).get(pk=review.pk)
-    return {'id': review.pk, 'run': run.pk, 'code': review.verdict, 'verdict': DECISIONS[review.verdict],
+    return {'id': review.pk, 'run': run.pk, 'code': review.verdict,
             'recorded_at': review.created_at, 'reason': reason}
 
 
@@ -95,7 +96,7 @@ def current_source(case, intake, binding):
 
 
 @transaction.atomic
-def readback(actor, work, forecast_row):
+def group_readback(actor, work, forecast_row):
     """Read bounded metadata first. Load a reason only after all relevant checks."""
     case = Case.objects.select_for_update().get(pk=work.case_id)
     access(actor, case, 'factory.read', flow.DEFINITION)
@@ -173,7 +174,7 @@ def readback(actor, work, forecast_row):
     current_head = FactoryWork.objects.filter(case=case, pk=work.pk).values_list('source_head_id', flat=True).get()
     for review in decisions:
         binding = bindings[review.version_id]
-        row = {'version': review.version_id, 'verdict': DECISIONS[review.verdict], 'note': notes[review.pk],
+        row = {'id': review.pk, 'version': review.version_id, 'code': review.verdict, 'reason': notes[review.pk],
                'recorded_at': review.created_at}
         if (review == current and forecast_row['intake_current'] and forecast_row['status']['stage'] in CURRENT_STAGES
                 and pins[review.version_id][0] == current_head
@@ -183,3 +184,29 @@ def readback(actor, work, forecast_row):
         else:
             result['history'].append(row)
     return result
+
+
+def history(actor, work, forecast_row):
+    """Read only the decisions tied to this work and its original reviewed sources."""
+    def entry(decision, label):
+        return {'entry_id': decision['id'], 'at': decision['recorded_at'], 'actor_kind': 'person',
+                'station': label, 'status': decision['code'], 'reason': decision['reason']}
+
+    audience = forecast_row['selection']['audience']
+    try:
+        if audience == 'management':
+            current = management_readback(actor, work, forecast_row)
+            return [entry(current, 'Management forecast')] if current else []
+        if audience != 'group':
+            return []
+        decisions = group_readback(actor, work, forecast_row)
+    except (PermissionDenied, ValidationError):
+        # A visible work item does not itself grant access to the decision or its reason.
+        return []
+    if not decisions:
+        return []
+    rows = []
+    if decisions['current']:
+        rows.append(entry(decisions['current'], 'Group forecast'))
+    rows.extend(entry(row, 'Earlier group forecast') for row in decisions['history'])
+    return rows

@@ -71,8 +71,7 @@ class DeliveryPolicyImpactTests(TestCase):
     def test_saved_review_agent_and_current_delivery_reader(self):
         from django.contrib.auth import get_user_model
         from apps.agents.policy_impact import investigate
-        from apps.policy.impact_views import choices
-        from django.urls import reverse
+        from tests.current_factory_checks import policy_domains
         f=self.f;f.criteria();new=active_component('D11.hypercare_criteria_ref',f.case)
         row=impact.capture(f.actor,f.case.pk,self.policy.pk,new.pk,[KEY],f.e['policy_decision'].pk,'Historical delivery prerequisite metadata')
         reader=get_user_model().objects.create_user(username='impact797-reviewer')
@@ -92,7 +91,7 @@ class DeliveryPolicyImpactTests(TestCase):
         for key in ("'inventory':","'findings':","'metrics':","'note':","'signature':"):
             self.assertNotIn(key,str(result['observation']));self.assertNotIn(key,str(row.observation))
             if key!="'findings':":self.assertNotIn(key,str(result))
-        self.assertIn(KEY,dict(choices(reader,f.case)));self.assertTrue(reverse(adapter.ROUTES[KEY],args=[f.case.pk]))
+        self.assertIn(KEY, policy_domains(self, reader, f.case))
         Grant.objects.filter(case=f.case,user=reader,action='delivery.read').update(active=False)
         for call in (impact.inspect,investigate):
             with self.assertRaises(PermissionDenied):call(reader,f.case.pk,row.pk)

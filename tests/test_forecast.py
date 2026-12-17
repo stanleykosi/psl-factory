@@ -85,7 +85,10 @@ class ForecastTests(TestCase):
         v=forecast_documents.draft(self.a,self.c.pk,r.pk,t.pk,'management',rev(self.c));p=reserve_publication(self.a,self.c.pk,v.pk,rev(self.c));run_publication_once()
         receipt=PublicationReceipt.objects.get(publication=p);self.assertEqual(receipt.recipient_id,reader.pk)
         text=json.dumps(receipt.payload);self.assertIn('captured_case',text);self.assertNotIn('requester-1',text);self.assertNotIn('expected-1',text);self.assertNotIn('opening',text)
-        self.client.force_login(reader);self.assertContains(self.client.get('/documents/inbox/'),'Reviewed cash forecast')
+        from apps.finance.documents import publication_requirements
+        self.assertIn('D10.audience_projection_rules', publication_requirements(v.forecastbinding,[reader.pk]))
+        Grant.objects.filter(case=self.c,user=reader,action='finance.read').update(active=False)
+        with self.assertRaises(PermissionDenied):publication_requirements(v.forecastbinding,[reader.pk])
     def test_publication_holds_after_source_change_and_preserves_old_artifact(self):
         r=run(self.a,self.c);review(self.a,self.c,r);t,_=publication(self.a,self.c);v=forecast_documents.draft(self.a,self.c.pk,r.pk,t.pk,'internal',rev(self.c));p=reserve_publication(self.a,self.c.pk,v.pk,rev(self.c));actual(self.a,self.c);run_publication_once()
         self.assertFalse(PublicationReceipt.objects.filter(publication=p).exists());self.assertIn('50',json.dumps(v.payload))
@@ -110,16 +113,22 @@ class ForecastTests(TestCase):
         with self.assertRaisesMessage(ValidationError,'every unresolved'):scenario(self.a,self.c,v,parent=r)
     def test_agent_is_cited_and_has_no_execution_tools(self):
         r=run(self.a,self.c);a=investigate(self.a,self.c.pk,r.pk,rev(self.c));self.assertTrue(a.result['citations']);self.assertFalse(a.result['cash_mutated']);self.assertFalse(a.result['approval_granted'])
-    def test_staff_ui_full_connected_path_and_policy_draft(self):
-        self.client.force_login(self.a);url=f'/cases/{self.c.pk}/finance/forecast/'
-        def post(action,**values):
-            r=self.client.post(url,dict(action=action,revision=rev(self.c),**values));self.assertEqual(r.status_code,302,r.content[:500])
-        v=payload(self.a,self.c);e=evidence(self.a,self.c,'forecast_input',json.dumps(v));post('capture',reference='UI-F',evidence=e.pk,reason='Explicit UI inventory')
-        s=ForecastScenario.objects.get();post('prepare',scenario=s.pk);r=ForecastRun.objects.get();e=evidence(self.a,self.c,'forecast_review','Synthetic UI review evidence')
-        post('review',run=r.pk,role='Finance',verdict='approve',evidence=e.pk,reason='UI exact review');post('investigate',run=r.pk)
-        t,_=publication(self.a,self.c);post('draft',run=r.pk,template=t.pk,audience='internal');self.assertContains(self.client.get(url),'Current captured evidence');self.assertContains(self.client.get(url),'Cited forecast investigation')
-        owner=evidence(self.a,self.c,'policy_decision','Synthetic UI typed method draft')
-        post('policy',component=forecast.METHOD,content=json.dumps(self.m),evidence=owner.pk,effective_from='2026-10-20T00:00:00Z')
+    def test_connected_forecast_investigation_draft_and_policy(self):
+        from django.utils import timezone
+        a,c=self.a,self.c
+        e=evidence(a,c,'forecast_input',json.dumps(payload(a,c)))
+        s=forecast.capture(a,c.pk,'UI-F',e.pk,'Explicit inventory',rev(c))
+        r=forecast.prepare(a,c.pk,s.pk,rev(c))
+        proof=evidence(a,c,'forecast_review','Synthetic review evidence')
+        decision=forecast.review(a,c.pk,r.pk,'Finance','approve',proof.pk,'Exact review',rev(c))
+        self.assertEqual(forecast.approved(r).pk,decision.pk)
+        agent=investigate(a,c.pk,r.pk,rev(c))
+        self.assertTrue(agent.result['citations'])
+        t,_=publication(a,c)
+        draft=forecast_documents.draft(a,c.pk,r.pk,t.pk,'internal',rev(c))
+        self.assertEqual(draft.forecastbinding.run_id,r.pk)
+        owner=evidence(a,c,'policy_decision','Synthetic typed method draft')
+        draft_finance_policy(a,c.pk,forecast.METHOD,self.m,owner.pk,timezone.now())
         from apps.policy.models import Configuration
         p=Configuration.objects.filter(case=self.c,component=forecast.METHOD).order_by('-pk').first();self.assertEqual(p.states.order_by('-pk').first().state,'draft');transition(self.a,p.pk,'validated');transition(self.a,p.pk,'active')
     def test_full_match_reversal_restores_both_capacities_without_erasing_history(self):
@@ -151,7 +160,7 @@ class ForecastTests(TestCase):
         priority=forecast.prioritize(self.a,self.c.pk,r.pk,'Finance','FOLLOWUP-1','Confirm expected receipt date',self.a.pk,timezone.now()+timedelta(days=2),proof.pk,'Explicit priority, not authority to pay',rev(self.c))
         self.assertEqual(priority.action.current.owner_id,self.a.pk);self.assertEqual(priority.review.run_id,r.pk)
         change_action(self.a,self.c.pk,priority.action_id,'complete',proof.pk,'Actual follow-up completed',rev(self.c),1);priority.action.refresh_from_db();self.assertEqual(priority.action.current.status,'completed')
-        self.client.force_login(self.a);self.assertContains(self.client.get(f'/cases/{self.c.pk}/finance/forecast/'),'FOLLOWUP-1')
+        self.assertEqual(priority.action.reference,'FOLLOWUP-1')
     def test_priority_cannot_infer_owner_or_role_from_administrator(self):
         from django.utils import timezone
         r=run(self.a,self.c);review(self.a,self.c,r);proof=evidence(self.a,self.c,'forecast_review','Synthetic invalid priority')
@@ -193,7 +202,7 @@ class ForecastSettlementIntegrationTests(TestCase):
         from .forecast_helpers import configure
         from .settlement_helpers import receipt
         from apps.finance import cash,cash_successors
-        a,c,cov,issue,e=corrected_fixture();apply_note(a,c,legal_note(a,c,issue,e),e);configure(a,c)
+        a,c,cov,issue,e=corrected_fixture(identity=True);apply_note(a,c,legal_note(a,c,issue,e),e);configure(a,c)
         v=payload(a,c);v['items'][0].update(kind='receivable',issue_id=issue.pk,amount='27.25',source_ref='canonical-invoice')
         s=scenario(a,c,v);r=forecast.prepare(a,c.pk,s.pk,rev(c));self.assertEqual(r.result['items'][0]['residual'],'27.25')
         too_much=copy.deepcopy(v);too_much['items'][0]['amount']='32.25'

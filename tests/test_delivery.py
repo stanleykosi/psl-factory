@@ -230,7 +230,7 @@ class DeliveryTests(DeliveryFixture,TestCase):
 
     def test_engineering_finalization_exact_inventory_and_changed_policy_require_new_archive(self):
         self.accepted()
-        with self.assertRaisesMessage(ValidationError,'closure_inventory'):archive_artifacts(self.actor,self.case.pk,self.d.pk,{},self.e['plan'].pk,'Missing rule',rev(self.case))
+        with self.assertRaisesMessage(ValidationError,'Archive rules need setup'):archive_artifacts(self.actor,self.case.pk,self.d.pk,{},self.e['plan'].pk,'Missing rule',rev(self.case))
         a=self.archive();self.assertEqual(len(a.snapshot['inventory']),3)
         self.storage()
         from apps.pmo.delivery_closure import current_archive
@@ -250,7 +250,9 @@ class DeliveryTests(DeliveryFixture,TestCase):
         admin=get_user_model().objects.create_superuser('delivery-admin','admin@example.test','test-only')
         with self.assertRaises(PermissionDenied):decide_planning(admin,self.case.pk,self.d.pk,'approve',self.e['plan'].pk,'Admin flag',rev(self.case))
         with self.assertRaises(DatabaseError),transaction.atomic():self.d.__class__.objects.filter(pk=self.d.pk).update(baseline={})
-        other,c=setup_case(username='other-delivery');self.client.force_login(other);self.assertEqual(self.client.get(f'/cases/{self.case.pk}/delivery/').status_code,404)
+        other, _ = setup_case(username='other-delivery')
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(f'/api/v1/projects/{self.case.pk}/delivery-overview').status_code, 404)
 
     def test_operational_source_verification_cannot_use_synthetic_adapter(self):
         from adapters.delivery import SyntheticDeliverySourceAdapter
@@ -260,10 +262,11 @@ class DeliveryTests(DeliveryFixture,TestCase):
         v=verify_source(self.actor,self.case.pk,s.pk,rev(self.case))
         self.assertEqual(v.adapter,'owner-attested-operational-v1')
 
-    def test_staff_ui_agent_policy_draft_and_cited_unknowns(self):
-        self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/delivery/'
-        self.assertContains(self.client.get(url),'Delivery, release evidence and project closure')
-        self.assertEqual(self.client.post(url,{'action':'investigate','revision':rev(self.case),'dossier':self.d.pk}).status_code,302)
+    def test_delivery_overview_agent_policy_draft_and_cited_unknowns(self):
+        self.client.force_login(self.actor)
+        response = self.client.get(f'/api/v1/projects/{self.case.pk}/delivery-overview')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn(self.d.pk, [row['id'] for row in response.json()['support_dossiers']])
         run=investigate_delivery(self.actor,self.case.pk,self.d.pk,rev(self.case));self.assertFalse(run.result['approval_granted'])
         self.assertIn(self.e['requirements'].pk,run.result['source_evidence_ids']);self.assertTrue(run.result['checks']['planning']['findings'])
         cfg=draft_standard_policy(self.actor,self.case.pk,'D11.hypercare_criteria_ref',CRITERIA,self.e['policy_decision'].pk,timezone.now());transition(self.actor,cfg.pk,'validated');transition(self.actor,cfg.pk,'active')

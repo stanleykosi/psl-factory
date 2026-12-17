@@ -58,7 +58,6 @@ export type LineForm = {
   /** The primary button. */
   startLabel: string;
   drawerTitle: string;
-  takesUpload?: boolean;
   /** Values cleared when the project changes (uploads and source records belong to one case). A name ending in '.' clears every value under that prefix. */
   projectBound?: string[];
   /** The line's controls below the project picker; the shell draws it and owns the start. */

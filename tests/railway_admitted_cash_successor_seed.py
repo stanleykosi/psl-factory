@@ -8,7 +8,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from adapters.invoices import InternalInvoiceAdapter
@@ -36,7 +35,8 @@ ALLOCATION_KEY = 'sample-successor-allocation'
 ALLOCATION_AMOUNT = '25.00'
 REVIEW_REASON = 'Compared the two fictional source records and the full reversal of the original lot.'
 APPROVAL_ACTIONS = ('case.read', 'finance.read', 'finance.correction.review')
-MAKER_ACTIONS = ('case.read', 'finance.read', 'finance.cash.successor.apply', 'finance.cash.verify', 'finance.cash.allocate')
+MAKER_ACTIONS = ('case.read', 'finance.read', 'finance.cash.successor.apply', 'finance.cash.verify', 'finance.cash.allocate',
+                 'evidence.add')
 
 
 def baseline(case, owner, maker, reviewer):
@@ -121,10 +121,11 @@ def prepare(invitation_id, user_id):
             kind='issue').exists():
         raise RuntimeError('Preserve the original supplied bank transaction and internal invoice register only.')
     keys = {key: value for key, value in marker.data.items() if key not in identities}
+    base = f'/api/v1/projects/{case.pk}'
     return {'case': str(case.pk), **keys, 'reviewer': reviewer.username, 'preparer': maker.username,
-            'settlement_path': reverse('finance_settlement', args=[case.pk]),
-            'corrections_path': reverse('finance_corrections', args=[case.pk]),
-            'money_path': reverse('design_project_tab', args=[case.pk, 'money']) + f'?figure=invoice-{issue.invoice_id}'}
+            'settlement_path': f'{base}/invoices/{issue.pk}/payments/{marker.data["receipt"]}/allocations',
+            'corrections_path': f'{base}/financial-corrections',
+            'money_path': f'{base}/money?figure=invoice-{issue.invoice_id}'}
 
 
 def run(invitation_id, user_id):

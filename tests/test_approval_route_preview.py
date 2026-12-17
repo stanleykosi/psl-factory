@@ -114,12 +114,11 @@ class ApprovalRoutePreviewTests(TestCase):
         result=check(f['actor'],f['case'],self.selection())
         self.assertEqual(result['state'],'EXISTING_RESERVATION_SOURCE_RECOVERY');self.assertEqual(result['existing_reservation'],job.pk)
 
-    def test_binding_ui_agent_and_sql_closed_variant(self):
+    def test_binding_selection_agent_and_sql_closed_variant(self):
         from copy import deepcopy
         from django.db import transaction,DatabaseError
         from apps.policy import pilot,pilot_bindings,pilot_binding_validators
         from apps.policy.models import PilotBinding
-        from apps.policy.pilot_binding_views import BindingForm
         from .test_pilot_preflight import selection
         from .test_document_guard import payload
         from apps.agents.pilot import investigate
@@ -129,7 +128,8 @@ class ApprovalRoutePreviewTests(TestCase):
         value=payload(a,c,type('Subject',(),{'pk':1})());value['guards']=[g]
         binding=pilot_bindings.configure(a,c.pk,contract.pk,value)
         self.assertEqual(binding.payload['guards'][0]['operation'],'approval.route')
-        form=BindingForm(a,contract);self.assertEqual(form.fields['approval_request_id'].label_from_instance(f['request']),'#'+str(f['request'].pk))
+        self.assertIn(f['request'].pk, preview.choices(a, c).values_list('pk', flat=True))
+        self.assertEqual(binding.payload['guards'][0]['arguments']['approval_request_id'], f['request'].pk)
         observation=pilot.capture(a,c.pk,contract.pk);report=investigate(a,c.pk,observation.pk)
         import json
         self.assertNotIn(f['request'].reference,json.dumps(report,default=str))
@@ -145,5 +145,6 @@ class ApprovalRoutePreviewTests(TestCase):
         other=fixture('approval-binding-foreign');raw=deepcopy(value);raw['guards'][0]['arguments']['approval_request_id']=other['request'].pk
         with self.assertRaises(DatabaseError),transaction.atomic():PilotBinding.objects.create(contract=contract,actor=a,payload=raw,sha256='b'*64)
         Grant.objects.filter(case=c,user=a,action='approval.read').update(active=False)
-        self.assertFalse(BindingForm(a,contract).fields['approval_request_id'].queryset.exists())
+        with self.assertRaises(PermissionDenied):
+            preview.choices(a, c)
         with self.assertRaises(PermissionDenied):pilot_bindings.configure(a,c.pk,contract.pk,value)

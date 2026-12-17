@@ -1,4 +1,11 @@
 {
+  "local_pmo_reconciliation_20261215": {
+    "demo": "Retired the local PSL sample company and its dependent commands. Use Railway design-acceptance for demonstrations. Keep automated tests isolated.",
+    "completed": "Preserved PMO document checks and assistant histories. Merged published work through c1a2964e0. Retired 54 unused modules, 30 branch references, 11 worktrees and 158 staging packages. API 1.140.0 contains 535 operations.",
+    "current": "Local cleanup reconciled with published Finance work. Verify both environments with scripts/verify-railway-sync.ps1 on every release.",
+    "next": "Include the empty migration join and separate PMO worker when releasing the combined revision. Obtain source permissions before comparing operational files. Preserve the independent chat checkout.",
+    "evidence": "BUILD-TESTS.md records the executed checks and distinguishes isolated runs, opt-in live providers and shared service checks."
+  },
   "finance_chat_execution_20261216": {
     "completed": "All 45 Finance references observed across current-policy Railway tests, with payroll redaction and historical receipt recovery checked. Six production paths checked up to available inputs and decisions.",
     "current": "Check approved history, invoice context and conversational handoffs and measure multi-tool response time after batching close checks. Keep book dates distinct from retrieval dates. Prioritise the last displayed report in follow-up calculations and recheck source access. Trace issued invoices through settlement and prior approved debt to forecasts. Check reconciliation exceptions and use the shared management accounts review and publication controls.",

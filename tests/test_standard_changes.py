@@ -1,4 +1,3 @@
-import json
 from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError, PermissionDenied
@@ -156,16 +155,15 @@ class StandardChangeTests(TestCase):
         with self.assertRaises(ValidationError):self.policies(['CEO'])
         with self.assertRaises(ValidationError):self.policies(['Client'])
 
-    def test_typed_ui_draft_match_investigation_and_case_scope(self):
+    def test_typed_draft_match_investigation_and_case_scope(self):
         self.assessments();self.bound();a,c=self.actor,self.case
-        self.client.force_login(a);url=f'/cases/{c.pk}/changes/'
-        self.assertContains(self.client.get(url),'Standard catalogue and human preapproval')
-        response=self.client.post(url,{'action':'standard_investigate','revision':rev(c),'version':self.cv.pk})
-        self.assertEqual(response.status_code,302)
-        response=self.client.post(url,{'action':'standard_policy','revision':rev(c),'component':'D01.satisfied_gate_map',
-            'value':json.dumps({'standard':[{'catalogue_key':'api-maintenance','roles':['Engineering']}]}),
-            'evidence':self.e['policy_decision'].pk,'effective_from':timezone.now().isoformat()})
-        self.assertEqual(response.status_code,302)
+        investigation = investigate_standard(a, c.pk, self.cv.pk, rev(c))
+        self.assertFalse(investigation.result['approval_granted'])
+        self.assertFalse(investigation.result['deployment_authorized'])
+        proposed = {'standard': [{'catalogue_key': 'api-maintenance', 'roles': ['Engineering']}]}
+        draft = draft_standard_policy(a, c.pk, 'D01.satisfied_gate_map', proposed,
+                                      self.e['policy_decision'].pk, timezone.now())
+        self.assertEqual(draft.envelope['lifecycle'], 'draft')
         self.assertEqual(catalogue(c)[1][0]['roles'],['Product','Engineering'])  # Saving never activates.
         other,foreign=setup_case(username='foreign')
         with self.assertRaises(PermissionDenied):bind_standard(other,c.pk,self.cv.pk,'api-maintenance',self.match.pk,'Foreign actor',rev(c))

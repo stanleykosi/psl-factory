@@ -1,9 +1,7 @@
 import copy,json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from django.test import TestCase,override_settings
-from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,connection,DatabaseError
 from django.utils import timezone
@@ -22,7 +20,7 @@ from apps.core.evidence_access import public_timeline
 from apps.policy.operator_validators import PROTECTION,PRIVATE_SCHEMA
 from adapters.operator_protection import TimeoutAfterMetadataAccept,restore_receipt,storage_root
 from .private_operations_helpers import fixture,effect,plan
-from .operator_helpers import policy,evidence,provision_test_database
+from .operator_helpers import policy,evidence,operator_scratch,provision_test_database
 from .readiness_helpers import endpoint
 from .helpers import rev
 
@@ -32,7 +30,9 @@ class PrivateReadinessOperationsTests(TestCase):
  def setUpTestData(cls):
   cls.enterClassContext(endpoint());provision_test_database();cls.base=fixture()
  def setUp(self):
-  self.f=dict(self.base);tmp=self.enterContext(TemporaryDirectory(prefix='accepted-private-ops-',dir=settings.BASE_DIR/'.runtime'));self.enterContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
+  self.f=dict(self.base)
+  tmp=self.enterContext(operator_scratch('accepted-private-ops-'))
+  self.enterContext(patch('adapters.operator_protection.storage_root',return_value=Path(tmp)))
  def test_actual_export_backup_restore_and_independent_protection_review(self):
   f=self.f;export=effect(f,'export');backup=effect(f,'backup',export.pk);restore=effect(f,'restore',backup.pk)
   self.assertEqual(export.manifest,restore.manifest);self.assertFalse(restore.manifest['current_authority_restored']);self.assertEqual(restore.manifest['accepted_private_readiness'][0]['packet'],f['packet'].pk)
@@ -61,13 +61,16 @@ class PrivateReadinessOperationsTests(TestCase):
   with self.assertRaises(ValidationError):w.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',export.pk)
   self.assertFalse(d.report(f['actor'],f['case'].pk,assessment.pk)['current_documentary_complete'])
   self.assertFalse(export.manifest['current_authority_restored'])
- def test_revoked_source_denies_cached_artifact_plan_inventory_and_http_choices(self):
-  from apps.workflows.operator_views import visible_plans
+ def test_revoked_source_denies_cached_artifact_and_removes_job_from_inventory(self):
   f=self.f;export=effect(f,'export');record=snapshot(f['actor'],f['case'].pk,'with-private-protection')
+  def visible_exports():
+   return {row['id'] for row in jobs(f['actor'],f['case'])[0] if row['family']=='protection'}
+  self.assertIn(export.job_id,visible_exports())
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
   with self.assertRaises(PermissionDenied):readable_manifest(f['actor'],f['case'],export.manifest)
   with self.assertRaises(PermissionDenied):snapshot(f['actor'],f['case'].pk,'with-private-protection')
-  self.assertFalse(visible_plans(f['actor'],f['case']).filter(pk=f['plan'].pk).exists())
+  with self.assertRaises(PermissionDenied):private.plan_access(f['actor'],f['plan'])
+  self.assertNotIn(export.job_id,visible_exports())
  def test_actual_backup_receipt_recovery_precedes_revoked_source_and_owner_authority(self):
   f=self.f;export=effect(f,'export');job=w.reserve(f['actor'],f['case'].pk,f['plan'].pk,'backup',export.pk);w.run_once(TimeoutAfterMetadataAccept());job.refresh_from_db();self.assertEqual(job.status,'unknown')
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False);w.run_once();job.refresh_from_db();self.assertEqual(job.status,'confirmed');self.assertEqual(RecoveryArtifact.objects.filter(job=job).count(),1)

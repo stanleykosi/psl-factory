@@ -181,14 +181,19 @@ class UIArtifactBindingTests(UIArtifactFixture, TestCase):
     def test_http_explicit_fields_denied_reader_private_evidence_and_get_are_safe(self):
         self.inputs();artifact=self.evidence('ui_design_artifact','Synthetic UI target body')
         owner=self.evidence('ui_target_statement','Explicit Product/Design declaration')
-        self.client.force_login(self.actor);url=f'/cases/{self.case.pk}/delivery/'
-        before=rev(self.case);response=self.client.get(url)
-        self.assertEqual(response.status_code,200);self.assertContains(response,'UI artifact and source receipt')
+        from apps.workflows import factory_delivery
+        from tests import current_factory_checks as api
+        work=factory_delivery.start(self.actor,self.case.pk,'ui-evidence',self.d.pk,'UI artifact check',rev(self.case))
+        self.client.force_login(self.actor)
+        url=f'work/{work.pk}/release-register'
+        before=rev(self.case)
+        panel=api.read(self,url)
+        self.assertIn('capture_source',panel['actions'])
+        self.assertEqual(panel['dossier_id'],self.d.pk)
         self.assertEqual(rev(self.case),before)
-        response=self.client.post(url,{'action':'source','revision':rev(self.case),'dossier':self.d.pk,'evidence':owner.pk,
-            'kind':'ui_target','external_ref':'synthetic:product-design-target','artifact_ref':'synthetic:ui/design',
-            'artifact_version':'v2','artifact_sha256':artifact.sha256,'artifact_evidence':artifact.pk},follow=True)
-        self.assertEqual(response.status_code,200)
+        api.send(self,url,{'action':'capture_source',**api.versions(work),'evidence_id':owner.pk,
+                           'kind':'ui_target','reference':'synthetic:product-design-target',
+                           'payload':target_payload(artifact,'v2','synthetic:ui/design')})
         target=self.d.sources.get(kind='ui_target');self.assertEqual(target.payload['artifact_version'],'v2')
         private=self.evidence('agent_private_ui','PRIVATE-UI-SENTINEL')
         with self.assertRaisesMessage(ValidationError,'Private agent source'):
@@ -196,8 +201,10 @@ class UIArtifactBindingTests(UIArtifactFixture, TestCase):
         from django.contrib.auth import get_user_model
         reader=get_user_model().objects.create_user('synthetic-ui-unprivileged')
         Grant.objects.create(case=self.case,user=reader,action='case.read')
-        self.client.force_login(reader);denied=self.client.get(url)
-        self.assertIn(denied.status_code,[403,404]);self.assertNotContains(denied,'synthetic:product-design-target',status_code=denied.status_code)
+        self.client.force_login(reader)
+        denied=self.client.get('/api/v1/'+url)
+        self.assertIn(denied.status_code,(403,404))
+        self.assertNotIn('synthetic:product-design-target',denied.content.decode())
 
     def test_generic_new_evidence_does_not_retarget_work_or_revoke_approval(self):
         self.inputs();target,payload=self.target();self.approval(payload);plan=self.decide()
@@ -230,15 +237,17 @@ class UIArtifactBindingTests(UIArtifactFixture, TestCase):
 
     def test_http_noncanonical_source_timestamp_returns_validation_without_database_error(self):
         self.inputs();target,payload=self.target()
+        from apps.workflows import factory_delivery
+        from tests import current_factory_checks as api
+        work=factory_delivery.start(self.actor,self.case.pk,'ui-time',self.d.pk,'UI sign-off check',rev(self.case))
         self.client.force_login(self.actor)
         count=self.d.sources.count();evidence=self.evidence('ui_owner_signoff','Synthetic owner decision')
-        response=self.client.post(f'/cases/{self.case.pk}/delivery/',{'action':'source','revision':rev(self.case),
-            'dossier':self.d.pk,'evidence':evidence.pk,
-            'kind':'ui_design','external_ref':'synthetic:malformed-date','artifact_ref':payload['artifact_ref'],
-            'artifact_version':payload['artifact_version'],'artifact_sha256':payload['artifact_sha256'],
-            'source_version':'source-21','signatory_ref':'synthetic:design-lead','decided_at':'2026-01-01 12:00:00+00:00'})
-        self.assertEqual(response.status_code,200)
-        self.assertContains(response,'does not match')
+        decision=approval_payload(payload,version='source-21')
+        decision['decided_at']='2026-01-01 12:00:00+00:00'
+        result=api.send(self,f'work/{work.pk}/release-register',{'action':'capture_source',
+            **api.versions(work),'kind':'ui_design','reference':'synthetic:malformed-date',
+            'evidence_id':evidence.pk,'payload':decision},status=422)
+        self.assertEqual(result['code'],'invalid_input')
         self.assertEqual(self.d.sources.count(),count)
 
 

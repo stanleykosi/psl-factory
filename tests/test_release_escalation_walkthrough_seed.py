@@ -59,39 +59,40 @@ class ReleaseEscalationWalkthroughSeedTests(TestCase):
         self.assertNotEqual(release['case'], escalation['case'])
         self.assertNotEqual(escalation['head'], reviewer.pk)
 
-        def post(sample, action, **fields):
-            work = FactoryWork.objects.select_related('case').get(pk=sample['work'])
-            return self.client.post(sample['path'], {'action': action, 'revision': work.revision,
-                'case_revision': rev(work.case), **fields})
+        from tests import current_factory_checks as api
+        release_work = FactoryWork.objects.get(pk=release['work'])
+        events = f'work/{release_work.pk}/stability/events'
 
         self.client.force_login(operator)
         dossier = DeliveryDossier.objects.get(pk=release['dossier'], case_id=release['case'], candidate_id=release['candidate'])
         self.assertFalse(dossier.records.filter(kind='release_outcome').exists())
-        self.assertContains(self.client.get(release['path']), 'Release environment (if known)')
-        self.assertRedirects(post(release, 'hypercare_observation', kind='release', readiness=release['readiness'],
-            released_at=release['released_at'], deployment_environment=release['environment'], reference=release['reference'],
-            evidence=release['evidence'], note=release['note']), release['path'], fetch_redirect_response=False)
+        self.assertTrue(api.read(self, events)['can_record_release'])
+        api.send(self, events, {
+            'action': 'release', **api.versions(release_work), 'readiness_id': release['readiness'],
+            'released_at': release['released_at'], 'environment': release['environment'], 'reference': release['reference'],
+            'evidence_id': release['evidence'], 'note': release['note'], 'private_log_id': None,
+        }, status=201)
         outcome = valid_release(dossier)
         self.assertEqual((outcome.actor_id, outcome.data['deployment_environment'], outcome.evidence_id),
                          (operator.pk, release['environment'], release['evidence']))
         self.assertFalse(outcome.snapshot['deployment_dispatched'])
-        self.assertContains(self.client.get(release['path']), release['environment'])
+        self.assertFalse(api.read(self, events)['can_record_release'])
 
         work = FactoryWork.objects.get(pk=escalation['work'], case_id=escalation['case'])
         version = document(work)
         self.assertEqual((version.pk, version.created_by_id), (escalation['version'], operator.pk))
         self.assertFalse(HumanTask.objects.filter(version=version).exists())
-        self.assertContains(self.client.get(escalation['path']), 'Message drafted')
-        self.assertRedirects(post(escalation, 'request_review', version=version.pk), escalation['path'], fetch_redirect_response=False)
+        path = f'work/{work.pk}/escalation'
+        self.assertTrue(api.read(self, path)['can_request_communication_review'])
+        api.send(self, path, {**api.versions(work), 'action': 'request_communication_review', 'version_id': version.pk})
         task = HumanTask.objects.get(version=version)
         self.assertEqual((task.status, task.created_by_id), ('open', operator.pk))
-        self.assertNotContains(self.client.get(escalation['path']), 'Approve exact communication')
-        self.assertEqual(post(escalation, 'review', version=version.pk, verdict='approve', note='Synthetic review').status_code, 403)
+        self.assertNotIn('approve', api.read(self, path)['review_verdicts'])
+        api.review(self, work, 'document', version_id=version.pk, verdict='approve', note='Synthetic review', status=403)
 
         self.client.force_login(reviewer)
-        self.assertContains(self.client.get(escalation['path']), 'Approve exact communication')
-        self.assertRedirects(post(escalation, 'review', version=version.pk, verdict='approve', note='Reviewed exact sample draft.'),
-                             escalation['path'], fetch_redirect_response=False)
+        self.assertIn('approve', api.read(self, path)['review_verdicts'])
+        api.review(self, work, 'document', version_id=version.pk, verdict='approve', note='Reviewed exact sample draft.')
         self.assertEqual(version.reviews.get().actor_id, reviewer.pk)
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())
         self.assertFalse(PublicationReceipt.objects.filter(publication__version=version).exists())

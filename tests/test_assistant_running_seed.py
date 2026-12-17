@@ -14,13 +14,13 @@ from apps.agents.assistant_models import AssistantConversation, AssistantTurn
 from apps.core.models import Case
 from apps.identity.models import Grant
 from apps.workflows.models import FactoryProgress, FactoryWork
+from tests import current_factory_checks as api
 from tests import railway_assistant_running_seed as seed
 from tests.helpers import rev, setup_case
 
 
 ENVIRONMENT = {'RAILWAY_PROJECT_ID': seed.PREVIEW_PROJECT, 'RAILWAY_ENVIRONMENT_NAME': 'design-acceptance',
                'PGDATABASE': 'synthetic-preview', seed.GUARD: '1'}
-RUNNING = 'Checking your project records for this answer.'
 
 
 @patch.dict('os.environ', ENVIRONMENT)
@@ -41,7 +41,10 @@ class AssistantRunningWalkthroughSeedTests(TestCase):
         data = seed.prepare()
         self.assertEqual(seed.prepare(), data | {'preserved': True})
         self.client.force_login(viewer)
-        self.assertNotContains(self.client.get(data['path']), RUNNING)
+        conversation = f"assistant/conversations/{data['conversation']}"
+        path = f"assistant/turns/{data['turn']}"
+        self.assertEqual(data['path'], f"/assistant/{data['conversation']}")
+        self.assertEqual(api.read(self, conversation)['messages'], [])
 
         def read_live(seconds):
             self.assertEqual(seconds, seed.WINDOW_SECONDS)
@@ -49,15 +52,14 @@ class AssistantRunningWalkthroughSeedTests(TestCase):
             self.assertEqual(active.status, 'running')
             self.assertIsNotNone(active.started_at)
             self.assertEqual((active.answer, active.sources, active.next_work), ('', [], ''))
-            page = self.client.get(data['path'])
-            self.assertContains(page, RUNNING)
-            self.assertContains(page, 'Started <time')
-            self.assertContains(page, 'data-assistant-wait')
-            self.assertNotContains(page, 'Records checked')
-            self.assertNotContains(page, 'Edit draft')
+            message = api.read(self, path)
+            self.assertEqual(message['status'], 'running')
+            self.assertTrue(message['started_at'])
+            self.assertEqual((message['answer'], message['sources'], message['draft_url']), (None, [], None))
             self.assertFalse(FactoryWork.objects.filter(case_id=data['case']).exists())
             self.client.force_login(other)
-            self.assertEqual(self.client.get(data['path']).status_code, 404)
+            api.read(self, conversation, status=404)
+            api.read(self, path, status=404)
             self.client.force_login(viewer)
 
         with (patch.object(seed, 'sleep', side_effect=read_live) as live, redirect_stdout(StringIO()),
@@ -72,27 +74,26 @@ class AssistantRunningWalkthroughSeedTests(TestCase):
         self.assertEqual({item['record']['field']: item['record']['pk'] for item in turn.sources},
                          {'packet': data['packet'], 'meeting': data['meeting']})
         self.assertFalse(turn.draft_versions.exists())
-        answered = self.client.get(data['path'])
-        self.assertContains(answered, seed.ANSWER)
-        self.assertContains(answered, 'Records checked')
-        self.assertContains(answered, 'Edit draft')
-        self.assertNotContains(answered, RUNNING)
-        self.assertNotContains(answered, 'Open the work item')
-        intake = answered.context['turns'][0].next_url
-        form = self.client.get(intake).context['form']
-        self.assertEqual(form.initial['packet'], data['packet'])
-        values = {'definition': 'planning/v1', 'key': data['turn'], 'assistant_turn': data['turn'], 'case': data['case'],
-                  'packet': data['packet'], 'reference': 'SAMPLE ASSISTANT PLANNING DRAFT', 'revision': rev(turn.conversation.case)}
-        self.assertRedirects(self.client.post(intake, values | {'action': 'save_draft'}), intake, fetch_redirect_response=False)
-        self.assertContains(self.client.get(data['path']), 'SAMPLE ASSISTANT PLANNING DRAFT · Draft 1')
+        answered = api.read(self, path)
+        self.assertEqual((answered['status'], answered['answer']), ('answered', seed.ANSWER))
+        self.assertEqual(len(answered['sources']), 2)
+        self.assertTrue(answered['draft_url'])
+        self.assertIsNone(answered['started_work_id'])
+        options = api.read(self, path + '/draft-options', query={'field': 'packet'})
+        self.assertIn(data['packet'], [item['id'] for item in options['items']])
+        values = {'line': 'planning/v1', 'draft_version': None, 'background': False,
+                  'case_revision': rev(turn.conversation.case),
+                  'draft': {'packet': data['packet'], 'reference': 'SAMPLE ASSISTANT PLANNING DRAFT'}}
+        saved = api.send(self, path + '/draft', values)
+        self.assertEqual((saved['draft_version'], saved['draft']), (1, values['draft']))
+        self.assertEqual(api.read(self, path + '/draft'), saved)
         self.assertFalse(FactoryWork.objects.filter(case_id=data['case']).exists())
-        started = self.client.post(intake, values | {'draft_version': 1})
-        self.assertEqual(started.status_code, 302)
+        api.send(self, path + '/start', values | {'draft_version': 1, 'case_revision': saved['case_revision']})
         turn.refresh_from_db()
         self.assertEqual(turn.started_draft.number, 1)
         self.assertEqual(turn.started_work.request['packet'], data['packet'])
         self.assertFalse(FactoryProgress.objects.filter(work=turn.started_work).exists())
-        self.assertContains(self.client.get(data['path']), 'Open the work item')
+        self.assertEqual(api.read(self, path)['started_work_id'], turn.started_work_id)
         with self.assertRaisesMessage(RuntimeError, 'original empty specimen'):
             seed.observe(data['conversation'])
 
@@ -109,5 +110,6 @@ class AssistantRunningWalkthroughSeedTests(TestCase):
         turn = AssistantTurn.objects.get(pk=data['turn'])
         self.assertEqual((turn.status, turn.sources, turn.next_work), ('held', [], ''))
         self.client.force_login(viewer)
-        self.assertContains(self.client.get(data['path']), 'An answer could not be completed')
-        self.assertNotContains(self.client.get(data['path']), 'Edit draft')
+        held = api.read(self, f"assistant/turns/{data['turn']}")
+        self.assertEqual(held['status'], 'held')
+        self.assertEqual((held['answer'], held['sources'], held['draft_url']), (None, [], None))

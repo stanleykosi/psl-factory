@@ -27,14 +27,14 @@ class IndependentCommercialRecordingTests(TestCase):
                                    for action in sorted(RECORDER_ACTIONS)])
 
     def portal_command(self, key):
-        return {'action': 'portal_receipt', 'target': self.sample['version'], 'case_revision': rev(self.case),
-            'evidence': self.sample['sources'][key], 'note': 'Checked the exact fictional portal pack and receipt.'}
+        return {'version_id': self.sample['version'], 'case_revision': rev(self.case),
+            'evidence_id': self.sample['sources'][key], 'attestation': 'Checked the exact fictional portal pack and receipt.'}
 
     def outcome_command(self, submission, role='Client'):
         work = FactoryWork.objects.get(pk=self.sample['work'])
-        return {'action': 'outcome', 'target': submission.pk, 'revision': work.revision, 'case_revision': rev(self.case),
+        return {'submission_id': submission.pk, 'expected_revision': work.revision, 'case_revision': rev(self.case),
             'verdict': 'won', 'role': role, 'observed_at': timezone.now().isoformat(),
-            'evidence': self.sample['sources']['award'], 'note': 'Observed fictional award for the exact received pack.'}
+            'evidence_id': self.sample['sources']['award'], 'note': 'Observed fictional award for the exact received pack.'}
 
     def test_original_maker_independent_portal_recorder_and_verified_route(self):
         self.assertEqual(connection.vendor, 'postgresql')
@@ -54,14 +54,15 @@ class IndependentCommercialRecordingTests(TestCase):
 
         url = self.sample['path']
         self.client.force_login(self.reader)
-        self.assertEqual(self.client.post(url, self.portal_command('portal')).status_code, 403)
+        self.assertEqual(self.client.post(url,self.portal_command('portal'),content_type='application/json').status_code,403)
         self.assertFalse(RFPPortalReceipt.objects.filter(submission__version_id=self.sample['version']).exists())
         self.client.force_login(self.recorder)
-        self.assertContains(self.client.get(url), 'Record original client portal receipt')
-        self.assertContains(self.client.post(url, self.portal_command('wrong_portal')),
-                            'matching the exact approved pack')
+        self.assertTrue(self.client.get(url).json()['ready'])
+        self.assertContains(self.client.post(url,self.portal_command('wrong_portal'),content_type='application/json'),
+                            'matching the exact approved pack',status_code=422)
         self.assertFalse(RFPPortalReceipt.objects.filter(submission__version_id=self.sample['version']).exists())
-        self.assertEqual(self.client.post(url, self.portal_command('portal')).status_code, 302)
+        result=self.client.post(url,self.portal_command('portal'),content_type='application/json')
+        self.assertEqual(result.status_code,201,result.content)
         submission = RFPSubmission.objects.get(version_id=self.sample['version'])
         receipt = submission.portal_receipt
         self.assertEqual((receipt.actor_id, receipt.review.actor_id), (self.recorder.pk, maker.pk))
@@ -69,15 +70,19 @@ class IndependentCommercialRecordingTests(TestCase):
         self.assertEqual(receipt.reference, PORTAL_REFERENCE)
         self.assertEqual(submission.response.actor_id, maker.pk)
         self.assertEqual(submission.actor_id, self.recorder.pk)
-        self.assertContains(self.client.get(url), PORTAL_REFERENCE)
+        observed=self.client.get(url).json()
+        self.assertFalse(observed['ready'])
+        self.assertEqual(observed['receipt']['reference'],PORTAL_REFERENCE)
+        self.assertEqual(observed['receipt']['id'],receipt.pk)
 
+        url=f'/api/v1/work/{work.pk}/rfp-outcome'
         self.client.force_login(maker)
-        self.assertNotContains(self.client.get(url), 'Record evidenced outcome')
-        self.assertEqual(self.client.post(url, self.outcome_command(submission)).status_code, 403)
+        self.assertEqual(self.client.post(url,self.outcome_command(submission),content_type='application/json').status_code,403)
         self.assertFalse(submission.outcomes.exists())
         self.client.force_login(self.recorder)
-        self.assertEqual(self.client.post(url, self.outcome_command(submission, role='PM')).status_code, 403)
-        self.assertEqual(self.client.post(url, self.outcome_command(submission)).status_code, 302)
+        self.assertEqual(self.client.post(url,self.outcome_command(submission, role='PM'),content_type='application/json').status_code,403)
+        result=self.client.post(url,self.outcome_command(submission),content_type='application/json')
+        self.assertEqual(result.status_code,200,result.content)
         outcome = RFPOutcome.objects.get(submission=submission)
         self.assertEqual((outcome.actor_id, outcome.role), (self.recorder.pk, 'Client'))
         self.assertIsNone(outcome.award_amount)

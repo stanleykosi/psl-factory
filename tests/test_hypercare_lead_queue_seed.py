@@ -53,50 +53,47 @@ class HypercareLeadQueueSeedTests(TestCase):
         self.assertFalse(FactoryProgress.objects.filter(work=work).exists())
         self.assertNotEqual(sample['infrastructure_verifier'], operator.pk)
 
-        def queued(route):
-            return self.client.get(sample[route])
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}/stability'
 
-        def successor():
-            work.refresh_from_db()
-            return self.client.post(sample['path'], {
-                'action': 'stability_source', 'owner': 'Engineering', 'configuration': sample['criteria'],
-                'observed_at': timezone.now().isoformat(), 'confirmed': 'yes', 'reference': sample['successor_reference'],
-                'evidence': sample['successor_proof'], 'verify_sample': 'on', 'metric_0': 0,
-                'revision': work.revision, 'case_revision': rev(work.case),
-            })
+        def queued(queue):
+            return api.queue(self, queue, project=str(work.case_id), line=work.definition)
+
+        def successor(status):
+            return api.send(self, path, {
+                **api.versions(work), 'owner': 'Engineering', 'configuration_id': sample['criteria'],
+                'observed_at': timezone.now().isoformat(), 'confirmed': True, 'reference': sample['successor_reference'],
+                'evidence_id': sample['successor_proof'], 'verify_sample': True, 'metrics': {'errors': 0},
+            }, status=status)
 
         self.client.force_login(operator)
-        page = queued('needs_attention')
-        self.assertEqual([row['work'].pk for row in page.context['rows']], [work.pk])
-        self.assertContains(page, 'Record the current stability observations')
-        self.assertContains(page, 'Owner: Sample lead')
-        self.assertFalse(queued('waiting_on_others').context['rows'])
-        self.assertContains(self.client.get(sample['path']), 'Engineering stability observation')
+        page = queued('needs_me')
+        self.assertEqual([row['id'] for row in page], [work.pk])
+        self.assertEqual(page[0]['owner'], 'Sample lead')
+        self.assertFalse(queued('waiting'))
+        self.assertIn('Engineering', api.read(self, path)['observation_owners'])
 
         reader = get_user_model().objects.get(pk=sample['reader'])
         self.client.force_login(reader)
-        self.assertFalse(queued('needs_attention').context['rows'])
-        waiting = queued('waiting_on_others')
-        self.assertEqual([row['work'].pk for row in waiting.context['rows']], [work.pk])
-        self.assertNotContains(waiting, 'Record the current stability observations')
-        self.assertNotContains(self.client.get(sample['path']), 'Engineering stability observation')
-        self.assertEqual(successor().status_code, 403)
+        self.assertFalse(queued('needs_me'))
+        self.assertEqual([row['id'] for row in queued('waiting')], [work.pk])
+        self.assertNotIn('Engineering', api.read(self, path)['observation_owners'])
+        successor(403)
         self.assertEqual(dossier.sources.filter(kind='hypercare_engineering').count(), 1)
 
         self.client.force_login(operator)
         capture_grant = Grant.objects.get(case=work.case, user=operator, action='delivery.source')
         Grant.objects.filter(pk=capture_grant.pk).update(active=False)
-        self.assertFalse(queued('needs_attention').context['rows'])
-        self.assertEqual(successor().status_code, 403)
+        self.assertFalse(queued('needs_me'))
+        successor(403)
         Grant.objects.filter(pk=capture_grant.pk).update(active=True)
-        self.assertRedirects(successor(), sample['path'], fetch_redirect_response=False)
+        successor(201)
         successor_source = dossier.sources.filter(kind='hypercare_engineering').latest('pk')
         self.assertEqual((successor_source.evidence_id, successor_source.actor_id),
                          (sample['successor_proof'], operator.pk))
         self.assertNotEqual(successor_source.pk, original.pk)
         work.refresh_from_db()
-        self.assertRedirects(self.client.post(sample['path'], {'action': 'advance', 'revision': work.revision}),
-                             sample['path'], fetch_redirect_response=False)
+        api.advance(self, work)
         progress = FactoryProgress.objects.get(work=work, requested_by=operator)
         for _ in range(16):
             self.assertEqual(factory_progress.run_once(), progress.pk)
@@ -114,13 +111,20 @@ class HypercareLeadQueueSeedTests(TestCase):
         self.assertFalse(verified['deployment_dispatched'])
         self.assertFalse(verified['financial_release_granted'])
         self.assertFalse(verified['closure_approved'])
-        self.assertEqual([row['work'].pk for row in queued('verified').context['rows']], [work.pk])
+        self.assertEqual([row['id'] for row in queued('verified')], [work.pk])
 
         Grant.objects.filter(case=work.case, user_id=sample['infrastructure_verifier'],
                              action='delivery.verify').update(active=False)
         with self.assertRaises(PermissionDenied):
             hypercare.verify(work, operator)
-        self.assertFalse(queued('verified').context['rows'])
+        # List summaries can be cached for a minute. The work page must
+        # immediately withhold the output on a revoked source verification.
+        latest = api.read(self, f'work/{work.pk}')
+        self.assertEqual(latest['status_label'], 'Prior stability qualification needs review')
+        self.assertIsNone(latest['output_url'])
+        self.assertIsNone(latest['verified_at'])
+        self.assertEqual([row['id'] for row in queued('verified')], [work.pk])
+        self.assertNotIn(work.pk, [row['id'] for row in queued('exceptions')])
         self.assertTrue(dossier.records.filter(pk=approved.pk).exists())
         self.assertTrue(dossier.records.filter(pk=assessment.pk).exists())
         self.assertEqual(seed.prepare(operator), sample | {'preserved': True})

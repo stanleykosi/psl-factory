@@ -29,28 +29,24 @@ class DesignSignoffHoldFixtureTests(TestCase):
                                      'Exact sample Planning exit', rev(dossier.case))
 
         self.client.force_login(trial)
-        detail = self.client.get(data['path'])
-        self.assertContains(detail, 'Design sign-off needed')
-        self.assertContains(detail, 'Setup needed')
-        self.assertContains(detail, f'<dt>Requirements</dt><dd>Recorded · revision {data["requirements_version"]}</dd>', html=True)
-        self.assertContains(detail, f'<dt>Engineering estimate</dt><dd>Recorded · revision {data["estimate_version"]}</dd>', html=True)
-        self.assertContains(detail, 'SAMPLE Planning Lead')
-        self.assertContains(detail, f'href="{data["setup"]}"')
-        self.assertNotContains(detail, 'Approve exact Planning exit')
-        self.assertNotContains(detail, 'Release readiness record')
-        setup = self.client.get(data['setup'].split('#')[0])
-        self.assertContains(setup, 'id="ui-design-signoff"')
-        self.assertContains(setup, '<strong>Design Lead source route</strong> · Setting needed', html=True)
-        self.assertContains(setup, seed.TITLE)
+        from apps.workflows import factory_delivery
+        from tests import current_factory_checks as api
+        def hold():
+            return factory_delivery.projection(trial, work)['design_signoff_hold']
+
+        details = hold()
+        self.assertEqual(details['requirements'].version, data['requirements_version'])
+        self.assertEqual(details['estimate'].version, data['estimate_version'])
+        self.assertTrue(details['can_read_setup'])
+        self.assertEqual(data['setup'], f'/setup/who-does-what?workspace={dossier.case_id}')
+        self.assertNotIn('approve', api.read(self, f'work/{work.pk}/planning-exit')['verdicts'])
         self.assertFalse(dossier.records.exists())
         self.assertFalse(dossier.sources.filter(kind='ui_design').exists())
 
         Grant.objects.filter(user=trial, case=dossier.case, action='planning.read').update(active=False)
-        delivered_only = self.client.get(data['path'])
-        self.assertContains(delivered_only, 'Design sign-off needed')
-        self.assertContains(delivered_only, 'Current estimate reference unavailable')
-        self.assertContains(delivered_only, f'href="{data["setup"]}"')
+        self.assertIsNone(hold()['estimate'])
+        self.assertTrue(hold()['can_read_setup'])
         Grant.objects.filter(user=trial, case=dossier.case, action='policy.read').update(active=False)
-        self.assertNotContains(self.client.get(data['path']), 'Open Setup')
-        self.assertEqual(self.client.get(data['setup'].split('#')[0]).status_code, 403)
+        self.assertFalse(hold()['can_read_setup'])
+        api.read(self, f'setup/{dossier.case_id}/policy-configurations', status=403)
         self.assertEqual(inputs, {e.pk: e.sha256 for e in Evidence.objects.filter(pk__in=inputs)})

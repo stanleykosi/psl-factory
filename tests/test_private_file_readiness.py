@@ -1,10 +1,8 @@
 import copy,json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from datetime import timedelta
 from django.test import TestCase,override_settings
-from django.conf import settings
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction,DatabaseError
 from django.utils import timezone
@@ -23,15 +21,23 @@ from adapters.readiness import ReadinessAdapter
 from adapters.private_file_readiness import PrivateFileReadinessAdapter
 from .private_file_helpers import fixture,capture,configure,probe,assessed,extra_jobs
 from .readiness_helpers import endpoint,policy
-from .operator_helpers import provision_test_database
+from .operator_helpers import operator_scratch, provision_test_database
 from .helpers import rev
 
 @override_settings(OPERATOR_DRILL_DATABASE='test_psl_drill_operators',READINESS_DATABASE_REVISION='fixture-v1')
 class PrivateFileReadinessTests(TestCase):
  @classmethod
  def setUpTestData(cls):
-  cls.enterClassContext(endpoint());provision_test_database();cls.root=Path(cls.enterClassContext(TemporaryDirectory(prefix='native-private-file-',dir=settings.BASE_DIR/'.runtime')));cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root));cls.base=fixture()
- def setUp(self):self.f=dict(self.base)
+  cls.enterClassContext(endpoint())
+  provision_test_database()
+  cls.root=Path(cls.enterClassContext(operator_scratch('native-private-file-')))
+  cls.enterClassContext(patch('adapters.operator_protection.storage_root',return_value=cls.root))
+  cls.base=fixture()
+  cls.observed_at=timezone.now()
+ def setUp(self):
+  # Each test starts at the shared evidence snapshot. Expiry cases advance explicitly.
+  self.enterContext(patch('django.utils.timezone.now',return_value=self.observed_at))
+  self.f=dict(self.base)
  def ready(self):
   f=self.f;f['file_policy']=configure(f);assessed(f);return f
  def test_exact_backup_not_found_and_database_export_found_closed_scope(self):

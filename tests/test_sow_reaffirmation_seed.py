@@ -33,31 +33,34 @@ class SowReaffirmationFixtureTests(TestCase):
             self.assertFalse(CommercialSignatureReaffirmation.objects.exists())
 
             self.client.force_login(recorder)
-            page = self.client.get(sample['path'])
-            self.assertContains(page, 'their current signature checks need fresh review')
-            self.assertContains(page, 'Finance received its intake')
-            premature = self.client.post(sample['path'], {'action': 'reaffirm', 'packet': original.pk,
-                                                        'revision': rev(case)})
-            self.assertContains(premature, 'Signature recorder authority changed')
+            from tests import current_factory_checks as api
+            path = f'projects/{case.pk}/commercial-response'
+            self.assertEqual(sample['path'], '/api/v1/' + path)
+            desk = api.read(self, path)
+            self.assertFalse(desk['adoption']['current'])
+            self.assertEqual(desk['adoption']['finance_intake_id'], sample['finance_intake'])
 
-            form = {'action': 'signatures', 'operation_key': uuid4(), 'predecessor': original.pk,
-                    'revision': rev(case), 'commercial_revision': sample['proposal'], 'prd': sample['prd'],
-                    'note': 'Rechecked both unchanged synthetic copies against the original proof and current authority.'}
-            for kind, check in sample['signature_checks'].items():
-                form.update({f'{kind}_signature': check['evidence_id'], f'{kind}_party': check['party_ref'],
-                             f'{kind}_method': check['method'], f'{kind}_locator': check['locator'], f'{kind}_verified': 'on'})
-            self.assertEqual(self.client.post(sample['path'], form).status_code, 302)
+            def reaffirm(packet, status):
+                return api.send(self, path, {'action': 'reaffirm', 'packet_id': packet.pk,
+                               'case_revision': rev(case)}, status=status)
+
+            premature = reaffirm(original, 422)
+            self.assertIn('Signature recorder authority changed', premature['message'])
+            api.send(self, path, {'action': 'signatures', 'operation_key': str(uuid4()),
+                'predecessor_id': original.pk, 'case_revision': rev(case), 'response_id': sample['response'],
+                'prd_id': sample['prd'], 'signatures': sample['signature_checks'],
+                'note': 'Rechecked both unchanged synthetic copies against the original proof and current authority.'},
+                status=201)
             fresh = signatures.latest(case)
             self.assertEqual((fresh.predecessor_id, fresh.sources, fresh.signatures),
                              (original.pk, original.sources, original.signatures))
             self.assertEqual((fresh.authority_id, fresh.policy_id), (sample['renewed_role'], sample['renewed_contract']))
             self.assertFalse(CommercialSignatureReaffirmation.objects.exists())
-            self.assertContains(self.client.get(sample['path']), 'their current signature checks need fresh review')
+            self.assertFalse(api.read(self, path)['adoption']['current'])
 
-            accepted = self.client.post(sample['path'], {'action': 'reaffirm', 'packet': fresh.pk, 'revision': rev(case)})
-            self.assertEqual(accepted.status_code, 302)
+            reaffirm(fresh, 201)
             self.assertEqual(signatures.assert_current_signed_baseline(case).pk, fresh.pk)
-            self.assertContains(self.client.get(sample['path']), 'The signed documents pass the current signature checks.')
+            self.assertTrue(api.read(self, path)['adoption']['current'])
             retained = seed.prepare(recorder)
 
         self.assertEqual(retained['confirmed_packet'], fresh.pk)

@@ -7,7 +7,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.models import Case
@@ -84,8 +83,8 @@ def prepare(assigner):
     if current and current.pm_id == nominee.pk:
         readback = [row['record_id'] for row in work(nominee)['rows']
                     if row['kind'] == 'assigned_rfp' and row['case_id'] == str(case.pk)]
-    return {'case': str(case.pk), 'reference': REFERENCE, 'queue': reverse('rfp_assignment_queue'),
-            'assignment_form': reverse('rfp_assignment', args=[case.pk]), 'source': bid.current_intake.evidence_id,
+    return {'case': str(case.pk), 'reference': REFERENCE, 'queue': '/my-work?queue=unassigned',
+            'assignment_form': f'/my-work?queue=unassigned&assign={case.pk}', 'source': bid.current_intake.evidence_id,
             'intake': bid.current_intake_id, 'assigner': assigner.pk, 'preparer': preparer.pk,
             'nominee': nominee.pk, 'nominee_name': nominee.get_full_name(), 'role': roles[0], 'preserved': not created,
             'current_assignment': current.pk if current else None, 'access_held': access_held,

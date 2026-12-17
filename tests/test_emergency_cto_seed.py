@@ -17,7 +17,6 @@ from apps.pmo import emergencies as native
 from apps.pmo.models import EmergencyAuthorization, EmergencyDecision, EmergencyOutcome, EmergencyProfile
 from apps.workflows.models import FactoryWork
 from tests import railway_emergency_cto_seed as seed
-from tests.helpers import rev
 
 
 class EmergencyCTOWalkthroughSeedTests(TestCase):
@@ -46,42 +45,40 @@ class EmergencyCTOWalkthroughSeedTests(TestCase):
             native.preauthorization_inputs(case, profile)
 
         self.client.force_login(trial)
-        page = self.client.get(sample['decision'])
-        self.assertContains(page, 'Chief technology officer decision')
-        self.assertContains(page, 'Incident Lead')
-        self.assertContains(page, 'Engineering Lead')
-        self.assertContains(page, 'Reject emergency change')
-        self.assertNotContains(page, 'Return emergency change')
-        self.assertNotContains(page, 'name="role" value="Incident Lead"')
-        self.assertNotContains(page, 'Check and record preauthorization')
-        self.assertNotContains(self.client.get(sample['response']), 'Attest actual implementation evidence')
+        from tests import current_factory_checks as api
+        path = f'work/{work.pk}/emergency'
+        page = api.read(self, path)
+        self.assertEqual({row['role'] for row in page['decisions']}, {'Incident Lead', 'Engineering Lead'})
+        options = {row['role']: row['verdicts'] for row in page['options']}
+        self.assertIn('reject', options['CTO'])
+        self.assertNotIn('return', options['CTO'])
+        self.assertNotIn('Incident Lead', options)
+        self.assertNotIn('authorize', page['actions'])
+        self.assertNotIn('capture_outcome', page['actions'])
         fields = {'action': 'preauthorization_decision', 'role': 'CTO', 'authority_role': 'CTO', 'verdict': 'reject',
-                  'revision': work.revision, 'case_revision': rev(case), 'profile': profile.pk,
-                  'evidence': sample['evidence'], 'note': 'The simulated rollback rehearsal was not evidenced.'}
+                  **api.versions(work), 'profile_id': profile.pk, 'evidence_id': sample['evidence'],
+                  'note': 'The synthetic rollback rehearsal was not evidenced.'}
         for change in ({'role': 'Engineering Lead', 'authority_role': 'Engineering Lead'}, {'verdict': 'return'}):
-            rejected = self.client.post(sample['decision'], {**fields, **change})
-            self.assertContains(rejected, 'Choose a currently available emergency decision for this exact request.')
+            api.send(self, path, {**fields, **change}, status=422)
         self.assertEqual(profile.decisions.count(), 2)
         grant = Grant.objects.get(user=trial, case=case, action='emergency.decide')
         Grant.objects.filter(pk=grant.pk).update(active=False)
-        self.assertNotContains(self.client.get(sample['decision']), 'Reject emergency change')
-        self.assertEqual(self.client.post(sample['decision'], fields).status_code, 403)
+        self.assertNotIn('preauthorization_decision', api.read(self, path)['actions'])
+        api.send(self, path, fields, status=403)
         Grant.objects.filter(pk=grant.pk).update(active=True)
-        response = self.client.post(sample['decision'], fields)
-        self.assertRedirects(response, sample['decision'], fetch_redirect_response=False)
+        api.send(self, path, fields, status=201)
         refusal = EmergencyDecision.objects.get(profile=profile, role='CTO')
         self.assertEqual((refusal.actor_id, refusal.evidence_id, refusal.verdict), (trial.pk, sample['evidence'], 'reject'))
-        page = self.client.get(sample['decision'])
-        self.assertContains(page, 'Emergency preauthorization refused')
-        self.assertContains(page, f'Decision {refusal.pk} remains in the history')
-        self.assertNotContains(page, 'Reject emergency change')
-        fields['case_revision'] = rev(case)
-        self.assertContains(self.client.post(sample['decision'], fields), 'Choose a currently available emergency decision')
-        self.assertEqual(self.client.post(sample['decision'], {**fields, 'action': 'authorize'}).status_code, 403)
-        actual = (timezone.localtime() - timedelta(minutes=1)).replace(tzinfo=None, microsecond=0)
-        outcome = {**fields, 'action': 'capture_outcome', 'implemented_at': actual.isoformat(),
-                   'evidence': sample['implementation_evidence']}
-        self.assertEqual(self.client.post(sample['response'], outcome).status_code, 403)
+        page = api.read(self, path)
+        self.assertIn(refusal.pk, [record['id'] for record in page['decisions']])
+        self.assertNotIn('preauthorization_decision', page['actions'])
+        scope = {**api.versions(work), 'profile_id': profile.pk}
+        api.send(self, path, {**fields, **scope}, status=422)
+        api.send(self, path, {**scope, 'action': 'authorize'}, status=403)
+        actual = timezone.now() - timedelta(minutes=1)
+        api.send(self, path, {**scope, 'action': 'capture_outcome', 'implemented_at': actual.isoformat(),
+                              'note': 'Implementation is a separate permission.',
+                              'evidence_id': sample['implementation_evidence']}, status=403)
         self.assertFalse(EmergencyAuthorization.objects.filter(profile=profile).exists())
         self.assertFalse(EmergencyOutcome.objects.filter(profile=profile).exists())
         self.assertFalse(Publication.objects.filter(factory_work=work).exists())

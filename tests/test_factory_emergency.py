@@ -1,6 +1,6 @@
 """Native P61/P62 station connection; only outward publication transport is mocked."""
-from tests import current_factory_checks as factory_api
 import json
+from tests import current_factory_checks as factory_api
 from pathlib import Path
 from unittest.mock import patch
 from tests.test_authority_recovery import RecoveryFixture
@@ -77,18 +77,28 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
                 **fields}, content_type='application/json')
             self.assertEqual(result.status_code, 201, result.content)
             return result.json()['record_id']
-        self.assertIn('capture_outcome', self.client.get(api).json()['actions'])
-        fields={'action':'capture_outcome','revision':self.work.revision,'case_revision':rev(self.case),'profile':self.profile.pk,'implemented_at':timezone.now().isoformat(),'evidence':self.implementation.pk,'note':'Human records actual external implementation, not a dispatch request'}
+        authorised=self.client.get(api).json()
+        self.assertEqual(authorised['authorization_id'],auth.pk)
+        self.assertNotIn('authorize',authorised['actions'])
+        self.assertIn('capture_outcome',authorised['actions'])
+        fields={'action':'capture_outcome','expected_revision':self.work.revision,'case_revision':rev(self.case),
+                'profile_id':self.profile.pk,'implemented_at':timezone.now().isoformat(),'evidence_id':self.implementation.pk,
+                'note':'Human records actual external implementation, not a dispatch request'}
+        wrong=self.client.post(f'/api/v1/work/{self.work.pk}/invoice-stations/approve',fields,content_type='application/json')
+        self.assertEqual(wrong.status_code,422,wrong.content)
         factory_api.send(self, f'work/{self.work.pk}/reviews', fields, status=422)
+        naive=self.client.post(api,{**fields,'implemented_at':timezone.now().replace(tzinfo=None).isoformat()},
+                               content_type='application/json')
+        self.assertEqual(naive.status_code,422,naive.content)
         self.assertFalse(EmergencyOutcome.objects.exists())
         recorded = record('capture_outcome', implemented_at=fields['implemented_at'],
                           evidence_id=self.implementation.pk, note=fields['note'],
                           customers_affected=3, side_effects='A temporary delay in sign-in')
         actual=EmergencyOutcome.objects.get(pk=recorded, profile=self.profile);self.assertGreaterEqual(actual.implemented_at,auth.created_at)
-        self.clocks()
         selected = self.client.get(api).json()
         self.assertEqual((selected['authorization_id'], selected['outcome_id']), (auth.pk, actual.pk))
-        self.assertEqual(selected['outcome_impact'],
+        self.clocks()
+        self.assertEqual(self.client.get(api).json()['outcome_impact'],
                          {'customers_affected': 3, 'side_effects': 'A temporary delay in sign-in'})
         record('record_review', evidence_id=self.review_evidence.pk, note='Actual human post-implementation review')
         for role in ['Product', 'Engineering Lead']:
@@ -96,11 +106,12 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
                    note='Actual review-bound retrospective decision')
         retrospective = record('reconcile_retrospective')
         proof=self.finish_report();self.assertEqual(proof['retrospective_record'],retrospective)
-        before = self.work.revision
-        detail = factory_api.read(self, f'work/{self.work.pk}/emergency')
-        self.assertEqual(detail['outcome_id'], actual.pk)
-        self.work.refresh_from_db()
-        self.assertEqual(self.work.revision, before)
+        before=self.work.revision
+        completed=self.client.get(api).json()
+        self.assertEqual(completed['outcome_id'],actual.pk)
+        self.assertEqual(completed['receipt_ids'],proof['receipt_ids'])
+        self.assertEqual(completed['document_version_id'],proof['document_version'])
+        self.work.refresh_from_db();self.assertEqual(self.work.revision,before)
         self.assertTrue(self.work.activities.filter(kind='ACT04',status='succeeded').exists())
         readback = self.client.get(f'/api/v1/work/{self.work.pk}')
         self.assertEqual(readback.status_code, 200, readback.content)
@@ -131,11 +142,12 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         refusal_id = response.json()['record_id']
         self.assertEqual(command('preauthorization_decision', **decision).status_code, 422)
-        self.assertNotIn('authorize', self.client.get(api).json()['actions'])
-        page = self.client.get(api).json()
-        self.assertEqual(page['stage'], 'refused')
-        self.assertIn((refusal_id, 'reject'), [(item['id'], item['verdict']) for item in page['decisions']])
-        self.assertIn('capture_outcome', page['actions'])
+        refused = self.client.get(api).json()
+        self.assertEqual(refused['stage'], 'refused')
+        self.assertNotIn('authorize', refused['actions'])
+        self.assertIn('capture_outcome', refused['actions'])
+        self.assertIn({'id':refusal_id,'verdict':'reject','role':'CTO','authority_role':'CTO'},refused['decisions'])
+        self.assertIsNone(refused['authorization_id'])
         with self.assertRaises(ValidationError):
             self.human('authorize')
         response = command('capture_outcome', implemented_at=timezone.now().isoformat(), evidence_id=self.implementation.pk,
@@ -169,6 +181,7 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
         self.assertEqual(decision.status_code, 200, decision.content)
         self.advance()
         self.client.force_login(self.actor)
+        self.assertIn('Report delivery needs setup. No configured recipients for the intended audience',self.work.finding)
         self.assertIn('Report delivery needs setup. No configured recipients for the intended audience',
                       factory_api.read(self, f'work/{self.work.pk}')['next_step'])
         self.assertFalse(Publication.objects.filter(factory_work=self.work).exists())
@@ -237,9 +250,13 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
         with self.assertRaises(ValidationError):self.human('authorize')
         with self.assertRaises(DatabaseError),transaction.atomic():FactoryWork.objects.filter(pk=self.work.pk).update(status='verified')
         self.client.force_login(self.actor)
-        detail = factory_api.read(self, f'work/{self.work.pk}/emergency')
-        self.assertEqual(detail['outcome_id'], actual.pk)
-        self.assertIsNone(detail['authorization_id'])
+        observed=self.client.get(f'/api/v1/work/{self.work.pk}/emergency').json()
+        self.assertEqual(observed['outcome_id'],actual.pk)
+        self.assertIsNone(observed['authorization_id'])
+        self.assertNotIn('authorize',observed['actions'])
+        self.assertNotIn('preauthorization_decision',observed['actions'])
+        self.assertNotIn('capture_outcome',observed['actions'])
+        self.assertEqual(observed['options'],[])
 
     def test_future_capture_and_wrong_profile_selection_rejected_without_creating_outcome(self):
         self.start_work()
@@ -311,7 +328,12 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
 
     def test_profile_settings_and_private_work_read_boundary(self):
         self.start_work();self.client.force_login(self.actor)
-        self.assertEqual(factory.profile(self.work)[1]['preparer_id'], self.actor.pk)
+        _,settings=factory.profile(self.work)
+        self.assertEqual(settings['preparer_id'], self.actor.pk)
+        self.assertEqual(emergency.principal(self.work,settings,'preparer_id'),self.actor)
+        url=f'/api/v1/work/{self.work.pk}/emergency'
+        self.assertEqual(self.client.get(url).json()['profile_id'],self.profile.pk)
         Grant.objects.filter(case=self.case,user=self.actor,action='emergency.read').update(active=False)
         with self.assertRaises(PermissionDenied):emergency.source(self.work)
+        self.assertIn(self.client.get(url).status_code,(403,404))
         factory_api.read(self, f'work/{self.work.pk}', status=404)

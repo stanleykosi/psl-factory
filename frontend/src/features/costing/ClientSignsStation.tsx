@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { call, liveApi } from '@/api/client';
 import { DateField, formatDate, formatDayTime, Icon, Tag, TextArea, TextField, UNKNOWN, useIsPhone, useToastWhen } from '@/components';
 import { commercialCommands, type CommercialDesk } from '@/features/response/commercialModel';
+import { DocumentReview } from '@/features/pmo-documents/DocumentReview';
 import { EvidencePicker } from '@/features/workspace/EvidencePicker';
 import type { UploadedFile } from '@/features/workspace/evidence';
 import type { useWorkCommand } from '@/features/workspace/useWorkCommand';
@@ -54,7 +55,7 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
     let active = true;
     call(liveApi.GET('/api/v1/projects/{case_id}/commercial-response', { params: { path: { case_id: caseId } } }))
       .then((r) => active && r && typeof r.can_record === 'boolean' && setDesk(r))
-      .catch(() => undefined);
+      .catch(() => active && setDesk(null));
     return () => {
       active = false;
     };
@@ -141,6 +142,7 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
             </div>
           )}
           {card('Step 1 · Send the SOW to the client', step1)}
+          <DocumentReview checks={desk.document_checks} reload={() => setAgain((n) => n + 1)} />
         </>
       )}
       {!phone && (
@@ -178,7 +180,7 @@ export function ClientSignsStation({ d, pdfLink, caseId, send }: Props) {
                 <DateField label={signed || outcome === null ? 'Date signed' : 'Date they answered'} value={day} onChange={setDay} unavailable={(iso) => (iso > new Date().toISOString().slice(0, 10) ? 'The client cannot have answered in the future.' : undefined)} />
               </div>
               <div className="sl-signer__file">
-                <EvidencePicker caseId={caseId} value={file} onChange={setFile} accept={['.pdf']} label={signed || outcome === null ? 'The signed SOW' : 'The client’s message (PDF)'} />
+                <EvidencePicker caseId={caseId} value={file} onChange={setFile} accept={signed || outcome === null ? ['.pdf', '.docx'] : ['.pdf']} label={signed || outcome === null ? 'The signed SOW' : 'The client’s message (PDF)'} />
               </div>
               {outcome !== null && !signed && (
                 <div className="sl-signer__file">

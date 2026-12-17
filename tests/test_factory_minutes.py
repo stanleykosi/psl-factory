@@ -32,12 +32,10 @@ class FactoryMinutesTests(TestCase):
         self.policy=draft_operator_policy(self.actor,self.case.pk,'OPS.factory_minutes_execution',self.value,self.owner.pk,timezone.now()-timedelta(seconds=1));transition(self.actor,self.policy.pk,'validated');transition(self.actor,self.policy.pk,'active')
         self.data={'protocol':flow.PROTOCOL,'meeting_version_id':None,'evidence_id':self.notes.pk,'template_id':self.template.pk,'audience':'internal','publish':False}
     def test_a_pm_missing_the_meetings_step_is_told_and_the_run_continues_when_given(self):
-        from apps.core.management.commands.seed_psl_demo import PM_ACTIONS
         grants=Grant.objects.filter(case=self.case,user=self.actor,action='agent.meetings');grants.update(active=False)
         self.start();self.advance();self.assertEqual(self.work.status,'blocked',self.work.finding)
         self.assertIn('agent work on meetings',self.work.finding)
-        for action in PM_ACTIONS:
-            if action.startswith('agent.'):Grant.objects.update_or_create(case=self.case,user=self.actor,action=action,defaults={'active':True})
+        self.assertEqual(grants.update(active=True), 1)
         self.advance();self.assertNotEqual(self.work.status,'blocked',self.work.finding)
     def start(self,outward=False):
         if outward:self.data.update(audience='client',publish=True)
