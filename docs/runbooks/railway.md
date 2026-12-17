@@ -1,18 +1,22 @@
 # Railway deployment
 
-## Windows automatic releases
+## GitHub to Railway
 
-The **PSL Factory main sync** task runs at sign-in and every five minutes while the release PC is on and the user is signed in. It follows GitHub main only. Local updates require a fast-forward on a clean main checkout. A different branch, uncommitted tracked work, a Git operation, an untracked collision or unpublished commits hold local updates. The release still uses the published Git revision. Never reset or stash a colleague's work to unblock it.
+Railway follows `stanleykosi/psl-factory` on `main` for the API, worker and frontend in design-acceptance and production. Enable **Wait for CI** on every trigger. Both environments follow the same successful GitHub checks independently. Production does not wait for a separate design sign-off. Use pull requests for changes that need review before release. Avoid manual CLI uploads over a connected service.
 
-For changes to service inputs the task waits for both GitHub push workflows on the exact commit. It packages tracked files once, updates affected services in design, checks running source and HTTP responses, then promotes to production. A newer main supersedes pending work. Independent deployments stop automatic uploads until reconciled. Documentation-only updates need no container rebuild.
+| Service | Source root | Build |
+| --- | --- | --- |
+| API | Repository root | Root Dockerfile |
+| Worker | Repository root | /deploy/worker/Dockerfile |
+| Frontend | /frontend | Railpack |
 
-Inspect `%LOCALAPPDATA%\PSLFactorySync\sync.log`, `release.json` and Task Scheduler for status. Fix failed checks or service health before retrying. After an independent deployment, reconcile its source with main and verify all services. Run `Start-ScheduledTask -TaskName 'PSL Factory main sync'` to retry. The task accepts an independently deployed version only if both environments match main.
+If a deployment stalls, check the main commit, GitHub checks, Railway trigger branch, GitHub integration permissions and build logs. Restore the service to a reviewed main revision. Keep both environments' databases and secrets separate.
 
-To install or refresh the pinned scripts after review, run `./scripts/install-main-sync.ps1` from this repository on main with PowerShell 7.3+, Git, authenticated GitHub and Railway CLIs, the linked PSL project and working Railway SSH. Use a single release PC. To pause automatic updates, disable this task in Task Scheduler. It stores no passwords or tokens. GitHub's two main-only Railway environments have no deployment credentials. No cloud release job is enabled.
+## Local checkout
 
-## Keep both workspaces on the same release
+The Windows task **PSL Factory main sync** only updates the local checkout. It runs at sign-in and every five minutes while signed in. It leaves other branches, local tracked edits, unpublished commits, active Git operations and conflicting untracked files alone. Resolve any local conflict and the next run will retry. Review `%LOCALAPPDATA%\PSLFactorySync\sync.log` for holds. Run `./scripts/install-main-sync.ps1` from reviewed main in PowerShell 7.3+ to refresh the pinned task. Git must be authenticated. Railway deployment works even if the task is disabled or the computer is off.
 
-Use one published GitHub main commit for the API, worker and frontend in both environments. Check for work deployed ahead of main before uploading. Preserve active drafts and coordinate their release with the author. Package once with `./scripts/package-railway.ps1 -Revision <commit>`. Verify design with `./scripts/verify-railway-sync.ps1 -Environment design-acceptance` and check the application before promoting the same files to production. Stop if main or another deployment changes.
+## Check release parity
 
 Run `./scripts/verify-railway-sync.ps1` in PowerShell 7.2+ with Railway SSH access after release. This read-only check compares local and GitHub main, checks all six successful deployment IDs for changes and compares running source files with Git. It excludes secrets, data, generated assets and installed dependencies. Use `-InspectRevision <commit>` only to diagnose an existing deployment. Keep the two databases, credentials and buckets separate.
 

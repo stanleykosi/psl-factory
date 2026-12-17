@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Automated main updates
 
+Connected both environments through Railway's native GitHub integration. Set the worker Dockerfile and frontend root explicitly. Removed deployment logic from the scheduled task.
+
 Installed a five-minute Windows task for PSL main. It uses pinned release scripts outside the checkout, independent of any branch under development.
 
 ## 17 December 2026 · Chat response time

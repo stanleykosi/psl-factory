@@ -6,11 +6,9 @@ if ((git branch --show-current) -ne 'main' -or (git remote get-url origin) -ne '
 $homeDir = Join-Path $env:LOCALAPPDATA 'PSLFactorySync'
 $bin = Join-Path $homeDir 'scripts'
 $task = 'PSL Factory main sync'
-if ((Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).State -eq 'Running') { throw 'Wait for the existing release to finish' }
+if ((Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).State -eq 'Running') { throw 'Wait for the current sync to finish' }
 New-Item -Path $bin -ItemType Directory -Force | Out-Null
-foreach ($file in 'sync-main.ps1','package-railway.ps1','verify-railway-sync.ps1') {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $bin -Force
-}
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'sync-main.ps1') -Destination $bin -Force
 $exe = (Get-Process -Id $PID).Path
 $arguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "{0}\sync-main.ps1" -Repository "{1}"' -f $bin,$repo
 $action = New-ScheduledTaskAction -Execute $exe -Argument $arguments -WorkingDirectory $homeDir

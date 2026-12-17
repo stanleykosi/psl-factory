@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Automated main updates
 
+Railway reported six GitHub main triggers, each with checkSuites enabled and two valid suites. Design matched 6f06b9ec3 on all three direct GitHub builds. Health, session and sign-in returned 200 and anonymous schema access returned 401. The replacement local-only task exited 0.
+
 The installed scheduled task exited 0 after verifying all six running services and both sites against 9bd9071cf. Four private untracked files remained in place. This was a source and health check without an upload.
 
 ## 17 December 2026 · Chat response time

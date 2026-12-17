@@ -2,7 +2,7 @@
 
 ## 17 December 2026 · Automated main updates
 
-Use the signed-in Windows account and existing Railway CLI access. Railway denied project token creation. No account credential was copied into GitHub. Hold on independent deployments and protect local edits.
+Use native Railway GitHub triggers. Both environments deploy independently from checked main, without local uploads or personal credentials in GitHub. Keep the Windows task limited to local fast-forward updates.
 
 ## 17 December 2026 · Chat response time
 

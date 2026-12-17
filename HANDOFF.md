@@ -1,6 +1,6 @@
 ## 17 December 2026 · Automated main updates
 
-See docs/runbooks/railway.md for the Windows task. Check its log before deploying independently. Only reinstall from reviewed main after updating the release scripts.
+Railway deploys GitHub main directly to both workspaces after checks. Avoid CLI uploads from feature branches. See docs/runbooks/railway.md for verification and the local-only Windows task.
 
 ## 17 December 2026 · Chat response time
 

@@ -2,7 +2,7 @@
 
 ## 17 December 2026 · Automated main updates
 
-Main sync runs on the release PC at sign-in and every five minutes. Railway promotion waits for successful GitHub backend and frontend push checks when deployable files change.
+Railway tracks GitHub main directly with Wait for CI on the six app services. The Windows task updates the local checkout at sign-in and every five minutes.
 
 ## 17 December 2026 · Chat response time
 
