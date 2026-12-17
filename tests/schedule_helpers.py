@@ -4,15 +4,13 @@ from datetime import timedelta
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from apps.core.services import add_evidence
-from apps.identity.models import Grant
-from apps.core.management.commands.seed_demo import ACTIONS
 from apps.policy.services import register_reference,transition
 from apps.policy.schedule_drafts import draft_schedule_policy
 from apps.policy.schedule_validators import INCOME,INVENTORY,AUTH
 from apps.finance import analysis,schedules
 from apps.finance.services import capture_import,validate_import
 from .finance_analysis_helpers import fixture as finance_fixture,declared_units
-from .helpers import activate,rev
+from .helpers import activate,rev,grant_fixture_actions
 
 def values():return json.loads((Path(__file__).resolve().parent.parent/'fixtures/schedules.json').read_text(encoding='utf-8'))
 def policy(f,key,value):
@@ -22,7 +20,7 @@ def evidence(f,kind,body='Synthetic schedule evidence'):
 def fixture(username='human',reviewer_username='schedule-reviewer',recipient_username='finance-reader',reviewer=None):
  a,c,e,base,configs,source,t,recipient=finance_fixture(username=username,recipient_username=recipient_username)
  reviewer=reviewer or get_user_model().objects.create_user(username=reviewer_username)
- for action in ACTIONS:Grant.objects.get_or_create(case=c,user=reviewer,action=action)
+ grant_fixture_actions(c,reviewer)
  role=register_reference(a,c.pk,'schedule-reviewer-role','schema:psl/role-assignment/v1',{'role':'Finance','user_id':reviewer.pk},e['policy_decision'].pk)
  activate(a,c,'D05.role_principal_assignments',['finance:human',role.ref],e['policy_decision'])
  analysis.review(a,c.pk,'source',source.pk,'Finance','approve',e['finance_review'].pk,'Current source after explicit reviewer appointment',rev(c))

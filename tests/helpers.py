@@ -20,6 +20,13 @@ def setup_case(kind='project', synthetic=True, username='human',case_id=None):
     return actor,case
 
 
+def grant_fixture_actions(case, user):
+    """Fill missing fixture grants without replacing any existing disabled grants."""
+    existing = set(Grant.objects.filter(case=case, user=user).values_list('action', flat=True))
+    Grant.objects.bulk_create([Grant(case=case, user=user, action=action)
+                               for action in dict.fromkeys(ACTIONS) if action not in existing])
+
+
 def admit_department(owner, case, role, *, member=False):
     from apps.identity import intake, staff, teams
 
