@@ -26,6 +26,36 @@ INCOME_RELATIONSHIPS = tuple(native.ROW['properties']['relationship']['enum'])
 ID={'anyOf':[{'type':'integer','minimum':1},{'type':'null'}]}
 SCHEMA={'type':'object','properties':{'protocol':{'const':PROTOCOL},'kind':{'enum':['income','inventory']},'parent_id':ID,'evidence_id':{'type':'integer','minimum':1},'payload':{'anyOf':[native.DETAIL,{'type':'null'}]}},'required':['protocol','kind','parent_id','evidence_id','payload'],'additionalProperties':False}
 
+HOLD_WORDS = {
+    'duplicate_unresolved': 'Row {k} may repeat something already in the accounts. Keep it as a separate item, or merge it into the accounts.',
+    'source_overlap_requires_resolution': 'Row {k} uses accounts the parent already holds. Say whether it is already in the accounts or is separate.',
+    'unknown_manual_amount': 'Row {k} has no amount yet. It is not counted as zero.',
+    'relationship_not_configured': 'Row {k} uses a treatment that is not set up in Setup. PSL to confirm.',
+    'repeated_manual_source': 'Row {k} uses an account that another manual row already uses.',
+    'adjustment_lines_do_not_reconcile': 'The account lines of row {k} do not add up to its amount.',
+    'reclassification_not_zero': 'The reclassification rows do not net to zero.',
+    'parent_not_certifiable': 'The accounting note this rests on has not been reviewed in its current form.',
+    'parent_line_missing': 'The accounting note has no line for this report line.',
+    'income_rule_unconfigured': 'The income schedule rule is not set up yet. PSL to confirm.',
+    'inventory_rule_unconfigured': 'The schedule inventory rule is not set up yet. PSL to confirm.',
+    'native_workbook_missing': 'The workbook is not attached.',
+    'workbook_coverage_partial': 'The workbook does not claim to cover every schedule.',
+}
+
+def finding_words(result):
+    """The findings of a held schedule in plain words, without codes, with the figures that explain a difference."""
+    unit=' '+result['target_unit'].replace('_',' ') if result.get('target_unit') else ''
+    words=[]
+    for code in result['findings']:
+        key,_,k=code.partition(':')
+        if key=='child_parent_difference':
+            child,parent,gap=result.get('child_total'),result.get('converted_parent'),result.get('child_residual')
+            known=None not in (child,parent,gap)
+            words.append('The breakdown rows add up to '+child+unit+' but the parent is '+parent+unit+', a difference of '+gap+unit+', more than is allowed. Correct the breakdown amounts or the treatment of a row so they add up to the parent.' if known else 'The breakdown rows cannot be added up to the parent because an amount is not known.')
+        elif key in HOLD_WORDS:words.append(HOLD_WORDS[key].format(k=k))
+        else:words.append(key.replace('_',' ').capitalize()+'.')
+    return list(dict.fromkeys(words))
+
 def finding(exc):return '; '.join(exc.messages) if isinstance(exc,ValidationError) else str(exc)
 
 def inputs(actor,case,kind,parent_id,evidence_id,payload,check=True):
@@ -96,7 +126,7 @@ def report(work,actor):
             if gaps:raise ValidationError(gaps)
         if not w:return result
         result['stage']='rebuild';match(work,w,data,e,parent,body)
-        if w.result['status']!='ready':result['stage']='source_correction';raise ValidationError(w.result['findings'])
+        if w.result['status']!='ready':result['stage']='source_correction';raise ValidationError(finding_words(w.result))
         latest_review = w.reviews.order_by('-pk').first()
         if latest_review and latest_review.verdict in ('return', 'reject', 'revoke'):
             if latest_review.verdict == 'revoke':
@@ -188,11 +218,15 @@ def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payl
 
 
 def returned_income_review(schedule):
-    if schedule is None or schedule.kind != 'income' or schedule.result['status'] != 'ready':
-        return None
-    review = schedule.reviews.order_by('-pk').first()
-    if review and review.verdict == 'return' and review.snapshot == schedule.snapshot:
-        return review
+    """The return this schedule answers: its own, or, while a rebuild is still held, the one on the version it replaced."""
+    for _ in range(20):
+        if schedule is None or schedule.kind != 'income':
+            return None
+        if schedule.result['status'] == 'ready':
+            review = schedule.reviews.order_by('-pk').first()
+            return review if review and review.verdict == 'return' and review.snapshot == schedule.snapshot else None
+        schedule = ScheduleWork.objects.filter(case_id=schedule.case_id, kind='income', reference=schedule.reference,
+                                               version=schedule.version - 1).first()
     return None
 
 

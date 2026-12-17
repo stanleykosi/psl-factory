@@ -55216,6 +55216,13 @@
                                 "minLength": 1
                               }
                             },
+                            "held": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
                             "adjusted_total": {
                               "anyOf": [
                                 {
@@ -55335,6 +55342,7 @@
                           "required": [
                             "status",
                             "findings",
+                            "held",
                             "adjusted_total",
                             "parent_amount",
                             "additive_total",
@@ -56268,6 +56276,75 @@
                     },
                     "can_review": {
                       "type": "boolean"
+                    },
+                    "hold": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "correction": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "register_id": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9223372036854775807
+                            },
+                            "prior_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "notes": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9223372036854775807
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 20
+                            }
+                          },
+                          "required": [
+                            "register_id",
+                            "prior_id",
+                            "notes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -56285,7 +56362,9 @@
                     "rules",
                     "reviewers",
                     "can_record",
-                    "can_review"
+                    "can_review",
+                    "hold",
+                    "correction"
                   ],
                   "additionalProperties": false
                 }
@@ -56471,6 +56550,14 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "holds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 40
                     },
                     "schedules": {
                       "type": "array",
@@ -56864,6 +56951,7 @@
                     "header",
                     "workbook",
                     "coverage",
+                    "holds",
                     "schedules",
                     "people",
                     "inventory",

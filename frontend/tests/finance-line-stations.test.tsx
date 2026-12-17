@@ -58,6 +58,8 @@ const LINES: Record<string, Line> = {
       },
       schedule: null,
       rules: 'not_confirmed',
+      hold: null,
+      correction: null,
       reviewers: ['Adaeze Nwosu'],
       can_record: true,
       can_review: false,
@@ -72,6 +74,7 @@ const LINES: Record<string, Line> = {
     read: {
       ...tokens,
       kind: 'inventory',
+      holds: [],
       stage: 'preparation',
       investigated: true,
       texts: {},
@@ -239,6 +242,32 @@ describe('FL4 Fixed assets', () => {
   });
 });
 
+describe('FL4 Fixed assets, a schedule held for want of an accounting note', () => {
+  const HELD = {
+    stage: 'calculation',
+    hold: 'The schedule has to be compared with an accounting note, and none is chosen yet. Choose the accounting note to use.',
+    correction: { register_id: 7, prior_id: null, notes: [{ id: 31, label: 'Mapping notes for PSL Group, 3 Nov 2026' }] },
+  };
+  it('says why in plain words and lets the person choose the note, with a reason, as a correction', async () => {
+    await open('ppe', /The schedule is held/, HELD, 'prepare');
+    expect(screen.getAllByText(/none is chosen yet/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/ledger_note_required/)).toBeNull();
+    const press = screen.getByRole('button', { name: 'Use this accounting note' }) as HTMLButtonElement;
+    expect(press.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Accounting note' }));
+    fireEvent.click(screen.getByRole('option', { name: /Mapping notes for PSL Group/ }));
+    fireEvent.change(screen.getByLabelText('Why this note'), { target: { value: 'The October mapping note' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this accounting note' }));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(new URL(writes()[0][0].url).pathname).toBe(`/api/v1/work/${ID}/corrections`);
+    expect(await body()).toMatchObject({ line: 'finance-ppe/v1', reason: 'The October mapping note', source: { register_id: 7, prior_id: null, ledger_id: 31 }, expected_revision: 5, case_revision: 40 });
+  });
+  it('offers no choice when the read offers none', async () => {
+    await open('ppe', /The schedule is held/, { ...HELD, correction: null }, 'prepare');
+    expect(screen.queryByRole('button', { name: 'Use this accounting note' })).toBeNull();
+  });
+});
+
 describe('FL5 Schedules', () => {
   it('draws the inventory with each schedule, what it feeds and still needs, and the monthly performance decision unmade', async () => {
     await open('schedules', /Chidi’s schedule inventory/);
@@ -261,6 +290,17 @@ describe('FL5 Schedules', () => {
     const sent = (await body()) as { station: string; payload: { requests: { schedule: string; text: string }[] } };
     expect(sent.station).toBe('requests');
     expect(sent.payload.requests.map((r) => r.schedule)).toEqual(['Prepayments']);
+  });
+});
+
+describe('FL5 Schedules, an income schedule', () => {
+  it('draws the schedule’s own rows and says in plain words why it is held', async () => {
+    const row = { key: 'timing', purpose: 'Treated as additive.', feeds: ['sales'], owner_id: null, owner: null, owner_named_in_workbook: false, needs: ['Row timing may repeat something already in the accounts.'], restricted: false, request: null, reminded: false, delivery: null, reply: null };
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'source_correction', inventory: null, header: { ...HEADER, entity: 'synthetic-company', period: 'October 2026' }, holds: ['Row timing may repeat something already in the accounts. Keep it as a separate item, or merge it into the accounts.'], schedules: [row] });
+    expect(screen.getAllByText(/Keep it as a separate item/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Treated as additive/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/duplicate_unresolved/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save the inventory' })).toBeNull();
   });
 });
 

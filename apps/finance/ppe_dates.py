@@ -106,17 +106,50 @@ def needs_review(register):
             or any('dates' in asset for asset in register.payload['assets']))
 
 
-def wait_reason(result):
-    findings = {code for row in result['rows'] for code in row['findings']}
-    for code, reason in (
-        ('in_service_date_unknown', 'Supply the missing in-service date for Finance review.'),
-        ('asset_dates_review_required', 'Ask Finance to review the supplied dates.'),
-        ('in_service_fraction_rule_required', 'Activate a reviewed in-service fraction rule and rebuild the schedule.'),
-        ('in_service_fraction_uncovered', 'Review the rule for the selected category, reporting period and in-service date.'),
-    ):
-        if code in findings:
-            return reason
-    return ''
+HOLD_WORDS = {
+    'in_service_date_unknown': 'An asset has no in-service date, so it has no depreciation charge until a date is given. It is not counted as zero.',
+    'asset_dates_review_required': 'Ask Finance to review the supplied dates.',
+    'in_service_fraction_rule_required': 'Activate a reviewed in-service fraction rule and rebuild the schedule.',
+    'in_service_fraction_uncovered': 'Review the rule for the selected category, reporting period and in-service date.',
+    'ledger_note_required': 'The schedule has to be compared with an accounting note, and none is chosen yet. Choose the accounting note to use.',
+    'ledger_note_difference': 'The net book value does not agree to the accounting note. Check the register and the note.',
+    'ledger_scope_or_review_mismatch': 'The chosen accounting note is for a different entity or period, or it has not been reviewed.',
+    'register_human_review_required': 'The register still has to be reviewed.',
+    'date_basis_explanation_required': 'The reviewer still has to explain how the dates were decided.',
+    'register_population_incomplete': 'The register is not marked complete, so the schedule cannot be relied on.',
+    'source_stale': 'The register is older than the allowed age. Supply a current one.',
+    'source_scope_mismatch': 'The register does not match the entity, provider, currency or period set up for this line.',
+    'source_rules_missing': 'The source rules are not set up yet. PSL to confirm.',
+    'calculation_rules_missing': 'The depreciation rules are not set up yet. PSL to confirm.',
+    'asset_rows_held': '',
+    'closing_control_unreconciled': 'The schedule’s totals do not agree to the closing totals in the register.',
+    'af13_owner_definition_acceptance_required': 'The owner’s acceptance of the depreciation method is still needed. PSL to confirm.',
+    'prior_approved_schedule_required': 'The previous approved schedule is needed to open this one.',
+    'prior_period_scope_or_continuity_mismatch': 'The previous schedule is not for the period just before this one.',
+    'prior_assets_omitted': 'The register leaves out assets that were in the previous schedule.',
+    'reclassification_population_not_zero': 'Reclassifications in the register do not net to zero.',
+    'new_asset_opening_or_addition_evidence_missing': 'A new asset has no addition record or has an opening value.',
+    'category_rule_missing': 'An asset has a category with no depreciation rule. PSL to confirm.',
+    'capitalisation_undecided': 'Finance has not decided whether an asset is capitalised.',
+    'capitalisation_below_threshold': 'An addition is below the capitalisation threshold.',
+    'movement_or_opening_unknown': 'An asset has an opening or movement value that is not known.',
+    'closing_asset_basis_invalid': 'An asset closes with a cost or accumulated depreciation that cannot be right.',
+    'charge_exceeds_closing_book': 'An asset’s depreciation would be more than its book value.',
+    'opening_does_not_match_prior': 'An asset’s opening does not match the previous schedule’s closing.',
+}
+
+
+def hold_words(result):
+    """Why a held schedule is held, in plain words and without codes."""
+    words = []
+    codes = list(result['findings']) + [code for row in result['rows'] for code in row['findings']]
+    for code in codes:
+        key = code.split(':', 1)[0]
+        if key not in HOLD_WORDS:
+            words.append(key.replace('_', ' ').capitalize() + '.')
+        elif HOLD_WORDS[key]:
+            words.append(HOLD_WORDS[key])
+    return list(dict.fromkeys(word for word in words if word))
 
 
 def lookup(config, category, period_start, period_end, in_service_date):

@@ -25,6 +25,9 @@ class PPEAssetDateProofTests(TestCase):
         fixture = test_factory_ppe.FactoryPPETests()
         fixture.setUp()
         self.sample = fixture.f
+        # these tests record the dates, so they start from a register that has none
+        self.sample['register'] = ppe_helpers.capture(self.sample, reference='asset-register-undated', undated=True)
+        ppe_helpers.review(self.sample, self.sample['register'], 'register')
         self.maker, self.case, self.reviewer = (self.sample[key] for key in ('actor', 'case', 'reviewer'))
         self.original = self.sample['register']
         self.asset_path = f'/api/v1/projects/{self.case.pk}/asset-registers/{self.original.pk}/dates'

@@ -19,11 +19,11 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { Chain, chidi, DecisionFields, Fact, Figures, Foot, Handover, LOCKED, millions, naira, plain, plural, PSL_TO_CONFIRM, Steps, ToConfirm, UNKNOWN, useDecision, when, dayOf, type ChainRow } from '../line-stations/common';
-import { RECORD, reviewFormsOf, STATIONS, stationOf, TEXT, type PpeRead, type PpeStation, type Readback } from './model';
+import { NOTE, RECORD, reviewFormsOf, STATIONS, stationOf, TEXT, type PpeRead, type PpeStation, type Readback } from './model';
 
 import '@/features/stations/stations.css';
 
-const IDS = [RECORD, ...Object.values(ASSET_IDS)];
+const IDS = [RECORD, NOTE, ...Object.values(ASSET_IDS)];
 type Register = NonNullable<PpeRead['register']>;
 const KEEP = [
   { value: 'leave', label: 'Leave unknown' },
@@ -88,7 +88,7 @@ export function PpeStations({ readback: r, ctx, commands, reload, onAccessLost }
           />
         )}
         {station === 'review_register' && <ReviewRegister {...common} r={r} decision={decision} evidence={evidence} send={send} command={byId(ASSET_IDS.review)} pressAction={action} />}
-        {station === 'prepare' && <PrepareStation {...common} />}
+        {station === 'prepare' && <PrepareStation {...common} send={send} note={byId(NOTE)} pressAction={action} />}
         {station === 'review' && <ReviewSchedule {...common} r={r} decision={decision} evidence={evidence} send={send} command={byId(ASSET_IDS.review)} pressAction={action} />}
         {station === 'verify' && <ReviewedStation {...common} r={r} />}
         {records.drawer}
@@ -381,12 +381,23 @@ function ReviewRegister({ st, phone, reference, r, decision, evidence, send, com
 
 // --- station 3: the schedule (the factory is working) ----------------------------------------------------------------------------
 
-function PrepareStation({ st, phone, reference }: Common) {
+function PrepareStation({ st, phone, reference, send, note, pressAction }: Common & { send: Send; note?: CommandDescriptor; pressAction: Press }) {
   const reg = st.register;
   const working = st.stage === 'calculation';
   const returned = st.stage === 'returned';
   const sched = st.schedule;
   const unknown = reg ? reg.undated.length : 0;
+  const fix = st.correction;
+  const [chosen, setChosen] = useState('');
+  const [why, setWhy] = useState('');
+  const notePress =
+    note && fix
+      ? pressAction(note, 'Use this accounting note', 'primary', chosen === '' ? 'Choose the accounting note.' : why.trim() === '' ? 'Say why you chose it.' : null, () =>
+          void send
+            .run(note, { source: { register_id: fix.register_id, prior_id: fix.prior_id, ledger_id: Number(chosen) }, reason: why.trim() })
+            .then((o) => o === 'sent' && (setChosen(''), setWhy(''))),
+        )
+      : null;
   return (
     <StationLayout
       id="station-prepare"
@@ -400,7 +411,20 @@ function PrepareStation({ st, phone, reference }: Common) {
               <span className="fls-aside">“{st.schedule_review.note || 'No reason given.'}” · {st.schedule_review.by}, {dayOf(st.schedule_review.at)}</span>
             </Fact>
           )}
-          <ColHead title="The factory is preparing the schedule" note="Nothing is needed from you now" />
+          {st.hold && (
+            <Fact tone="held" lead={<strong>The schedule is held</strong>} mark="!">
+              <span className="fls-aside">{st.hold}</span>
+            </Fact>
+          )}
+          {fix && (
+            <section className="fls-decide" aria-label="Choose the accounting note">
+              <ColHead title="Choose the accounting note" note="Needed to finish the schedule" />
+              <Select label="Accounting note" placeholder="Choose the accounting note" options={fix.notes.map((n) => ({ value: String(n.id), label: n.label }))} value={chosen || undefined} onChange={setChosen} />
+              <label className="fls-aside" htmlFor="ppe-note-reason">Why this note</label>
+              <textarea id="ppe-note-reason" className="psl-input" rows={2} maxLength={2000} value={why} onChange={(e) => setWhy(e.target.value)} />
+            </section>
+          )}
+          <ColHead title="The factory is preparing the schedule" note={fix || st.hold ? 'Waiting on the step above' : 'Nothing is needed from you now'} />
           <Steps
             label="What the factory is doing"
             steps={[
@@ -428,7 +452,8 @@ function PrepareStation({ st, phone, reference }: Common) {
             ['Next', 'The Fixed asset reviewer', 'When the schedule is ready'],
           )}
           card={phone}
-          note="Nothing is needed from you now. You will be told when it is someone’s turn."
+          action={notePress ?? undefined}
+          note={notePress ? 'Records you and the time. The factory then prepares the schedule again.' : 'Nothing is needed from you now. You will be told when it is someone’s turn.'}
           reference={reference}
         >
           <ToConfirm items={st.rules === 'confirmed' ? [] : [{ what: 'Depreciation rates', state: 'Read from Setup. Not confirmed.' }]} />

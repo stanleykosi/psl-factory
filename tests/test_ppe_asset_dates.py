@@ -26,6 +26,9 @@ class PPEAssetDateTests(TestCase):
         fixture = test_factory_ppe.FactoryPPETests()
         fixture.setUp()
         self.f = fixture.f
+        # these tests record the dates, so they start from a register that has none
+        self.f['register'] = ppe_helpers.capture(self.f, reference='asset-register-undated', undated=True)
+        ppe_helpers.review(self.f, self.f['register'], 'register')
         self.maker, self.case, self.reviewer = (self.f[key] for key in ('actor', 'case', 'reviewer'))
 
     def record(self, basis=ppe_dates.DERIVED, service='2026-10-10', register=None, **fields):

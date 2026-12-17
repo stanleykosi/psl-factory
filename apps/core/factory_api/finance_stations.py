@@ -144,9 +144,27 @@ PPE_SCHEDULE = obj({
     'ties': nullable(BOOLEAN)})
 
 
+PPE_CORRECTION = obj({'register_id': ID, 'prior_id': nullable(ID), 'notes': array(obj({'id': ID, 'label': TEXT}), limit=20)})
+
+
+def ppe_correction(actor, work, panel):
+    """What the person can do about a schedule held for want of an accounting note: choose one. Nothing else is offered."""
+    from apps.core.factory_api.intake_sources import MAPPING, mapping_text
+    from apps.finance.models import FinanceRun
+    held = panel.get('schedule')
+    if not held or held.result['status'] != 'held' or 'ledger_note_required' not in held.result['findings']:
+        return None
+    if not all(can(actor, work.case, action) for action in ('factory.manage', 'evidence.add', 'finance.read', 'ppe.report')):
+        return None
+    rows = FinanceRun.objects.filter(case=work.case, kind='mapping').order_by('-pk').values_list('pk', *MAPPING)[:20]
+    notes = [{'id': pk, 'label': mapping_text(*values)} for pk, *values in rows]
+    return {'register_id': panel['register'].pk, 'prior_id': panel['inputs']['prior_id'], 'notes': notes} if notes else None
+
+
 @endpoint(response=obj({**VERSIONS, 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'], 'header': HEADER,
     'sent': WHEN, 'register_review': DECISION, 'schedule_review': DECISION, 'register': nullable(PPE_REGISTER), 'schedule': nullable(PPE_SCHEDULE),
-    'rules': CONFIRMED, 'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN}),
+    'rules': CONFIRMED, 'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN,
+    'hold': nullable(TEXT), 'correction': nullable(PPE_CORRECTION)}),
     summary='Read the fixed asset line as its stations: the register check, the schedule and what was reviewed')
 def ppe_read(request, work_id):
     from apps.policy.ppe_validators import CALC, SOURCE
@@ -172,7 +190,9 @@ def ppe_read(request, work_id):
             'schedule_review': decision_of(ppe.latest(panel['schedule'], 'schedule')) if panel.get('schedule') else None,
             'register': register_summary(register) if register else None, 'schedule': schedule_summary(result, register) if result else None,
             'rules': 'confirmed' if active(work.case, SOURCE) == 'confirmed' and active(work.case, CALC) == 'confirmed' else 'not_confirmed',
-            'reviewers': panel['reviewer_names'], 'can_record': records.may_record(actor, work, 'register'), 'can_review': bool(panel['can_review'])}
+            'reviewers': panel['reviewer_names'], 'can_record': records.may_record(actor, work, 'register'), 'can_review': bool(panel['can_review']),
+            'hold': (panel['native'] or {}).get('finding') or None if stage == 'calculation' and permitted else None,
+            'correction': ppe_correction(actor, work, panel) if permitted and stage == 'calculation' else None}
 
 
 # --- FL5 Schedules ------------------------------------------------------------------------------------------------------------
@@ -203,9 +223,13 @@ def reply_of(audit):
     return {'by': name(audit.actor), 'at': audit.created_at, 'note': audit.data['note'], 'evidence_id': audit.data['evidence_id']} if audit else None
 
 
+# The roles that make someone a fit owner of a schedule or a person to ask for its evidence; accounts that hold none of them are not listed.
+OWNER_ACTIONS = ('schedules.read', 'schedules.prepare', 'schedules.report', 'schedules.review')
+
+
 def people_on(case):
-    """The people a schedule's owner can be chosen from: staff with a live grant on the case."""
-    ids = set(case.grant_set.filter(active=True).order_by().values_list('user_id', flat=True).distinct()[:200])
+    """The people a schedule's owner can be chosen from: staff holding a schedules role on the case."""
+    ids = set(case.grant_set.filter(active=True, action__in=OWNER_ACTIONS).order_by().values_list('user_id', flat=True).distinct()[:200])
     users = get_user_model().objects.filter(is_active=True, pk__in=ids).order_by('first_name', 'username')[:50]
     return [{'id': u.pk, 'name': name(u), 'role': None} for u in users if can(u, case, 'case.read')]
 
@@ -219,7 +243,7 @@ REQUEST = obj({'schedule': TEXT, 'owner_id': ID, 'owner': TEXT, 'text': TEXT})
 
 
 @endpoint(response=obj({**VERSIONS, 'kind': choice('income', 'inventory'), 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'],
-    'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'schedules': array(SCHEDULE_ROW, limit=100),
+    'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'holds': array(TEXT, limit=40), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
@@ -236,8 +260,9 @@ def schedules_read(request, work_id):
     stage = (panel['native'] or {}).get('stage') or 'preparation'
     investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
     body = {}
-    if kind == 'inventory' and can(actor, work.case, 'schedules.read'):
+    if can(actor, work.case, 'schedules.read'):
         body = factory_schedules.source(work, actor, False)[3]
+    held = panel['schedule'].result if panel.get('schedule') and panel['schedule'].result['status'] == 'held' else None
     saved, asked, reminded = records.latest(work, 'inventory'), records.latest(work, 'requests'), records.latest(work, 'reminder')
     chosen = records.said(saved)['payload'] if saved else {}
     sent = {r['schedule']: r['text'] for r in (records.said(asked) or {}).get('payload', {}).get('requests', [])}
@@ -256,6 +281,17 @@ def schedules_read(request, work_id):
     ready = panel['schedule'].result if panel.get('schedule') else None
     gaps = {r['key']: r['gaps'] for r in (ready or {}).get('schedules', [])}
     schedules = []
+    if kind == 'income':
+        # the income schedule's own rows, read from the same record the schedule page shows
+        needs = {}
+        for code in (held or {}).get('findings', []):
+            key, _, row_key = code.partition(':')
+            if row_key:
+                needs.setdefault(row_key, []).extend(factory_schedules.finding_words({'findings': [code]}))
+        for r in body.get('rows', []):
+            schedules.append({'key': r['key'], 'purpose': 'Treated as ' + r['relationship'].replace('_', ' ') + '.', 'feeds': [body['report_line']], 'owner_id': None,
+                              'owner': None, 'owner_named_in_workbook': False, 'needs': needs.get(r['key'], []), 'restricted': False, 'request': None,
+                              'reminded': False, 'delivery': None, 'reply': None})
     for s in body.get('schedules', []):
         owner_id = int(chosen.get('owners', {}).get(s['key']) or 0) or s['owner_id']
         if s['key'] in gaps:
@@ -280,8 +316,9 @@ def schedules_read(request, work_id):
     texts = {'inventory': None if investigated else 'Chidi is working', 'ask': None, 'wait': None, 'review': None, 'verify': None}
     from apps.core.factory_api.schedule_work import review_hold
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'kind': kind, 'stage': stage, 'investigated': investigated,
-            'texts': texts, 'header': header(work, None, month_name(body.get('period') or '') or None),
+            'texts': texts, 'header': header(work, body.get('entity'), month_name(body.get('period') or '') or None),
             'workbook': 'The workbook is attached' if body.get('workbook_evidence_id') else None, 'coverage': body.get('coverage'),
+            'holds': factory_schedules.finding_words(held) if held and kind == 'income' else [],
             'schedules': schedules, 'people': people_on(work.case) if can(actor, work.case, 'schedules.prepare') else [],
             'inventory': records.said(saved) and {k: v for k, v in records.said(saved).items() if k != 'payload'},
             'requests': records.said(asked) and {k: v for k, v in records.said(asked).items() if k != 'payload'},
