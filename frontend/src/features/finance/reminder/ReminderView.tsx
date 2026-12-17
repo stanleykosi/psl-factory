@@ -6,7 +6,7 @@
 // uncertain one is settled by checking the mailbox or recording delivery, never by sending again.
 import { useState } from 'react';
 
-import { Button, Callout, Checkbox, DateField, formatDateTime, Link, PageTitle, RadioGroup, Select, Skeleton, TextArea, TextField, Unknown, UNKNOWN, useToastWhen } from '@/components';
+import { Breadcrumb, Button, Callout, Checkbox, DateField, formatDateTime, Link, PageTitle, RadioGroup, Select, Skeleton, Table, TextArea, TextField, Unknown, UNKNOWN, useToastWhen } from '@/components';
 import { PAYMENTS_PATH, linkOf } from '@/features/finance/payments/model';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { usePhoneBack } from '@/shell/AppShell';
@@ -158,7 +158,7 @@ function Message({ item }: { item: Pick<HistoryItem, 'subject' | 'message' | 'at
       <p className="reminder__subject">{item.subject}</p>
       <p className="reminder__body">{item.message}</p>
       {attachment && (
-        <a href={attachment} className="reminder__attachment">
+        <a href={attachment} className="psl-link reminder__attachment">
           Open the attachment
         </a>
       )}
@@ -346,18 +346,16 @@ function History({ history, now }: { history: HistoryItem[]; now: number }) {
       <h2 id="reminder-history" className="reminder__h2">
         Reminders
       </h2>
-      <ol className="reminder__history">
-        {[...history]
-          .sort((a, b) => b.number - a.number)
-          .map((item) => (
-            <li key={item.id} className="reminder__item">
-              <span className="reminder__subject">
-                Reminder {item.number} · {item.subject}
-              </span>
-              <span className="reminder__status">{item.set_aside ? TEXT.setAside : item.dispatch ? dispatchLine(item.dispatch, now) : 'Draft, not sent'}</span>
-            </li>
-          ))}
-      </ol>
+      <Table
+        caption="Reminders"
+        empty="No reminders yet."
+        rows={[...history].sort((a, b) => b.number - a.number)}
+        rowKey={(item) => String(item.id)}
+        columns={[
+          { key: 'reminder', header: 'Reminder', cell: (item) => `Reminder ${item.number} · ${item.subject}` },
+          { key: 'state', header: 'State', cell: (item) => (item.set_aside ? TEXT.setAside : item.dispatch ? dispatchLine(item.dispatch, now) : 'Draft, not sent') },
+        ]}
+      />
     </section>
   );
 }
@@ -418,7 +416,7 @@ function Loaded({ caseId, issueId }: { caseId: string; issueId: number }) {
   } else content = <Body read={state.body} hook={hook} />;
   return (
     <div className="reminder">
-      <p className="reminder__eyebrow">FINANCE / PAYMENTS / REMINDER</p>
+      <Breadcrumb className="reminder__eyebrow" items={[{ label: 'Finance', href: '/my-work' }, { label: 'Payments', href: PAYMENTS_PATH }, { label: 'Reminder' }]} />
       <PageTitle size={36} phoneSize={26}>
         Payment reminder
       </PageTitle>

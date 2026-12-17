@@ -8,7 +8,7 @@
 // to QuickBooks.
 import { useState, type ReactNode } from 'react';
 
-import { AgentChecklist, Button, Callout, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
+import { AgentChecklist, Button, Callout, formatDayTime, Select, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 import { amountWord, statusWord } from '@/features/accounts-intake/model';
 import { decideHeld, decideInputs, NOTE_MAX, PUBLISH_IDS, PUBLISH_TEXT, accountingBoard, jobRows } from '@/features/accounts-intake/publishModel';
 import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
@@ -161,15 +161,15 @@ function LineUp({ r, commands, send, phone, references, problem }: { r: Back; co
                     {!editing && <> · {chosen ?? NOT_MATCHED}</>}
                   </RowText>
                   {editing && (
-                    // eslint-disable-next-line no-restricted-syntax -- the board's compact one-line choice of a report line, named by aria-label
-                    <select className="psl-input st-input" aria-label={`Report line for ${x.account}`} value={chosen ?? ''} onChange={(e) => setPicks({ ...picks, [x.account]: e.target.value === '' ? null : e.target.value })}>
-                      <option value="">Leave open for the reviewer</option>
-                      {lines0.map((l) => (
-                        <option key={l} value={l}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
+                    <Select
+                      hideLabel
+                      label={`Report line for ${x.account}`}
+                      placeholder="Leave open for the reviewer"
+                      options={[{ value: '', label: 'Leave open for the reviewer' }, ...lines0.map((l) => ({ value: l, label: l }))]}
+                      value={chosen ?? ''}
+                      onChange={(v) => setPicks({ ...picks, [x.account]: v === '' ? null : v })}
+                      fieldClassName="st-field"
+                    />
                   )}
                 </FieldRow>
               );

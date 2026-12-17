@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { naira } from '@/features/finance/naira';
 import { OverviewPage } from '@/features/overview/OverviewPage';
-import { asOfText, changeLabel, changeOf, changeTone, naira, nairaShort, niceAxis, rangeText, spread } from '@/features/overview/revenue';
+import { asOfText, changeLabel, changeOf, changeTone, nairaShort, niceAxis, rangeText, spread } from '@/features/overview/revenue';
 import type { Overview } from '@/features/overview/types';
 import { AppShell } from '@/shell/AppShell';
 

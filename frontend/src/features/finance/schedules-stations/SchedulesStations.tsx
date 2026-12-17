@@ -1,5 +1,4 @@
 'use client';
-/* eslint-disable no-restricted-syntax -- the boards draw compact one-line row controls (labelled by aria-label) that the shared fields, which always show a label above, cannot draw */
 
 // 14 Dec 2026 (FL5 Schedules boards 1 to 3): the schedules line's work page, one station on screen at a time. Inventory: Chidi has read the
 // workbook and listed its schedules (what each feeds, who owns it, what it still needs); the person picks owners, decides how monthly
@@ -9,7 +8,7 @@
 // Verified read the existing schedule review. The rules and acceptance checks read "PSL to confirm".
 import { useMemo, useState } from 'react';
 
-import { Button, Select, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
+import { Button, Checkbox, Select, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
@@ -220,11 +219,9 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
                       {s.reply && <span className="fls-aside"> · “{s.reply.note}” {s.reply.by}, {when(s.reply.at)}</span>}
                     </RowText>
                     {!s.reply && (
-                      <label className="fls-aside">
-                        <input type="checkbox" checked={remind.includes(s.key)} onChange={(e) => setRemind(e.target.checked ? [...remind, s.key] : remind.filter((k) => k !== s.key))} disabled={!st.can_record} /> Remind
-                      </label>
+                      <Checkbox label="Remind" checked={remind.includes(s.key)} onChange={(e) => setRemind(e.target.checked ? [...remind, s.key] : remind.filter((k) => k !== s.key))} disabled={!st.can_record} />
                     )}
-                    {s.reminded && !s.reply && <span className="fls-pill">REMINDED</span>}
+                    {s.reminded && !s.reply && <Tag tone="waiting">Reminded</Tag>}
                   </FieldRow>
                 ))}
                 {asked.length === 0 && <Fact lead={<strong>Nothing sent yet</strong>} />}

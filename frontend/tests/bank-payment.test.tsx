@@ -80,7 +80,7 @@ describe('invoice payment record', () => {
     change('Bank date and time (Lagos)', '2026-05-11T11:25');
     change('Amount received', '125.50');
     change('Statement reference', 'MAY-2');
-    fireEvent.change(screen.getByLabelText('Bank statement (PDF)'), { target: { files: [new File(['%PDF-1.4 test'], 'test.pdf', { type: 'application/pdf' })] } });
+    fireEvent.change(screen.getByLabelText('Bank statement (PDF)', { selector: 'input[type=file]' }), { target: { files: [new File(['%PDF-1.4 test'], 'test.pdf', { type: 'application/pdf' })] } });
     fireEvent.click(screen.getByRole('checkbox'));
     submit(record);
     const verify = await button('Verify payment');
@@ -105,7 +105,7 @@ describe('invoice payment record', () => {
   it('preserves the server’s separate review controls and keeps unrelated statement links out', async () => {
     withReceipt({ ...reported, report_url: `${base}/12/proof/report`, verification_roles: [], verification_hold: 'A different reviewer is required.' });
     open();
-    fireEvent.click(await button('TEST-99 · NGN 125.50'));
+    fireEvent.click(await button('TEST-99'));
     expect(await screen.findByText('A different reviewer is required.')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Open bank statement' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Verify payment' })).toBeNull();
@@ -116,7 +116,7 @@ describe('invoice payment record', () => {
     withReceipt(verified);
     failWrite = true;
     open();
-    fireEvent.click(await button('TEST-99 · NGN 125.50'));
+    fireEvent.click(await button('TEST-99'));
     const allocate = await button('Apply to invoice');
     change('Amount to apply', '100.00');
     change('Why does this payment belong to this invoice?', 'Part payment');
@@ -135,7 +135,7 @@ describe('invoice payment record', () => {
     invalid.unmount();
     withReceipt({ ...verified, revision: 9 });
     open();
-    fireEvent.click(await button('TEST-99 · NGN 125.50'));
+    fireEvent.click(await button('TEST-99'));
     await waitFor(() => expect(screen.getByText(/changed while you were checking/)).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Apply to invoice' })).toBeNull();
     expect(writes).toHaveLength(0);

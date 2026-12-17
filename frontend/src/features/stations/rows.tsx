@@ -1,28 +1,17 @@
 'use client';
-/* eslint-disable no-restricted-syntax -- the boards draw compact one-line row controls (labelled by aria-label) that the shared fields, which always show a label above, cannot draw */
-
 // 10 Dec 2026: the row pieces every station page is made of, lifted out of the Costing line (costing/StationRows re-exports the ones it
 // uses, unchanged) so the PM lines' stations (Log a received bid, Engagement) draw the same rows: a small stepper, a ₦ box, the quiet
 // "Add a line" row, the floating "Changed · was …" tag, and the board's field rows (label, field, Why?, then × last).
 import { useState, type ReactNode } from 'react';
 
-import { Button, DateField, Icon } from '@/components';
+import { Button, DateField, Icon, MoneyField, RadioGroup, Segmented, TextField, useIsPhone } from '@/components';
 
-import { useMoneyInput } from '../costing/moneyInput';
-
-/** A ₦ amount box: the naira sign beside a fixed-width, right-aligned input that groups thousands as you type (the value stays plain). */
-export function MoneyBox({ label, value, onChange, readOnly = false, describedBy, placeholder }: { label: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; describedBy?: string; placeholder?: string }) {
-  const money = useMoneyInput(value, onChange);
-  return (
-    <span className="sl-money">
-      <span className="sl-money__sign" aria-hidden="true">
-        ₦
-      </span>
-      <input {...money} aria-label={label} aria-describedby={describedBy} readOnly={readOnly} placeholder={placeholder} />
-    </span>
-  );
+/** A ₦ amount box: the design system's money field with its label read but not drawn (the row names it); groups thousands as you type (the value stays plain). */
+export function MoneyBox({ label, value, onChange, readOnly = false, placeholder }: { label: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; placeholder?: string }) {
+  return <MoneyField hideLabel label={label} value={value} onChange={(v) => onChange(v ?? '')} readOnly={readOnly} placeholder={placeholder} fieldClassName="st-money" />;
 }
 
+/* eslint-disable no-restricted-syntax -- the stepper is a compact one-line control (labelled by aria-label) that the shared fields, which always show a label above, cannot draw */
 /** − [value] +: the buttons step by `step`, the field still takes typing. Empty or not a number steps from `from`. */
 export function Stepper({ label, value, onChange, step = 1, from = 1, min = 0, decimal = false }: { label: string; value: string; onChange: (v: string) => void; step?: number; from?: number; min?: number; decimal?: boolean }) {
   const bump = (by: number) => {
@@ -42,6 +31,8 @@ export function Stepper({ label, value, onChange, step = 1, from = 1, min = 0, d
     </span>
   );
 }
+
+/* eslint-enable no-restricted-syntax */
 
 /** A ref callback that puts the cursor in a newly added row once. */
 export const focusWhen = (on: boolean) => (el: HTMLInputElement | null) => {
@@ -166,9 +157,9 @@ export function FieldRow({ label, bare = false, why, quote, changed = null, note
   );
 }
 
-/** The one-line text input of a row: edit by clicking into it, keep by leaving it. */
+/** The one-line text input of a row: edit by clicking into it, keep by leaving it. The label is read, not drawn. */
 export function RowInput({ label, value, onChange, readOnly = false, inputMode, maxLength = 160, type }: { label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; inputMode?: 'numeric' | 'decimal' | 'text'; maxLength?: number; type?: 'email' }) {
-  return <input className="psl-input st-input" aria-label={label} type={type} inputMode={inputMode} maxLength={maxLength} value={value} readOnly={readOnly} onChange={(e) => onChange(e.target.value)} />;
+  return <TextField hideLabel label={label} type={type} inputMode={inputMode} maxLength={maxLength} value={value} readOnly={readOnly} onChange={(e) => onChange(e.target.value)} fieldClassName="st-field" />;
 }
 
 /** The date (or, with `time`, date and time) of a row, from the design system's calendar; the label is read, not drawn. */
@@ -187,15 +178,11 @@ export function RowText({ label, children }: { label: string; children: ReactNod
 
 export type Choice = { value: string; label: string };
 
-/** A group of one-of-many choices, each only as wide as its words. */
+/** A group of one-of-many choices: joined options for a few short ones, a radio list when there are many or long ones. A read-only group keeps only the chosen one. */
 export function ChoiceGroup({ label, choices, value, onChange, readOnly = false }: { label: string; choices: Choice[]; value: string | null; onChange: (value: string) => void; readOnly?: boolean }) {
-  return (
-    <span className="st-choices" role="radiogroup" aria-label={label}>
-      {choices.map((c) => (
-        <button key={c.value} type="button" role="radio" aria-checked={value === c.value} disabled={readOnly && value !== c.value} className="st-choice" onClick={() => !readOnly && onChange(c.value)}>
-          {c.label}
-        </button>
-      ))}
-    </span>
-  );
+  const phone = useIsPhone();
+  const words = Math.max(...choices.map((c) => c.label.length));
+  const short = choices.length <= 4 ? words <= 28 : choices.length <= 7 && !phone && words <= 14;
+  if (!short) return <RadioGroup hideLegend legend={label} options={choices} value={value ?? undefined} onChange={onChange} disabled={readOnly} className="st-choices" />;
+  return <Segmented label={label} options={choices.map((c) => ({ ...c, disabled: readOnly && value !== c.value }))} value={value ?? undefined} onChange={onChange} phone={phone} className="st-choices" />;
 }

@@ -8,7 +8,7 @@
 import { useId, useState, type ReactNode } from 'react';
 
 import { AgentAvatar, Select, Tag, TextArea, type SelectOption } from '@/components';
-import { naira as nairaOf } from '@/features/finance/invoice-stations/model';
+import { naira as nairaOf } from '@/features/finance/naira';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 import type { PrimaryAction } from '@/features/work-item/live/StationLayout';
 
@@ -20,7 +20,7 @@ export const NOTE_LIMIT = 4000;
 export const LOCKED = 'Check the page before trying again.';
 
 /** "₦96,300,000"; Unknown when the read has no figure (never 0). */
-export const naira = (amount: string | null | undefined) => nairaOf(amount);
+export const naira = (amount: string | null | undefined) => nairaOf(amount, UNKNOWN);
 
 /** "₦96.3M" for a summary panel: the digits are cut from the exact string, never worked out as a float. */
 export function millions(amount: string | null | undefined): string {

@@ -55,7 +55,7 @@ export function dispatchState(dispatch: Dispatch, now: number): DispatchState {
   return Number.isFinite(at) && at > now ? 'scheduled' : 'unconfirmed';
 }
 
-export const MODE_LABEL = { manual_evidence: 'Manual evidence', synthetic_mailbox: 'Synthetic mailbox' } as const;
+export const MODE_LABEL = { manual_evidence: 'Recorded by hand', synthetic_mailbox: 'Test mailbox' } as const;
 
 /** The status line of a dispatch, from the read. */
 export function dispatchLine(dispatch: Dispatch, now: number): string {

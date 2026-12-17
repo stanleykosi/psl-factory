@@ -7,13 +7,14 @@
 import { useState, type ReactNode } from 'react';
 
 import { Callout, formatDayTime, Tag, useIsPhone } from '@/components';
+import { naira } from '@/features/finance/naira';
 import { ChoiceGroup, ColHead, FieldRow, MoneyBox, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
-import { Line, Money, Plain, Problem, ReasonBox, Steps, line, millions, naira, press, PSL_TO_CONFIRM, PslMark, useReason, useStationSend, who } from '../FinanceStation';
+import { Line, Money, Plain, Problem, ReasonBox, Steps, line, millions, press, PSL_TO_CONFIRM, PslMark, useReason, useStationSend, who } from '../FinanceStation';
 import { decisionWords, headcountShares, IDS, isStation, koboText, type Held, type Read, type StationKey } from './model';
 
 import '@/features/stations/stations.css';
@@ -479,7 +480,7 @@ export function PayrollStations({ readback: r, ctx, commands, reload, onAccessLo
     work,
     <Receipt
       title="Other staff costs · draft"
-      lines={[line('pool', 'Pool', naira(pool.replace(/,/g, '')) ?? 'Unknown'), line('shared', 'Shared by headcount', split ? koboText(split.shares.reduce((n, s) => n + s.kobo, 0n)) : 'Unknown'), line('ratio', 'Shared-service pool', 'No ratio set'), line('exec', 'Executive', 'No exception rule')]}
+      lines={[line('pool', 'Pool', naira(pool, 'Unknown')), line('shared', 'Shared by headcount', split ? koboText(split.shares.reduce((n, s) => n + s.kobo, 0n)) : 'Unknown'), line('ratio', 'Shared-service pool', 'No ratio set'), line('exec', 'Executive', 'No exception rule')]}
       lead={<Tag tone="waiting">PSL TO CONFIRM · 3</Tag>}
       action={canSave ? press(send, cmd(IDS.otherCosts), 'Save as a draft', pool.trim() === '' ? 'Enter the pool, or leave this draft until it is known.' : null, { values: { pool: pool.replace(/,/g, '') } }) : undefined}
       problem={<Problem text={problem} />}

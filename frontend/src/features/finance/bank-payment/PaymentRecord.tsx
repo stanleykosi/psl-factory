@@ -1,10 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { ApiError } from '@/api/errors';
-import { Button, Callout, Checkbox, DateField, formatDayTime, PageTitle, Panel, RadioGroup, TextArea, TextField, useToastWhen } from '@/components';
+import { Breadcrumb, Button, Callout, Checkbox, DateField, FileUpload, formatDayTime, Loading, MoneyField, PageTitle, Panel, RadioGroup, StateTag, Table, Tag, TextArea, TextField, useToastWhen, type FileState } from '@/components';
 import { validIds } from '@/features/finance/reminder/model';
 import { PAYMENTS_PATH, unpadAmount } from '@/features/finance/payments/model';
 import { usePhoneBack } from '@/shell/AppShell';
@@ -21,6 +20,7 @@ const saved = {
   allocate: 'Payment applied. Check the updated invoice balance.',
 };
 const basis = { gross_including_tax: 'including tax', net_excluding_tax: 'excluding tax', unknown: 'tax basis unknown' };
+const roleWords = (role: string) => role.replaceAll('_', ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
 const money = (amount: string | null, currency: string) => amount == null ? 'Unknown' : `${currency} ${unpadAmount(amount)}`;
 type Read = { invoice: Options; receipt: Detail | null } | { error: string; signedOut: boolean };
 
@@ -41,10 +41,12 @@ function ReceiptFacts({ path, receipt }: { path: InvoicePath; receipt: Detail })
     <Panel head={`Payment · ${facts.transaction_ref}`} headingLevel={2} bodyClassName="bank-payment__stack">
       <strong>{money(facts.amount, facts.currency)} · {basis[facts.amount_basis]}</strong>
       <span>{facts.source} · {formatDayTime(facts.received_at)}</span>
-      <span>{receipt.reversed ? 'Reversed' : receipt.verified_lot_id === null ? 'Awaiting verification' : 'Verified'}</span>
+      <span>
+        {receipt.reversed ? <Tag tone="neutral">Reversed</Tag> : receipt.verified_lot_id === null ? <Tag tone="waiting">Awaiting verification</Tag> : <StateTag state="verified" />}
+      </span>
       {receipt.verified_lot_id !== null && <span>Still available to apply · {money(receipt.remaining_cash, facts.currency)}</span>}
-      {report && <a href={report} target="_blank" rel="noopener noreferrer">Open bank statement</a>}
-      {verification && <a href={verification} target="_blank" rel="noopener noreferrer">Open verification proof</a>}
+      {report && <a className="psl-link" href={report} target="_blank" rel="noopener noreferrer">Open bank statement</a>}
+      {verification && <a className="psl-link" href={verification} target="_blank" rel="noopener noreferrer">Open verification proof</a>}
     </Panel>
   );
 }
@@ -55,7 +57,7 @@ type FormProps = {
   stage: Stage;
   busy: boolean;
   issue: string;
-  onSave: (form: HTMLFormElement, role?: string) => void;
+  onSave: (form: HTMLFormElement, role: string | undefined, file: File | undefined) => void;
 };
 
 function PaymentForm({ invoice, receipt, stage, busy, issue, onSave }: FormProps) {
@@ -63,12 +65,14 @@ function PaymentForm({ invoice, receipt, stage, busy, issue, onSave }: FormProps
   const [chosen, setChosen] = useState<string>();
   const [tax, setTax] = useState<string>();
   const [receivedAt, setReceivedAt] = useState('');
+  const [amount, setAmount] = useState('');
+  const [file, setFile] = useState<File>();
   const roles = stage === 'verify' ? receipt!.verification_roles : stage === 'allocate' ? receipt!.allocation_roles : [];
   const role = roles.length === 1 ? roles[0] : chosen;
   const proofRequired = stage === 'record' || stage === 'supply' || (stage === 'verify' && receipt?.independent_file_required);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSave(event.currentTarget, role);
+    onSave(event.currentTarget, role, file);
   };
   return (
     <Panel head={labels[stage]} headingLevel={2} kind={stage === 'record' ? 'default' : 'decide'}>
@@ -76,8 +80,8 @@ function PaymentForm({ invoice, receipt, stage, busy, issue, onSave }: FormProps
         <fieldset className="bank-payment__stack" disabled={busy}>
           {roles.length > 1 ? (
             <RadioGroup legend="Acting as" value={chosen} onChange={setChosen}
-              options={roles.map(value => ({ value, label: value.replaceAll('_', ' ') }))} />
-          ) : role && <span>Acting as {role.replaceAll('_', ' ')}</span>}
+              options={roles.map(value => ({ value, label: roleWords(value) }))} />
+          ) : role && <span>Acting as {roleWords(role)}</span>}
           {stage === 'record' && (
             <>
               {invoice.reporting_hold && <Callout kind="warning">{invoice.reporting_hold}</Callout>}
@@ -91,14 +95,19 @@ function PaymentForm({ invoice, receipt, stage, busy, issue, onSave }: FormProps
             </>
           )}
           {stage !== 'verify' && (
-            <TextField label={stage === 'allocate' ? 'Amount to apply' : 'Amount received'} inputMode="decimal" name="amount"
-              required pattern="[0-9]{1,32}([.][0-9]{1,8})?" hint={`${invoice.currency} · ${basis[invoice.basis]}. Enter the amount without commas.`} />
+            <>
+              <MoneyField label={stage === 'allocate' ? 'Amount to apply' : 'Amount received'} value={amount} onChange={value => setAmount(value ?? '')}
+                hint={`${invoice.currency} · ${basis[invoice.basis]}`} />
+              {/* eslint-disable-next-line no-restricted-syntax -- carries the typed amount into the form data the save reads */}
+              <input type="hidden" name="amount" value={amount} />
+            </>
           )}
           {proofRequired && (
             <>
               <TextField label="Statement reference" name="locator" required maxLength={100} />
-              <TextField label={stage === 'verify' ? 'Independent bank statement (PDF)' : 'Bank statement (PDF)'}
-                type="file" name="file" accept="application/pdf,.pdf" required />
+              <FileUpload label={stage === 'verify' ? 'Independent bank statement (PDF)' : 'Bank statement (PDF)'} accept={['.pdf']} maxBytes={null}
+                state={file ? { status: 'uploaded', name: file.name, size: file.size } satisfies FileState : undefined}
+                onFile={setFile} onRemove={() => setFile(undefined)} />
             </>
           )}
           {(stage === 'supply' || stage === 'allocate') && (
@@ -109,7 +118,7 @@ function PaymentForm({ invoice, receipt, stage, busy, issue, onSave }: FormProps
           {stage === 'verify' && <Checkbox name="confirmed" required label="I checked these payment details against the bank statement." />}
           {stage === 'allocate' && <Checkbox name="confirmed" required label={`Apply this amount to ${invoice.reference} only.`} />}
           {issue && <Callout kind="problem">{issue}</Callout>}
-          <Button type="submit" busy={busy} busyLabel="Saving…" disabled={busy || (roles.length > 0 && !role) || (stage === 'record' && (!receivedAt || (invoice.basis === 'unknown' && !tax)))}>{labels[stage]}</Button>
+          <Button type="submit" busy={busy} busyLabel="Saving…" disabled={busy || (roles.length > 0 && !role) || (stage !== 'verify' && !amount) || (proofRequired && !file) || (stage === 'record' && (!receivedAt || (invoice.basis === 'unknown' && !tax)))}>{labels[stage]}</Button>
         </fieldset>
       </form>
     </Panel>
@@ -147,7 +156,7 @@ function PaymentPage({ path }: { path: InvoicePath }) {
     return () => { active = false; };
   }, [path, selection]);
 
-  if (!read) return <p role="status">Checking invoice and payment details…</p>;
+  if (!read) return <Loading>Checking invoice and payment details…</Loading>;
   if ('error' in read) {
     if (read.signedOut) return <SignedOutState pathname={`${PAYMENTS_PATH}/${path.case_id}/invoices/${path.issue_id}/record`} />;
     return <Callout kind="problem">
@@ -158,14 +167,14 @@ function PaymentPage({ path }: { path: InvoicePath }) {
   }
   const { invoice, receipt } = read;
   const stage = availableStage(invoice, receipt);
-  async function submit(form: HTMLFormElement, role?: string) {
+  async function submit(form: HTMLFormElement, role: string | undefined, file: File | undefined) {
     if (writing.current || check || !stage) return;
     writing.current = true;
     setBusy(true);
     setIssue('');
     setNotice('');
     try {
-      const result = await save(path, invoice, receipt, form, role);
+      const result = await save(path, invoice, receipt, form, role, file);
       open(result.receipt_id, saved[stage]);
     } catch (error) {
       if (error instanceof ApiError && ['invalid', 'bad_request', 'csrf', 'rate_limited'].includes(error.kind)) {
@@ -201,12 +210,18 @@ function PaymentPage({ path }: { path: InvoicePath }) {
           <Panel head="Recent customer payments" headingLevel={2} bodyClassName="bank-payment__stack">
             <span>Check the bank reference before recording a new payment. These payments may cover other invoices.</span>
             {receipt && <Button kind="secondary" disabled={busy} onClick={() => open(null)}>Back to this customer</Button>}
-            {invoice.recent.length === 0 && <span>No recent payments to show.</span>}
-            {invoice.recent.map(({ id, facts }) => (
-              <Button key={id} kind="link" disabled={busy || receipt?.id === id} onClick={() => open(id)}>
-                {facts.transaction_ref} · {money(facts.amount, facts.currency)}
-              </Button>
-            ))}
+            <Table
+              caption="Recent customer payments"
+              empty="No recent payments to show."
+              rows={invoice.recent}
+              rowKey={({ id }) => String(id)}
+              rowState={({ id }) => (receipt?.id === id ? 'current' : undefined)}
+              columns={[
+                { key: 'ref', header: 'Bank reference', cell: ({ id, facts }) => <Button kind="link" disabled={busy || receipt?.id === id} onClick={() => open(id)}>{facts.transaction_ref}</Button> },
+                { key: 'amount', header: 'Amount', num: true, cell: ({ facts }) => money(facts.amount, facts.currency) },
+                { key: 'date', header: 'Received', cell: ({ facts }) => formatDayTime(facts.received_at) },
+              ]}
+            />
           </Panel>
         </div>
       )}
@@ -219,7 +234,7 @@ export function PaymentRecord({ caseId, issueId }: { caseId: string; issueId: st
   const path = useMemo(() => ({ case_id: caseId, issue_id: Number(issueId) }), [caseId, issueId]);
   return (
     <div className="bank-payment__stack">
-      <Link className="bank-payment__back" href={PAYMENTS_PATH}>← Payments</Link>
+      <Breadcrumb items={[{ label: 'Payments', href: PAYMENTS_PATH }]} className="bank-payment__back" />
       <PageTitle size={36} phoneSize={26}>Invoice payment</PageTitle>
       {validIds(caseId, issueId) ? <PaymentPage key={`${caseId}/${issueId}`} path={path} /> : <Callout kind="warning">This invoice is unavailable.</Callout>}
     </div>

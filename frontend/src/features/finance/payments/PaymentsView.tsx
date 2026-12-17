@@ -9,8 +9,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  Breadcrumb,
   Button,
   buttonClass,
+  Callout,
   EmptyState,
   FilterPanel,
   ListToolbar,
@@ -111,12 +113,11 @@ function Reference({ row }: { row: InvoiceRow }) {
 
 /** Recording and checking share one scoped screen. Its next action depends on the selected receipt. */
 function Actions({ row }: { row: InvoiceRow }) {
-  const reasonId = `payments-why-${row.invoice_id}`;
   const record = paymentLink(row, row.record_payment_url);
   const review = paymentLink(row, row.review_payment_url);
   const history = review ?? record;
   if (row.status === 'paid' && history) {
-    return <span className="payments__actions"><a href={history}>View payment history</a></span>;
+    return <span className="payments__actions"><a className={buttonClass('secondary', 'sm')} href={history}>View payment history</a></span>;
   }
   const shared = `${PAYMENTS_PATH}/${row.case_id}/invoices/${row.issue_id}/record`;
   const actions = [
@@ -128,24 +129,21 @@ function Actions({ row }: { row: InvoiceRow }) {
     if (key === 'record' && review === shared) return Boolean(href);
     return true;
   });
+  // The first action open to this person is the row's one primary; the rest are secondary.
+  const primary = actions.find((action) => action.href && action.key !== 'reminder')?.key ?? actions.find((action) => action.href)?.key;
   return (
     <span className="payments__actions">
       {actions.map((action) =>
         action.href ? (
           <span key={action.key} className="payments__action">
-            <a href={action.href}>{action.label}</a>
+            <a className={buttonClass(action.key === primary ? 'primary' : 'secondary', 'sm')} href={action.href}>{action.label}</a>
             {action.extra && <span className="payments__draft">{action.extra}</span>}
           </span>
         ) : (
-          <span key={action.key} className="payments__action payments__action--off" aria-disabled="true" aria-describedby={reasonId}>
-            {action.label}
+          <span key={action.key} className="payments__action">
+            <Button kind="secondary" size="sm" disabled reason={NOT_AVAILABLE}>{action.label}</Button>
           </span>
         ),
-      )}
-      {actions.some((action) => !action.href) && (
-        <span id={reasonId} className="payments__why">
-          {NOT_AVAILABLE}
-        </span>
       )}
     </span>
   );
@@ -173,7 +171,7 @@ const COLUMNS: Column<InvoiceRow>[] = [
 function MoreButton({ more, onMore }: { more: 'idle' | 'loading' | 'error'; onMore: () => void }) {
   return (
     <div className="payments__more">
-      {more === 'error' && <p role="alert">We couldn’t load more invoices. The ones above are still here.</p>}
+      {more === 'error' && <Callout kind="problem">We couldn’t load more invoices. The ones above are still here.</Callout>}
       <Button kind="secondary" disabled={more === 'loading'} onClick={onMore}>
         {more === 'error' ? 'Try again' : 'Show more'}
       </Button>
@@ -259,20 +257,13 @@ function Strip({ body }: { body: InvoiceList }) {
 
 function PaymentsNoAccess() {
   return (
-    <section className="psl-panel payments__noaccess" aria-label="No access">
-      <div className="psl-panel__body">
-        <Tag tone="neutral" className="payments__noaccesstag">
-          NO ACCESS
-        </Tag>
-        <PageTitle>You can&rsquo;t open this page</PageTitle>
-        <p className="payments__plain">It is for people who work on Finance. Nothing about it is shown here.</p>
-        <p className="payments__plain">
-          <NextLink className={buttonClass('dark', 'lg')} href="/my-work">
-            Back to my queue
-          </NextLink>
-        </p>
-      </div>
-    </section>
+    <EmptyState
+      level={2}
+      title="You can’t open this page"
+      action={<NextLink className={buttonClass('dark', 'lg')} href="/my-work">Back to my queue</NextLink>}
+    >
+      It is for people who work on Finance. Nothing about it is shown here.
+    </EmptyState>
   );
 }
 
@@ -365,9 +356,7 @@ function PaymentsViewBody() {
     list = (
       <>
         {state.body.limited && (
-          <p role="note" className="payments__partial">
-            Partial result. The totals cover the rows returned, not every invoice. Use Show more for the rest.
-          </p>
+          <Callout kind="warning">Partial result. The totals cover the rows returned, not every invoice. Use Show more for the rest.</Callout>
         )}
         <div ref={rows}>{phone ? <InvoiceCards items={items} /> : <InvoiceTable items={items} />}</div>
         {state.body.cursor && <MoreButton more={more} onMore={onMore} />}
@@ -378,7 +367,7 @@ function PaymentsViewBody() {
   const sentence = body ? coverageText(body.received_this_month) : undefined;
   return (
     <div className="payments">
-      <p className="payments__eyebrow">FINANCE / PAYMENTS</p>
+      <Breadcrumb items={[{ label: 'Finance', href: '/my-work' }, { label: 'Payments' }]} className="payments__eyebrow" />
       <div className="payments__head">
         <PageTitle size={36} phoneSize={26}>
           {phone ? 'Payments' : 'Payments and follow-up'}

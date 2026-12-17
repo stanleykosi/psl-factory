@@ -21,18 +21,18 @@ describe('business units in the report', () => {
   it('shows SaaS invoiced and received and names the invoices and payments under Why?', () => {
     render(<BusinessUnitRevenue units={units} />);
     expect(screen.getByText('Business units · 2026-11')).toBeTruthy();
-    expect(screen.getByText('₦1,500.00')).toBeTruthy();
-    expect(screen.getByText('₦700.00')).toBeTruthy();
+    expect(screen.getByText('₦1,500')).toBeTruthy();
+    expect(screen.getByText('₦700')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Why? SaaS' }));
-    expect(screen.getByText(/INV-1 ₦1,000.00 on 2026-11-03 · INV-2 ₦500.00 on 2026-11-20/)).toBeTruthy();
-    expect(screen.getByText(/bank tx-9 ₦700.00 on 2026-11-21/)).toBeTruthy();
+    expect(screen.getByText(/INV-1 ₦1,000 on 2026-11-03 · INV-2 ₦500 on 2026-11-20/)).toBeTruthy();
+    expect(screen.getByText(/bank tx-9 ₦700 on 2026-11-21/)).toBeTruthy();
   });
 
   it('says Not connected yet for a unit with no line and shows no figure for it', () => {
     render(<BusinessUnitRevenue units={units} />);
     expect(screen.getAllByText('Not connected yet').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('₦1,500.00')).toHaveLength(1);
-    expect(screen.queryByText('₦0.00')).toBeNull();
+    expect(screen.getAllByText('₦1,500')).toHaveLength(1);
+    expect(screen.queryByText('₦0')).toBeNull();
   });
 
   it('says a reader without project access has no figure, not 0', () => {

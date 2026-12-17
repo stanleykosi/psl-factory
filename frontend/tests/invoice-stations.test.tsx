@@ -363,7 +363,7 @@ describe('Send', () => {
 
   it('email set up: Send it from PSL Factory is chosen, shows Chidi’s email and the PDF, and Send invoice sends once', async () => {
     await open(issued(), 'The email');
-    expect(screen.getByRole('radio', { name: /Send it from PSL Factory/ }).getAttribute('aria-checked')).toBe('true');
+    expect((screen.getByRole('radio', { name: /Send it from PSL Factory/ }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole('group', { name: 'Subject' }).textContent).toBe('Invoice PSL-INV-2027-0001');
     expect(screen.getAllByRole('link', { name: 'Download PDF' })[0].getAttribute('href')).toBe(`/api/v1/work/${ID}/invoice-stations/pdf`);
     expect(within(bar()).getAllByRole('listitem')[0].textContent).toBe('01PrepareDone');
@@ -375,10 +375,10 @@ describe('Send', () => {
 
   it('email not set up: it says so, I sent it myself is chosen, and Record as sent sends how, to whom and when', async () => {
     await open(issued(false), 'Record how you sent it');
-    const email = screen.getByRole('radio', { name: /Send it from PSL Factory/ }) as HTMLButtonElement;
+    const email = screen.getByRole('radio', { name: /Send it from PSL Factory/ }) as HTMLInputElement;
     expect(email.disabled).toBe(true);
-    expect(email.textContent).toContain('Email sending isn’t set up yet.');
-    expect(screen.getByRole('radio', { name: /I sent it myself/ }).getAttribute('aria-checked')).toBe('true');
+    expect(email.closest('label')!.textContent).toContain('Email sending isn’t set up yet.');
+    expect((screen.getByRole('radio', { name: /I sent it myself/ }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText('Email not available')).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: 'By hand' }));
     fireEvent.change(screen.getByLabelText('Sent to'), { target: { value: 'Client finance office' } });

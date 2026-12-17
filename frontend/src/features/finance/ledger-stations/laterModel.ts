@@ -2,6 +2,7 @@
 // lists the panel `ledger-stations` (GET /api/v1/work/{id}/ledger-stations). The server decides what each reader may see and do; whatever PSL
 // has not set arrives as null and is drawn as "PSL to confirm". An unknown value is "Not recorded", never 0.
 import type { paths } from '@/api/live-schema';
+import { naira } from '@/features/finance/naira';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
 
 export type Read = paths['/api/v1/work/{work_id}/ledger-stations']['get']['responses'][200]['content']['application/json'];
@@ -59,20 +60,11 @@ export const toKobo = (value: string | null | undefined): bigint | null => {
   return value.startsWith('-') ? -kobo : kobo;
 };
 
-export function naira(value: string | null | undefined): string | null {
-  const kobo = toKobo(value);
-  if (kobo === null) return null;
-  const abs = kobo < 0n ? -kobo : kobo;
-  const whole = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const frac = abs % 100n === 0n ? '' : `.${(abs % 100n).toString().padStart(2, '0')}`;
-  return `${kobo < 0n ? '−' : ''}₦${whole}${frac}`;
-}
-
 /** "None" when two figures agree, the difference when they don't, "Not recorded" when the file gave no figure to compare. */
 export function differenceWords(diff: string | null): string {
   const kobo = toKobo(diff);
   if (kobo === null) return 'Not recorded';
-  return kobo === 0n ? 'None' : (naira(diff) ?? 'Not recorded');
+  return kobo === 0n ? 'None' : naira(diff, 'Not recorded');
 }
 
 export type Choices = { suppliers: Record<string, string>; rows: Record<string, string> };
