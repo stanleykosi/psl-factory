@@ -1090,7 +1090,7 @@ def _upload(conversation, previous, question, key):
 
 def cached_reply(conversation, question, previous, key):
     """Reuse an unexpired reading for the same report, period and authorised workspace."""
-    if (previous.get('attachments') or previous.get('stage') != template_check.ACTION and not (
+    if (previous.get('attachments') or previous.get('stage') not in (template_check.ACTION, 'pack') and not (
             previous.get('stage') in ('preview', 'gaps', 'ready') and
             (template_check.matches(question, previous) or previous.get('books') and
              language.intent(question, previous)['action'] == 'readiness'))):
@@ -1160,10 +1160,18 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
         scope = {k: previous[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if previous.get(k)}
         request = language.intent(question, scope)
         request['action'] = action = history.ACTION
-    if cache_only and (action not in ('preview', 'readiness', template_check.ACTION) or not all(
-            request.get(field, '') == previous.get(field, '') for field in ('kind', 'period', 'cutoff'))
-            or has(r'workspace|project|switch|refresh|recheck|again|reload|update|live', q)):
-        return None
+    if cache_only:
+        if previous.get('stage') == 'pack':
+            # Use only a selected pack member. Scope is checked again after workspace selection.
+            if action not in ('preview', 'readiness') or not any(
+                    row['kind'] == request.get('kind') and row['period'] == request.get('period')
+                    for row in previous.get('pack_rows', ())):
+                return None
+        elif action not in ('preview', 'readiness', template_check.ACTION) or not all(
+                request.get(field, '') == previous.get(field, '') for field in ('kind', 'period', 'cutoff')):
+            return None
+        if has(r'workspace|project|switch|refresh|recheck|again|reload|update|live', q):
+            return None
     if action == history.ACTION:
         try:
             request['signed_version'] = history.version(question, previous, request)

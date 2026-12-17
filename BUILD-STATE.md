@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 17 December 2026 · Finance chat latency
+
+Dated month-close readiness uses the existing four-report pack. Current invoice opportunities stay in billing. QuickBooks prefetch is bounded and runs after commit.
+
 ## 17 December 2026 · GitHub check time
 
 Each full check uses nine backend jobs and one frontend job after scope discovery. The upgrade group checks a clean install against the upgraded parent in separate databases alongside workflow tests. A missing baseline triggers clean installs. This only changes CI and synthetic fixtures.

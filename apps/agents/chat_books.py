@@ -3,7 +3,9 @@ import calendar
 from collections import Counter
 from datetime import date, datetime, timedelta
 from decimal import Decimal, localcontext
+import logging
 import re
+from threading import BoundedSemaphore, Thread
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils import timezone
@@ -221,6 +223,64 @@ def _link_accounts(reports, chart):
                 row['account_code'] = chart.get(row['account_id'], '')
 
 
+def _report_requests(kind, start, end):
+    requests = {name: ('report', name, start, end) for name in REPORT_INPUTS[kind]}
+    if kind in ('accounts', 'units', 'forecast'):
+        requests['chart'] = ('chart',)
+    for name in {'accounts': ['Budget'], 'units': ['Class', 'Department'], 'receivables': ['Invoice', 'Payment']}.get(kind, []):
+        requests[name] = ('count', name)
+    return requests
+
+
+# A warm-up is disposable. Keep one per process and never queue speculative
+# work behind another close. The ordinary reader handles misses and retries.
+_warming = BoundedSemaphore()
+
+
+def _warm_close(conversation_id, actor_id, period):
+    from . import assistant
+    from .assistant_models import AssistantConversation
+
+    conversation = AssistantConversation.objects.select_related('actor', 'case').get(
+        pk=conversation_id, actor_id=actor_id, persona='chidi', scope='department', archived_at=None)
+    assistant.check(conversation.actor, conversation)
+    start, end = period_bounds(period)
+    # The next forecast opens from this same closing month. A single observation
+    # deduplicates the reports and chart and batches the five inventory counts.
+    requests = {}
+    for kind in REPORT_INPUTS:
+        requests.update(_report_requests(kind, start, end))
+    books.observe(conversation, requests)
+
+
+def warm_close(conversation, period):
+    """Prime only the signed-in lead's short-lived encrypted cache after commit."""
+    from django.db import connections, transaction
+
+    if conversation.persona != 'chidi' or conversation.scope != 'department':
+        return
+    args = (conversation.pk, conversation.actor_id, period)
+
+    def run():
+        try:
+            _warm_close(*args)
+        except Exception as exc:
+            # Provider and database errors may contain private text.
+            logging.getLogger(__name__).info('Close warm-up skipped (%s)', type(exc).__name__)
+        finally:
+            _warming.release()
+            connections.close_all()
+
+    def schedule():
+        if _warming.acquire(blocking=False):
+            try:
+                Thread(target=run, name='finance-close-read', daemon=True).start()
+            except RuntimeError:
+                _warming.release()
+
+    transaction.on_commit(schedule, robust=True)
+
+
 def report_evidence(conversation, kind, period, *, cutoff='', fresh=False, cache_only=False):
     """Read a comparable control for the native template. Never fill a missing PSL classification."""
     empty = dict(available=False, pin='', figures=[], gaps=[], as_of='', note='')
@@ -232,11 +292,7 @@ def report_evidence(conversation, kind, period, *, cutoff='', fresh=False, cache
             start, end = last.replace(day=1).isoformat(), last.isoformat()
         else:
             start, end = period_bounds(period, cutoff)
-        requests = {name: ('report', name, start, end) for name in REPORT_INPUTS[kind]}
-        if kind in ('accounts', 'units', 'forecast'):
-            requests['chart'] = ('chart',)
-        for name in {'accounts': ['Budget'], 'units': ['Class', 'Department'], 'receivables': ['Invoice', 'Payment']}.get(kind, []):
-            requests[name] = ('count', name)
+        requests = _report_requests(kind, start, end)
         result = books.observe(conversation, requests, fresh=fresh, cache_only=cache_only)
     except (ValueError, ValidationError, PermissionDenied):
         return dict(empty, note='I couldn’t verify the QuickBooks controls for this period.')

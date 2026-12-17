@@ -26,10 +26,32 @@ def _selection(q):
     return language.selection(q, len(TITLES))
 
 
+def close_overview(q):
+    """A dated, read-only month close is the same resource as the four-report pack."""
+    if not language.has(r'clos(?:e|ing|ure)|month[ -]end', q):
+        return False
+    if not language.has(r'block\w*|stop\w*|missing|ready|readiness|pending|outstanding|left|status|gaps?|need', q):
+        return False
+    if (language.kind_for(q, {}) or language.has(
+            r'if|would|compare|vs|suppose|explain|imagine|hypothetical|cash|profit|quickbooks|'
+            r'projects?|accounts?|bank|invoices?|bills?|deals?|sales|clients?|jobs?|workspaces?|'
+            r'upload|send|submit|approv\w*|cancel|reopen|sign off|payroll|ledger|transactions?', q)):
+        return False
+    request = language.intent(q, {})
+    return bool(request.get('period') and not request.get('other') and not request.get('cutoff')
+                and request['period'] < language.today_local().strftime('%Y-%m'))
+
+
+def _billing(conversation):
+    from . import chat_briefing, chat_invoice_readiness
+    stages, partial = chat_invoice_readiness.available(conversation, chat_briefing._scope(conversation))
+    return dict(items=[stage['text'] for stage in stages], partial=partial)
+
+
 def matches(question, previous):
     q = language.text(question)
     stage = previous.get('stage')
-    if language.has(PACK, q):
+    if language.has(PACK, q) or (stage not in ('note', 'confirm') and close_overview(q)):
         return True
     if stage not in STAGES or re.fullmatch(language.CANCEL, q):
         return False
@@ -57,6 +79,9 @@ def _rows(actor, case, month):
 
 def current(conversation, case, state):
     # Progress may advance between turns. Check access to both current and earlier source sets.
+    # Older saved replies include billing opportunities and still require revalidation.
+    if 'billing' in state and state['billing'] != _billing(conversation):
+        return False
     for item in state['pack_rows']:
         if item['edition']:
             reports.source(conversation.actor, case.pk, item['edition'])
@@ -174,7 +199,8 @@ def _open(conversation, case, item, key):
 def handle(conversation, question, previous, key):
     from . import chat_reports as chat
     q = language.text(question)
-    new = language.has(PACK, q)
+    overview = close_overview(q)
+    new = language.has(PACK, q) or overview
     if not new and previous.get('stage') == 'pack':
         case = chat._workspace(conversation, previous['case_id'])
         selected = _selection(q)
@@ -207,4 +233,11 @@ def handle(conversation, question, previous, key):
                 case.state.update(stage='pack_workspace')
                 case.title = 'Month-end pack'
             return case
-    return _show(case, month, _snapshot(conversation.actor, case, month), key)
+    rows = _snapshot(conversation.actor, case, month)
+    reply = _show(case, month, rows, key)
+    if overview and conversation.scope == 'department':
+        from . import chat_books
+        if any(row['gaps'] for row in rows):
+            reply.answer += '\n\nI can also prepare a private draft with gaps marked. Which report should I open?'
+        chat_books.warm_close(conversation, month)
+    return reply

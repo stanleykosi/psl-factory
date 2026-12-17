@@ -1,5 +1,11 @@
 ## 17 December 2026 · GitHub check time
 
+## 17 December 2026 · Finance chat latency
+
+Time cold openings independently of follow-ups after separating current billing from dated close reads.
+
+Compare browser and server timings for each Finance line. Preserve approval boundaries and distinguish the QuickBooks ledger from evidence supplied separately.
+
 For a concurrency benchmark dispatch both workflows on two independent refs. Measure creation to completion including scope and queue time. Check for “Clean installation and upgrade agree.” in the Upgrade and document workflows group when replaying an appended migration against a cached parent. The ten-job layout is sized for two simultaneous checks. More contenders and cold installs can exceed the 7m39s target. Avoid dropping test selectors to improve timings.
 
 Keep the GitHub workflows, .github/scripts and tests/ci_runner.py together. Appended migrations use the exact parent cache and an independent fresh installation. If comparison fails, inspect both schema dumps and migration history before changing the check. An unavailable parent snapshot requires clean setup. Railway waits for GitHub checks.
