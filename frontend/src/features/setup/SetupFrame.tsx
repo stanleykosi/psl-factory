@@ -14,11 +14,13 @@ import { NotOpenState } from '@/shell/FrameStates';
 
 import './setup.css';
 
-export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'pre-sale' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'execution-settings' | 'your-team' | 'accounting-connection';
+export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'pre-sale' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'execution-settings' | 'your-team' | 'accounting-connection' | 'business-units';
 
 export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }[] = [
   { key: 'roles', label: 'Roles', href: '/setup/roles' },
   { key: 'accounting-connection', label: 'Accounting connection', href: '/setup/accounting-connection' },
+  // 15 Dec 2026: PSL Group's business units, fixed and set by an administrator (SaaS is connected to the PM line).
+  { key: 'business-units', label: 'Business units', href: '/setup/business-units' },
   { key: 'rules', label: 'Rules', href: '/setup/rules' },
   { key: 'costing-rule', label: 'Costing rule', href: '/setup/costing-rule' },
   // 4 Dec 2026: who assigns received bids and who records bid outcomes, set once for the organisation.
@@ -73,7 +75,7 @@ type SetupRead = { status: 'loading' | 'ready' | 'error'; counts?: { rolesMissin
 const SetupReadContext = createContext<(read: SetupRead) => void>(() => {});
 
 /** Tabs without a screen yet draw the frame on a phone too, as their page does; the other tabs draw it on desktop only. */
-const PHONE_FRAME: SetupTab[] = ['roles', 'costing-rule', 'pre-sale', 'payroll-visibility', 'staff', 'your-team', 'accounting-connection'];
+const PHONE_FRAME: SetupTab[] = ['roles', 'business-units', 'costing-rule', 'pre-sale', 'payroll-visibility', 'staff', 'your-team', 'accounting-connection'];
 
 /**
  * The layout of the Setup tabs: the frame stays across a tab change and only the tab's body loads. The frame shows only

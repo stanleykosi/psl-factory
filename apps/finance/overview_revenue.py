@@ -78,17 +78,13 @@ def _figure(value, previous):
     return {'value': amount_text(value), 'previous': amount_text(previous)}
 
 
-def _pm_projects(actor, cases, first, last, p_first, p_last, as_of):
-    """Figures for the PM projects source, or None for a figure that is unknown."""
-    from apps.pmo.sow_document import signed_price
-
-    end, p_end = last + timedelta(days=1), p_last + timedelta(days=1)
+def _readable_issues(actor, cases, end):
+    """(issues this person may read, how many were left out, whether too many to sum, issues in another currency) issued before `end`."""
     issues = list(InvoiceIssue.objects.filter(invoice__case__in=cases, invoice__currency=CURRENCY, created_at__lt=_at(end))
                   .select_related('invoice__preparation__coverage', 'invoice__case').order_by('pk')[:ISSUE_LIMIT + 1])
     other_currency = InvoiceIssue.objects.filter(invoice__case__in=cases, created_at__lt=_at(end)).exclude(invoice__currency=CURRENCY).count()
-    out = {'workspaces': len(cases), 'other_currency': other_currency, 'limited': len(issues) > ISSUE_LIMIT,
-           'invoices_sent': None, 'overdue_clients': None, 'clients': None, 'projects': None}
-    if out['limited']:
+    limited = len(issues) > ISSUE_LIMIT
+    if limited:
         issues = []
     # Per-record access: an invoice this person may not read is left out of every figure.
     readable = []
@@ -98,7 +94,39 @@ def _pm_projects(actor, cases, first, last, p_first, p_last, as_of):
         except (PermissionDenied, ValidationError):
             continue
         readable.append(issue)
-    out['invoices_left_out'] = len(issues) - len(readable)
+    return readable, len(issues) - len(readable), limited, other_currency
+
+
+def _lots(cases, start, end):
+    """Verified cash lots in NGN received from the day `start` up to the day `end` (not included), reversed ones left out."""
+    return [lot for lot in CashVerification.objects.filter(receipt__case__in=cases, created_at__gte=_at(start), created_at__lt=_at(end))
+            .exclude(pk__in=CashReversal.objects.filter(lot__isnull=False).values('lot_id')).select_related('receipt', 'successor', 'reported_amount')
+            if cash.lot_payload(lot).get('currency') == CURRENCY]
+
+
+def pm_documents(actor, cases, first, last):
+    """The invoices issued and the cash received on PM projects from `first` to `last`, as the Overview adds them up: the same
+    records and the same rules, listed one by one. A sum that cannot be known (too many invoices) is None, never zero."""
+    end = last + timedelta(days=1)
+    readable, left_out, limited, other_currency = _readable_issues(actor, cases, end)
+    invoices = [i for i in readable if _at(first) <= i.created_at < _at(end)]
+    lots = _lots(cases, first, end)
+    return {
+        'invoiced': None if limited else _sum(i.invoice.amount for i in invoices), 'received': _sum(lot.amount for lot in lots),
+        'invoices': [{'reference': i.invoice.reference, 'amount': amount_text(i.invoice.amount), 'day': _local(i.created_at).isoformat()} for i in invoices],
+        'payments': [{'reference': f'{lot.receipt.source} {lot.receipt.transaction_ref}', 'amount': amount_text(lot.amount), 'day': _local(lot.created_at).isoformat()} for lot in lots],
+        'left_out': left_out, 'other_currency': other_currency, 'limited': limited,
+    }
+
+
+def _pm_projects(actor, cases, first, last, p_first, p_last, as_of):
+    """Figures for the PM projects source, or None for a figure that is unknown."""
+    from apps.pmo.sow_document import signed_price
+
+    end, p_end = last + timedelta(days=1), p_last + timedelta(days=1)
+    readable, left_out, limited, other_currency = _readable_issues(actor, cases, end)
+    out = {'workspaces': len(cases), 'other_currency': other_currency, 'limited': limited, 'invoices_left_out': left_out,
+           'invoices_sent': None, 'overdue_clients': None, 'clients': None, 'projects': None}
     live = {}
     for row in CashAllocation.objects.filter(issue__in=readable, created_at__lt=_at(end)).filter(
             cashreversal__isnull=True, lot__cashreversal__isnull=True).values('issue_id', 'amount', 'created_at'):
@@ -117,9 +145,7 @@ def _pm_projects(actor, cases, first, last, p_first, p_last, as_of):
             rows.append((i, open_))
         return rows, bad
 
-    lots = [lot for lot in CashVerification.objects.filter(receipt__case__in=cases, created_at__gte=_at(p_first), created_at__lt=_at(end))
-            .exclude(pk__in=CashReversal.objects.filter(lot__isnull=False).values('lot_id')).select_related('receipt', 'successor', 'reported_amount')
-            if cash.lot_payload(lot).get('currency') == CURRENCY]
+    lots = _lots(cases, p_first, end)
 
     def received(a, b):
         return _sum(l.amount for l in lots if _at(a) <= l.created_at < _at(b))

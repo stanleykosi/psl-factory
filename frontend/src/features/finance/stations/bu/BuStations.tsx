@@ -16,6 +16,7 @@ import type { LineActionsProps } from '@/features/workspace/adapter';
 import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { Line, Money, Plain, Problem, ReasonBox, Steps, line, millions, naira, press, PslMark, useReason, useStationSend, who } from '../FinanceStation';
+import { BusinessUnitCount, BusinessUnitRevenue } from './BusinessUnitRows';
 import { barShares, chidiPoints, IDS, isStation, type Read, type StationKey } from './model';
 
 import '@/features/stations/stations.css';
@@ -64,6 +65,12 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
             <RowText label={u.unit}><Money value={u.amount} /></RowText>
           </FieldRow>
         ))}
+        {rowsOf.your_call.map((u) => (
+          <FieldRow key={`call-${u.unit}`} label={u.unit} why={`Chidi found “${u.unit}” in the sources, but it is no business unit in Setup. It is not added as a second unit. Add it in Setup, or decide where it belongs.`}>
+            <RowText label={u.unit}><Money value={u.amount} /></RowText>
+            <Tag tone="waiting">YOUR CALL</Tag>
+          </FieldRow>
+        ))}
         {rowsOf.company_only !== null && Number(rowsOf.company_only) !== 0 && (
           <FieldRow label="Company only" why="This amount belongs to no business unit.">
             <RowText label="Company only"><Money value={rowsOf.company_only} /></RowText>
@@ -107,6 +114,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
         <FieldRow label="Sources approved" why="Each source and exception rule is approved by the BU reviewer before the totals are calculated."><RowText label="Sources approved">{r.sources.reviewed} of {r.sources.count}</RowText></FieldRow>
         <ColHead title="Split by business unit" note="From the approved sources" />
         {unitRows(result)}
+        {r.business_units && <BusinessUnitRevenue units={r.business_units} />}
         <Plain>The Finance Lead decides the exceptions. Nothing here changes the revenue map. <PslMark /></Plain>
       </>,
       <Receipt
@@ -130,6 +138,7 @@ export function BuStations({ readback: r, ctx, commands, reload, onAccessLost }:
       <>
         <ColHead title={`Totals by business unit${r.period ? ` · ${r.period}` : ''}`} note={result ? (result.status === 'held' ? 'Held' : 'Reviewed lines') : undefined} />
         {unitRows(result)}
+        {r.business_units && <BusinessUnitCount units={r.business_units} />}
         <FieldRow label="Unknown values" why="Nothing is treated as 0."><RowText label="Unknown values">{result && result.units.some((u) => u.amount === null) ? 'Some units have no figure yet' : 'None'}</RowText></FieldRow>
         <Plain>Finance calculates. Chidi never edits a rule. The BU reviewer reviews the totals next.</Plain>
       </>,
