@@ -1,0 +1,15 @@
+/* Setup, business units: an in-force list, a change form and the earlier versions. Tokens only; no coloured edge bars. */
+.bu-setup-page { max-width: 880px; }
+.bu-setup-step .psl-panel__body { display: flex; flex-direction: column; gap: var(--space-3); }
+.bu-setup-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.bu-setup-units, .bu-setup-history, .bu-setup-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.bu-setup-unit { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.bu-setup-name { font-size: var(--text-body-size); font-weight: 600; }
+.bu-setup-history li { display: flex; flex-direction: column; gap: var(--space-1); }
+.bu-setup-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.bu-setup-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
+.bu-setup-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .bu-setup-row { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .bu-setup-actions > * { flex: 1 1 100%; }
+}
