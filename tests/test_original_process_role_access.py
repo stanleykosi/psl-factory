@@ -116,6 +116,18 @@ class OriginalProcessRoleAccessTests(TestCase):
         self.assertEqual(owner_api.status_code, 200, owner_api.content[:400])
         self.assertEqual(owner_api.json()['line'], work.definition)
         department = 'finance' if work.definition.startswith(('finance-', 'pmo-finance/')) else 'pmo'
+        # Some decisions cross departments. The other reviewer may find this
+        # record, while team members outside the department still get a 404.
+        reviewers = {
+            'commercial/v1': {'finance_head', 'ceo'},
+            'delivery-closure/v1': {'finance_head', 'ceo'},
+            'pmo-leadership-report/v1': {'ceo'},
+            'pmo-emergency/v1': {'ceo', 'cto'},
+            'pmo-change/v1': {'cto'},
+            'delivery-release/v1': {'cto'},
+            'delivery-go-live/v1': {'cto'},
+            'delivery-hypercare/v1': {'cto'},
+        }
         outcomes = {}
         for role, user in roles.items():
             self.client.force_login(user)
@@ -127,6 +139,11 @@ class OriginalProcessRoleAccessTests(TestCase):
                 self.assertEqual(result['actions'], [])
                 self.assertFalse(any(task['can_decide'] or task['can_claim'] for task in result['tasks']))
                 outcomes[role] = 'read'
+            elif role in reviewers.get(work.definition, ()) and not restricted:
+                self.assertEqual(detail.status_code, 200, (role, work.definition))
+                result = detail.json()
+                self.assertEqual((result['id'], result['line']), (work.pk, work.definition))
+                outcomes[role] = 'reviewer'
             elif (work.definition == 'finance-payroll/v1' and restricted
                   and role in ('finance_head', 'finance_member')):
                 # The current payroll stations expose counts to Finance readers, but
