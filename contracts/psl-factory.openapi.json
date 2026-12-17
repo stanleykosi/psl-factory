@@ -85043,6 +85043,68 @@
                         }
                       ]
                     },
+                    "proof_required": {
+                      "type": "boolean"
+                    },
+                    "observation_basis": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "quickbooks_read",
+                                "proof_file"
+                              ]
+                            },
+                            "read_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "amount": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "currency": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "read_at",
+                            "amount",
+                            "currency"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "changed": {
                       "anyOf": [
                         {
@@ -85111,6 +85173,8 @@
                     "verified",
                     "supplied",
                     "amount",
+                    "proof_required",
+                    "observation_basis",
                     "changed",
                     "finance_lead"
                   ],
@@ -85424,7 +85488,7 @@
     },
     "/api/v1/work/{work_id}/incumbent-reference/observations": {
       "post": {
-        "summary": "Record the exact incumbent observation and its private PNG or PDF proof",
+        "summary": "Record the exact incumbent observation; its private PNG or PDF proof is required unless QuickBooks was read for this reference",
         "operationId": "ledger_observe_file",
         "parameters": [
           {
@@ -85591,8 +85655,7 @@
                   "case_revision",
                   "lineage_id",
                   "evidence_id",
-                  "outcome",
-                  "file"
+                  "outcome"
                 ],
                 "additionalProperties": false
               }

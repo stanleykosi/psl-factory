@@ -26,7 +26,7 @@ export const OUTCOME_WORDS: Record<string, string> = { reported_posted: 'Reporte
 export function confirmHeld(r: Readback, found: State | '', file: File | null): string | null {
   if (r.lineage_id === null) return 'Chidi is still reading the supplied reference.';
   if (found === '') return 'Say what you saw in QuickBooks.';
-  if (file === null) return 'Attach a PNG or PDF of what you saw.';
+  if (file === null && r.proof_required) return 'Attach a PNG or PDF of what you saw.';
   return null;
 }
 
