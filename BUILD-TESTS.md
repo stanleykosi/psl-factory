@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+After separating project records from organisation billing readiness, Railway passed the paid-invoice journey, 20 dialogue tests and nine Finance readings tests. The project lookup returned its invoice while the organisation lookup correctly excluded it.
+
 Railway passed 125 checks including an approved version beneath a newer draft. Production month close fell from 14.12 to 8.93 seconds on one replay with two tools instead of seven. The follow-up about the next billing stage took 11.05 seconds before the scoped lookup.
 
 Railway PostgreSQL ran 117 focused checks across five modules successfully after narrowing report selection to preserve ordinary QuickBooks customer lookups. Coverage includes retargeting, affirmative private previews, earlier preview recall and December rollover.

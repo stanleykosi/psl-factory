@@ -54,7 +54,12 @@ class InvoiceSummary(roles.FinanceLeadInvoiceLine, TransactionTestCase):
             session.invoke('records', args)
         session.invoice_case = initial.state['case_id']
         facts = session.invoke('records', args)
-        self.assertEqual(facts['total_in_scope'], 1)
+        self.assertIn('coverage', facts)
+        self.assertEqual(facts['total_in_scope'], 0)
+        project = AssistantConversation.objects.create(actor=lead, case=case, persona='chidi', scope='project')
+        scoped = chat_dialogue.Session(project, uuid4(), 'What can we bill them for next?')
+        scoped.invoice_case = initial.state['case_id']
+        self.assertEqual(scoped.invoke('records', args)['total_in_scope'], 1)
         self.assertIn('ready_to_bill', facts)
         self.assertTrue(chat_dialogue.current(room, dict(evidence=session.guards)))
         for name in (row.invoice.reference, issue.number.number):

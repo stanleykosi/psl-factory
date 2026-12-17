@@ -203,10 +203,10 @@ def _facts(conversation, topic, category, *, focus=None):
     if focus:
         if category != 'invoice':
             raise PermissionDenied
-        cases = cases.filter(pk=focus)
-        if not cases.exists():
+        stage_scope = stage_scope.filter(pk=focus)
+        if not stage_scope.exists():
             raise PermissionDenied
-        stage_scope = cases
+        cases = cases.filter(pk=focus)
     elif topic:
         match = Q(mentioned__gt=0)
         if len(topic.strip()) >= 3:
@@ -228,6 +228,8 @@ def _facts(conversation, topic, category, *, focus=None):
     if category == 'invoice':
         from . import chat_invoice_readiness
         from .chat_settlement_trace import attach
+        if focus and not cases.exists():
+            response['coverage'] = 'Only milestone readiness is available. The invoice register excludes organisation homes.'
         if rows:
             attach(rows, result, cases)
         stages, limited = chat_invoice_readiness.available(conversation, stage_scope)
