@@ -20,14 +20,14 @@ const sent = async () => Promise.all(fetchStub.mock.calls.filter(([r]) => r.meth
 
 const side = (file: string | null, chidi: string, difference: string | null) => ({ file, chidi, difference });
 const trial = (patch: Partial<NonNullable<Read['trial']>> = {}): NonNullable<Read['trial']> => ({
-  file: { name: 'TB-Nov.csv', rows: 415, fingerprint: 'abcdef0123456789', by: 'Bisi Ade', at: '2026-12-03T08:40:00Z' },
+  file: { name: 'TB-Nov.csv', format: 'csv', rows: 415, fingerprint: 'abcdef0123456789', by: 'Bisi Ade', at: '2026-12-03T08:40:00Z' },
   company: 'psl-group', period: '2026-11', basis: null, accepted_rows: 412,
   left_out: [{ row: 1, why: 'Heading · no account number' }, { row: 415, why: 'Total line · no account number' }],
   totals: { debit: side('1284600000.00', '1284600000.00', '0.00'), credit: side('1284600000.00', '1284600000.00', '0.00') },
   suspects: [], decision: null, accepted: null, held: null, ...patch,
 });
 const units = (patch: Partial<NonNullable<Read['units']>> = {}): NonNullable<Read['units']> => ({
-  file: { name: 'tx.csv', by: 'Bisi Ade', at: '2026-12-03T09:00:00Z' }, unit_list: ['Studio', 'Product'], shares: null, transactions: 7,
+  file: { name: 'tx.csv', format: 'csv', by: 'Bisi Ade', at: '2026-12-03T09:00:00Z' }, unit_list: ['Studio', 'Product'], shares: null, transactions: 7,
   counts: { direct: 2, shared: 1, none: 3, two: 1 },
   groups: [{ supplier: 'Kola Print Works', rows: [3], amount: '100.00', suggested: 'Studio', others: 1 }, { supplier: 'Marlow Couriers', rows: [5], amount: '50.00', suggested: 'Product', others: 3 }],
   no_unit: [{ row: 6, supplier: 'Eko Supplies', amount: '80.00', why: 'Two units named' }, { row: 7, supplier: 'Ghost Ltd', amount: '20.00', why: 'No unit and nothing to suggest one from' }],
@@ -60,9 +60,9 @@ function page(r: Read, station: string) {
   );
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
-const csv = (name: string, text: string) => {
+const csv = (name: string, text: string | Uint8Array<ArrayBuffer>) => {
   const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-  fireEvent.change(input, { target: { files: [new File([text], name, { type: 'text/csv' })] } });
+  fireEvent.change(input, { target: { files: [new File([text], name, { type: name.endsWith('.xlsx') ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv' })] } });
 };
 
 describe('Trial balance', () => {
@@ -74,7 +74,7 @@ describe('Trial balance', () => {
   it('the add form holds the button until the file, company and month are given, then sends the original text', async () => {
     page(read(), 'trial');
     expect(button('Add the trial balance').disabled).toBe(true);
-    expect(screen.getByText('Choose the trial balance CSV.')).toBeTruthy();
+    expect(screen.getByText('Choose the trial balance file.')).toBeTruthy();
     csv('tb.csv', 'Account,Debit,Credit\n1000,5,\n');
     await waitFor(() => expect(screen.getByText('Say which company this is.')).toBeTruthy());
     fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'psl-group' } });
@@ -83,6 +83,26 @@ describe('Trial balance', () => {
     fireEvent.click(button('Add the trial balance'));
     await waitFor(() => expect(fetchStub).toHaveBeenCalled());
     expect((await sent())[0]).toMatchObject({ action: 'add_trial_balance', filename: 'tb.csv', csv: 'Account,Debit,Credit\n1000,5,\n', company: 'psl-group', period: '2026-11', case_revision: 7 });
+  });
+
+  it('an Excel export is sent as its own bytes (base64), never as text, and the file card says Excel', async () => {
+    page(read(), 'trial');
+    csv('TB-Nov-2026-QuickBooks.xlsx', new Uint8Array([80, 75, 3, 4, 255]));
+    await waitFor(() => expect(screen.getByText('Say which company this is.')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'psl-group' } });
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '2026-11' } });
+    await waitFor(() => expect(button('Add the trial balance').disabled).toBe(false));
+    fireEvent.click(button('Add the trial balance'));
+    await waitFor(() => expect(fetchStub).toHaveBeenCalled());
+    const body = (await sent())[0];
+    expect(body).toMatchObject({ action: 'add_trial_balance', filename: 'TB-Nov-2026-QuickBooks.xlsx', xlsx: btoa('PK\u0003\u0004\u00ff') });
+    expect(body).not.toHaveProperty('csv');
+  });
+
+  it('the file card names the format and the QuickBooks export row is back', () => {
+    page(read({ trial: trial({ file: { ...trial().file, name: 'TB-Nov-2026-QuickBooks.xlsx', format: 'xlsx' } }) }), 'trial');
+    expect(screen.getAllByText(/TB-Nov-2026-QuickBooks\.xlsx · Excel · 415 rows/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Exported from QuickBooks', { selector: 'strong' })).toBeTruthy();
   });
 
   it('Chidi’s read says what was left out, shows the basis as PSL to confirm, and Accept sends one command', async () => {
@@ -155,7 +175,7 @@ describe('Business units', () => {
   it('without a unit list the send is held as PSL to confirm; the gap and the shares are shown, not hidden', () => {
     page(read({ trial: accepted, units: units({ unit_list: null }) }), 'units');
     expect(button('Send the proposals for review').disabled).toBe(true);
-    expect(screen.getAllByText(/PSL to confirm/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/PSL to confirm the business units/).length).toBeGreaterThan(0);
     expect(screen.getByText('Left without a unit')).toBeTruthy();
   });
 
@@ -248,5 +268,8 @@ describe('the ledger page header', () => {
     expect(head).toMatchObject({ title: 'Ledger', subtitle: 'PSL Group · November 2026 · Ledger checks and trial balance', current: 'Ledger · November 2026' });
     expect(head.crumbs[0].label).toBe('Finance');
     expect(ledgerHeading(undefined, null, false)).toMatchObject({ subtitle: 'Ledger checks and trial balance', current: 'Ledger', badge: null });
+    // the Finance Lead is named only when the read names the assigned person
+    expect(ledgerHeading({ ...r, finance_lead: 'Ada Okafor' } as Readback, true, false).subtitle).toBe('PSL Group · November 2026 · Ledger checks and trial balance · Finance Lead Ada Okafor');
+    expect(ledgerHeading({ ...r, finance_lead: null } as Readback, true, false).subtitle).not.toContain('Finance Lead');
   });
 });
