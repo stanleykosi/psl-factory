@@ -2,7 +2,7 @@
 
 ## 17 December 2026 · GitHub check time
 
-GitHub checks use independent PostgreSQL clones and restore an empty database keyed by migration files, settings and dependency inputs. Cold runs rebuild it. The application and the Railway build remain unchanged.
+GitHub checks use independent PostgreSQL clones. For appended migrations the test jobs upgrade the exact parent database while a separate job builds from scratch and compares both paths. A missing baseline triggers clean installs. This only changes CI.
 
 ## 17 December 2026 · Automated main updates
 

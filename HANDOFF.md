@@ -1,6 +1,6 @@
 ## 17 December 2026 · GitHub check time
 
-Keep the GitHub workflows and tests/ci_runner.py together. Review both workflow times and cache hits separately. A new migration or dependency lock invalidates the empty schema cache. Railway waits for GitHub checks.
+Keep the GitHub workflows, .github/scripts and tests/ci_runner.py together. Appended migrations use the exact parent cache and an independent fresh installation. If comparison fails, inspect both schema dumps and migration history before changing the check. An unavailable parent snapshot requires clean setup. Railway waits for GitHub checks.
 
 ## 17 December 2026 · Automated main updates
 

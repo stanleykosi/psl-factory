@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · GitHub check time
 
+Moved migration replay off the workflow test path for newly added migration files. Rebalanced the existing test selections across 16 groups, freeing a runner for independent database verification. Integrated PR 401 and retained its new Finance selection.
+
 Rebalanced GitHub checks across 17 Django groups and three frontend jobs. Kept the 181 backend selections, both frontend test shards, migration drift and production checks.
 
 ## 15 December 2026 · Business units as a fixed Setup setting
