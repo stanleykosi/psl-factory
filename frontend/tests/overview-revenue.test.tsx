@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OverviewPage } from '@/features/overview/OverviewPage';
@@ -30,6 +30,7 @@ let calls: URL[];
 let media: Record<string, boolean>;
 
 beforeEach(() => {
+  nav.push.mockClear();
   nav.search = '';
   overview = structuredClone(OVERVIEW);
   calls = [];
@@ -110,8 +111,25 @@ describe('the page', () => {
     await open();
     const tabs = within(screen.getByRole('tablist', { name: 'Period' })).getAllByRole('tab');
     expect(tabs.map((t) => t.textContent)).toEqual(['Today', '7 days', '30 days', 'This quarter', 'This year', 'Custom']);
-    expect(tabs.map((t) => t.getAttribute('href'))).toEqual(['today', '7d', '30d', 'quarter', 'year', 'custom'].map((p) => `/overview?period=${p}`));
+    // Custom is not a link: it opens the range picker
+    expect(tabs.map((t) => t.getAttribute('href'))).toEqual([...['today', '7d', '30d', 'quarter', 'year'].map((p) => `/overview?period=${p}`), null]);
     expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false', 'false', 'false']);
+  });
+
+  it('Custom opens the range picker from the tab; Apply goes to the address with the chosen days', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+    fireEvent.click(screen.getAllByRole('gridcell', { name: /^3 \w+ \d{4}/ })[0]);
+    fireEvent.click(screen.getAllByRole('gridcell', { name: /^9 \w+ \d{4}/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(nav.push).toHaveBeenCalledTimes(1);
+    expect(nav.push.mock.calls[0][0]).toMatch(/^\/overview\?period=custom&from=\d{4}-\d{2}-03&to=\d{4}-\d{2}-09$/);
+  });
+
+  it('with a custom period the box shows the chosen range', async () => {
+    nav.search = 'period=custom&from=2026-11-01&to=2026-11-10';
+    await open();
+    expect(screen.getByRole('button', { name: /Custom dates/ }).textContent).toContain('1 Nov – 10 Nov 2026');
   });
 
   it('says what the figures cover and leaves unconnected sources out, not as ₦0', async () => {

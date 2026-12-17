@@ -6,7 +6,7 @@
 // person may not record has no button here: the block above says who can.
 import { useState } from 'react';
 
-import { Button, Select, TextArea, TextField, useToastWhen, type SelectOption } from '@/components';
+import { Button, DateField, Select, TextArea, TextField, useToastWhen, type SelectOption } from '@/components';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 import type { useWorkCommand } from '@/features/workspace/useWorkCommand';
 
@@ -59,7 +59,7 @@ export function StaffRecordForm({ step, command, send, proofs, blocked }: {
     <div className="wr-block" role="group" aria-label={recordWords(step)}>
       <Select label={`${who} decision`} placeholder="Choose the decision" options={step.verdicts.map((v) => ({ value: v, label: verdictWord(v) }))} value={draft.verdict} onChange={(verdict) => set({ verdict: verdict as Draft['verdict'] })} />
       <TextField label={`Who reported the ${who} decision`} maxLength={NAME_LIMIT} value={draft.reportedBy} onChange={(ev) => set({ reportedBy: ev.target.value })} />
-      <TextField label="When they reported it" type="datetime-local" value={draft.reportedAt} onChange={(ev) => set({ reportedAt: ev.target.value })} />
+      <DateField time label="When they reported it" value={draft.reportedAt} onChange={(reportedAt) => set({ reportedAt })} />
       <Select label="How it reached you" placeholder="Choose how" options={step.channels.map((c) => ({ value: c, label: channelWord(c) }))} value={draft.channel} onChange={(channel) => set({ channel })} />
       {proofs.length === 0 ? <p className="wr-line">No proof file is recorded for this case yet.</p> : <Select label={`Proof of the ${who} decision`} placeholder="Choose the proof" options={proofOptions} value={draft.proof} onChange={(proof) => set({ proof })} />}
       <TextArea label="Note" limit={NOTE_LIMIT} value={draft.note} onChange={(ev) => set({ note: ev.target.value })} />

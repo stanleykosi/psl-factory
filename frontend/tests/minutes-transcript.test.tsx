@@ -13,6 +13,8 @@ import { heldReason, minutesCommands, NOTES_TOO_OLD, openingRows, type Readback 
 import { StationViewContext } from '@/features/stations/viewing';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
+import { pickDateTime } from './pickers';
+
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const ctx = { workId: 7, caseId: '686d0676-0220-4507-9d87-c1fb29c11603', revision: 4, caseRevision: 9 };
 
@@ -105,15 +107,14 @@ describe('Tola’s suggestions', () => {
     const saved = '2026-12-06T15:40:59.123456+01:00';
     const earlier = { kind: 'status', occurred_at: saved, participant_ids: [], client_attendee_keys: [], summary: 'Confirmed summary', purpose: 'Handover', decisions: ['Keep date.'] };
     await open({ ...readback(ready, suggested), earlier });
-    const field = screen.getByLabelText('When it was held') as HTMLInputElement;
-    expect(new Date(field.value).toISOString()).toBe('2026-12-06T14:40:00.000Z');
+    expect(screen.getByRole('button', { name: /When it was held/ }).textContent).toContain('6 Dec 2026, 15:40');
     const revised = '2026-12-07T12:37';
-    if (changed) fireEvent.change(field, { target: { value: revised } });
+    if (changed) pickDateTime('When it was held', revised);
     fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'Clarified summary.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Confirm decisions and actions' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     const payload = await posts()[0][0].clone().json();
-    expect(payload.minutes.occurred_at).toBe(changed ? new Date(revised).toISOString() : saved);
+    expect(payload.minutes.occurred_at).toBe(changed ? new Date(`${revised}:00+01:00`).toISOString() : saved);
   });
 
   it('can be kept, edited, removed or added to, then confirm sends the PM’s set with a client owner and a PSL owner', async () => {

@@ -6,7 +6,7 @@
 // A payroll row exists here only if the read lists its key, and then only as that key's text.
 import { useState } from 'react';
 
-import { Checkbox, Select, TextField } from '@/components';
+import { Checkbox, DateField, Select } from '@/components';
 import type { LiveForecast } from '@/api/types';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
@@ -62,7 +62,7 @@ export function DisclosureForm({ forecast, send, command }: { forecast: LiveFore
       <Group legend="Reviewer roles" options={ROLES.map((r) => ({ value: r as string, label: r }))} chosen={form.reviewerRoles} onChange={(reviewerRoles) => set({ reviewerRoles })} disabled={send.busy} />
       <Group legend="Publisher roles" options={ROLES.map((r) => ({ value: r as string, label: r }))} chosen={form.publisherRoles} onChange={(publisherRoles) => set({ publisherRoles })} disabled={send.busy} />
       <Checkbox label="The person who prepared it may also review it" checked={form.allowPreparerReview} disabled={send.busy} onChange={() => set({ allowPreparerReview: !form.allowPreparerReview })} />
-      <TextField label="Takes effect from" type="datetime-local" value={form.effectiveFrom} onChange={(ev) => set({ effectiveFrom: ev.target.value })} />
+      <DateField time label="Takes effect from" value={form.effectiveFrom} onChange={(effectiveFrom) => set({ effectiveFrom })} />
       <div className="wr-buttons">
         <Press send={send} command={command} label="Send for group review" held={held} onPress={() => void press()} />
       </div>

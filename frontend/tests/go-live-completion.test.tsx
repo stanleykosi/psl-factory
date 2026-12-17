@@ -13,6 +13,8 @@ import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 // @ts-expect-error plain ESM module without type declarations
 import { GO_LIVE_PATH, goLiveLive, resetGoLiveLive } from '../mock/go-live.mjs';
 
+import { pickDateTime } from './pickers';
+
 vi.mock('@/shell/AppShell', () => ({ usePhoneBack: () => undefined }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/work/8601', useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }) }));
 
@@ -243,7 +245,7 @@ describe('correct or withdraw a reply', () => {
     fireEvent.click(button('Correct'));
     choose('What the client said now', /Declined/);
     type('Client name', 'Ngozi Bello');
-    type('Replied at', '2026-11-25T11:00');
+    pickDateTime('Replied at', '2026-11-25T11:00');
     choose('Channel', /Email/);
     choose('Your role', /PM/);
     type('Note', 'Now declined');

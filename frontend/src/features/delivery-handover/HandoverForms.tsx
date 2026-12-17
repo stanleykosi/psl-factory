@@ -5,7 +5,7 @@
 // served list; a form keeps what was typed when a press is refused. One press sends one request.
 import { useState } from 'react';
 
-import { Button, Segmented, Select, TextArea, TextField, type SelectOption } from '@/components';
+import { Button, DateField, Segmented, Select, TextArea, TextField, type SelectOption } from '@/components';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
 import { ackHeld, ackInputs, ackRows, channelWord, emptyAck, emptyReply, GAP_LIMIT, NOTE_LIMIT, parseGaps, replyHeld, replyInputs, TEXT, type Receipts, type Replies } from './handoverModel';
@@ -56,7 +56,7 @@ export function ReplyForm({ replies, send, command, closed, onClosed }: { replie
         <Select label="Role" placeholder="Choose your role" options={replies.roles.map((r) => ({ value: r, label: r }))} value={f.role} onChange={(v) => set('role', v)} />
       )}
       <Select label="How they replied" placeholder="Choose a channel" options={replies.channels.map((c) => ({ value: c, label: channelWord(c) }))} value={f.channel} onChange={(v) => set('channel', v)} />
-      <TextField label="When they replied" type="datetime-local" value={f.when} onChange={(ev) => set('when', ev.target.value)} />
+      <DateField time label="When they replied" value={f.when} onChange={(when) => set('when', when)} />
       <div className="psl-field">
         <span className="wr-sub" id="handover-status-label">
           What Support said

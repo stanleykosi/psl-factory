@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { LiveWeeklyReport } from '@/api/types';
 import { AgentAvatar, Button, Callout, formatDate, formatDateTime, formatDayTime, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
 import { periodWords } from '@/features/leadership-report/model';
-import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
+import { ChoiceGroup, ColHead, FieldRow, RowDate, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import { safeHref } from '@/features/work-item/live/model';
@@ -623,7 +623,7 @@ function SendStation({ report, phone, reference, sources, printed, record, answe
                 <RowInput label="Where (address, link or place), optional" maxLength={300} value={record.where} onChange={record.onWhere} />
               </FieldRow>
               <FieldRow label="Date sent">
-                <RowInput label="Date sent" type="date" value={record.sentOn} onChange={record.onSentOn} />
+                <RowDate label="Date sent" value={record.sentOn} onChange={record.onSentOn} />
               </FieldRow>
             </>
           )}
@@ -649,7 +649,7 @@ function SendStation({ report, phone, reference, sources, printed, record, answe
                 <textarea className="wk-area" aria-label="What the client said" maxLength={2001} value={answerForm.answer} onChange={(e) => answerForm.onAnswer(e.target.value)} />
               </FieldRow>
               <FieldRow label="Date of the answer">
-                <RowInput label="Date of the answer" type="date" value={answerForm.answeredOn} onChange={answerForm.onAnsweredOn} />
+                <RowDate label="Date of the answer" value={answerForm.answeredOn} onChange={answerForm.onAnsweredOn} />
               </FieldRow>
               <div className="st-choicerow">
                 <Button kind="secondary" disabled={answerForm.disabled || answerForm.held !== null} reason={answerForm.held} busy={answerForm.busy} busyLabel="Working…" onClick={answerForm.onClick}>

@@ -80,7 +80,7 @@
   .inv-file__link { display: inline-flex; align-items: center; min-height: 44px; }
 }
 .inv-tag--quiet { background: var(--neutral-tint); color: var(--neutral-ink); }
-.inv .st-row input[type='date'] { max-width: 220px; }
+.inv .st-row .st-date { max-width: 220px; }
 .inv-area { width: 100%; min-height: 72px; padding: 8px 10px; box-sizing: border-box; font: inherit; resize: vertical; }
 /* the boards stack the receipt's two buttons, the primary first */
 .inv .sl-receipt__buttons { flex-direction: column; }

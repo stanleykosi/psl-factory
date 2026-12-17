@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
 import { AgentAvatar, Button, buttonClass, Callout, FileUpload, formatDayTime, Icon, Tag, useIsPhone, useToastWhen } from '@/components';
-import { ChoiceGroup, ColHead, FieldRow, MoneyBox, RowInput, RowText } from '@/features/stations/rows';
+import { ChoiceGroup, ColHead, FieldRow, MoneyBox, RowDate, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import type { CommandDescriptor, LineActionsProps } from '@/features/workspace/adapter';
@@ -548,7 +548,7 @@ function SendStation({ r, phone, reference, send, cmdOf, action }: Common & { se
                 {!phone && <small className="inv-aside">Use the name of the person who received it.</small>}
               </FieldRow>
               <FieldRow label="Sent on">
-                <RowInput label="Sent on" type="date" value={on} onChange={setOn} />
+                <RowDate label="Sent on" value={on} onChange={setOn} />
                 {!phone && <small className="inv-aside">Today, unless you pick another day</small>}
               </FieldRow>
               <FieldRow label="Where it went (optional)">
@@ -758,7 +758,7 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
                 {!phone && <small className="inv-aside">Still owed {naira(owed, inv.currency)}. Less is recorded as Part-paid.</small>}
               </FieldRow>
               <FieldRow label="Date received">
-                <RowInput label="Date received" type="date" value={receivedOn} onChange={setReceivedOn} />
+                <RowDate label="Date received" value={receivedOn} onChange={setReceivedOn} />
               </FieldRow>
               <FieldRow label="How it was paid">
                 <ChoiceGroup label="How it was paid" choices={PAY_HOW} value={how} onChange={setHow} />

@@ -6,7 +6,7 @@
 // Date ranges share a field. Display values and errors for fields outside this drawer are read-only.
 import { useId, type ReactNode } from 'react';
 
-import { DateField, Icon, Segmented, Select, TextArea, TextField } from '@/components';
+import { DateField, Icon, MonthField, Segmented, Select, TextArea, TextField } from '@/components';
 
 import { isNew, type FieldValue, type NewValue, type RangeValue } from './intake';
 import { fourSegments, optionalAsLine, selectChoice } from './labels';
@@ -30,7 +30,7 @@ type Props = {
   movedHelp?: { id: string; text?: string };
 };
 
-const NATIVE: Record<string, string> = { period: 'month', integer: 'number' };
+const NATIVE: Record<string, string> = { integer: 'number' };
 
 /** The label of a field whose control brings none of its own (a choice row, a range, a record picker, a display value). */
 function Label({ id, field, as = 'span', plain = false }: { id: string; field: Field; as?: 'span' | 'legend'; plain?: boolean }) {
@@ -109,9 +109,10 @@ export function IntakeField({ lineKey, field, value, onChange, parent, parentLab
   );
 
   switch (field.type) {
+    case 'period':
+      return frame(<MonthField id={controlId} label={label} optional={optional} value={text} disabled={readOnly} hint={hint} error={error} onChange={onChange} />);
     case 'text':
     case 'integer':
-    case 'period':
       return frame(
         <TextField
           id={controlId}

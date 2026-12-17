@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { operations } from '@/api/live-schema';
 import type { LiveInvoice } from '@/api/types';
-import { Button, Dialog, Select, TextField } from '@/components';
+import { Button, DateField, Dialog, Select, TextField } from '@/components';
 import { documentModel } from './model';
 import { today } from '../calendar';
 
@@ -109,7 +109,7 @@ export function ClientDelivery({caseId,invoice,reload}:{
           options={Object.entries(methods).map(([value,label])=>({value,label}))} />
         <TextField label="Sent to" value={recipient} maxLength={160} onChange={e=>setRecipient(e.target.value)} />
         <TextField label="Address or portal reference" value={address} maxLength={300} onChange={e=>setAddress(e.target.value)} />
-        <TextField label="Date sent" type="date" value={day} min={earliest} max={latest} onChange={e=>setDay(e.target.value)} />
+        <DateField label="Date sent" value={day} onChange={setDay} unavailable={iso => earliest && iso < earliest ? 'Enter the issue date or later.' : latest && iso > latest ? 'The delivery date cannot be in the future.' : undefined} />
         {dateError && <p role="alert">{dateError}</p>}
         <Button type="submit" disabled={busy || !recipient.trim() || !day || !!dateError}>Record delivery</Button>
       </form>}

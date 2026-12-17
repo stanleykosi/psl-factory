@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
-import { Button, Callout, FileUpload, Loading, Select, TextField } from '@/components';
+import { Button, Callout, FileUpload, Loading, Select, MonthField } from '@/components';
 import { coordinate, errorText, month, options, today, upload, useData, type Kind } from './service';
 import { DrawerFrame } from '@/features/start-work/DrawerFrame';
 
@@ -58,7 +58,7 @@ export function FinanceReportDrawer({ kind, title, onBack, onClose }: Props) {
       <Select label="Finance workspace" placeholder="Choose a workspace" options={data.finance.map(s=>({value:s.id,label:s.name+(s.sample?' (sample)':'')}))}
         value={id} onChange={s=>{ setScope(s); setFile(undefined); setNotice(''); }} disabled={busy} />
       {id && id===data.company?.id && <p>Chidi will check the connected books for this period. You can review the figures before using them.</p>}
-      <TextField label={kind==='forecast' ? 'First month in the forecast' : 'Report month'} type="month" disabled={busy} value={period} onChange={e=>{ setPeriod(e.target.value); setFile(undefined); setNotice(''); }} />
+      <MonthField label={kind==='forecast' ? 'First month in the forecast' : 'Report month'} disabled={busy} value={period} onChange={m=>{ setPeriod(m); setFile(undefined); setNotice(''); }} />
       <p className="psl-hint">Chidi checks the records for this period, prepares a draft or opens the current version, and explains any gaps. Finance reviews the figures before approval.</p>
       <details><summary>Check a completed workbook instead</summary>
       <FileUpload label="Finance workbook" accept={['.xlsx']} maxBytes={5242880} hint="Choose an existing report, up to 5 MB."

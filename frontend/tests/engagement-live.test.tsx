@@ -129,8 +129,8 @@ describe('engagement reads (L04 boards)', () => {
     await openStation(4653);
     fireEvent.click(within(screen.getByRole('list', { name: /Engagement stations in order/ })).getByRole('button', { name: /Project details/ }));
     const start = screen.getByLabelText('Planned start') as HTMLInputElement;
-    expect(start.readOnly).toBe(true);
-    expect(start.value).toBe('2026-12-01');
+    expect(start.disabled).toBe(true);
+    expect(start.value).toBe('1 Dec 2026');
     expect((screen.getByLabelText('Project ID') as HTMLInputElement).value).toBe('PSL-DEMO-KORA');
     expect(screen.queryByRole('button', { name: 'Confirm project details' })).toBeNull();
     expect(screen.getByText(/Confirmed by Camala Chelsea/)).toBeTruthy();
