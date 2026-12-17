@@ -1,5 +1,21 @@
 # Build decisions
 
+## 17 December 2026 · Chat response time
+
+For an explicit single preview, suppress additional recall calls that could substitute unrelated drafts. Keep other data tools available.
+
+Limit ordinal selection to the recent 30 answered operations. Avoid guessing the first preview in truncated history. Require a new selection when the original is unavailable.
+
+Distinguish cash as a measure from cash as the bookkeeping basis before selecting a single QuickBooks report. Leave tool selection for multi-statement questions to the model.
+
+A chronological preview marker provides a recall token only. Recheck the original report and its sources on retrieval. Preserve explicit form and decision controls.
+
+Keep approved history read-only and use the existing signed copy verifier on selection. Resolve the current project server-side from a tracked invoice and filter the authorised register again on every display.
+
+Keep only a marker for older private previews. Recheck access before loading details. A preview is evidence of an offer to download, never proof of a download or publication. Batch month-end reads with separate input pins and use the following month for the forecast.
+
+Only carry template labels, receipt states, a typed dependency and the number of unresolved checks under the existing report input pin. Omit upload contents, approval notes and raw rows. Keep the slower polling cadence for error recovery and ongoing work.
+
 ## 17 December 2026 · Finance continuity
 
 Do not supply the card retrieval time as a financial cutoff. Use the underlying book window on each QuickBooks figure, including the headline.

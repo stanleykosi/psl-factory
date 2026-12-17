@@ -1,5 +1,25 @@
 # Actual test execution ledger
 
+## 17 December 2026 · Chat response time
+
+Railway passed 109 focused checks with isolated ordinal lookup. The preceding integrated chat run passed 532 tests across all 77 modules. The release before isolation passed 163 focused tests.
+
+All 109 focused Railway checks passed with ordinal preview resolution, including the explicit QuickBooks follow-up without a current-month seed.
+
+Railway passed 74 focused tests including a single-date supplier comparison, preserving the cash-basis control. Production recovered the management accounts after the bakery detour in 10.23 seconds.
+
+Railway passed all 63 report, dialogue and phrasing tests with the earlier-draft recall check.
+
+Railway passed 531 tests in 77 chat modules during the iteration and 157 checks on the integrated revision 9b0f7e39d. The in-app browser replay on that revision measured 7.03 seconds for close, 4.85 for the billing follow-up, and 0.91 to 1.29 for the four draft confirmations. The bakery detour then exposed an unnecessary report picker.
+
+After separating project records from organisation billing readiness, Railway passed the paid-invoice journey, 20 dialogue tests and nine Finance readings tests. The project lookup returned its invoice while the organisation lookup correctly excluded it.
+
+Railway passed 125 checks including an approved version beneath a newer draft. Production month close fell from 14.12 to 8.93 seconds on one replay with two tools instead of seven. The follow-up about the next billing stage took 11.05 seconds before the scoped lookup.
+
+Railway PostgreSQL ran 117 focused checks across five modules successfully after narrowing report selection to preserve ordinary QuickBooks customer lookups. Coverage includes retargeting, affirmative private previews, earlier preview recall and December rollover.
+
+Railway PostgreSQL QA deployment 476df08d ran the frontend live, model and voice suites. All 183 checks passed, including the delayed-response test. The first 19 production browser messages as Finance Lead had a median of 1.82 seconds and a 14.12 second maximum. Four private draft downloads completed. Follow-up testing recovered a prior invoice allocation and calculated its share, but Chidi mistook earlier private previews for unrelated files.
+
 ## 17 December 2026 · Finance continuity
 
 Railway passed 17 dialogue, eight phrasing and three proposal tests after the correction, including the prior-month source window on every displayed forecast figure.

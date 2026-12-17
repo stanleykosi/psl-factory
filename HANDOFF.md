@@ -1,3 +1,19 @@
+## 17 December 2026 · Chat response time
+
+Verify the third preview after four different workbooks, an invoice question and a topic change.
+
+Test the first private preview after switching reports, discussing invoices and changing topic. Check the figure and the displayed period.
+
+The final browser test should compare cash and payables for a single date and explain what remains unverified.
+
+On both Railway environments the API, worker and frontend matched 9b0f7e39d before the final recall change. Repeat the source check after deployment.
+
+Verify both Railway environments against the merged source. The production company had no visible saved approval to compare, so the immutable signed history check uses isolated Railway PostgreSQL.
+
+Finance Lead downloaded four incomplete workbooks in the production in-app browser. The billing proposal was cancelled and a settled invoice was checked against two allocations. No posting, publication or approval was attempted.
+
+Time the first and repeated requests in the Finance Lead browser. Check that a new source version invalidates the previous report context. Keep real approvals, posting and delivery with authorised people.
+
 ## 17 December 2026 · Finance continuity
 
 When checking December forecasts, verify that the prior November book balance is distinct from both the retrieval date and confirmed spendable cash.

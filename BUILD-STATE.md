@@ -1,5 +1,21 @@
 # PSL Operations Factory build state
 
+## 17 December 2026 · Chat response time
+
+A single requested draft now loads only the selected card. Comparison requests retain access to the conversation.
+
+An ordinal draft reference in the current chat resolves to one verified preview before a model call. A default current-month reading cannot replace it.
+
+The model can compare cash with other measures without treating the request as a prior-month comparison.
+
+Questions about earlier drafts in the conversation can use the model’s recall tool instead of reopening the report selector.
+
+Approved report searches include earlier signed editions. A follow-up on a tracked invoice can read the selected project’s billing and allocations together.
+
+The model can request all month-close checks in one read. A private preview stays distinct from a saved version across topic changes.
+
+Chidi can reuse the most recent verified report checklist for follow-up analysis. Active answer polling accounts for network time.
+
 ## 17 December 2026 · Finance continuity
 
 Chidi now receives the QuickBooks period on each reported figure. Forecast opening balances still need spendable cash evidence.

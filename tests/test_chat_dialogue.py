@@ -99,6 +99,15 @@ class DialogueChatTests(TestCase):
         self.assertFalse(chat_reports.matches(self.chat, question, state))
         self.assertTrue(chat_dialogue.freeform(self.chat, 'lines', 'reports', state, question))
 
+    def test_comparing_measures_does_not_invent_a_previous_month(self, _today):
+        self.connected()
+        with patch('adapters.openrouter.chat_step', return_value=answer('Check both balances.')) as model:
+            self.complete(self.ask('Can we pay all our suppliers with what we have? Compare QuickBooks cash '
+                                   'and payables at November 30, 2026, then tell me what you cannot conclude.'))
+        model.assert_called_once()
+        self.assertFalse(chat_dialogue.freeform(
+            self.chat, 'books', '', {}, 'Compare cash basis payables against the previous month.'))
+
     def test_model_can_offer_but_not_fill_a_private_intake(self, _today):
         with patch('adapters.openrouter.chat_step', side_effect=[
                 call('prepare_work', target='new_forecast')]):
@@ -155,11 +164,71 @@ class DialogueChatTests(TestCase):
         context = json.loads(model.call_args.args[1][1]['content'])
         self.assertEqual(context['current_focus']['period'], '2026-12')
         self.assertNotIn('as_of', context['history'][-1])
+        checklist = context['history'][-1]['readiness']
+        self.assertEqual(dict(checklist['inputs']), {
+            'Available opening cash': 'missing', 'Expected receipts and spending': 'missing'})
+        self.assertEqual(set(checklist), {'inputs', 'dependency', 'unresolved_checks'})
+        self.assertEqual(model.call_count, 1)
         figures = context['history'][-1]['displayed_figures']
         self.assertEqual(context['current_focus']['headline'], figures[0])
         for figure in figures:
             self.assertEqual(figure['book_period_start'], '2026-11-01')
             self.assertEqual(figure['book_period_end'], '2026-11-30')
+
+    def test_private_preview_switches_to_customer_balances_and_accepts_draft(self, _today):
+        self.connected()
+        self.complete(self.ask('Prepare November 2026 business-unit financials for the whole company'))
+        units = self.complete(self.ask('Yes, go ahead.'))
+        self.assertIn('Download incomplete draft', str(units))
+        card = self.complete(self.ask('What were customers still owing us at the end of November? '
+                                      'Can I see what we would need to reconcile it?'))
+        self.assertIn('₦45.95', card['answer'])
+        draft = self.complete(self.ask('Yes, please prepare that draft.'))
+        self.assertIn('Download incomplete draft', str(draft))
+        state = AssistantTurn.objects.get(pk=draft['id']).operation['state']
+        self.assertEqual((state['kind'], state['period']), ('receivables', '2026-11'))
+
+        with patch('adapters.openrouter.chat_step', return_value=answer('Private preview.')) as model:
+            self.complete(self.ask('What would a reliable December close depend on?'))
+        history = json.loads(model.call_args.args[1][1]['content'])['history']
+        self.assertIn({'earlier_topic': 'private report preview', 'recall': 'prior-3'}, history)
+
+        with patch('adapters.openrouter.chat_step', return_value=answer('First was unit performance.')) as model:
+            self.complete(self.ask('Back to the first report we made in this chat. What was our November '
+                                   'net income, and which inputs would you chase before relying on it?'))
+        messages = model.call_args.args[1]
+        self.assertEqual(json.loads(messages[1]['content'])['history'], [])
+        self.assertNotIn('recall', [tool['function']['name'] for tool in model.call_args.args[2]])
+        chosen = json.loads(messages[1]['content'])['requested_preview'][0]
+        self.assertEqual((chosen['kind'], chosen['period']), ('units', '2026-11'))
+        with patch('adapters.openrouter.chat_step', return_value=answer('November.')) as model:
+            self.complete(self.ask('I mean the first private draft you gave me here. '
+                                   'What did its QuickBooks profit and loss show?'))
+        context = json.loads(model.call_args.args[1][1]['content'])
+        self.assertEqual(context['requested_preview'][0]['kind'], 'units')
+        self.assertNotIn('initial_reading', context)
+        self.complete(self.ask('Prepare December 2026 cash forecast for the whole company'))
+        self.complete(self.ask('Yes, please prepare that draft.'))
+        with patch('adapters.openrouter.chat_step', return_value=answer('December.')) as model:
+            self.complete(self.ask('What was the third private draft in this chat?'))
+        context = json.loads(model.call_args.args[1][1]['content'])
+        self.assertEqual(context['preview_number'], 3)
+        self.assertEqual(context['requested_preview'][0]['kind'], 'forecast')
+
+    def test_empty_approval_history_does_not_start_preparation(self, _today):
+        self.connected()
+        card = self.complete(self.ask('Show me the latest approved management accounts and the version '
+                                      'before it. If neither exists, say so.'))
+        self.assertIn('no matching approved versions', card['answer'])
+
+    def test_close_pack_reads_all_four_periods_in_one_tool_call(self, _today):
+        self.connected()
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('readiness', kind='close_pack', month='2026-12'), answer('Inputs checked.')]) as model:
+            self.complete(self.ask('What would a reliable December close depend on?'))
+        evidence = json.loads(model.call_args.args[1][-1]['content'])
+        self.assertEqual({k: v['month'] for k, v in evidence.items()}, {
+            'accounts': '2026-12', 'units': '2026-12', 'receivables': '2026-12', 'forecast': '2027-01'})
 
     def test_verified_report_figures_survive_a_hypothetical_and_a_calculation(self, _today):
         self.connected()

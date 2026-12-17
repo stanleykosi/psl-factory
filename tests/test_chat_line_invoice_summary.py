@@ -45,6 +45,23 @@ class InvoiceSummary(roles.FinanceLeadInvoiceLine, TransactionTestCase):
         initial = ask(room, 'Review my invoices')
         self.assertEqual(initial.state.get('invoice_target'), [row.invoice_id, issue.pk], initial.answer)
         self.assertIn('Record invoice payment', initial.suggestions)
+        from uuid import uuid4
+        from django.core.exceptions import PermissionDenied
+        from apps.agents import chat_dialogue
+        session = chat_dialogue.Session(room, uuid4(), 'What can we bill them for next?')
+        args = dict(category='invoice', topic='current_project')
+        with self.assertRaises(PermissionDenied):
+            session.invoke('records', args)
+        session.invoice_case = initial.state['case_id']
+        facts = session.invoke('records', args)
+        self.assertIn('coverage', facts)
+        self.assertEqual(facts['total_in_scope'], 0)
+        project = AssistantConversation.objects.create(actor=lead, case=case, persona='chidi', scope='project')
+        scoped = chat_dialogue.Session(project, uuid4(), 'What can we bill them for next?')
+        scoped.invoice_case = initial.state['case_id']
+        self.assertEqual(scoped.invoke('records', args)['total_in_scope'], 1)
+        self.assertIn('ready_to_bill', facts)
+        self.assertTrue(chat_dialogue.current(room, dict(evidence=session.guards)))
         for name in (row.invoice.reference, issue.number.number):
             chosen = ask(room, f'Review my invoices; project: {name}')
             self.assertEqual(chosen.work_id, row.pk, chosen.answer)

@@ -1,5 +1,21 @@
 # Build progress log
 
+## 17 December 2026 · Chat response time
+
+The third preview was miscounted after unrelated recalls. Count actual preview cards in creation order and isolate the evidence for a single selection.
+
+A longer thread confused a close checklist with the first workbook. The model now receives a verified draft selection and avoids seeding a different month.
+
+After an unrelated bakery explanation Chidi returned to the first November draft without a menu. A separate supplier question exposed a comparison of two months instead of two measures.
+
+Tested an unrelated question followed by a return to the first report. Routed questions about earlier chat content through authorised recall.
+
+Replayed all six Finance paths in the in-app browser. Customer debt and draft consent now land on the right workbook. Added approved version lookup, private file explanations and project-scoped invoice context.
+
+Authenticated Finance Lead browser checks exposed a stale business-unit report after switching to customer debt, a repeated checklist after consent and confusion about private downloads. Updated report selection, preview consent and conversation history.
+
+Production traces showed a second readiness call immediately after the same report check. Attached a bounded checklist to the report context and avoided adding a full extra poll interval after a slow read.
+
 ## 17 December 2026 · Finance continuity
 
 Merged the ledger, schedule and forecast changes. The production API check caught the model using a December retrieval date for November closing cash. Added book dates to the conversation evidence.
