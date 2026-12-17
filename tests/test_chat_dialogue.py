@@ -184,6 +184,14 @@ class DialogueChatTests(TestCase):
         history = json.loads(model.call_args.args[1][1]['content'])['history']
         self.assertIn({'earlier_topic': 'private report preview', 'recall': 'prior-3'}, history)
 
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('recall', term='prior-4'), answer('First was unit performance.')]) as model:
+            self.complete(self.ask('Back to the first report we made in this chat. What was our November '
+                                   'net income, and which inputs would you chase before relying on it?'))
+        messages = model.call_args.args[1]
+        self.assertEqual(json.loads(messages[-1]['content'])[0]['kind'], 'units')
+        self.assertEqual(json.loads(messages[-1]['content'])[0]['stage'], 'preview')
+
     def test_empty_approval_history_does_not_start_preparation(self, _today):
         self.connected()
         card = self.complete(self.ask('Show me the latest approved management accounts and the version '

@@ -2,6 +2,10 @@
 
 ## 17 December 2026 · Chat response time
 
+Railway passed all 63 report, dialogue and phrasing tests with the earlier-draft recall check.
+
+Railway passed 531 tests in 77 chat modules during the iteration and 157 checks on the integrated revision 9b0f7e39d. The in-app browser replay on that revision measured 7.03 seconds for close, 4.85 for the billing follow-up, and 0.91 to 1.29 for the four draft confirmations. The bakery detour then exposed an unnecessary report picker.
+
 After separating project records from organisation billing readiness, Railway passed the paid-invoice journey, 20 dialogue tests and nine Finance readings tests. The project lookup returned its invoice while the organisation lookup correctly excluded it.
 
 Railway passed 125 checks including an approved version beneath a newer draft. Production month close fell from 14.12 to 8.93 seconds on one replay with two tools instead of seven. The follow-up about the next billing stage took 11.05 seconds before the scoped lookup.

@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+Tested an unrelated question followed by a return to the first report. Routed questions about earlier chat content through authorised recall.
+
 Replayed all six Finance paths in the in-app browser. Customer debt and draft consent now land on the right workbook. Added approved version lookup, private file explanations and project-scoped invoice context.
 
 Authenticated Finance Lead browser checks exposed a stale business-unit report after switching to customer debt, a repeated checklist after consent and confusion about private downloads. Updated report selection, preview consent and conversation history.

@@ -1,5 +1,7 @@
 ## 17 December 2026 · Chat response time
 
+On both Railway environments the API, worker and frontend matched 9b0f7e39d before the final recall change. Repeat the source check after deployment.
+
 Verify both Railway environments against the merged source. The production company had no visible saved approval to compare, so the immutable signed history check uses isolated Railway PostgreSQL.
 
 Finance Lead downloaded four incomplete workbooks in the production in-app browser. The billing proposal was cancelled and a settled invoice was checked against two allocations. No posting, publication or approval was attempted.

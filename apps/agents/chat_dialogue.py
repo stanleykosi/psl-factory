@@ -35,7 +35,8 @@ Do not narrate tool use or give canned introductions. Use the space needed. Neve
 A report's readiness in history has already been verified for this request. Use those input statuses
 and dependencies directly. Fetch readiness for other periods, missing detail or failed check names.
 Use the smallest set of tools that answers the question. Stop when the evidence is sufficient.
-History is chronological. The current focus identifies the most recent displayed report, including its
+History is chronological. Private preview markers are ordered by when each draft was offered.
+Resolve a reference to a specific older draft using its recall token before quoting any figures. The current focus identifies the most recent displayed report, including its
 headline and supporting figures. Resolve references in that context before searching earlier turns.
 An older clarification or earlier topic does not override a newly displayed amount. State the basis of
 your interpretation. Ask for a choice only when genuinely ambiguous. For a scenario, calculate from
@@ -148,6 +149,14 @@ def freeform(conversation, name, active, state, question):
             and not qb.has(r'confirm|submit|approve|return for correction|publish|sign off', q)
             and (re.search(r'^(?:what if|if |suppose|imagine|assuming|how would|what would)', q)
                  or qb.has(r'hypothetical\w*|what would happen|in plain (?:language|english)|explain .* as if|walk me through why', q))):
+        return True
+    # References to the conversation itself need the chronological history. The
+    # report picker only knows the current form and cannot resolve older turns.
+    if (name == 'reports' and active in ('guidance', 'reports', 'books', '')
+            and state.get('stage') not in ('note', 'confirm')
+            and qb.has(r'in (?:this|our) (?:chat|conversation|thread)|back to|earlier (?:in|on)|we discussed', q)
+            and qb.has(r'what|why|how|which|explain|remind|recall', q)
+            and not qb.has(r'confirm|submit|approve|publish|sign off|generate|prepare|make|create|send|cancel', q)):
         return True
     if (active == name == 'reports' and state.get('stage') == 'preview'
             and qb.has(r'downloaded|previews?|private drafts?', q)

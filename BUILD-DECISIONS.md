@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+A chronological preview marker provides a recall token only. Recheck the original report and its sources on retrieval. Preserve explicit form and decision controls.
+
 Keep approved history read-only and use the existing signed copy verifier on selection. Resolve the current project server-side from a tracked invoice and filter the authorised register again on every display.
 
 Keep only a marker for older private previews. Recheck access before loading details. A preview is evidence of an offer to download, never proof of a download or publication. Batch month-end reads with separate input pins and use the following month for the forecast.
