@@ -40,6 +40,8 @@ headline and supporting figures. Resolve references in that context before searc
 An older clarification or earlier topic does not override a newly displayed amount. State the basis of
 your interpretation. Ask for a choice only when genuinely ambiguous. For a scenario, calculate from
 the supplied basis and assumptions. Investigate other records only when needed for the requested scope.
+A preview is a private downloadable draft offered in this chat. It creates no official version or posting.
+The reports register excludes previews. A download offer does not prove the user saved the file.
 A report input gap is not proof of a missing transaction. An incomplete draft is not an approved report.
 The work tool already checks assignments, line status, invoices and report gaps across the user's workspaces.
 Use those findings directly to prioritise. Open a station only at the user's request. Batch independent
@@ -104,9 +106,10 @@ def tools(conversation):
         _schema('reports', 'Latest saved Finance report versions and decision status, optionally by YYYY-MM.',
                 {'month': {'type': 'string', 'pattern': r'^20[0-9]{2}-(0[1-9]|1[0-2])$'}}),
         _schema('readiness', 'Check the official company reporting template for missing inputs and differences. '
-                'For forecast use its starting month. A check does not start a preparation.',
+                'For a month close use close_pack once for accounts, units, receivables and next month forecast. '
+                'For forecast alone use its starting month. Read only.',
                 {'month': {'type': 'string', 'pattern': r'^20[0-9]{2}-(0[1-9]|1[0-2])$'},
-                 'kind': {'type': 'string', 'enum': list(chat_reports.TITLES)}}, ['month', 'kind']),
+                 'kind': {'type': 'string', 'enum': [*chat_reports.TITLES, 'close_pack']}}, ['month', 'kind']),
         _schema('recall', 'Read an earlier exchange by phrase or the exact recall token in history. Resolve references before answering.',
                 {'term': {'type': 'string', 'minLength': 2, 'maxLength': 80}}, ['term']),
     ]
@@ -343,7 +346,10 @@ class Session:
                         g['kind'] != 'books' for g in state.get('evidence', []))):
                 # Don't rebuild old work queues for every new question. The recall tool loads
                 # their contents only on demand and re-authorises them before returning text.
-                if index < 10:
+                if op['tool'] == 'reports' and state.get('stage') == 'preview':
+                    # Navigation marker only. Resolve details through verified recall.
+                    history.append(dict(earlier_topic='private report preview', recall=f'prior-{index + 1}'))
+                elif index < 10:
                     history.append(dict(earlier_topic=op['tool'], recall=f'prior-{index + 1}'))
                 continue
             if index >= 10 and (not state.get('dialogue') or state.get('evidence')):
@@ -482,6 +488,11 @@ class Session:
             self.guard('records', dict(topic=args['topic'], category=args['category'], hash=digest(facts)))
             return facts
         if name == 'readiness':
+            if args['kind'] == 'close_pack':
+                start = chat_reports.period_start(args['month'])
+                return {kind: self.invoke('readiness', dict(
+                    kind=kind, month=chat_reports.period_after(start, 1) if kind == 'forecast' else args['month']))
+                    for kind in chat_reports.TITLES}
             home = chat_reports._home(self.c)
             if not home or args['kind'] not in chat_reports.TITLES:
                 raise PermissionDenied

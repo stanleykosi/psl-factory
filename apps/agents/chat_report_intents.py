@@ -67,6 +67,9 @@ def kind_for(q, previous):
         idx = selection(q, len(ORDER))
         if idx is not None:
             return ORDER[idx]
+    if (has(r'(?:customers|clients) (?:still )?(?:owe|owed|owing) us', q)
+            and has(r'reconcil(?:e|iation)|reports?|workbooks?|inputs?', q)):
+        return 'receivables'
     for kind, pattern in KINDS.items():
         if has(pattern, q):
             return kind
@@ -341,10 +344,15 @@ def intent(question, previous, hint=None, *, template=False):
         r"don['’]t|do not|never|avoid|cannot|can't|if|before|what (?:do|will|would)|how (?:do|would|can)|what if|can i", q)
     if start and has('draft', q) and has(r'show|find|what|where|open|copy|download|latest|read|status|explain', q):
         start = has(GENERATE.replace('|draft|', '|'), q)
-    read = has(r'check|readiness|ready|needed|missing|gaps?|inputs?|requirements?|should i|what do (?:we|i) need', q)
+    read = has(r'check|reconcile|reconciliation|readiness|ready|needed|missing|gaps?|inputs?|requirements?|should i|what do (?:we|i) need', q)
     follow = has(r'go ahead|go on|carry on|anyway|proceed|continue|regardless|even so|as is|with gaps|'
                  r'despite (?:the )?(?:missing|gaps)|just do it|without (?:them|that|those|it|the missing)|'
                  r'preview|incomplete|partial|use what (?:you|we) have|with (?:what|the data) (?:you|we) (?:have|can find)', q)
+    if stage == 'gaps' and re.fullmatch(
+            r'(?:yes|ok(?:ay)?|sure),? (?:please )?(?:make|prepare|generate|create|build|produce) '
+            r'(?:(?:me|us) )?(?:it|(?:this|that|the|a) (?:(?:incomplete|private|excel) )?draft)(?: please)?', q):
+        # This refers solely to the pending private preview. Never authorise a review decision.
+        follow = True
     if re.fullmatch(CANCEL, q):
         return {'action': 'cancel'}
     selected = saved_selection(question, previous)

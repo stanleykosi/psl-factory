@@ -2,7 +2,9 @@
 
 ## 17 December 2026 · Chat response time
 
-Railway PostgreSQL QA deployment 476df08d ran the frontend live, model and voice suites. All 183 checks passed, including the delayed-response test. Browser timing still requires an authenticated Finance Lead session.
+Railway PostgreSQL ran 117 focused checks across five modules successfully after narrowing report selection to preserve ordinary QuickBooks customer lookups. Coverage includes retargeting, affirmative private previews, earlier preview recall and December rollover.
+
+Railway PostgreSQL QA deployment 476df08d ran the frontend live, model and voice suites. All 183 checks passed, including the delayed-response test. The first 19 production browser messages as Finance Lead had a median of 1.82 seconds and a 14.12 second maximum. Four private draft downloads completed. Follow-up testing recovered a prior invoice allocation and calculated its share, but Chidi mistook earlier private previews for unrelated files.
 
 ## 17 December 2026 · Finance continuity
 

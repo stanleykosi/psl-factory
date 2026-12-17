@@ -166,6 +166,33 @@ class DialogueChatTests(TestCase):
             self.assertEqual(figure['book_period_start'], '2026-11-01')
             self.assertEqual(figure['book_period_end'], '2026-11-30')
 
+    def test_private_preview_switches_to_customer_balances_and_accepts_draft(self, _today):
+        self.connected()
+        self.complete(self.ask('Prepare November 2026 business-unit financials for the whole company'))
+        units = self.complete(self.ask('Yes, go ahead.'))
+        self.assertIn('Download incomplete draft', str(units))
+        card = self.complete(self.ask('What were customers still owing us at the end of November? '
+                                      'Can I see what we would need to reconcile it?'))
+        self.assertIn('₦45.95', card['answer'])
+        draft = self.complete(self.ask('Yes, please prepare that draft.'))
+        self.assertIn('Download incomplete draft', str(draft))
+        state = AssistantTurn.objects.get(pk=draft['id']).operation['state']
+        self.assertEqual((state['kind'], state['period']), ('receivables', '2026-11'))
+
+        with patch('adapters.openrouter.chat_step', return_value=answer('Private preview.')) as model:
+            self.complete(self.ask('What would a reliable December close depend on?'))
+        history = json.loads(model.call_args.args[1][1]['content'])['history']
+        self.assertIn({'earlier_topic': 'private report preview', 'recall': 'prior-3'}, history)
+
+    def test_close_pack_reads_all_four_periods_in_one_tool_call(self, _today):
+        self.connected()
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('readiness', kind='close_pack', month='2026-12'), answer('Inputs checked.')]) as model:
+            self.complete(self.ask('What would a reliable December close depend on?'))
+        evidence = json.loads(model.call_args.args[1][-1]['content'])
+        self.assertEqual({k: v['month'] for k, v in evidence.items()}, {
+            'accounts': '2026-12', 'units': '2026-12', 'receivables': '2026-12', 'forecast': '2027-01'})
+
     def test_verified_report_figures_survive_a_hypothetical_and_a_calculation(self, _today):
         self.connected()
         card = self.complete(self.ask('Check report inputs for November 2026 receivables'))

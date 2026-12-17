@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+The model can request all month-close checks in one read. A private preview stays distinct from a saved version across topic changes.
+
 Chidi can reuse the most recent verified report checklist for follow-up analysis. Active answer polling accounts for network time.
 
 ## 17 December 2026 · Finance continuity

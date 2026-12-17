@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+Keep only a marker for older private previews. Recheck access before loading details. A preview is evidence of an offer to download, never proof of a download or publication. Batch month-end reads with separate input pins and use the following month for the forecast.
+
 Only carry template labels, receipt states, a typed dependency and the number of unresolved checks under the existing report input pin. Omit upload contents, approval notes and raw rows. Keep the slower polling cadence for error recovery and ongoing work.
 
 ## 17 December 2026 · Finance continuity
