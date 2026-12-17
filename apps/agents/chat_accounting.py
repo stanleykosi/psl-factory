@@ -9,6 +9,7 @@ from apps.core.read_budget import ReadLimit
 from apps.documents.contracts import digest
 from apps.workflows.factory_accounting import DEFINITION
 
+from . import chat_accounts_review as review
 from . import assistant, chat_accounting_intake as intake, chat_accounting_work as work
 from . import chat_line_actions as actions
 from .chat_line_inputs import project, project_candidates
@@ -19,10 +20,11 @@ from .chat_report_intents import MONTH, dates, today_local
 from .chat_types import Reply, link
 
 CANCEL = {'cancel', 'cancel it', 'cancel this', 'cancel request', 'never mind', 'nevermind', 'stop', 'start over'}
-WORK = {'progress', 'correct', 'recheck', 'reassess'}
+WORK = {'progress', 'correct', 'recheck', 'reassess', 'accounts_status'} | {
+    'accounts_' + station for station in review.LABEL}
 INTAKE = {'upload', 'existing', 'submissions', 'units', 'resume'}
 READERS = {fn.__module__.rsplit('.', 1)[-1] + '.' + fn.__name__: fn for fn in (
-    accounting.intake_options, accounting.mapping, accounting_work.detail, intake_sources.options)}
+    accounting.intake_options, accounting.mapping, accounting_work.detail, review.api.detail, intake_sources.options)}
 CHECK_ERRORS = (PermissionDenied, ValidationError, Http404, ObjectDoesNotExist, ReadLimit, Unavailable)
 # Only labelled answers are taken from a multi-field message. A CSV caption cannot answer a confirmation.
 FIELDS = {
@@ -56,6 +58,8 @@ def _source_request(q):
 
 
 def _intent(question, prior):
+    if station := review.intent(question, prior):
+        return station
     q = normal(command_text(question))
     if prior.get('asking') == 'extract' and prior.get('attachments'):
         return 'answer'
@@ -149,6 +153,8 @@ def _form(conversation, question, previous, key):
                 state['requested_period'] = periods[0][0]
     f = Flow(conversation, '', state, str(key))
     f.text = question.strip()
+    if state['action'].startswith('accounts_'):
+        return f
     fields = list(FIELD.finditer(f.text))
     for index, match in enumerate(fields):
         name = FIELDS[match[1].lower()]
@@ -173,6 +179,8 @@ def _run(f):
     action = f.state['action']
     if action in ('unmapped', 'amounts'):
         return work.mapping_checks(f)
+    if action.startswith('accounts_'):
+        return review.handle(f, actions.select(f))
     if action in WORK:
         return work.manage(f)
     if action == 'map':
@@ -217,7 +225,7 @@ def _reads(conversation, state):
         fn = READERS.get(name)
         if not fn or fn.operation['method'] != 'GET':
             return False
-        if fn == accounting_work.detail:
+        if fn in (accounting_work.detail, review.api.detail):
             if args != [state.get('work_id')]:
                 return False
         elif args[0] != state.get('case_id'):

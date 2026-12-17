@@ -380,6 +380,43 @@ class ReportChatTests(TestCase):
         self.assertFalse(ReportAction.objects.exists())
 
     @patch.object(language, 'today_local', return_value=date(2026, 2, 10))
+    def test_month_end_differences_and_selective_recovery(self, _):
+        self.bills('656')
+        plan = self.ask('Can you put together our month-end pack for January 2026?')
+        self.assertIn('Ledger less customer schedule differs by ₦6', plan.answer)
+        started = self.ask(chat.pack.CONFIRM, plan)
+        for _ in range(4):
+            self.assertTrue(preparation.process())
+        self.assertIn('Match invoices', self.ask(chat.pack.CHECK, started).answer)
+        prior = ReportInput.objects.get(source='control').pk
+        self.supply('control','2026-01-31,L,120,650',prior=prior)
+        self.assertEqual(list(ReportPreparation.objects.filter(state='queued').values_list('kind',flat=True)),
+                         ['receivables'])
+        self.assertTrue(preparation.process())
+        self.assertFalse(preparation.process())
+        self.assertNotIn('Match invoices', self.ask(chat.pack.CHECK, started).answer)
+
+    def test_standalone_cash_plan_ignores_unrelated_debt_approval(self):
+        self.bills()
+        self.supply('plan','2026-02-01,E1,in,8,Expected fees,100,0,,','2026-02')
+        preparation.request_run(self.member, self.case.pk, '2026-02', 'forecast')
+        self.assertTrue(preparation.process())
+        job = ReportPreparation.objects.get(kind='forecast')
+        before = job.revision
+        self.review(self.generate('receivables'))
+        job.refresh_from_db()
+        self.assertEqual((job.state,job.revision), ('waiting',before))
+        self.assertFalse(preparation.process())
+
+    def test_forecast_owns_its_input_question(self):
+        from apps.agents.chat_operations import _route
+        question = 'Use November’s closing figures for a December 2026 cash forecast. Which parts need my input?'
+        self.assertEqual(_route(self.chat, question, '', {}, []), 'reports')
+        request = language.intent(question, {})
+        self.assertEqual(request.get('period'), '2026-12', request)
+        self.assertEqual(request.get('action'), 'readiness')
+
+    @patch.object(language, 'today_local', return_value=date(2026, 2, 10))
     def test_one_month_end_request_through_four_independent_approvals(self, _):
         self.finances()
         self.bills()
@@ -389,6 +426,10 @@ class ReportChatTests(TestCase):
         self.assertEqual(ReportPreparation.objects.count(), 4)
         for _ in range(4):
             self.assertTrue(preparation.process())
+        forecast = ReportPreparation.objects.get(kind='forecast')
+        self.assertEqual(forecast.state, 'waiting')
+        self.assertIn('approved January 2026 receivables', self.ask(chat.pack.CHECK, started).answer)
+        initial = forecast.revision
         for kind, month, sheet, cell, amount in [
                 ('accounts', '2026-01', 'Income statement', 'H27', '0.65'),
                 ('units', '2026-01', 'Income stat', 'U14', '650'),
@@ -409,6 +450,13 @@ class ReportChatTests(TestCase):
                 check = self.ask('Approve this report because I checked the supporting records', view, conversation=lead)
                 approved = self.ask('Confirm approval', check, conversation=lead)
                 self.assertEqual(approved.state.get('status'), 'approved', approved.answer)
+                forecast.refresh_from_db()
+                if kind in ('accounts', 'units'):
+                    self.assertEqual((forecast.state, forecast.revision), ('waiting', initial))
+                if kind == 'receivables':
+                    self.assertEqual((forecast.state, forecast.revision), ('queued', initial + 1))
+                    self.assertEqual(Audit.objects.filter(action='finance.preparation_queued',
+                        data__trigger='receivables_approved', data__report='forecast').count(), 1)
                 filename, content = chat.download(lead, approved.state)
                 self.assertIn('approved', filename)
                 self.assertEqual(Book(content).value(sheet, cell), Decimal(amount))
@@ -417,6 +465,15 @@ class ReportChatTests(TestCase):
                         break
         self.assertEqual(ReportEdition.objects.count(), 4)
         self.assertEqual(ReportAction.objects.filter(action='approved').count(), 4)
+        for edition in ReportEdition.objects.all():
+            checked = Audit.objects.get(action='finance.preparation_checked', data__report=edition.kind,
+                                        data__missing=[])
+            self.assertEqual(checked.data['passed'], checked.data['checks'])
+            self.assertEqual(checked.data['sources'], edition.result['input_ids'])
+            if edition.kind == 'forecast':
+                self.assertEqual(checked.data['approved_debt'], ReportEdition.objects.get(kind='receivables').pk)
+            if edition.kind == 'units':
+                self.assertIn('split', checked.data['sources'])
 
     @patch.object(language, 'today_local', return_value=date(2026, 2, 10))
     def test_month_end_pack_preparation_and_progress(self, _):

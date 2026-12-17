@@ -1,5 +1,23 @@
 # Build decisions
 
+## 17 December 2026 · Finance continuity
+
+Do not supply the card retrieval time as a financial cutoff. Use the underlying book window on each QuickBooks figure, including the headline.
+
+Exercise historical response loss at the persisted request boundary. Do not enable retired provider dispatch for new payroll work.
+
+Use the same progress-only assertions for preparers and recipients when they retain payroll.read. Check private service denial and exact request binding independently.
+
+Replay the legacy specialist waits in a separate test class. In current-policy tests, check the observed receiving object before and after the native decision. A manager retaining payroll progress access can see counts after report access ends. Verify that the aggregate, receipt and private fields remain unavailable.
+
+Keep short follow-ups tied to the latest card without copying a previous answer into a new form. Omit older report markers after ten turns. Explicit recall still rechecks authorisation.
+
+A report can supply at most three displayed headline figures to model history. Keep the input version and QuickBooks access guards with the derived answer. Do not transfer the report body or uploaded evidence.
+
+## 16 December 2026 · Finance handoffs
+
+Only plans referencing an invoice subscribe to prior debt changes. Preserve historical sign-offs and recheck new work. Limit interactive QuickBooks socket waits to two seconds per attempt. File, close and non-chat reads retain their ordinary budget. Keep human decisions separate from model-selected forms.
+
 ## 17 December 2026 · One design workspace
 
 The owner selected Railway `design-acceptance` for demonstrations. Retire the local PSL sample-company generator and its dependent tools. Keep project permission and Finance review tests independent of sample accounts. This decision does not authorise any changes to existing Railway data.

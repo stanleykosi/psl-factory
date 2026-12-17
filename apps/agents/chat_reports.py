@@ -570,6 +570,11 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
                 '• ' + row['title'] + ' — ' + (workbook.input_window(run, row) if interim else _input_gap(run, row))
                 for row in missing))
             lines.append(workbook.NEXT[first['source']])
+    if not interim and (dependency := pack.dependency(run)):
+        lines.append(dependency + '.')
+        if kind == 'forecast' and not run.debt:
+            prior_month = month_label(period_after(run.start, -1))
+            suggestions.append(f'Check report inputs for {prior_month} receivables')
     activity_prompt = ''
     if missing and kind in ('accounts', 'units'):
         from .chat_service_activity import preflight
@@ -1066,9 +1071,11 @@ def _upload(conversation, previous, question, key):
 
 
 def cached_reply(conversation, question, previous, key):
-    """Reuse a complete, unexpired reading only for another comparison or its private preview."""
+    """Reuse an unexpired reading for the same report, period and authorised workspace."""
     if (previous.get('attachments') or previous.get('stage') != template_check.ACTION and not (
-            previous.get('stage') in ('preview', 'gaps', 'ready') and template_check.matches(question, previous))):
+            previous.get('stage') in ('preview', 'gaps', 'ready') and
+            (template_check.matches(question, previous) or previous.get('books') and
+             language.intent(question, previous)['action'] == 'readiness'))):
         return None
     from apps.finance.book_observations import ReadRequired
     try:
@@ -1135,7 +1142,7 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
         scope = {k: previous[k] for k in ('case_id', 'period', 'kind', 'cutoff', 'day_explicit') if previous.get(k)}
         request = language.intent(question, scope)
         request['action'] = action = history.ACTION
-    if cache_only and (action not in ('preview', template_check.ACTION) or not all(
+    if cache_only and (action not in ('preview', 'readiness', template_check.ACTION) or not all(
             request.get(field, '') == previous.get(field, '') for field in ('kind', 'period', 'cutoff'))
             or has(r'workspace|project|switch|refresh|recheck|again|reload|update|live', q)):
         return None

@@ -178,6 +178,8 @@ def _wake(jobs,reason):
     for job in jobs.select_for_update().order_by('pk'):
         # Looking at the books after approval never subscribes the signed
         # report to automatic changes. The Lead requests a new draft separately.
+        if job.state == 'failed' and job.findings.get('unconfirmed'):
+            continue
         if correction_context(job) and job.findings.get('refresh_books'):
             continue
         queue(job,reason)
@@ -207,8 +209,6 @@ def invoice_changed(case,issue_ids,when,reason):
         if target.pk != case.pk:
             Case.objects.select_for_update().get(pk=target.pk)
         jobs = _working(target,['receivables']).filter(period__gte=month)
-        if not jobs.exists():
-            continue
         matches = InvoiceIssue.objects.filter(pk__in=issue_ids,invoice__case=case).values_list(
             'pk','invoice__reference','number__number')
         selected = Q()
@@ -221,7 +221,11 @@ def invoice_changed(case,issue_ids,when,reason):
         if selected:
             newer = bills.filter(period=OuterRef('period'),version__gt=OuterRef('version'))
             current = bills.filter(period=OuterRef('period')).exclude(Exists(newer))
-            _wake(jobs.filter(Exists(current.filter(selected))),reason)
+            chosen = current.filter(selected)
+            _wake(jobs.filter(Exists(chosen)),reason)
+            # A signed report remains frozen. A new forecast cannot use a stale debt figure.
+            for period in bills.filter(Exists(chosen)).values_list('period',flat=True).distinct():
+                wake_collections(target,period,reason)
 
 
 def fee_changed(entry,reviewed=False):
@@ -240,9 +244,23 @@ def fee_changed(entry,reviewed=False):
     _wake(jobs.filter(period__in=periods),'activity_review' if reviewed else 'activity_received')
 
 
+def wake_collections(case, month, reason):
+    period = period_after(period_start(month),1)
+    jobs = _working(case,['forecast']).filter(period=period)
+    if not jobs.exists():
+        return
+    plan = ReportInput.objects.filter(case=case,period=period,source='plan').order_by('-version').first()
+    if any(row['invoice'] for row in generation.records(plan)):
+        _wake(jobs,reason)
+
+
 def changed(case, period, source):
     kinds = [kind for kind,names in report_inputs.REQUIRED.items() if source in names]
+    if source == 'split' and 'split' not in generation.active_inputs(case,period,'units'):
+        return
     wake(case,period,['units'] if source=='split' else kinds,'input:'+source)
+    if 'receivables' in kinds:
+        wake_collections(case,period,'receivables_changed')
 
 
 def reviewed(case,row,action):
@@ -250,7 +268,7 @@ def reviewed(case,row,action):
         ReportPreparation.objects.filter(case=case,kind=row.kind,period=row.period).update(
             state=action,edition=row,findings={})
     if action=='approved' and row.kind=='receivables':
-        wake(case,period_after(period_start(row.period),1),['forecast'],'receivables_approved')
+        wake_collections(case,row.period,'receivables_approved')
 
 
 @transaction.atomic
@@ -320,6 +338,8 @@ def finish(claimed,pin,routing):
     result = agents.verify(run,routing)
     log(job,'checked',route=routing,tools=result['tools'],sources=run.result['input_ids'],
         missing=[x['source'] for x in result['gaps']],differences=len(result['differences']),
+        approved_debt=run.debt.pk if run.debt else None,
+        registered_invoices=len(generation.report_invoices.native_selection(run.batches.get('bills')) or []),
         passed=result['passed'],checks=result['checks'])
     if routing['source'] == 'local_after_unverified_reply':
         # Keep the calculation and source checks available. A rejected live
