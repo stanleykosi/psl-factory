@@ -386,6 +386,10 @@ def intent(question, previous, hint=None, *, template=False):
         action = 'review_info'
     elif explicit:
         action = explicit
+    elif (has('approved', q) and has('latest|previous|earlier|versions?|editions?|most recent', q)
+          and has('show|list|find|which|what', q) and not start and not has('download|export', q)):
+        action = 'list'
+        kind = name
     elif reset:
         action = 'generate'
     elif has('upload|import|attach|replace', q) and has(r'workbook|(?:completed|finished|existing|prepared) (?:finance )?report', q):

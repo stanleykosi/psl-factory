@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+Replayed all six Finance paths in the in-app browser. Customer debt and draft consent now land on the right workbook. Added approved version lookup, private file explanations and project-scoped invoice context.
+
 Authenticated Finance Lead browser checks exposed a stale business-unit report after switching to customer debt, a repeated checklist after consent and confusion about private downloads. Updated report selection, preview consent and conversation history.
 
 Production traces showed a second readiness call immediately after the same report check. Attached a bounded checklist to the report context and avoided adding a full extra poll interval after a slow read.

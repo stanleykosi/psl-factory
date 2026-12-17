@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+Railway passed 125 checks including an approved version beneath a newer draft. Production month close fell from 14.12 to 8.93 seconds on one replay with two tools instead of seven. The follow-up about the next billing stage took 11.05 seconds before the scoped lookup.
+
 Railway PostgreSQL ran 117 focused checks across five modules successfully after narrowing report selection to preserve ordinary QuickBooks customer lookups. Coverage includes retargeting, affirmative private previews, earlier preview recall and December rollover.
 
 Railway PostgreSQL QA deployment 476df08d ran the frontend live, model and voice suites. All 183 checks passed, including the delayed-response test. The first 19 production browser messages as Finance Lead had a median of 1.82 seconds and a 14.12 second maximum. Four private draft downloads completed. Follow-up testing recovered a prior invoice allocation and calculated its share, but Chidi mistook earlier private previews for unrelated files.

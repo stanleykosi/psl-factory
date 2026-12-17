@@ -40,6 +40,8 @@ headline and supporting figures. Resolve references in that context before searc
 An older clarification or earlier topic does not override a newly displayed amount. State the basis of
 your interpretation. Ask for a choice only when genuinely ambiguous. For a scenario, calculate from
 the supplied basis and assumptions. Investigate other records only when needed for the requested scope.
+A collection during a forecast period changes that period's receipts and closing cash, never opening cash.
+Distinguish book balances from verified spendable cash. No change in cash follows from a scenario alone.
 A preview is a private downloadable draft offered in this chat. It creates no official version or posting.
 The reports register excludes previews. A download offer does not prove the user saved the file.
 A report input gap is not proof of a missing transaction. An incomplete draft is not an approved report.
@@ -147,6 +149,11 @@ def freeform(conversation, name, active, state, question):
             and (re.search(r'^(?:what if|if |suppose|imagine|assuming|how would|what would)', q)
                  or qb.has(r'hypothetical\w*|what would happen|in plain (?:language|english)|explain .* as if|walk me through why', q))):
         return True
+    if (active == name == 'reports' and state.get('stage') == 'preview'
+            and qb.has(r'downloaded|previews?|private drafts?', q)
+            and not qb.has(r'confirm|submit|approve|publish|sign off|generate|prepare|make|create', q)
+            and ('?' in question or qb.has('explain', q))):
+        return True
     if active in ('lines', 'stations', 'accounting'):
         return False
     if (active == 'reports' and name in ('lines', 'reports') and state.get('stage') not in ('note', 'confirm')
@@ -182,7 +189,7 @@ REGISTERS = ('projects', 'work', 'invoice', 'receipt', 'verified_cash', 'allocat
              'schedule', 'forecast', 'finance_figure', 'accounts', 'payment', 'ledger')
 
 
-def _facts(conversation, topic, category):
+def _facts(conversation, topic, category, *, focus=None):
     from django.db.models import Q, Value
     from django.db.models.functions import Lower, StrIndex
     from . import department_context as department
@@ -193,7 +200,14 @@ def _facts(conversation, topic, category):
     # Readiness applies its own project and finance grants, including a project
     # also used as an organisation anchor. Keep the register's narrower scope.
     stage_scope = chat_briefing._scope(conversation) if category == 'invoice' else None
-    if topic:
+    if focus:
+        if category != 'invoice':
+            raise PermissionDenied
+        cases = cases.filter(pk=focus)
+        if not cases.exists():
+            raise PermissionDenied
+        stage_scope = cases
+    elif topic:
         match = Q(mentioned__gt=0)
         if len(topic.strip()) >= 3:
             match |= Q(title__icontains=topic.strip()) | Q(rfpcase__reference__iexact=topic.strip())
@@ -229,9 +243,9 @@ def current(conversation, state):
             if not value.get('category'):
                 return False
             memo = getattr(conversation, '_chat_read_cache', None)
-            key = ('dialogue-register', value['category'], value['topic'])
+            key = ('dialogue-register', value['category'], value['topic'], value.get('focus'))
             if memo is None or key not in memo:
-                fingerprint = digest(_facts(conversation, value['topic'], value['category']))
+                fingerprint = digest(_facts(conversation, value['topic'], value['category'], focus=value.get('focus')))
                 if memo is not None:
                     memo[key] = fingerprint
             else:
@@ -276,6 +290,7 @@ class Session:
     def __init__(self, conversation, key, question):
         self.c, self.key, self.question = conversation, key, question
         self.guards, self.trace, self.computations = [], [], []
+        self.invoice_case = None
         self.primary = None
         self.used = {}
         self.coverage = set()
@@ -318,7 +333,13 @@ class Session:
             if not term and index < 4 and op.get('tool') == 'lines' and not op.get('files'):
                 from .chat_line_inputs import catalogue
                 label = catalogue('chidi').get(state.get('line'))
-                if label:
+                if (index == 0 and state.get('flow') == 'track' and state.get('invoice_target')
+                        and state.get('case_id')):
+                    self.invoice_case = state['case_id']
+                    history.append(dict(earlier_topic=label, detail=(
+                        'For this customer use records category invoice with topic current_project. '
+                        'Includes payments and next billable milestones.')))
+                elif label:
                     history.append(dict(earlier_topic=label, detail='Check current records before inferring progress.'))
                 continue
             # Never pass file contents, invoice names, form answers, approval reasons or private uploads.
@@ -484,6 +505,13 @@ class Session:
             return dict(checked=checked, partial=limited or len(items) > 16, workspaces=spaces, month=month,
                         tasks=[{k: row[k] for k in ('mine', 'group', 'text')} for row in items[:16]])
         if name == 'records':
+            if args['topic'] == 'current_project':
+                if not self.invoice_case:
+                    raise PermissionDenied
+                facts = _facts(self.c, '', args['category'], focus=self.invoice_case)
+                self.guard('records', dict(topic='', category=args['category'], hash=digest(facts),
+                                           focus=self.invoice_case))
+                return facts
             facts = _facts(self.c, args['topic'], args['category'])
             self.guard('records', dict(topic=args['topic'], category=args['category'], hash=digest(facts)))
             return facts

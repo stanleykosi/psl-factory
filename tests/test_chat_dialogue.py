@@ -184,6 +184,12 @@ class DialogueChatTests(TestCase):
         history = json.loads(model.call_args.args[1][1]['content'])['history']
         self.assertIn({'earlier_topic': 'private report preview', 'recall': 'prior-3'}, history)
 
+    def test_empty_approval_history_does_not_start_preparation(self, _today):
+        self.connected()
+        card = self.complete(self.ask('Show me the latest approved management accounts and the version '
+                                      'before it. If neither exists, say so.'))
+        self.assertIn('no matching approved versions', card['answer'])
+
     def test_close_pack_reads_all_four_periods_in_one_tool_call(self, _today):
         self.connected()
         with patch('adapters.openrouter.chat_step', side_effect=[

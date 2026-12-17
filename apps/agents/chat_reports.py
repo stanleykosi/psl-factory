@@ -281,7 +281,9 @@ def _choose_workspace(conversation, request, previous, question, key):
 def _editions(conversation, request, approved=False):
     newer = ReportEdition.objects.filter(case_id=OuterRef('case_id'), kind=OuterRef('kind'),
                                          period=OuterRef('period'), version__gt=OuterRef('version'))
-    rows = ReportEdition.objects.filter(case__in=_cases(conversation)).filter(~Exists(newer))
+    rows = ReportEdition.objects.filter(case__in=_cases(conversation))
+    if not approved:
+        rows = rows.filter(~Exists(newer))
     if request.get('period'):
         rows = rows.filter(period=request['period'])
     if request.get('kind'):
@@ -310,18 +312,26 @@ def _listing(conversation, request, question, key):
     approved = has('approved', text(question))
     saved = list(_visible(conversation, _editions(conversation, request, approved)[:7]))
     if not saved:
+        if approved:
+            return Reply('I found no matching approved versions in the Finance workspaces I can see. '
+                         'Private previews and drafts do not count as approvals.',
+                         state=_context(request, key, 'no_approval'), title='Approved reports',
+                         suggestions=['Show my latest reports'])
         return Reply('I couldn’t find a matching saved report in your Finance workspaces. Which one should I check?',
                      state=_context(dict(request, action='generate'), key, 'kind'),
                      title='Finance reports', suggestions=list(TITLES.values()))
     options = []
     lines = ['Here are your latest saved versions. Choose a number to inspect the figures and the checks.']
+    if approved:
+        lines = ['These are approved versions by report month, including earlier editions. '
+                 'Choose a number to retrieve the signed copy.']
     for i, row in enumerate(saved[:6], 1):
         status = reports.status(row)
         lines.append(f'{i}. {TITLES[row.kind]} · {month_label(row.period)} · {_label(row.case)} · v{row.version} · {SAVED[status]}')
         options.append(dict(case_id=str(row.case_id), period=row.period, kind=row.kind, edition=row.pk, status=status))
     if len(saved) > 6:
         lines.append('I’m showing six. Ask for a specific month to narrow the list.')
-    return Reply('\n'.join(lines), state=_context(dict(request, action='summary'), key, 'list', options=options),
+    return Reply('\n'.join(lines), state=_context(dict(request, action='summary'), key, 'list', options=options, approved_only=approved),
                  title='Finance reports', suggestions=[f'Report {i}' for i in range(1, min(4, len(options)) + 1)])
 
 
@@ -357,7 +367,7 @@ def current(conversation, state):
             return False
         if state.get('options'):
             ids = [item['edition'] for item in state['options']]
-            current_options = _editions(conversation, {}).filter(pk__in=ids)
+            current_options = _editions(conversation, {}, state.get('approved_only', False)).filter(pk__in=ids)
             visible = {row.pk: (str(row.case_id), row.period, row.kind, reports.status(row))
                        for row in _visible(conversation, current_options)}
             if any(visible.get(o['edition']) != (o['case_id'], o['period'], o['kind'], o['status'])
@@ -1200,6 +1210,10 @@ def handle(conversation, question, previous, key, *, hint=None, cache_only=False
         index = language.selection(q, len(options))
         if index is not None:
             chosen = options[index]
+            if previous.get('approved_only'):
+                case = _workspace(conversation, chosen['case_id'])
+                row = reports.source(conversation.actor, case.pk, chosen['edition'])
+                return history.handle(conversation, case, dict(chosen, signed_version=row.version), key)
             row, view = _view(conversation, chosen)
             if not view['current'] or view['state'] != chosen['status']:
                 return _changed()
