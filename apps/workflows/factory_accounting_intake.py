@@ -219,7 +219,7 @@ def resume(actor, case_id, receipt_id, expected):
                           ['This extract already has accounting work or a source decision. Choose a fresh corrected extract.'],
                           batch=batch.pk, validation=validation.pk, source=source.pk)
     try:
-        work = accounting.start(actor, case.pk, 'intake:' + str(receipt.pk), source.pk, [], payload['reference'], case.revision)
+        work = accounting.start(actor, case.pk, 'intake:' + str(receipt.pk), source.pk, [], payload['reference'], case.revision, stations=not pin)    # a corrected successor was lined up and sent before: its fresh decision opens at once
     except ValidationError as exc:
         # Preserve a valid supplied source if an existing accounting work needs explicit rework.
         case.refresh_from_db()

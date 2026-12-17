@@ -12,7 +12,11 @@ export const STATIONS: Station[] = ['lineup', 'adjustments', 'review', 'notes', 
 
 /** What a person recorded at a station: its version (the token the next save sends), the data, who and when. */
 export type Rec<T> = { version: number; data: T; by: string; at: string } | null;
-export type Choice = { account: string; report_line: string | null };
+export type Choice = { account: string; report_line: string | null; suggested?: string | null; why?: string | null };
+/** Chidi's suggestion for one account with no report line, and the reason she gives. */
+export type Suggestion = { account: string; report_line: string; why: string };
+/** An attached Excel file: its record's version, who and when, and what the page says about it (tabs and lookups, or filled rows). */
+export type FileRec = { version: number; data: { upload: number; name: string; size: number; sha256: string; tabs: number; lookups: number; rows: number }; by: string; at: string } | null;
 export type NoteRow = { name: string; accounts: number; total: string | null; unknown: number };
 export type Movement = { label: string; change: string | null; reason: string };
 export type AdjustmentRow = { id: number; selected: boolean; reference: string; kind: string; note: string; lines: { account: string; amount: string }[]; balances: boolean; net: string | null };
@@ -46,6 +50,12 @@ export type StationsRead = {
   publish_ready: boolean;
   publish_why_not: string | null;
   work_revision: number;
+  suggestions: Suggestion[];
+  files: { workbook: FileRec; income_detail: FileRec };
+  /** The reviewer's return, once the work is sent back. */
+  returned: { verdict: string; part: string; note: string; by: string; at: string } | null;
+  recipients: { name: string; received_at: string | null }[];
+  finance_lead: string | null;
 };
 
 /** ₦ with thousands grouped; a sign stays; an unknown figure is never 0. */
@@ -70,6 +80,7 @@ export function stationOf(r: Back): Station {
   const board = accountingBoard(r.work);
   const s = r.stations ?? null;
   if (board === 'publishing' || board === 'uncertain' || board === 'verified') return 'verify';
+  if (s?.returned) return 'review';
   if (board === 'reviews' && r.work.tasks.some((t) => t.can_decide || t.can_claim)) return 'review';
   if (s === null) return board === 'reviews' ? 'review' : board === 'drafting' ? 'verify' : 'lineup';
   if (!s.worked) return board === 'reviews' ? 'review' : board === 'drafting' ? 'verify' : 'lineup';

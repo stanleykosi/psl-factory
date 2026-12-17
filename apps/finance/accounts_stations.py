@@ -6,12 +6,14 @@ named in `held` and never guessed."""
 import json
 import re
 from decimal import Decimal
+from xml.etree import ElementTree
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 
+from adapters import upload_text
 from apps.core.services import add_evidence, bump, event, lock_case
 from apps.identity.services import require
 from .models import AccountsStationRecord, FinanceAdjustment, FinanceBudget
@@ -23,6 +25,9 @@ BUILT = ('lineup', 'adjustments', 'notes', 'balance', 'budget', 'breakdown')
 # who may record each station: the case action that already guards the same record elsewhere in Finance
 ACTION = {'lineup': 'finance.source', 'adjustments': 'finance.adjust', 'notes': 'finance.source', 'balance': 'finance.source',
           'budget': 'finance.budget', 'breakdown': 'finance.source', 'publish': 'document.publish'}
+# the attached files are recorded by the people who record the station they belong to
+FILES = {'workbook': 'lineup', 'income_detail': 'breakdown'}
+LOOKUP = re.compile(r'(?:[VHX]?LOOKUP|INDEX|MATCH)\s*\(', re.I)
 HELD = {
     'lineup': ['Accounting basis'],
     'adjustments': ['Allowed difference'],
@@ -64,6 +69,11 @@ def shown(record):
 def worked(work):
     """The work was lined up through these stations: only then does the factory wait for the Finance Lead's publish decision."""
     return AccountsStationRecord.objects.filter(work=work, station='lineup').exists()
+
+
+def holds_review(work):
+    """A work started at the stations keeps the Finance reviewer's task back until the accounts are sent for review."""
+    return bool(work.request.get('stations')) and not worked(work)
 
 
 def awaiting_publish(work):
@@ -154,6 +164,49 @@ def breakdown_of(data):
     return {'rows': result, 'total': total([r['amount'] for r in result]), 'moves': data.get('moves', [])}
 
 
+def suggestions_of(work, open_rows, lines):
+    """Chidi's latest suggestions for this work, for the accounts still with no report line and only on a line the mapping has."""
+    from apps.agents.accounts_writer import PROVIDER
+    from apps.agents.models import AgentRun
+    run = AgentRun.objects.filter(provider=PROVIDER, case_id=work.case_id, result__work=work.pk).order_by('-pk').first()
+    if run is None:
+        return []
+    asked = {r['account'] for r in open_rows}
+    return [{'account': r['account'], 'report_line': r['report_line'], 'why': r['why']} for r in run.result['suggestions']
+            if r['account'] in asked and r['report_line'] in lines]
+
+
+def sent_back(work):
+    """The reviewer's return, once the work is returned: who, when, their note and which part (the native review's own record)."""
+    from apps.finance.models import FinanceReview
+    from apps.workflows.models import TaskEvent
+    if work.status != 'followup_needed':
+        return None
+    event_row = (TaskEvent.objects.filter(task__kind='factory_accounting_review', task__context__work=work.pk, action='factory.accounting_review',
+                                          data__verdict__in=['return', 'reject']).order_by('-pk').first())
+    review = FinanceReview.objects.select_related('actor').filter(pk=event_row.data['native_review']).first() if event_row else None
+    if review is None:
+        return None
+    return {'verdict': review.verdict, 'part': review.purpose, 'note': review.note, 'by': review.actor.get_full_name() or review.actor.username,
+            'at': review.created_at}
+
+
+def recipients_of(work):
+    """Each person the published report goes to, with their receipt time (None until the factory has their receipt)."""
+    from apps.documents.models import Publication, PublicationReceipt
+    publication = Publication.objects.filter(factory_work=work).first()
+    if publication is None:
+        return []
+    got = dict(PublicationReceipt.objects.filter(publication=publication).values_list('recipient_id', 'created_at'))
+    from django.contrib.auth import get_user_model
+    users = get_user_model().objects.in_bulk(publication.recipient_ids)
+    return [{'name': users[pk].get_full_name() or users[pk].username, 'received_at': got.get(pk)} for pk in publication.recipient_ids if pk in users]
+
+
+def files_of(work):
+    return {slot: shown(latest(work, slot)) for slot in FILES}
+
+
 def read(actor, work, observed=None):
     source, run = mapping_of(work)
     notes, open_rows = notes_of(run)
@@ -184,6 +237,8 @@ def read(actor, work, observed=None):
         'accounting_basis': source.accounting_basis if source else None, 'period': period,
         'unmatched': open_rows, 'mapped_rows': len(run.result['rows']) if run else None,
         'report_lines': sorted({r['report_line'] for r in run.result['rows'] if r.get('report_line')}) if run else [],
+        'suggestions': suggestions_of(work, open_rows, {r['report_line'] for r in run.result['rows'] if r.get('report_line')} if run else set()),
+        'files': files_of(work), 'returned': sent_back(work), 'recipients': recipients_of(work),
         'notes': notes, 'adjustments': adjustments_of(work, source, ids) if source else [],
         'available_adjustments': list(FinanceAdjustment.objects.filter(source=source).order_by('pk').values_list('pk', flat=True)) if source else [],
         'balance': balance_of(balance) if balance else None,
@@ -239,15 +294,71 @@ def send_for_review(actor, work_id, expected_version, expected_revision, choices
     accounts = {r['account'] for r in open_rows}
     if not isinstance(choices, list) or {c.get('account') for c in choices if isinstance(c, dict)} != accounts or len(choices) != len(accounts):
         raise ValidationError('Choose a report line, or leave it open for the reviewer, for every account with no report line.')
+    asked = {x['account']: x for x in suggestions_of(work, open_rows, lines)}
     data = []
     for c in choices:
         line = c.get('report_line')
         if line is not None and line not in lines:
             raise ValidationError('Choose a report line the approved mapping already has.')
-        data.append({'account': c['account'], 'report_line': line})
-    record = put(work, case, actor, 'lineup', expected_version, {'choices': data}, open=sum(c['report_line'] is None for c in data))
+        # what Chidi suggested stays with the choice, so the reviewer sees what the person changed; the server reads it, the page does not say
+        idea = asked.get(c['account'])
+        data.append({'account': c['account'], 'report_line': line, 'suggested': idea['report_line'] if idea else None, 'why': idea['why'] if idea else None})
+    record = put(work, case, actor, 'lineup', expected_version, {'choices': data}, open=sum(c['report_line'] is None for c in data),
+                 changed=sum(c['suggested'] is not None and c['report_line'] != c['suggested'] for c in data))
     wake(work)
     return record
+
+
+def suggest(actor, work_id, expected_revision):
+    """Chidi suggests a report line for each account with no report line (an agent run the person reads; nothing is recorded by it)."""
+    from apps.agents import accounts_writer
+    from apps.workflows.models import FactoryWork
+    work = FactoryWork.objects.select_related('case').get(pk=work_id, definition=DEFINITION)
+    require(actor, work.case, ACTION['lineup'])
+    if stopped(work):
+        raise ValidationError('This work is stopped.')
+    if work.revision != expected_revision:
+        raise ValidationError('STALE_VERSION: accounting work changed; refresh the page.')
+    if worked(work):
+        raise ValidationError('These accounts were already sent for review.')
+    _, run = mapping_of(work)
+    if run is None:
+        raise ValidationError('Chidi has not finished lining up the accounts.')
+    _, open_rows = notes_of(run)
+    lines = sorted({r['report_line'] for r in run.result['rows'] if r.get('report_line')})
+    examples = [{'account': r['account'], 'report_line': r['report_line']} for r in run.result['rows'] if r.get('report_line')]
+    return accounts_writer.suggest(actor, work, open_rows, lines, examples)
+
+
+def workbook_summary(data):
+    """What the page says about an attached Excel file: its tabs, its lookup formulas and its filled rows. The file is kept as it came."""
+    ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+    sheets, _ = upload_text.excel_parts(data)
+    lookups = sum(1 for _, sheet in sheets for f in sheet.iter(ns + 'f') if LOOKUP.search(f.text or ''))
+    rows = sum(1 for _, sheet in sheets for row in sheet.iter(ns + 'row') if any(c.findtext(ns + 'v') or c.find(ns + 'is') is not None for c in row.findall(ns + 'c')))
+    return {'tabs': len(sheets), 'lookups': lookups, 'rows': rows}
+
+
+@transaction.atomic
+def attach(actor, work_id, slot, expected_version, expected_revision, file):
+    """Attach the accounts workbook (at Line up) or the income detail (at Income breakdown); attaching again replaces it as the next
+    version, and the earlier file stays in the history. The file is kept unchanged in the private store."""
+    from apps.agents.upload_views import upload_file
+    if slot not in FILES:
+        raise ValidationError('Choose the accounts workbook or the income detail.')
+    work, case = start(actor, work_id, FILES[slot])
+    if work.revision != expected_revision:
+        raise ValidationError('STALE_VERSION: accounting work changed; refresh the page.')
+    if slot == 'income_detail' and not worked(work):
+        raise ValidationError('Send the accounts for review first.')
+    if not file.name.lower().endswith('.xlsx'):
+        raise ValidationError('Attach an Excel file (.xlsx).')
+    data = file.read()
+    file.seek(0)
+    summary = workbook_summary(data)
+    upload = upload_file(actor, case, file)
+    return put(work, case, actor, slot, expected_version, {'upload': upload.pk, 'name': upload.name, 'size': upload.size, 'sha256': upload.sha256, **summary},
+               name=upload.name)
 
 
 def adjustment_rows(case, actor, source, new):
