@@ -43,7 +43,7 @@ def inputs(work):
     return value
 
 @transaction.atomic
-def start(actor,case_id,key,source_id,adjustment_ids,reference,expected):
+def start(actor,case_id,key,source_id,adjustment_ids,reference,expected,stations=False):
     from .factory import access
     case=lock_case(actor,case_id,'factory.start',expected);access(actor,case,'factory.start',DEFINITION)
     if type(source_id) is not int:raise ValidationError('Exact native accounting source identity required')
@@ -60,7 +60,8 @@ def start(actor,case_id,key,source_id,adjustment_ids,reference,expected):
         if old.actor_id!=actor.pk or old.definition!=DEFINITION or old.request_hash!=sha:raise ValidationError('IDEMPOTENCY_CONFLICT: accounting source, scope, adjustments or initiator differs')
         return old
     head=record_inputs(actor,case,payload)
-    work=Work.objects.create(case=case,actor=actor,key=key,definition=DEFINITION,request=payload,request_hash=sha,business_key=business,source_head=head)
+    # a work started at the stations keeps the reviewer's task back until the person has sent the accounts for review (accounts_stations)
+    work=Work.objects.create(case=case,actor=actor,key=key,definition=DEFINITION,request={**payload,'stations':True} if stations else payload,request_hash=sha,business_key=business,source_head=head)
     event(actor,case,'factory.started',work=work.pk,definition=DEFINITION);return work
 
 def source_for(work,allow_stale=False):
@@ -221,6 +222,8 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
         return ['ACT10'],'Observe native Finance decisions and retire superseded waits'
     pending=[r for r in state['reviews'] if not r['review']['valid']]
     if pending:
+        from apps.finance.accounts_stations import holds_review
+        if holds_review(work):return [],'Waiting for the accounts to be sent for review'
         if all(any(t.status=='open' and t.kind=='factory_accounting_review' and t.context.get('packet')==packet(work,r,value) for t in tasks) for r in pending):return [],'Required Finance decisions are waiting on current eligible reviewers'
         return ['ACT10'],'Assemble the required exact Finance decision packets'
     if any(t.status=='open' for t in tasks):return ['ACT10'],'Observe current source-owned Finance decisions'
