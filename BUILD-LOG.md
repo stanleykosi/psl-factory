@@ -6,6 +6,8 @@ Integrated the published conversation, reporting, ledger and Management accounts
 
 Updated the former staff page tests to exercise the current session APIs and domain services. Checked the actual transitions, including access withdrawn after review, corrected invoice references, source units and assignment, and return of an item for more work. The operator tests use private checkout storage and fresh processes against synthetic databases.
 
+Local merge `e96d02332` includes the published ledger, forecast and schedules work. The only manual merge was this log. Synchronized the two API and client type copies. The existing PMO screen implementation was left intact. Moved 11 additional staging folders with 34,168 hash-checked files to local recovery, bringing the total to 158. Verified all 30 retired tips, including four preserved in the history bundle.
+
 ## 16 December 2026 · Consolidate the former PMO branch on local main
 
 Compared the four PMO revisions and reconciled their 25 affected paths against the current API, staff client, background workers and migration graph. Replaced the historical design-only runner with opt-in Railway tests. Kept the original PMO migration, split out the worker, retained existing decision ownership, regenerated OpenAPI and the client types on Railway, and updated the separate Next.js handoff. Restored the original signer and time on older bid reviews.

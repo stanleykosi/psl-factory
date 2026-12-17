@@ -1,7 +1,7 @@
 {
   "local_pmo_reconciliation_20261215": {
-    "completed": "Consolidated signed document, ordinary change and emergency checks. Preserved the original PMO and assistant migrations. Merged published work through PR #393, reconnected the forecast return reader, retired 54 unused modules and kept all 532 published operations in the 534-operation contract.",
-    "current": "Local main includes the PMO and Finance changes. Railway checks use isolated PostgreSQL databases, synthetic inputs and the current Next.js production build. Shared deployments remain unchanged.",
+    "completed": "Preserved PMO document checks and assistant histories. Merged published work through c1a2964e0. Retired 54 unused modules, 30 branch references, 11 worktrees and 158 staging packages. API 1.140.0 contains 535 operations.",
+    "current": "Local main contains the combined changes. See BUILD-TESTS.md for the Railway checks and reruns. The shared applications and the designer's worktree are independent.",
     "next": "Include the empty migration join and separate PMO worker when releasing the combined revision. Obtain source permissions before comparing operational files. Preserve the independent chat checkout.",
     "evidence": "BUILD-TESTS.md records the executed checks and distinguishes isolated runs, opt-in live providers and shared service checks."
   },

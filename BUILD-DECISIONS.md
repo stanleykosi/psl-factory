@@ -2,13 +2,15 @@
 
 ## 17 December 2026 · Preserve both PMO and assistant histories
 
-Use the contract produced by the combined Django route table. The published Finance work through PR #393 has 532 operations. The two additional operations accept ordinary and emergency documents for comparison. The combined revision uses `1.139.0` and preserves the published fields and decisions. Keep both generated handoff copies together with the screen map.
+Use the contract produced by the combined Django route table. The published Finance work at `c1a2964e0` has 533 operations. The two additional operations accept ordinary and emergency documents for comparison. The combined revision uses `1.140.0` and preserves the published fields and decisions. Keep both generated handoff copies together with the screen map.
 
 Use a single observation for related reads of work and validation status. Check access to a validation receipt inside the locked export before calculating its status. Display active Planning work and costing context only when the current reader may see it. Keep the forecast history reader because a returned forecast needs its original decision and current authority checked. Replacing the old forms does not grant access to another person's private work.
 
 Test policy impact through the authenticated Setup API. Test restricted pilot choices through the current planning, approval, ledger and recognition services. This removes an unused form dependency while keeping checks for wrong evidence, revoked grants and excluded records. A fixture that changes provider settings must restore the complete previous environment in reverse order on exit.
 
 Keep document upload recovery separate from approval authority. An acknowledged save followed by a failed refresh must still be described as saved. A lost response leaves the upload unconfirmed. Scope the hold to that work and document version and retain it when the panel is opened again. The shared write lock stores only the recovery message. A fresh read resolves the hold without resending the file.
+
+Use the existing role checks for the PMO comparisons. A shared review record can be visible to its Finance, CEO or CTO reviewer without giving that reviewer an unrelated department's work. Keep test coverage for access boundaries, decisions, duplicate effects and record recovery. Retire superseded form expectations and hard-coded version assertions. Coordinate screen changes with the design engineer.
 
 Read-only inspection showed that design had already applied the PMO document migration and both assistant migrations. Production had applied only the assistant migrations. Preserve the original `agents.0026_pmo_document_check` and both assistant identifiers. The empty `0028_merge_pmo_and_conversations` joins their histories. This avoids a second table creation on design and adds the missing table on a production-shaped database. Declare the staff-role dependency used by the leadership SQL on new installations.
 
