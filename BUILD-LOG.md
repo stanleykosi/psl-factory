@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance chat latency
 
+Removed a separate 41-query billing scan from new month-close reads. Selected reports can use prefetched observations in the same workspace.
+
 Measured the November close from the Finance Lead in-app browser, then removed the extra model round trips on direct readiness reads. Project invoice follow-ups can start with authorised evidence.
 
 ## 18 December 2026 · Fixed assets and Schedules, end-to-end test fixes

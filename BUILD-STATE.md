@@ -2,7 +2,7 @@
 
 ## 17 December 2026 · Finance chat latency
 
-Dated month-close readiness uses the existing four-report pack and current invoice readiness. QuickBooks prefetch is bounded and runs after commit.
+Dated month-close readiness uses the existing four-report pack. Current invoice opportunities stay in billing. QuickBooks prefetch is bounded and runs after commit.
 
 ## 17 December 2026 · GitHub check time
 

@@ -79,6 +79,7 @@ def _rows(actor, case, month):
 
 def current(conversation, case, state):
     # Progress may advance between turns. Check access to both current and earlier source sets.
+    # Older saved replies include billing opportunities and still require revalidation.
     if 'billing' in state and state['billing'] != _billing(conversation):
         return False
     for item in state['pack_rows']:
@@ -236,13 +237,6 @@ def handle(conversation, question, previous, key):
     reply = _show(case, month, rows, key)
     if overview and conversation.scope == 'department':
         from . import chat_books
-        billing = _billing(conversation)
-        if billing['items'] or billing['partial']:
-            reply.state['billing'] = billing
-            more = ' · partial list' if billing['partial'] else ''
-            reply.answer += '\n\nReady for invoice preparation' + more
-            for stage in billing['items']:
-                reply.answer += '\n- ' + stage
         if any(row['gaps'] for row in rows):
             reply.answer += '\n\nI can also prepare a private draft with gaps marked. Which report should I open?'
         chat_books.warm_close(conversation, month)

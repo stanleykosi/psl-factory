@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance chat latency
 
+First revision passed 132 focused Railway checks. Production in-app browser downloaded four incomplete drafts, cancelled a billing proposal and traced an existing payment. Close took 1.75 seconds in-thread and 2.72–5.16 seconds on opening.
+
 Baseline production close took 11.15 seconds in the browser and 6.33 seconds from creation to finish on Railway. The prior replay took 9.33 seconds, so the stricter target is 1.87 seconds.
 
 ## 17 December 2026 · GitHub check time

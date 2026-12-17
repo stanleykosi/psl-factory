@@ -231,6 +231,7 @@ class DialogueChatTests(TestCase):
             self.assertEqual(card['status'], 'answered')
             state = AssistantTurn.objects.get(pk=card['id']).operation['state']
             self.assertEqual(state['stage'], 'pack')
+            self.assertNotIn('billing', state)
             self.assertEqual([row['period'] for row in state['pack_rows']], ['2026-11'] * 3 + ['2026-12'])
             self.assertIn('Staff costs', card['answer'])
         self.assertEqual(ReportPreparation.objects.count(), before)

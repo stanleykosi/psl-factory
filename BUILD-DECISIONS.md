@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Finance chat latency
 
+Dated close checks exclude unrelated current billing opportunities. Older answers retain their billing access checks.
+
 Keep analytical questions in the model loop. Return the live close checklist directly for dated status reads, with separate explicit confirmation before any jobs. Reuse only short-lived permission-scoped QuickBooks evidence.
 
 ## 17 December 2026 · GitHub check time
