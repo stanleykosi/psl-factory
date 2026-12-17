@@ -27,6 +27,7 @@ export const TEXT = {
   loading: 'This page can’t be changed until it has finished loading.',
   locked: 'Check the page before trying again.',
   noEvidence: 'No evidence is on file for this work yet.',
+  ownRecord: 'The forecast’s own calculation is kept as the record for this decision.',
   evidenceFailed: 'We couldn’t load the evidence on file.',
   evidenceLoading: 'Loading the evidence on file…',
   groupNotSent: 'Sending this for review does not send anything to the group.',
@@ -110,7 +111,9 @@ export function leaveUnmatchedCommand(f: LiveForecast, ctx: { workId: number }, 
 // ---- what each form sends (the inputs; the descriptor adds the action, the tokens and the ids the read supplies) ----
 
 export const reviewInputs = (v: { role: string; verdict: string; evidence: string; note: string }, group: boolean) =>
-  group ? { role: v.role, verdict: v.verdict, reason: v.note } : { role: v.role, verdict: v.verdict, evidence_id: recordId(v.evidence), reason: v.note };
+  group || v.evidence === ''
+    ? { role: v.role, verdict: v.verdict, reason: v.note }
+    : { role: v.role, verdict: v.verdict, evidence_id: recordId(v.evidence), reason: v.note };
 export const matchInputs = (v: { itemKey: string; actual: string; amount: string; evidence: string }, operationKey: string) => ({
   item_key: v.itemKey,
   actual_id: recordId(v.actual),
@@ -186,9 +189,9 @@ export const choiceLabel = (c: { id: number; version: number; kind: string }) =>
 export const noteHeld = (note: string) => (note.trim() === '' ? 'Write a note first.' : note.length > NOTE_LIMIT ? `The note is over ${NOTE_LIMIT} characters.` : null);
 export const reasonHeld = (reason: string) => (reason.trim() === '' ? 'Say why first.' : reason.length > REASON_LIMIT ? `The reason is over ${REASON_LIMIT} characters.` : null);
 
-export function reviewHeld(v: { role: string; evidence: string; note: string }, group: boolean): string | null {
+// The evidence is optional: with none chosen, the server keeps the forecast's own calculation as the record the decision rests on.
+export function reviewHeld(v: { role: string; evidence: string; note: string }): string | null {
   if (v.role === '') return 'Choose the role you are reviewing as.';
-  if (!group && v.evidence === '') return 'Choose the evidence this rests on.';
   return noteHeld(v.note);
 }
 

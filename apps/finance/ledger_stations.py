@@ -288,7 +288,15 @@ def agreed(diff):
     return all(v is not None and Decimal(v) == 0 for v in diff.values())
 
 
-def accept_held(file, decision, diff):
+def unbalanced(totals, mine):
+    """How far debits are from credits, in the file's own totals and in Chidi's sums (None where both agree or a figure is unknown)."""
+    for side in (totals, mine):
+        if side['debit'] is not None and side['credit'] is not None and Decimal(side['debit']) != Decimal(side['credit']):
+            return str(Decimal(side['debit']) - Decimal(side['credit']))
+    return None
+
+
+def accept_held(file, decision, diff, totals=None, mine=None):
     if file is None:
         return 'Add the trial balance first.'
     if decision and decision.payload['kind'] == 'new_export':
@@ -297,6 +305,9 @@ def accept_held(file, decision, diff):
         return 'The file has no total line to check Chidi’s sum against.'
     if not agreed(diff):
         return 'The totals don’t agree. PSL to confirm who may accept a difference; no limit is set.'
+    gap = unbalanced(totals, mine) if totals and mine else None
+    if gap is not None:
+        return f'Debits and credits differ by {gap}. A trial balance must balance. PSL to confirm who may accept a difference; no limit is set.'
     return None
 
 
@@ -424,7 +435,7 @@ def accept_trial_balance(actor, work, case_revision):
     if accept is not None:
         raise ValidationError('This trial balance is already accepted.')
     _, skip, mine, totals, diff = trial_figures(file, decision) if file else (None, set(), None, None, {})
-    held = accept_held(file, decision, diff)
+    held = accept_held(file, decision, diff, totals, mine)
     if held:
         raise ValidationError(held)
     return _record(actor, work, 'trial_accept', {'file': file.pk, 'sha256': file.payload['sha256'], 'left_out_by_decision': sorted(skip), 'debit': mine['debit'], 'credit': mine['credit']})

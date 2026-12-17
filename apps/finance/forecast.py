@@ -1,8 +1,9 @@
 """Versioned forecast assumptions and actual reconciliation; never money execution."""
-import json,re
+import hashlib,json,re
 from decimal import Decimal,localcontext
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 from apps.core.read_observation import observed_fact
 from apps.core.services import lock_case,event,bump
@@ -328,6 +329,17 @@ def review_snapshot(run):
         'review_kind':'continuation_of_uncertain_expectation' if run.result['continuation'] else 'forecast_expectation',
         'item_provenance':run.manifest['item_provenance'],'review_is_fresh_support':False}
 
+def own_record(actor,case,run):
+    """The forecast's own calculation as the record a review rests on, kept once per exact result; no one has to make it by hand."""
+    from apps.core.models import Evidence
+    body=json.dumps({'forecast_run':run.pk,'scenario':run.scenario.reference,'revision':run.scenario.number,'status':run.result['status'],'sha256':run.sha256},sort_keys=True)
+    sha=hashlib.sha256(body.encode()).hexdigest()
+    found=Evidence.objects.filter(case=case,kind='forecast_review',sha256=sha).order_by('pk').first()
+    if found:return found
+    version=(Evidence.objects.filter(case=case,kind='forecast_review').aggregate(v=Max('version'))['v'] or 0)+1
+    record=Evidence.objects.create(case=case,kind='forecast_review',version=version,body=body,source='psl:forecast-run/'+str(run.pk),sha256=sha,created_by=actor)
+    event(actor,case,'evidence.added',evidence=record.pk,kind='forecast_review',version=version,sha256=sha);return record
+
 @transaction.atomic
 def review(actor,case_id,run_id,role,verdict,evidence_id,reason,expected):
     case=lock_case(actor,case_id,'finance.forecast.review',expected);list(Grant.objects.select_for_update().filter(case=case));run=exact(case,ForecastRun,run_id);note(reason)
@@ -338,7 +350,7 @@ def review(actor,case_id,run_id,role,verdict,evidence_id,reason,expected):
     if verdict=='approve':
         from .coordinator_operations_cash import receive_forecast_sources
         receive_forecast_sources(run,actor)
-    r=ForecastReview.objects.create(run=run,snapshot=snapshot,role=role,verdict=verdict,authority=authority,evidence=subject(case,evidence_id,'forecast_review'),reason=reason,actor=actor)
+    r=ForecastReview.objects.create(run=run,snapshot=snapshot,role=role,verdict=verdict,authority=authority,evidence=subject(case,evidence_id,'forecast_review') if evidence_id is not None else own_record(actor,case,run),reason=reason,actor=actor)
     event(actor,case,'forecast.reviewed',review=r.pk,run=run.pk,verdict=verdict);bump(case);return r
 
 def review_authority_matches(current, recorded):

@@ -73,7 +73,7 @@ def _trial(work):
             'suspects': [{**s} for s in read['suspects']],
             'decision': None if decision is None else {'kind': decision.payload['kind'], 'row': decision.payload['row'], 'by': stations.name(decision.actor), 'at': decision.created_at},
             'accepted': None if accept is None else {'by': stations.name(accept.actor), 'at': accept.created_at},
-            'held': None if accept is not None else stations.accept_held(file, decision, diff)}
+            'held': None if accept is not None else stations.accept_held(file, decision, diff, totals, mine)}
 
 
 def _units(work):

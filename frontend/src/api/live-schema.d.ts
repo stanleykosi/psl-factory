@@ -24947,7 +24947,7 @@ export interface operations {
                     role: "HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team";
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject";
-                    evidence_id: number;
+                    evidence_id?: number;
                     reason: string;
                 } | {
                     /** @constant */

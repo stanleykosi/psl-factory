@@ -74,14 +74,16 @@ describe('review (AC1, AC3, AC5, AC6)', () => {
     expect(byId(group, IDS.groupReview).body(reviewInputs({ role: 'Finance', verdict: 'return', evidence: '88', note: 'n' }, true))).toEqual({ action: 'group_review', expected_revision: 7, case_revision: 12, scenario_id: 3, version_id: 51, role: 'Finance', verdict: 'return', reason: 'n' });
   });
   it('an empty or whitespace note keeps all three verdicts off; the note goes verbatim', () => {
-    for (const note of ['', '   ', '\n']) expect(reviewHeld({ role: 'Finance', evidence: '88', note }, false)).toBeTruthy();
-    expect(reviewHeld({ role: 'Finance', evidence: '88', note: ' ok ' }, false)).toBeNull();
+    for (const note of ['', '   ', '\n']) expect(reviewHeld({ role: 'Finance', evidence: '88', note })).toBeTruthy();
+    expect(reviewHeld({ role: 'Finance', evidence: '88', note: ' ok ' })).toBeNull();
     expect(reviewInputs({ role: 'Finance', verdict: 'approve', evidence: '88', note: ' ok ' }, false).reason).toBe(' ok ');
   });
-  it('nothing is preselected: no role or no evidence keeps it off (a group version needs no evidence)', () => {
-    expect(reviewHeld({ role: '', evidence: '88', note: 'n' }, false)).toBeTruthy();
-    expect(reviewHeld({ role: 'Finance', evidence: '', note: 'n' }, false)).toBeTruthy();
-    expect(reviewHeld({ role: 'Finance', evidence: '', note: 'n' }, true)).toBeNull();
+  it('nothing is preselected: no role keeps it off; the evidence is optional (the forecast’s own record stands when none is chosen)', () => {
+    expect(reviewHeld({ role: '', evidence: '88', note: 'n' })).toBeTruthy();
+    expect(reviewHeld({ role: 'Finance', evidence: '', note: 'n' })).toBeNull();
+  });
+  it('sends no evidence id when none is chosen', () => {
+    expect(reviewInputs({ role: 'Finance', verdict: 'approve', evidence: '', note: 'ok' }, false)).toEqual({ role: 'Finance', verdict: 'approve', reason: 'ok' });
   });
 });
 

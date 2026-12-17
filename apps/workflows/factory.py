@@ -31,6 +31,9 @@ def access(actor,case,action='factory.read',envelope='pmo-finance/v1'):
     if action=='factory.execute' and envelope in ('finance-bu/v1','finance-payroll/v1'):
         # A department lead's execute action never opens these two: their private reads stay with the named readers.
         require(actor,case,'bu.private.read' if envelope=='finance-bu/v1' else 'payroll.private.read')
+    if envelope=='finance-bu/v1' and action=='factory.read':
+        from .factory_bu import recipient_read
+        if recipient_read(actor,case):return
     for key in ['case.read',definition(envelope)['read'],action]:
         if envelope == 'pmo-leadership-report/v1' and key == 'report.read':
             from apps.pmo.leadership_project_scope import require_report

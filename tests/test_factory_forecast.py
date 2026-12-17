@@ -336,6 +336,38 @@ class ForecastFactoryTests(TestCase):
         jobs = factory_api.read(self, url)['jobs']
         self.assertIn(receipt.pk, [pk for job in jobs for pk in job['receipt_ids']])
 
+    def test_the_review_needs_no_hand_made_record_the_forecasts_own_calculation_is_kept(self):
+        self.start();self.advance();r=service.calculation(self.work,self.actor)
+        self.client.force_login(self.actor)
+        url = f'work/{self.work.pk}/forecast'
+        self.assertFalse(self.case.evidence.filter(kind='forecast_review').exists())
+        command = {'action': 'review', **factory_api.versions(self.work), 'scenario_id': self.scenario.pk,
+                   'run_id': r.pk, 'role': 'Finance', 'verdict': 'return', 'reason': 'Look at the second month again'}
+        factory_api.send(self, url, command, status=201)
+        kept = ForecastReview.objects.get(run=r)
+        self.assertEqual((kept.evidence.kind, kept.verdict), ('forecast_review', 'return'))
+        self.assertEqual(json.loads(kept.evidence.body)['sha256'], r.sha256)
+        # the same calculation reviewed again keeps the one record
+        again = {**command, **factory_api.versions(self.work), 'verdict': 'approve', 'reason': 'Second month checked'}
+        factory_api.send(self, url, again, status=201)
+        self.assertEqual(self.case.evidence.filter(kind='forecast_review').count(), 1)
+        self.assertEqual(ForecastReview.objects.filter(run=r).count(), 2)
+
+    def test_the_preparer_cannot_approve_their_own_forecast_when_the_policy_asks_for_another_reviewer(self):
+        from tests.forecast_helpers import policy as activate_policy
+        from apps.policy.services import reference_values, resolve
+        self.start();self.advance();r=service.calculation(self.work,self.actor)
+        matrix=reference_values(resolve('D05.decision_action_matrix',self.case).configuration)[0]
+        for entry in matrix['finance']:entry['allow_preparer_review']=False
+        activate_policy(self.actor,self.case,'D05.decision_action_matrix',matrix)
+        self.assertEqual(r.actor_id,self.actor.pk)
+        self.client.force_login(self.actor)
+        url = f'work/{self.work.pk}/forecast'
+        command = {'action': 'review', **factory_api.versions(self.work), 'scenario_id': self.scenario.pk,
+                   'run_id': r.pk, 'role': 'Finance', 'verdict': 'approve', 'reason': 'Approving my own forecast'}
+        factory_api.send(self, url, command, status=403)
+        self.assertFalse(ForecastReview.objects.filter(run=r).exists())
+
     def test_database_rejects_audited_but_inexact_source_inventory(self):
         from apps.core.services import add_evidence,event
         self.start()
