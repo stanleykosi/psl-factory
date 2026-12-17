@@ -21,6 +21,7 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
       full: ${{ steps.changed.outputs.full }}
     steps:
       - uses: actions/checkout@v4
@@ -44,11 +45,18 @@ jobs:
             fi
           fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
+      - id: plan
+        if: steps.changed.outputs.full == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/runner_plan.py frontend
 
   checks:
     needs: scope
     if: needs.scope.outputs.full == 'true'
-    # One runner leaves room for two simultaneous migration checks.
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -60,7 +68,7 @@ jobs:
           POSTGRES_DB: psl
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U psl" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U psl" --health-interval 1s --health-timeout 5s --health-retries 100
     env:
       PGDATABASE: psl
       PGUSER: psl
@@ -82,6 +90,7 @@ jobs:
           fetch-depth: 0  # tests/mock-contract.test.ts diffs fixtures against an older commit
 
       - uses: actions/setup-python@v5
+        if: matrix.task == 'build' || matrix.task == 'all'
         with:
           python-version: '3.13'
           cache: pip
@@ -89,8 +98,10 @@ jobs:
             requirements.lock
             requirements.deploy.txt
       - name: backend · install
+        if: matrix.task == 'build' || matrix.task == 'all'
         run: pip install -r requirements.lock -r requirements.deploy.txt  # as the Dockerfile does
       - name: backend · django system check
+        if: matrix.task == 'build' || matrix.task == 'all'
         run: python manage.py check
 
       - uses: actions/setup-node@v4
@@ -102,6 +113,7 @@ jobs:
         working-directory: frontend
         run: npm ci --prefer-offline --no-audit --no-fund
       - name: frontend · lint and typecheck
+        if: matrix.task == 'build' || matrix.task == 'all'
         working-directory: frontend
         run: |
           npm run lint &
@@ -111,8 +123,17 @@ jobs:
           wait "$lint" || result=$?
           exit "$result"
       - name: frontend · unit tests
+        if: matrix.task != 'build'
+        env:
+          TASK: ${{ matrix.task }}
         working-directory: frontend
-        run: npm test -- --maxWorkers=4
+        run: |
+          if [[ "$TASK" == all ]]; then
+            npm test -- --maxWorkers=4
+          else
+            npm test -- --shard="$TASK"
+          fi
       - name: frontend · build
+        if: matrix.task == 'build' || matrix.task == 'all'
         working-directory: frontend
         run: npm run build

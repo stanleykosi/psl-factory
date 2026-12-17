@@ -6,7 +6,7 @@ Time cold openings independently of follow-ups after separating current billing 
 
 Compare browser and server timings for each Finance line. Preserve approval boundaries and distinguish the QuickBooks ledger from evidence supplied separately.
 
-For a concurrency benchmark dispatch both workflows on two independent refs. Measure creation to completion including scope and queue time. Check for “Clean installation and upgrade agree.” in the Upgrade and document workflows group when replaying an appended migration against a cached parent. The ten-job layout is sized for two simultaneous checks. More contenders and cold installs can exceed the 7m39s target. Avoid dropping test selectors to improve timings.
+The scheduling inputs are the SUITES list in backend-checks.yml and measured worker seconds in .github/scripts/suite-seconds.json. Add tests to SUITES even if no timings exist. Unknown weights default to 20 seconds. Verify the scope logs for each workflow, time both checks from event creation and look for “Clean installation and upgrade agree.” in backend group 1 for a compatible append. Run two branches together and a separate solo push. The 7m39s target includes queueing. Runner availability, cold installs and pushes arriving after allocation can affect it.
 
 Keep the GitHub workflows, .github/scripts and tests/ci_runner.py together. Appended migrations use the exact parent cache and an independent fresh installation. If comparison fails, inspect both schema dumps and migration history before changing the check. An unavailable parent snapshot requires clean setup. Railway waits for GitHub checks.
 

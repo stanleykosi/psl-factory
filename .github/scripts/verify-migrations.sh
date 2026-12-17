@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# This job is independent of the workflow test jobs. Always exercise a clean install.
+# Use independent databases alongside the workflow tests. Always exercise a clean install.
 set -euo pipefail
 pg() { docker exec -i "$PG_CONTAINER" "$@"; }
 prepare() {
-  PGDATABASE=$1 python manage.py migrate --noinput --verbosity 0
+  # Django constructs hundreds of temporary historical model registries.
+  # Collect cycles less frequently during replay, never disable collection.
+  PGDATABASE=$1 python -c 'import gc, runpy; gc.set_threshold(50000); runpy.run_path("manage.py", run_name="__main__")' migrate --noinput --verbosity 0
   PGDATABASE=$1 python manage.py migrate --check
 }
 snapshot() {

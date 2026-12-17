@@ -6,13 +6,13 @@ import json
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
-from jsonschema import Draft202012Validator, FormatChecker
 from apps.core.models import Evidence
 from apps.core.read_observation import is_observing, observed_value
 from apps.core.services import lock_case, event
 from apps.identity.services import require
 from .models import Configuration, PolicyState, RegisteredReference
-from .registry import components, envelope_schema, dependencies
+from .envelope_validation import envelope_errors
+from .registry import components, dependencies
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ def _observed_list(case_id, values, budget):
 
 
 def validate_envelope(case, envelope, runtime=False, *, budget=None):
-    errors = sorted(Draft202012Validator(envelope_schema(), format_checker=FormatChecker()).iter_errors(envelope), key=lambda e: str(e.path))
+    errors = sorted(envelope_errors(envelope), key=lambda e: str(e.path))
     if errors:
         raise ValidationError([f'{list(e.path)}: {e.message}' for e in errors])
     component = components()[envelope['component_id']]
@@ -322,20 +322,27 @@ def transition(actor, config_id, state):
 
 
 def _resolution_candidate(component, case):
-    """Select from local revision metadata before loading the chosen envelope."""
-    versions = Configuration.objects.filter(case=case, component=component).only(
-        'id', 'case_id', 'component', 'revision').order_by('-revision')
-    candidate = None
-    if is_observing():
-        from django.db.models import OuterRef, Subquery
-
-        latest = PolicyState.objects.filter(configuration_id=OuterRef('pk')).order_by('-pk').values('state')[:1]
-        versions = versions.annotate(observed_state=Subquery(latest))
-    for config in versions.iterator(chunk_size=100):
-        # Keep the exhaustive state pass, including failures in older history.
-        state = _latest_state(config)
-        if state in ['active', 'revoked', 'superseded'] and candidate is None:
-            candidate = config
+    """Read one metadata row. Missing history outranks even a newer active revision."""
+    # Inspect the latest state of EVERY revision before filtering. Applying
+    # the state filter inside the lateral join could resurrect a revoked rule.
+    rows = Configuration.objects.raw("""
+        SELECT c.id, c.case_id, c.component, c.revision, latest.state AS observed_state
+        FROM policy_configuration c
+        LEFT JOIN LATERAL (
+            SELECT s.state FROM policy_policystate s
+            WHERE s.configuration_id = c.id ORDER BY s.id DESC LIMIT 1
+        ) latest ON true
+        WHERE c.case_id = %s AND c.component = %s
+          AND (latest.state IS NULL OR latest.state IN ('active', 'revoked', 'superseded'))
+        ORDER BY (latest.state IS NULL) DESC, c.revision DESC LIMIT 1
+    """, [case.pk, component])
+    candidate = next(iter(rows), None)
+    if candidate is not None:
+        if candidate.observed_state is None:
+            raise ValidationError('A configuration revision is missing its state.')
+        if not is_observing():
+            # Commands must re-read the winning state at the point of use.
+            del candidate.observed_state
     return candidate
 
 

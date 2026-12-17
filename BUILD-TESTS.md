@@ -8,6 +8,8 @@ Baseline production close took 11.15 seconds in the browser and 6.33 seconds fro
 
 ## 17 December 2026 · GitHub check time
 
+Dynamic matrix, real simultaneous push events at 18:56:46 UTC, 17 Dec. Both branches replayed Finance migration 0102 from ca09252a6 against isolated PostgreSQL. Backend 50132074841 and 50132074536 passed in 451s and 453s. Each ran 1,622 Django tests across nine groups, retained all 182 selectors, passed four scheduler checks and logged matching clean and upgraded databases. Frontend 50132074869 and 50132074502 passed in 345s and 267s. End-to-end reductions against 2,299s were 80.4% and 80.3%. The benchmark added a temporary push branch filter only. Earlier paired trials took 525/512s, 462/537s and 473/494s. Initial solo push 50126877363 and 50126877432 took 426s and 202s before final tuning. This measures observed elapsed time including queues, not a latency guarantee.
+
 Final overlapping migration 0102 replays. Backend 50075487191 and 50075615010 passed in 8m55s and 8m56s including queue time. Both logs confirm matching clean and upgraded databases. All 182 selectors preserved. Frontend 50075607542 and 50075703747 passed in 6m42s and 5m17s. Last backend jobs started within 37s and 44s of workflow creation. The slower full run saved 76.7% against 38m19s and missed the 7m39s target by 77s.
 
 Concurrent migration 0102 replays against ca09252a6, GitHub Actions. Backend 50071872433 and 50071874979 passed in 9m16s and 8m38s, including migration verification and all 182 test selections. Frontend 50071883042 and 50071884346 passed in 8m17s and 8m22s. All 20 test jobs started within 50 seconds. Earlier run 50069798399 exposed a time-dependent XLSX digest mismatch. The retry now uses one byte stream for two uploads.

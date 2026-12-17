@@ -15,5 +15,13 @@ while IFS=$'\t' read -r status file; do
   [[ "$status" == A && "$file" =~ ^apps/[a-zA-Z0-9_]+/migrations/[0-9]+_[a-zA-Z0-9_]+\.py$ ]] || exit 0
 done <<< "$changes"
 mkdir .previous-schema
-git archive "$base" -- "${inputs[@]}" | tar -x -C .previous-schema
+# In a partial clone, archive can fetch unrelated blobs as it walks the tree.
+# Read the parent through a disposable index and materialize only hash inputs.
+(
+  export GIT_INDEX_FILE="$(mktemp -d)/parent.index"
+  trap 'rm -f "$GIT_INDEX_FILE"; rmdir "$(dirname "$GIT_INDEX_FILE")"' EXIT
+  git -c core.sparseCheckout=false read-tree "$base"
+  git ls-files -z -- "${inputs[@]}" |
+    git checkout-index --ignore-skip-worktree-bits --prefix=.previous-schema/ -z --stdin
+)
 echo 'append=true' >> "$GITHUB_OUTPUT"
