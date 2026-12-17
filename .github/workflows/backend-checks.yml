@@ -12,11 +12,178 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.changed.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Unknown bases, multi-commit pushes without a local base, and dispatches run everything.
+          full=true
+          if [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             git diff --quiet --no-renames "$BEFORE" HEAD -- . ':(exclude)docs/runbooks/*.md' ':(exclude)BUILD-*.md' ':(exclude)HANDOFF.md'; then
+            # A docs push must never allow an unchecked or failing parent into Railway.
+            if gh api "repos/$GITHUB_REPOSITORY/actions/workflows/backend-checks.yml/runs?branch=main&event=push&head_sha=$BEFORE" \
+              --jq '.workflow_runs[0].conclusion' | grep -qx success; then
+              full=false
+            fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+
   backend:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    name: backend · ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: Contracts and preparation
+            suites: >-
+              tests.test_factory_api.ContractTests tests.test_phase0_hardening
+              tests.test_phase1_hardening tests.test_phase2_hardening
+              tests.test_railway_worker tests.test_pmo_document_checks
+              tests.test_upload_text tests.test_organisation_templates
+              tests.test_preparation_handoff tests.test_issue_workbook_template
+              tests.test_contract_support tests.test_pmo_meeting_trackers
+              tests.test_finance_lead_guards
+              tests.test_finance_lead_invoice_permissions
+          - group: Finance outputs and project integration
+            suites: >-
+              tests.test_report_editions tests.test_finance_generation
+              tests.test_finance_report_ledger tests.test_receivable_comparison
+              tests.test_finance_invoice_panels tests.test_invoice_document_api
+              tests.test_finance_preparation tests.test_finance_service_links
+              tests.test_specialist_reliability.SpecialistEvidenceTests tests.test_specialist_coordination.CoordinatorBoundaries
+              tests.test_pm_projects tests.test_intuit_connection
+              tests.test_chat_line_invoice_state tests.test_chat_line_invoice_summary
+              tests.test_invoicing_flow
+          - group: Invoices and receipts
+            suites: >-
+              tests.test_lines_11_to_18_e2e
+              tests.test_finance_usage_start tests.test_bank_receipt_capture.BankReceiptCaptureTests.test_invited_finance_lead_has_a_payment_route_and_can_complete_each_step
+              tests.test_finance_milestone_no_review tests.test_psl_invoice_rules
+              tests.test_invoice_stations
+          - group: Staff-API
+            suites: >-
+              tests.test_factory_api tests.test_api_only_surface
+              tests.test_factory_error_pages tests.test_frontend_connection
+              tests.test_factory_progress tests.test_factory_coverage
+              tests.test_recovery_surface tests.test_ui_layout
+              tests.test_assistant_links tests.test_assistant_bu_aggregate
+              tests.test_payroll_identity tests.test_quickbooks_native_link
+              tests.test_quickbooks_mcp_native tests.test_invoice_processing_seed
+              tests.test_invoice_recipient_stale tests.test_invoice_walkthrough_stations
+          - group: Navigation and permissions
+            suites: >-
+              tests.test_design_consolidation tests.test_factory_console
+              tests.test_bid_sharing tests.test_agent_data
+              tests.test_agent_source_visibility tests.test_role_scoped_work
+              tests.test_staff_access_api tests.test_chat_line_escalations
+              tests.test_role_guard tests.test_role_eligibility
+          - group: Ledger and sales
+            suites: >-
+              tests.test_factory_ledger tests.test_factory_ledger_observation_proof
+              tests.test_ledger_sales tests.test_chat_ledger_sales
+              tests.test_chat_ledger_corrections tests.test_chat_report_corrections
+              tests.test_chat_upload_corrections tests.test_chat_template_check
+              tests.test_chat_template_workbook tests.test_chat_quickbooks_close
+              tests.test_chat_ledger_pages
+              tests.test_finance_stations
+          - group: Ledger recovery and project controls
+            suites: >-
+              tests.test_ledger_agents tests.test_ledger_operations
+              tests.test_ledger_resolution tests.test_ledger_review_preview
+              tests.test_chat_service_activity tests.test_chat_invoice_reminders
+              tests.test_chat_report_ledger tests.test_chat_ledger_freshness
+              tests.test_chat_report_history tests.test_chat_line_plan
+              tests.test_chat_line_followups tests.test_chat_line_reports
+              tests.test_chat_line_workbook tests.test_chat_line_chasing
+          - group: Signed documents
+            suites: >-
+              tests.test_commercial_response_http tests.test_commercial_client_response
+              tests.test_commercial_signatures tests.test_commercial_rework
+              tests.test_independent_commercial_recording tests.test_factory_commercial
+          - group: Changes and minutes
+            suites: >-
+              tests.test_commercial_changes tests.test_factory_change
+              tests.test_request_a_change tests.test_factory_emergency
+              tests.test_factory_minutes tests.test_factory_minutes_console
+              tests.test_minutes_line tests.test_minutes_transcript
+              tests.test_delayed_minutes_receipt tests.test_minutes_reporting
+              tests.test_policy_scopes
+          - group: Statement of work
+            suites: >-
+              tests.test_psl_sow tests.test_pmo_schema_upgrade
+              tests.test_issues tests.test_project_issue_register
+              tests.test_lines_by_role tests.test_bank_receipt_capture
+              tests.test_specialist_loop.SpecialistLoopTests.test_invoice_has_one_exact_scoped_retry_without_approving_or_losing_source_focus
+              tests.test_specialist_loop.SpecialistLoopTests.test_conflict_review_is_fenced_and_does_not_approve
+          - group: Bids and recovery
+            suites: >-
+              tests.test_factory_rfp tests.test_factory_rfp_console_flow
+              tests.test_factory_rfp_canceled_publication tests.test_factory_rfp_worker_expiry
+              tests.test_factory_rfp_recovery tests.test_factory_rfp_operator_recovery
+          - group: Pricing and finance journeys
+            suites: >-
+              tests.test_rfp tests.test_factory_rfp_pricing
+              tests.test_factory_rfp_outcome_console tests.test_factory_rfp_historical_outcome
+              tests.test_rfp_submission_pack tests.test_rfp_source_branches
+              tests.test_rfp_outcome_policy tests.test_chat_dialogue
+              tests.test_chat_finance_proposals tests.test_chat_accounting_journey
+              tests.test_chat_asset_journey tests.test_chat_forecast_journey
+              tests.test_chat_station_records
+          - group: History and permissions
+            suites: >-
+              tests.test_assistant_history tests.test_department_assistant
+              tests.test_assistant_payroll_aggregate tests.test_assistant_payroll_aggregate_walkthrough
+              tests.test_chat_briefing_queue tests.test_listed_row_cache
+              tests.test_project_directory tests.test_project_directory_seed
+              tests.test_design_alerts tests.test_shared_workbench
+              tests.test_chat_delivery_reassessment tests.test_factory_delivery
+              tests.test_delivery_queue_reads tests.test_minutes_queue_reads
+          - group: Finance
+            suites: >-
+              tests.test_chat_operations tests.test_chat_reports
+              tests.test_chat_finance_desk tests.test_chat_finance_readings
+              tests.test_chat_accounting tests.test_report_balance_dates
+              tests.test_quickbooks_online tests.test_assistant_open_conversation
+              tests.test_chat_report_register tests.test_finance_register
+              tests.test_chat_files tests.test_chat_overdue
+              tests.test_chat_questions tests.test_chat_payments
+              tests.test_chat_invoice_readiness tests.test_chat_finance_phrasing
+              tests.test_chat_issue_overview tests.test_chat_count_recovery
+              tests.test_chat_lines
+          - group: Workflows
+            suites: >-
+              tests.test_chat_processes
+              tests.test_chat_line_stations tests.test_chat_line_responses
+              tests.test_chat_line_sow tests.test_chat_line_retrospective
+          - group: Handoffs
+            suites: >-
+              tests.test_chat_line_recovery tests.test_chat_line_support
+              tests.test_chat_line_bid_intake tests.test_chat_line_bid_answers
+              tests.test_chat_line_bid_prices tests.test_chat_line_bid_delivery
+              tests.test_chat_line_bid_reader tests.test_chat_line_notes
+              tests.test_chat_line_pmo_requests tests.test_chat_release_preview
+          - group: Billing and payment
+            suites: >-
+              tests.test_chat_billing tests.test_chat_client_payments
     services:
       postgres:
         image: postgres:16
@@ -26,6 +193,7 @@ jobs:
           POSTGRES_DB: psl
         ports: ['5432:5432']
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=2048m
           --health-cmd "pg_isready -U psl" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       PGDATABASE: psl
@@ -50,9 +218,11 @@ jobs:
         run: pip install -r requirements.lock -r requirements.deploy.txt
 
       - name: backend · migration drift check
+        if: strategy.job-index == 0
         run: python manage.py makemigrations --check --dry-run
 
       - name: backend · production deploy check
+        if: strategy.job-index == 0
         env:
           PSL_ENV: production
           DJANGO_DEBUG: '0'
@@ -60,189 +230,33 @@ jobs:
           PSL_ALLOWED_HOSTS: ci.example.com
         run: python manage.py check --deploy
 
-      - name: backend · contract & hardening suites (PostgreSQL 16)
-        run: >-
-          python manage.py test --noinput -v 1
-          tests.test_factory_api.ContractTests
-          tests.test_phase0_hardening
-          tests.test_phase1_hardening
-          tests.test_phase2_hardening
-          tests.test_railway_worker
-          tests.test_pmo_document_checks
-          tests.test_upload_text
-          tests.test_organisation_templates
-          tests.test_preparation_handoff
-          tests.test_issue_workbook_template
-          tests.test_contract_support
-          tests.test_pmo_meeting_trackers
-          tests.test_finance_lead_guards
-          tests.test_report_editions
-          tests.test_finance_generation
-          tests.test_finance_report_ledger
-          tests.test_receivable_comparison
-          tests.test_finance_invoice_panels
-          tests.test_invoice_document_api
-          tests.test_finance_preparation
-          tests.test_finance_service_links
-          tests.test_specialist_reliability.SpecialistEvidenceTests
-          tests.test_specialist_coordination.CoordinatorBoundaries
-          tests.test_pm_projects
-          tests.test_intuit_connection
-          tests.test_lines_11_to_18_e2e
-          tests.test_invoicing_flow
-          tests.test_finance_usage_start
-          tests.test_bank_receipt_capture.BankReceiptCaptureTests.test_invited_finance_lead_has_a_payment_route_and_can_complete_each_step
-          tests.test_finance_milestone_no_review
-          tests.test_psl_invoice_rules
-          tests.test_invoice_stations
-          tests.test_finance_stations
-          tests.test_finance_lead_invoice_permissions
-
-      - name: backend · API issues, role chooser and bank receipts (PostgreSQL 16)
-        run: >-
-          python manage.py test --noinput -v 1
-          tests.test_issues
-          tests.test_project_issue_register
-          tests.test_lines_by_role
-          tests.test_bank_receipt_capture
-          tests.test_specialist_loop.SpecialistLoopTests.test_invoice_has_one_exact_scoped_retry_without_approving_or_losing_source_focus
-          tests.test_specialist_loop.SpecialistLoopTests.test_conflict_review_is_fenced_and_does_not_approve
-
-  operational-chat:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - group: Staff-API
-            suites: >-
-              tests.test_factory_api tests.test_api_only_surface tests.test_factory_error_pages
-              tests.test_frontend_connection tests.test_factory_progress
-              tests.test_factory_coverage tests.test_recovery_surface tests.test_ui_layout
-              tests.test_assistant_links tests.test_assistant_bu_aggregate tests.test_payroll_identity
-              tests.test_quickbooks_native_link tests.test_quickbooks_mcp_native
-              tests.test_invoice_processing_seed tests.test_invoice_recipient_stale
-              tests.test_invoice_walkthrough_stations
-          - group: Staff navigation and private sources
-            suites: >-
-              tests.test_design_consolidation tests.test_factory_console
-              tests.test_bid_sharing tests.test_agent_data tests.test_agent_source_visibility
-          - group: Ledger references and proof
-            suites: >-
-              tests.test_factory_ledger tests.test_factory_ledger_observation_proof
-          - group: Ledger agents and operator recovery
-            suites: >-
-              tests.test_ledger_agents tests.test_ledger_operations
-              tests.test_ledger_resolution tests.test_ledger_review_preview
-          - group: PMO signed documents and rework
-            suites: >-
-              tests.test_commercial_response_http tests.test_commercial_client_response
-              tests.test_commercial_signatures tests.test_commercial_rework
-              tests.test_independent_commercial_recording tests.test_factory_commercial
-          - group: PMO controlled changes
-            suites: >-
-              tests.test_commercial_changes tests.test_factory_change
-              tests.test_request_a_change tests.test_factory_emergency
-          - group: PMO statement of work
-            suites: >-
-              tests.test_psl_sow tests.test_pmo_schema_upgrade
-          - group: PMO bid decisions and recovery
-            suites: >-
-              tests.test_factory_rfp tests.test_factory_rfp_console_flow
-              tests.test_factory_rfp_canceled_publication tests.test_factory_rfp_worker_expiry
-              tests.test_factory_rfp_recovery tests.test_factory_rfp_operator_recovery
-          - group: PMO bid pricing and outcome
-            suites: >-
-              tests.test_rfp tests.test_factory_rfp_pricing tests.test_factory_rfp_outcome_console
-              tests.test_factory_rfp_historical_outcome tests.test_rfp_submission_pack
-              tests.test_rfp_source_branches tests.test_rfp_outcome_policy
-          - group: History and permissions
-            suites: >-
-              tests.test_assistant_history tests.test_department_assistant
-              tests.test_assistant_payroll_aggregate tests.test_assistant_payroll_aggregate_walkthrough
-              tests.test_chat_briefing_queue tests.test_listed_row_cache
-              tests.test_project_directory tests.test_project_directory_seed
-              tests.test_design_alerts tests.test_shared_workbench
-              tests.test_chat_delivery_reassessment tests.test_factory_delivery
-              tests.test_delivery_queue_reads tests.test_minutes_queue_reads
-          - group: Assigned reviews
-            suites: >-
-              tests.test_role_scoped_work tests.test_staff_access_api tests.test_chat_line_escalations
-              tests.test_role_guard tests.test_role_eligibility
-          - group: Meeting corrections and recovery
-            suites: >-
-              tests.test_factory_minutes tests.test_factory_minutes_console tests.test_minutes_line
-              tests.test_minutes_transcript tests.test_delayed_minutes_receipt
-              tests.test_minutes_reporting tests.test_policy_scopes
-          - group: Finance journeys
-            suites: >-
-              tests.test_chat_dialogue tests.test_chat_finance_proposals tests.test_chat_accounting_journey
-              tests.test_chat_asset_journey tests.test_chat_forecast_journey tests.test_chat_station_records
-          - group: Finance
-            suites: >-
-              tests.test_chat_operations tests.test_chat_reports tests.test_chat_billing
-              tests.test_chat_finance_desk tests.test_chat_finance_readings
-              tests.test_chat_accounting tests.test_report_balance_dates tests.test_quickbooks_online
-              tests.test_assistant_open_conversation
-              tests.test_chat_report_register tests.test_finance_register
-              tests.test_chat_files tests.test_chat_overdue tests.test_chat_questions tests.test_chat_payments
-              tests.test_chat_client_payments tests.test_chat_invoice_readiness tests.test_chat_finance_phrasing
-              tests.test_chat_issue_overview tests.test_chat_count_recovery
-          - group: Signed reports and sales
-            suites: >-
-              tests.test_ledger_sales tests.test_chat_ledger_sales tests.test_chat_ledger_corrections
-              tests.test_chat_report_corrections tests.test_chat_upload_corrections
-              tests.test_chat_template_check tests.test_chat_template_workbook
-              tests.test_chat_quickbooks_close tests.test_chat_ledger_pages
-          - group: Workflows
-            suites: >-
-              tests.test_chat_processes tests.test_chat_lines tests.test_chat_line_stations
-              tests.test_chat_line_responses tests.test_chat_line_sow
-              tests.test_chat_line_invoice_state tests.test_chat_line_invoice_summary tests.test_chat_line_retrospective
-          - group: Recovery and handoffs
-            suites: >-
-              tests.test_chat_line_recovery tests.test_chat_line_support
-              tests.test_chat_line_bid_intake tests.test_chat_line_bid_answers tests.test_chat_line_bid_prices
-              tests.test_chat_line_bid_delivery tests.test_chat_line_bid_reader tests.test_chat_line_notes
-              tests.test_chat_line_pmo_requests tests.test_chat_release_preview
-          - group: Evidence and project controls
-            suites: >-
-              tests.test_chat_service_activity tests.test_chat_invoice_reminders tests.test_chat_report_ledger tests.test_chat_ledger_freshness
-              tests.test_chat_report_history
-              tests.test_chat_line_plan tests.test_chat_line_followups tests.test_chat_line_reports
-              tests.test_chat_line_workbook tests.test_chat_line_chasing
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: psl
-          POSTGRES_PASSWORD: psl
-          POSTGRES_DB: psl
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U psl" --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      PGDATABASE: psl
-      PGUSER: psl
-      PGPASSWORD: psl
-      PGHOST: 127.0.0.1
-      PGPORT: '5432'
-      PSL_ENV: development
-      PSL_OPENROUTER_COORDINATION: '0'
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      # Restore only a fully migrated, empty PostgreSQL database. Never cache test rows.
+      - name: Restore empty PostgreSQL schema
+        id: schema
+        uses: actions/cache/restore@v4
         with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: |
-            requirements.lock
-            requirements.deploy.txt
-
-      - name: backend · install
-        run: pip install -r requirements.lock -r requirements.deploy.txt
-
-      - name: Assistant · ${{ matrix.group }} (PostgreSQL 16)
-        run: python manage.py test --noinput -v 1 ${{ matrix.suites }}
+          path: ${{ runner.temp }}/clean.dump
+          key: pg16-py313-v1-${{ hashFiles('apps/**/migrations/**/*.py', 'requirements.lock', 'requirements.deploy.txt', 'config/settings.py') }}
+      - name: Prepare isolated test database
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          HIT: ${{ steps.schema.outputs.cache-hit }}
+        run: |
+          docker exec "$PG_CONTAINER" createdb -U psl test_psl
+          if [[ "$HIT" == true ]]; then
+            docker exec -i "$PG_CONTAINER" pg_restore --exit-on-error -U psl -d test_psl < "$RUNNER_TEMP/clean.dump"
+          else
+            PGDATABASE=test_psl python manage.py migrate --noinput --verbosity 0
+            docker exec "$PG_CONTAINER" pg_dump -U psl -Fc test_psl > "$RUNNER_TEMP/clean.dump"
+          fi
+          PGDATABASE=test_psl python manage.py migrate --check
+      - name: Save pristine schema before the first test
+        if: strategy.job-index == 0 && steps.schema.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/clean.dump
+          key: ${{ steps.schema.outputs.cache-primary-key }}
+      - name: PostgreSQL workflow tests
+        run: >-
+          python manage.py test --testrunner tests.ci_runner.FactoryRunner --parallel 4 --keepdb
+          --noinput -v 1 --durations 10 ${{ matrix.suites }}
