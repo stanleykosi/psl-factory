@@ -1,5 +1,9 @@
 # Build decisions
 
+## 17 December 2026 · Automated main updates
+
+Use the signed-in Windows account and existing Railway CLI access. Railway denied project token creation. No account credential was copied into GitHub. Hold on independent deployments and protect local edits.
+
 ## 17 December 2026 · Chat response time
 
 For an explicit single preview, suppress additional recall calls that could substitute unrelated drafts. Keep other data tools available.

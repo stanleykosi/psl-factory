@@ -1,5 +1,9 @@
 # Build progress log
 
+## 17 December 2026 · Automated main updates
+
+Installed a five-minute Windows task for PSL main. It uses pinned release scripts outside the checkout, independent of any branch under development.
+
 ## 17 December 2026 · Chat response time
 
 The third preview was miscounted after unrelated recalls. Count actual preview cards in creation order and isolate the evidence for a single selection.

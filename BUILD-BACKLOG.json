@@ -1,4 +1,9 @@
 {
+  "main_sync_20261217": {
+    "completed": "Windows release task installed and initial six-service verification passed.",
+    "current": "Use the release PC to follow published main and promote changed services through design to production.",
+    "next": "Observe the first changed-service release. Offline deployment requires environment-scoped Railway access for GitHub."
+  },
   "local_pmo_reconciliation_20261215": {
     "demo": "Retired the local PSL sample company and its dependent commands. Use Railway design-acceptance for demonstrations. Keep automated tests isolated.",
     "completed": "Preserved PMO document checks and assistant histories. Merged published work through c1a2964e0. Retired 54 unused modules, 30 branch references, 11 worktrees and 158 staging packages. API 1.140.0 contains 535 operations.",

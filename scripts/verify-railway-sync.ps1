@@ -4,10 +4,11 @@ param(
     [ValidateSet('design-acceptance','production')]
     [string[]] $Environment = @('design-acceptance','production'),
     [ValidatePattern('^[a-f0-9]{9,40}$')]
-    [string] $InspectRevision
+    [string] $InspectRevision,
+    [string] $Repository = (Split-Path -Parent $PSScriptRoot)
 )
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+Set-Location -LiteralPath $Repository
 function Get-ReleaseHead {
     $local = git rev-parse --verify refs/heads/main
     $remote = git ls-remote --exit-code origin refs/heads/main

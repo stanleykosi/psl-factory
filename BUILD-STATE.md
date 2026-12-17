@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 17 December 2026 · Automated main updates
+
+Main sync runs on the release PC at sign-in and every five minutes. Railway promotion waits for successful GitHub backend and frontend push checks when deployable files change.
+
 ## 17 December 2026 · Chat response time
 
 A single requested draft now loads only the selected card. Comparison requests retain access to the conversation.

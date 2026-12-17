@@ -7,14 +7,16 @@ param(
     [Parameter(Mandatory)]
     [ValidatePattern('^[0-9a-f]{9,40}$')]
     [string] $Revision,
-    [switch] $ArchiveOnly
+    [switch] $ArchiveOnly,
+    [string] $Repository = (Split-Path -Parent $PSScriptRoot),
+    [string] $OutputRoot = '.runtime'
 )
 
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+Set-Location -LiteralPath $Repository
 $commit = git rev-parse --verify "${Revision}^{commit}"
 if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw 'Unknown commit' }
-$target = Join-Path '.runtime' "railway-$commit"
+$target = Join-Path $OutputRoot "railway-$commit"
 if (Test-Path -LiteralPath $target) { throw "Release directory already exists at $target" }
 New-Item -ItemType Directory -Path $target | Out-Null
 

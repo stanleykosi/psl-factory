@@ -1,3 +1,7 @@
+## 17 December 2026 · Automated main updates
+
+See docs/runbooks/railway.md for the Windows task. Check its log before deploying independently. Only reinstall from reviewed main after updating the release scripts.
+
 ## 17 December 2026 · Chat response time
 
 Verify the third preview after four different workbooks, an invoice question and a topic change.
