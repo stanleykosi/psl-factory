@@ -239,8 +239,9 @@ def board(actor,case_id,period):
     prior = ReportEdition.objects.filter(case=case).order_by('-pk').defer('result').prefetch_related('actions')[:40]
     # Show the live wait even before an edition exists. Never send another
     # member's prompts, sources, private findings or provider diagnostics.
-    jobs = ReportPreparation.objects.filter(case=case,period=period,
-        state__in=('queued','running','waiting','failed')).order_by('kind').values('kind','state','revision')
+    jobs = list(ReportPreparation.objects.filter(case=case,period=period,
+        state__in=('queued','running','waiting','failed')).order_by('kind').values('kind','state','revision'))
+    from . import month_hub
     return dict(reports=[heading(row) for row in rows.values()], recent=[heading(row) for row in prior],
-                preparations=list(jobs),
+                preparations=jobs, hub=month_hub.board(actor,case,period,rows,jobs),
                 checks=cross_checks(rows), activity=[revenue.fields(r,actor,lead) for r in revenue.period_entries(case,period)[:101]])
