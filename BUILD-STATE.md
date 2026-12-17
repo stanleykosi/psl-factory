@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+The model can compare cash with other measures without treating the request as a prior-month comparison.
+
 Questions about earlier drafts in the conversation can use the model’s recall tool instead of reopening the report selector.
 
 Approved report searches include earlier signed editions. A follow-up on a tracked invoice can read the selected project’s billing and allocations together.

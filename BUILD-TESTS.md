@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+Railway passed 74 focused tests including a single-date supplier comparison, preserving the cash-basis control. Production recovered the management accounts after the bakery detour in 10.23 seconds.
+
 Railway passed all 63 report, dialogue and phrasing tests with the earlier-draft recall check.
 
 Railway passed 531 tests in 77 chat modules during the iteration and 157 checks on the integrated revision 9b0f7e39d. The in-app browser replay on that revision measured 7.03 seconds for close, 4.85 for the billing follow-up, and 0.91 to 1.29 for the four draft confirmations. The bakery detour then exposed an unnecessary report picker.

@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+Distinguish cash as a measure from cash as the bookkeeping basis before selecting a single QuickBooks report. Leave tool selection for multi-statement questions to the model.
+
 A chronological preview marker provides a recall token only. Recheck the original report and its sources on retrieval. Preserve explicit form and decision controls.
 
 Keep approved history read-only and use the existing signed copy verifier on selection. Resolve the current project server-side from a tracked invoice and filter the authorised register again on every display.

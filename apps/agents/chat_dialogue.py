@@ -174,6 +174,11 @@ def freeform(conversation, name, active, state, question):
         if qb.has(qb.INSPECT, q) and qb.has(r'files?|attachments?|documents?', q):
             return False
         concepts = {k for k, pattern in qb.REPORT_TERMS if qb.has(pattern, q)}
+        # Bare cash is a separate measure in a comparison, but may just be
+        # the accounting basis for a single statement.
+        if (qb.has('cash', q) and qb.has(r'compare|versus|vs|against|less|minus|cover|enough', q)
+                and not qb.has(r'cash[ -]basis|cash method|on cash|cash accounting', q)):
+            concepts.add('CashFlow')
         if len(concepts) > 1 and not any(concepts <= set(pair) for pair in qb.AGEING):
             return True
         if active == 'books' and not qb.matches(conversation, question):

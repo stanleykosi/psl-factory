@@ -2,6 +2,8 @@
 
 ## 17 December 2026 · Chat response time
 
+After an unrelated bakery explanation Chidi returned to the first November draft without a menu. A separate supplier question exposed a comparison of two months instead of two measures.
+
 Tested an unrelated question followed by a return to the first report. Routed questions about earlier chat content through authorised recall.
 
 Replayed all six Finance paths in the in-app browser. Customer debt and draft consent now land on the right workbook. Added approved version lookup, private file explanations and project-scoped invoice context.

@@ -99,6 +99,15 @@ class DialogueChatTests(TestCase):
         self.assertFalse(chat_reports.matches(self.chat, question, state))
         self.assertTrue(chat_dialogue.freeform(self.chat, 'lines', 'reports', state, question))
 
+    def test_comparing_measures_does_not_invent_a_previous_month(self, _today):
+        self.connected()
+        with patch('adapters.openrouter.chat_step', return_value=answer('Check both balances.')) as model:
+            self.complete(self.ask('Can we pay all our suppliers with what we have? Compare QuickBooks cash '
+                                   'and payables at November 30, 2026, then tell me what you cannot conclude.'))
+        model.assert_called_once()
+        self.assertFalse(chat_dialogue.freeform(
+            self.chat, 'books', '', {}, 'Compare cash basis payables against the previous month.'))
+
     def test_model_can_offer_but_not_fill_a_private_intake(self, _today):
         with patch('adapters.openrouter.chat_step', side_effect=[
                 call('prepare_work', target='new_forecast')]):
