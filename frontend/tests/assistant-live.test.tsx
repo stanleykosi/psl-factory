@@ -557,6 +557,25 @@ describe('polling (AC8)', () => {
     expect(conversationReads()).toBe(4);
   });
 
+  it('counts slow network time toward the next check without overlapping reads', async () => {
+    fakes();
+    let count = 0;
+    override = async (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(2))) return detail('running');
+      if (!url.pathname.endsWith('/turns/' + turn(2))) return;
+      if (++count === 1) await new Promise(resolve => setTimeout(resolve, 600));
+      return json(200, (await detail(count === 1 ? 'running' : 'answered').json()).messages[0]);
+    };
+    thread(id(2));
+    await screen.findByText('Working on it');
+    await vi.advanceTimersByTimeAsync(950);
+    expect(count).toBe(1);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(count).toBe(2);
+    await screen.findByText('Done.');
+    expect(writes()).toHaveLength(0);
+  });
+
   it('releases a stalled turn read, reports the interruption and recovers on the slower poll without another write', async () => {
     fakes();
     let firstPoll = true;

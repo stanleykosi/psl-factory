@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 17 December 2026 · Chat response time
+
+Railway PostgreSQL QA deployment 476df08d ran the frontend live, model and voice suites. All 183 checks passed, including the delayed-response test. Browser timing still requires an authenticated Finance Lead session.
+
 ## 17 December 2026 · Finance continuity
 
 Railway passed 17 dialogue, eight phrasing and three proposal tests after the correction, including the prior-month source window on every displayed forecast figure.

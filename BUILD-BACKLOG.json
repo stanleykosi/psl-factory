@@ -1,7 +1,7 @@
 {
   "finance_chat_execution_20261216": {
     "completed": "All 45 Finance references observed across current-policy Railway tests, with payroll redaction and historical receipt recovery checked. Six production paths checked up to available inputs and decisions.",
-    "current": "Keep book dates distinct from retrieval dates. Prioritise the last displayed report in follow-up calculations and recheck source access. Trace issued invoices through settlement and prior approved debt to forecasts. Check reconciliation exceptions and use the shared management accounts review and publication controls.",
+    "current": "Reuse current checklist metadata on follow-ups and measure browser time. Keep book dates distinct from retrieval dates. Prioritise the last displayed report in follow-up calculations and recheck source access. Trace issued invoices through settlement and prior approved debt to forecasts. Check reconciliation exceptions and use the shared management accounts review and publication controls.",
     "next": "Validate remaining production sources and grants. Check live delivery separately from synthetic approvals and receipt tests."
   },
   "finance_dialogue_20261216": {

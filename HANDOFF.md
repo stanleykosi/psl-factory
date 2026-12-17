@@ -1,3 +1,7 @@
+## 17 December 2026 · Chat response time
+
+Time the first and repeated requests in the Finance Lead browser. Check that a new source version invalidates the previous report context. Keep real approvals, posting and delivery with authorised people.
+
 ## 17 December 2026 · Finance continuity
 
 When checking December forecasts, verify that the prior November book balance is distinct from both the retrieval date and confirmed spendable cash.

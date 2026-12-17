@@ -127,25 +127,29 @@ export function useConversation(id: string, onSettled?: () => void, first?: Conv
     let checking = false;
     let timer: ReturnType<typeof setTimeout>;
     const since = Date.now();
-    function schedule() {
+    function schedule(readMs = 0) {
       if (stopped || document.visibilityState === 'hidden') return;
       const elapsed = Date.now() - since;
       if (elapsed >= GIVE_UP_MS) {
         setPaused(idToPoll);
         return;
       }
-      const delay = lastReadFailed.current || monitoring || elapsed >= 15000 ? SLOW_MS : elapsed < 3000 ? FAST_MS : 1000;
-      timer = setTimeout(check, delay);
+      // Count network time toward the cadence. Never overlap requests or
+      // accelerate background work and error recovery on a slow connection.
+      const backoff = lastReadFailed.current || monitoring || elapsed >= 15000;
+      const interval = elapsed < 3000 ? FAST_MS : elapsed < 8000 ? 650 : 1000;
+      timer = setTimeout(check, backoff ? SLOW_MS : Math.max(100, interval - readMs));
     }
     async function check() {
       if (stopped || checking || document.visibilityState === 'hidden') return;
       checking = true;
+      const started = Date.now();
       const latest = await read(idToPoll);
       checking = false;
       // Access errors clear the ref synchronously. Stop before the next render,
       // even when React has not yet cleaned up this effect.
       if (!data.current || (latest && activeMessage(latest.messages)?.id !== idToPoll)) return;
-      schedule();
+      schedule(Date.now() - started);
     }
     function visible() {
       clearTimeout(timer);

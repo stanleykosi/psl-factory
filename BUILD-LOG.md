@@ -1,5 +1,9 @@
 # Build progress log
 
+## 17 December 2026 · Chat response time
+
+Production traces showed a second readiness call immediately after the same report check. Attached a bounded checklist to the report context and avoided adding a full extra poll interval after a slow read.
+
 ## 17 December 2026 · Finance continuity
 
 Merged the ledger, schedule and forecast changes. The production API check caught the model using a December retrieval date for November closing cash. Added book dates to the conversation evidence.

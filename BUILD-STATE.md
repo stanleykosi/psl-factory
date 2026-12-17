@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 17 December 2026 · Chat response time
+
+Chidi can reuse the most recent verified report checklist for follow-up analysis. Active answer polling accounts for network time.
+
 ## 17 December 2026 · Finance continuity
 
 Chidi now receives the QuickBooks period on each reported figure. Forecast opening balances still need spendable cash evidence.

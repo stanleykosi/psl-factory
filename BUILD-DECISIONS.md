@@ -1,5 +1,9 @@
 # Build decisions
 
+## 17 December 2026 · Chat response time
+
+Only carry template labels, receipt states, a typed dependency and the number of unresolved checks under the existing report input pin. Omit upload contents, approval notes and raw rows. Keep the slower polling cadence for error recovery and ongoing work.
+
 ## 17 December 2026 · Finance continuity
 
 Do not supply the card retrieval time as a financial cutoff. Use the underlying book window on each QuickBooks figure, including the headline.

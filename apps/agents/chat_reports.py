@@ -492,6 +492,14 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
     issues = bool(missing or differences or interim)
     state = _context(request, key, 'preview' if preview else 'gaps' if issues else 'ready',
                      input_pin=run.pin, as_of=timezone.localtime(timezone=language.ZONE).strftime('%Y-%m-%d %H:%M WAT'))
+    # Reuse the typed checklist only while this exact input pin is current.
+    # No file data, free text, item details or approval decisions enter model history.
+    if not interim:
+        state['readiness'] = dict(
+            inputs=[[item['title'], item['status']] for item in questions],
+            dependency=pack.dependency(run),
+            unresolved_checks=len(differences),
+        )
     if evidence:
         state['books'] = evidence
     metrics = _ready_metrics(run, evidence, interim=interim)
@@ -570,7 +578,7 @@ def _readiness(conversation, case, request, key, run, *, evidence=None, preview=
                 '• ' + row['title'] + ' — ' + (workbook.input_window(run, row) if interim else _input_gap(run, row))
                 for row in missing))
             lines.append(workbook.NEXT[first['source']])
-    if not interim and (dependency := pack.dependency(run)):
+    if not interim and (dependency := state['readiness']['dependency']):
         lines.append(dependency + '.')
         if kind == 'forecast' and not run.debt:
             prior_month = month_label(period_after(run.start, -1))

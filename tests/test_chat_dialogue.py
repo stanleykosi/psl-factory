@@ -155,6 +155,11 @@ class DialogueChatTests(TestCase):
         context = json.loads(model.call_args.args[1][1]['content'])
         self.assertEqual(context['current_focus']['period'], '2026-12')
         self.assertNotIn('as_of', context['history'][-1])
+        checklist = context['history'][-1]['readiness']
+        self.assertEqual(dict(checklist['inputs']), {
+            'Available opening cash': 'missing', 'Expected receipts and spending': 'missing'})
+        self.assertEqual(set(checklist), {'inputs', 'dependency', 'unresolved_checks'})
+        self.assertEqual(model.call_count, 1)
         figures = context['history'][-1]['displayed_figures']
         self.assertEqual(context['current_focus']['headline'], figures[0])
         for figure in figures:

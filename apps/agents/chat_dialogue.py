@@ -32,6 +32,8 @@ a likely cause or imply that you checked transactions when you only read closing
 Use Start work for the main choices. Supporting processes are conditional steps, not extra launch options.
 Use ordinary business names. Never ask the user to remember internal process IDs or type a numbered command.
 Do not narrate tool use or give canned introductions. Use the space needed. Never patronise.
+A report's readiness in history has already been verified for this request. Use those input statuses
+and dependencies directly. Fetch readiness for other periods, missing detail or failed check names.
 Use the smallest set of tools that answers the question. Stop when the evidence is sufficient.
 History is chronological. The current focus identifies the most recent displayed report, including its
 headline and supporting figures. Resolve references in that context before searching earlier turns.
@@ -358,8 +360,11 @@ class Session:
                 if op['tool'] == 'reports' and state.get('stage') in ('gaps', 'preview', 'ready') and state.get('input_pin'):
                     self.guard('reports', {k: state[k] for k in ('case_id', 'kind', 'period', 'input_pin')})
                     entry['stage'] = state['stage']
-                    entry['details'] = 'Use readiness to inspect this template.'
-                    # Only the KPI strip of a verified report passes into conversation.
+                    if state.get('readiness'):
+                        entry['readiness'] = state['readiness']
+                    else:
+                        entry['details'] = 'Use readiness to inspect this template.'
+                    # Only verified indicators and checklist metadata enter conversation.
                     # Never replay report prose, filenames, input rows or approval text.
                     card = op.get('result') or {}
                     observed = state.get('books') or {}
