@@ -44,6 +44,7 @@ const STATIONS = (patch: Partial<StationsRead> = {}): StationsRead => ({
   unmatched: [{ account: 'Staff loans', amount: '1240000' }], notes: [{ name: 'Bank charges', accounts: 1, total: '310000', unknown: 0 }, { name: 'Income', accounts: 2, total: null, unknown: 1 }],
   adjustments: [{ id: 5, selected: true, reference: 'Accrual', kind: 'additive', note: 'Accrual schedule', lines: [{ account: 'Accrued expenses', amount: '2100000' }, { account: 'Expenses', amount: '-2100000' }], balances: true, net: '0' }],
   available_adjustments: [5], balance: null, budget: null, breakdown: null, publish_ready: false, publish_why_not: 'Every review must be approved and the report drafted first.', work_revision: 4,
+  suggestions: [], files: { workbook: null, income_detail: null }, returned: null, recipients: [], finance_lead: null,
   ...patch,
 });
 
@@ -269,5 +270,106 @@ describe('the page header', () => {
     const head = accountsHeading({ work: WORK, caseId: 'c', mapping: MAPPING, mappingFailed: false, extracts: [] }, true, false);
     expect(head).toMatchObject({ title: 'Management accounts', subtitle: 'PSL Group · November 2026 accounts', current: 'Management accounts · November 2026', crumbs: [{ label: 'Finance' }] });
     expect(accountsHeading({ work: WORK, caseId: 'c', mapping: null, mappingFailed: false, extracts: [] }, true, false)).toBeNull();
+  });
+});
+
+describe('the page header: the Finance Lead', () => {
+  it('names the Finance Lead from the read, and leaves the name out when there is none', () => {
+    const back = (lead: string | null): Back => ({ work: WORK, caseId: 'c', mapping: MAPPING, mappingFailed: false, extracts: [], stations: STATIONS({ finance_lead: lead }) });
+    expect(accountsHeading(back('Ada Okafor'), true, false)?.subtitle).toBe('PSL Group · November 2026 accounts · Finance Lead Ada Okafor');
+    expect(accountsHeading(back(null), true, false)?.subtitle).toBe('PSL Group · November 2026 accounts');
+  });
+});
+
+describe('Line up: Chidi’s suggestions and the workbook', () => {
+  const idea = { account: 'Staff loans', report_line: 'Other receivables', why: 'The name matches other loan accounts already in Other receivables.' };
+
+  it('offers Chidi’s line for each open account, with her reason, and sends it when accepted', async () => {
+    page('lineup', STATIONS({ worked: false, suggestions: [idea] }));
+    expect((screen.getByLabelText('Report line for Staff loans') as HTMLSelectElement).value).toBe('Other receivables');
+    fireEvent.click(screen.getByRole('button', { name: 'Why? Staff loans' }));
+    expect(screen.getByText(/The name matches other loan accounts/)).toBeTruthy();
+    expect(screen.queryByText(/Changed · was/)).toBeNull();
+    fireEvent.click(button('Send for review'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect((await sent()).choices).toEqual([{ account: 'Staff loans', report_line: 'Other receivables' }]);
+  });
+
+  it('changing her line in place says what it was, and the change is what is sent', async () => {
+    page('lineup', STATIONS({ worked: false, suggestions: [idea] }));
+    fireEvent.change(screen.getByLabelText('Report line for Staff loans'), { target: { value: 'Bank charges' } });
+    expect(screen.getByText('Changed · was Other receivables')).toBeTruthy();
+    fireEvent.click(button('Send for review'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect((await sent()).choices).toEqual([{ account: 'Staff loans', report_line: 'Bank charges' }]);
+  });
+
+  it('asks Chidi when she has not suggested yet; nothing is chosen for the person', async () => {
+    page('lineup', STATIONS({ worked: false }));
+    fireEvent.click(button('Ask Chidi to suggest a line'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(await sent()).toMatchObject({ action: 'ask_chidi', expected_revision: 4 });
+    expect((screen.getByLabelText('Report line for Staff loans') as HTMLSelectElement).value).toBe('');
+  });
+
+  it('the attached workbook says what is in it and that it is kept unchanged; Replace sends the file with the version it replaces', async () => {
+    const workbook = { version: 2, data: { upload: 3, name: 'Management-Accounts-Nov-2026.xlsx', size: 900, sha256: 'x', tabs: 14, lookups: 31, rows: 5 }, by: 'Bisi Ade', at: '2026-12-03T12:10:00Z' };
+    page('lineup', STATIONS({ worked: false, files: { workbook, income_detail: null } }));
+    expect(screen.getByText(/Management-Accounts-Nov-2026\.xlsx · Excel · 14 tabs · 31 lookups · kept unchanged/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    // jsdom's File cannot be read back through a Request body, so the parts are read as they are appended
+    const parts: [string, unknown][] = [];
+    const append = FormData.prototype.append;
+    vi.spyOn(FormData.prototype, 'append').mockImplementation(function (this: FormData, name: string, value: string | Blob) {
+      parts.push([name, value]);
+      return (append as (n: string, v: string | Blob) => void).call(this, name, value);
+    } as never);
+    const file = new File(['x'], 'Replacement.xlsx');
+    fireEvent.change(document.querySelector('input[type=file]') as HTMLInputElement, { target: { files: [file] } });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(new URL(posts()[0].url).pathname).toBe('/api/v1/work/9001/accounts-stations/files');
+    expect(posts()[0].headers.get('content-type')).toMatch(/^multipart\/form-data/);
+    const sentParts = Object.fromEntries(parts);
+    expect([sentParts.slot, sentParts.expected_version, sentParts.expected_revision]).toEqual(['workbook', '2', '4']);
+    expect((sentParts.file as File).name).toBe('Replacement.xlsx');
+    vi.restoreAllMocks();
+  });
+
+  it('a reader who may not prepare the accounts cannot attach or ask', () => {
+    page('lineup', STATIONS({ worked: false, can: { ...STATIONS().can, lineup: false } }));
+    expect((button('Ask Chidi to suggest a line') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getAllByText('Only the people who prepare the accounts can do this.', { exact: false }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Review: sent back', () => {
+  const returned = { verdict: 'return', part: 'adjustment', note: 'Please explain the legal fees movement before I approve.', by: 'Adaeze Nwosu', at: '2026-12-03T14:40:00Z' };
+
+  it('shows the reviewer’s note, who sent it back and when, and what stays as it was sent', () => {
+    const records = { ...STATIONS().records, lineup: { version: 1, data: { choices: [] }, by: 'Bisi Ade', at: '2026-12-03T12:10:00Z' } };
+    page('review', STATIONS({ returned, records }), { state: 'followup_needed' as never });
+    expect(screen.getByText('SENT BACK')).toBeTruthy();
+    expect(screen.getByText(/Please explain the legal fees movement before I approve\./)).toBeTruthy();
+    expect(screen.getAllByText(/Adaeze Nwosu/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Reporting adjustments')).toBeTruthy();
+    expect(screen.getByText(/Everything else stays as you sent it/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^(Approve|Send back)$/ })).toBeNull();
+  });
+
+  it('lands on Review once the work is sent back', () => {
+    const back: Back = { work: WORK, caseId: 'c', mapping: null, mappingFailed: false, extracts: [], stations: STATIONS({ returned }) };
+    expect(stationOf(back)).toBe('review');
+  });
+});
+
+describe('Publish: each recipient with their receipt', () => {
+  it('names each person with the time they received it, and says who has not', () => {
+    const records = { ...STATIONS().records, publish: { version: 1, data: { published: true }, by: 'Ada Okafor', at: '2026-12-09T09:05:00Z' } };
+    page('verify', STATIONS({ records, recipients: [{ name: 'Chima Eze', received_at: '2026-12-09T09:12:00Z' }, { name: 'Tolu Bello', received_at: null }] }), { state: 'processing', report_version_id: 8, delivery_jobs: [{ id: 1, status: 'confirmed' }, { id: 2, status: 'pending' }] });
+    expect(screen.getByText('Chima Eze')).toBeTruthy();
+    expect(screen.getByText(/Received · /)).toBeTruthy();
+    expect(screen.getByText('Tolu Bello')).toBeTruthy();
+    expect(screen.getByText('Sent · no receipt yet')).toBeTruthy();
+    expect(screen.getByText('1 of 2')).toBeTruthy();
   });
 });
