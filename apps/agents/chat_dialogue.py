@@ -34,6 +34,8 @@ Use ordinary business names. Never ask the user to remember internal process IDs
 Do not narrate tool use or give canned introductions. Use the space needed. Never patronise.
 A report's readiness in history has already been verified for this request. Use those input statuses
 and dependencies directly. Fetch readiness for other periods, missing detail or failed check names.
+When current_project is present it already contains the latest authorised invoice, allocation
+and ready-to-bill details for the tracked project. Use it directly without another lookup.
 Use the smallest set of tools that answers the question. Stop when the evidence is sufficient.
 History is chronological. Private preview markers are ordered by when each draft was offered.
 requested_preview is the verified selection for an explicit draft reference. Use its figures and period,
@@ -599,6 +601,15 @@ class Session:
             context['current_focus'] = dict(report=report['kind'], period=report['period'],
                                             headline=report['displayed_figures'][0])
         context['request'] = self.question
+        # Follow-ups on the tracked invoice can use a single model pass. No
+        # identifier or private form data is accepted from the user's message.
+        if (self.invoice_case and not seed and qb.has('them|that|they|their|this|it', qb.text(self.question))
+                and qb.has(r'milestones?|bill|invoic\w*|payments?|receipts?|settled|paid', qb.text(self.question))):
+            try:
+                context['current_project'] = self.invoke('records', dict(category='invoice', topic='current_project'))
+                self.trace.append('records')
+            except (ValidationError, Http404, PermissionDenied):
+                context['current_project'] = 'Unavailable. Do not infer the customer.'
         if seed:
             self.trace.append('books')
             context['initial_reading'] = self.read_books(seed)

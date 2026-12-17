@@ -221,6 +221,22 @@ class DialogueChatTests(TestCase):
                                       'before it. If neither exists, say so.'))
         self.assertIn('no matching approved versions', card['answer'])
 
+    def test_month_close_uses_live_pack_in_one_request_without_starting_jobs(self, _today):
+        self.connected()
+        from apps.finance.report_models import ReportPreparation
+        before = ReportPreparation.objects.count()
+        for question in ('What is blocking the November 2026 close?',
+                         'Chidi, what’s stopping us from closing November 2026, and what can you prepare for me right now?'):
+            card = self.ask(question)
+            self.assertEqual(card['status'], 'answered')
+            state = AssistantTurn.objects.get(pk=card['id']).operation['state']
+            self.assertEqual(state['stage'], 'pack')
+            self.assertEqual([row['period'] for row in state['pack_rows']], ['2026-11'] * 3 + ['2026-12'])
+            self.assertIn('Staff costs', card['answer'])
+        self.assertEqual(ReportPreparation.objects.count(), before)
+        self.transport.assert_not_called()
+        self.assertIn('₦45.95', self.complete(self.ask('Prepare November 2026 receivables for the whole company'))['answer'])
+
     def test_close_pack_reads_all_four_periods_in_one_tool_call(self, _today):
         self.connected()
         with patch('adapters.openrouter.chat_step', side_effect=[
