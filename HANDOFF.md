@@ -1,6 +1,6 @@
 ## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
 
-After merge, as the Finance Lead open Setup › Finance rules › Management accounts: Draft from QuickBooks for November, click "Use SaaS for all income and costs", check any row, and save. Then choose the ledger check rules (31 days is our suggestion) and the income line. Next: PSL to confirm the booking guide and the report-control tolerance.
+After merge, as the Finance Lead open Setup › Finance rules › Management accounts: Draft from QuickBooks for November, press "Accept Chidi’s suggestions", choose the unit of the app build and implementation accounts, check any row, and save. Then choose the ledger check rules (31 days is our suggestion) and the income line. Check Setup › Business units shows BaaS, IT Services, SaaS and Core Banking (if an administrator had saved SaaS alone, add the other three there). Next: PSL to confirm the shared pools' split, the booking guide and the report-control tolerance.
 
 ## 18 December 2026 · Finance lines start from the QuickBooks read and register files
 

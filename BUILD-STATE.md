@@ -2,7 +2,9 @@
 
 ## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
 
-Setup › Finance rules › Management accounts saves a whole chart in one version: balance-sheet accounts (Assets, Liabilities, Equity) are company-wide with no unit; income and cost accounts need a unit, and Chidi proposes the only connected unit (SaaS today) for one-click confirmation. Month books, the mapping run, the business-unit allocation and the formulas keep company-wide accounts out of every unit (company figures only). Ledger sources start the freshness choice on our 31-day suggestion and say all postings are checked; the maps month starts on the latest month read; home Setup pages name the home workspace.
+Setup › Finance rules › Management accounts saves a whole chart in one version: balance-sheet accounts are company-wide; each income and cost account takes a unit, a shared pool or Company level. Chidi suggests from PSL's Notes and account names (BaaS, IT Services, SaaS by name; app build and implementation left to Finance; shared pools for unnamed costs; Company level for other income and tax) and "Accept Chidi’s suggestions" fills only those rows. Business units default to BaaS, IT Services, SaaS and Core Banking. Month books, the mapping run, the business-unit allocation and the formulas keep balance-sheet and company-level accounts out of every unit; pooled costs wait for PSL's split (unknown, never 0). Ledger sources start the freshness choice on our 31-day suggestion; the maps month starts on the latest month read.
+
+Open: the shared pools' split weights (D07.allocation_pool_rules) and the BU catalogue (D10.report_category_effective_dates) are PSL to confirm.
 
 ## 18 December 2026 · Finance rules for the QuickBooks records (API 1.146.0)
 
