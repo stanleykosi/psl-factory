@@ -1,5 +1,9 @@
 # Build progress log
 
+## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
+
+Branch `fix/finance-maps-units`. `apps/finance/books_rules.py` (company-wide balance-sheet lines, the proposed unit, the line rule on save, `needs_unit` on lines, 31-day suggestion, read months without failed reads), `apps/policy/finance_validators.py` (balance-sheet measures take only `company`), `apps/core/factory_api/finance_rules.py`, Setup page and the home-page header in `SetupScope.tsx`. OpenAPI and live schema regenerated.
+
 ## 18 December 2026 · Finance rules for the QuickBooks records (API 1.146.0)
 
 Branch `fix/finance-rules-ledger-maps`. New `apps/finance/books_rules.py` (read, draft, save, carry), `apps/core/factory_api/finance_rules.py`, `frontend/src/features/setup/finance-rules/` (page, api, css). `month_books.Held` carries a Setup deep link; `month_hub` hides structured uploads for non-administrators on ledger/schedules, names reviewers, replaces BU/PPE and fixes "cannot make the the". OpenAPI and live schema regenerated.

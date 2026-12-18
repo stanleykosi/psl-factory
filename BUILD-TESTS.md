@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
+
+Local PostgreSQL 16, QuickBooks reply mocked: `tests.test_finance_rules_setup` (17, six new: company-wide drafts and one-click SaaS saved in one version, refused rows and the validator, more connected units, month books mapping and income detail, allocation and formulas keep the balance sheet out of SaaS, the 31-day suggestion, latest read month), with the month books, month hub, policy, ledger, accounts, analysis, business-unit and `test_factory_api` suites; full vitest under TZ=UTC (`setup-finance-rules.test.tsx`, 11), tsc and eslint. See the PR for counts.
+
 ## 18 December 2026 · Finance rules for the QuickBooks records (API 1.146.0)
 
 Local PostgreSQL 16, QuickBooks reply mocked: `tests.test_finance_rules_setup` (11), `tests.test_finance_month_books`, `tests.test_finance_month_hub` (32 together), policy impact/resolution/reviews/scopes, `test_factory_api`, finance, ledger, accounts, business unit and line stations suites; full vitest under TZ=UTC (including `setup-finance-rules.test.tsx`, 8, and a hub deep-link case), tsc and eslint. See the PR for counts.

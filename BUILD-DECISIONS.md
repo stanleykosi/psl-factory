@@ -1,5 +1,12 @@
 # Build decisions
 
+## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
+
+- Design engineer (18 Dec): business units apply only to income-statement accounts (Revenue, Direct costs, Staff costs, Operating expenses, Other income and expenses). Assets, Liabilities and Equity have no unit and show as "Company-wide"; they are stored with the maps' existing `company` treatment (no unit, no pool). An account is mapped when it has a line, plus a unit when its line needs one. Setup refuses an income or cost row without a unit (or with `company`) and a balance-sheet row with a unit or pool. The D06.account_bu_maps validator now also refuses a unit or pool on a balance-sheet measure for every path; it already allowed no unit through `company`. It still allows `company` on income-statement measures for the reviewed analysis cases (company-only cost classifications), so the income-statement rule is enforced in Setup.
+- Design engineer (18 Dec): SaaS is the only connected unit in Setup › Business units, so Chidi proposes it for every income and cost account its name does not place (Why?: "SaaS is PSL’s only connected business unit"); Finance confirms with one click, "Use SaaS for all income and costs", and can change any row. The unit is read from Setup › Business units (exactly one unit with a connected line), never hard-coded; with more connected units Chidi only places a unit the account's name names.
+- Engineering suggestion, labelled on the page (18 Dec): how long a confirmed ledger check stays current starts on 31 days ("Our suggestion: one check covers a month. PSL can change it."); 31 days is added to the choices and is saved only when Finance saves.
+- Design engineer (18 Dec): "Postings checked" says "All postings in PSL’s QuickBooks" before the rules are first set too. The maps month starts on the latest month Chidi has read successfully (a failed read is not listed). The home Setup pages name the home workspace ("PSL · Organisation"), not the organisation code.
+
 ## 18 December 2026 · Finance rules for the QuickBooks records (API 1.146.0)
 
 - Design engineer (18 Dec): every Finance rule settable in Setup › Finance rules; Chidi drafts maps, Finance decides; the treatment is never guessed.
