@@ -225,7 +225,7 @@ HUB_TONE = choice('positive','danger','warning','info','neutral')
 HUB_PERSON = nullable(obj(dict(by=nullable(TEXT),prepared_by=nullable(TEXT),at=DATETIME)))
 HUB_ACTION = nullable(obj(dict(kind=choice('open','start','remind','review','setup','where','report','pick','upload','prepare','confirm'),label=TEXT,url=nullable(TEXT),
                                enabled=BOOLEAN,why=nullable(TEXT),report=nullable({'type':'integer','minimum':0}))))
-HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=choice('missing','confirm','finance','have'),title=TEXT,text=TEXT))),
+HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=choice('missing','confirm','finance','have'),title=TEXT,text=TEXT,url=TEXT),optional=('url',))),
                              where=nullable(obj(dict(label=TEXT,url=TEXT))),
                              stations=array(obj(dict(label=TEXT,role=TEXT,status=choice('current','todo')))),
                              choices=array(obj(dict(ref=TEXT,title=TEXT,at=DATETIME,by=TEXT))),

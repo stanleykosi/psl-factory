@@ -1,0 +1,25 @@
+/* Setup › Finance rules: three rule sections and the other Finance rules. Tokens only; no coloured edge bars. */
+.fr-page { max-width: 1080px; display: flex; flex-direction: column; gap: var(--space-4); }
+.fr-section { scroll-margin-top: var(--space-6); }
+.fr-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.fr-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.fr-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-2) var(--space-4); margin: 0; }
+.fr-facts > div { display: contents; }
+.fr-facts dt { color: var(--ink-muted); }
+.fr-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.fr-notset { font-weight: 400; font-style: normal; color: var(--ink-muted); }
+.fr-form { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-3); }
+.fr-inline { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
+.fr-inline > * { flex: 1 1 260px; }
+.fr-actions, .fr-draftbar, .fr-bulk, .fr-carry { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: flex-end; }
+.fr-draftbar > *, .fr-bulk > *, .fr-carry > * { flex: 0 1 auto; }
+.fr-carry .setup-help { flex: 1 1 100%; margin: 0; }
+.fr-account { display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; }
+.fr-account small { color: var(--ink-muted); }
+.fr-edit td { vertical-align: top; }
+.fr-why { margin: 0; }
+@media (max-width: 640px) {
+  .fr-facts { grid-template-columns: minmax(0, 1fr); }
+  .fr-facts dt { margin-top: var(--space-2); }
+  .fr-actions > *, .fr-draftbar > *, .fr-bulk > *, .fr-carry > * { flex: 1 1 100%; }
+}

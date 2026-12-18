@@ -8,7 +8,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { AgentAvatar, Button, Callout, FileUpload, formatDate, formatDayTime, PROOF_MAX_BYTES, Tag, TextArea, useIsPhone } from '@/components';
-import { PROOF_ACCEPT, evidenceLabel, type Readback, type State } from '@/features/ledger-source/labels';
+import { PROOF_ACCEPT, evidenceLabel, postedBy, type Readback, type State } from '@/features/ledger-source/labels';
 import { useLedgerWrites } from '@/features/ledger-source/LedgerSourcePanel';
 import { LedgerResolutionActions } from '@/features/ledger-source-resolution/LedgerResolutionActions';
 import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
@@ -71,7 +71,7 @@ export function LedgerStations(props: LineActionsProps<Readback>) {
         <ul className="sl-receipt__lines">
           <li>Reference · {known(s.source_reference)}</li>
           <li>Supplied by · {suppliedBy(r)}</li>
-          <li>Posted in QuickBooks by · {known(s.incumbent_user_reference)}</li>
+          <li>Posted by · {postedBy(s.incumbent_user_reference)}</li>
           <li>Entity · {known(s.entity)}</li>
           <li>Transaction date · {s.transaction_date ? formatDate(s.transaction_date) : NOT_RECORDED}</li>
           <li>Accounting period · {known(s.accounting_period)}</li>
@@ -161,7 +161,7 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
           <FieldRow label="Reference" why="The reference is kept exactly as it was supplied. Chidi has not changed the wording.">
             <RowText label="Reference">{known(s.source_reference)}</RowText>
           </FieldRow>
-          <FieldRow label="Supplied by" why={`The person who added the supplied record, and when. The supplied record names ${known(s.incumbent_user_reference)} as the person who posted it in QuickBooks.`}>
+          <FieldRow label="Supplied by" why={`The person who added the supplied record, and when. Posted by: ${postedBy(s.incumbent_user_reference)}.`}>
             <RowText label="Supplied by">{suppliedBy(r)}</RowText>
           </FieldRow>
           <FieldRow label="Amount" why={r.amount ? 'The total a read of this record in QuickBooks kept. Chidi doesn’t estimate an amount.' : 'The supplied record has no amount and no QuickBooks read of this record has been kept, so none is shown. Chidi doesn’t estimate one.'}>

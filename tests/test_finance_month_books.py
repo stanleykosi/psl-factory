@@ -197,15 +197,16 @@ class MonthBooksTests(TestCase):
         source = month_books.prepare(self.lead, self.case, PERIOD, 'ledger')['ledger_source']
         self.assertEqual(json.loads(source.body)['outcome'], 'uncertain')
 
-    def test_without_the_ledger_rules_the_hub_says_what_to_set_and_keeps_the_file(self):
+    def test_without_the_ledger_rules_the_hub_says_what_to_set_and_links_to_it(self):
         self.read()
         shown = item(self.hub(), 'ledger')
-        self.assertEqual(shown['action']['kind'], 'upload')
+        where = '/setup/rules/finance#ledger-sources'
+        self.assertEqual((shown['action']['kind'], shown['action']['url']), ('where', where))
         self.assertIn('Chidi has read the books for October 2026', shown['needs']['text'])
         self.assertEqual(shown['needs']['items'][0]['state'], 'confirm')
-        self.assertEqual(shown['needs']['items'][0]['title'], 'The ledger check rules')
-        self.assertEqual(shown['needs']['where'], {'label': 'Open Setup › Finance rules', 'url': '/setup/rules'})
-        self.assertEqual(shown['needs']['upload']['accept'], ['.json'])
+        self.assertEqual((shown['needs']['items'][0]['title'], shown['needs']['items'][0]['url']), ('The ledger check rules', where))
+        self.assertEqual(shown['needs']['where'], {'label': 'Open Setup › Finance rules', 'url': where})
+        self.assertIsNone(shown['needs']['upload'])   # 18 Dec 2026: the structured file is not offered to Finance
         self.assertEqual(self.post('ledger/start').status_code, 422)
         self.assertEqual(self.chidi('ledger_source'), [])
 

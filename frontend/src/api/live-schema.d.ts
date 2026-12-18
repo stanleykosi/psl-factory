@@ -6051,6 +6051,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/{case_id}/finance-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the Finance rules the month’s books need: ledger check rules, account maps and income detail rules */
+        get: operations["finance_rules_finance_rules"];
+        put?: never;
+        /** Set a Finance rule as a new policy version (Finance Lead or administrator), or use the account maps for another month */
+        post: operations["finance_rules_save_finance_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/{case_id}/finance-rules/maps-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chidi’s draft account maps from the month’s stored QuickBooks chart of accounts (nothing is saved or read again) */
+        get: operations["finance_rules_maps_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/{case_id}/decision-proofs": {
         parameters: {
             query?: never;
@@ -7289,6 +7324,7 @@ export interface operations {
                                         state: "missing" | "confirm" | "finance" | "have";
                                         title: string;
                                         text: string;
+                                        url?: string;
                                     }[];
                                     where: {
                                         label: string;
@@ -7393,6 +7429,7 @@ export interface operations {
                                         state: "missing" | "confirm" | "finance" | "have";
                                         title: string;
                                         text: string;
+                                        url?: string;
                                     }[];
                                     where: {
                                         label: string;
@@ -45204,6 +45241,344 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_rules_finance_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        organisation: string;
+                        can_set: boolean;
+                        set_note: string | null;
+                        connection: {
+                            provider: string;
+                        } | null;
+                        ledger: {
+                            /** @enum {string} */
+                            status: "set" | "not_set" | "confirm";
+                            why: string | null;
+                            version: number | null;
+                            set_by: string | null;
+                            set_at: string | null;
+                            title: string;
+                            anchor: string;
+                            posted_by: string | null;
+                            treatment: {
+                                id: number;
+                                title: string;
+                            } | null;
+                            max_age_seconds: number | null;
+                            ages: {
+                                seconds: number;
+                                label: string;
+                            }[];
+                            treatments: {
+                                id: number;
+                                title: string;
+                                /** Format: date-time */
+                                at: string;
+                                by: string | null;
+                            }[];
+                        };
+                        maps: {
+                            /** @enum {string} */
+                            status: "set" | "not_set" | "confirm";
+                            why: string | null;
+                            version: number | null;
+                            set_by: string | null;
+                            set_at: string | null;
+                            title: string;
+                            anchor: string;
+                            period: string | null;
+                            rows: {
+                                account: string;
+                                name: string | null;
+                                line: string;
+                                line_label: string;
+                                /** @enum {string} */
+                                treatment: "company" | "direct" | "pool";
+                                unit: string | null;
+                                pool: string | null;
+                            }[];
+                            lines: {
+                                key: string;
+                                label: string;
+                            }[];
+                            units: string[];
+                            months: string[];
+                            carry_to: string[];
+                            can_draft: boolean;
+                            max: number;
+                        };
+                        income: {
+                            /** @enum {string} */
+                            status: "set" | "not_set" | "confirm";
+                            why: string | null;
+                            version: number | null;
+                            set_by: string | null;
+                            set_at: string | null;
+                            title: string;
+                            anchor: string;
+                            period: string | null;
+                            report_line: string | null;
+                            line_label: string | null;
+                            lines: {
+                                key: string;
+                                label: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_rules_save_finance_rule: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    rule: "ledger";
+                    version: number | null;
+                    treatment: number | null;
+                    treatment_text: string | null;
+                    /** @enum {integer} */
+                    max_age_seconds: 3600 | 86400 | 604800 | 2592000;
+                } | {
+                    /** @constant */
+                    rule: "maps";
+                    version: number | null;
+                    period: string;
+                    rows: {
+                        account: string;
+                        line: string | null;
+                        treatment: ("company" | "direct" | "pool") | null;
+                        unit: string | null;
+                        pool?: string | null;
+                    }[];
+                } | {
+                    /** @constant */
+                    rule: "carry";
+                    version: number | null;
+                    period: string;
+                } | {
+                    /** @constant */
+                    rule: "income";
+                    version: number | null;
+                    report_line: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        organisation: string;
+                        can_set: boolean;
+                        set_note: string | null;
+                        connection: {
+                            provider: string;
+                        } | null;
+                        ledger: {
+                            /** @enum {string} */
+                            status: "set" | "not_set" | "confirm";
+                            why: string | null;
+                            version: number | null;
+                            set_by: string | null;
+                            set_at: string | null;
+                            title: string;
+                            anchor: string;
+                            posted_by: string | null;
+                            treatment: {
+                                id: number;
+                                title: string;
+                            } | null;
+                            max_age_seconds: number | null;
+                            ages: {
+                                seconds: number;
+                                label: string;
+                            }[];
+                            treatments: {
+                                id: number;
+                                title: string;
+                                /** Format: date-time */
+                                at: string;
+                                by: string | null;
+                            }[];
+                        };
+                        maps: {
+                            /** @enum {string} */
+                            status: "set" | "not_set" | "confirm";
+                            why: string | null;
+                            version: number | null;
+                            set_by: string | null;
+                            set_at: string | null;
+                            title: string;
+                            anchor: string;
+                            period: string | null;
+                            rows: {
+                                account: string;
+                                name: string | null;
+                                line: string;
+                                line_label: string;
+                                /** @enum {string} */
+                                treatment: "company" | "direct" | "pool";
+                                unit: string | null;
+                                pool: string | null;
+                            }[];
+                            lines: {
+                                key: string;
+                                label: string;
+                            }[];
+                            units: string[];
+                            months: string[];
+                            carry_to: string[];
+                            can_draft: boolean;
+                            max: number;
+                        };
+                        income: {
+                            /** @enum {string} */
+                            status: "set" | "not_set" | "confirm";
+                            why: string | null;
+                            version: number | null;
+                            set_by: string | null;
+                            set_at: string | null;
+                            title: string;
+                            anchor: string;
+                            period: string | null;
+                            report_line: string | null;
+                            line_label: string | null;
+                            lines: {
+                                key: string;
+                                label: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_rules_maps_draft: {
+        parameters: {
+            query: {
+                period: string;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        period: string;
+                        /** Format: date-time */
+                        checked_at: string;
+                        rows: {
+                            account: string;
+                            name: string;
+                            number: string | null;
+                            type: string | null;
+                            line: string | null;
+                            treatment: ("company" | "direct" | "pool") | null;
+                            unit: string | null;
+                            pool: string | null;
+                            why: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */

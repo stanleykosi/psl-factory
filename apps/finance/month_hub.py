@@ -8,6 +8,7 @@ whether it is done and can remind HR. Nothing here decides anything: every start
 from the line's own work and records, and permissions are checked per record and action (`factory_views.visible`, `may_start`).
 """
 import json
+import re
 from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -188,6 +189,15 @@ def _chidi(ref, row, inputs):
 UPLOADS = {'ledger': 'the ledger reading', 'ppe': 'the fixed asset register', 'schedules': 'the income detail'}
 # 18 Dec 2026: the register is read from an ordinary file; the structured (.json) records stay for engineers.
 ACCEPT = {'ledger': ['.json'], 'ppe': [*register_file.FILES, '.json'], 'schedules': ['.json']}
+# 18 Dec 2026 (design engineer): the ledger reading and the income detail are made from the books; their structured file is for
+# administrators only, never offered to Finance on the hub.
+STRUCTURED_ONLY = ('ledger', 'schedules')
+
+
+def structured(actor, case, key):
+    """Whether this person may add the line's structured (.json) record by hand here."""
+    from apps.identity.primary_roles import is_admin
+    return key not in STRUCTURED_ONLY or is_admin(actor, case)
 
 
 def candidates(case, period, key):
@@ -481,15 +491,53 @@ def input_item(actor, case, period, key):
 
 
 def _needing(case, item, need):
-    """What the item still needs: a choice to make, a file to add here, or (where the line takes no file) where to add it."""
+    """What the item still needs: a choice to make, a file to add here, a rule to set in Setup, or (where the line takes no file) where to
+    add it."""
     item['needs'] = need
     if need['choices']:
         item['action'] = _action('pick', 'Choose the source', url='#mh-needs')
     elif need['upload']:
         item['action'] = _action('upload', need['upload']['label'], url='#mh-needs')
+    elif need['where']:
+        item['action'] = _action('where', 'Set it in Setup › Finance rules', url=need['where']['url'])
     else:
         need['where'] = {'label': 'Open the Finance workspace', 'url': f'/projects/{case.pk}'}
         item['action'] = _action('where', 'Add it in the Finance workspace', url=f'/projects/{case.pk}')
+
+
+# 18 Dec 2026 (design engineer): "What happens next" names people, not station roles. A station a reviewer holds names the one other
+# Finance person who can review it (the preparer never reviews their own work), else says so plainly; a station a preparer holds names the
+# one Finance person, else the team. Automatic stations say so. "BU" and "PPE" are never shown.
+SCREEN_WORDS = ((re.compile(r'\bBU\b'), 'business unit'), (re.compile(r'\bPPE\b'), 'fixed assets'))
+
+
+def plain(text):
+    for pattern, words in SCREEN_WORDS:
+        text = pattern.sub(words, text)
+    return text
+
+
+def doer(actor, case, station):
+    role = station.role
+    if station.kind == line_stations.AUTO or role == 'the factory':
+        return 'Automatic'
+    if not role.startswith('the '):
+        return plain(role)   # an agent's own name
+    team = people(case, 'finance-lead')
+    if 'reviewer' in role:
+        others = [u for u in team if u.pk != actor.pk]
+        if len(others) == 1:
+            return f'{name(others[0])} (not you)'
+        return 'A Finance reviewer (not you)' if others else 'A second Finance person (not you)'
+    if len(team) == 1:
+        return 'You' if team[0].pk == actor.pk else name(team[0])
+    return 'You or another Finance team member'
+
+
+def stations_for(actor, case, stations):
+    if not stations:
+        return []
+    return [{'label': plain(s.label), 'role': doer(actor, case, s), 'status': 'current' if n == 0 else 'todo'} for n, s in enumerate(stations[0])]
 
 
 NOT_YOURS = 'Your role does not start this. Ask your Lead if you need it.'
@@ -501,20 +549,23 @@ def _unstarted(actor, case, period, key, item):
     item['why'] = WHY.get(key)
     permitted = may_start(actor, LINE[key])
     first = stations[0][0] if stations else None
-    where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station 1 of {len(stations[0])}, {first.label}' if first else '')
+    where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station 1 of {len(stations[0])}, {plain(first.label)}' if first else '')
     if inputs is None:
+        if need['upload'] and not structured(actor, case, key):
+            need['upload'] = None
         books = None if need['choices'] else month_books.offer(actor, case, period, key)
         if books and books['ready']:
             return _from_books(item, key, books['read'], where, permitted)
         _set(item, 'not_started', text=need['text'])
         if books:
-            # Chidi has the books but a rule PSL sets is missing: say which, where to set it, and keep the file as the other way in.
-            need['text'] = (f'Chidi has read the books for {month_label(period)}, but cannot make the {UPLOADS[key]} from them until '
+            # Chidi has the books but a rule PSL sets is missing: say which and link straight to where it is set.
+            need['text'] = (f'Chidi has read the books for {month_label(period)}, but cannot make {UPLOADS[key]} from them until '
                             'these are set.')
-            need['items'] = [{'state': 'confirm', 'title': title, 'text': text} for title, text in books['items']] + need['items']
-            need['where'] = {'label': 'Open Setup › Finance rules', 'url': month_books.SETUP}
+            link = books['where'] or month_books.SETUP
+            need['items'] = [{'state': 'confirm', 'title': title, 'text': text, 'url': link} for title, text in books['items']] + need['items']
+            need['where'] = {'label': 'Open Setup › Finance rules', 'url': link}
             item['text'] = need['text']
-        need['stations'] = [{'label': s.label, 'role': s.role, 'status': 'current' if n == 0 else 'todo'} for n, s in enumerate(stations[0])] if stations else []
+        need['stations'] = stations_for(actor, case, stations)
         _needing(case, item, need)
         return item
     if key == 'schedules' and inputs.get('kind') == 'income':
@@ -556,7 +607,7 @@ def _confirming(actor, case, period, item, run, stations):
                  f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
                  + (f' {total} account{"s are" if total != 1 else " is"} not mapped; they stay unmapped until Finance confirms them.' if total else ''),
                  [{'state': 'finance', 'title': r['account'], 'text': 'Not mapped. Finance to confirm.'} for r in rows])
-    need['stations'] = [{'label': s.label, 'role': s.role, 'status': 'current' if n == 0 else 'todo'} for n, s in enumerate(stations[0])] if stations else []
+    need['stations'] = stations_for(actor, case, stations)
     item['needs'] = need
     _set(item, 'needs_you' if can(actor, case, 'finance.review') else 'attention', 'Confirm the mapping', need['text'])
     item['action'] = _action('confirm', CONFIRM_WORDS, url='#mh-needs', **({} if can(actor, case, 'finance.review') else {
@@ -743,6 +794,8 @@ def upload(actor, case_id, period, key, file):
     if key not in UPLOADS:
         raise ValidationError('This source is not added from the monthly page.')
     case = _case(actor, case_id)
+    if not structured(actor, case, key):
+        raise PermissionDenied('Chidi makes this from the books. Set the rules it needs in Setup › Finance rules.')
     if file.size > UPLOAD_LIMIT:
         raise ValidationError('Choose a file under 1 MB.')
     if key == 'ppe' and file.name.lower().endswith(register_file.FILES):

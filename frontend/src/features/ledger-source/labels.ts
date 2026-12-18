@@ -55,6 +55,10 @@ export function evidenceLabel(row: Readback['review_evidence'][number]): string 
 }
 
 const known = (value: string | null | undefined): string => (typeof value === 'string' && value.trim() !== '' ? value : NOT_RECORDED);
+/** Whose postings the reading covers. Only Finance posts in PSL's QuickBooks (design engineer, 18 Dec 2026), so Setup stores one fixed
+ * reference meaning every posting in the company (apps/finance/month_books.ALL_POSTINGS); it reads as words, never as the raw reference. */
+export const ALL_POSTINGS = 'quickbooks-company-all';
+export const postedBy = (value: string | null | undefined): string => (value === ALL_POSTINGS ? 'All postings in PSL’s QuickBooks' : known(value));
 const fact = (id: string, label: string, value: string): Item => ({ id, label, value });
 const said = (id: string, value: string): Item[] => (value.trim() === '' ? [] : [{ id, text: value }]);
 
@@ -87,7 +91,7 @@ export function ledgerSections(r: Readback): Section[] {
       fact('entity', 'Entity', known(s.entity)),
       fact('date', 'Transaction date', s.transaction_date ? formatDate(s.transaction_date) : NOT_RECORDED),
       fact('period', 'Accounting period', known(s.accounting_period)),
-      fact('user', 'User reference', known(s.incumbent_user_reference)),
+      fact('user', 'Posted by', postedBy(s.incumbent_user_reference)),
       fact('target', 'Target reference', known(s.target_reference)),
       fact('outcome', 'Outcome', word(OUTCOME_WORDS, s.outcome)),
     ],

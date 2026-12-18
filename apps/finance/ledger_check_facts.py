@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError
 
 from . import quickbooks_read
+from .month_books import ALL_POSTINGS, ALL_POSTINGS_WORDS
 
 CHANGED = {
     'transaction_date': 'Transaction date', 'accounting_period': 'Accounting period', 'target_reference': 'QuickBooks record',
@@ -34,6 +35,8 @@ def _words(key, value):
         return OUTCOMES.get(value, str(value))
     if key == 'provenance':
         return f'{len(value)} record{"" if len(value) == 1 else "s"}'
+    if key == 'incumbent_user_reference' and value == ALL_POSTINGS:
+        return ALL_POSTINGS_WORDS
     return str(value)
 
 

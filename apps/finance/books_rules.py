@@ -1,0 +1,554 @@
+"""Setup › Finance rules: the rules Chidi's records of the month's QuickBooks read need (design engineer, 18 Dec 2026).
+
+apps/finance/month_books.py makes the ledger reading, the account mapping and the income detail only from PSL's own active rules. This
+module sets those rules through the existing typed, versioned policy components and their validators (no other settings store):
+
+- Ledger sources: F01.verification_rules. The provider and company come from the live QuickBooks connection and are never shown. Only
+  Finance posts in PSL's QuickBooks (design engineer, 18 Dec 2026), so the checks cover all postings in the company: the rules store the
+  fixed month_books.ALL_POSTINGS reference, not a QuickBooks user. The Finance treatment record (PSL's booking guide) and how long a
+  confirmed check stays current are Finance's choices, never prefilled; once chosen, the treatment is kept for every later month and save.
+- Management accounts: D06.account_bu_maps (each account to a report line and a business unit), D06.unit_sign_currency_period and
+  D06.source_schema_ref. The convention names ONE month (`period`, YYYY-MM) and month_books uses it only for that month, so each month
+  needs its own version: `carry` makes it from the last confirmed maps. The source schema is the reviewed controlled CSV the trial
+  balance is written in (apps/policy/services.py accepts exactly one value), so it is a technical constant set with the maps.
+- Income schedules: F12.detail_rules for the maps' month and company in naira and the units QuickBooks gives; Finance picks the line.
+
+Who may set them is the existing check: an administrator with the policy actions sets them as themselves; the organisation's Finance Lead
+sets them through the organisation's set-up account, as for the costing rule (apps/core/factory_api/costing_setup.use, 7 Dec 2026), with a
+recorded decision that names her. Everyone else reads them. Each save is a policy decision record, a draft, a reviewed and an in-force
+version through apps/policy/services.py.
+
+The draft maps (`proposal`) come from the stored chart of accounts in the month's read, never a new call to QuickBooks. An account is placed
+only where its QuickBooks type (or its type and name together) gives a clear basis, which is said on the row; a business unit only where
+the account's name names exactly one unit. Everything else stays unmapped for Finance to choose.
+"""
+import hashlib
+import json
+import re
+from datetime import timedelta
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from apps.core.models import Audit, Evidence
+from apps.core.services import add_evidence, event
+from apps.identity.factory_access import finance_lead_membership
+from apps.identity.services import can
+from apps.policy import organisation_rules
+from apps.policy.finance_validators import limit
+from apps.policy.models import Configuration, PolicyState
+from apps.policy.services import reference_values, resolve
+
+from . import business_units, intuit_connection as conn, month_books
+
+LEDGER = month_books.LEDGER_RULES
+MAPS = month_books.MAPS
+CONVENTION = month_books.CONVENTION
+SCHEMA = 'D06.source_schema_ref'
+INCOME = month_books.INCOME_RULES
+COLUMNS = {'columns': ['account', 'amount', 'currency', 'period']}   # the trial balance month_books writes (trial_balance_csv)
+SOURCE = 'setup-finance-rules/v1'
+SET = 'policy.finance_rule_set'
+TREATMENT = 'finance_treatment'
+MAX_MAPPED = limit(MAPS)   # accounts one version of the maps holds (apps/policy/finance_validators.LIMITS)
+PERIOD = re.compile(r'^\d{4}-(0[1-9]|1[0-2])$')
+KEY = month_books.KEY
+SECTIONS = {'ledger': ('Ledger sources', 'ledger-sources'), 'maps': ('Management accounts', 'management-accounts'),
+            'income': ('Income schedules', 'income-schedules')}
+# Report lines named by what the account maps record as the line's measure (`metric`). Engineering proposal: one line per measure.
+LINES = (('revenue', 'Revenue'), ('direct_cost', 'Direct costs'), ('staff_cost', 'Staff costs'), ('opex', 'Operating expenses'),
+         ('other', 'Other income and expenses'), ('asset', 'Assets'), ('liability', 'Liabilities'), ('equity', 'Equity'))
+LINE_NAMES = dict(LINES)
+# How long a confirmed ledger check stays current (F01 `max_age_seconds`): Finance chooses; there is no default.
+AGES = ((3600, '1 hour'), (86400, '1 day'), (604800, '7 days'), (2592000, '30 days'))
+# QuickBooks account types (adapters/quickbooks_close) and the line each one clearly is.
+TYPE_LINES = {'Income': 'revenue', 'Other Income': 'other', 'Cost of Goods Sold': 'direct_cost', 'Expense': 'opex', 'Other Expense': 'other',
+              'Bank': 'asset', 'Accounts Receivable': 'asset', 'Other Current Asset': 'asset', 'Fixed Asset': 'asset', 'Other Asset': 'asset',
+              'Accounts Payable': 'liability', 'Credit Card': 'liability', 'Other Current Liability': 'liability',
+              'Long Term Liability': 'liability', 'Equity': 'equity'}
+STAFF = re.compile(r'\b(salary|salaries|wages?|payroll|pension|staff)\b', re.I)
+
+
+def where(section):
+    return f'/setup/rules/finance#{SECTIONS[section][1]}'
+
+
+def month_label(period):
+    return month_books.month_label(period)
+
+
+def next_month(period):
+    year, month = int(period[:4]), int(period[5:])
+    return f'{year + month // 12}-{month % 12 + 1:02d}'
+
+
+def name(user):
+    return (user.get_full_name() or user.get_username()) if user else None
+
+
+# --- where and who --------------------------------------------------------------------------------------------------------------------
+
+def require_home(case):
+    rule_set = organisation_rules.current_set(case.tenant, case.synthetic)
+    if rule_set is None or rule_set.home_id != case.pk:
+        raise ValidationError('The Finance rules are set on the organisation’s own workspace. Open Setup › Finance rules from the menu.')
+
+
+def administers(actor, case):
+    return all(can(actor, case, action) for action in ('policy.configure', 'policy.activate', 'evidence.add'))
+
+
+def may_set(actor, case):
+    """Whether this person may set the rules here (read only: nothing is granted)."""
+    return administers(actor, case) or bool(finance_lead_membership(actor, case))
+
+
+def runner(actor, case):
+    """The account that runs the policy steps: an administrator as themselves, the Finance Lead through the set-up account."""
+    require_home(case)
+    if administers(actor, case):
+        return actor
+    if finance_lead_membership(actor, case):
+        return organisation_rules.setup_account(case)
+    raise PermissionDenied('Only the Finance Lead or an administrator sets the Finance rules.')
+
+
+def connection(case):
+    """The live QuickBooks connection of the organisation, or None: provider, company (realm) and the company's name."""
+    cfg = conn.options()
+    if (case.tenant, case.synthetic) != (cfg['tenant'], cfg['synthetic']) or not conn.ready(cfg):
+        return None
+    row = conn.IntuitConnection.objects.filter(home=case).first()
+    if conn.live_status(row, cfg) != 'connected':
+        return None
+    return {'provider': 'quickbooks', 'realm': cfg['realm'], 'company': row.company_name or None}
+
+
+def entity(realm):
+    """The company key the rules and the maps name: the connected QuickBooks company."""
+    return f'quickbooks-{realm}'
+
+
+def unit_key(unit):
+    return re.sub(r'[^a-z0-9]+', '-', unit.lower()).strip('-')[:100] or 'unit'
+
+
+# --- what is set now ------------------------------------------------------------------------------------------------------------------
+
+def _active(case, component):
+    resolved = resolve(component, case)
+    return resolved.configuration if resolved.status == 'ACTIVE' else None
+
+
+def _latest(case, component):
+    return Configuration.objects.filter(case=case, component=component).order_by('-revision').values_list('revision', flat=True).first()
+
+
+def _by(config):
+    """Who set the version (the person, not the set-up account that ran the steps) and when it was put in force."""
+    put = PolicyState.objects.filter(configuration=config, state='active').select_related('actor').order_by('-pk').first()
+    audit = Audit.objects.filter(case=config.case, action=SET, data__configuration=config.pk).select_related('actor').order_by('-pk').first()
+    who = audit.actor if audit else put.actor if put else None
+    return name(who), put.created_at if put else None
+
+
+def _stamp(config, status, why=None):
+    by, at = _by(config) if config else (None, None)
+    return {'status': status, 'why': why, 'version': config.revision if config else None, 'set_by': by, 'set_at': at}
+
+
+def ledger_state(case):
+    config = _active(case, LEDGER)
+    if config is None:
+        return _stamp(None, 'not_set'), None
+    rules = reference_values(config)[0]
+    live = connection(case)
+    why = None
+    if live is None:
+        why = 'QuickBooks is not connected, so Chidi cannot use these rules.'
+    elif rules['provider'] != 'quickbooks' or rules['realm'] != live['realm']:
+        why = 'These rules were set for an earlier QuickBooks connection. Set them again.'
+    elif month_books.posted_by(rules) is None or len(rules['treatment_evidence_ids']) != 1:
+        why = 'These rules must check all postings and name one Finance treatment. Set them again.'
+    return _stamp(config, 'confirm' if why else 'set', why), rules
+
+
+def maps_state(case):
+    maps, convention, schema = (_active(case, c) for c in (MAPS, CONVENTION, SCHEMA))
+    if not (maps and convention and schema):
+        return _stamp(maps, 'not_set'), None, None
+    rule = reference_values(convention)[0]
+    why = None
+    if rule['currency'] != 'NGN' or rule['unit'] != month_books.MAJOR:
+        why = f'The maps are set in {rule["currency"]}, not naira as QuickBooks gives the books. Set them again.'
+    return _stamp(maps, 'confirm' if why else 'set', why), rule, reference_values(maps)
+
+
+def income_state(case, convention, maps):
+    config = _active(case, INCOME)
+    if config is None:
+        return _stamp(None, 'not_set'), None
+    rule = reference_values(config)[0]
+    why = None
+    if convention is None:
+        why = 'Set the account maps first: the income detail explains one of their report lines.'
+    elif rule['period'] != convention['period']:
+        why = f'These rules are for {month_label(rule["period"])} and the maps for {month_label(convention["period"])}. Use them for the same month.'
+    elif rule['report_line'] not in {m['report_line'] for m in maps or ()}:
+        why = 'The report line these rules explain is not in the account maps. Choose a line again.'
+    return _stamp(config, 'confirm' if why else 'set', why), rule
+
+
+# --- the account maps Chidi drafts from the books ---------------------------------------------------------------------------------------
+
+def _units(case):
+    return business_units.names(case)
+
+
+def _named_unit(account_name, units):
+    found = [u for u in units if re.search(r'(?<![A-Za-z0-9])' + re.escape(u) + r'(?![A-Za-z0-9])', account_name, re.I)]
+    return found[0] if len(found) == 1 else None
+
+
+def propose(account, units):
+    """Chidi's proposal for one account: {line, treatment, unit, why}. Only a clear basis places it; the rest stays unmapped."""
+    kind, label = account.get('type') or '', account.get('name') or ''
+    line = TYPE_LINES.get(kind)
+    staff = STAFF.search(label)
+    if line is None:
+        reason = f'QuickBooks gives the type “{kind}”, which does not say which line it is.' if kind else 'QuickBooks gives no type.'
+        return {'line': None, 'treatment': None, 'unit': None, 'why': reason + ' Finance to choose.'}
+    if staff and kind == 'Expense':
+        line, reason = 'staff_cost', f'QuickBooks type “{kind}” and the name says “{staff.group(0)}”: {LINE_NAMES["staff_cost"].lower()}.'
+    elif staff and line in ('direct_cost', 'other'):
+        return {'line': None, 'treatment': None, 'unit': None,
+                'why': f'QuickBooks type “{kind}”, but the name says “{staff.group(0)}”. Which line it is, is Finance’s choice.'}
+    else:
+        reason = f'QuickBooks type “{kind}”: {LINE_NAMES[line].lower()}.'
+    unit = _named_unit(label, units)
+    if unit:
+        return {'line': line, 'treatment': 'direct', 'unit': unit, 'why': reason + f' The name names the business unit “{unit}”.'}
+    return {'line': line, 'treatment': None, 'unit': None, 'why': reason + ' No business unit in the name: Finance to choose.'}
+
+
+def proposal(actor, case, period):
+    """The draft maps for the month from the stored read: every account in the chart, with the current map where one exists."""
+    require_home(case)
+    if not PERIOD.fullmatch(period or ''):
+        raise ValidationError('Choose a month.')
+    found = month_books.current(actor, case, period)
+    if not found:
+        if not finance_lead_membership(actor, case):
+            raise PermissionDenied('Only the Finance Lead reads the books from QuickBooks.')
+        raise ValidationError(f'Chidi has not read the books for {month_label(period)} yet. Prepare a report for that month first.')
+    _, read = found
+    units = _units(case)
+    _, _, maps = maps_state(case)
+    live = connection(case)
+    company = entity(live['realm']) if live else None
+    # Only maps confirmed for the connected company carry over; maps of another company are not this company's choices.
+    current = {m['account']: m for m in maps or () if m['entity'] == company}
+    version = _latest(case, MAPS)
+    rows = []
+    for account in read.payload['accounts']:
+        key = month_books.account_key(account)
+        row = {'account': key, 'name': account.get('name') or key, 'number': account.get('number') or None, 'type': account.get('type') or None}
+        mapped = current.get(key)
+        if mapped:
+            unit = next((u for u in units if unit_key(u) == mapped['bu']), mapped['bu']) if mapped['bu'] else None
+            row.update(line=mapped['report_line'], treatment=mapped['treatment'], unit=unit, pool=mapped['pool'],
+                       why=f'In the maps Finance confirmed (version {version}).')
+        else:
+            row.update(propose(account, units), pool=None)
+        rows.append(row)
+    return {'period': period, 'checked_at': read.created_at, 'rows': rows}
+
+
+# --- the page -----------------------------------------------------------------------------------------------------------------------
+
+def _months(case):
+    """The months the organisation's books have been read for (their periods only), newest first."""
+    from .report_models import ReportLedgerReading
+    return list(ReportLedgerReading.objects.filter(case=case, lane='company').order_by('-period').values_list('period', flat=True).distinct()[:12])
+
+
+def _names(actor, case, period):
+    """Account names and types from the month's read, for a person who may read the books; else nothing."""
+    found = month_books.current(actor, case, period) if period else None
+    if not found:
+        return {}
+    return {month_books.account_key(a): a for a in found[1].payload['accounts']}
+
+
+def read(actor, case):
+    require_home(case)
+    allowed = may_set(actor, case)
+    ledger, rules = ledger_state(case)
+    maps_stamp, convention, maps = maps_state(case)
+    income, rule = income_state(case, convention, maps)
+    live = connection(case)
+    units = _units(case)
+    period = convention['period'] if convention else None
+    accounts = _names(actor, case, period)
+    lines = line_choices(maps)
+    label = lambda key: LINE_NAMES.get(key, key)
+    unit_name = {unit_key(u): u for u in units}
+    treatment = None
+    if rules:
+        row = Evidence.objects.filter(case=case, pk=rules['treatment_evidence_ids'][0]).select_related('created_by').first()
+        treatment = {'id': row.pk, 'title': (row.body.strip().splitlines() or [''])[0][:160]} if row else None
+    months = _months(case)
+    targets = sorted({*months, *([next_month(period)] if period else [])} - {period}, reverse=True)[:6] if period else []
+    reader = bool(finance_lead_membership(actor, case))
+    return {
+        'organisation': case.tenant, 'can_set': allowed,
+        'set_note': None if allowed else 'Only the Finance Lead or an administrator sets these rules. You can read them.',
+        # The company is filled in from the connection and never shown (design engineer, 18 Dec 2026).
+        'connection': {'provider': 'QuickBooks'} if live else None,
+        'ledger': {**ledger, 'title': SECTIONS['ledger'][0], 'anchor': SECTIONS['ledger'][1],
+                   'posted_by': month_books.posted_by_words(month_books.posted_by(rules)) if rules else None,
+                   'treatment': treatment, 'max_age_seconds': rules['max_age_seconds'] if rules else None,
+                   'ages': [{'seconds': s, 'label': t} for s, t in AGES], 'treatments': treatments(case) if allowed else []},
+        'maps': {**maps_stamp, 'title': SECTIONS['maps'][0], 'anchor': SECTIONS['maps'][1], 'period': period,
+                 'rows': [{'account': m['account'], 'name': (accounts.get(m['account']) or {}).get('name'), 'line': m['report_line'],
+                           'line_label': label(m['report_line']), 'treatment': m['treatment'],
+                           'unit': unit_name.get(m['bu'], m['bu']) if m['bu'] else None, 'pool': m['pool']} for m in maps or ()],
+                 'lines': [{'key': key, 'label': label(key)} for key in lines], 'units': units,
+                 'months': months if reader else [], 'carry_to': targets if allowed else [], 'can_draft': allowed and reader, 'max': MAX_MAPPED},
+        'income': {**income, 'title': SECTIONS['income'][0], 'anchor': SECTIONS['income'][1],
+                   'period': rule['period'] if rule else period, 'report_line': rule['report_line'] if rule else None,
+                   'line_label': label(rule['report_line']) if rule else None,
+                   'lines': [{'key': key, 'label': label(key)} for key in sorted({m['report_line'] for m in maps or ()})]},
+    }
+
+
+# --- setting them ---------------------------------------------------------------------------------------------------------------------
+
+class Stale(ValidationError):
+    pass
+
+
+def _stale(case, component, version):
+    if _latest(case, component) != version:
+        raise Stale('These rules changed while you were editing. Reload and try again.')
+
+
+def _decision(actor, runner_, case, title, value):
+    when = timezone.localtime().strftime('%-d %b %Y %H:%M')
+    text = f'{name(actor)} set {title} in Setup › Finance rules on {when}.\n\n{json.dumps(value, sort_keys=True, default=str)}'
+    return add_evidence(runner_, case.pk, 'policy_decision', text[:100000], SOURCE)
+
+
+def _in_force(actor, runner_, case, config):
+    from apps.policy.services import transition
+    transition(runner_, config.pk, 'validated')
+    transition(runner_, config.pk, 'active')
+    event(actor, case, SET, component=config.component, configuration=config.pk, run_by=runner_.pk)
+    return config
+
+
+def _envelope(case, component, value, decision):
+    from apps.policy.registry import components
+    return {'slot_id': component.split('.')[0], 'component_id': component, 'component_schema_ref': components()[component]['schema_ref'],
+            'schema_version': '1', 'policy_revision': 1, 'lifecycle': 'draft', 'subject_scope': {'kind': 'project', 'ref': str(case.pk)},
+            'effective_from': (timezone.now() - timedelta(seconds=1)).isoformat(), 'effective_until': None,
+            'evidence_refs': [f'evidence:{decision.pk}'], 'human_decision_ref': f'evidence:{decision.pk}',
+            'implementation_id': 'psl.reference-validation', 'implementation_version': '1',
+            'reviewed_implementation_ref': 'code:apps/policy/services.py#reference-validation-v1',
+            'fixture_scope': 'synthetic_test' if case.synthetic else 'operational', 'value': value}
+
+
+def _convention(runner_, case, content, decision):
+    """The month's convention, in the schema version it was confirmed in (v1 names no report tolerance: PSL to confirm)."""
+    from apps.policy.finance_drafts import draft_finance_policy
+    from apps.policy.services import register_reference, save_draft
+    if 'report_controls' in content:
+        return draft_finance_policy(runner_, case.pk, CONVENTION, content, decision.pk, timezone.now() - timedelta(seconds=1))
+    ref = register_reference(runner_, case.pk, f'finance:{hashlib.sha256(json.dumps([str(case.pk), decision.pk]).encode()).hexdigest()[:32]}',
+                             'schema:psl/source-conventions/v1', content, decision.pk)
+    return save_draft(runner_, case.pk, _envelope(case, CONVENTION, {'artifact_ref': ref.ref, 'artifact_version': ref.version, 'sha256': ref.sha256,
+                                                                    'schema_ref': ref.schema_ref}, decision))
+
+
+def _current_treatment(case):
+    """The treatment record the ledger rules in force name, when it is still on the workspace."""
+    config = _active(case, LEDGER)
+    ids = reference_values(config)[0]['treatment_evidence_ids'] if config else []
+    return Evidence.objects.filter(case=case, pk=ids[0]).first() if len(ids) == 1 else None
+
+
+def treatments(case):
+    """The Finance treatment records on the organisation's workspace, newest first."""
+    rows = Evidence.objects.filter(case=case, kind=TREATMENT).select_related('created_by').order_by('-pk')[:25]
+    return [{'id': row.pk, 'title': (row.body.strip().splitlines() or [''])[0][:160], 'at': row.created_at, 'by': name(row.created_by)} for row in rows]
+
+
+@transaction.atomic
+def set_ledger(actor, case, body):
+    run = runner(actor, case)
+    _stale(case, LEDGER, body['version'])
+    live = connection(case)
+    if live is None:
+        raise ValidationError('Connect QuickBooks in Setup › Accounting connection first: the rules name the connected company.')
+    if body['max_age_seconds'] not in dict(AGES):
+        raise ValidationError('Choose how long a confirmed check stays current.')
+    text = (body.get('treatment_text') or '').strip()
+    if body.get('treatment') is not None and text:
+        raise ValidationError('Choose a Finance treatment record or describe a new one, not both.')
+    if text:
+        treatment = add_evidence(actor, case.pk, TREATMENT, text, SOURCE)
+    elif body.get('treatment') is not None:
+        treatment = Evidence.objects.filter(case=case, kind=TREATMENT, pk=body['treatment']).first()
+        if treatment is None:
+            raise ValidationError('Choose a Finance treatment record from this workspace.')
+    else:
+        # Chosen once, kept: a save that names no treatment keeps the one the rules in force already use.
+        treatment = _current_treatment(case)
+        if treatment is None:
+            raise ValidationError('Choose the Finance treatment the ledger checks use, or describe it.')
+    from apps.policy.ledger_drafts import draft_ledger_policy
+    value = {'entity': entity(live['realm']), 'realm': live['realm'], 'provider': 'quickbooks', 'mode': 'supplied_read_only',
+             'incumbent_user_references': [month_books.ALL_POSTINGS], 'max_age_seconds': body['max_age_seconds'], 'evidence_kind': 'quickbooks_verification',
+             'treatment_evidence_ids': [treatment.pk]}
+    decision = _decision(actor, run, case, 'the ledger check rules', value)
+    config = draft_ledger_policy(run, case.pk, LEDGER, value, decision.pk, timezone.now() - timedelta(seconds=1))
+    return _in_force(actor, run, case, config)
+
+
+def _map_rows(case, rows, period, company, lines):
+    units = {unit_key(u): u for u in _units(case)}
+    out, seen = [], set()
+    for row in rows:
+        account = row['account']
+        if account in seen:
+            raise ValidationError(f'{account} is listed twice. Map each account once.')
+        seen.add(account)
+        if not row.get('line') or not row.get('treatment'):
+            continue   # unmapped: Finance has not chosen yet
+        if row['line'] not in lines:
+            raise ValidationError(f'Choose one of the report lines for {account}.')
+        bu = pool = None
+        if row['treatment'] == 'direct':
+            bu = unit_key(row.get('unit') or '')
+            if not row.get('unit') or bu not in units:
+                raise ValidationError(f'Choose a business unit from Setup › Business units for {account}.')
+        elif row['treatment'] == 'pool':
+            pool = row.get('pool')
+            if not pool or not KEY.fullmatch(pool):
+                raise ValidationError(f'Choose the shared pool for {account}.')
+        out.append({'key': 'map-' + hashlib.sha256(account.encode()).hexdigest()[:20], 'entity': company, 'from_period': period, 'to_period': period,
+                    'account': account, 'report_line': row['line'], 'metric': lines[row['line']], 'treatment': row['treatment'], 'bu': bu,
+                    'pool': pool, 'source_rows': 'reject_duplicate_accounts'})
+    if not out:
+        raise ValidationError('Map at least one account to a report line and a business unit.')
+    if len(out) > MAX_MAPPED:
+        raise ValidationError(f'The account maps hold at most {MAX_MAPPED} accounts in one version; {len(out)} are mapped. '
+                              'Leave the ones the reports do not need unmapped.')
+    return out
+
+
+def line_choices(maps):
+    """The report lines a map row may name: the standard ones and any line the current maps already use, with its measure."""
+    lines = {key: key for key, _ in LINES}
+    for m in maps or ():
+        lines.setdefault(m['report_line'], m['metric'])
+    return lines
+
+
+def _put_maps(actor, run, case, period, values, convention, title, summary):
+    from apps.policy.finance_drafts import draft_finance_policy
+    decision = _decision(actor, run, case, title, summary)
+    made = [_in_force(actor, run, case, _convention(run, case, convention, decision))]
+    if _active(case, SCHEMA) is None:
+        made.append(_in_force(actor, run, case, draft_finance_policy(run, case.pk, SCHEMA, COLUMNS, decision.pk, timezone.now() - timedelta(seconds=1))))
+    made.append(_in_force(actor, run, case, draft_finance_policy(run, case.pk, MAPS, values, decision.pk, timezone.now() - timedelta(seconds=1))))
+    return made, decision
+
+
+def _base_convention(rule, period):
+    """The month's convention: the confirmed one moved to the month, in naira and the major units QuickBooks gives, debit-positive as
+    the trial balance month_books writes is (closing balances as QuickBooks returns them)."""
+    base = dict(rule) if rule else {}
+    return dict(base, currency='NGN', unit=month_books.MAJOR, period=period, sign_convention='debit_positive')
+
+
+@transaction.atomic
+def set_maps(actor, case, body):
+    run = runner(actor, case)
+    period = body['period']
+    if not PERIOD.fullmatch(period):
+        raise ValidationError('Choose the month the maps are for.')
+    _stale(case, MAPS, body['version'])
+    live = connection(case)
+    _, rule, maps = maps_state(case)
+    company = entity(live['realm']) if live else (maps[0]['entity'] if maps else None)
+    if company is None:
+        raise ValidationError('Connect QuickBooks in Setup › Accounting connection first: the maps name the connected company.')
+    values = _map_rows(case, body['rows'], period, company, line_choices(maps))
+    made, _ = _put_maps(actor, run, case, period, values, _base_convention(rule, period), f'the account maps for {month_label(period)}',
+                        {'period': period, 'mapped': len(values), 'rows': values})
+    return made
+
+
+@transaction.atomic
+def carry(actor, case, body):
+    """Use the last confirmed maps (and the income rules, when set) for another month: a new version of each for that month."""
+    run = runner(actor, case)
+    period = body['period']
+    if not PERIOD.fullmatch(period):
+        raise ValidationError('Choose the month to use the maps for.')
+    _stale(case, MAPS, body['version'])
+    _, rule, maps = maps_state(case)
+    if not maps:
+        raise ValidationError('There are no confirmed account maps to use. Set the maps first.')
+    if rule['period'] == period:
+        raise ValidationError(f'The maps are already in use for {month_label(period)}.')
+    values = [dict(m, from_period=min(m['from_period'], period), to_period=max(m['to_period'], period)) for m in maps]
+    made, decision = _put_maps(actor, run, case, period, values, _base_convention(rule, period),
+                               f'the account maps for {month_label(period)}, carried from {month_label(rule["period"])}',
+                               {'period': period, 'from_period': rule['period'], 'mapped': len(values)})
+    income = _active(case, INCOME)
+    if income is not None:
+        content = dict(reference_values(income)[0], period=period)
+        made.append(_income(actor, run, case, content, decision))
+    return made
+
+
+def _income(actor, run, case, content, decision):
+    from apps.policy.schedule_drafts import draft_schedule_policy
+    return _in_force(actor, run, case, draft_schedule_policy(run, case.pk, INCOME, content, decision.pk, timezone.now() - timedelta(seconds=1)))
+
+
+def income_value(rule, maps, line):
+    """F12's value for the maps' month and company. Technical, from the books: naira, the major units QuickBooks gives (so no conversion,
+    factor 1, checked by a known and an unknown amount) and only the disaggregation rows Chidi makes, held on any overlap and exact to
+    the kobo. The line is Finance's."""
+    return {'entity': maps[0]['entity'], 'period': rule['period'], 'currency': 'NGN', 'report_line': line, 'source_unit': month_books.MAJOR,
+            'target_unit': month_books.MAJOR, 'factor': '1', 'child_tolerance': '0', 'allowed_relationships': ['disaggregation'],
+            'source_overlap': 'hold', 'oracles': [{'input': '100', 'expected': '100'}, {'input': None, 'expected': None}]}
+
+
+@transaction.atomic
+def set_income(actor, case, body):
+    run = runner(actor, case)
+    _stale(case, INCOME, body['version'])
+    _, rule, maps = maps_state(case)
+    if not maps:
+        raise ValidationError('Set the account maps first: the income detail explains one of their report lines.')
+    line = body['report_line']
+    if line not in {m['report_line'] for m in maps}:
+        raise ValidationError('Choose a report line from the account maps.')
+    entities = {m['entity'] for m in maps}
+    if len(entities) != 1:
+        raise ValidationError('The account maps name more than one company. Set the maps again.')
+    content = income_value(rule, maps, line)
+    decision = _decision(actor, run, case, f'the income detail rules for {month_label(rule["period"])}', content)
+    return [_income(actor, run, case, content, decision)]
+
+
+SAVES = {'ledger': set_ledger, 'maps': set_maps, 'carry': carry, 'income': set_income}
+
+
+def save(actor, case, body):
+    return SAVES[body['rule']](actor, case, body)

@@ -8,6 +8,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from adapters.finance_analysis import LocalFinanceSourceAdapter
 from apps.core.services import lock_case
 from apps.identity.services import require
+from apps.policy.finance_validators import limit
 from apps.policy.models import Configuration, RegisteredReference
 from apps.policy.registry import envelope_schema
 from apps.policy.services import active_component, reference_values, validate_envelope
@@ -29,8 +30,9 @@ def _draft_candidates(case, configuration_id):
     if envelope['component_id'] != COMPONENT or envelope['lifecycle'] != 'draft':
         raise ValidationError('Draft mapping identity does not match its envelope')
     refs = envelope['value']
-    if not isinstance(refs, list) or not 1 <= len(refs) <= 100 or len(set(refs)) != len(refs):
-        raise ValidationError('Select 1–100 distinct typed mapping references')
+    most = limit(COMPONENT)
+    if not isinstance(refs, list) or not 1 <= len(refs) <= most or len(set(refs)) != len(refs):
+        raise ValidationError(f'Select 1–{most} distinct typed mapping references')
     candidates = []
     for index, ref in enumerate(refs):
         # Full envelope and per-record checks are unchanged. Only cross-record
