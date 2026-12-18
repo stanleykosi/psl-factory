@@ -148,3 +148,11 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - **P5 Reports say "Chidi is preparing this from the available records" while nothing is running.** Where: the Reports row on PSL · Organisation. Why it matters: it reads as work in progress when the reports are actually waiting on the blocked inputs.
 - **P6 (small) The Overview custom range opens on December and January.** Where: Overview → Custom. What: it opens on the current and next month, and future days can be picked. Revenue can't be in the future, so it should open on the previous and current month and strike through future days.
 - ✅ The Overview custom range picker works on production: two months, quick choices, no browser date inputs.
+
+## Production re-test after #409 (18 Dec, afternoon)
+
+- ✅ P4 fixed: the monthly page opens on PSL · Organisation. ✅ P5 fixed: the reports say what holds them ("Held by the ledger checks"). ✅ The fixed asset register accepts Excel, CSV and PDF.
+- **P7 (blocker) The hub points to settings that don't exist.** Where: Ledger checks and Schedules on the November hub. What: "PSL to confirm · The ledger check rules: set them in Setup › Finance rules › Ledger sources" and "The account maps: set them in Setup › Finance rules › Management accounts". Setup › Finance rules lists only two rules (Short payments, Invoice payment terms), with no Ledger sources or account maps section. Why it matters: Chidi has read November and #409 can turn it into the records, but nobody can set the rules it needs, so both lines stay blocked.
+- **P8 The JSON upload still shows** next to the "PSL to confirm" item on Ledger checks and Schedules. It should be hidden for Finance (engineers only).
+- **P9 Wording.** "make the the ledger reading" has a doubled "the". "What happens next" still lists role words ("the ledger verifier", "the BU reviewer").
+- **P10 Setup › Finance rules opens on a project workspace** (Ogun Fresh Farms), not PSL · Organisation.
