@@ -1,5 +1,11 @@
 # PSL Operations Factory build state
 
+## 18 December 2026 · Finance lines start from the QuickBooks read and register files (API 1.145.0)
+
+Ledger checks and Schedules start from Chidi's records of the stored QuickBooks month read (`ReportLedgerReading`, organisation home), not hand-made JSON. `apps/finance/month_books.py` keeps a private copy of the read (`qbo_month_read`), makes the month's `ledger_source` (validated by the ledger line's own schema and adapter), drafts the account mapping through `analysis.capture_source`/`map_source`, and makes `income_detail` from the month's sales lines. Records are labelled "Read from QuickBooks by Chidi, {time}"; a newer read is a new version and only the newest is offered. Fields the read does not carry (entity, realm, incumbent user, treatment evidence, units and report line) come only from active Finance rules (F01, D06, F12); when one is missing the hub says which rule to set and links to Setup. The mapping waits for a Finance reviewer named in the Finance rules (the mapping service's own review). The fixed asset register may be an Excel, CSV or PDF file: Chidi reads it into a draft register, lists rows it could not read, and the Register station and its second-person review run as before. The page opens on the organisation workspace, workspace names are distinct, a waiting report names what it waits for, and the Overview custom range opens on the previous and current month with future days unavailable.
+
+Open: Finance staff hold no `finance.review` through their role, so on production the mapping confirm stays disabled until PSL decides who reviews mappings (or a review route for staff is added).
+
 ## 17 December 2026 · Finance chat latency
 
 Dated month-close readiness uses the existing four-report pack. Current invoice opportunities stay in billing. QuickBooks prefetch is bounded and runs after commit.

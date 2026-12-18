@@ -1,5 +1,10 @@
 # Build decisions
 
+## 18 December 2026 · Finance lines start from the QuickBooks read and register files (API 1.145.0)
+
+- Design engineer (18 Dec): ledger reading and income detail from the QuickBooks read; Chidi drafts the mapping, Finance confirms; register files read by Chidi; read-only to QuickBooks.
+- Engineering proposals, not PSL rules: the month is one ledger source (`quickbooks-month-{period}`, dated the read's last day, outcome `reported_posted` only for a complete read, else `uncertain`); values the read lacks come only from active F01/D06/F12 rules, used only when exactly one value fits; the trial balance uses closing balances, an unknown balance stays unknown; income detail uses the month's sales lines on accounts the mapping puts on the F12 report line (one row per line up to 100, else per account); register rows bought after the month or disposed before it are left out and listed; residual, life and fraction stay unset (PSL to confirm).
+
 ## 17 December 2026 · Finance chat latency
 
 Dated close checks exclude unrelated current billing opportunities. Older answers retain their billing access checks.

@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 18 December 2026 · Finance lines start from the QuickBooks read and register files (API 1.145.0)
+
+Local PostgreSQL 16, mocked QuickBooks reply and model only: `tests.test_finance_month_books` (13), plus the Finance month hub, stations, ledger, PPE, schedules, report ledger and bid reader suites, `test_factory_api`; full vitest under TZ=UTC, tsc and eslint. See the PR for counts.
+
 ## 17 December 2026 · Finance chat latency
 
 First revision passed 132 focused Railway checks. Production in-app browser downloaded four incomplete drafts, cancelled a billing proposal and traced an existing payment. Close took 1.75 seconds in-thread and 2.72–5.16 seconds on opening.
