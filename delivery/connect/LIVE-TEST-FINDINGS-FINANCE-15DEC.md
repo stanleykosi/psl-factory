@@ -156,3 +156,13 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - **P8 The JSON upload still shows** next to the "PSL to confirm" item on Ledger checks and Schedules. It should be hidden for Finance (engineers only).
 - **P9 Wording.** "make the the ledger reading" has a doubled "the". "What happens next" still lists role words ("the ledger verifier", "the BU reviewer").
 - **P10 Setup › Finance rules opens on a project workspace** (Ogun Fresh Farms), not PSL · Organisation.
+
+## Production re-test after #410 (18 Dec, 14:30)
+
+- ✅ Setup › Finance rules shows Ledger sources, Management accounts and Income schedules. The hub links each "PSL to confirm" there, Finance no longer sees a JSON upload for the ledger and schedules, there is no doubled "the", and the stations say "You" or "A second Finance person (not you)".
+- ✅ "Draft from QuickBooks" for November reads all 149 accounts (not 141) and gives every one a report line: Assets 70, Liabilities 29, Operating expenses 28, Revenue 6, Staff costs 5, Other income and expenses 5, Equity 4, Direct costs 2.
+- **P11 (blocker) No account counts as mapped until it has a business unit.** Where: Setup › Finance rules › Management accounts. What: the draft says "0 of 149 accounts mapped", and every row is "Unmapped · Finance to choose" because no business unit is set. Balance-sheet accounts (banks, liabilities, equity) don't belong to a business unit, but the rules require one on every row. Why it matters: Finance would have to pick a unit 149 times before the maps can be saved.
+- **P12 "Postings checked" still reads "Not set · PSL to confirm"** under Ledger sources, instead of "All postings in PSL's QuickBooks", which is already decided.
+- **P13 A new business value: "How long a confirmed check stays current"** (Ledger sources). The ledger rules require it, so it's PSL's to give or ours to propose.
+- **P14 Small things.** The month defaults to December though the books are read for November. The page header shows the raw workspace code "psl". "Gain on Sales of Asset" and "Staff Advance" show the bank/asset type wording as QuickBooks names them (fine).
+- Not saved: no Finance rule was saved on production during this test.
