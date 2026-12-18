@@ -110,6 +110,9 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
+/** The accounting system's name as the read gives it (the connection), never written here. */
+const booksName = (read: Read) => read.connection?.provider ?? 'the accounting system';
+
 const notSet = (value: string | null | undefined) => value ?? <span className="fr-notset">{NOT_SET}</span>;
 
 function useSave(caseId: string, done: Done) {
@@ -136,14 +139,15 @@ const NEW_TREATMENT = 'new';
 function LedgerSection({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
   const ledger = read.ledger;
   const live = read.connection;
+  const books = booksName(read);
   const age = ledger.ages.find((a) => a.seconds === ledger.max_age_seconds)?.label;
   return (
     <Section stamp={ledger}>
-      <p className="setup-help">The ledger checks compare what Chidi read from QuickBooks with the postings of one QuickBooks user, under one Finance treatment.</p>
+      <p className="setup-help">The ledger checks compare what Chidi read from {books} with the postings of one {books} user, under one Finance treatment.</p>
       <Facts rows={[
-        ['Provider', live ? `${live.provider}, read only` : 'QuickBooks is not connected'],
-        ['Company', live ? `${live.company ?? 'The connected company'} · QuickBooks company ${live.realm}` : 'Connect it in Setup › Accounting connection'],
-        ['The QuickBooks user whose postings are checked', notSet(ledger.user)],
+        ['Provider', live ? `${live.provider}, read only` : 'No accounting system is connected'],
+        ['Company', live ? `${live.company ?? 'The connected company'} · ${books} company ${live.realm}` : 'Connect it in Setup › Accounting connection'],
+        [`The ${books} user whose postings are checked`, notSet(ledger.user)],
         ['The Finance treatment', notSet(ledger.treatment?.title || (ledger.treatment ? `Record ${ledger.treatment.id}` : null))],
         ['How long a confirmed check stays current', notSet(age)],
       ]} />
@@ -151,7 +155,7 @@ function LedgerSection({ caseId, read, done }: { caseId: string; read: Read; don
         <Disclosure summary="Change the ledger check rules" defaultOpen={ledger.status !== 'set'}>
           <LedgerForm caseId={caseId} read={read} done={done} />
         </Disclosure>
-      ) : <Callout kind="warning">Connect QuickBooks in Setup › Accounting connection first. The rules name the connected company.</Callout>)}
+      ) : <Callout kind="warning">Connect the accounting system in Setup › Accounting connection first. The rules name the connected company.</Callout>)}
     </Section>
   );
 }
@@ -163,12 +167,13 @@ function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: 
   const [text, setText] = useState('');
   const [age, setAge] = useState(ledger.max_age_seconds ? String(ledger.max_age_seconds) : '');
   const { busy, notice, send } = useSave(caseId, done);
+  const books = booksName(read);
   const describing = treatment === NEW_TREATMENT;
   const options = [
     ...ledger.treatments.map((t) => ({ value: String(t.id), label: t.title || `Record ${t.id}`, hint: `Added by ${t.by ?? 'someone'}, ${formatDayTime(t.at)}` })),
     { value: NEW_TREATMENT, label: 'Describe a new treatment' },
   ];
-  const reason = !user.trim() ? 'Enter the QuickBooks user first.' : !treatment || (describing && !text.trim()) ? 'Choose or describe the Finance treatment first.'
+  const reason = !user.trim() ? `Enter the ${books} user first.` : !treatment || (describing && !text.trim()) ? 'Choose or describe the Finance treatment first.'
     : !age ? 'Choose how long a check stays current first.' : undefined;
   const submit = () => void send({
     rule: 'ledger', version: ledger.version, user: user.trim(), treatment: describing ? null : Number(treatment),
@@ -177,9 +182,9 @@ function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: 
   return (
     <form className="fr-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!reason) submit(); }}>
       {ledger.users.length > 0 ? (
-        <Select label="The QuickBooks user whose postings are checked" placeholder="Not set" options={ledger.users.map((u) => ({ value: u, label: u }))} value={user || undefined} onChange={setUser} disabled={busy} />
+        <Select label={`The ${books} user whose postings are checked`} placeholder="Not set" options={ledger.users.map((u) => ({ value: u, label: u }))} value={user || undefined} onChange={setUser} disabled={busy} />
       ) : (
-        <TextField label="The QuickBooks user whose postings are checked" hint="As QuickBooks names them (letters, digits and . _ : -). PSL decides this; Chidi never fills it in." value={user} maxLength={100} disabled={busy} onChange={(e) => setUser(e.target.value)} />
+        <TextField label={`The ${books} user whose postings are checked`} hint={`As ${books} names them (letters, digits and . _ : -). PSL decides this; Chidi never fills it in.`} value={user} maxLength={100} disabled={busy} onChange={(e) => setUser(e.target.value)} />
       )}
       <Select label="The Finance treatment" hint="The record of how Finance treats these postings." placeholder="Not set" options={options} value={treatment || undefined} onChange={setTreatment} disabled={busy} />
       {describing && <TextArea label="Describe the Finance treatment" hint="Saved as a Finance record on the organisation’s workspace, with your name and the time." value={text} limit={4000} disabled={busy} onChange={(e) => setText(e.target.value)} />}
@@ -219,7 +224,7 @@ function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done:
   const label = (key: string) => maps.lines.find((l) => l.key === key)?.label ?? key;
   return (
     <Section stamp={maps}>
-      <p className="setup-help">Which report line and business unit each QuickBooks account belongs to. The maps name one month at a time; use them again for the next month below.</p>
+      <p className="setup-help">Which report line and business unit each {booksName(read)} account belongs to. The maps name one month at a time; use them again for the next month below.</p>
       <Facts rows={[
         ['Month', notSet(maps.period ? monthName(maps.period) : null)],
         ['Company', notSet(maps.company)],
@@ -305,11 +310,11 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
           <Select label="Month" placeholder="Choose a month" options={months.map((p) => ({ value: p, label: monthName(p) }))} value={period || undefined} onChange={setPeriod} disabled={busy || drafting.busy} />
         ) : <p className="setup-help">{maps.period ? `Month: ${monthName(maps.period)}` : 'Chidi has not read the books for any month yet. Prepare a report on the monthly reports page first.'}</p>}
         <Button kind="secondary" busy={drafting.busy} busyLabel="Drafting…" onClick={() => void draft()}
-          disabled={!maps.can_draft || !period} reason={!maps.can_draft ? 'Only the Finance Lead reads the books from QuickBooks.' : !period ? 'Choose the month first.' : undefined}>
-          Draft from QuickBooks
+          disabled={!maps.can_draft || !period} reason={!maps.can_draft ? 'Only the Finance Lead reads the books.' : !period ? 'Choose the month first.' : undefined}>
+          Draft from {booksName(read)}
         </Button>
       </div>
-      <p className="setup-help">Chidi proposes a line only where the account’s QuickBooks type (or its type and name) makes it clear, and a business unit only where the name names one. The rest stays unmapped for you to choose. Nothing is saved until you save.</p>
+      <p className="setup-help">Chidi proposes a line only where the account’s {booksName(read)} type (or its type and name) makes it clear, and a business unit only where the name names one. The rest stays unmapped for you to choose. Nothing is saved until you save.</p>
       {draftNotice && <OutcomeNotice notice={draftNotice} />}
       {rows.length > 0 && (
         <>
@@ -353,8 +358,8 @@ function IncomeSection({ caseId, read, done }: { caseId: string; read: Read; don
       <Facts rows={[
         ['Month', notSet(income.period ? monthName(income.period) : null)],
         ['Company', notSet(read.maps.company)],
-        ['Currency', 'Naira (NGN), as QuickBooks gives the books'],
-        ['Units', 'As QuickBooks gives them: no conversion'],
+        ['Currency', `Naira (NGN), as ${booksName(read)} gives the books`],
+        ['Units', `As ${booksName(read)} gives them: no conversion`],
         ['The report line the income detail explains', notSet(income.line_label)],
       ]} />
       {read.can_set && (
