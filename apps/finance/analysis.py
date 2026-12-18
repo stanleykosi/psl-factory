@@ -42,8 +42,9 @@ def capture_source(actor,case_id,batch_id,entity,accounting_basis,extracted_at,c
         completeness=completeness,control_total=amount,evidence=subject(case,evidence_id,'finance_source'),actor=actor)
     event(actor,case,'finance.source_context',source=s.pk,batch=batch.pk);bump(case);return s
 
-def review_authority(actor,case,purpose,role,verdict,preparer_id,*,delegated=False,invoice=None):
+def review_authority(actor,case,purpose,role,verdict,preparer_id,*,delegated=False,invoice=None,source=None):
     from apps.identity.factory_access import finance_lead_membership
+    from .month_books import from_books
     if type(delegated) is not bool:raise ValidationError('Delegated Finance authority mode must be boolean')
     matrix=active_component('D05.decision_action_matrix',case)
     matches=[x for x in reference_values(matrix)[0].get('finance',[]) if x['purpose']==purpose and x['role']==role and verdict in x['actions']]
@@ -51,7 +52,9 @@ def review_authority(actor,case,purpose,role,verdict,preparer_id,*,delegated=Fal
     entry=matches[0]
     lead = (finance_lead_membership(actor, case) if purpose == 'invoice' and role == 'Finance' and not delegated
             and invoice is not None and invoice.case_id == case.pk and invoice.actor_id == preparer_id else None)
-    if actor.pk==preparer_id and not lead and not entry['allow_preparer_review']:raise PermissionDenied('Current Finance policy requires a different reviewer')
+    mapping_lead = (finance_lead_membership(actor, case) if purpose == 'source' and role == 'Finance' and not delegated
+                    and source is not None and source.case_id == case.pk and from_books(source) else None)
+    if actor.pk==preparer_id and not lead and not mapping_lead and not entry['allow_preparer_review']:raise PermissionDenied('Current Finance policy requires a different reviewer')
     context=None
     if delegated:
         if purpose!='invoice' or invoice is None or invoice.case_id!=case.pk or invoice.actor_id!=preparer_id:
@@ -60,10 +63,16 @@ def review_authority(actor,case,purpose,role,verdict,preparer_id,*,delegated=Fal
         current(invoice)
         context={'decision_type':'finance.invoice.review','case_ref':str(case.pk),'action':verdict,
             'currency':invoice.currency,'amount':invoice.payload['amount']}
-    # A current Finance Lead is a direct invoice decision maker, including for their own draft.
+    # A current Finance Lead is a direct invoice decision maker, including for their own draft,
+    # and may directly confirm a QuickBooks-drafted account mapping source on the monthly reports page.
     # Other principals continue through the assigned or delegated Finance rules.
-    authority = ({'invoice_finance_lead': lead, 'self_review': actor.pk == preparer_id}
-                 if lead else decision_authority(actor,case,role,delegated=delegated,delegation_context=context))
+    if lead:
+        authority = {'invoice_finance_lead': lead, 'self_review': actor.pk == preparer_id}
+    elif mapping_lead:
+        # Stored as a string so psl_schedules_authority_current does not treat it as a policy configuration id.
+        authority = {'mapping_finance_lead': str(mapping_lead), 'self_review': actor.pk == preparer_id}
+    else:
+        authority = decision_authority(actor,case,role,delegated=delegated,delegation_context=context)
     authority.update({matrix.component:matrix.pk,'finance_review_rule':entry})
     if purpose=='invoice' and invoice is not None:
         from apps.workflows.factory_routing import availability_authority
@@ -81,13 +90,20 @@ def current_review(case,purpose,**target):
         from apps.identity.role_factory_decisions import recorded_access
 
         subject = next(key for key in ('source','configuration','adjustment','run') if getattr(r,key+'_id') is not None)
-        recorded_access(case,r.actor,'accounting',r.pk,'finance.review',accounting={'purpose':r.purpose,'subject':subject})
+        mapping_lead = (r.authority or {}).get('mapping_finance_lead') if r.purpose == 'source' and r.source_id is not None else None
+        if mapping_lead is not None:
+            from apps.identity.factory_access import finance_lead_membership
+            from .month_books import from_books
+            if not from_books(r.source) or str(finance_lead_membership(r.actor, case)) != str(mapping_lead):
+                raise PermissionDenied('Current Finance Lead authority required for this account mapping confirmation')
+        else:
+            recorded_access(case,r.actor,'accounting',r.pk,'finance.review',accounting={'purpose':r.purpose,'subject':subject})
         item=r.source or r.configuration or r.adjustment or r.run
         if r.run_id:
             from .statement_ppe import recipient_access
             recipient_access(r.run,[r.actor_id])
         preparer=item.created_by_id if r.configuration_id else item.actor_id
-        current=review_authority(r.actor,case,purpose,r.role,r.verdict,preparer)
+        current=review_authority(r.actor,case,purpose,r.role,r.verdict,preparer,source=r.source if purpose=='source' else None)
         # Unrelated D05 namespaces can change without manufacturing a new Finance decision.
         strip=lambda v:{k:x for k,x in v.items() if k!='D05.decision_action_matrix'}
         valid=r.verdict=='approve' and strip(current)==strip(r.authority)
@@ -282,6 +298,6 @@ def review(actor,case_id,purpose,target_id,role,verdict,evidence_id,note_text,ex
         if item and active_component(item.component,case).pk!=item.pk:raise ValidationError('Review the exact active Finance configuration version')
     if item is None:raise ValidationError('Review target must match this case and Finance purpose')
     preparer=item.created_by_id if 'configuration' in target else item.actor_id
-    authority=review_authority(actor,case,purpose,role,verdict,preparer)
+    authority=review_authority(actor,case,purpose,role,verdict,preparer,source=item if purpose=='source' else None)
     result=FinanceReview.objects.create(case=case,purpose=purpose,role=role,verdict=verdict,authority=authority,evidence=subject(case,evidence_id,'finance_review'),note=note_text,actor=actor,**target)
     event(actor,case,'finance.review_recorded',review=result.pk,purpose=purpose,verdict=verdict);bump(case);return result
