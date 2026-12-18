@@ -192,42 +192,55 @@ function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: 
 
 // --- Management accounts (account maps) -------------------------------------------------------------------------------------------------
 
-type Row = { account: string; name: string; detail: string; line: string; unit: string; why: string | null };
+/** `unit` is Finance's choice; `suggested` is Chidi's (same encoding), applied only when Finance accepts the suggestions. */
+type Row = { account: string; name: string; detail: string; line: string; unit: string; suggested: string; why: string | null };
 /** Whether a report line's accounts need a business unit (the server's: income and costs do; the balance sheet is company-wide). */
 type NeedsUnit = (line: string) => boolean;
 
 export const COMPANY_WIDE = 'Company-wide';
-/** One choice holds the treatment and the unit of an income or cost account: '' not set, 'unit:{name}' or 'pool:{key}'. A balance-sheet
- * account has none: its line makes it company-wide. */
-const unitChoice = (treatment: Treatment | null, unit: string | null, pool?: string | null) =>
-  treatment === 'direct' && unit ? `unit:${unit}` : treatment === 'pool' && pool ? `pool:${pool}` : '';
+export const COMPANY_LEVEL = 'Company level';
+const COMPANY = 'company';
+/** One choice holds the treatment and the unit of an income or cost account: '' not set, 'unit:{name}', 'pool:{key}' or 'company' (the
+ * company level, below unit profit). A balance-sheet account has none: its line makes it company-wide. */
+const unitChoice = (treatment: Treatment | null | undefined, unit: string | null | undefined, pool?: string | null) =>
+  treatment === 'company' ? COMPANY : treatment === 'direct' && unit ? `unit:${unit}` : treatment === 'pool' && pool ? `pool:${pool}` : '';
+/** A balance-sheet row keeps no choice of its own, so a line changed later never carries one in. */
+const choiceFor = (line: string, needs: NeedsUnit, choice: string) => (line && !needs(line) ? '' : choice);
 const mapped = (row: Row, needs: NeedsUnit) => !!row.line && (!needs(row.line) || !!row.unit);
 const waiting = (row: Row, needs: NeedsUnit) => !!row.line && needs(row.line) && !row.unit;
 const accounts = (n: number) => `${n} income and cost account${n === 1 ? '' : 's'}`;
 
-function fromDraft(row: DraftRow): Row {
+function fromDraft(row: DraftRow, needs: NeedsUnit): Row {
   const detail = [row.number, row.type].filter(Boolean).join(' · ');
-  return { account: row.account, name: row.name, detail, line: row.line ?? '', unit: unitChoice(row.treatment, row.unit, row.pool), why: row.why };
+  const line = row.line ?? '';
+  return { account: row.account, name: row.name, detail, line, unit: choiceFor(line, needs, unitChoice(row.treatment, row.unit, row.pool)),
+    suggested: row.suggestion ? unitChoice(row.suggestion.treatment, row.suggestion.unit, row.suggestion.pool) : '', why: row.why };
 }
 
-function fromMaps(read: Read): Row[] {
-  return read.maps.rows.map((m) => ({ account: m.account, name: m.name ?? m.account, detail: m.name ? m.account : '', line: m.line, unit: unitChoice(m.treatment, m.unit, m.pool), why: null }));
+function fromMaps(read: Read, needs: NeedsUnit): Row[] {
+  return read.maps.rows.map((m) => ({ account: m.account, name: m.name ?? m.account, detail: m.name ? m.account : '', line: m.line,
+    unit: choiceFor(m.line, needs, unitChoice(m.treatment, m.unit, m.pool)), suggested: '', why: null }));
 }
 
 function toSave(row: Row, needs: NeedsUnit) {
   if (row.line && !needs(row.line)) return { account: row.account, line: row.line, treatment: 'company' as Treatment, unit: null, pool: null };
-  const [kind, value] = row.unit.startsWith('unit:') ? ['direct', row.unit.slice(5)] : row.unit.startsWith('pool:') ? ['pool', row.unit.slice(5)] : [null, null];
+  const [kind, value] = row.unit === COMPANY ? ['company', null] : row.unit.startsWith('unit:') ? ['direct', row.unit.slice(5)]
+    : row.unit.startsWith('pool:') ? ['pool', row.unit.slice(5)] : [null, null];
   return { account: row.account, line: row.line || null, treatment: (row.line ? kind : null) as Treatment | null, unit: kind === 'direct' ? value : null, pool: kind === 'pool' ? value : null };
 }
+
+/** A pool's name as Setup gives it ('Shared costs'), else its key. */
+const poolName = (read: Read, key: string) => read.maps.pools.find((p) => p.key === key)?.label ?? `Shared: ${key}`;
 
 const needsUnit = (read: Read): NeedsUnit => (line) => read.maps.lines.find((l) => l.key === line)?.needs_unit ?? true;
 
 function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
   const maps = read.maps;
   const label = (key: string) => maps.lines.find((l) => l.key === key)?.label ?? key;
+  const needs = needsUnit(read);
   return (
     <Section stamp={maps}>
-      <p className="setup-help">Which report line each {booksName(read)} account belongs to, and the business unit of each income and cost account. Balance-sheet accounts (assets, liabilities, equity) are company-wide. The maps name one month at a time; use them again for the next month below.</p>
+      <p className="setup-help">Which report line each {booksName(read)} account belongs to, and the business unit, shared pool or company level of each income and cost account. Balance-sheet accounts (assets, liabilities, equity) are company-wide. The maps name one month at a time; use them again for the next month below.</p>
       <Facts rows={[
         ['Month', notSet(maps.period ? monthName(maps.period) : null)],
         ['Accounts mapped', maps.rows.length ? `${maps.rows.length} of at most ${maps.max}` : notSet(null)],
@@ -238,7 +251,8 @@ function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done:
             columns={[
               { key: 'account', header: 'ACCOUNT', cell: (r) => r.name ?? r.account },
               { key: 'line', header: 'REPORT LINE', cell: (r) => label(r.line) },
-              { key: 'unit', header: 'BUSINESS UNIT', cell: (r) => (r.treatment === 'company' ? COMPANY_WIDE : r.treatment === 'pool' ? `Shared: ${r.pool}` : r.unit) },
+              { key: 'unit', header: 'BUSINESS UNIT', cell: (r) => (r.treatment === 'company' ? (needs(r.line) ? COMPANY_LEVEL : COMPANY_WIDE)
+                : r.treatment === 'pool' && r.pool ? poolName(read, r.pool) : r.unit) },
             ]} />
         </Disclosure>
       )}
@@ -276,10 +290,9 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
   const needs = needsUnit(read);
   // The latest month Chidi has read from the books (the server lists them newest first), else the month of the maps in force.
   const [period, setPeriod] = useState(maps.months[0] ?? maps.period ?? '');
-  const [rows, setRows] = useState<Row[]>(() => fromMaps(read));
+  const [rows, setRows] = useState<Row[]>(() => fromMaps(read, needs));
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [bulk, setBulk] = useState('');
-  const [proposed, setProposed] = useState<string | null>(null);
   const drafting = useSetupWrite();
   const [draftNotice, setDraftNotice] = useState<Notice | null>(null);
   const { busy, notice, send } = useSave(caseId, done);
@@ -287,12 +300,17 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
   const unitOptions = [
     { value: '', label: 'Not set' },
     ...maps.units.map((u) => ({ value: `unit:${u}`, label: u })),
-    ...[...new Set(rows.filter((r) => r.unit.startsWith('pool:')).map((r) => r.unit))].map((v) => ({ value: v, label: `Shared: ${v.slice(5)}` })),
+    ...[...new Set([...maps.pools.map((p) => `pool:${p.key}`), ...rows.flatMap((r) => [r.unit, r.suggested]).filter((v) => v.startsWith('pool:'))])]
+      .map((v) => ({ value: v, label: poolName(read, v.slice(5)) })),
+    { value: COMPANY, label: COMPANY_LEVEL },
   ];
   const lineOptions = [{ value: '', label: 'Unmapped' }, ...maps.lines.map((l) => ({ value: l.key, label: l.label }))];
   const count = rows.filter((r) => mapped(r, needs)).length;
   const unset = rows.filter((r) => waiting(r, needs)).length;
+  const pending = rows.filter((r) => waiting(r, needs) && r.suggested).length;
   const fillUnits = (value: string) => setRows((current) => current.map((r) => (waiting(r, needs) ? { ...r, unit: value } : r)));
+  // Fills only the rows Chidi has a clear suggestion for and Finance has not chosen yet; nothing is saved until Finance saves.
+  const accept = () => setRows((current) => current.map((r) => (waiting(r, needs) && r.suggested ? { ...r, unit: r.suggested } : r)));
   const edit = (account: string, patch: Partial<Row>) => setRows((current) => current.map((r) => (r.account === account ? { ...r, ...patch } : r)));
 
   const draft = async () => {
@@ -300,12 +318,11 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
     const result = await drafting.run(() => draftMaps(caseId, period));
     if (!result) return;
     if (!result.ok) return setDraftNotice(failureNotice(result.error));
-    setRows(result.value.rows.map(fromDraft));
-    setProposed(result.value.proposed_unit);
+    setRows(result.value.rows.map((r) => fromDraft(r, needs)));
     setOpen(new Set());
   };
   const reason = !period ? 'Choose the month first.'
-    : unset > 0 ? `Choose a business unit for ${accounts(unset)}, or leave ${unset === 1 ? 'it' : 'them'} unmapped.`
+    : unset > 0 ? `Choose a business unit, a shared pool or Company level for ${accounts(unset)}, or leave ${unset === 1 ? 'it' : 'them'} unmapped.`
     : count === 0 ? 'Map at least one account to a report line.'
     : count > maps.max ? `At most ${maps.max} accounts can be mapped in one version.` : undefined;
   const why = (row: Row) => (
@@ -323,14 +340,14 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
           Draft from {booksName(read)}
         </Button>
       </div>
-      <p className="setup-help">Chidi proposes a line only where the account’s {booksName(read)} type (or its type and name) makes it clear. Balance-sheet accounts are company-wide: they have no business unit. For income and costs Chidi names a business unit where the account’s name names one, and proposes the only connected unit for the rest. The rest stays unmapped for you to choose. Nothing is saved until you save.</p>
+      <p className="setup-help">Chidi proposes a line only where the account’s {booksName(read)} type (or its type and name) makes it clear. Balance-sheet accounts are company-wide: they have no business unit. For income and costs Chidi suggests a unit only where the account’s name clearly says it, a shared pool for expenses and staff costs that name none, and Company level for other income and tax. How a shared pool is split is PSL to confirm. Nothing is applied until you accept the suggestions, and nothing is saved until you save.</p>
       {draftNotice && <OutcomeNotice notice={draftNotice} />}
       {rows.length > 0 && (
         <>
-          {unset > 0 && (proposed ? (
+          {unset > 0 && (pending > 0 ? (
             <div className="fr-bulk">
-              <p className="setup-help"><strong>Chidi · proposed.</strong> {proposed} for the {accounts(unset)} without a business unit: {proposed} is PSL’s only connected business unit. You can still change any row.</p>
-              <Button kind="secondary" disabled={busy} onClick={() => fillUnits(`unit:${proposed}`)}>Use {proposed} for all income and costs</Button>
+              <p className="setup-help"><strong>Chidi · suggested.</strong> A business unit, shared pool or company level for {accounts(pending)}, from PSL’s Notes and account names (an engineering proposal). {unset > pending ? `The other ${accounts(unset - pending)} ${unset - pending === 1 ? 'is' : 'are'} yours to choose. ` : ''}You can still change any row.</p>
+              <Button kind="secondary" disabled={busy} onClick={accept}>Accept Chidi’s suggestions</Button>
             </div>
           ) : (
             <div className="fr-bulk">
