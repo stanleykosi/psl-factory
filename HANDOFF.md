@@ -4,7 +4,7 @@ After merge, open /finance/reports for November 2026 as the Finance Lead. Ledger
 
 ## 18 December 2026 · Finance rules for the QuickBooks records (API 1.146.0)
 
-After merge, as the Finance Lead open Setup › Finance rules: set the ledger user and treatment, draft and save the November maps, choose the income line. The hub's Ledger checks and Schedules then become preparable. Next: PSL to decide which accounts to map past the 100-per-version limit and the report-control tolerance.
+After merge, as the Finance Lead open Setup › Finance rules: choose or describe the treatment, draft and save the November maps, choose the income line. The hub's Ledger checks and Schedules then become preparable. Next: PSL to supply the booking guide and the report-control tolerance.
 
 ## 18 December 2026 · GitHub check time
 

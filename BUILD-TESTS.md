@@ -2,7 +2,7 @@
 
 ## 18 December 2026 · Finance rules for the QuickBooks records (API 1.146.0)
 
-Local PostgreSQL 16, QuickBooks reply mocked: `tests.test_finance_rules_setup` (8), `tests.test_finance_month_books`, `tests.test_finance_month_hub` (32 together), policy impact/resolution/reviews/scopes, `test_factory_api`, finance, ledger, accounts, business unit and line stations suites; full vitest under TZ=UTC (including `setup-finance-rules.test.tsx`, 6, and a hub deep-link case), tsc and eslint. See the PR for counts.
+Local PostgreSQL 16, QuickBooks reply mocked: `tests.test_finance_rules_setup` (11), `tests.test_finance_month_books`, `tests.test_finance_month_hub` (32 together), policy impact/resolution/reviews/scopes, `test_factory_api`, finance, ledger, accounts, business unit and line stations suites; full vitest under TZ=UTC (including `setup-finance-rules.test.tsx`, 8, and a hub deep-link case), tsc and eslint. See the PR for counts.
 
 ## 18 December 2026 · Finance lines start from the QuickBooks read and register files (API 1.145.0)
 
