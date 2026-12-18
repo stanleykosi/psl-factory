@@ -102,7 +102,7 @@ function PayrollFields({ values, setValue, errors, readOnly, caseId, onRevision 
           error={errors.snapshot}
         />
       )}
-      <p className="psl-hint">Only nominated HR readers can start payroll.</p>
+      <p className="psl-hint">Payroll rows stay restricted to admitted readers. Only nominated HR readers can start payroll.</p>
     </>
   );
 }
@@ -110,7 +110,7 @@ function PayrollFields({ values, setValue, errors, readOnly, caseId, onRevision 
 export const financePayroll: LineForm = {
   key: KEY,
   startLabel: 'Start payroll',
-  drawerTitle: 'Payroll (restricted)',
+  drawerTitle: 'Payroll costs',
   projectBound: ['request', 'choices', 'snapshot'],
   Form: PayrollFields,
   available: hasIntake,

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, Checkbox, FileUpload, Select, Table, TextField } from '@/components';
+import { Button, Callout, Checkbox, Disclosure, FileUpload, Panel, Select, Table, Tag, TextField } from '@/components';
 import { confirmBooks, installLayout, errorText, naira, type Books, type LedgerApproval, type Kind, type Source } from './service';
 import { SalesReview } from './SalesReview';
 import './ledger.css';
@@ -27,17 +27,16 @@ function Details({row}:{row:Account}) {
   const differences=row.comparison==='different';
   return <div className="fr-account-meta">
     <strong>{keyFor(row)}</strong>
-    <small>{row.category}{row.template ? ' · Trial Balance row '+row.template : ''}{row.reused ? ' · Previous choice' : ''}</small>
-    {differences && <b>Differs from the April workbook</b>}
+    <small>{row.category}{row.reused ? ' · Previous choice' : ''}</small>
+    {differences && <Tag tone="waiting">Differs from the April workbook</Tag>}
     {row.category==='Long Term Liability' && (row.options.includes('capital') || row.options.includes('premium')) &&
-      <b>The books show debt. The workbook shows equity. Check the evidence and record your choice below.</b>}
+      <Callout kind="warning" announce={false}>The books show debt. The workbook shows equity. Check the evidence and record your choice below.</Callout>}
     {row.comparison==='matches' && <small>Agrees with April</small>}
-    <details>
-      <summary>{row.closing!==null ? naira(row.closing) : 'See monthly figures'}</summary>
+    <Disclosure summary={row.closing!==null ? naira(row.closing) : 'See monthly figures'}>
       {row.opening!==null && <div>Opening {naira(row.opening)}</div>}
       {row.months.map((amount,i)=><div key={i}>{new Intl.DateTimeFormat('en',{month:'long',timeZone:'UTC'}).format(Date.UTC(2000,i,1))} · {naira(amount)}</div>)}
       {row.journal && <div>{row.journal.entries} journal lines · Debits {naira(row.journal.debits)} · Credits {naira(row.journal.credits)}</div>}
-    </details>
+    </Disclosure>
   </div>;
 }
 
@@ -82,7 +81,7 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved,corrects}
         {classify && <Checkbox label={'Only incomplete ('+remaining+')'} checked={incomplete} onChange={e=>setIncomplete(e.target.checked)} />}
       </div>
       <small>Amounts use the signs in the trial balance. Credits appear as negative. Open an amount for details.</small>
-      {schedule.source==='costs' && <small>Staff costs come from the HR file. Shared expenses need monthly shares for the pool @shared.</small>}
+      {schedule.source==='costs' && <small>Staff costs come from the HR file. Shared expenses need a monthly share for each team.</small>}
       <div className="fr-account-list" role="region" aria-label={schedule.title}>
         {visible.slice(0,limit).map(row=>{
           const choice=choices[row.ref];
@@ -113,8 +112,8 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved,corrects}
         <TextField label="What did you check?" value={note} disabled={busy} onChange={e=>{setNote(e.target.value.slice(0,800));setChecked(false);}} />
         <Checkbox label={'I have checked these accounts and any differences for '+period+'.'} disabled={busy}
           checked={checked} onChange={e=>setChecked(e.target.checked)} />
-        {notice && <p role="alert">{notice}</p>}
-        <Button kind="secondary" disabled={busy || !checked || !!remaining || !note.trim() || !Object.keys(choices).length}
+        {notice && <Callout kind="problem">{notice}</Callout>}
+        <Button kind="primary" disabled={busy || !checked || !!remaining || !note.trim() || !Object.keys(choices).length}
           onClick={()=>void submit()}>{working ? 'Saving…' : 'Confirm '+schedule.title.toLowerCase()}</Button>
       </> : <p>Wait until the period closes to confirm these accounts.</p>}
     </>}
@@ -133,34 +132,31 @@ function Reference({scope,disabled,saved}:Props) {
       saved('April workbook matched. Review the suggested lines before using them.');
     } catch(e){setError(errorText(e));setWorking(false);}
   };
-  return <details><summary>Match account numbers to the April 2026 workbook</summary>
-    <p>Use the original management accounts once. We keep the account matches for comparison. The figures in the file do not replace the books.</p>
+  return <Disclosure summary="Match account numbers to the April 2026 workbook">
+    <div className="fr-stack"><p>Use the original management accounts once. We keep the account matches for comparison. The figures in the file do not replace the books.</p>
     <FileUpload label="Management accounts" accept={['.xlsx']} pending={working} maxBytes={5242880}
       state={file ? {status:'uploaded',name:file.name,size:file.size} : {status:'empty'}}
       onFile={f=>{setFile(f);setError('');}} onRemove={()=>setFile(undefined)} />
-    {error && <p role="alert">{error}</p>}
-    <Button kind="secondary" disabled={!file || working || disabled} onClick={()=>void update()}>Match accounts</Button>
-  </details>;
+    {error && <Callout kind="problem">{error}</Callout>}
+    <Button kind="secondary" disabled={!file || working || disabled} onClick={()=>void update()}>Match accounts</Button></div>
+  </Disclosure>;
 }
 
 export function LedgerPanel(props:Props) {
   const {books,inputs,kind,disabled,checking,refresh}=props;
-  const [open,setOpen]=useState('');
-  const [visited,setVisited]=useState<string[]>([]);
   const income=books.rows?.filter(r=>!r.source) ?? [];
   const ready=books.state==='ready';
   const sales=inputs.find(row=>row.source==='sales');
-  return <div className="fr-books">
-    <header>
-      <div><h3>Connected books</h3>{books.observed && <small>Checked {new Date(books.observed).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} · Lagos</small>}</div>
+  return <Panel head={<span className="fr-head">Connected books
       <Button kind="secondary" disabled={checking || disabled} onClick={()=>void refresh()}>
-        {checking ? 'Checking…' : ready ? 'Refresh books' : 'Check books'}</Button>
-    </header>
-    <p role={books.state==='failed'?'alert':'status'}>{books.message}</p>
+        {checking ? 'Checking…' : ready ? 'Refresh books' : 'Check books'}</Button></span>} headingLevel={3}>
+    <div className="fr-stack">
+    {books.observed && <small>Checked {new Date(books.observed).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} · Lagos</small>}
+    <Callout kind={books.state==='failed'?'problem':'info'} announce={false}>{books.message}</Callout>
     {ready && <>
       <small>This is a read-only check. Confirmed schedules are saved in Finance. Nothing is posted back.</small>
-      <details>
-        <summary>See what Chidi found</summary>
+      <Disclosure summary="See what Chidi found">
+        <div className="fr-stack">
         {books.summaries?.map(m=><p key={m}>{m}</p>)}
         {!!books.amounts?.length && <div className="fr-books-table">
           <strong>Posted amounts before Finance adjustments</strong>
@@ -174,24 +170,24 @@ export function LedgerPanel(props:Props) {
         </div>}
         {!!books.income_lines?.length && <div className="fr-books-table">
           <strong>Sales by report line · {props.period}</strong>
-          <p>The April reference links account numbers to Notes 1–4. Compare the postings with customer records.
+          <p>The April reference links account numbers to the sales lines. Compare the postings with customer records.
             The two amounts are never added together.</p>
           <Table caption="Posted sales compared with customer records" rows={books.income_lines}
             rowKey={r=>r.code} empty="No linked income accounts."
             columns={[
-              {key:'name',header:'Report line',cell:r=><>{r.title}<small>Notes 1–4 · row {r.notes}
-                {r.template ? ' · Trial Balance '+r.template : ' · No account match'}</small></>},
+              {key:'name',header:'Report line',cell:r=><>{r.title}{!r.template && <small> · No account match</small>}</>},
               {key:'posted',header:'Posted',num:true,cell:r=>naira(r.posted)},
               {key:'earned',header:'Customer records',num:true,cell:r=>naira(r.earned)},
               {key:'gap',header:'Posted less records',num:true,cell:r=>r.difference === null
                 ? 'Unconfirmed' : r.difference === '0.00' ? 'Agrees' : <strong>Check {naira(r.difference)}</strong>},
             ]} />
         </div>}
-        {!!income.length && <details><summary>Income accounts · {income.length}</summary>
+        {!!income.length && <Disclosure summary={`Income accounts · ${income.length}`}>
           <p>Credits appear as negative amounts. These totals check the sales records. They are never added twice.</p>
           {income.map(row=><Details key={row.ref} row={row} />)}
-        </details>}
-      </details>
+        </Disclosure>}
+        </div>
+      </Disclosure>
       {(kind==='accounts'||kind==='units') && !books.has_layout && <Reference {...props} />}
       {(kind==='accounts'||kind==='units') && sales && books.sales_review &&
         <SalesReview key={books.sales_review.pin} scope={props.scope} period={props.period} kind={kind} source={sales}
@@ -199,21 +195,15 @@ export function LedgerPanel(props:Props) {
       {books.schedules?.map(s=>{
         const input=inputs.find(i=>i.source===s.source);
         if (!input) return null;
-        return <div key={s.source} className="fr-books-schedule">
-          <Button type="button" kind="bare" aria-expanded={open===s.source} onClick={()=>{
-            setOpen(open===s.source?'':s.source);
-            if (!visited.includes(s.source)) setVisited([...visited,s.source]);
-          }}>
-            <strong>{s.title}</strong><span>{s.accepted?'Confirmed':open===s.source?'Close':'Review accounts'} {open===s.source?'−':'+'}</span>
-          </Button>
-          <div hidden={open!==s.source}>{visited.includes(s.source) && <Review {...props} disabled={disabled||checking} schedule={s} input={input} />}</div>
-        </div>;
+        return <Disclosure key={s.source} summary={<>{s.title} · {s.accepted?'Confirmed':'Review accounts'}</>}>
+          <Review {...props} disabled={disabled||checking} schedule={s} input={input} />
+        </Disclosure>;
       })}
-      {books.guidance?.some(g=>!books.schedules?.some(s=>s.source===g.source)) && <details>
-        <summary>What else is needed?</summary>
+      {books.guidance?.some(g=>!books.schedules?.some(s=>s.source===g.source)) && <Disclosure summary="What else is needed?">
         {books.guidance.filter(g=>!books.schedules?.some(s=>s.source===g.source)).map(g=>
           <p key={g.source}><b>{inputs.find(s=>s.source===g.source)?.title}</b> · {g.message}</p>)}
-      </details>}
+      </Disclosure>}
     </>}
-  </div>;
+    </div>
+  </Panel>;
 }

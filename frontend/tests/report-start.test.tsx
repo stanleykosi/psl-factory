@@ -158,7 +158,7 @@ it.each([0, 1, 2])('describes the pricing gap for %i entries without implying fu
     ? reply({ tracking: [{ id: 'sample', name: 'Finance' }] })
     : reply({ unpriced, units: [], entries: [], generated: null, accepted: null, issued: null, verified: null }));
   render(<Revenue />);
-  const notice = (await screen.findByText(/Partial coverage/)).textContent;
+  const notice = (await screen.findByText(/Partial coverage/)).closest('.psl-callout')!.textContent!;
   expect(notice).toContain('Read them separately.');
   if (unpriced === 0) expect(notice).not.toContain('still need');
   if (unpriced === 1) expect(notice).toContain('One entry still needs a price.');

@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, render as plainRender, type RenderResult } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { ToastProvider } from '@/components';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Generate } from '@/features/finance/reports/Generate';
 import { setCsrfToken } from '@/api/client';
+const render = (ui: ReactElement): RenderResult => plainRender(ui, { wrapper: ToastProvider });
 
 const reply = (data:unknown) => new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();setCsrfToken(null);});
@@ -75,7 +78,7 @@ it('carries only the reviewed invoice selection and coverage into receivables', 
     ]});
   });
   render(<Generate scope="test" period="2026-01" kind="receivables" prior={0} submitted={false} open={vi.fn()}/>);
-  fireEvent.click(await screen.findByRole('button',{name:/Use issued invoices/}));
+  fireEvent.click(await screen.findByText(/Use issued invoices/));
   fireEvent.click(await screen.findByRole('checkbox',{name:'PSL-INV-2026-0001'}));
   expect(screen.getByText('Already included')).toBeTruthy();
   expect(screen.queryByRole('checkbox',{name:'PSL-INV-2026-0002'})).toBeNull();
@@ -94,7 +97,7 @@ it('explains the missing file before any report exists',async ()=>{
     {title:'Sales earned',source:'sales',version:0,columns:['date','reference'],status:'missing',gaps:['Supply January.']},
   ]}));
   render(<Generate scope="test" period="2026-01" kind="accounts" prior={0} submitted={false} open={vi.fn()} />);
-  fireEvent.click(await screen.findByText('Sales earned'));
+  fireEvent.click(await screen.findByRole('button',{name:'Add sales earned'}));
   expect(screen.getByText('Download column headings').getAttribute('href')).toContain('date%2Creference');
   expect((screen.getByRole('button',{name:'Generate draft'}) as HTMLButtonElement).disabled).toBe(true);
 });

@@ -14,7 +14,7 @@ const view:Pick<Report,'kind'|'sheets'|'figures'>={kind:'receivables',sheets:['B
 
 it('shows the scoped movement guidance even if the closing balance agrees',()=>{
   render(<BookComparison row={view} />);
-  const check=screen.getByRole('region',{name:'Invoice and payment comparison'});
+  const check=screen.getByText(/Invoice and payment checks/).closest('.psl-callout')!;
   expect(check.textContent).toContain('Two amounts repeat');
   expect(check.textContent).not.toContain('Restricted secondary reference');
   expect(screen.queryByRole('button')).toBeNull();

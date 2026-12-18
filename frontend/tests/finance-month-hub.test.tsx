@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within, render as plainRender, type RenderResult } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { ToastProvider } from '@/components';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { MonthHub, type HubItem } from '@/features/finance/reports/MonthHub';
+import { compare } from '@/features/finance/reports/seen';
 import type { Month } from '@/features/finance/reports/service';
+const render = (ui: ReactElement): RenderResult => plainRender(ui, { wrapper: ToastProvider });
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => nav }));
@@ -112,10 +116,10 @@ it('lists several matching sources with who added them and starts from the one c
   ppe.action = { kind: 'pick', label: 'Choose the source', url: '#mh-needs', enabled: true, why: null, report: null };
   render(<MonthHub {...props(value)} />);
   expect(screen.getByText(/Added by Bisi Ade/)).toBeTruthy();
-  const start = screen.getByRole('button', { name: 'Start from this one' });
+  const start = screen.getByRole('button', { name: 'Prepare the fixed asset schedule' });
   expect((start as HTMLButtonElement).disabled || start.getAttribute('aria-disabled') === 'true').toBe(true);
   fireEvent.click(screen.getByRole('radio', { name: /version 2/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Start from this one' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare the fixed asset schedule' }));
   await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/9'));
   expect(await (fetcher.mock.calls[0] as unknown as [Request])[0].json()).toEqual({ source: 'r2' });
 });
@@ -189,4 +193,28 @@ it('lays the cards out four across on a desktop and one by one on a phone', () =
   expect(css).toMatch(/@media\(max-width:560px\)\{\.mh-grid\{grid-template-columns:minmax\(0,1fr\)\}\}/);
   expect(css).toMatch(/\.mh-cell>a,\.mh-cell>button\{[^}]*min-height:44px/);
   expect(css).not.toMatch(/border-left|border-inline-start/);
+});
+
+it('says what changed since the month was last read, on the card and as before and now', () => {
+  const before = compare({}, hub());
+  expect(before).toEqual([]);
+  const earlier = { ppe: { plain: 'Not started', full: 'Not started' }, accounts: { plain: '0 of 3 inputs ready', full: '0 of 3 inputs ready, waiting on Fixed asset schedule and Schedules' } };
+  const changes = compare(earlier, hub());
+  expect(changes.map(c => [c.key, c.before])).toEqual([['accounts', '0 of 3 inputs ready']]);
+  render(<MonthHub {...props(hub())} changes={[{ key: 'ppe', title: 'Fixed asset schedule', before: 'Not started', now: 'Ready, reviewed by Adaeze Nwosu' }]} />);
+  expect(within(screen.getByRole('article', { name: 'Fixed asset schedule' })).getByText('Just now')).toBeTruthy();
+  expect(screen.getByText('Before and now')).toBeTruthy();
+  expect(screen.getByText('Before · Not started')).toBeTruthy();
+  expect(screen.getByText('Now · Ready, reviewed by Adaeze Nwosu')).toBeTruthy();
+});
+
+it('shows each person their part in the review of a report', () => {
+  const value = hub({ reports: [item({ key: 'accounts', kind: 'report', title: 'Management accounts', state: 'ready_to_review', state_label: 'Ready to review', tone: 'info', progress: { ready: 3, total: 3 },
+    review: { preparer: 'Ada Okafor', prepared_at: '2026-12-10T16:20:00Z', you_prepared: false, reviewers: ['Adaeze Nwosu'], can_review: true, reviewer_names: ['Adaeze Nwosu', 'Bisi Ade'], message: 'Records Adaeze Nwosu and the time.' },
+    action: { kind: 'review', label: 'Review the management accounts', url: '/work/8', enabled: true, why: null, report: null } })] });
+  render(<MonthHub {...props(value)} you="Adaeze Nwosu" />);
+  expect(screen.getByText(/The figures are ready\./)).toBeTruthy();
+  expect(screen.getByText('Cannot review their own work')).toBeTruthy();
+  expect(screen.getByText('Your decision is needed')).toBeTruthy();
+  expect(screen.getByText('Could also review')).toBeTruthy();
 });

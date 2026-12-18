@@ -41,6 +41,7 @@ const FINANCE_ACTIONS: Record<string, string> = {
   'finance-schedules/v1': 'Prepare supporting schedules',
   'finance-ledger/v1': 'Check transaction records',
   'finance-ppe/v1': 'Update the fixed asset schedule',
+  'finance-payroll/v1': 'Payroll costs',
 };
 
 export function startLineTitle(line: { key: string; title: string }): string {

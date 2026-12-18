@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LedgerPanel } from './LedgerPanel';
 import { InvoiceRegister } from './InvoiceRegister';
-import { Button, Checkbox, FileUpload } from '@/components';
+import { Button, Callout, Checkbox, Disclosure, FileUpload, Loading, Panel, Table, Tag, useToastWhen } from '@/components';
 import { coordinate, progress, readiness, receive, generate, errorText, naira, useData, type Kind, type Source, type Preparation } from './service';
 
 type Props = { scope:string; period:string; kind:Kind; prior:number; submitted:boolean; open:(id:number)=>void; monitor?:boolean };
@@ -32,6 +32,7 @@ export function Generate(props:Props) {
 function InputList({ scope,period,kind,prior,submitted,open,message,refresh,monitor }:Props & {
   message:string; refresh:(message:string)=>void
 }) {
+  useToastWhen(message);
   const load = useCallback(()=>readiness(scope,period,kind),[scope,period,kind]);
   const { data,error,reload } = useData(load);
   const seen = useRef('');
@@ -74,10 +75,10 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
     void poll();
     return ()=>{cancelled=true;clearTimeout(timer);};
   },[scope,period,kind,prior,watch,file,working,open,retry,reload]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p role="status">Finding records for this period…</p>;
+  if (error) return <Callout kind="problem" announce={false}>{error}</Callout>;
+  if (!data) return <Loading>Finding records for this period…</Loading>;
   const corrects=data.corrects;
-  if (corrects && corrects!==String(prior)) return <p role="alert">The approved version changed. Reopen the report.</p>;
+  if (corrects && corrects!==String(prior)) return <Callout kind="warning">The approved version changed. Reopen the report.</Callout>;
   const ready = data.inputs.filter(item=>item.status==='received').length;
   const missing = data.inputs.filter(item=>item.status!=='received');
   const first = missing.find(item=>item.source===job?.priority[0]) ?? missing[0];
@@ -116,60 +117,63 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
       open(result.id);
     } catch (e) { setNotice(errorText(e)); setWorking(false); }
   };
-  return <div className="fr-generate">
-    <div className="fr-chidi" aria-live="polite">
-      <strong>Chidi · Finance</strong>
-      <p>{fromRegister ? 'Choose issued invoices below. I’ll use their recorded payments and check the balance against the books.'
-        : first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
-      {job && <p>{job.message}</p>}
-      {first && !fromRegister && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {first.title.toLowerCase()}</Button>}
-      {monitor && !corrects && (!automatic || notice) && <Button kind="secondary" disabled={working || busy || !!file}
-        onClick={()=>void request()}>Retry preparation</Button>}
-    </div>
-    <header>
-      <div><span>Records for {period}</span><h3>{ready} of {data.inputs.length} sources ready</h3></div>
+  const note = (s:Source) => s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version
+    : s.source==='sales' && postedSales ? 'Review posted sales or add a file'
+    : accountsFor(s) ? 'Review the books or add a file' :
+      register && (s.source==='bills' || s.source==='settlements') ? 'Use the register or add a file' : 'File needed';
+  const draftButton = (!automatic || (!corrects && missing.length>0 && ready>0)) ?
+    <Button kind="primary" disabled={working || busy || !!file || submitted || !data.inputs.some(s=>s.version)}
+      onClick={()=>void create()}>{working && !file ? 'Preparing…' : corrects ? 'Prepare corrected draft' :
+        automatic ? 'Preview incomplete draft' : 'Generate draft'}</Button> : null;
+  return <div className="fr-stack">
+    <Panel kind="agent" head="Chidi · Finance" headingLevel={3}>
+      <div className="fr-stack" aria-live="polite">
+        <p>{fromRegister ? 'Choose issued invoices below. I’ll use their recorded payments and check the balance against the books.'
+          : first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
+        {job && <p>{job.message}</p>}
+        {first && !fromRegister && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {first.title.toLowerCase()}</Button>}
+        {monitor && !corrects && (!automatic || notice) && <Button kind="secondary" disabled={working || busy || !!file}
+          onClick={()=>void request()}>Retry preparation</Button>}
+      </div>
+    </Panel>
+    <div className="fr-head">
+      <div className="fr-head__main"><p>Records for {period}</p><h3 className="fr-sub">{ready} of {data.inputs.length} sources ready</h3></div>
       <div className="fr-actions">
         {!!prior && <Button kind="secondary" disabled={working} onClick={()=>open(prior)}>View latest report</Button>}
-        {(!automatic || (!corrects && missing.length>0 && ready>0)) &&
-          <Button kind="start" disabled={working || busy || !!file || submitted || !data.inputs.some(s=>s.version)}
-            onClick={()=>void create()}>{working && !file ? 'Preparing…' : corrects ? 'Prepare corrected draft' :
-              automatic ? 'Preview incomplete draft' : 'Generate draft'}</Button>}
+        {draftButton}
       </div>
-    </header>
+    </div>
     <p>{kind==='accounts'||kind==='units' ? 'Company and unit reports share sales, costs and staff totals. ' : ''}
       Only supply missing or corrected records. The Finance Lead checks and approves the figures.</p>
-    {corrects && <p className="fr-notice">Updating an approved report. Review the latest records and confirm any changes.
-      The signed copy stays in report history. A corrected draft needs a new approval.</p>}
-    {submitted && <p className="fr-notice">The current version is under review. Return it for changes before generating another draft.</p>}
-    {message && <p role="status">{message}</p>}
+    {corrects && <Callout kind="warning">Updating an approved report. Review the latest records and confirm any changes.
+      The signed copy stays in report history. A corrected draft needs a new approval.</Callout>}
+    {submitted && <Callout kind="warning">The current version is under review. Return it for changes before generating another draft.</Callout>}
     {data.books && <LedgerPanel key={data.books.pin ?? data.books.state}
       books={data.books} inputs={data.inputs} scope={scope} period={period} kind={kind}
       disabled={working || submitted || !!file} checking={busy}
       corrects={corrects} refresh={()=>request(true)} saved={refresh} />}
     {register && <InvoiceRegister key={scope+period} scope={scope} period={period}
       disabled={working || submitted || !!file} saved={refresh} />}
-    <div className="fr-source-grid">{data.inputs.map(s=>
-      <Button type="button" kind="bare" className="fr-source" key={s.source} aria-pressed={source?.source===s.source}
-        disabled={working || !!file} onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>
-        <strong>{s.title}</strong>
-        <span>{s.version ? s.count+(s.count===1 ? ' record' : ' records')+' · Version '+s.version
-          : s.source==='sales' && postedSales ? 'Review posted sales or add a file'
-          : accountsFor(s) ? 'Review the books or add a file' :
-            register && (s.source==='bills' || s.source==='settlements') ? 'Use the register or add a file' : 'File needed'}</span>
-        {s.gaps.length ? <small>{s.gaps[0]}</small> : s.status==='received' && <small>Received</small>}
-      </Button>)}</div>
-    {source && <div className="fr-source-form">
-      <h3>{source.title}</h3>
+    <Table caption="Records this report is built from" rows={data.inputs} rowKey={s=>s.source} empty="No records are listed for this period."
+      rowState={s=>source?.source===s.source ? 'current' : undefined}
+      columns={[
+        {key:'source',header:'Record',cell:s=><strong>{s.title}</strong>},
+        {key:'note',header:'What we have',cell:s=><>{note(s)}{!!s.gaps.length && <><br /><small>{s.gaps[0]}</small></>}</>},
+        {key:'state',header:'State',cell:s=><Tag tone={s.status==='received' ? 'done' : 'person'}>{s.status==='received' ? 'Received' : 'Needed'}</Tag>},
+        {key:'open',header:'Add or replace',hideHeader:true,cell:s=><Button kind="secondary" size="sm" disabled={working || !!file}
+          onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>{s.version ? 'Replace '+s.title.toLowerCase() : 'Add '+s.title.toLowerCase()}</Button>},
+      ]} />
+    {source && <Panel head={source.title} headingLevel={3} kind="decide"><div className="fr-stack">
       {postedSales && source.source==='sales' &&
         <p>To match journal entries, use <strong>Sales by customer and unit</strong> in Connected books above.
           Only use this form for a separate, complete sales file. It replaces the breakdown for both reports.</p>}
       {register && source.source==='bills' && source.version>0 &&
         <p>A new file replaces this list. Add any issued invoices again after replacing it.</p>}
       <p>{source.help?.split(' Codes — ')[0]}</p>
-      {source.help?.includes(' Codes — ') && <details><summary>File format and accepted labels</summary>
-        <p>{source.help.split(' Codes — ')[1]}</p></details>}
+      {source.help?.includes(' Codes — ') && <Disclosure summary="File format and accepted labels">
+        <p>{source.help.split(' Codes — ')[1]}</p></Disclosure>}
       {source.gaps.slice(1).map(gap=><p key={gap}>{gap}</p>)}
-      <a download={source.source+'-'+period+'.csv'} href={'data:text/csv;charset=utf-8,'+encodeURIComponent(source.columns.join(',')+'\r\n')}>Download column headings</a>
+      <a className="psl-link" download={source.source+'-'+period+'.csv'} href={'data:text/csv;charset=utf-8,'+encodeURIComponent(source.columns.join(',')+'\r\n')}>Download column headings</a>
       <p>One sheet, one row per entry. Use YYYY-MM-DD dates, a unique reference and amounts in naira.
         For a month with no activity enter the date and <b>none</b> as the reference. Leave the other cells empty.
         Use an explicit zero for a bank balance or ledger control.</p>
@@ -178,11 +182,11 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
         onFile={f=>{setFile(f);setAttested(false);}} onRemove={()=>{setFile(undefined);setAttested(false);}} />
       <Checkbox label="This file covers all entries for the listed periods, including any corrections." checked={attested}
         disabled={!file || working} onChange={e=>setAttested(e.target.checked)} />
-      <Button kind="secondary" disabled={!attested || !file || working} onClick={()=>void update()}>
+      <Button kind="primary" disabled={!attested || !file || working} onClick={()=>void update()}>
         {working ? 'Saving…' : source.version ? 'Save replacement' : 'Save records'}</Button>
-    </div>}
-    {notice && <p role="alert">{notice}</p>}
-    {!!issues.length && <details open><summary>Checks needing attention ({issues.length})</summary>
-      {issues.map(c=><p key={c.label}>{c.label} · {naira(c.difference)}. {c.action}</p>)}</details>}
+    </div></Panel>}
+    {notice && <Callout kind="problem">{notice}</Callout>}
+    {!!issues.length && <Disclosure summary={`Checks needing attention (${issues.length})`} defaultOpen>
+      {issues.map(c=><p key={c.label}>{c.label} · {naira(c.difference)}. {c.action}</p>)}</Disclosure>}
   </div>;
 }

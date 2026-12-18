@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
-import { Button, Callout, FileUpload, Loading, Select, MonthField } from '@/components';
+import { Button, Callout, Disclosure, FileUpload, Loading, Select, MonthField } from '@/components';
 import { coordinate, errorText, month, options, today, upload, useData, type Kind } from './service';
 import { DrawerFrame } from '@/features/start-work/DrawerFrame';
 
@@ -60,11 +60,11 @@ export function FinanceReportDrawer({ kind, title, onBack, onClose }: Props) {
       {id && id===data.company?.id && <p>Chidi will check the connected books for this period. You can review the figures before using them.</p>}
       <MonthField label={kind==='forecast' ? 'First month in the forecast' : 'Report month'} disabled={busy} value={period} onChange={m=>{ setPeriod(m); setFile(undefined); setNotice(''); }} />
       <p className="psl-hint">Chidi checks the records for this period, prepares a draft or opens the current version, and explains any gaps. Finance reviews the figures before approval.</p>
-      <details><summary>Check a completed workbook instead</summary>
+      <Disclosure summary="Check a completed workbook instead">
       <FileUpload label="Finance workbook" accept={['.xlsx']} maxBytes={5242880} hint="Choose an existing report, up to 5 MB."
         state={file ? {status:'uploaded',name:file.name,size:file.size} : {status:'empty'}} pending={busy}
         onFile={f=>{setFile(f); setNotice('');}} onRemove={()=>{setFile(undefined); setNotice('');}} />
-      </details>
+      </Disclosure>
     </>}
   </DrawerFrame>;
 }

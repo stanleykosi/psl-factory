@@ -8,8 +8,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import { Button, buttonClass, Callout, FileUpload, type FileState, Icon, Panel, RadioGroup, Tag, type TagTone } from '@/components';
+import { Button, buttonClass, Callout, FileUpload, type FileState, Icon, Panel, RadioGroup, Tag, type TagTone, useToastWhen } from '@/components';
 
+import type { Change } from './seen';
 import { hubRemind, hubSource, hubStart, errorText, type Month } from './service';
 import './hub.css';
 
@@ -30,12 +31,18 @@ type Props = {
   scope: string; period: string; hub: Hub; monthName: string;
   onReport: (kind: HubItem['key'], edition: number) => void;
   onBooks: () => void; reload: () => void;
+  /** What changed since this browser last read the month (seen.ts), and the signed-in person's name. */
+  changes?: Change[]; you?: string;
 };
 
-export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, reload }: Props) {
+// What each report is built from, as the server's finance-month-hub/v1 setting names it; only to say which inputs are ready.
+const BUILT_FROM: Partial<Record<HubItem['key'], HubItem['key'][]>> = { accounts: ['ledger', 'ppe', 'schedules'], units: ['accounts', 'payroll'] };
+
+export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, reload, changes = [], you }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<{ text: string; problem: boolean }>();
+  useToastWhen(notice && !notice.problem ? notice.text : null);
   async function begin(item: HubItem, source?: string) {
     const result = await hubStart(scope, period, item.key, source);
     reload();
@@ -68,9 +75,11 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
   const reviewing = all.find(i => i.review);
   const focus = !!(needing?.needs || reviewing?.review);
   const waiting = hub.reports.find(r => r.state === 'waiting_inputs' && r.why);
+  const fresh = new Set(changes.map(c => c.key));
+  const layout = hub.changes.length > 0 || changes.length > 0;
   return <div className="mh">
-    {notice && (notice.problem ? <Callout kind="problem">{notice.text}</Callout> : <p role="status">{notice.text}</p>)}
-    <div className={hub.changes.length ? 'mh-layout' : undefined}>
+    {notice?.problem && <Callout kind="problem">{notice.text}</Callout>}
+    <div className={layout ? 'mh-layout' : undefined}>
     <div className="mh-main">
     {focus ? <Glance hub={hub} /> : <>
     {hub.books && <Panel head={<span className="mh-head">What Chidi read from {hub.books.provider}
@@ -89,27 +98,29 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     </Panel>}
     <Panel head={<span className="mh-head">Inputs this month<Tag tone="agent">{hub.ready.inputs} of {hub.inputs.length} ready</Tag></span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
-      <div className="mh-grid">{hub.inputs.map(item => <Card key={item.key} item={item} busy={busy === item.key} onAct={() => void act(item)} />)}</div>
+      <div className="mh-grid">{hub.inputs.map(item => <Card key={item.key} item={item} fresh={fresh.has(item.key)} busy={busy === item.key} onAct={() => void act(item)} />)}</div>
       <p className="mh-note">Each input opens its own work area. When it finishes, it comes back here and this page updates.</p>
     </Panel>
     <Panel head={<span className="mh-head">Reports this month<Tag tone="agent">{hub.ready.reports} of {hub.reports.length} ready</Tag></span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
-      <div className="mh-grid">{hub.reports.map(item => <Card key={item.key} item={item} busy={busy === item.key} onAct={() => void act(item)} />)}</div>
+      <div className="mh-grid">{hub.reports.map(item => <Card key={item.key} item={item} fresh={fresh.has(item.key)} busy={busy === item.key} onAct={() => void act(item)} />)}</div>
       {waiting && <div className="mh-chidi"><span className="mh-mark" aria-hidden="true">C</span>
         <p><strong>Chidi · why is {waiting.title} waiting?</strong> {waiting.why}{' '}
-          {waiting.progress && <a href="#mh-inputs">Inputs this month · {waiting.progress.ready} of {waiting.progress.total} ready</a>}</p></div>}
+          {waiting.progress && <Link href="#mh-inputs" className="psl-link">Inputs this month · {waiting.progress.ready} of {waiting.progress.total} ready</Link>}</p></div>}
       <p className="mh-note">Company and unit reports share sales, costs and staff totals. Only supply what is missing or corrected. The Finance Lead checks and approves the figures.</p>
     </Panel>
     </>}
     </div>
-    {hub.changes.length > 0 && <Panel as="aside" head="What just changed" darkHead headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
+    {layout && <Panel as="aside" head="What just changed" darkHead headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
       <ul className="mh-changes">{hub.changes.map(c => <li key={c.who + c.what + c.at}><Icon name="check" /><span><strong>{c.who}</strong> {c.what}<time dateTime={c.at}>{when(c.at)}</time></span></li>)}</ul>
+      {changes.length > 0 && <><p className="mh-label">Before and now</p>
+        <dl className="mh-before">{changes.map(c => <div key={c.key}><dt>{c.title}</dt><dd>Before · {c.before}</dd><dd className="mh-now">Now · {c.now}</dd></div>)}</dl></>}
       <p className="mh-small">Nothing here changes by itself while a station is still open. The page updates when a station finishes.</p>
     </Panel>}
     </div>
     {needing?.needs && <Needs item={needing} hub={hub} monthName={monthName} busy={busy === needing.key}
-      onPick={ref => void act({ ...needing, action: { ...needing.action!, kind: 'start' } }, ref)} onFile={file => void add(needing, file)} />}
-    {reviewing?.review && <Review item={reviewing} monthName={monthName} busy={busy === reviewing.key} onAct={() => void act(reviewing)} />}
+      onPick={ref => void act({ ...needing, action: { ...needing.action!, kind: 'start' } }, ref)} onFile={file => void add(needing, file)} you={you} />}
+    {reviewing?.review && <Review item={reviewing} hub={hub} built={BUILT_FROM[reviewing.key]} monthName={monthName} you={you} busy={busy === reviewing.key} onAct={() => void act(reviewing)} />}
   </div>;
 }
 
@@ -145,12 +156,12 @@ function Progress({ ready, total }: { ready: number; total: number }) {
   </div>;
 }
 
-function Card({ item, busy, onAct }: { item: HubItem; busy: boolean; onAct: () => void }) {
+function Card({ item, fresh, busy, onAct }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void }) {
   const action = item.action;
   const primary = action && (action.kind === 'review' || (action.kind === 'start' && item.kind === 'input'));
   const kind = primary ? 'primary' : 'secondary';
   return <article className="mh-cell" aria-label={item.title} id={item.kind === 'input' && item.key === 'ledger' ? 'mh-inputs' : undefined}>
-    <Tag tone={TONES[item.tone]}>{item.state_label}</Tag>
+    <span className="mh-tags"><Tag tone={TONES[item.tone]}>{item.state_label}</Tag>{fresh && <Tag tone="agent">Just now</Tag>}</span>
     <h3>{item.title}</h3>
     {item.progress && item.progress.total > 0 && <><Progress {...item.progress} /><p className="mh-count">{item.progress.ready} of {item.progress.total} inputs ready</p></>}
     {item.text && <p>{item.text}</p>}
@@ -163,16 +174,19 @@ function Card({ item, busy, onAct }: { item: HubItem; busy: boolean; onAct: () =
   </article>;
 }
 
-function Needs({ item, hub, monthName, busy, onPick, onFile }: {
-  item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => void;
+function Needs({ item, hub, monthName, busy, onPick, onFile, you }: {
+  item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => void; you?: string;
 }) {
   const needs = item.needs!;
   const [picked, setPicked] = useState('');
   const [file, setFile] = useState<FileState>({ status: 'empty' });
   const holding = hub.reports.filter(r => r.holds.includes(item.title));
+  const first = needs.stations[0];
+  const label = `Prepare the ${item.title.toLowerCase()}`;
+  const reason = needs.choices.length ? (!picked ? 'Choose one first.' : undefined) : needs.upload ? `Add the ${needs.upload.label.replace(/^Add the /i, '')} first.` : undefined;
   return <div className="mh-split">
     <Panel id="mh-needs" head={<span className="mh-head">{item.title} · what Chidi needs<Tag tone="neutral">{item.state_label}</Tag></span>} headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
-      <Callout kind="info" plain><p><strong>{needs.choices.length ? 'More than one record fits.' : 'One input is missing.'}</strong> {needs.text}</p></Callout>
+      <Callout kind="info" plain announce={false}><p><strong>{needs.choices.length ? 'More than one record fits.' : 'One input is missing.'}</strong> {needs.text}</p></Callout>
       {needs.choices.length > 0 && <RadioGroup legend="Which one should Chidi use?" cards disabled={busy} value={picked || undefined} onChange={setPicked}
         options={needs.choices.map(c => ({ value: c.ref, label: c.title, detail: `Added by ${c.by}, ${when(c.at)}` }))} />}
       {needs.upload && <div className="mh-upload"><FileUpload label={needs.upload.label} accept={needs.upload.accept} maxBytes={1_000_000} state={file} pending={busy}
@@ -185,31 +199,44 @@ function Needs({ item, hub, monthName, busy, onPick, onFile }: {
     <Panel as="aside" head="What happens next" darkHead headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
       <ol className="mh-steps">{needs.stations.map((s, n) => <li key={s.label} aria-current={s.status === 'current' ? 'step' : undefined}>
         <strong>{n + 1} {s.label}</strong><small>{s.role}</small></li>)}</ol>
-      {!!holding.length && <><p className="mh-label">This holds up</p><p>{holding.map(r => <Tag key={r.key} tone="neutral">{r.title}</Tag>)}</p></>}
-      {needs.choices.length > 0 && <Button kind="primary" block busy={busy} disabled={!picked} reason={!picked ? 'Choose one first.' : undefined} onClick={() => onPick(picked)}>Start from this one</Button>}
+      {!!holding.length && <><p className="mh-label">This holds up</p><p className="mh-tags mh-holds">{holding.map(r => <Tag key={r.key} tone="neutral">{r.title}</Tag>)}</p></>}
+      {(needs.choices.length > 0 || needs.upload) && <Button kind="primary" block busy={busy} disabled={!!reason} reason={reason}
+        onClick={() => onPick(picked)}>{label}</Button>}
       {!needs.choices.length && !needs.upload && item.action && item.action.url && <Link href={item.action.url} className={buttonClass('primary', 'md', true)}>{item.action.label}</Link>}
-      <p className="mh-small">{monthName}. Nothing is posted to the books.</p>
+      <p className="mh-small">{you ? `Records ${you} and the time. ` : ''}{first ? `Opens ${item.title}, station 1 of ${needs.stations.length}, ${first.label}. ` : ''}Nothing is posted to the books. {monthName}.</p>
     </Panel>
   </div>;
 }
 
-function Review({ item, monthName, busy, onAct }: { item: HubItem; monthName: string; busy: boolean; onAct: () => void }) {
+/** Board 3: the report's own panel and who reviews it; the preparer is never the reviewer, and each person's part is plain. */
+function Review({ item, hub, built, monthName, you, busy, onAct }: {
+  item: HubItem; hub: Hub; built?: HubItem['key'][]; monthName: string; you?: string; busy: boolean; onAct: () => void;
+}) {
   const review = item.review!;
   const action = item.action;
+  const inputs = (built ?? []).map(key => [...hub.inputs, ...hub.reports].find(i => i.key === key)).filter((i): i is HubItem => !!i && i.state === 'ready');
+  const yours = review.can_review;
+  const others = review.reviewer_names.filter(n => n !== you);
   return <div className="mh-split">
-    <Panel head={<span className="mh-head">{item.title} · {monthName}<Tag tone={review.can_review ? 'person' : 'waiting'}>{review.can_review ? 'Your turn · reviewer' : item.state_label}</Tag></span>}
+    <Panel head={<span className="mh-head">{item.title} · {monthName}<Tag tone={yours ? 'person' : 'waiting'}>{yours ? 'Your turn · reviewer' : item.state_label}</Tag></span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
-      <Callout kind={review.reviewers.length || review.can_review ? 'info' : 'warning'} plain><p>{review.message}</p></Callout>
-      {action && (action.url ? <Link href={action.url} className={buttonClass(review.can_review ? 'primary' : 'secondary', 'lg', true)}>{action.label}</Link>
+      <Callout kind={review.reviewers.length || yours ? 'info' : 'warning'} plain announce={false}>
+        {yours && item.kind === 'report' ? <p><strong>The figures are ready.</strong> All {item.progress?.total ?? inputs.length} inputs are in and Chidi has put the figures together.
+          A person other than the preparer checks them before anyone else sees them.</p> : <p>{review.message}</p>}
+      </Callout>
+      {yours && inputs.length > 0 && <p className="mh-tags mh-ready">{inputs.map(i => <Tag key={i.key} tone="done">{i.title} ready</Tag>)}</p>}
+      {action && (action.url ? <Link href={action.url} className={buttonClass(yours ? 'primary' : 'secondary', 'lg', true)}>{action.label}</Link>
         : <Button kind={action.kind === 'remind' ? 'secondary' : 'primary'} size="lg" block busy={busy} onClick={onAct}>{action.label}</Button>)}
+      {yours && item.kind === 'report' && <p className="mh-small">{review.message}</p>}
       {review.preparer && <p className="mh-small">Prepared by {review.preparer}, {when(review.prepared_at)}.</p>}
     </Panel>
     <Panel as="aside" head="Who reviews · not the preparer" darkHead headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
       <ul className="mh-people">
-        {review.preparer && <li><strong>{review.preparer}</strong> · prepared it<small>Cannot review their own work</small></li>}
-        {review.reviewer_names.map(n => <li key={n}><strong>{n}</strong> · Finance<small>Can review</small></li>)}
+        {review.preparer && <li><Icon name="check" className="mh-tick" /><span><span><strong>{review.preparer}</strong> · prepared it</span><small>{review.you_prepared ? 'Cannot review your own work' : 'Cannot review their own work'}</small></span></li>}
+        {yours && <li aria-current="step"><span className="mh-dot" aria-hidden="true" /><span><span><strong>{you ?? 'You'}</strong> · you, reviewer</span><small>Your decision is needed</small></span></li>}
+        {others.map(n => <li key={n}><span className="mh-dot" aria-hidden="true" /><span><span><strong>{n}</strong> · Finance</span><small>{yours ? 'Could also review' : 'Can review'}</small></span></li>)}
       </ul>
-      <p className="mh-small">The reviewer has to be a different person from the preparer. <Link href="/setup/your-team">Setup → Your team</Link> decides who is a Finance reviewer.</p>
+      <p className="mh-small">The reviewer has to be a different person from the preparer. <Link href="/setup/your-team" className="psl-link">Setup → Your team</Link> decides who is a Finance reviewer.</p>
     </Panel>
   </div>;
 }

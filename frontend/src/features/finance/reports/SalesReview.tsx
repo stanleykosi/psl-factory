@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, Checkbox, FileUpload, TextField } from '@/components';
+import { Button, Callout, Checkbox, Disclosure, FileUpload, TextField } from '@/components';
 import { confirmSales, downloadSales, errorText, type Books, type Source } from './service';
 
 type Props = {
@@ -11,7 +11,6 @@ type Props = {
 };
 
 export function SalesReview({scope,period,kind,review,source,complete,corrects,disabled,saved}:Props) {
-  const [open,setOpen] = useState(false);
   const [descriptions,setDescriptions] = useState(false);
   const [file,setFile] = useState<File>();
   const [confirmed,setConfirmed] = useState(false);
@@ -44,17 +43,13 @@ export function SalesReview({scope,period,kind,review,source,complete,corrects,d
     }
   }
 
-  return <section className="fr-books-schedule" aria-label="Sales from the books">
-    <Button kind="bare" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
-      <strong>Sales by customer and unit</strong>
-      <span>{review.accepted ? 'Confirmed' : review.count ? review.count+' entries' : 'Check coverage'} {open?'−':'+'}</span>
-    </Button>
-    {open && <div className="fr-account-review">
+  return <Disclosure summary={<>Sales by customer and unit · {review.accepted ? 'Confirmed' : review.count ? review.count+' entries' : 'Check coverage'}</>}>
+    <div className="fr-account-review">
       <p>{review.message}</p>
       {review.count>0 && <>
         <strong>1. Get the sales sheet</strong>
         <p>It includes the journal, date, report line and signed amount for each sale since January.
-          Review columns F to K. Choose the product and unit from the lists in the sheet.</p>
+          Choose the product and unit from the lists in the sheet.</p>
         <Checkbox label="Include the sales descriptions from the books in my private copy"
           checked={descriptions} disabled={locked} onChange={()=>setDescriptions(v=>!v)} />
         {descriptions && <small>Keep this file in Finance. Descriptions are checked again at download and left out of the saved sales records.</small>}
@@ -64,15 +59,14 @@ export function SalesReview({scope,period,kind,review,source,complete,corrects,d
         <strong>2. Check sales and corrections</strong>
         <p>Fill in the customer, product and unit. Confirm the date earned. To split a posting, copy its row and
           divide the amount in Share NGN. Keep the original sign. The shares must add up to the posted amount.</p>
-        <details>
-          <summary>Products, units and service records</summary>
+        <Disclosure summary="Products, units and service records">
           <p>Use one of these product codes for each share.</p>
           <p>{review.products.join(', ')}</p>
           <p>Choose from {review.units.join(', ')}.</p>
           <p>Enter a checked activity reference only if it supports that exact share. Leave it empty otherwise.
-            If an activity belongs to a different team, put the approval reference in column M.
+            If an activity belongs to a different team, put the approval reference beside it in the sheet.
             Use the separate sales file for adjustments that belong to a different month.</p>
-        </details>
+        </Disclosure>
         {complete ? <>
           <strong>3. Confirm the breakdown</strong>
           <FileUpload label="Completed sales sheet" accept={['.xlsx']} pending={!!busy} maxBytes={5242880}
@@ -83,12 +77,12 @@ export function SalesReview({scope,period,kind,review,source,complete,corrects,d
             onChange={e=>setNote(e.target.value)} />
           <Checkbox label="I checked the customers, units, dates earned and corrections for all postings."
             checked={confirmed} disabled={locked || !file} onChange={()=>setConfirmed(v=>!v)} />
-          <Button kind="secondary" disabled={!ready} onClick={()=>void perform('confirm')}>
+          <Button kind="primary" disabled={!ready} onClick={()=>void perform('confirm')}>
             {busy==='confirm'?'Checking sales…':'Confirm sales breakdown'}
           </Button>
         </> : <p>Use this sheet for preparation. Refresh the books after month end before confirming sales.</p>}
       </>}
-      {error && <p role="alert">{error}</p>}
-    </div>}
-  </section>;
+      {error && <Callout kind="problem">{error}</Callout>}
+    </div>
+  </Disclosure>;
 }
