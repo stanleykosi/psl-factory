@@ -30,8 +30,8 @@ class PolicyHold(ValidationError):
 
 
 def _observed_list(case_id, values, budget):
-    """Fetch version-one lists together only for unbudgeted, read-only projections."""
-    if (budget is not None or not is_observing() or not 1 < len(values) <= 100
+    """One fresh query per command lookup. Only read observations can reuse it."""
+    if (budget is not None or not 1 < len(values) <= 100
             or not all(isinstance(ref, str) for ref in values)):
         return None
     def read():
@@ -67,9 +67,14 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
     if end and end <= start:
         raise ValidationError('Effective end must follow start')
     refs = envelope['evidence_refs'] + [envelope['human_decision_ref']]
+    evidence_ids = set()
     for ref in refs:
-        if not ref.startswith('evidence:') or not ref.split(':')[-1].isdigit() or not Evidence.objects.filter(case=case, pk=ref.split(':')[-1]).exists():
+        key = ref.split(':')[-1]
+        if not ref.startswith('evidence:') or not key.isdecimal():
             raise ValidationError('Evidence/decision references must identify evidence on this case')
+        evidence_ids.add(int(key))
+    if Evidence.objects.filter(case=case, pk__in=evidence_ids).count() != len(evidence_ids):
+        raise ValidationError('Evidence/decision references must identify evidence on this case')
     value = envelope['value']
     from .registry import PROJECT_USE_COMPONENTS
     if envelope['component_id'] in PROJECT_USE_COMPONENTS:
@@ -124,6 +129,10 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
         digest = hashlib.sha256(json.dumps(target.content, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         if target.sha256 != digest or (isinstance(item, dict) and (item['sha256'] != digest or item['schema_ref'] != target.schema_ref)):
             raise ValidationError('Referenced content hash/schema does not match')
+        if envelope['component_id'] == 'D05.role_principal_assignments':
+            from .role_assignments import validate_assignment_shape
+            validate_assignment_shape(target)
+            continue
         if storage_rule:
             from .document_validators import validate_reference
             validate_reference(envelope['component_id'], target, case, runtime=runtime)
@@ -230,9 +239,6 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
             validate_clock_reference(envelope['component_id'],target,case)
         elif envelope['component_id'] in SUPPORTED:
             validate_reference(envelope['component_id'],target,case,runtime=runtime)
-        elif envelope['component_id'] == 'D05.role_principal_assignments':
-            from .role_assignments import validate_reference as validate_role_assignment
-            validate_role_assignment(target,case,runtime=runtime)
         elif envelope['component_id'] == 'D06.source_schema_ref':
             if target.schema_ref != 'schema:psl/controlled-csv/v1' or target.content != {'columns': ['account', 'amount', 'currency', 'period']}:
                 raise ValidationError('Expected the reviewed controlled CSV schema')
@@ -250,7 +256,7 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
             raise ValidationError('Domain semantic validator is not implemented for this component yet; draft is retained')
     if envelope['component_id']=='D05.role_principal_assignments':
         from .role_assignments import validate_collection as validate_role_collection
-        validate_role_collection(resolved_contents)
+        validate_role_collection(resolved_contents, runtime=runtime)
     if not storage_rule:
         from .d03_validators import validate_collection as validate_d03_collection
         validate_d03_collection(envelope['component_id'],resolved_contents)
@@ -267,7 +273,7 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
     if envelope['component_id'] in ['D01.change_type_catalogue','D11.adapter_configuration_refs']:
         if len(values)>100:
             raise ValidationError('Standard catalogue exceeds the 100-entry validation budget')
-        keys=[RegisteredReference.objects.get(case=case,ref=ref,version=1).content['key'] for ref in values]
+        keys = [content['key'] for content in resolved_contents]
         if len(keys)!=len(set(keys)):
             raise ValidationError('Standard catalogue keys must be unique')
 

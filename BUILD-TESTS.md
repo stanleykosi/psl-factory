@@ -4,6 +4,20 @@
 
 Local PostgreSQL 16, mocked QuickBooks reply and model only: `tests.test_finance_month_books` (13), plus the Finance month hub, stations, ledger, PPE, schedules, report ledger and bid reader suites, `test_factory_api`; full vitest under TZ=UTC, tsc and eslint. See the PR for counts.
 
+## 18 December 2026 · Three and four simultaneous pushes
+
+GitHub Actions, distinct push events on temporary refs, Finance migration 0103 from efc259072. Each branch ran both workflows with the branch trigger expanded only in the benchmark. Seconds include queues from workflow creation to completion. End-to-end time uses the later check per branch. Compare with the original 2,299s baseline (50038311744). Target ≤459.8s. These timings exclude Railway deployment.
+
+- Original three-way backend 50271409807, 50271409246, 50271410646 passed in 754/734/782s. First four-way attempt caught an invalid new test fixture. PostgreSQL correctly rejected direct grants on a team membership. The corrected test requires that refusal and checks revocation on permitted workspaces. The initial CPU probe failed to write its temporary matrix. Corrected comparison 50274231367 ran 66 tests on each runner, 198.55s x64 and 153.13s Arm.
+- Intermediate four-way replays passed in 526/521/527/567s. Intermediate three-way replays passed in 373/463/504s. Clean-install profile 50278886823 exposed repeated Django registry scans and variance by host.
+- Three-way final, backend 50281880396/50281881629/50281880841, frontend 50281880457/50281881692/50281880863. Passed in 433/348/432s. Six, six and five backend groups respectively. Worst reduction 81.2%.
+- Four-way with two workers alongside verification, backend 50280394853/50280396018/50280395978/50280394272, frontend 50280394891/50280395763/50280396168/50280394386. Passed in 513/450/358/473s. Mean 448.5s, slowest 513s.
+- All seven ran 182 backend selectors, 1,624 Django executions, 6,616 frontend tests, lint, types and builds. Every fresh install checked 287 swappable model lookups against Django and matched the independent upgrade. Discovery audit 50280579133 verified 1,586 distinct Django IDs with zero additions or omissions across 4/5/6/9/16 groups with and without upgrades. Imported cases can run more than once across groups.
+
+- Additional four-way trials with three workers alongside migration verification passed in 515/491/478/476s (50283242219/50283241602/50283240918/50283242215) and 476/492/507/469s (50284732296/50284735200/50284735957/50284733013). Kept the two-worker verification configuration for its lower observed mean. Scheduling and host speed vary. No guarantee per push.
+
+Main e5a122dc9 frontend passed (50286244114). Backend 50286243969 failed in group 11 when concurrent PostgreSQL flushes exhausted the shared lock table. Increase the isolated cluster's max_locks_per_transaction from 64 to 256 and verify it before testing. No Railway database configuration changes.
+
 ## 17 December 2026 · Finance chat latency
 
 First revision passed 132 focused Railway checks. Production in-app browser downloaded four incomplete drafts, cancelled a billing proposal and traced an existing payment. Close took 1.75 seconds in-thread and 2.72–5.16 seconds on opening.

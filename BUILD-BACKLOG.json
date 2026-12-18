@@ -3,7 +3,12 @@
   "ci_speed_20261217": {
     "completed": "Dynamic matrix with all 182 selectors, separate clean upgrade verification and frontend checks. Paired migration pushes passed in 451s and 453s against 2299s.",
     "current": "Main uses 16 backend and three frontend jobs when alone. Two active changes share nine backend jobs and one frontend job each.",
-    "next": "Monitor tail latency and refresh suite timings after large test changes. Three or more simultaneous pushes have scheduler checks only."
+    "next": "See ci_concurrency_20261218 for three- and four-way measurements."
+  },
+  "ci_concurrency_20261218": {
+    "completed": "Real migration push batches passed with 1586 unique Django tests and 6616 frontend tests per branch. Three simultaneous pushes finished within 433s.",
+    "current": "Four pushes averaged 448.5s. Two exceeded 459.8s, with a maximum of 513s.",
+    "next": "Reduce four-way tail time without excluding tests. Track host performance separately from queueing."
   },
   "main_sync_20261217": {
     "completed": "Six Railway GitHub triggers follow main with Wait for CI. Windows task handles local checkout only.",

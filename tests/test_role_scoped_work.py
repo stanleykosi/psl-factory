@@ -64,6 +64,42 @@ class RoleScopedWorkTests(TestCase):
         _, token = self.invitation(role, mode, team)
         return StaffMembership.objects.select_related('user').get(user=staff.accept(token, PASSWORD))
 
+    def test_direct_grant_matches_project_visibility_and_rechecks_each_command(self):
+        from apps.core.models import Case
+        from apps.identity.services import _has_direct_grant, _legacy_actions
+
+        support = Case.objects.create(tenant=self.case.tenant, kind='support', title='Support')
+        for user in (self.root, self.admitted().user, self.admitted('cto', 'standalone').user):
+            if user != self.root:
+                with self.assertRaises(DatabaseError), transaction.atomic():
+                    Grant.objects.create(user=user, case=self.case, action='synthetic.direct')
+                self.assertFalse(_has_direct_grant(user, self.case, 'synthetic.direct'))
+            for case in (self.other, support):
+                grant = Grant.objects.create(user=user, case=case, action='synthetic.direct')
+                expected = 'synthetic.direct' in _legacy_actions(user, case)
+                with self.assertNumQueries(1):
+                    self.assertEqual(_has_direct_grant(user, case, 'synthetic.direct'), expected)
+                self.assertFalse(_has_direct_grant(user, case, 'synthetic.missing'))
+                Grant.objects.filter(pk=grant.pk).update(active=False)
+                self.assertFalse(_has_direct_grant(user, case, 'synthetic.direct'))
+            Grant.objects.filter(user=user, case=support, action='synthetic.direct').update(active=True)
+            get_user_model().objects.filter(pk=user.pk).update(is_active=False)
+            self.assertFalse(_has_direct_grant(user, support, 'synthetic.direct'))
+
+    def test_nominee_lookup_checks_distinct_people_together_and_rechecks_changes(self):
+        from apps.policy.role_assignments import validate_collection
+
+        values = [{'role': 'PM', 'user_id': self.root.pk}, {'role': 'CEO', 'user_id': self.root.pk},
+                  {'role': 'Finance', 'user_id': self.admin.pk}]
+        with self.assertNumQueries(1):
+            validate_collection(values)
+        get_user_model().objects.filter(pk=self.root.pk).update(is_active=False)
+        with self.assertRaises(ValidationError):
+            validate_collection(values)
+        validate_collection(values, runtime=True)
+        with self.assertRaises(ValidationError):
+            validate_collection(values + [{'role': 'PM', 'user_id': 99999999}], runtime=True)
+
     def assign(self, member, title):
         return role_work.assign_action(self.admin, self.case.pk, member.pk, reference=f'TASK-{uuid4()}',
                                       description=title, reason='Reviewed synthetic assignment', expected=rev(self.case))

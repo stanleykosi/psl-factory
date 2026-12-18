@@ -6,6 +6,10 @@ Ledger checks and Schedules start from Chidi's records of the stored QuickBooks 
 
 Open: Finance staff hold no `finance.review` through their role, so on production the mapping confirm stays disabled until PSL decides who reviews mappings (or a review route for staff is added).
 
+## 18 December 2026 · Concurrent checks
+
+All three simultaneous migration pushes passed within 7m13s. Four passed in 5m58s–8m33s, averaging 7m28.5s. The 80% reduction against 38m19s holds for three and for the four-way mean. Two of four exceeded 7m39s. GitHub checks use Arm backend runners and x64 frontend builds. No policy changes.
+
 ## 17 December 2026 · Finance chat latency
 
 Dated month-close readiness uses the existing four-report pack. Current invoice opportunities stay in billing. QuickBooks prefetch is bounded and runs after commit.
