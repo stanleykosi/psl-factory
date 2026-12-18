@@ -600,7 +600,6 @@ def _from_books(item, key, read, where, permitted):
 
 def _confirming(actor, case, period, item, run, stations):
     """The mapping Chidi drafted waits for Finance to confirm it (the mapping service's source review) before the schedules start."""
-    from apps.identity.services import can
     rows, total = month_books.unmapped(run)
     label = month_label(period)
     need = _need(f'Confirm the account mapping for {label}',
@@ -609,9 +608,10 @@ def _confirming(actor, case, period, item, run, stations):
                  [{'state': 'finance', 'title': r['account'], 'text': 'Not mapped. Finance to confirm.'} for r in rows])
     need['stations'] = stations_for(actor, case, stations)
     item['needs'] = need
-    _set(item, 'needs_you' if can(actor, case, 'finance.review') else 'attention', 'Confirm the mapping', need['text'])
-    item['action'] = _action('confirm', CONFIRM_WORDS, url='#mh-needs', **({} if can(actor, case, 'finance.review') else {
-        'enabled': False, 'why': 'Only a Finance reviewer named in the Finance rules confirms the mapping.'}))
+    permitted = month_books.can_confirm(actor, case)
+    _set(item, 'needs_you' if permitted else 'attention', 'Confirm the mapping', need['text'])
+    item['action'] = _action('confirm', CONFIRM_WORDS, url='#mh-needs', **({} if permitted else {
+        'enabled': False, 'why': 'Only the Finance Lead or a Finance reviewer named in the Finance rules confirms the mapping.'}))
     return item
 
 
