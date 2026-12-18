@@ -142353,27 +142353,10 @@
                             "provider": {
                               "type": "string",
                               "minLength": 1
-                            },
-                            "company": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "minLength": 1
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "realm": {
-                              "type": "string",
-                              "minLength": 1
                             }
                           },
                           "required": [
-                            "provider",
-                            "company",
-                            "realm"
+                            "provider"
                           ],
                           "additionalProperties": false
                         },
@@ -142446,7 +142429,7 @@
                           "type": "string",
                           "minLength": 1
                         },
-                        "user": {
+                        "posted_by": {
                           "anyOf": [
                             {
                               "type": "string",
@@ -142555,14 +142538,6 @@
                             "additionalProperties": false
                           },
                           "maxItems": 25
-                        },
-                        "users": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "maxItems": 100
                         }
                       },
                       "required": [
@@ -142573,12 +142548,11 @@
                         "set_at",
                         "title",
                         "anchor",
-                        "user",
+                        "posted_by",
                         "treatment",
                         "max_age_seconds",
                         "ages",
-                        "treatments",
-                        "users"
+                        "treatments"
                       ],
                       "additionalProperties": false
                     },
@@ -142657,17 +142631,6 @@
                             }
                           ]
                         },
-                        "company": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "minLength": 1
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "rows": {
                           "type": "array",
                           "items": {
@@ -142739,7 +142702,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 100
+                          "maxItems": 500
                         },
                         "lines": {
                           "type": "array",
@@ -142762,7 +142725,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 108
+                          "maxItems": 508
                         },
                         "units": {
                           "type": "array",
@@ -142806,7 +142769,6 @@
                         "title",
                         "anchor",
                         "period",
-                        "company",
                         "rows",
                         "lines",
                         "units",
@@ -142936,7 +142898,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 108
+                          "maxItems": 508
                         }
                       },
                       "required": [
@@ -143065,27 +143027,10 @@
                             "provider": {
                               "type": "string",
                               "minLength": 1
-                            },
-                            "company": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "minLength": 1
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "realm": {
-                              "type": "string",
-                              "minLength": 1
                             }
                           },
                           "required": [
-                            "provider",
-                            "company",
-                            "realm"
+                            "provider"
                           ],
                           "additionalProperties": false
                         },
@@ -143158,7 +143103,7 @@
                           "type": "string",
                           "minLength": 1
                         },
-                        "user": {
+                        "posted_by": {
                           "anyOf": [
                             {
                               "type": "string",
@@ -143267,14 +143212,6 @@
                             "additionalProperties": false
                           },
                           "maxItems": 25
-                        },
-                        "users": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "maxItems": 100
                         }
                       },
                       "required": [
@@ -143285,12 +143222,11 @@
                         "set_at",
                         "title",
                         "anchor",
-                        "user",
+                        "posted_by",
                         "treatment",
                         "max_age_seconds",
                         "ages",
-                        "treatments",
-                        "users"
+                        "treatments"
                       ],
                       "additionalProperties": false
                     },
@@ -143369,17 +143305,6 @@
                             }
                           ]
                         },
-                        "company": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "minLength": 1
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "rows": {
                           "type": "array",
                           "items": {
@@ -143451,7 +143376,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 100
+                          "maxItems": 500
                         },
                         "lines": {
                           "type": "array",
@@ -143474,7 +143399,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 108
+                          "maxItems": 508
                         },
                         "units": {
                           "type": "array",
@@ -143518,7 +143443,6 @@
                         "title",
                         "anchor",
                         "period",
-                        "company",
                         "rows",
                         "lines",
                         "units",
@@ -143648,7 +143572,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 108
+                          "maxItems": 508
                         }
                       },
                       "required": [
@@ -143752,10 +143676,6 @@
                           }
                         ]
                       },
-                      "user": {
-                        "type": "string",
-                        "maxLength": 100
-                      },
                       "treatment": {
                         "anyOf": [
                           {
@@ -143792,7 +143712,6 @@
                     "required": [
                       "rule",
                       "version",
-                      "user",
                       "treatment",
                       "treatment_text",
                       "max_age_seconds"
@@ -143891,7 +143810,7 @@
                           ],
                           "additionalProperties": false
                         },
-                        "maxItems": 400,
+                        "maxItems": 1000,
                         "minItems": 1
                       }
                     },

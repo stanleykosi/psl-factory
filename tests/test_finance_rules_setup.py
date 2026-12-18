@@ -6,13 +6,21 @@ preparation stores it (tests/test_finance_month_books.py).
 import json
 import re
 
+from datetime import timedelta
+
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
+from adapters.ledger import SuppliedQuickBooksReadAdapter
 from apps.core.models import Audit, Case, Evidence
-from apps.finance import books_rules, month_books, month_hub
+from apps.finance import books_rules, intuit_connection as oauth, ledger as ledger_line, ledger_check_facts, month_books, month_hub, report_ledger
+from apps.finance.report_models import ReportLedgerReading
+from apps.policy.ledger_drafts import draft_ledger_policy
 from apps.policy.models import Configuration, RegisteredReference
 from apps.policy.services import reference_values, resolve, transition
+from apps.workflows import factory, factory_ledger
+from apps.workflows.models import FactoryWork
 
 from . import test_intuit_connection as grants
 from . import test_finance_month_books as month_tests
@@ -27,6 +35,20 @@ def chart():
     named = {'6': 'SaaS subscriptions', '7': 'Salaries and wages', '8': 'Contract staff on delivery', '9': 'Clearing'}
     for row in data['accounts']:
         row['name'] = named.get(row['id'], row['name'])
+    return data
+
+
+def later_books():
+    """The next month's read of the same company."""
+    data = books()
+    data.update(period=LATER, start='2026-11-01', through='2026-11-30')
+    return data
+
+
+def wide_chart(count=141):
+    """A read with PSL's whole chart of accounts: every account an expense, so Chidi places each one."""
+    data = books(sales=False)
+    data['accounts'] = [account(f'a{n}', f'acct-{n}', 'Expense', '1.00') for n in range(count)]
     return data
 
 
@@ -62,7 +84,7 @@ class FinanceRulesSetupTests(TestCase):
         return self.client.post(self.api, body, content_type='application/json')
 
     def set_ledger(self, who=None, **extra):
-        body = dict(rule='ledger', version=None, user='psl-finance-qbo', treatment=None,
+        body = dict(rule='ledger', version=None, treatment=None,
                     treatment_text='Finance checks each QuickBooks posting against the signed invoice before it is reported.', max_age_seconds=86400)
         return self.save(who, **{**body, **extra})
 
@@ -80,6 +102,20 @@ class FinanceRulesSetupTests(TestCase):
             out.append({'account': row['account'], 'line': row['line'], 'treatment': row['treatment'] or ('direct' if chosen else None),
                         'unit': row['unit'] or (unit if chosen else None)})
         return out
+
+    def read_later(self):
+        data = later_books()
+        return ReportLedgerReading.objects.create(case=self.case, actor=self.lead, period=LATER, lane='company', grant=self.tag, payload=data,
+                                                  fingerprint=report_ledger.fingerprint(self.case, LATER, 'company', self.tag, data))
+
+    def ledger_refs(self, refs):
+        """A ledger rules version made outside Setup, naming these references."""
+        f = self.f
+        value = {'entity': 'quickbooks-123', 'realm': '123', 'provider': 'quickbooks', 'mode': 'supplied_read_only', 'max_age_seconds': 3600,
+                 'evidence_kind': 'quickbooks_verification', 'treatment_evidence_ids': [f['e']['policy_decision'].pk], 'incumbent_user_references': refs}
+        p = draft_ledger_policy(f['actor'], self.case.pk, books_rules.LEDGER, value, f['e']['policy_decision'].pk, timezone.now() - timedelta(seconds=1))
+        transition(f['actor'], p.pk, 'validated')
+        transition(f['actor'], p.pk, 'active')
 
     def set_maps(self, period=PERIOD):
         self.read(chart())
@@ -101,31 +137,39 @@ class FinanceRulesSetupTests(TestCase):
         self.assertIsNone(held['needs']['upload'])   # no structured file for Finance
         page = self.page()
         ledger = page['ledger']
-        # the company comes from the live connection; the user and the treatment are never prefilled
-        self.assertEqual(page['connection']['realm'], grants.CFG['PSL_QBO_REALM_ID'])
-        self.assertEqual((ledger['status'], ledger['user'], ledger['treatment'], ledger['max_age_seconds']), ('not_set', None, None, None))
+        # the company is filled in from the live connection and never shown; the treatment is never prefilled
+        self.assertEqual(page['connection'], {'provider': 'QuickBooks'})
+        self.assertEqual((ledger['status'], ledger['posted_by'], ledger['treatment'], ledger['max_age_seconds']), ('not_set', None, None, None))
         self.assertTrue(page['can_set'])
-        saved = self.set_ledger()
+        saved = self.set_ledger()   # no QuickBooks user: only Finance posts, so all postings are checked
         self.assertEqual(saved.status_code, 201, saved.content[:600])
         rule = resolve(books_rules.LEDGER, self.case)
         self.assertEqual(rule.status, 'ACTIVE')
         value = reference_values(rule.configuration)[0]
         self.assertEqual((value['provider'], value['realm'], value['entity'], value['incumbent_user_references']),
-                         ('quickbooks', '123', 'quickbooks-123', ['psl-finance-qbo']))
+                         ('quickbooks', '123', 'quickbooks-123', [month_books.ALL_POSTINGS]))
         treatment = Evidence.objects.get(pk=value['treatment_evidence_ids'][0])
         self.assertEqual((treatment.kind, treatment.created_by_id), (books_rules.TREATMENT, self.lead.pk))
         decision = Evidence.objects.get(pk=int(rule.configuration.envelope['human_decision_ref'].split(':')[1]))
         self.assertIn(self.lead.get_full_name() or self.lead.username, decision.body)
         ledger = saved.json()['ledger']
-        self.assertEqual((ledger['status'], ledger['version'], ledger['set_by'], ledger['user']),
-                         ('set', rule.configuration.revision, self.lead.get_full_name() or self.lead.username, 'psl-finance-qbo'))
+        self.assertEqual((ledger['status'], ledger['version'], ledger['set_by'], ledger['posted_by']),
+                         ('set', rule.configuration.revision, self.lead.get_full_name() or self.lead.username, 'All postings in PSL’s QuickBooks'))
         self.assertEqual(ledger['treatment']['id'], treatment.pk)
-        # the hub's ledger item turns from held to preparable, and preparing makes the ledger reading
+        # the hub's ledger item turns from held to preparable; starting it makes the ledger reading, which the ledger line accepts
         ready = item(self.hub(), 'ledger')
         self.assertEqual((ready['action']['kind'], ready['needs']), ('start', None))
-        source = month_books.prepare(self.lead, self.case, PERIOD, 'ledger')['ledger_source']
-        body = json.loads(source.body)
-        self.assertEqual((body['incumbent_user_reference'], body['treatment_evidence_id']), ('psl-finance-qbo', treatment.pk))
+        started = self.post('ledger/start')
+        self.assertEqual(started.status_code, 200, started.content[:400])
+        source, = Evidence.objects.filter(case=self.case, kind='ledger_source', source__startswith=month_books.ORIGIN)
+        body = SuppliedQuickBooksReadAdapter().source(source, ledger_line.SOURCE)
+        self.assertEqual((body['incumbent_user_reference'], body['treatment_evidence_id']), (month_books.ALL_POSTINGS, treatment.pk))
+        work = FactoryWork.objects.get(pk=started.json()['work_id'])
+        factory.run_until_wait(work.pk)
+        lineage = factory_ledger.lineage(work)
+        self.assertIsNotNone(lineage, FactoryWork.objects.get(pk=work.pk).finding)
+        ledger_line.context(lineage)   # the configured user and treatment scope the ledger line checks
+        self.assertEqual(ledger_check_facts._words('incumbent_user_reference', body['incumbent_user_reference']), 'All postings in PSL’s QuickBooks')
         # an edit made on an older copy is refused, and a second save of the same choice picks the existing record
         self.assertEqual(self.set_ledger().status_code, 409)
         again = self.set_ledger(version=ledger['version'], treatment=treatment.pk, treatment_text=None, max_age_seconds=3600)
@@ -133,13 +177,45 @@ class FinanceRulesSetupTests(TestCase):
         self.assertEqual(again.json()['ledger']['version'], ledger['version'] + 1)
 
     def test_the_ledger_rules_refuse_a_guess_shaped_value(self):
-        for extra, words in ((dict(user=''), 'QuickBooks user'), (dict(user='finance@psl.example'), 'QuickBooks user'),
-                             (dict(treatment_text=None), 'Finance treatment'), (dict(treatment=999999, treatment_text=None), 'Finance treatment')):
+        for extra in (dict(treatment_text=None), dict(treatment=999999, treatment_text=None)):
             refused = self.set_ledger(**extra)
             self.assertEqual(refused.status_code, 422, extra)
-            self.assertIn(words, refused.json()['message'])
+            self.assertIn('Finance treatment', refused.json()['message'])
         self.assertEqual(self.set_ledger(max_age_seconds=5).status_code, 422)
+        self.assertEqual(self.set_ledger(user='psl-finance-qbo').status_code, 422)   # there is no user to name
         self.assertEqual(resolve(books_rules.LEDGER, self.case).status, 'MISSING')
+
+    def test_a_rules_version_with_several_references_uses_the_all_postings_one(self):
+        cfg = {'realm': '123'}
+        self.ledger_refs(['psl-finance-qbo', month_books.ALL_POSTINGS])
+        self.assertEqual(month_books.posted_by(month_books.ledger_settings(self.case, cfg)), month_books.ALL_POSTINGS)
+        self.ledger_refs(['psl-finance-qbo'])   # one user named earlier: as before
+        self.assertEqual(month_books.posted_by(month_books.ledger_settings(self.case, cfg)), 'psl-finance-qbo')
+        self.ledger_refs(['psl-a', 'psl-b'])   # several and none of them all postings: PSL says which
+        with self.assertRaises(month_books.Held) as held:
+            month_books.ledger_settings(self.case, cfg)
+        self.assertEqual(held.exception.items[0][0], 'Whose postings are checked')
+        self.assertEqual(self.page()['ledger']['status'], 'confirm')
+
+    def test_the_treatment_is_chosen_once_and_used_for_every_later_month(self):
+        self.read()
+        first = self.set_ledger()
+        self.assertEqual(first.status_code, 201, first.content[:400])
+        treatment = first.json()['ledger']['treatment']['id']
+        # saving the rules again without naming one keeps the treatment in force
+        again = self.set_ledger(version=first.json()['ledger']['version'], treatment_text=None, max_age_seconds=3600)
+        self.assertEqual(again.status_code, 201, again.content[:400])
+        self.assertEqual(again.json()['ledger']['treatment']['id'], treatment)
+        self.assertEqual(Evidence.objects.filter(case=self.case, kind=books_rules.TREATMENT).count(), 1)
+        # the maps used for the next month: November's ledger reading uses the same treatment with nothing entered again
+        saved = self.set_maps()
+        carried = self.save(rule='carry', version=saved['maps']['version'], period=LATER)
+        self.assertEqual(carried.status_code, 201, carried.content[:400])
+        self.assertEqual(carried.json()['ledger']['treatment']['id'], treatment)
+        self.read_later()
+        body = json.loads(month_books.prepare(self.lead, self.case, LATER, 'ledger')['ledger_source'].body)
+        self.assertEqual((body['accounting_period'], body['treatment_evidence_id'], body['incumbent_user_reference']),
+                         (LATER, treatment, month_books.ALL_POSTINGS))
 
     # --- management accounts --------------------------------------------------------------------------------------------------------
 
@@ -188,12 +264,21 @@ class FinanceRulesSetupTests(TestCase):
         self.assertEqual(held.exception.where, '/setup/rules/finance#management-accounts')
         self.assertIn('Use them for October 2026', held.exception.items[0][1])
 
-    def test_the_maps_hold_at_most_one_hundred_accounts(self):
-        self.read(chart())
-        rows = [{'account': f'acct-{n}', 'line': 'opex', 'treatment': 'company', 'unit': None} for n in range(101)]
-        refused = self.save(rule='maps', version=self.page()['maps']['version'], period=PERIOD, rows=rows)
+    def test_all_141_accounts_map_in_one_version(self):
+        self.read(wide_chart())
+        rows = self.draft()
+        self.assertEqual(len(rows), 141)
+        self.assertEqual({row['line'] for row in rows.values()}, {'opex'})   # Chidi places every account the type makes clear
+        saved = self.save(rule='maps', version=self.page()['maps']['version'], period=PERIOD,
+                          rows=[dict(row, treatment='company', unit=None) for row in self.map_rows(rows)])
+        self.assertEqual(saved.status_code, 201, saved.content[:600])
+        self.assertEqual(len(reference_values(resolve(books_rules.MAPS, self.case).configuration)), 141)
+        self.assertEqual((len(saved.json()['maps']['rows']), saved.json()['maps']['max']), (141, 500))
+        self.assertEqual(len(month_books.mapping_settings(self.case, PERIOD)[1]), 141)
+        rows = [{'account': f'acct-{n}', 'line': 'opex', 'treatment': 'company', 'unit': None} for n in range(501)]
+        refused = self.save(rule='maps', version=saved.json()['maps']['version'], period=PERIOD, rows=rows)
         self.assertEqual(refused.status_code, 422)
-        self.assertIn('at most 100 accounts', refused.json()['message'])
+        self.assertIn('at most 500 accounts', refused.json()['message'])
 
     # --- income schedules ------------------------------------------------------------------------------------------------------------
 
@@ -298,3 +383,19 @@ class FinanceRulesSetupTests(TestCase):
         self.assertFalse(month_hub.structured(self.lead, self.case, 'ledger'))
         self.assertTrue(month_hub.structured(self.lead, self.case, 'ppe'))
         self.assertFalse(re.search(r'\bthe the\b', ' '.join(shown_text(self.hub(self.member)))))
+
+    def test_the_hub_and_setup_never_show_the_company_or_a_raw_user_reference(self):
+        oauth.IntuitConnection.objects.filter(home=self.case).update(company_name='PSL Group Ltd')
+        self.read()
+        hidden = ('PSL Group Ltd', 'quickbooks-123', month_books.ALL_POSTINGS, 'QuickBooks company', 'QuickBooks user')
+        def check(*values):
+            for value in values:
+                words = shown_text(value)
+                for text in hidden:
+                    self.assertFalse([w for w in words if text in w], text)
+                self.assertNotIn('123', words)
+        check(self.hub(), self.page())   # nothing set yet: held with the words to set
+        self.assertEqual(self.set_ledger().status_code, 201)
+        self.set_maps()
+        check(self.hub(), self.page())
+        self.assertNotIn('realm', self.page()['connection'] or {})

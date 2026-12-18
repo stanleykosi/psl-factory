@@ -45277,8 +45277,6 @@ export interface operations {
                         set_note: string | null;
                         connection: {
                             provider: string;
-                            company: string | null;
-                            realm: string;
                         } | null;
                         ledger: {
                             /** @enum {string} */
@@ -45289,7 +45287,7 @@ export interface operations {
                             set_at: string | null;
                             title: string;
                             anchor: string;
-                            user: string | null;
+                            posted_by: string | null;
                             treatment: {
                                 id: number;
                                 title: string;
@@ -45306,7 +45304,6 @@ export interface operations {
                                 at: string;
                                 by: string | null;
                             }[];
-                            users: string[];
                         };
                         maps: {
                             /** @enum {string} */
@@ -45318,7 +45315,6 @@ export interface operations {
                             title: string;
                             anchor: string;
                             period: string | null;
-                            company: string | null;
                             rows: {
                                 account: string;
                                 name: string | null;
@@ -45396,7 +45392,6 @@ export interface operations {
                     /** @constant */
                     rule: "ledger";
                     version: number | null;
-                    user: string;
                     treatment: number | null;
                     treatment_text: string | null;
                     /** @enum {integer} */
@@ -45439,8 +45434,6 @@ export interface operations {
                         set_note: string | null;
                         connection: {
                             provider: string;
-                            company: string | null;
-                            realm: string;
                         } | null;
                         ledger: {
                             /** @enum {string} */
@@ -45451,7 +45444,7 @@ export interface operations {
                             set_at: string | null;
                             title: string;
                             anchor: string;
-                            user: string | null;
+                            posted_by: string | null;
                             treatment: {
                                 id: number;
                                 title: string;
@@ -45468,7 +45461,6 @@ export interface operations {
                                 at: string;
                                 by: string | null;
                             }[];
-                            users: string[];
                         };
                         maps: {
                             /** @enum {string} */
@@ -45480,7 +45472,6 @@ export interface operations {
                             title: string;
                             anchor: string;
                             period: string | null;
-                            company: string | null;
                             rows: {
                                 account: string;
                                 name: string | null;

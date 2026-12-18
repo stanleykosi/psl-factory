@@ -3,8 +3,10 @@
 apps/finance/month_books.py makes the ledger reading, the account mapping and the income detail only from PSL's own active rules. This
 module sets those rules through the existing typed, versioned policy components and their validators (no other settings store):
 
-- Ledger sources: F01.verification_rules. The provider and company come from the live QuickBooks connection; the QuickBooks user whose
-  postings are checked, the Finance treatment record and how long a confirmed check stays current are Finance's choices, never prefilled.
+- Ledger sources: F01.verification_rules. The provider and company come from the live QuickBooks connection and are never shown. Only
+  Finance posts in PSL's QuickBooks (design engineer, 18 Dec 2026), so the checks cover all postings in the company: the rules store the
+  fixed month_books.ALL_POSTINGS reference, not a QuickBooks user. The Finance treatment record (PSL's booking guide) and how long a
+  confirmed check stays current are Finance's choices, never prefilled; once chosen, the treatment is kept for every later month and save.
 - Management accounts: D06.account_bu_maps (each account to a report line and a business unit), D06.unit_sign_currency_period and
   D06.source_schema_ref. The convention names ONE month (`period`, YYYY-MM) and month_books uses it only for that month, so each month
   needs its own version: `carry` makes it from the last confirmed maps. The source schema is the reviewed controlled CSV the trial
@@ -34,6 +36,7 @@ from apps.core.services import add_evidence, event
 from apps.identity.factory_access import finance_lead_membership
 from apps.identity.services import can
 from apps.policy import organisation_rules
+from apps.policy.finance_validators import limit
 from apps.policy.models import Configuration, PolicyState
 from apps.policy.services import reference_values, resolve
 
@@ -48,7 +51,7 @@ COLUMNS = {'columns': ['account', 'amount', 'currency', 'period']}   # the trial
 SOURCE = 'setup-finance-rules/v1'
 SET = 'policy.finance_rule_set'
 TREATMENT = 'finance_treatment'
-MAX_MAPPED = 100   # the account maps hold at most 100 accounts per version (apps/policy/finance_validators.validate_collection)
+MAX_MAPPED = limit(MAPS)   # accounts one version of the maps holds (apps/policy/finance_validators.LIMITS)
 PERIOD = re.compile(r'^\d{4}-(0[1-9]|1[0-2])$')
 KEY = month_books.KEY
 SECTIONS = {'ledger': ('Ledger sources', 'ledger-sources'), 'maps': ('Management accounts', 'management-accounts'),
@@ -163,11 +166,11 @@ def ledger_state(case):
     live = connection(case)
     why = None
     if live is None:
-        why = 'QuickBooks is not connected, so Chidi cannot check the company these rules name.'
+        why = 'QuickBooks is not connected, so Chidi cannot use these rules.'
     elif rules['provider'] != 'quickbooks' or rules['realm'] != live['realm']:
-        why = 'These rules name a different company from the connected QuickBooks company. Set them again.'
-    elif len(rules['incumbent_user_references']) != 1 or len(rules['treatment_evidence_ids']) != 1:
-        why = 'These rules must name exactly one QuickBooks user and one Finance treatment. Set them again.'
+        why = 'These rules were set for an earlier QuickBooks connection. Set them again.'
+    elif month_books.posted_by(rules) is None or len(rules['treatment_evidence_ids']) != 1:
+        why = 'These rules must check all postings and name one Finance treatment. Set them again.'
     return _stamp(config, 'confirm' if why else 'set', why), rules
 
 
@@ -301,15 +304,13 @@ def read(actor, case):
     return {
         'organisation': case.tenant, 'can_set': allowed,
         'set_note': None if allowed else 'Only the Finance Lead or an administrator sets these rules. You can read them.',
-        'connection': {'provider': 'QuickBooks', 'company': live['company'], 'realm': live['realm']} if live else None,
+        # The company is filled in from the connection and never shown (design engineer, 18 Dec 2026).
+        'connection': {'provider': 'QuickBooks'} if live else None,
         'ledger': {**ledger, 'title': SECTIONS['ledger'][0], 'anchor': SECTIONS['ledger'][1],
-                   'user': rules['incumbent_user_references'][0] if rules and len(rules['incumbent_user_references']) == 1 else None,
+                   'posted_by': month_books.posted_by_words(month_books.posted_by(rules)) if rules else None,
                    'treatment': treatment, 'max_age_seconds': rules['max_age_seconds'] if rules else None,
-                   'ages': [{'seconds': s, 'label': t} for s, t in AGES], 'treatments': treatments(case) if allowed else [],
-                   # The month's read names no QuickBooks users, so the user is typed as QuickBooks names them.
-                   'users': []},
+                   'ages': [{'seconds': s, 'label': t} for s, t in AGES], 'treatments': treatments(case) if allowed else []},
         'maps': {**maps_stamp, 'title': SECTIONS['maps'][0], 'anchor': SECTIONS['maps'][1], 'period': period,
-                 'company': maps[0]['entity'] if maps else (entity(live['realm']) if live else None),
                  'rows': [{'account': m['account'], 'name': (accounts.get(m['account']) or {}).get('name'), 'line': m['report_line'],
                            'line_label': label(m['report_line']), 'treatment': m['treatment'],
                            'unit': unit_name.get(m['bu'], m['bu']) if m['bu'] else None, 'pool': m['pool']} for m in maps or ()],
@@ -370,6 +371,13 @@ def _convention(runner_, case, content, decision):
                                                                     'schema_ref': ref.schema_ref}, decision))
 
 
+def _current_treatment(case):
+    """The treatment record the ledger rules in force name, when it is still on the workspace."""
+    config = _active(case, LEDGER)
+    ids = reference_values(config)[0]['treatment_evidence_ids'] if config else []
+    return Evidence.objects.filter(case=case, pk=ids[0]).first() if len(ids) == 1 else None
+
+
 def treatments(case):
     """The Finance treatment records on the organisation's workspace, newest first."""
     rows = Evidence.objects.filter(case=case, kind=TREATMENT).select_related('created_by').order_by('-pk')[:25]
@@ -383,9 +391,6 @@ def set_ledger(actor, case, body):
     live = connection(case)
     if live is None:
         raise ValidationError('Connect QuickBooks in Setup › Accounting connection first: the rules name the connected company.')
-    user = (body.get('user') or '').strip()
-    if not KEY.fullmatch(user):
-        raise ValidationError('Enter the QuickBooks user as QuickBooks names them: letters, digits and . _ : - only, up to 100 characters.')
     if body['max_age_seconds'] not in dict(AGES):
         raise ValidationError('Choose how long a confirmed check stays current.')
     text = (body.get('treatment_text') or '').strip()
@@ -398,10 +403,13 @@ def set_ledger(actor, case, body):
         if treatment is None:
             raise ValidationError('Choose a Finance treatment record from this workspace.')
     else:
-        raise ValidationError('Choose the Finance treatment the ledger checks use, or describe it.')
+        # Chosen once, kept: a save that names no treatment keeps the one the rules in force already use.
+        treatment = _current_treatment(case)
+        if treatment is None:
+            raise ValidationError('Choose the Finance treatment the ledger checks use, or describe it.')
     from apps.policy.ledger_drafts import draft_ledger_policy
     value = {'entity': entity(live['realm']), 'realm': live['realm'], 'provider': 'quickbooks', 'mode': 'supplied_read_only',
-             'incumbent_user_references': [user], 'max_age_seconds': body['max_age_seconds'], 'evidence_kind': 'quickbooks_verification',
+             'incumbent_user_references': [month_books.ALL_POSTINGS], 'max_age_seconds': body['max_age_seconds'], 'evidence_kind': 'quickbooks_verification',
              'treatment_evidence_ids': [treatment.pk]}
     decision = _decision(actor, run, case, 'the ledger check rules', value)
     config = draft_ledger_policy(run, case.pk, LEDGER, value, decision.pk, timezone.now() - timedelta(seconds=1))

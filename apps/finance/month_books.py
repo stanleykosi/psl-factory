@@ -11,7 +11,7 @@ service:
 
 Every record names its origin ("Read from QuickBooks by Chidi", the read's id and when it was checked) in its evidence source. One read makes
 one record of each kind; a newer read makes a new version. A value the read does not give stays unknown (null, or an empty amount the import
-marks "Unknown amount; not zero"), never 0. Values the read cannot give (which company the rules name, the QuickBooks user and Finance
+marks "Unknown amount; not zero"), never 0. Values the read cannot give (which company the rules name, whose postings are checked and the Finance
 treatment of the ledger checks, the income report line and units) come only from PSL's own active rules; when a rule is missing or does not
 name one value, the record is not made and the hub says what to set. Nothing is written to QuickBooks.
 """
@@ -51,6 +51,11 @@ INCOME_RULES = 'F12.detail_rules'
 MAPS = 'D06.account_bu_maps'
 CONVENTION = 'D06.unit_sign_currency_period'
 KEY = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')
+# Whose postings the ledger checks cover (F01 `incumbent_user_references`). Only Finance posts in PSL's QuickBooks (design engineer,
+# 18 Dec 2026), so Setup stores this one fixed reference, meaning every posting in the connected company, instead of a QuickBooks user.
+# The ledger validator is unchanged: the reading names it as its `incumbent_user_reference` and it is in the rules' list.
+ALL_POSTINGS = 'quickbooks-company-all'
+ALL_POSTINGS_WORDS = 'All postings in PSL’s QuickBooks'
 MAX_ROWS = 100
 
 
@@ -143,19 +148,32 @@ def _rule(case, component):
     return reference_values(resolved.configuration) if resolved.status == 'ACTIVE' else None
 
 
+def posted_by(rules):
+    """The reference the ledger reading names as whose postings it covers: the fixed all-postings one when the rules list it, else the
+    rules' only reference, else None (several references and none of them the fixed one: PSL has to say which)."""
+    refs = rules['incumbent_user_references']
+    return ALL_POSTINGS if ALL_POSTINGS in refs else refs[0] if len(refs) == 1 else None
+
+
+def posted_by_words(reference):
+    """What the pages say for it: never the raw reference."""
+    return ALL_POSTINGS_WORDS if reference == ALL_POSTINGS else 'One QuickBooks user named in the ledger check rules' if reference else None
+
+
 def ledger_settings(case, cfg):
-    """The ledger check rules' company, QuickBooks user and Finance treatment, or Held naming what to set."""
+    """The ledger check rules for the connected company, whose postings they cover and the Finance treatment, or Held naming what to set."""
     values = _rule(case, LEDGER_RULES)
     where = 'Set them in Setup › Finance rules › Ledger sources.'
     if not values:
-        raise Held(('The ledger check rules', 'Which QuickBooks company, QuickBooks user and Finance treatment the ledger checks use. ' + where),
+        raise Held(('The ledger check rules', 'The Finance treatment the ledger checks use and how long a confirmed check stays current. ' + where),
                    where=WHERE['ledger'])
     rules = values[0]
     items = []
     if rules['provider'] != 'quickbooks' or rules['realm'] != cfg['realm']:
-        items.append(('The QuickBooks company', 'The ledger check rules name a different company from the connected QuickBooks company. ' + where))
-    if len(rules['incumbent_user_references']) != 1:
-        items.append(('The QuickBooks user', 'The ledger check rules must name the one QuickBooks user whose postings are checked. ' + where))
+        items.append(('The ledger check rules', 'The ledger check rules were set for an earlier QuickBooks connection. Save them again. ' + where))
+    if posted_by(rules) is None:
+        items.append(('Whose postings are checked', 'The ledger check rules name several QuickBooks users. Save them again to check all postings. '
+                      + where))
     if len(rules['treatment_evidence_ids']) != 1:
         items.append(('The Finance treatment', 'The ledger check rules must name the one Finance treatment the checks use. ' + where))
     if items:
@@ -181,7 +199,8 @@ def mapping_settings(case, period):
     effective = [m for m in maps if m['from_period'] <= period <= m['to_period']]
     entities = {m['entity'] for m in effective}
     if len(entities) != 1:
-        raise Held(('The company of the account maps', f'The account maps for {month_label(period)} must name one company. ' + where),
+        raise Held(('The account maps', f'The account maps for {month_label(period)} were set for more than one QuickBooks connection. '
+                    'Save them again. ' + where),
                    where=WHERE['maps'])
     return entities.pop(), effective
 
@@ -194,7 +213,7 @@ def income_settings(case, period, entity):
                    where=WHERE['income'])
     rule = values[0]
     if rule['period'] != period or rule['entity'] != entity or rule['currency'] != 'NGN':
-        raise Held(('The income detail month', f'The income detail rules are not set for {month_label(period)} in naira for this company. ' + where),
+        raise Held(('The income detail month', f'The income detail rules are not set for {month_label(period)} in naira for these account maps. ' + where),
                    where=WHERE['income'])
     if rule['source_unit'] != MAJOR or rule['target_unit'] != MAJOR:
         raise Held(('The income detail units', 'The income detail rules use another unit. Chidi does not convert the amounts QuickBooks gives. ' + where),
@@ -210,7 +229,7 @@ def ledger_body(case, cfg, read, copy):
     data = read.payload
     body = {'provider': 'quickbooks', 'realm': cfg['realm'], 'entity': rules['entity'], 'source_reference': f'quickbooks-month-{read.period}',
             'transaction_date': data['through'], 'accounting_period': read.period, 'treatment_evidence_id': rules['treatment_evidence_ids'][0],
-            'incumbent_user_reference': rules['incumbent_user_references'][0], 'posting_evidence_id': copy.pk,
+            'incumbent_user_reference': posted_by(rules), 'posting_evidence_id': copy.pk,
             # QuickBooks gives no single posting for a month, so there is no target to name; the person checking names it.
             'target_reference': None, 'outcome': 'reported_posted' if data['complete'] else 'uncertain', 'provenance': []}
     validate(ledger.SOURCE, body)

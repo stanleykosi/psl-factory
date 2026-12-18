@@ -21,11 +21,11 @@ TREATMENT = choice('company', 'direct', 'pool')
 RECORD = obj({'id': ID, 'title': {'type': 'string'}, 'at': DATETIME, 'by': nullable(TEXT)})
 READ = obj({
     'organisation': TEXT, 'can_set': BOOLEAN, 'set_note': nullable(TEXT),
-    'connection': nullable(obj({'provider': TEXT, 'company': nullable(TEXT), 'realm': TEXT})),
-    'ledger': obj({**STAMP, 'user': nullable(TEXT), 'treatment': nullable(obj({'id': ID, 'title': {'type': 'string'}})),
+    'connection': nullable(obj({'provider': TEXT})),
+    'ledger': obj({**STAMP, 'posted_by': nullable(TEXT), 'treatment': nullable(obj({'id': ID, 'title': {'type': 'string'}})),
                    'max_age_seconds': nullable(ID), 'ages': array(obj({'seconds': ID, 'label': TEXT}), limit=len(rules.AGES)),
-                   'treatments': array(RECORD, limit=25), 'users': array(TEXT, limit=100)}),
-    'maps': obj({**STAMP, 'period': nullable(MONTH), 'company': nullable(TEXT),
+                   'treatments': array(RECORD, limit=25)}),
+    'maps': obj({**STAMP, 'period': nullable(MONTH),
                  'rows': array(obj({'account': TEXT, 'name': nullable(TEXT), 'line': KEYED, 'line_label': TEXT, 'treatment': TREATMENT,
                                     'unit': nullable(TEXT), 'pool': nullable(TEXT)}), limit=rules.MAX_MAPPED),
                  'lines': array(LINE, limit=rules.MAX_MAPPED + len(rules.LINES)), 'units': array(TEXT, limit=12),
@@ -37,10 +37,10 @@ VERSION = nullable(REVISION)
 ROW = obj({'account': {**TEXT, 'maxLength': 160}, 'line': nullable(KEYED), 'treatment': nullable(TREATMENT), 'unit': nullable({**TEXT, 'maxLength': 40}),
            'pool': nullable(KEYED)}, optional=('pool',))
 SAVE = {'oneOf': [
-    obj({'rule': {'const': 'ledger'}, 'version': VERSION, 'user': {'type': 'string', 'maxLength': 100}, 'treatment': nullable(ID),
+    obj({'rule': {'const': 'ledger'}, 'version': VERSION, 'treatment': nullable(ID),
          'treatment_text': nullable({'type': 'string', 'maxLength': 4000}),
          'max_age_seconds': {'type': 'integer', 'enum': [seconds for seconds, _ in rules.AGES]}}),
-    obj({'rule': {'const': 'maps'}, 'version': VERSION, 'period': MONTH, 'rows': {**array(ROW, limit=400), 'minItems': 1}}),
+    obj({'rule': {'const': 'maps'}, 'version': VERSION, 'period': MONTH, 'rows': {**array(ROW, limit=1000), 'minItems': 1}}),
     obj({'rule': {'const': 'carry'}, 'version': VERSION, 'period': MONTH}),
     obj({'rule': {'const': 'income'}, 'version': VERSION, 'report_line': KEYED}),
 ]}

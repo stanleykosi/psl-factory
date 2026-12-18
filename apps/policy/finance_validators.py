@@ -14,6 +14,10 @@ DEC={'type':'string','pattern':'^-?(0|[1-9][0-9]{0,23})(\\.[0-9]{1,8})?$'}
 PERIOD={'type':'string','pattern':'^[0-9]{4}-(0[1-9]|1[0-2])$'}
 KEYS={'type':'array','maxItems':100,'uniqueItems':True,'items':KEY}
 BASE={'key':KEY,'entity':KEY,'from_period':PERIOD,'to_period':PERIOD}
+# Entries one version may hold. The account maps hold up to 500 so a whole chart of accounts fits (PSL has 141; 18 Dec 2026): an
+# engineering bound on validation work, not a business rule. Every other Finance collection keeps 100.
+LIMITS={'D06.account_bu_maps':500}
+def limit(component):return LIMITS.get(component,100)
 
 def obj(props,required=None):return {'type':'object','properties':props,'required':list(props) if required is None else required,'additionalProperties':False}
 def rows(item,minimum=1):return {'type':'array','minItems':minimum,'maxItems':100,'items':item}
@@ -136,7 +140,7 @@ def validate_reference(component,target,case,runtime=False):
         if any(not x['formula_keys'] or not x['include_company'] and not x['bu_keys'] for x in v['audiences']):raise ValidationError('Select actual aggregate outputs for each audience')
 
 def validate_collection(component,values):
-    if len(values)>100:raise ValidationError('Finance configuration exceeds 100-entry budget')
+    if len(values)>limit(component):raise ValidationError(f'Finance configuration exceeds {limit(component)}-entry budget')
     if component in ['D06.account_bu_maps','D06.rule_oracle_refs','D10.report_category_effective_dates','D07.allocation_pool_rules']:
         if len({v['key'] for v in values})!=len(values):raise ValidationError('Finance configuration keys must be unique')
         for i,a in enumerate(values):
