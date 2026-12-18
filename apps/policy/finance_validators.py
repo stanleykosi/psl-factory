@@ -17,6 +17,7 @@ BASE={'key':KEY,'entity':KEY,'from_period':PERIOD,'to_period':PERIOD}
 # Entries one version may hold. The account maps hold up to 500 so a whole chart of accounts fits (PSL has 141; 18 Dec 2026): an
 # engineering bound on validation work, not a business rule. Every other Finance collection keeps 100.
 LIMITS={'D06.account_bu_maps':500}
+BALANCE_SHEET=frozenset({'asset','liability','equity'})
 def limit(component):return LIMITS.get(component,100)
 
 def obj(props,required=None):return {'type':'object','properties':props,'required':list(props) if required is None else required,'additionalProperties':False}
@@ -86,6 +87,8 @@ def validate_reference(component,target,case,runtime=False):
         if v['account']!=v['account'].strip():raise ValidationError('Account identifier must match the supplied trimmed source exactly')
         valid={'company':(False,False),'direct':(True,False),'pool':(False,True)}[v['treatment']]
         if (v['bu'] is not None,v['pool'] is not None)!=valid:raise ValidationError('Select only the BU or pool required by the mapping treatment')
+        # Balance-sheet measures belong to no business unit (design engineer, 18 Dec 2026): only the company treatment, never a unit or pool.
+        if v['metric'] in BALANCE_SHEET and v['treatment']!='company':raise ValidationError('Balance-sheet accounts are company-wide: map them with no business unit or pool')
     elif component=='D06.rule_oracle_refs':
         for t in v['terms']:
             decimal(t['coefficient'])

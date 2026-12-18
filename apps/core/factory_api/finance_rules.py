@@ -17,18 +17,20 @@ STATUS = choice('set', 'not_set', 'confirm')
 STAMP = {'status': STATUS, 'why': nullable(TEXT), 'version': nullable(REVISION), 'set_by': nullable(TEXT), 'set_at': nullable(DATETIME),
          'title': TEXT, 'anchor': TEXT}
 LINE = obj({'key': KEYED, 'label': TEXT})
+# A maps line says whether its accounts need a business unit: the income-statement lines do; the balance-sheet lines are company-wide.
+MAP_LINE = obj({'key': KEYED, 'label': TEXT, 'needs_unit': BOOLEAN})
 TREATMENT = choice('company', 'direct', 'pool')
 RECORD = obj({'id': ID, 'title': {'type': 'string'}, 'at': DATETIME, 'by': nullable(TEXT)})
 READ = obj({
     'organisation': TEXT, 'can_set': BOOLEAN, 'set_note': nullable(TEXT),
     'connection': nullable(obj({'provider': TEXT})),
     'ledger': obj({**STAMP, 'posted_by': nullable(TEXT), 'treatment': nullable(obj({'id': ID, 'title': {'type': 'string'}})),
-                   'max_age_seconds': nullable(ID), 'ages': array(obj({'seconds': ID, 'label': TEXT}), limit=len(rules.AGES)),
+                   'max_age_seconds': nullable(ID), 'suggested_max_age_seconds': ID, 'ages': array(obj({'seconds': ID, 'label': TEXT}), limit=len(rules.AGES)),
                    'treatments': array(RECORD, limit=25)}),
     'maps': obj({**STAMP, 'period': nullable(MONTH),
                  'rows': array(obj({'account': TEXT, 'name': nullable(TEXT), 'line': KEYED, 'line_label': TEXT, 'treatment': TREATMENT,
                                     'unit': nullable(TEXT), 'pool': nullable(TEXT)}), limit=rules.MAX_MAPPED),
-                 'lines': array(LINE, limit=rules.MAX_MAPPED + len(rules.LINES)), 'units': array(TEXT, limit=12),
+                 'lines': array(MAP_LINE, limit=rules.MAX_MAPPED + len(rules.LINES)), 'units': array(TEXT, limit=12),
                  'months': array(MONTH, limit=12), 'carry_to': array(MONTH, limit=6), 'can_draft': BOOLEAN, 'max': ID}),
     'income': obj({**STAMP, 'period': nullable(MONTH), 'report_line': nullable(KEYED), 'line_label': nullable(TEXT),
                    'lines': array(LINE, limit=rules.MAX_MAPPED + len(rules.LINES))}),
@@ -44,7 +46,7 @@ SAVE = {'oneOf': [
     obj({'rule': {'const': 'carry'}, 'version': VERSION, 'period': MONTH}),
     obj({'rule': {'const': 'income'}, 'version': VERSION, 'report_line': KEYED}),
 ]}
-DRAFT = obj({'period': MONTH, 'checked_at': DATETIME, 'rows': array(obj({
+DRAFT = obj({'period': MONTH, 'checked_at': DATETIME, 'proposed_unit': nullable(TEXT), 'rows': array(obj({
     'account': TEXT, 'name': TEXT, 'number': nullable(TEXT), 'type': nullable(TEXT), 'line': nullable(KEYED), 'treatment': nullable(TREATMENT),
     'unit': nullable(TEXT), 'pool': nullable(TEXT), 'why': TEXT}), limit=1000)})
 

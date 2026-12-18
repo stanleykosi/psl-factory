@@ -45293,6 +45293,7 @@ export interface operations {
                                 title: string;
                             } | null;
                             max_age_seconds: number | null;
+                            suggested_max_age_seconds: number;
                             ages: {
                                 seconds: number;
                                 label: string;
@@ -45328,6 +45329,7 @@ export interface operations {
                             lines: {
                                 key: string;
                                 label: string;
+                                needs_unit: boolean;
                             }[];
                             units: string[];
                             months: string[];
@@ -45395,7 +45397,7 @@ export interface operations {
                     treatment: number | null;
                     treatment_text: string | null;
                     /** @enum {integer} */
-                    max_age_seconds: 3600 | 86400 | 604800 | 2592000;
+                    max_age_seconds: 3600 | 86400 | 604800 | 2592000 | 2678400;
                 } | {
                     /** @constant */
                     rule: "maps";
@@ -45450,6 +45452,7 @@ export interface operations {
                                 title: string;
                             } | null;
                             max_age_seconds: number | null;
+                            suggested_max_age_seconds: number;
                             ages: {
                                 seconds: number;
                                 label: string;
@@ -45485,6 +45488,7 @@ export interface operations {
                             lines: {
                                 key: string;
                                 label: string;
+                                needs_unit: boolean;
                             }[];
                             units: string[];
                             months: string[];
@@ -45558,6 +45562,7 @@ export interface operations {
                         period: string;
                         /** Format: date-time */
                         checked_at: string;
+                        proposed_unit: string | null;
                         rows: {
                             account: string;
                             name: string;

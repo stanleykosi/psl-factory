@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.146.0",
+    "version": "1.147.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -142477,6 +142477,11 @@
                             }
                           ]
                         },
+                        "suggested_max_age_seconds": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
                         "ages": {
                           "type": "array",
                           "items": {
@@ -142498,7 +142503,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 4
+                          "maxItems": 5
                         },
                         "treatments": {
                           "type": "array",
@@ -142551,6 +142556,7 @@
                         "posted_by",
                         "treatment",
                         "max_age_seconds",
+                        "suggested_max_age_seconds",
                         "ages",
                         "treatments"
                       ],
@@ -142717,11 +142723,15 @@
                               "label": {
                                 "type": "string",
                                 "minLength": 1
+                              },
+                              "needs_unit": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "key",
-                              "label"
+                              "label",
+                              "needs_unit"
                             ],
                             "additionalProperties": false
                           },
@@ -143151,6 +143161,11 @@
                             }
                           ]
                         },
+                        "suggested_max_age_seconds": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
                         "ages": {
                           "type": "array",
                           "items": {
@@ -143172,7 +143187,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 4
+                          "maxItems": 5
                         },
                         "treatments": {
                           "type": "array",
@@ -143225,6 +143240,7 @@
                         "posted_by",
                         "treatment",
                         "max_age_seconds",
+                        "suggested_max_age_seconds",
                         "ages",
                         "treatments"
                       ],
@@ -143391,11 +143407,15 @@
                               "label": {
                                 "type": "string",
                                 "minLength": 1
+                              },
+                              "needs_unit": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "key",
-                              "label"
+                              "label",
+                              "needs_unit"
                             ],
                             "additionalProperties": false
                           },
@@ -143705,7 +143725,8 @@
                           3600,
                           86400,
                           604800,
-                          2592000
+                          2592000,
+                          2678400
                         ]
                       }
                     },
@@ -143930,6 +143951,17 @@
                       "type": "string",
                       "format": "date-time"
                     },
+                    "proposed_unit": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "rows": {
                       "type": "array",
                       "items": {
@@ -144038,6 +144070,7 @@
                   "required": [
                     "period",
                     "checked_at",
+                    "proposed_unit",
                     "rows"
                   ],
                   "additionalProperties": false
