@@ -31,6 +31,7 @@ READ = obj({
                  'rows': array(obj({'account': TEXT, 'name': nullable(TEXT), 'line': KEYED, 'line_label': TEXT, 'treatment': TREATMENT,
                                     'unit': nullable(TEXT), 'pool': nullable(TEXT)}), limit=rules.MAX_MAPPED),
                  'lines': array(MAP_LINE, limit=rules.MAX_MAPPED + len(rules.LINES)), 'units': array(TEXT, limit=12),
+                 'pools': array(LINE, limit=len(rules.POOLS)),
                  'months': array(MONTH, limit=12), 'carry_to': array(MONTH, limit=6), 'can_draft': BOOLEAN, 'max': ID}),
     'income': obj({**STAMP, 'period': nullable(MONTH), 'report_line': nullable(KEYED), 'line_label': nullable(TEXT),
                    'lines': array(LINE, limit=rules.MAX_MAPPED + len(rules.LINES))}),
@@ -46,9 +47,11 @@ SAVE = {'oneOf': [
     obj({'rule': {'const': 'carry'}, 'version': VERSION, 'period': MONTH}),
     obj({'rule': {'const': 'income'}, 'version': VERSION, 'report_line': KEYED}),
 ]}
-DRAFT = obj({'period': MONTH, 'checked_at': DATETIME, 'proposed_unit': nullable(TEXT), 'rows': array(obj({
+# Chidi's suggestion for an income or cost account (engineering proposal): applied only when Finance accepts the suggestions.
+SUGGESTION = obj({'treatment': TREATMENT, 'unit': nullable(TEXT), 'pool': nullable(KEYED)})
+DRAFT = obj({'period': MONTH, 'checked_at': DATETIME, 'rows': array(obj({
     'account': TEXT, 'name': TEXT, 'number': nullable(TEXT), 'type': nullable(TEXT), 'line': nullable(KEYED), 'treatment': nullable(TREATMENT),
-    'unit': nullable(TEXT), 'pool': nullable(TEXT), 'why': TEXT}), limit=1000)})
+    'unit': nullable(TEXT), 'pool': nullable(TEXT), 'suggestion': nullable(SUGGESTION), 'why': TEXT}), limit=1000)})
 
 
 def workspace(actor, case_id):

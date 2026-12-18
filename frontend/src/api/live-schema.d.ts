@@ -45332,6 +45332,10 @@ export interface operations {
                                 needs_unit: boolean;
                             }[];
                             units: string[];
+                            pools: {
+                                key: string;
+                                label: string;
+                            }[];
                             months: string[];
                             carry_to: string[];
                             can_draft: boolean;
@@ -45491,6 +45495,10 @@ export interface operations {
                                 needs_unit: boolean;
                             }[];
                             units: string[];
+                            pools: {
+                                key: string;
+                                label: string;
+                            }[];
                             months: string[];
                             carry_to: string[];
                             can_draft: boolean;
@@ -45562,7 +45570,6 @@ export interface operations {
                         period: string;
                         /** Format: date-time */
                         checked_at: string;
-                        proposed_unit: string | null;
                         rows: {
                             account: string;
                             name: string;
@@ -45572,6 +45579,12 @@ export interface operations {
                             treatment: ("company" | "direct" | "pool") | null;
                             unit: string | null;
                             pool: string | null;
+                            suggestion: {
+                                /** @enum {string} */
+                                treatment: "company" | "direct" | "pool";
+                                unit: string | null;
+                                pool: string | null;
+                            } | null;
                             why: string;
                         }[];
                     };

@@ -8,8 +8,9 @@ module sets those rules through the existing typed, versioned policy components 
   fixed month_books.ALL_POSTINGS reference, not a QuickBooks user. The Finance treatment record (PSL's booking guide) is Finance's choice,
   never prefilled; once chosen, it is kept for every later month and save. How long a confirmed check stays current is prefilled with our
   suggestion of 31 days (one check covers a month; engineering suggestion, design engineer 18 Dec 2026) and saved only when Finance saves.
-- Management accounts: D06.account_bu_maps (each account to a report line, and an income-statement account to a business unit; balance-
-  sheet accounts are company-wide, the maps' `company` treatment with no unit: design engineer, 18 Dec 2026), D06.unit_sign_currency_period and
+- Management accounts: D06.account_bu_maps (each account to a report line; an income-statement account to a business unit, a shared
+  pool or the company level; balance-sheet accounts are company-wide, the maps' `company` treatment with no unit: design engineer,
+  18 Dec 2026), D06.unit_sign_currency_period and
   D06.source_schema_ref. The convention names ONE month (`period`, YYYY-MM) and month_books uses it only for that month, so each month
   needs its own version: `carry` makes it from the last confirmed maps. The source schema is the reviewed controlled CSV the trial
   balance is written in (apps/policy/services.py accepts exactly one value), so it is a technical constant set with the maps.
@@ -22,9 +23,10 @@ version through apps/policy/services.py.
 
 The draft maps (`proposal`) come from the stored chart of accounts in the month's read, never a new call to QuickBooks. An account is placed
 only where its QuickBooks type (or its type and name together) gives a clear basis, which is said on the row. A balance-sheet account is
-company-wide. An income-statement account gets a business unit only where its name names exactly one unit; when Setup › Business units has
-exactly one connected unit, Chidi proposes that unit for the rest and Finance confirms it with one click. Everything else stays unmapped for
-Finance to choose.
+company-wide. For an income-statement account Chidi only suggests (`suggestion`, applied when Finance accepts the suggestions): a unit where
+the name clearly says it, a shared pool for operating expenses and staff costs that name no unit, and the company level for other income
+and tax, as PSL's BU sheet reports them (engineering proposal, from PSL's Notes and account names; design engineer, 18 Dec 2026).
+Everything else stays unmapped for Finance to choose.
 """
 import hashlib
 import json
@@ -77,6 +79,18 @@ TYPE_LINES = {'Income': 'revenue', 'Other Income': 'other', 'Cost of Goods Sold'
               'Accounts Payable': 'liability', 'Credit Card': 'liability', 'Other Current Liability': 'liability',
               'Long Term Liability': 'liability', 'Equity': 'equity'}
 STAFF = re.compile(r'\b(salary|salaries|wages?|payroll|pension|staff)\b', re.I)
+# Engineering proposal from PSL's Notes and account names (design engineer, 18 Dec 2026), never a PSL rule. Words that say an account's unit
+# (only units listed in Setup › Business units are suggested; a unit's own name always counts):
+UNIT_WORDS = {'BaaS': re.compile(r'\b(baas|pos)\b', re.I), 'IT Services': re.compile(r'\bit services\b', re.I)}
+# app build, app maintenance, implementation and the cost of apps developed can be SaaS or Core Banking work: no unit is suggested;
+EITHER = re.compile(r'\b(apps?\s+(build|development|developed|maintenance)|implementation)\b', re.I)
+# PSL's BU sheet splits shared services, operating expenses and staff costs by unit, so those naming no unit go to a shared pool (how a pool
+# is split, D07.allocation_pool_rules, is PSL to confirm; no weights are set here);
+POOLS = (('shared-costs', 'Shared costs'), ('staff-costs', 'Staff costs'))
+POOL_FOR = {'opex': 'shared-costs', 'staff_cost': 'staff-costs'}
+# and it reports other income and tax below unit profit, at the company level only.
+COMPANY_LEVEL = re.compile(r'\b(other income|investment income|gains?\s+on\s+(the\s+)?(sale|disposal)\b[\w\s]*|income tax|deferred tax)', re.I)
+PROPOSAL = 'Engineering proposal from PSL’s Notes and account names'
 
 
 def where(section):
@@ -219,43 +233,58 @@ def needs_unit(metric):
     return metric not in COMPANY_WIDE
 
 
-def proposed_unit(case):
-    """The unit Chidi proposes for the income-statement accounts no name places: the only connected unit in Setup › Business units, or None
-    when there is no such single unit (then only an account's name places it)."""
-    connected = [unit['name'] for unit in business_units.current(case)['units'] if unit['line']]
-    return connected[0] if len(connected) == 1 else None
-
-
 def _named_unit(account_name, units):
-    found = [u for u in units if re.search(r'(?<![A-Za-z0-9])' + re.escape(u) + r'(?![A-Za-z0-9])', account_name, re.I)]
-    return found[0] if len(found) == 1 else None
+    """(unit, the words that say it) when the name clearly says exactly one Setup unit, else None."""
+    found = {}
+    for u in units:
+        said = re.search(r'(?<![A-Za-z0-9])' + re.escape(u) + r'(?![A-Za-z0-9])', account_name, re.I) or (
+            UNIT_WORDS[u].search(account_name) if u in UNIT_WORDS else None)
+        if said:
+            found[u] = said.group(0)
+    return next(iter(found.items())) if len(found) == 1 else None
 
 
-def propose(account, units, proposed=None):
-    """Chidi's proposal for one account: {line, treatment, unit, why}. Only a clear basis places it; the rest stays unmapped. A balance-sheet
-    account is company-wide. `proposed` (the only connected unit) is named in the Why? only: Finance confirms it."""
+def propose(account, units):
+    """Chidi's draft for one account: {line, treatment, unit, suggestion, why}. Only a clear basis places a line; the rest stays unmapped. A
+    balance-sheet account is company-wide. For an income-statement account the unit, pool or company level is only a `suggestion`
+    ({treatment, unit, pool}) that Finance accepts or changes; nothing is applied until then."""
     kind, label = account.get('type') or '', account.get('name') or ''
     line = TYPE_LINES.get(kind)
     staff = STAFF.search(label)
+    none = {'line': None, 'treatment': None, 'unit': None, 'suggestion': None}
     if line is None:
         reason = f'QuickBooks gives the type “{kind}”, which does not say which line it is.' if kind else 'QuickBooks gives no type.'
-        return {'line': None, 'treatment': None, 'unit': None, 'why': reason + ' Finance to choose.'}
+        return {**none, 'why': reason + ' Finance to choose.'}
     if staff and kind == 'Expense':
         line, reason = 'staff_cost', f'QuickBooks type “{kind}” and the name says “{staff.group(0)}”: {LINE_NAMES["staff_cost"].lower()}.'
     elif staff and line in ('direct_cost', 'other'):
-        return {'line': None, 'treatment': None, 'unit': None,
-                'why': f'QuickBooks type “{kind}”, but the name says “{staff.group(0)}”. Which line it is, is Finance’s choice.'}
+        return {**none, 'why': f'QuickBooks type “{kind}”, but the name says “{staff.group(0)}”. Which line it is, is Finance’s choice.'}
     else:
         reason = f'QuickBooks type “{kind}”: {LINE_NAMES[line].lower()}.'
+    placed = dict(none, line=line)
     if not needs_unit(line):
-        return {'line': line, 'treatment': 'company', 'unit': None, 'why': reason + ' A balance-sheet account is company-wide: no business unit.'}
-    unit = _named_unit(label, units)
-    if unit:
-        return {'line': line, 'treatment': 'direct', 'unit': unit, 'why': reason + f' The name names the business unit “{unit}”.'}
-    if proposed:
-        return {'line': line, 'treatment': None, 'unit': None,
-                'why': reason + f' Chidi proposes {proposed}: {proposed} is PSL’s only connected business unit. Finance to confirm.'}
-    return {'line': line, 'treatment': None, 'unit': None, 'why': reason + ' No business unit in the name: Finance to choose.'}
+        return {**placed, 'treatment': 'company', 'why': reason + ' A balance-sheet account is company-wide: no business unit.'}
+    level = COMPANY_LEVEL.search(label)
+    level = level.group(0).strip() if level else 'other income' if kind == 'Other Income' else None
+    if level:
+        return {**placed, 'suggestion': {'treatment': 'company', 'unit': None, 'pool': None},
+                'why': reason + f' {PROPOSAL}: PSL’s BU sheet reports {level.lower()} below unit profit, at the company level only, so Chidi '
+                                'suggests Company level. Finance to confirm.'}
+    either = EITHER.search(label)
+    if either:
+        return {**placed, 'why': reason + f' The name says “{either.group(0)}”: the account can be SaaS or Core Banking work, so Chidi suggests '
+                                          'no business unit. Finance chooses.'}
+    named = _named_unit(label, units)
+    if named:
+        unit, said = named
+        return {**placed, 'suggestion': {'treatment': 'direct', 'unit': unit, 'pool': None},
+                'why': reason + f' {PROPOSAL}: the name says “{said}”, so Chidi suggests {unit}. Finance to confirm.'}
+    if line in POOL_FOR:
+        pool = POOL_FOR[line]
+        return {**placed, 'suggestion': {'treatment': 'pool', 'unit': None, 'pool': pool},
+                'why': reason + f' No business unit in the name. {PROPOSAL}: PSL’s BU sheet splits shared services, operating expenses and staff '
+                                f'costs by unit, so Chidi suggests the shared pool “{dict(POOLS)[pool]}”. How it is split is PSL to confirm.'}
+    return {**placed, 'why': reason + ' No business unit in the name: Finance to choose.'}
 
 
 def proposal(actor, case, period):
@@ -270,7 +299,6 @@ def proposal(actor, case, period):
         raise ValidationError(f'Chidi has not read the books for {month_label(period)} yet. Prepare a report for that month first.')
     _, read = found
     units = _units(case)
-    proposed = proposed_unit(case)
     _, _, maps = maps_state(case)
     live = connection(case)
     company = entity(live['realm']) if live else None
@@ -284,12 +312,12 @@ def proposal(actor, case, period):
         mapped = current.get(key)
         if mapped:
             unit = next((u for u in units if unit_key(u) == mapped['bu']), mapped['bu']) if mapped['bu'] else None
-            row.update(line=mapped['report_line'], treatment=mapped['treatment'], unit=unit, pool=mapped['pool'],
+            row.update(line=mapped['report_line'], treatment=mapped['treatment'], unit=unit, pool=mapped['pool'], suggestion=None,
                        why=f'In the maps Finance confirmed (version {version}).')
         else:
-            row.update(propose(account, units, proposed), pool=None)
+            row.update(propose(account, units), pool=None)
         rows.append(row)
-    return {'period': period, 'checked_at': read.created_at, 'proposed_unit': proposed, 'rows': rows}
+    return {'period': period, 'checked_at': read.created_at, 'rows': rows}
 
 
 # --- the page -----------------------------------------------------------------------------------------------------------------------
@@ -344,6 +372,7 @@ def read(actor, case):
                            'line_label': label(m['report_line']), 'treatment': m['treatment'],
                            'unit': unit_name.get(m['bu'], m['bu']) if m['bu'] else None, 'pool': m['pool']} for m in maps or ()],
                  'lines': [{'key': key, 'label': label(key), 'needs_unit': needs_unit(metric)} for key, metric in lines.items()], 'units': units,
+                 'pools': [{'key': key, 'label': text} for key, text in POOLS],
                  'months': months if reader else [], 'carry_to': targets if allowed else [], 'can_draft': allowed and reader, 'max': MAX_MAPPED},
         'income': {**income, 'title': SECTIONS['income'][0], 'anchor': SECTIONS['income'][1],
                    'period': rule['period'] if rule else period, 'report_line': rule['report_line'] if rule else None,
@@ -472,8 +501,10 @@ def _map_rows(case, rows, period, company, lines):
             pool = row.get('pool')
             if not pool or not KEY.fullmatch(pool):
                 raise ValidationError(f'Choose the shared pool for {account}.')
-        else:
-            raise ValidationError(f'Choose a business unit from Setup › Business units for {account}: income and cost accounts need one.')
+        elif treatment != 'company':
+            raise ValidationError(f'Choose a business unit, a shared pool or Company level for {account}: income and cost accounts need one.')
+        elif row.get('unit') or row.get('pool'):
+            raise ValidationError(f'{account} is set to Company level: it has no business unit or pool.')
         out.append({'key': 'map-' + hashlib.sha256(account.encode()).hexdigest()[:20], 'entity': company, 'from_period': period, 'to_period': period,
                     'account': account, 'report_line': row['line'], 'metric': metric, 'treatment': treatment, 'bu': bu,
                     'pool': pool, 'source_rows': 'reject_duplicate_accounts'})

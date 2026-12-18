@@ -6,7 +6,10 @@ SaaS, PSL's name for the PM line (projects, SOWs, invoices and payments). Everyt
 automatically. A unit with no connected line shows "Not connected yet" and no figure: never zero. Other units are added by an
 administrator as their lines connect. Every change is a new version and an audit event; the newest version is in force.
 
-An organisation that has no saved version uses the default (SaaS on the PM line) and says it is not yet confirmed.
+An organisation that has no saved version uses the default and says it is not yet confirmed. The default is the four units PSL's
+management accounts and BU sheet report (design engineer, 18 Dec 2026): BaaS, IT Services, SaaS (on the PM line) and Core Banking, the name
+people see for the unit PSL's report files call "Bank" (apps/finance/report_inputs.UNITS keeps that key). Migration 0104 gives the same four
+units to an organisation that still has only the untouched SaaS seed of 0102.
 """
 import re
 import unicodedata
@@ -27,7 +30,8 @@ class Stale(ValidationError):
 
 
 PM_LINE = 'pm-projects'
-DEFAULT_UNITS = [{'name': 'SaaS', 'line': PM_LINE}]
+DEFAULT_UNITS = [{'name': 'BaaS', 'line': None}, {'name': 'IT Services', 'line': None}, {'name': 'SaaS', 'line': PM_LINE},
+                 {'name': 'Core Banking', 'line': None}]
 MAX_UNITS = 12
 MAX_NAME = 40
 COMPONENT = 'finance.business_units'

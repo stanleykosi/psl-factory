@@ -142745,6 +142745,29 @@
                           },
                           "maxItems": 12
                         },
+                        "pools": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 2
+                        },
                         "months": {
                           "type": "array",
                           "items": {
@@ -142782,6 +142805,7 @@
                         "rows",
                         "lines",
                         "units",
+                        "pools",
                         "months",
                         "carry_to",
                         "can_draft",
@@ -143429,6 +143453,29 @@
                           },
                           "maxItems": 12
                         },
+                        "pools": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 2
+                        },
                         "months": {
                           "type": "array",
                           "items": {
@@ -143466,6 +143513,7 @@
                         "rows",
                         "lines",
                         "units",
+                        "pools",
                         "months",
                         "carry_to",
                         "can_draft",
@@ -143951,17 +143999,6 @@
                       "type": "string",
                       "format": "date-time"
                     },
-                    "proposed_unit": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "rows": {
                       "type": "array",
                       "items": {
@@ -144046,6 +144083,55 @@
                               }
                             ]
                           },
+                          "suggestion": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "treatment": {
+                                    "type": "string",
+                                    "enum": [
+                                      "company",
+                                      "direct",
+                                      "pool"
+                                    ]
+                                  },
+                                  "unit": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "pool": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 100
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "treatment",
+                                  "unit",
+                                  "pool"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "why": {
                             "type": "string",
                             "minLength": 1
@@ -144060,6 +144146,7 @@
                           "treatment",
                           "unit",
                           "pool",
+                          "suggestion",
                           "why"
                         ],
                         "additionalProperties": false
@@ -144070,7 +144157,6 @@
                   "required": [
                     "period",
                     "checked_at",
-                    "proposed_unit",
                     "rows"
                   ],
                   "additionalProperties": false
