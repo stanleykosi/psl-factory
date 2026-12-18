@@ -196,6 +196,9 @@ jobs:
           POSTGRES_USER: psl
           POSTGRES_PASSWORD: psl
           POSTGRES_DB: psl
+          # Four concurrent Django flushes can lock every table and index
+          # in their respective clones at once. Size the CI lock pool for all four.
+          POSTGRES_INITDB_ARGS: "--set=max_locks_per_transaction=256"
         volumes: ['/tmp/psl-pg:/var/run/postgresql']
         options: >-
           --tmpfs /var/lib/postgresql/data:rw,size=2048m
@@ -274,6 +277,7 @@ jobs:
             HIT="$UPGRADE" bash .github/scripts/verify-migrations.sh &
             migration=$!
           fi
+          test "$(docker exec "$PG_CONTAINER" psql -XAt -U psl -d psl -c 'SHOW max_locks_per_transaction')" = 256
           docker exec "$PG_CONTAINER" createdb -U psl test_psl
           if [[ "$HIT" == true || "$UPGRADE" == true ]]; then
             docker exec -i "$PG_CONTAINER" pg_restore --exit-on-error -U psl -d test_psl < "$RUNNER_TEMP/clean.dump"

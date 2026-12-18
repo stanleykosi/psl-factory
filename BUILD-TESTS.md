@@ -12,6 +12,8 @@ GitHub Actions, distinct push events on temporary refs, Finance migration 0103 f
 
 - Additional four-way trials with three workers alongside migration verification passed in 515/491/478/476s (50283242219/50283241602/50283240918/50283242215) and 476/492/507/469s (50284732296/50284735200/50284735957/50284733013). Kept the two-worker verification configuration for its lower observed mean. Scheduling and host speed vary. No guarantee per push.
 
+Main e5a122dc9 frontend passed (50286244114). Backend 50286243969 failed in group 11 when concurrent PostgreSQL flushes exhausted the shared lock table. Increase the isolated cluster's max_locks_per_transaction from 64 to 256 and verify it before testing. No Railway database configuration changes.
+
 ## 17 December 2026 · Finance chat latency
 
 First revision passed 132 focused Railway checks. Production in-app browser downloaded four incomplete drafts, cancelled a billing proposal and traced an existing payment. Close took 1.75 seconds in-thread and 2.72–5.16 seconds on opening.
