@@ -39,7 +39,9 @@ from .models import FinanceRun, FinancialImport
 ORIGIN = 'chidi:quickbooks-read:'
 READ_KIND = 'qbo_month_read'
 PROTOCOL = 'finance-quickbooks-month/v1'
-SETUP = '/setup/rules'
+SETUP = '/setup/rules/finance'
+# Each rule's own section of Setup › Finance rules (apps/finance/books_rules.py), so the hub links straight to it.
+WHERE = {'ledger': SETUP + '#ledger-sources', 'maps': SETUP + '#management-accounts', 'income': SETUP + '#income-schedules'}
 HELD = 'finance.month_books_held'
 INPUT_KEY = 'quickbooks-month-read'
 FEED = 'quickbooks-trial-balance'
@@ -53,11 +55,12 @@ MAX_ROWS = 100
 
 
 class Held(Exception):
-    """A record Chidi cannot make yet: the plain things to set or confirm, each (title, text)."""
+    """A record Chidi cannot make yet: the plain things to set or confirm, each (title, text), and where in Setup they are set."""
 
-    def __init__(self, *items):
+    def __init__(self, *items, where=None):
         super().__init__('; '.join(text for _, text in items))
         self.items = list(items)
+        self.where = where
 
 
 def month_label(period):
@@ -145,7 +148,8 @@ def ledger_settings(case, cfg):
     values = _rule(case, LEDGER_RULES)
     where = 'Set them in Setup › Finance rules › Ledger sources.'
     if not values:
-        raise Held(('The ledger check rules', 'Which QuickBooks company, QuickBooks user and Finance treatment the ledger checks use. ' + where))
+        raise Held(('The ledger check rules', 'Which QuickBooks company, QuickBooks user and Finance treatment the ledger checks use. ' + where),
+                   where=WHERE['ledger'])
     rules = values[0]
     items = []
     if rules['provider'] != 'quickbooks' or rules['realm'] != cfg['realm']:
@@ -155,7 +159,7 @@ def ledger_settings(case, cfg):
     if len(rules['treatment_evidence_ids']) != 1:
         items.append(('The Finance treatment', 'The ledger check rules must name the one Finance treatment the checks use. ' + where))
     if items:
-        raise Held(*items)
+        raise Held(*items, where=WHERE['ledger'])
     return rules
 
 
@@ -164,15 +168,21 @@ def mapping_settings(case, period):
     where = 'Set them in Setup › Finance rules › Management accounts.'
     convention, maps = _rule(case, CONVENTION), _rule(case, MAPS)
     if not convention or not maps or not _rule(case, 'D06.source_schema_ref'):
-        raise Held(('The account maps', 'Which report line and business unit each account belongs to, and the month and units they apply to. ' + where))
+        raise Held(('The account maps', 'Which report line and business unit each account belongs to, and the month and units they apply to. ' + where),
+                   where=WHERE['maps'])
     convention = convention[0]
-    if convention['period'] != period or convention['currency'] != 'NGN' or convention['unit'] != MAJOR:
-        raise Held(('The account map month', f'The account mapping rules are set for {convention["period"]} in {convention["currency"]}, '
-                    f'not {month_label(period)} in naira. ' + where))
+    if convention['currency'] != 'NGN' or convention['unit'] != MAJOR:
+        raise Held(('The account map units', f'The account mapping rules are set in {convention["currency"]}, not naira as QuickBooks gives '
+                    'the books. ' + where), where=WHERE['maps'])
+    if convention['period'] != period:
+        # One convention names one month (D06.unit_sign_currency_period): Setup carries the confirmed maps to the next month.
+        raise Held(('The account map month', f'The account maps are set for {month_label(convention["period"])}, not {month_label(period)}. '
+                    f'Use them for {month_label(period)} in Setup › Finance rules › Management accounts.'), where=WHERE['maps'])
     effective = [m for m in maps if m['from_period'] <= period <= m['to_period']]
     entities = {m['entity'] for m in effective}
     if len(entities) != 1:
-        raise Held(('The company of the account maps', f'The account maps for {month_label(period)} must name one company. ' + where))
+        raise Held(('The company of the account maps', f'The account maps for {month_label(period)} must name one company. ' + where),
+                   where=WHERE['maps'])
     return entities.pop(), effective
 
 
@@ -180,12 +190,15 @@ def income_settings(case, period, entity):
     where = 'Set them in Setup › Finance rules › Income schedules.'
     values = _rule(case, INCOME_RULES)
     if not values:
-        raise Held(('The income detail rules', 'Which report line the income detail explains, for which month and in which units. ' + where))
+        raise Held(('The income detail rules', 'Which report line the income detail explains, for which month and in which units. ' + where),
+                   where=WHERE['income'])
     rule = values[0]
     if rule['period'] != period or rule['entity'] != entity or rule['currency'] != 'NGN':
-        raise Held(('The income detail month', f'The income detail rules are not set for {month_label(period)} in naira for this company. ' + where))
+        raise Held(('The income detail month', f'The income detail rules are not set for {month_label(period)} in naira for this company. ' + where),
+                   where=WHERE['income'])
     if rule['source_unit'] != MAJOR or rule['target_unit'] != MAJOR:
-        raise Held(('The income detail units', 'The income detail rules use another unit. Chidi does not convert the amounts QuickBooks gives. ' + where))
+        raise Held(('The income detail units', 'The income detail rules use another unit. Chidi does not convert the amounts QuickBooks gives. ' + where),
+                   where=WHERE['income'])
     return rule
 
 
@@ -203,7 +216,7 @@ def ledger_body(case, cfg, read, copy):
     validate(ledger.SOURCE, body)
     if not Evidence.objects.filter(case=case, pk=body['treatment_evidence_id']).exists():
         raise Held(('The Finance treatment', 'The Finance treatment the ledger check rules name is not in this workspace. '
-                    'Set it in Setup › Finance rules › Ledger sources.'))
+                    'Set it in Setup › Finance rules › Ledger sources.'), where=WHERE['ledger'])
     return body
 
 
@@ -336,7 +349,7 @@ def offer(actor, case, period, key):
                             'Read the books again or add the income detail.'))
             income_settings(case, period, entity)
     except Held as held:
-        return {'ready': False, 'items': held.items, 'read': read}
+        return {'ready': False, 'items': held.items, 'where': held.where, 'read': read}
     return {'ready': True, 'items': [], 'read': read}
 
 

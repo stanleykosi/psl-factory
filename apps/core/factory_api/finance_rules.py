@@ -1,0 +1,77 @@
+"""Setup › Finance rules: the ledger check rules, the account maps and the income detail rules (design engineer, 18 Dec 2026).
+
+One read, one save and Chidi's draft of the account maps from the stored QuickBooks read, on the organisation's own workspace only. Every
+value goes through the existing typed policy components (apps/finance/books_rules.py); who may set them is the same check there for this
+route and any other path.
+"""
+from django.shortcuts import get_object_or_404
+
+from apps.core.workbench import granted
+from apps.finance import books_rules as rules
+
+from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, array, choice, endpoint, nullable, obj
+
+MONTH = {'type': 'string', 'pattern': r'^\d{4}-(0[1-9]|1[0-2])$'}
+KEYED = {**TEXT, 'maxLength': 100}
+STATUS = choice('set', 'not_set', 'confirm')
+STAMP = {'status': STATUS, 'why': nullable(TEXT), 'version': nullable(REVISION), 'set_by': nullable(TEXT), 'set_at': nullable(DATETIME),
+         'title': TEXT, 'anchor': TEXT}
+LINE = obj({'key': KEYED, 'label': TEXT})
+TREATMENT = choice('company', 'direct', 'pool')
+RECORD = obj({'id': ID, 'title': {'type': 'string'}, 'at': DATETIME, 'by': nullable(TEXT)})
+READ = obj({
+    'organisation': TEXT, 'can_set': BOOLEAN, 'set_note': nullable(TEXT),
+    'connection': nullable(obj({'provider': TEXT, 'company': nullable(TEXT), 'realm': TEXT})),
+    'ledger': obj({**STAMP, 'user': nullable(TEXT), 'treatment': nullable(obj({'id': ID, 'title': {'type': 'string'}})),
+                   'max_age_seconds': nullable(ID), 'ages': array(obj({'seconds': ID, 'label': TEXT}), limit=len(rules.AGES)),
+                   'treatments': array(RECORD, limit=25), 'users': array(TEXT, limit=100)}),
+    'maps': obj({**STAMP, 'period': nullable(MONTH), 'company': nullable(TEXT),
+                 'rows': array(obj({'account': TEXT, 'name': nullable(TEXT), 'line': KEYED, 'line_label': TEXT, 'treatment': TREATMENT,
+                                    'unit': nullable(TEXT), 'pool': nullable(TEXT)}), limit=rules.MAX_MAPPED),
+                 'lines': array(LINE, limit=rules.MAX_MAPPED + len(rules.LINES)), 'units': array(TEXT, limit=12),
+                 'months': array(MONTH, limit=12), 'carry_to': array(MONTH, limit=6), 'can_draft': BOOLEAN, 'max': ID}),
+    'income': obj({**STAMP, 'period': nullable(MONTH), 'report_line': nullable(KEYED), 'line_label': nullable(TEXT),
+                   'lines': array(LINE, limit=rules.MAX_MAPPED + len(rules.LINES))}),
+})
+VERSION = nullable(REVISION)
+ROW = obj({'account': {**TEXT, 'maxLength': 160}, 'line': nullable(KEYED), 'treatment': nullable(TREATMENT), 'unit': nullable({**TEXT, 'maxLength': 40}),
+           'pool': nullable(KEYED)}, optional=('pool',))
+SAVE = {'oneOf': [
+    obj({'rule': {'const': 'ledger'}, 'version': VERSION, 'user': {'type': 'string', 'maxLength': 100}, 'treatment': nullable(ID),
+         'treatment_text': nullable({'type': 'string', 'maxLength': 4000}),
+         'max_age_seconds': {'type': 'integer', 'enum': [seconds for seconds, _ in rules.AGES]}}),
+    obj({'rule': {'const': 'maps'}, 'version': VERSION, 'period': MONTH, 'rows': {**array(ROW, limit=400), 'minItems': 1}}),
+    obj({'rule': {'const': 'carry'}, 'version': VERSION, 'period': MONTH}),
+    obj({'rule': {'const': 'income'}, 'version': VERSION, 'report_line': KEYED}),
+]}
+DRAFT = obj({'period': MONTH, 'checked_at': DATETIME, 'rows': array(obj({
+    'account': TEXT, 'name': TEXT, 'number': nullable(TEXT), 'type': nullable(TEXT), 'line': nullable(KEYED), 'treatment': nullable(TREATMENT),
+    'unit': nullable(TEXT), 'pool': nullable(TEXT), 'why': TEXT}), limit=1000)})
+
+
+def workspace(actor, case_id):
+    return get_object_or_404(granted(actor, ['policy.read']), pk=case_id)
+
+
+@endpoint(response=READ, summary='Read the Finance rules the month’s books need: ledger check rules, account maps and income detail rules')
+def finance_rules(request, case_id):
+    return rules.read(request.user, workspace(request.user, case_id))
+
+
+@endpoint(method='POST', request=SAVE, response=READ, status=201,
+          summary='Set a Finance rule as a new policy version (Finance Lead or administrator), or use the account maps for another month')
+def save_finance_rule(request, case_id, *, body):
+    actor = request.user
+    case = workspace(actor, case_id)
+    try:
+        rules.save(actor, case, body)
+    except rules.Stale as exc:
+        raise Problem(409, 'stale_version', exc.messages[0]) from None
+    return rules.read(actor, case)
+
+
+@endpoint(response=DRAFT, query={'period': MONTH}, required_query=('period',),
+          summary='Chidi’s draft account maps from the month’s stored QuickBooks chart of accounts (nothing is saved or read again)')
+def maps_draft(request, case_id):
+    case = workspace(request.user, case_id)
+    return rules.proposal(request.user, case, request.GET.get('period', ''))
