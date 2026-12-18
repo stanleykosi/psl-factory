@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from runner_plan import allocation, demand, distribute
+from runner_plan import allocation, position, distribute
 
 
 class PlannerTests(unittest.TestCase):
@@ -10,16 +10,27 @@ class PlannerTests(unittest.TestCase):
         run = dict(id=1, name="backend-checks", event="push", status="in_progress",
                    head_branch="main", head_sha="a")
         pair = [run, dict(run, id=2, name="frontend-checks")]
-        self.assertEqual(demand(pair, "1"), 1)
+        self.assertEqual(position(pair, "1")[0], 1)
         pair.append(dict(run, id=3, status="queued", head_branch="feature"))
-        self.assertEqual(demand(pair, "1"), 2)
+        self.assertEqual(position(pair, "1")[0], 2)
         pair.append(dict(run, id=4, status="completed", head_branch="done"))
-        self.assertEqual(demand(pair, "1"), 2)
-        self.assertEqual(demand([], "1"), 2)
+        self.assertEqual(position(pair, "1")[0], 2)
+        self.assertEqual(position([], "1")[0], 2)
+
+    def test_spare_capacity_is_assigned_once_across_paired_events(self):
+        for count, expected in [(2, [9, 9]), (3, [6, 6, 5]), (4, [4] * 4)]:
+            runs = [dict(id=f"{i}-{side}", name=f"{side}-checks", event="push", status="queued",
+                         head_branch=f"branch-{i}", head_sha="same")
+                    for i in range(count) for side in ("backend", "frontend")]
+            for side in ("backend", "frontend"):
+                runs.reverse()
+                sizes = [allocation(*position(runs, f"{i}-{side}"))[0] for i in range(count)]
+                self.assertEqual(sizes, expected)
+                self.assertEqual(sum(sizes) + count, 20)
 
     def test_sizes_and_coverage(self):
         labels = os.environ["SUITES"].split()
-        for count, size in [(1, 16), (2, 9), (3, 5), (4, 4), (10, 2)]:
+        for count, size in [(1, 16), (2, 9), (3, 6), (4, 4), (10, 2)]:
             slots, tasks = allocation(count)
             self.assertEqual(slots, size)
             self.assertEqual(tasks, ["build", "1/2", "2/2"] if count == 1 else ["all"])

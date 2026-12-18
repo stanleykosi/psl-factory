@@ -1,5 +1,9 @@
 # Build progress log
 
+## 18 December 2026 · Concurrent checks
+
+Replayed migration 0103 through simultaneous GitHub push events. Distributed spare slots across three changes, reduced repeated permission and reference lookups and isolated the clean-install registry cache. Kept two workflow workers alongside migration verification after comparing three four-way schedules. All three simultaneous migration pushes passed within 7m13s. Four passed in 5m58s–8m33s, averaging 7m28.5s. The 80% reduction against 38m19s holds for three and for the four-way mean. Two of four exceeded 7m39s.
+
 ## 17 December 2026 · Finance chat latency
 
 Removed a separate 41-query billing scan from new month-close reads. Selected reports can use prefetched observations in the same workspace.

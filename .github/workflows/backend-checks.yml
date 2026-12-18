@@ -181,7 +181,9 @@ jobs:
   backend:
     needs: scope
     if: needs.scope.outputs.full == 'true'
-    runs-on: ubuntu-latest
+    # Four full Arm cores for the Python/PostgreSQL workload. Scope and the
+    # frontend's production build stay on x64.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     name: backend · ${{ matrix.group }}
     strategy:
@@ -257,12 +259,21 @@ jobs:
         with:
           path: ${{ runner.temp }}/clean.dump
           key: ${{ needs.scope.outputs.parent }}
-      - name: Prepare isolated test database
+      - name: PostgreSQL workflow tests
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
           HIT: ${{ steps.schema.outputs.cache-hit }}
           UPGRADE: ${{ steps.previous.outputs.cache-hit }}
+          VERIFY: ${{ matrix.verify && needs.scope.outputs.parent != '' }}
         run: |
+          # The two histories and test_psl use separate databases. They only
+          # read the baseline. Promote the fresh dump after all checks pass.
+          workers=4
+          if [[ "$VERIFY" == true ]]; then
+            workers=2
+            HIT="$UPGRADE" bash .github/scripts/verify-migrations.sh &
+            migration=$!
+          fi
           docker exec "$PG_CONTAINER" createdb -U psl test_psl
           if [[ "$HIT" == true || "$UPGRADE" == true ]]; then
             docker exec -i "$PG_CONTAINER" pg_restore --exit-on-error -U psl -d test_psl < "$RUNNER_TEMP/clean.dump"
@@ -270,40 +281,22 @@ jobs:
           if [[ "$HIT" != true ]]; then
             PGDATABASE=test_psl python manage.py migrate --noinput --verbosity 0
           fi
-          if [[ "$HIT" != true && "$UPGRADE" != true ]]; then
+          if [[ "$HIT" != true && "$UPGRADE" != true && "$VERIFY" != true ]]; then
             docker exec "$PG_CONTAINER" pg_dump -U psl -Fc test_psl > "$RUNNER_TEMP/clean.dump"
           fi
           PGDATABASE=test_psl python manage.py migrate --check
-      - name: Save pristine schema before the first test
-        if: needs.scope.outputs.parent == '' && strategy.job-index == 0 && steps.schema.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/clean.dump
-          key: ${{ steps.schema.outputs.cache-primary-key }}
-      # Django uses test_psl and its numbered clones. The independent migration
-      # comparison uses separate databases and starts only after the baseline
-      # has been restored. Wait for both results before saving the clean dump.
-      - name: PostgreSQL workflow tests
-        env:
-          VERIFY: ${{ matrix.verify && needs.scope.outputs.parent != '' }}
-          PG_CONTAINER: ${{ job.services.postgres.id }}
-          HIT: ${{ steps.previous.outputs.cache-hit }}
-        run: |
-          workers=4
-          if [[ "$VERIFY" == true ]]; then
-            workers=2
-            bash .github/scripts/verify-migrations.sh &
-            migration=$!
-          fi
           result=0
           python manage.py test --testrunner tests.ci_runner.FactoryRunner --parallel "$workers" --keepdb \
             --noinput -v 1 --durations 10 ${{ matrix.suites }} || result=$?
           if [[ -n "${migration:-}" ]]; then
             wait "$migration" || result=$?
           fi
+          if [[ "$result" == 0 && "$VERIFY" == true ]]; then
+            mv "$RUNNER_TEMP/fresh.dump" "$RUNNER_TEMP/clean.dump"
+          fi
           exit "$result"
-      - name: Save verified fresh database for the new schema
-        if: matrix.verify && needs.scope.outputs.parent != ''
+      - name: Save verified pristine database
+        if: matrix.verify && (needs.scope.outputs.parent != '' || steps.schema.outputs.cache-hit != 'true')
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/clean.dump

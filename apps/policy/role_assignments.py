@@ -34,21 +34,27 @@ def signature(value):
     return (tuple(sorted(e['roles'])),instant(e['valid_from']),instant(e['valid_until']))
 
 
-def validate_reference(target,case,*,runtime=False):
+def validate_assignment_shape(target):
     schema=SCHEMAS.get(target.schema_ref)
     if schema is None or list(Draft202012Validator(schema,format_checker=FormatChecker()).iter_errors(target.content)):
         raise ValidationError('Expected a closed typed role assignment v1 or explicit eligibility v2')
     value=target.content
-    person=get_user_model().objects.filter(pk=value['user_id'])
-    if not person.exists() or not runtime and not person.filter(is_active=True).exists():
-        raise ValidationError('Unknown or inactive nominated human')
     if 'eligibility' in value:
         roles,start,end=signature(value)
         if value['role'] not in roles or start>=end:raise ValidationError('Eligibility must include this role and have a positive explicit window')
 
 
-def validate_collection(values):
-    for user_id in {v['user_id'] for v in values}:
+def validate_collection(values, *, runtime=False):
+    # A person may hold several roles. Resolve everyone in one fresh snapshot.
+    # At runtime inactive nominees remain part of history, and the actual
+    # decision maker's active status is checked separately by assert_assigned.
+    ids = {int(v['user_id']) for v in values}
+    people = get_user_model().objects.filter(pk__in=ids)
+    if not runtime:
+        people = people.filter(is_active=True)
+    if people.count() != len(ids):
+        raise ValidationError('Unknown or inactive nominated human')
+    for user_id in ids:
         group=[v for v in values if v['user_id']==user_id]
         explicit=[v for v in group if 'eligibility' in v]
         if explicit:

@@ -1,4 +1,6 @@
-## 17 December 2026 · GitHub check time
+## 18 December 2026 · GitHub check time
+
+All three simultaneous migration pushes passed within 7m13s. Four passed in 5m58s–8m33s, averaging 7m28.5s. The 80% reduction against 38m19s holds for three and for the four-way mean. Two of four exceeded 7m39s. See BUILD-TESTS.md for all trials. Next measure four-way tail latency over naturally concurrent pushes. Compare host time, install, schema verification and actual test durations separately. Keep all 182 selectors, Django test IDs and frontend checks. The fresh-install script isolates Django's registry lookup only in CI, checks its answers against the original and leaves upgrades on the stock command. Recheck this on Django upgrades.
 
 ## 17 December 2026 · Finance chat latency
 

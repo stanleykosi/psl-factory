@@ -1,5 +1,11 @@
 # Build decisions
 
+## 18 December 2026 · Concurrent GitHub checks
+
+Budget 20 standard runners for simultaneous pushes. Rank distinct event, branch and revision tuples consistently so a three-way split uses the spare two slots. Queue observations influence sizing only. Keep each branch's full independent tests, database clones, migration upgrade and fresh installation.
+
+Compare the direct command lookup to the existing Django permission query. Recheck current grants and active users on every command. Batch evidence and nominee checks within one validation, without sharing results across commands. Keep explicit read budgets and separate decision-maker checks. Keep garbage collection changes inside the isolated test runner.
+
 ## 17 December 2026 · Finance chat latency
 
 Dated close checks exclude unrelated current billing opportunities. Older answers retain their billing access checks.

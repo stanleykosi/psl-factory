@@ -35,6 +35,16 @@ class WorkflowSuite(ParallelTestSuite):
 class FactoryRunner(DiscoverRunner):
     parallel_test_suite = WorkflowSuite
 
+    def run_suite(self, suite, **kwargs):
+        # Keep the imported model graph out of cyclic scans in forked
+        # PostgreSQL test workers. Test-created objects are collected normally.
+        gc.collect()
+        gc.freeze()
+        try:
+            return super().run_suite(suite, **kwargs)
+        finally:
+            gc.unfreeze()
+
     def run_tests(self, *args, **kwargs):
         db = settings.DATABASES['default']
         if (os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('PSL_ENV') != 'development'

@@ -3,6 +3,7 @@ from contextvars import ContextVar
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
+from django.db import connection
 from apps.core.models import Case
 from apps.core.read_observation import is_observing, observed_check, observed_value
 from .models import Grant
@@ -58,6 +59,26 @@ def _legacy_actions(actor, case):
                      .values_list('action', flat=True))
 
 
+def _has_direct_grant(actor, case, action):
+    """Single action equivalent of _legacy_actions, re-read on every command."""
+    # Membership history is intentionally global for this user. A historic
+    # membership on another project still disables plain project grants.
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            SELECT 1 FROM identity_grant g
+            JOIN auth_user u ON u.id = g.user_id AND u.is_active
+            JOIN core_case c ON c.id = g.case_id
+            WHERE g.user_id = %s AND g.case_id = %s AND g.action = %s AND g.active
+              AND (c.kind <> 'project'
+                   OR NOT EXISTS (SELECT 1 FROM identity_staffmembership WHERE user_id = g.user_id)
+                   OR EXISTS (SELECT 1 FROM identity_staffmembership m
+                              WHERE m.user_id = g.user_id AND m.case_id = g.case_id
+                                AND m.active AND m.role IN ('admin', 'cto', 'ceo')))
+            LIMIT 1
+        """, [actor.pk, case.pk, action])
+        return cursor.fetchone() is not None
+
+
 def _require(actor, case, action):
     if not actor.is_authenticated or not actor.is_active:
         raise PermissionDenied('This record/action has no active grant')
@@ -66,13 +87,11 @@ def _require(actor, case, action):
         if get_user_model().objects.filter(pk=actor.pk, is_active=True).exists():
             return
         raise PermissionDenied('This record/action has no active grant')
-    cases_with_grant = Case.objects.filter(pk=case.pk, grant__user=actor, grant__action=action,
-                                         grant__user__is_active=True, grant__active=True)
     if is_observing():
         granted = observed_value(('legacy-actions', actor.pk, case.pk), lambda: _legacy_actions(actor, case))
         if action in granted:
             return
-    elif legacy_projects(actor, cases_with_grant, None).exists():
+    elif _has_direct_grant(actor, case, action):
         return
     from .factory_access import role_cases
 
@@ -84,6 +103,8 @@ def _require(actor, case, action):
             return
         from .pm_projects import managed_cases, within
 
+        cases_with_grant = Case.objects.filter(pk=case.pk, grant__user=actor, grant__action=action,
+                                              grant__user__is_active=True, grant__active=True)
         # And a project a PMO member manages (pm_projects), for PMO work, with the grant stored.
         if within([action]) and case.pk in managed_cases(actor) and cases_with_grant.exists():
             return

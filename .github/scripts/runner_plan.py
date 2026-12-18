@@ -7,14 +7,21 @@ import subprocess
 import sys
 
 
-def demand(runs, run_id):
+def position(runs, run_id):
     # Count the two halves of the same push once. PR and branch checks have
     # different inputs, even when both were triggered by one developer.
     active = [run for run in runs if run["name"] in {"backend-checks", "frontend-checks"}
               and run["status"] != "completed"]
-    if not any(str(run["id"]) == run_id for run in active):
-        return 2
-    return len({(run["event"], run["head_branch"], run["head_sha"]) for run in active})
+    # Stable order gives spare runners to distinct changes even if each
+    # workflow sees a different API ordering.
+    def change(run):
+        return run["event"], run["head_branch"], run["head_sha"]
+
+    current = next((run for run in active if str(run["id"]) == run_id), None)
+    if current is None:
+        return 2, 0
+    changes = sorted({change(run) for run in active})
+    return len(changes), changes.index(change(current))
 
 
 def contenders():
@@ -22,16 +29,17 @@ def contenders():
         data = subprocess.check_output([
             "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs?per_page=100",
         ], timeout=10)
-        return demand(json.loads(data)["workflow_runs"], os.environ["GITHUB_RUN_ID"])
+        return position(json.loads(data)["workflow_runs"], os.environ["GITHUB_RUN_ID"])
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
         print("::warning::Runner demand unavailable. Using shared capacity.", file=sys.stderr)
-        return 2
+        return 2, 0
 
 
-def allocation(count):
+def allocation(count, rank=0):
     if count == 1:
         return 16, ["build", "1/2", "2/2"]
-    return max(2, 20 // count - 1), ["all"]
+    share, spare = divmod(20, count)
+    return max(2, share + (rank < spare) - 1), ["all"]
 
 
 def distribute(labels, weights, slots, upgrade):
@@ -43,7 +51,8 @@ def distribute(labels, weights, slots, upgrade):
     load = [0] * slots
     # The upgrade comparison uses two cores. Leave it a shorter test queue.
     if upgrade:
-        load[0] = sum(weights.get(label, 20) for label in labels) * 0.58 / slots
+        reserve = 0.66 if slots == 4 else 0.58
+        load[0] = sum(weights.get(label, 20) for label in labels) * reserve / slots
     for label in sorted(labels, key=lambda name: -weights.get(name, 20)):
         # Keep explicit class/method checks separate from whole-module checks.
         candidates = [i for i, group in enumerate(bins) if not any(
@@ -80,8 +89,8 @@ def distribute(labels, weights, slots, upgrade):
 
 
 if __name__ == "__main__":
-    count = contenders()
-    slots, tasks = allocation(count)
+    count, rank = contenders()
+    slots, tasks = allocation(count, rank)
     if sys.argv[1] == "backend":
         weights = json.loads(Path(__file__).with_name("suite-seconds.json").read_text())
         rows = distribute(os.environ["SUITES"].split(), weights, slots, bool(os.environ.get("PARENT")))
