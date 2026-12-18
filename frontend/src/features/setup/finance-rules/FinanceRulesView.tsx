@@ -135,6 +135,7 @@ function useSave(caseId: string, done: Done) {
 // --- Ledger sources ---------------------------------------------------------------------------------------------------------------------
 
 const NEW_TREATMENT = 'new';
+export const AGE_SUGGESTION = 'Our suggestion: one check covers a month. PSL can change it.';
 
 function LedgerSection({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
   const ledger = read.ledger;
@@ -163,7 +164,8 @@ function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: 
   const ledger = read.ledger;
   const [treatment, setTreatment] = useState(ledger.treatment ? String(ledger.treatment.id) : '');
   const [text, setText] = useState('');
-  const [age, setAge] = useState(ledger.max_age_seconds ? String(ledger.max_age_seconds) : '');
+  // Not set yet: the form starts on our suggestion (31 days), which is saved only when Finance saves.
+  const [age, setAge] = useState(String(ledger.max_age_seconds ?? ledger.suggested_max_age_seconds));
   const { busy, notice, send } = useSave(caseId, done);
   const describing = treatment === NEW_TREATMENT;
   const options = [
@@ -180,7 +182,8 @@ function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: 
     <form className="fr-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!reason) submit(); }}>
       <Select label="The Finance treatment" hint="PSL’s booking guide: how Finance books these postings. Chosen once, it is kept for every month." placeholder="Not set" options={options} value={treatment || undefined} onChange={setTreatment} disabled={busy} />
       {describing && <TextArea label="Describe the Finance treatment" hint="Saved as a Finance record on the organisation’s workspace, with your name and the time." value={text} limit={4000} disabled={busy} onChange={(e) => setText(e.target.value)} />}
-      <Select label="How long a confirmed check stays current" placeholder="Not set" options={ledger.ages.map((a) => ({ value: String(a.seconds), label: a.label }))} value={age || undefined} onChange={setAge} disabled={busy} />
+      <Select label="How long a confirmed check stays current" placeholder="Not set" options={ledger.ages.map((a) => ({ value: String(a.seconds), label: a.label }))} value={age || undefined} onChange={setAge} disabled={busy}
+        hint={ledger.max_age_seconds === null && age === String(ledger.suggested_max_age_seconds) ? AGE_SUGGESTION : undefined} />
       {notice && <OutcomeNotice notice={notice} />}
       <div className="fr-actions"><Button type="submit" busy={busy} disabled={!!reason} reason={reason}>Save the ledger check rules</Button></div>
     </form>
@@ -190,12 +193,17 @@ function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: 
 // --- Management accounts (account maps) -------------------------------------------------------------------------------------------------
 
 type Row = { account: string; name: string; detail: string; line: string; unit: string; why: string | null };
+/** Whether a report line's accounts need a business unit (the server's: income and costs do; the balance sheet is company-wide). */
+type NeedsUnit = (line: string) => boolean;
 
-const COMPANY = 'company';
-/** One choice holds the treatment and the unit: '' not set, 'company', 'unit:{name}' or 'pool:{key}'. */
+export const COMPANY_WIDE = 'Company-wide';
+/** One choice holds the treatment and the unit of an income or cost account: '' not set, 'unit:{name}' or 'pool:{key}'. A balance-sheet
+ * account has none: its line makes it company-wide. */
 const unitChoice = (treatment: Treatment | null, unit: string | null, pool?: string | null) =>
-  treatment === 'company' ? COMPANY : treatment === 'direct' && unit ? `unit:${unit}` : treatment === 'pool' && pool ? `pool:${pool}` : '';
-const mapped = (row: Row) => !!row.line && !!row.unit;
+  treatment === 'direct' && unit ? `unit:${unit}` : treatment === 'pool' && pool ? `pool:${pool}` : '';
+const mapped = (row: Row, needs: NeedsUnit) => !!row.line && (!needs(row.line) || !!row.unit);
+const waiting = (row: Row, needs: NeedsUnit) => !!row.line && needs(row.line) && !row.unit;
+const accounts = (n: number) => `${n} income and cost account${n === 1 ? '' : 's'}`;
 
 function fromDraft(row: DraftRow): Row {
   const detail = [row.number, row.type].filter(Boolean).join(' · ');
@@ -206,17 +214,20 @@ function fromMaps(read: Read): Row[] {
   return read.maps.rows.map((m) => ({ account: m.account, name: m.name ?? m.account, detail: m.name ? m.account : '', line: m.line, unit: unitChoice(m.treatment, m.unit, m.pool), why: null }));
 }
 
-function toSave(row: Row) {
-  const [kind, value] = row.unit === COMPANY ? ['company', null] : row.unit.startsWith('unit:') ? ['direct', row.unit.slice(5)] : row.unit.startsWith('pool:') ? ['pool', row.unit.slice(5)] : [null, null];
+function toSave(row: Row, needs: NeedsUnit) {
+  if (row.line && !needs(row.line)) return { account: row.account, line: row.line, treatment: 'company' as Treatment, unit: null, pool: null };
+  const [kind, value] = row.unit.startsWith('unit:') ? ['direct', row.unit.slice(5)] : row.unit.startsWith('pool:') ? ['pool', row.unit.slice(5)] : [null, null];
   return { account: row.account, line: row.line || null, treatment: (row.line ? kind : null) as Treatment | null, unit: kind === 'direct' ? value : null, pool: kind === 'pool' ? value : null };
 }
+
+const needsUnit = (read: Read): NeedsUnit => (line) => read.maps.lines.find((l) => l.key === line)?.needs_unit ?? true;
 
 function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
   const maps = read.maps;
   const label = (key: string) => maps.lines.find((l) => l.key === key)?.label ?? key;
   return (
     <Section stamp={maps}>
-      <p className="setup-help">Which report line and business unit each {booksName(read)} account belongs to. The maps name one month at a time; use them again for the next month below.</p>
+      <p className="setup-help">Which report line each {booksName(read)} account belongs to, and the business unit of each income and cost account. Balance-sheet accounts (assets, liabilities, equity) are company-wide. The maps name one month at a time; use them again for the next month below.</p>
       <Facts rows={[
         ['Month', notSet(maps.period ? monthName(maps.period) : null)],
         ['Accounts mapped', maps.rows.length ? `${maps.rows.length} of at most ${maps.max}` : notSet(null)],
@@ -227,7 +238,7 @@ function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done:
             columns={[
               { key: 'account', header: 'ACCOUNT', cell: (r) => r.name ?? r.account },
               { key: 'line', header: 'REPORT LINE', cell: (r) => label(r.line) },
-              { key: 'unit', header: 'BUSINESS UNIT', cell: (r) => (r.treatment === 'company' ? 'Whole company' : r.treatment === 'pool' ? `Shared: ${r.pool}` : r.unit) },
+              { key: 'unit', header: 'BUSINESS UNIT', cell: (r) => (r.treatment === 'company' ? COMPANY_WIDE : r.treatment === 'pool' ? `Shared: ${r.pool}` : r.unit) },
             ]} />
         </Disclosure>
       )}
@@ -262,22 +273,26 @@ function CarryForward({ caseId, read, done }: { caseId: string; read: Read; done
 
 function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
   const maps = read.maps;
-  const [period, setPeriod] = useState(maps.period ?? maps.months[0] ?? '');
+  const needs = needsUnit(read);
+  // The latest month Chidi has read from the books (the server lists them newest first), else the month of the maps in force.
+  const [period, setPeriod] = useState(maps.months[0] ?? maps.period ?? '');
   const [rows, setRows] = useState<Row[]>(() => fromMaps(read));
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [bulk, setBulk] = useState('');
+  const [proposed, setProposed] = useState<string | null>(null);
   const drafting = useSetupWrite();
   const [draftNotice, setDraftNotice] = useState<Notice | null>(null);
   const { busy, notice, send } = useSave(caseId, done);
-  const months = [...new Set([...(maps.period ? [maps.period] : []), ...maps.months])];
+  const months = [...new Set([...maps.months, ...(maps.period ? [maps.period] : [])])];
   const unitOptions = [
     { value: '', label: 'Not set' },
-    { value: COMPANY, label: 'Whole company' },
     ...maps.units.map((u) => ({ value: `unit:${u}`, label: u })),
     ...[...new Set(rows.filter((r) => r.unit.startsWith('pool:')).map((r) => r.unit))].map((v) => ({ value: v, label: `Shared: ${v.slice(5)}` })),
   ];
   const lineOptions = [{ value: '', label: 'Unmapped' }, ...maps.lines.map((l) => ({ value: l.key, label: l.label }))];
-  const count = rows.filter(mapped).length;
+  const count = rows.filter((r) => mapped(r, needs)).length;
+  const unset = rows.filter((r) => waiting(r, needs)).length;
+  const fillUnits = (value: string) => setRows((current) => current.map((r) => (waiting(r, needs) ? { ...r, unit: value } : r)));
   const edit = (account: string, patch: Partial<Row>) => setRows((current) => current.map((r) => (r.account === account ? { ...r, ...patch } : r)));
 
   const draft = async () => {
@@ -286,9 +301,12 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
     if (!result) return;
     if (!result.ok) return setDraftNotice(failureNotice(result.error));
     setRows(result.value.rows.map(fromDraft));
+    setProposed(result.value.proposed_unit);
     setOpen(new Set());
   };
-  const reason = !period ? 'Choose the month first.' : count === 0 ? 'Map at least one account to a report line and a business unit.'
+  const reason = !period ? 'Choose the month first.'
+    : unset > 0 ? `Choose a business unit for ${accounts(unset)}, or leave ${unset === 1 ? 'it' : 'them'} unmapped.`
+    : count === 0 ? 'Map at least one account to a report line.'
     : count > maps.max ? `At most ${maps.max} accounts can be mapped in one version.` : undefined;
   const why = (row: Row) => (
     row.why ? <Button kind="text" aria-expanded={open.has(row.account)} aria-label={`Why? ${row.name}`}
@@ -305,21 +323,28 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
           Draft from {booksName(read)}
         </Button>
       </div>
-      <p className="setup-help">Chidi proposes a line only where the account’s {booksName(read)} type (or its type and name) makes it clear, and a business unit only where the name names one. The rest stays unmapped for you to choose. Nothing is saved until you save.</p>
+      <p className="setup-help">Chidi proposes a line only where the account’s {booksName(read)} type (or its type and name) makes it clear. Balance-sheet accounts are company-wide: they have no business unit. For income and costs Chidi names a business unit where the account’s name names one, and proposes the only connected unit for the rest. The rest stays unmapped for you to choose. Nothing is saved until you save.</p>
       {draftNotice && <OutcomeNotice notice={draftNotice} />}
       {rows.length > 0 && (
         <>
-          <div className="fr-bulk">
-            <Select label="Business unit for mapped rows without one" placeholder="Choose" options={unitOptions.filter((o) => o.value)} value={bulk || undefined} onChange={setBulk} disabled={busy} />
-            <Button kind="secondary" disabled={!bulk || busy} reason={!bulk ? 'Choose a business unit first.' : undefined}
-              onClick={() => setRows((current) => current.map((r) => (r.line && !r.unit ? { ...r, unit: bulk } : r)))}>Apply to those rows</Button>
-          </div>
+          {unset > 0 && (proposed ? (
+            <div className="fr-bulk">
+              <p className="setup-help"><strong>Chidi · proposed.</strong> {proposed} for the {accounts(unset)} without a business unit: {proposed} is PSL’s only connected business unit. You can still change any row.</p>
+              <Button kind="secondary" disabled={busy} onClick={() => fillUnits(`unit:${proposed}`)}>Use {proposed} for all income and costs</Button>
+            </div>
+          ) : (
+            <div className="fr-bulk">
+              <Select label="Business unit for income and cost rows without one" placeholder="Choose" options={unitOptions.filter((o) => o.value)} value={bulk || undefined} onChange={setBulk} disabled={busy} />
+              <Button kind="secondary" disabled={!bulk || busy} reason={!bulk ? 'Choose a business unit first.' : undefined} onClick={() => fillUnits(bulk)}>Apply to those rows</Button>
+            </div>
+          ))}
           <Table caption="Account maps to save" className="fr-table fr-edit" rows={rows} rowKey={(r) => r.account} empty="No accounts."
             expanded={(r) => (open.has(r.account) && r.why ? <p className="fr-why"><strong>Chidi · why this line.</strong> {r.why}</p> : null)}
             columns={[
-              { key: 'account', header: 'ACCOUNT', cell: (r) => <span className="fr-account"><strong>{r.name}</strong>{r.detail && <small>{r.detail}</small>}{!mapped(r) && <Tag tone="waiting">Unmapped · Finance to choose</Tag>}</span> },
+              { key: 'account', header: 'ACCOUNT', cell: (r) => <span className="fr-account"><strong>{r.name}</strong>{r.detail && <small>{r.detail}</small>}{!mapped(r, needs) && <Tag tone="waiting">Unmapped · Finance to choose</Tag>}</span> },
               { key: 'line', header: 'REPORT LINE', cell: (r) => <Select label={`Report line for ${r.name}`} hideLabel placeholder="Unmapped" options={lineOptions} value={r.line} onChange={(v) => edit(r.account, { line: v })} disabled={busy} /> },
-              { key: 'unit', header: 'BUSINESS UNIT', cell: (r) => <Select label={`Business unit for ${r.name}`} hideLabel placeholder="Not set" options={unitOptions} value={r.unit} onChange={(v) => edit(r.account, { unit: v })} disabled={busy} /> },
+              { key: 'unit', header: 'BUSINESS UNIT', cell: (r) => (r.line && !needs(r.line) ? <span className="fr-companywide">{COMPANY_WIDE}</span>
+                : <Select label={`Business unit for ${r.name}`} hideLabel placeholder="Not set" options={unitOptions} value={r.unit} onChange={(v) => edit(r.account, { unit: v })} disabled={busy} />) },
               { key: 'why', header: 'Why?', hideHeader: true, cell: why },
             ]} />
         </>
@@ -328,7 +353,7 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
       {notice && <OutcomeNotice notice={notice} />}
       <div className="fr-actions">
         <Button busy={busy} disabled={!!reason} reason={reason}
-          onClick={() => void send({ rule: 'maps', version: maps.version, period, rows: rows.map(toSave) }, `Account maps for ${monthName(period)} saved.`)}>
+          onClick={() => void send({ rule: 'maps', version: maps.version, period, rows: rows.map((r) => toSave(r, needs)) }, `Account maps for ${monthName(period)} saved.`)}>
           {period ? `Save the maps for ${monthName(period)}` : 'Save the maps'}
         </Button>
       </div>

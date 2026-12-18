@@ -18,6 +18,8 @@
 .fr-account small { color: var(--ink-muted); }
 .fr-edit td { vertical-align: top; }
 .fr-why { margin: 0; }
+.fr-companywide { display: inline-block; padding-block: var(--space-2); }
+.fr-bulk .setup-help { flex: 1 1 320px; margin: 0; }
 @media (max-width: 640px) {
   .fr-facts { grid-template-columns: minmax(0, 1fr); }
   .fr-facts dt { margin-top: var(--space-2); }
