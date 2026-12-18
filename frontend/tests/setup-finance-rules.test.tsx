@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
+import { postedBy } from '@/features/ledger-source/labels';
 import { FinancePageView } from '@/features/setup/FinanceRulesView';
 import { SetupScopeProvider } from '@/features/setup/SetupScope';
 import { AppShell } from '@/shell/AppShell';
@@ -34,17 +35,17 @@ const scopes = { organisations: [], organisation_homes: [{ organisation: 'psl', 
 const stamp = (title: string, anchor: string) => ({ status: 'not_set', why: null, version: null, set_by: null, set_at: null, title, anchor });
 const LINES = [{ key: 'revenue', label: 'Revenue' }, { key: 'opex', label: 'Operating expenses' }, { key: 'staff_cost', label: 'Staff costs' }];
 const unset = {
-  organisation: 'psl', can_set: true, set_note: null, connection: { provider: 'QuickBooks', company: 'PSL Group Ltd', realm: '9130' },
-  ledger: { ...stamp('Ledger sources', 'ledger-sources'), user: null, treatment: null, max_age_seconds: null,
-    ages: [{ seconds: 3600, label: '1 hour' }, { seconds: 86400, label: '1 day' }], users: [],
+  organisation: 'psl', can_set: true, set_note: null, connection: { provider: 'QuickBooks' },
+  ledger: { ...stamp('Ledger sources', 'ledger-sources'), posted_by: null, treatment: null, max_age_seconds: null,
+    ages: [{ seconds: 3600, label: '1 hour' }, { seconds: 86400, label: '1 day' }],
     treatments: [{ id: 41, title: 'Postings are checked against the signed invoice', at: '2026-12-18T09:00:00Z', by: 'Funke Adebayo' }] },
-  maps: { ...stamp('Management accounts', 'management-accounts'), period: null, company: 'quickbooks-9130', rows: [], lines: LINES, units: ['SaaS', 'Studio'],
+  maps: { ...stamp('Management accounts', 'management-accounts'), period: null, rows: [], lines: LINES, units: ['SaaS', 'Studio'],
     months: ['2026-11', '2026-10'], carry_to: [], can_draft: true, max: 100 },
   income: { ...stamp('Income schedules', 'income-schedules'), period: null, report_line: null, line_label: null, lines: [] },
 };
 const set = {
   ...unset,
-  ledger: { ...unset.ledger, status: 'set', version: 2, set_by: 'Funke Adebayo', set_at: '2026-12-18T10:00:00Z', user: 'psl-finance', max_age_seconds: 86400,
+  ledger: { ...unset.ledger, status: 'set', version: 2, set_by: 'Funke Adebayo', set_at: '2026-12-18T10:00:00Z', posted_by: 'All postings in PSL’s QuickBooks', max_age_seconds: 86400,
     treatment: { id: 41, title: 'Postings are checked against the signed invoice' } },
   maps: { ...unset.maps, status: 'set', version: 3, set_by: 'Funke Adebayo', set_at: '2026-12-18T10:05:00Z', period: '2026-11', carry_to: ['2026-12'],
     rows: [{ account: '4000', name: 'Sales', line: 'revenue', line_label: 'Revenue', treatment: 'direct', unit: 'SaaS', pool: null }] },
@@ -114,9 +115,9 @@ describe('Setup › Finance rules', () => {
     expect(screen.getByRole('heading', { name: /^Ledger sources\s*Not set$/ })).toBeTruthy();
     expect(screen.getByText('Short payments (e.g. tax deducted)')).toBeTruthy();
     expect(screen.getByText('Invoice payment terms default')).toBeTruthy();
-    // the company comes from the connection, read only; the user and the treatment are PSL's and never prefilled
-    expect(screen.getByText('PSL Group Ltd · QuickBooks company 9130')).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: 'The QuickBooks user whose postings are checked' }) as HTMLInputElement).value).toBe('');
+    // no company and no QuickBooks user to pick: every posting is checked; the treatment is PSL's and never prefilled
+    expect(screen.queryByText(/Company/)).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /QuickBooks user/ })).toBeNull();
     expect(screen.getByRole('combobox', { name: 'The Finance treatment' }).textContent).toContain('Not set');
     expect(screen.getAllByText('Not set · PSL to confirm').length).toBeGreaterThan(2);
   });
@@ -126,14 +127,13 @@ describe('Setup › Finance rules', () => {
     const ledger = await screen.findByRole('region', { name: /^Ledger sources/ });
     const save = within(ledger).getByRole('button', { name: 'Save the ledger check rules' });
     expect(save.getAttribute('aria-disabled') === 'true' || (save as HTMLButtonElement).disabled).toBe(true);
-    expect(within(ledger).getByText('Enter the QuickBooks user first.')).toBeTruthy();
-    fireEvent.change(within(ledger).getByRole('textbox', { name: 'The QuickBooks user whose postings are checked' }), { target: { value: 'psl-finance' } });
+    expect(within(ledger).getByText('Choose or describe the Finance treatment first.')).toBeTruthy();
     choose('The Finance treatment', 'Describe a new treatment', ledger);
     fireEvent.change(within(ledger).getByRole('textbox', { name: 'Describe the Finance treatment' }), { target: { value: 'Each posting is checked against the invoice.' } });
     choose('How long a confirmed check stays current', '1 day', ledger);
     fireEvent.click(within(ledger).getByRole('button', { name: 'Save the ledger check rules' }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toEqual({ rule: 'ledger', version: null, user: 'psl-finance', treatment: null, treatment_text: 'Each posting is checked against the invoice.', max_age_seconds: 86400 });
+    expect(sent[0]).toEqual({ rule: 'ledger', version: null, treatment: null, treatment_text: 'Each posting is checked against the invoice.', max_age_seconds: 86400 });
     expect(await screen.findByText('Ledger check rules saved.')).toBeTruthy();
     expect(within(section('Ledger sources')).getByText(/^Version 2 · set by Funke Adebayo on 18 Dec/)).toBeTruthy();
   });
@@ -186,6 +186,22 @@ describe('Setup › Finance rules', () => {
     await screen.findByText('Only the Finance Lead or an administrator sets these rules. You can read them.');
     expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Use these maps/ })).toBeNull();
-    expect(screen.getByText('psl-finance')).toBeTruthy();
+    expect(screen.getByText('All postings in PSL’s QuickBooks')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/quickbooks-company-all|quickbooks-\d|PSL Group Ltd|Company/);
+  });
+
+  it('keeps the treatment already chosen when the rules are saved again', async () => {
+    current = set;
+    open();
+    const ledger = await screen.findByRole('region', { name: /^Ledger sources/ });
+    fireEvent.click(within(ledger).getByText('Change the ledger check rules'));
+    expect(within(ledger).getByRole('combobox', { name: 'The Finance treatment' }).textContent).toContain('Postings are checked against the signed invoice');
+    fireEvent.click(within(ledger).getByRole('button', { name: 'Save the ledger check rules' }));
+    await waitFor(() => expect(sent).toEqual([{ rule: 'ledger', version: 2, treatment: 41, treatment_text: null, max_age_seconds: 86400 }]));
+  });
+
+  it('says “All postings in PSL’s QuickBooks” wherever a ledger reading says who posted, never the raw reference', () => {
+    expect(postedBy('quickbooks-company-all')).toBe('All postings in PSL’s QuickBooks');
+    expect(postedBy(null)).toBe('Not recorded');
   });
 });

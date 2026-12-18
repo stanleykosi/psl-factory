@@ -6,7 +6,7 @@
 // Every value, every choice and every permission is the server's (apps/finance/books_rules.py); nothing here fills in a business value.
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
-import { Breadcrumb, Button, Callout, Disclosure, formatDayTime, PageGate, PageTitle, Panel, Select, Table, Tag, TextArea, TextField, useToastWhen, type TagTone } from '@/components';
+import { Breadcrumb, Button, Callout, Disclosure, formatDayTime, PageGate, PageTitle, Panel, Select, Table, Tag, TextArea, useToastWhen, type TagTone } from '@/components';
 
 import { OutcomeNotice, type Notice } from '../Notice';
 import { useRead } from '../read';
@@ -143,11 +143,10 @@ function LedgerSection({ caseId, read, done }: { caseId: string; read: Read; don
   const age = ledger.ages.find((a) => a.seconds === ledger.max_age_seconds)?.label;
   return (
     <Section stamp={ledger}>
-      <p className="setup-help">The ledger checks compare what Chidi read from {books} with the postings of one {books} user, under one Finance treatment.</p>
+      <p className="setup-help">The ledger checks compare what Chidi read from {books} with its postings, under PSL’s Finance treatment. Only Finance posts in {books}, so every posting is checked. The treatment is chosen once and kept for every month.</p>
       <Facts rows={[
         ['Provider', live ? `${live.provider}, read only` : 'No accounting system is connected'],
-        ['Company', live ? `${live.company ?? 'The connected company'} · ${books} company ${live.realm}` : 'Connect it in Setup › Accounting connection'],
-        [`The ${books} user whose postings are checked`, notSet(ledger.user)],
+        ['Postings checked', ledger.posted_by ?? notSet(null)],
         ['The Finance treatment', notSet(ledger.treatment?.title || (ledger.treatment ? `Record ${ledger.treatment.id}` : null))],
         ['How long a confirmed check stays current', notSet(age)],
       ]} />
@@ -155,38 +154,31 @@ function LedgerSection({ caseId, read, done }: { caseId: string; read: Read; don
         <Disclosure summary="Change the ledger check rules" defaultOpen={ledger.status !== 'set'}>
           <LedgerForm caseId={caseId} read={read} done={done} />
         </Disclosure>
-      ) : <Callout kind="warning">Connect the accounting system in Setup › Accounting connection first. The rules name the connected company.</Callout>)}
+      ) : <Callout kind="warning">Connect the accounting system in Setup › Accounting connection first. The rules use the connected books.</Callout>)}
     </Section>
   );
 }
 
 function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
   const ledger = read.ledger;
-  const [user, setUser] = useState(ledger.user ?? '');
   const [treatment, setTreatment] = useState(ledger.treatment ? String(ledger.treatment.id) : '');
   const [text, setText] = useState('');
   const [age, setAge] = useState(ledger.max_age_seconds ? String(ledger.max_age_seconds) : '');
   const { busy, notice, send } = useSave(caseId, done);
-  const books = booksName(read);
   const describing = treatment === NEW_TREATMENT;
   const options = [
     ...ledger.treatments.map((t) => ({ value: String(t.id), label: t.title || `Record ${t.id}`, hint: `Added by ${t.by ?? 'someone'}, ${formatDayTime(t.at)}` })),
     { value: NEW_TREATMENT, label: 'Describe a new treatment' },
   ];
-  const reason = !user.trim() ? `Enter the ${books} user first.` : !treatment || (describing && !text.trim()) ? 'Choose or describe the Finance treatment first.'
+  const reason = !treatment || (describing && !text.trim()) ? 'Choose or describe the Finance treatment first.'
     : !age ? 'Choose how long a check stays current first.' : undefined;
   const submit = () => void send({
-    rule: 'ledger', version: ledger.version, user: user.trim(), treatment: describing ? null : Number(treatment),
+    rule: 'ledger', version: ledger.version, treatment: describing ? null : Number(treatment),
     treatment_text: describing ? text.trim() : null, max_age_seconds: Number(age) as LedgerSave['max_age_seconds'],
   }, 'Ledger check rules saved.');
   return (
     <form className="fr-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!reason) submit(); }}>
-      {ledger.users.length > 0 ? (
-        <Select label={`The ${books} user whose postings are checked`} placeholder="Not set" options={ledger.users.map((u) => ({ value: u, label: u }))} value={user || undefined} onChange={setUser} disabled={busy} />
-      ) : (
-        <TextField label={`The ${books} user whose postings are checked`} hint={`As ${books} names them (letters, digits and . _ : -). PSL decides this; Chidi never fills it in.`} value={user} maxLength={100} disabled={busy} onChange={(e) => setUser(e.target.value)} />
-      )}
-      <Select label="The Finance treatment" hint="The record of how Finance treats these postings." placeholder="Not set" options={options} value={treatment || undefined} onChange={setTreatment} disabled={busy} />
+      <Select label="The Finance treatment" hint="PSL’s booking guide: how Finance books these postings. Chosen once, it is kept for every month." placeholder="Not set" options={options} value={treatment || undefined} onChange={setTreatment} disabled={busy} />
       {describing && <TextArea label="Describe the Finance treatment" hint="Saved as a Finance record on the organisation’s workspace, with your name and the time." value={text} limit={4000} disabled={busy} onChange={(e) => setText(e.target.value)} />}
       <Select label="How long a confirmed check stays current" placeholder="Not set" options={ledger.ages.map((a) => ({ value: String(a.seconds), label: a.label }))} value={age || undefined} onChange={setAge} disabled={busy} />
       {notice && <OutcomeNotice notice={notice} />}
@@ -227,7 +219,6 @@ function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done:
       <p className="setup-help">Which report line and business unit each {booksName(read)} account belongs to. The maps name one month at a time; use them again for the next month below.</p>
       <Facts rows={[
         ['Month', notSet(maps.period ? monthName(maps.period) : null)],
-        ['Company', notSet(maps.company)],
         ['Accounts mapped', maps.rows.length ? `${maps.rows.length} of at most ${maps.max}` : notSet(null)],
       ]} />
       {maps.rows.length > 0 && (
@@ -354,10 +345,9 @@ function IncomeSection({ caseId, read, done }: { caseId: string; read: Read; don
   const reason = income.lines.length === 0 ? 'Set the account maps first: the income detail explains one of their lines.' : !line ? 'Choose the report line first.' : undefined;
   return (
     <Section stamp={income}>
-      <p className="setup-help">Which report line the month’s income detail explains. The month, company, currency and units follow the account maps and the books.</p>
+      <p className="setup-help">Which report line the month’s income detail explains. The month, currency and units follow the account maps and the books.</p>
       <Facts rows={[
         ['Month', notSet(income.period ? monthName(income.period) : null)],
-        ['Company', notSet(read.maps.company)],
         ['Currency', `Naira (NGN), as ${booksName(read)} gives the books`],
         ['Units', `As ${booksName(read)} gives them: no conversion`],
         ['The report line the income detail explains', notSet(income.line_label)],
