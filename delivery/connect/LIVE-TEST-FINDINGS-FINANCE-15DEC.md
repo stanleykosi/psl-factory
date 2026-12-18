@@ -138,3 +138,13 @@ Where: apps/finance/forecast.py:337 `review_authority(..., run.actor_id)`.
 **P2 · Production's Finance team is one person** (SETUP)
 - Why: Setup → Your team → Finance shows only the Finance Lead. Every step that needs a second reviewer (ledger review, accounts review, forecast release) will wait forever.
 - What: invite at least one Finance member for testing and real use.
+
+## Production re-test, 18 Dec (after #405–#408)
+
+Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
+
+- **P3 (blocker) Finance can't start any input line without a hand-made JSON file.** Where: the monthly hub at /finance/reports, PSL · Organisation, November 2026. What: Ledger checks asks to "Add the ledger reading (JSON)", Fixed asset schedule asks for an "asset register (JSON)" and Schedules for "income detail (JSON)". Why it matters: QuickBooks is connected and Chidi has already read November (141 accounts, 53 entries, through 30 Nov), but the station lines don't use that reading. They only start from a "supplied reading" record, which a Finance person has no way to make. Prepare, Open and the reports all stay blocked.
+- **P4 The monthly page opens on a project workspace.** Where: /finance/reports with no case chosen. What: it opened on "Ogun Fresh Farms · order and delivery app" instead of PSL · Organisation. The list also shows Ogun twice, and "Surelinks". Why it matters: monthly reports are company-level, so Finance lands on the wrong books.
+- **P5 Reports say "Chidi is preparing this from the available records" while nothing is running.** Where: the Reports row on PSL · Organisation. Why it matters: it reads as work in progress when the reports are actually waiting on the blocked inputs.
+- **P6 (small) The Overview custom range opens on December and January.** Where: Overview → Custom. What: it opens on the current and next month, and future days can be picked. Revenue can't be in the future, so it should open on the previous and current month and strike through future days.
+- ✅ The Overview custom range picker works on production: two months, quick choices, no browser date inputs.
