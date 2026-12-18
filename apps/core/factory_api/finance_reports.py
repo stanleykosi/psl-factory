@@ -180,10 +180,35 @@ def inbox(request):
     return reports.inbox(request.user)
 
 
+def finance_scopes(cases):
+    """The Finance workspaces, the organisation's own first (the page opens on it, 18 Dec 2026), each under a name no other one shares."""
+    from collections import Counter
+    from apps.pmo.rfp_models import RFPCase
+    from apps.policy.organisation_rules import current_set
+    rows = list(cases.order_by('title','pk')[:200])
+    homes = {getattr(current_set(tenant,synthetic),'home_id',None) for tenant,synthetic in {(c.tenant,c.synthetic) for c in rows}}
+    rows.sort(key=lambda c: c.pk not in homes)
+    shared = {title for title,n in Counter(c.title for c in rows).items() if n > 1}
+    # two projects can share a name: the bid's reference tells them apart, else the day the workspace was opened
+    bids = dict(RFPCase.objects.filter(case__in=[c for c in rows if c.title in shared]).values_list('case_id','reference')) if shared else {}
+    def name(c):
+        if c.title not in shared:
+            return c.title
+        return f'{c.title} · {bids.get(c.pk) or "opened " + c.created_at.strftime("%-d %b %Y")}'
+    named = [dict(id=str(c.pk),name=name(c),sample=c.synthetic) for c in rows]
+    counts = Counter(r['name'] for r in named)
+    seen = Counter()
+    for row in named:
+        if counts[row['name']] > 1:
+            seen[row['name']] += 1
+            row['name'] = f'{row["name"]} ({seen[row["name"]]})'
+    return named
+
+
 @endpoint(response=obj(dict(finance=array(SPACE),tracking=array(SPACE),drivers=array(DRIVER),company=SPACE),optional=('company',)),
           summary='Find authorised Finance workspaces and executive revenue scopes')
 def options(request):
-    info = dict(finance=scopes(revenue.finance_cases(request.user)),tracking=scopes(revenue.tracker_cases(request.user)),
+    info = dict(finance=finance_scopes(revenue.finance_cases(request.user)),tracking=scopes(revenue.tracker_cases(request.user)),
                 drivers=[dict(unit=k,services=v) for k,v in revenue.DRIVERS.items()])
     home = report_ledger.company_home(request.user)
     if home:
@@ -198,9 +223,9 @@ HUB_KEY = choice(*month_hub.INPUTS,*month_hub.REPORTS)
 HUB_STATE = choice(*month_hub.STATES)
 HUB_TONE = choice('positive','danger','warning','info','neutral')
 HUB_PERSON = nullable(obj(dict(by=nullable(TEXT),prepared_by=nullable(TEXT),at=DATETIME)))
-HUB_ACTION = nullable(obj(dict(kind=choice('open','start','remind','review','setup','where','report','pick','upload'),label=TEXT,url=nullable(TEXT),
+HUB_ACTION = nullable(obj(dict(kind=choice('open','start','remind','review','setup','where','report','pick','upload','prepare','confirm'),label=TEXT,url=nullable(TEXT),
                                enabled=BOOLEAN,why=nullable(TEXT),report=nullable({'type':'integer','minimum':0}))))
-HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=choice('missing','confirm','have'),title=TEXT,text=TEXT))),
+HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=choice('missing','confirm','finance','have'),title=TEXT,text=TEXT))),
                              where=nullable(obj(dict(label=TEXT,url=TEXT))),
                              stations=array(obj(dict(label=TEXT,role=TEXT,status=choice('current','todo')))),
                              choices=array(obj(dict(ref=TEXT,title=TEXT,at=DATETIME,by=TEXT))),
@@ -211,7 +236,8 @@ HUB_ITEM = obj(dict(key=HUB_KEY,kind=choice('input','report'),title=TEXT,state=H
                     work_id=nullable(ID),station=nullable(obj(dict(index=ID,count=ID,name=TEXT))),finished=HUB_PERSON,
                     ask=nullable(obj(dict(name=nullable(TEXT),role=TEXT,also=array(TEXT),asked=nullable(obj(dict(by=nullable(TEXT),at=DATETIME)))))),
                     needs=HUB_NEED,review=HUB_REVIEW,progress=nullable(obj(dict(ready=COUNT,total=COUNT))),why=nullable(TEXT),
-                    action=HUB_ACTION,holds=array(TEXT),start=nullable(obj(dict(where=TEXT))),edition=nullable(ID)))
+                    action=HUB_ACTION,holds=array(TEXT),start=nullable(obj(dict(where=TEXT))),edition=nullable(ID),
+                    reading=nullable(obj(dict(file=TEXT,read=COUNT,unread=array(obj(dict(row=ID,text=TEXT,reason=TEXT)),limit=100))))))
 HUB_BOOKS = nullable(obj(dict(state=choice('none','failed','ready'),provider=TEXT,company=TEXT,message=STR,checked_at=DATETIME,through=DATE,
                               accounts=nullable(COUNT),entries=nullable(COUNT),complete=BOOLEAN),
                          optional=('checked_at','through','accounts','entries','complete')))
@@ -238,10 +264,23 @@ def hub_start(request,case_id,period,key,*,body):
 
 
 @endpoint(method='POST',multipart=True,path_parameters=HUB_PATH,request=obj(dict(file={'type':'string','format':'binary'})),
-          response=obj(dict(source=TEXT)),status=201,
+          response=obj(dict(source=TEXT,unread=COUNT)),status=201,
           summary='Add the missing source record for a month (ledger reading, fixed asset register or income detail) through the line’s own services')
 def hub_source(request,case_id,period,key):
-    return dict(source=month_hub.upload(request.user,case_id,period,key,request.FILES['file']))
+    source = month_hub.upload(request.user,case_id,period,key,request.FILES['file'])
+    return dict(source=source,unread=month_hub.unread(request.user,case_id,source))
+
+
+@endpoint(method='POST',request=obj({}),path_parameters=HUB_PATH,response=obj(dict(prepared=array(TEXT))),
+          summary='Chidi makes a monthly input’s starting records from the month’s stored QuickBooks read (nothing is read again or written to QuickBooks)')
+def hub_prepare(request,case_id,period,key,*,body):
+    return dict(prepared=month_hub.prepare(request.user,case_id,period,key))
+
+
+@endpoint(method='POST',request=obj({}),path_parameters=HUB_PATH,response=obj(dict(mapping_id=ID)),
+          summary='Finance confirms the account mapping Chidi drafted for the month, through the mapping service’s own source review')
+def hub_confirm(request,case_id,period,key,*,body):
+    return dict(mapping_id=month_hub.confirm(request.user,case_id,period,key).pk)
 
 
 @endpoint(method='POST',request=obj({}),path_parameters=HUB_PATH,response=obj(dict(sent=array(TEXT))),

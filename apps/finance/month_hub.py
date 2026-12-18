@@ -24,7 +24,7 @@ from apps.identity.team_models import StaffMembership
 from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
 
-from . import report_ledger, revenue
+from . import month_books, register_file, report_ledger, revenue
 from .reports import status as reports_status
 from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSource, ForecastScenario, LedgerDecision, PayrollRequest,
                      PayrollRun, ScheduleReview, ScheduleWork)
@@ -68,6 +68,8 @@ START_WORDS = {'ledger': 'Check the ledger', 'ppe': 'Prepare it', 'schedules': '
                'units': 'Start the report', 'forecast': 'Start the forecast', 'receivables': 'Prepare the report'}
 OPEN_WORDS = {'accounts': 'Open the accounts', 'units': 'Open the report', 'forecast': 'Open the forecast', 'receivables': 'Open the report'}
 SELF_STARTED = {'payroll'}   # HR's line: Finance never starts it from the hub
+PREPARE_WORDS = {'schedules': 'Draft the mapping'}   # 18 Dec 2026: Chidi drafts the schedules' records from the books; the ledger's start makes its own
+CONFIRM_WORDS = 'Confirm the account mapping'
 WHY = {'ledger': 'The ledger checks are the books the reports are built from.',
        'ppe': 'Without the register the accounts would carry a guess for depreciation. Chidi does not guess.',
        'schedules': 'The schedules (loans, tax, bank) back the balances in the accounts.',
@@ -178,7 +180,14 @@ def _choice(ref, title, at, user, inputs):
     return {'ref': ref, 'title': title, 'at': at, 'by': _who(user), 'inputs': inputs}
 
 
+def _chidi(ref, row, inputs):
+    """One of Chidi's records from the month's QuickBooks read, named by its origin."""
+    return {'ref': ref, 'title': month_books.label(row), 'at': month_books.checked_at(row), 'by': 'Chidi', 'inputs': inputs}
+
+
 UPLOADS = {'ledger': 'the ledger reading', 'ppe': 'the fixed asset register', 'schedules': 'the income detail'}
+# 18 Dec 2026: the register is read from an ordinary file; the structured (.json) records stay for engineers.
+ACCEPT = {'ledger': ['.json'], 'ppe': [*register_file.FILES, '.json'], 'schedules': ['.json']}
 
 
 def candidates(case, period, key):
@@ -186,9 +195,17 @@ def candidates(case, period, key):
     label = month_label(period)
     found = []
     if key == 'ledger':
+        chidi = False
         for row in Evidence.objects.filter(case=case, kind='ledger_source').select_related('created_by').order_by('-pk')[:30]:
-            if str(_body(row).get('accounting_period', ''))[:7] == period:
-                found.append(_choice(f'e{row.pk}', f'Ledger reading for {label}', row.created_at, row.created_by, {'evidence_id': row.pk, 'predecessor_id': None}))
+            if str(_body(row).get('accounting_period', ''))[:7] != period:
+                continue
+            if month_books.made_by_chidi(row):
+                # one record per month from the books: a newer read is a new version of it, and only the newest is offered
+                if not chidi:
+                    chidi = True
+                    found.append(_chidi(f'e{row.pk}', row, {'evidence_id': row.pk, 'predecessor_id': None}))
+                continue
+            found.append(_choice(f'e{row.pk}', f'Ledger reading for {label}', row.created_at, row.created_by, {'evidence_id': row.pk, 'predecessor_id': None}))
     elif key == 'ppe':
         mapping = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk')[:20] if r.result.get('period') == period), None)
         seen = set()
@@ -203,8 +220,14 @@ def candidates(case, period, key):
         for kind, evidence_kind in (('income', 'income_detail'), ('inventory', 'schedule_inventory')):
             if kind == 'income' and mapping is None:
                 continue
+            chidi = False
             for row in Evidence.objects.filter(case=case, kind=evidence_kind).select_related('created_by').order_by('-pk')[:30]:
-                if str(_body(row).get('period', ''))[:7] == period:
+                if str(_body(row).get('period', ''))[:7] == period and month_books.made_by_chidi(row):
+                    if not chidi:
+                        chidi = True
+                        found.append(_chidi(f'{"n" if kind == "income" else "v"}{row.pk}', row, {'kind': kind, 'parent_id': mapping.pk if kind == 'income' else None,
+                                                                                                  'evidence_id': row.pk, 'payload': None}))
+                elif str(_body(row).get('period', ''))[:7] == period:
                     found.append(_choice(f'{"n" if kind == "income" else "v"}{row.pk}', ('Income detail' if kind == 'income' else 'Schedule inventory') + f' for {label}', row.created_at,
                                          row.created_by, {'kind': kind, 'parent_id': mapping.pk if kind == 'income' else None, 'evidence_id': row.pk, 'payload': None}))
     elif key == 'accounts':
@@ -267,7 +290,7 @@ def source_for(case, period, key, chosen=None):
         return None, need
     need = _need(title, text, [{'state': 'missing', 'title': title, 'text': detail}] if detail else [])
     if key in UPLOADS:
-        need['upload'] = {'label': 'Add ' + UPLOADS[key], 'accept': ['.json']}
+        need['upload'] = {'label': 'Add ' + UPLOADS[key], 'accept': ACCEPT[key]}
     return None, need
 
 
@@ -333,7 +356,7 @@ def _in_review(station):
 def _item(key, kind):
     return {'key': key, 'kind': kind, 'title': TITLES[key], 'state': 'not_started', 'state_label': LABELS['not_started'], 'tone': STATES['not_started'],
             'text': '', 'work_id': None, 'station': None, 'finished': None, 'ask': None, 'needs': None, 'review': None, 'progress': None,
-            'why': None, 'action': None, 'holds': [], 'start': None, 'edition': None}
+            'why': None, 'action': None, 'holds': [], 'start': None, 'edition': None, 'reading': None}
 
 
 def _set(item, state, label=None, text=None):
@@ -469,24 +492,75 @@ def _needing(case, item, need):
         item['action'] = _action('where', 'Add it in the Finance workspace', url=f'/projects/{case.pk}')
 
 
+NOT_YOURS = 'Your role does not start this. Ask your Lead if you need it.'
+
+
 def _unstarted(actor, case, period, key, item):
     inputs, need = source_for(case, period, key)
     stations = line_stations.LINES.get(LINE[key])
     item['why'] = WHY.get(key)
     permitted = may_start(actor, LINE[key])
+    first = stations[0][0] if stations else None
+    where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station 1 of {len(stations[0])}, {first.label}' if first else '')
     if inputs is None:
+        books = None if need['choices'] else month_books.offer(actor, case, period, key)
+        if books and books['ready']:
+            return _from_books(item, key, books['read'], where, permitted)
         _set(item, 'not_started', text=need['text'])
+        if books:
+            # Chidi has the books but a rule PSL sets is missing: say which, where to set it, and keep the file as the other way in.
+            need['text'] = (f'Chidi has read the books for {month_label(period)}, but cannot make the {UPLOADS[key]} from them until '
+                            'these are set.')
+            need['items'] = [{'state': 'confirm', 'title': title, 'text': text} for title, text in books['items']] + need['items']
+            need['where'] = {'label': 'Open Setup › Finance rules', 'url': month_books.SETUP}
+            item['text'] = need['text']
         need['stations'] = [{'label': s.label, 'role': s.role, 'status': 'current' if n == 0 else 'todo'} for n, s in enumerate(stations[0])] if stations else []
         _needing(case, item, need)
         return item
-    first = stations[0][0] if stations else None
-    where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station 1 of {len(stations[0])}, {first.label}' if first else '')
+    if key == 'schedules' and inputs.get('kind') == 'income':
+        run = FinanceRun.objects.select_related('source').get(pk=inputs['parent_id'])
+        if month_books.unconfirmed(case, run):
+            return _confirming(actor, case, period, item, run, stations)
+    if key == 'ppe':
+        register = ScheduleWork.objects.filter(pk=inputs['register_id']).first()
+        item['reading'] = register_file.reading_for(register) if register else None
     item['start'] = {'where': where + '.'}
     _set(item, 'not_started', text='Chidi has what it needs to start.')
     if not permitted:
-        item['action'] = _action('start', START_WORDS[key], enabled=False, why='Your role does not start this. Ask your Lead if you need it.')
+        item['action'] = _action('start', START_WORDS[key], enabled=False, why=NOT_YOURS)
     else:
         item['action'] = _action('start', START_WORDS[key])
+    return item
+
+
+def _from_books(item, key, read, where, permitted):
+    """The books are read and PSL's rules name what Chidi needs: the line starts from Chidi's record of the read."""
+    checked = _stamp(read.created_at)
+    if key == 'ledger':
+        _set(item, 'not_started', text=f'Chidi read the books from {PROVIDER} ({checked}). Starting makes the ledger reading from them.')
+        item['start'] = {'where': where + '.'}
+        item['action'] = _action('start', START_WORDS[key], **({} if permitted else {'enabled': False, 'why': NOT_YOURS}))
+    else:
+        _set(item, 'not_started', text=(f'Chidi read the books from {PROVIDER} ({checked}). Chidi drafts the account mapping and the income '
+                                        'detail from them, then Finance confirms the mapping.'))
+        item['action'] = _action('prepare', PREPARE_WORDS[key], **({} if permitted else {'enabled': False, 'why': NOT_YOURS}))
+    return item
+
+
+def _confirming(actor, case, period, item, run, stations):
+    """The mapping Chidi drafted waits for Finance to confirm it (the mapping service's source review) before the schedules start."""
+    from apps.identity.services import can
+    rows, total = month_books.unmapped(run)
+    label = month_label(period)
+    need = _need(f'Confirm the account mapping for {label}',
+                 f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
+                 + (f' {total} account{"s are" if total != 1 else " is"} not mapped; they stay unmapped until Finance confirms them.' if total else ''),
+                 [{'state': 'finance', 'title': r['account'], 'text': 'Not mapped. Finance to confirm.'} for r in rows])
+    need['stations'] = [{'label': s.label, 'role': s.role, 'status': 'current' if n == 0 else 'todo'} for n, s in enumerate(stations[0])] if stations else []
+    item['needs'] = need
+    _set(item, 'needs_you' if can(actor, case, 'finance.review') else 'attention', 'Confirm the mapping', need['text'])
+    item['action'] = _action('confirm', CONFIRM_WORDS, url='#mh-needs', **({} if can(actor, case, 'finance.review') else {
+        'enabled': False, 'why': 'Only a Finance reviewer named in the Finance rules confirms the mapping.'}))
     return item
 
 
@@ -512,7 +586,12 @@ def report_item(actor, case, period, key, ready, editions, preparations):
         return item
     if job is not None:
         words = {'queued': 'Queued', 'running': 'Preparing', 'waiting': 'Waiting for records', 'failed': 'Needs attention'}[job['state']]
-        _set(item, 'attention' if job['state'] == 'failed' else 'in_progress', words, 'Chidi is preparing this from the available records.')
+        # 18 Dec 2026: only a preparation that is queued or running is "preparing"; one that waits names what it waits for.
+        text = {'queued': 'Chidi is preparing this from the available records.', 'running': 'Chidi is preparing this from the available records.',
+                'waiting': f'Waiting for the {" and the ".join(m.lower() for m in missing)}.' if missing else 'Waiting for the records Chidi asked for.',
+                'failed': 'Chidi stopped preparing this. Open it to see why.'}[job['state']]
+        _set(item, 'attention' if job['state'] == 'failed' else 'in_progress', words, text)
+        item['holds'] = missing
         item['action'] = _action('report', 'View progress', report=0)
         return item
     if missing:
@@ -602,9 +681,15 @@ def start(actor, case_id, period, key, chosen=None):
             _remember(actor, case, period, key, existing)
         return existing, False
     require_line(actor, line)
+    if key == 'ledger' and chosen is None and not candidates(case, period, key):
+        books = month_books.offer(actor, case, period, key)
+        if books and books['ready']:
+            month_books.prepare(actor, case, period, key)
     inputs, need = source_for(case, period, key, chosen)
     if inputs is None:
         raise ValidationError(need['text'])
+    if key == 'schedules' and inputs.get('kind') == 'income' and month_books.unconfirmed(case, FinanceRun.objects.get(pk=inputs['parent_id'])):
+        raise ValidationError('Confirm the account mapping first.')
     case = intake.start_projects(actor, line).filter(pk=case.pk).first()
     if case is None:
         raise PermissionDenied('You cannot start this in this workspace.')
@@ -621,6 +706,29 @@ def start(actor, case_id, period, key, chosen=None):
     return work, True
 
 
+def prepare(actor, case_id, period, key):
+    """Chidi makes the line's records from the month's stored QuickBooks read (never a new read). What is missing is said plainly."""
+    period_start(period)
+    if key not in PREPARE_WORDS:
+        raise ValidationError('Chidi does not prepare this from the books.')
+    case = _case(actor, case_id)
+    require_line(actor, LINE[key])
+    try:
+        month_books.prepare(actor, case, period, key)
+    except month_books.Held as held:
+        raise ValidationError(' '.join(text for _, text in held.items)) from None
+    return [TITLES[key]]
+
+
+def confirm(actor, case_id, period, key):
+    """Finance confirms the account mapping Chidi drafted, through the mapping service's source review."""
+    period_start(period)
+    if key != 'schedules':
+        raise ValidationError('Only the account mapping is confirmed here.')
+    case = _case(actor, case_id)
+    return month_books.confirm(actor, case, period)
+
+
 UPLOAD_LIMIT = 1_000_000
 
 
@@ -628,7 +736,8 @@ UPLOAD_LIMIT = 1_000_000
 def upload(actor, case_id, period, key, file):
     """Add the missing source record for the month right here, through the services the line already uses, and say which it is.
 
-    The file is the line's own supplied record (strict JSON); it must name this month, so a file for another month is refused."""
+    The file is the line's own supplied record (strict JSON); it must name this month, so a file for another month is refused. The fixed
+    asset register may also be an Excel, CSV or PDF file that Chidi reads into a draft register (apps/finance/register_file)."""
     from apps.core.services import add_evidence
     period_start(period)
     if key not in UPLOADS:
@@ -636,6 +745,10 @@ def upload(actor, case_id, period, key, file):
     case = _case(actor, case_id)
     if file.size > UPLOAD_LIMIT:
         raise ValidationError('Choose a file under 1 MB.')
+    if key == 'ppe' and file.name.lower().endswith(register_file.FILES):
+        return f'r{register_file.capture(actor, case, period, file, UPLOAD_LIMIT).pk}'
+    if not file.name.lower().endswith('.json'):
+        raise ValidationError('Choose the file as ' + ', '.join(ACCEPT[key]) + '.')
     try:
         text = file.read().decode('utf-8')
         body = json.loads(text)
@@ -665,6 +778,15 @@ def upload(actor, case_id, period, key, file):
         raise wrong
     row = add_evidence(actor, case.pk, 'income_detail', json.dumps(body, sort_keys=True), source, case.revision)
     return f'n{row.pk}'
+
+
+def unread(actor, case_id, ref):
+    """How many rows of an uploaded register file Chidi could not read (0 for any other record)."""
+    if not ref.startswith('r'):
+        return 0
+    register = ScheduleWork.objects.filter(case=_case(actor, case_id), pk=int(ref[1:]), kind='ppe_register').first()
+    reading = register_file.reading_for(register) if register else None
+    return len(reading['unread']) if reading else 0
 
 
 CHANGES = 5

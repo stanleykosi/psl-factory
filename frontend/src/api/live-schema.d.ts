@@ -124,6 +124,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chidi makes a monthly input’s starting records from the month’s stored QuickBooks read (nothing is read again or written to QuickBooks) */
+        post: operations["finance_reports_hub_prepare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finance confirms the account mapping Chidi drafted for the month, through the mapping service’s own source review */
+        post: operations["finance_reports_hub_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finance/reports/{case_id}/month/{period}/invoice-register": {
         parameters: {
             query?: never;
@@ -7252,7 +7286,7 @@ export interface operations {
                                     text: string;
                                     items: {
                                         /** @enum {string} */
-                                        state: "missing" | "confirm" | "have";
+                                        state: "missing" | "confirm" | "finance" | "have";
                                         title: string;
                                         text: string;
                                     }[];
@@ -7295,7 +7329,7 @@ export interface operations {
                                 why: string | null;
                                 action: {
                                     /** @enum {string} */
-                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload";
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm";
                                     label: string;
                                     url: string | null;
                                     enabled: boolean;
@@ -7307,6 +7341,15 @@ export interface operations {
                                     where: string;
                                 } | null;
                                 edition: number | null;
+                                reading: {
+                                    file: string;
+                                    read: number;
+                                    unread: {
+                                        row: number;
+                                        text: string;
+                                        reason: string;
+                                    }[];
+                                } | null;
                             }[];
                             reports: {
                                 /** @enum {string} */
@@ -7347,7 +7390,7 @@ export interface operations {
                                     text: string;
                                     items: {
                                         /** @enum {string} */
-                                        state: "missing" | "confirm" | "have";
+                                        state: "missing" | "confirm" | "finance" | "have";
                                         title: string;
                                         text: string;
                                     }[];
@@ -7390,7 +7433,7 @@ export interface operations {
                                 why: string | null;
                                 action: {
                                     /** @enum {string} */
-                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload";
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm";
                                     label: string;
                                     url: string | null;
                                     enabled: boolean;
@@ -7402,6 +7445,15 @@ export interface operations {
                                     where: string;
                                 } | null;
                                 edition: number | null;
+                                reading: {
+                                    file: string;
+                                    read: number;
+                                    unread: {
+                                        row: number;
+                                        text: string;
+                                        reason: string;
+                                    }[];
+                                } | null;
                             }[];
                             ready: {
                                 inputs: number;
@@ -7740,6 +7792,113 @@ export interface operations {
                 content: {
                     "application/json": {
                         source: string;
+                        unread: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_hub_prepare: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                key: "ledger" | "ppe" | "schedules" | "payroll" | "accounts" | "units" | "receivables" | "forecast";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        prepared: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_hub_confirm: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                key: "ledger" | "ppe" | "schedules" | "payroll" | "accounts" | "units" | "receivables" | "forecast";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        mapping_id: number;
                     };
                 };
             };
