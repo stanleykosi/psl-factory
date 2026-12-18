@@ -242,7 +242,10 @@ def proposal(actor, case, period):
     _, read = found
     units = _units(case)
     _, _, maps = maps_state(case)
-    current = {m['account']: m for m in maps or ()}
+    live = connection(case)
+    company = entity(live['realm']) if live else None
+    # Only maps confirmed for the connected company carry over; maps of another company are not this company's choices.
+    current = {m['account']: m for m in maps or () if m['entity'] == company}
     version = _latest(case, MAPS)
     rows = []
     for account in read.payload['accounts']:

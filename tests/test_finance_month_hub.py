@@ -73,7 +73,7 @@ class HubTests(TestCase):
         self.assertEqual((ppe['state_label'], ppe['action']['kind'], ppe['action']['label']), ('Not started', 'start', 'Prepare it'))
         self.assertIn('station 1 of 5', ppe['start']['where'])
         ledger = item(hub, 'ledger')
-        self.assertEqual(ledger['action']['kind'], 'upload')
+        self.assertEqual((ledger['action']['kind'], ledger['needs']['upload']), ('where', None))   # no structured file for Finance
         self.assertIn('October 2026', ledger['needs']['title'])
         self.assertNotRegex(ledger['action']['label'] + ledger['needs']['title'] + ledger['needs']['text'], r'\bid\b|_id')
         payroll = item(hub, 'payroll')
