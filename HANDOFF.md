@@ -2,6 +2,10 @@
 
 After merge, open /finance/reports for November 2026 as the Finance Lead. Ledger checks and Schedules start from Chidi's records only once the Finance rules they need are active (F01 ledger check rules with one incumbent user and one treatment record; D06 source schema, units for the month and account maps; F12 income detail rules); otherwise the hub names the rule and links to Setup. Next: decide who reviews a drafted account mapping on production. Finance staff do not hold `finance.review` through their role, so Confirm the account mapping stays disabled for them.
 
+## 18 December 2026 · Finance rules for the QuickBooks records (API 1.146.0)
+
+After merge, as the Finance Lead open Setup › Finance rules: set the ledger user and treatment, draft and save the November maps, choose the income line. The hub's Ledger checks and Schedules then become preparable. Next: PSL to decide which accounts to map past the 100-per-version limit and the report-control tolerance.
+
 ## 18 December 2026 · GitHub check time
 
 All three simultaneous migration pushes passed within 7m13s. Four passed in 5m58s–8m33s, averaging 7m28.5s. The 80% reduction against 38m19s holds for three and for the four-way mean. Two of four exceeded 7m39s. See BUILD-TESTS.md for all trials. Next measure four-way tail latency over naturally concurrent pushes. Compare host time, install, schema verification and actual test durations separately. Keep all 182 selectors, Django test IDs and frontend checks. The fresh-install script isolates Django's registry lookup only in CI, checks its answers against the original and leaves upgrades on the stock command. Recheck this on Django upgrades.

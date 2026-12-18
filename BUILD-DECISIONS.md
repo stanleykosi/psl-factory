@@ -1,5 +1,10 @@
 # Build decisions
 
+## 18 December 2026 · Finance rules for the QuickBooks records (API 1.146.0)
+
+- Design engineer (18 Dec): every Finance rule settable in Setup › Finance rules; Chidi drafts maps, Finance decides; user and treatment never guessed.
+- Engineering choices, not PSL rules: the Finance Lead sets these through the organisation's set-up account with a decision naming her (the costing-rule precedent of 7 Dec), because her role holds only `policy.read`; `D06.source_schema_ref` is the technical controlled-CSV constant the month books expect; the convention is v1 (no report-control tolerance) unless a confirmed v2 exists; income rule child tolerance 0, source overlap hold, disaggregation only; a draft maps a line only from the QuickBooks type (staff names refine Expense to staff costs; other ambiguous types stay unmapped) and a business unit only when the name names exactly one Setup unit.
+
 ## 18 December 2026 · Finance lines start from the QuickBooks read and register files (API 1.145.0)
 
 - Design engineer (18 Dec): ledger reading and income detail from the QuickBooks read; Chidi drafts the mapping, Finance confirms; register files read by Chidi; read-only to QuickBooks.
