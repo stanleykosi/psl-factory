@@ -12,11 +12,13 @@ function Dates({
   unavailable,
   min,
   max,
+  past,
 }: {
   initial?: DateRange;
   unavailable?: (iso: string) => string | undefined;
   min?: string;
   max?: string;
+  past?: string;
 }) {
   const [value, setValue] = useState(initial);
   return (
@@ -29,6 +31,7 @@ function Dates({
         unavailable={unavailable}
         min={min}
         max={max}
+        past={past}
       />
       <output>{value.from ? `${value.from} to ${value.to}` : "empty"}</output>
       <button type="button">outside</button>
@@ -229,6 +232,40 @@ describe("DateRangeField", () => {
     fireEvent.click(day("5 November 2026"));
     fireEvent.click(day("18 November 2026"));
     expect(screen.getByText(/choose the last day/)).toBeTruthy();
+  });
+
+  it("for past data it opens on the previous and current month and strikes through days after today", () => {
+    render(<Dates past="Revenue can’t be in the future" />);
+    open();
+    expect(
+      screen.getAllByRole("grid").map((g) => g.getAttribute("aria-label")),
+    ).toEqual(["October 2026", "November 2026"]);
+    expect(day("14 November 2026").getAttribute("aria-disabled")).toBe("true");
+    expect(day("14 November 2026").getAttribute("aria-label")).toContain(
+      "Revenue can’t be in the future",
+    );
+    expect(day("13 November 2026").getAttribute("aria-disabled")).not.toBe(
+      "true",
+    );
+    fireEvent.click(day("1 October 2026"));
+    fireEvent.click(day("20 November 2026"));
+    expect(screen.getByText(/choose the last day/)).toBeTruthy();
+    fireEvent.click(day("13 November 2026"));
+    apply();
+    expect(screen.getByText("2026-10-01 to 2026-11-13")).toBeTruthy();
+  });
+
+  it("for past data a range already chosen in the past opens on its own months", () => {
+    render(
+      <Dates
+        past="Revenue can’t be in the future"
+        initial={{ from: "2026-06-03", to: "2026-06-20" }}
+      />,
+    );
+    open();
+    expect(
+      screen.getAllByRole("grid").map((g) => g.getAttribute("aria-label")),
+    ).toEqual(["June 2026", "July 2026"]);
   });
 
   it("Clear empties the range; a click outside closes without applying", () => {

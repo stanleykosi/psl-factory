@@ -124,6 +124,66 @@ it('lists several matching sources with who added them and starts from the one c
   expect(await (fetcher.mock.calls[0] as unknown as [Request])[0].json()).toEqual({ source: 'r2' });
 });
 
+it('drafts the mapping from the books, then Finance confirms it in the panel', async () => {
+  const fetcher = vi.fn(async (r: Request) => new URL(r.url).pathname.endsWith('/prepare') ? reply({ prepared: ['Account mapping'] }) : reply({ mapping_id: 12 }));
+  vi.stubGlobal('fetch', fetcher);
+  const value = hub();
+  const schedules = value.inputs[2];
+  schedules.text = 'Chidi read the books from QuickBooks (15 Dec 09:12). Chidi drafts the account mapping from them for Finance to confirm.';
+  schedules.action = { kind: 'prepare', label: 'Draft the mapping', url: null, enabled: true, why: null, report: null };
+  const p = props(value);
+  const { unmount } = render(<MonthHub {...p} />);
+  fireEvent.click(within(screen.getByRole('article', { name: 'Schedules' })).getByRole('button', { name: 'Draft the mapping' }));
+  await waitFor(() => expect(p.reload).toHaveBeenCalled());
+  expect(new URL((fetcher.mock.calls[0] as unknown as [Request])[0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/hub/schedules/prepare');
+  expect(nav.push).not.toHaveBeenCalled();
+  unmount();
+  schedules.state = 'needs_you'; schedules.state_label = 'Confirm the mapping';
+  schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping. 1 account is not mapped.', choices: [], upload: null, where: null,
+    items: [{ state: 'finance', title: 'travel', text: 'Not mapped. Finance to confirm.' }], stations: [{ label: 'Prepare', role: 'Finance', status: 'current' }] };
+  schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs', enabled: true, why: null, report: null };
+  render(<MonthHub {...p} />);
+  expect(screen.getByText('Finance to confirm')).toBeTruthy();
+  expect(screen.getByText('Chidi drafted the mapping.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm the account mapping' }));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  expect(new URL((fetcher.mock.calls[1] as unknown as [Request])[0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/hub/schedules/confirm');
+});
+
+it('says who may confirm the mapping when the person may not', () => {
+  const value = hub();
+  const schedules = value.inputs[2];
+  schedules.needs = { title: 'Confirm the account mapping', text: 'Chidi drafted the account mapping.', choices: [], upload: null, where: null, items: [], stations: [] };
+  schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs', enabled: false, why: 'Only a Finance reviewer named in the Finance rules confirms the mapping.', report: null };
+  render(<MonthHub {...props(value)} />);
+  const confirm = screen.getAllByRole('button', { name: /Confirm the account mapping/ }).at(-1)!;
+  expect((confirm as HTMLButtonElement).disabled || confirm.getAttribute('aria-disabled') === 'true').toBe(true);
+  expect(document.body.textContent).toContain('Only a Finance reviewer named in the Finance rules confirms the mapping.');
+});
+
+it('lists the register rows Chidi could not read and stays on the page after the file is added', async () => {
+  const fetcher = vi.fn(async () => reply({ source: 'r8', unread: 1 }, 201));
+  vi.stubGlobal('fetch', fetcher);
+  const value = missing(hub());
+  value.inputs[1].needs!.upload = { label: 'Add the fixed asset register', accept: ['.xlsx', '.csv', '.pdf', '.json'] };
+  const p = props(value);
+  const { unmount } = render(<MonthHub {...p} />);
+  expect((document.querySelector('input[type=file]') as HTMLInputElement).accept).toContain('.xlsx');
+  fireEvent.change(document.querySelector('input[type=file]') as HTMLInputElement, { target: { files: [new File(['x'], 'register.xlsx')] } });
+  await waitFor(() => expect(p.reload).toHaveBeenCalled());
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(nav.push).not.toHaveBeenCalled();
+  expect(await screen.findByText(/1 row could not be read/)).toBeTruthy();
+  unmount();
+  const read = hub();
+  read.inputs[1].reading = { file: 'register.xlsx', read: 2, unread: [{ row: 3, text: 'Generator,Plant,about 2m,2026-08-01', reason: 'The cost is not clear.' }] };
+  render(<MonthHub {...props(read)} />);
+  const card = within(screen.getByRole('article', { name: 'Fixed asset schedule' }));
+  expect(card.getByText('Read from register.xlsx: 2 rows.')).toBeTruthy();
+  expect(card.getAllByText('Couldn’t read').length).toBeGreaterThan(0);
+  expect(card.getByText('The cost is not clear.')).toBeTruthy();
+});
+
 it('lists what just changed, who and when', () => {
   render(<MonthHub {...props(hub())} />);
   const list = screen.getByRole('heading', { name: 'What just changed' }).closest('aside')!;
