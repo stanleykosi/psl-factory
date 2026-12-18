@@ -278,3 +278,21 @@ it('shows each person their part in the review of a report', () => {
   expect(screen.getByText('Your decision is needed')).toBeTruthy();
   expect(screen.getByText('Could also review')).toBeTruthy();
 });
+
+it('links each rule PSL confirms straight to its Setup section, with no file to add', () => {
+  const value = hub();
+  const ledger = value.inputs[0];
+  const where = '/setup/rules/finance#ledger-sources';
+  Object.assign(ledger, { state: 'not_started', state_label: 'Not started', tone: 'neutral', work_id: null,
+    text: 'Chidi has read the books for November 2026, but cannot make the ledger reading from them until these are set.' });
+  ledger.needs = { title: 'A ledger reading for November 2026', text: ledger.text, choices: [], upload: null, where: { label: 'Open Setup › Finance rules', url: where },
+    items: [{ state: 'confirm', title: 'The ledger check rules', text: 'Set them in Setup › Finance rules › Ledger sources.', url: where }],
+    stations: [{ label: 'Check a transaction', role: 'You', status: 'current' }, { label: 'Review the check', role: 'Funke Adebayo (not you)', status: 'todo' }] };
+  ledger.action = { kind: 'where', label: 'Set it in Setup › Finance rules', url: where, enabled: true, why: null, report: null };
+  render(<MonthHub {...props(value)} />);
+  expect(screen.getByRole('link', { name: 'The ledger check rules' }).getAttribute('href')).toBe(where);
+  expect(screen.getAllByRole('link', { name: 'Set it in Setup › Finance rules' }).every((a) => a.getAttribute('href') === where)).toBe(true);
+  expect(screen.getByText('Funke Adebayo (not you)')).toBeTruthy();
+  expect(screen.queryByText(/Add the ledger reading/)).toBeNull();
+  expect(document.body.textContent).not.toMatch(/\bthe the\b|\bBU\b|\bPPE\b/);
+});

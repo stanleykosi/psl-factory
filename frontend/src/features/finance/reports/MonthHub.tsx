@@ -221,7 +221,7 @@ function Needs({ item, hub, monthName, busy, onPick, onFile, onConfirm, you }: {
         onFile={f => { setFile({ status: 'uploaded', name: f.name, size: f.size }); onFile(f); }} onRemove={() => setFile({ status: 'empty' })} /></div>}
       <ul className="mh-needs">{needs.items.map(row => <li key={row.title}>
         <Tag tone={NEED_TAGS[row.state][0]}>{NEED_TAGS[row.state][1]}</Tag>
-        <span><strong>{row.title}</strong><small>{row.text}</small></span></li>)}</ul>
+        <span><strong>{row.url ? <Link href={row.url} className="psl-link">{row.title}</Link> : row.title}</strong><small>{row.text}</small></span></li>)}</ul>
       {needs.where && (needs.choices.length > 0 || needs.upload) && <p className="mh-small"><Link href={needs.where.url} className="psl-link">{needs.where.label}</Link></p>}
       {item.why && <div className="mh-chidi"><span className="mh-mark" aria-hidden="true">C</span><p><strong>Chidi · why does this come first?</strong> {item.why}</p></div>}
     </Panel>
