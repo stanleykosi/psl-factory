@@ -1,3 +1,7 @@
+## 18 December 2026 · Finance lines start from the QuickBooks read and register files
+
+After merge, open /finance/reports for November 2026 as the Finance Lead. Ledger checks and Schedules start from Chidi's records only once the Finance rules they need are active (F01 ledger check rules with one incumbent user and one treatment record; D06 source schema, units for the month and account maps; F12 income detail rules); otherwise the hub names the rule and links to Setup. Next: decide who reviews a drafted account mapping on production. Finance staff do not hold `finance.review` through their role, so Confirm the account mapping stays disabled for them.
+
 ## 17 December 2026 · GitHub check time
 
 ## 17 December 2026 · Finance chat latency
