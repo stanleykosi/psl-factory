@@ -36,6 +36,8 @@ ROUTES = (
     ('finance/reports/<uuid:case_id>/month/<str:period>/hub/<str:key>/start', finance_reports.hub_start),
     ('finance/reports/<uuid:case_id>/month/<str:period>/hub/<str:key>/remind', finance_reports.hub_remind),
     ('finance/reports/<uuid:case_id>/month/<str:period>/hub/<str:key>/source', finance_reports.hub_source),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/hub/<str:key>/prepare', finance_reports.hub_prepare),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/hub/<str:key>/confirm', finance_reports.hub_confirm),
     ('finance/reports/<uuid:case_id>/month/<str:period>/invoice-register', finance_reports.register, finance_reports.link_invoices),
     ('finance/reports/<uuid:case_id>/ledger-template', finance_reports.reference_layout),
     ('finance/reports/<uuid:case_id>/month/<str:period>/ledger/<str:kind>', finance_reports.confirm_books),
@@ -524,7 +526,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.144.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.145.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

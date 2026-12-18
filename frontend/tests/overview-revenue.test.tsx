@@ -127,6 +127,21 @@ describe('the page', () => {
     expect(nav.push.mock.calls[0][0]).toMatch(/^\/overview\?period=custom&from=\d{4}-\d{2}-03&to=\d{4}-\d{2}-09$/);
   });
 
+  it('Custom opens on the previous and current month and strikes through days after today', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+    const now = new Date();
+    const month = (offset: number) => new Date(now.getFullYear(), now.getMonth() + offset, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    expect(screen.getAllByRole('grid').map((g) => g.getAttribute('aria-label'))).toEqual([month(-1), month(0)]);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    if (tomorrow.getMonth() === now.getMonth()) {
+      const name = tomorrow.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+      const cell = screen.getByRole('gridcell', { name: new RegExp(`^${name}`) });
+      expect(cell.getAttribute('aria-disabled')).toBe('true');
+      expect(cell.getAttribute('aria-label')).toContain('Revenue can’t be in the future');
+    }
+  });
+
   it('with a custom period the box shows the chosen range', async () => {
     nav.search = 'period=custom&from=2026-11-01&to=2026-11-10';
     await open();

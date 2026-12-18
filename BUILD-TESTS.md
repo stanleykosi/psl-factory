@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 18 December 2026 · Finance lines start from the QuickBooks read and register files (API 1.145.0)
+
+Local PostgreSQL 16, mocked QuickBooks reply and model only: `tests.test_finance_month_books` (13), plus the Finance month hub, stations, ledger, PPE, schedules, report ledger and bid reader suites, `test_factory_api`; full vitest under TZ=UTC, tsc and eslint. See the PR for counts.
+
 ## 18 December 2026 · Three and four simultaneous pushes
 
 GitHub Actions, distinct push events on temporary refs, Finance migration 0103 from efc259072. Each branch ran both workflows with the branch trigger expanded only in the benchmark. Seconds include queues from workflow creation to completion. End-to-end time uses the later check per branch. Compare with the original 2,299s baseline (50038311744). Target ≤459.8s. These timings exclude Railway deployment.

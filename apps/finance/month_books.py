@@ -1,0 +1,398 @@
+"""Chidi's starting records for the Finance station lines, made from the month's QuickBooks read (design engineer, 18 Dec 2026).
+
+The month's books are read once (apps/finance/report_ledger.obtain stores a ReportLedgerReading at the organisation home). From that stored
+read, never a new call to QuickBooks, Chidi makes the records the monthly hub's lines start from, each through the line's own validator and
+service:
+
+- a private copy of the read (`qbo_month_read`): the accounts, their balances and the month's sales lines as QuickBooks returned them;
+- the ledger reading (`ledger_source`, the shape `apps.finance.ledger.SOURCE` checks) for the ledger line;
+- the account mapping (a `FinanceRun` of kind `mapping`, from the trial balance through `analysis.capture_source` and `map_source`) and
+  the income detail (`income_detail`, the shape `apps.finance.schedules.DETAIL` checks) for the schedules line.
+
+Every record names its origin ("Read from QuickBooks by Chidi", the read's id and when it was checked) in its evidence source. One read makes
+one record of each kind; a newer read makes a new version. A value the read does not give stays unknown (null, or an empty amount the import
+marks "Unknown amount; not zero"), never 0. Values the read cannot give (which company the rules name, the QuickBooks user and Finance
+treatment of the ledger checks, the income report line and units) come only from PSL's own active rules; when a rule is missing or does not
+name one value, the record is not made and the hub says what to set. Nothing is written to QuickBooks.
+"""
+import csv
+import hashlib
+import io
+import json
+import re
+from collections import defaultdict
+from datetime import datetime
+from decimal import Decimal
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from apps.core.models import Evidence
+from apps.core.services import add_evidence, event
+from apps.documents.contracts import validate
+from apps.policy.services import reference_values, resolve
+
+from . import report_ledger
+from .models import FinanceRun, FinancialImport
+
+ORIGIN = 'chidi:quickbooks-read:'
+READ_KIND = 'qbo_month_read'
+PROTOCOL = 'finance-quickbooks-month/v1'
+SETUP = '/setup/rules'
+HELD = 'finance.month_books_held'
+INPUT_KEY = 'quickbooks-month-read'
+FEED = 'quickbooks-trial-balance'
+MAJOR = 'major_currency'
+LEDGER_RULES = 'F01.verification_rules'
+INCOME_RULES = 'F12.detail_rules'
+MAPS = 'D06.account_bu_maps'
+CONVENTION = 'D06.unit_sign_currency_period'
+KEY = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')
+MAX_ROWS = 100
+
+
+class Held(Exception):
+    """A record Chidi cannot make yet: the plain things to set or confirm, each (title, text)."""
+
+    def __init__(self, *items):
+        super().__init__('; '.join(text for _, text in items))
+        self.items = list(items)
+
+
+def month_label(period):
+    from .report_calculations import period_start
+    return period_start(period).strftime('%B %Y')
+
+
+# --- the stored read ----------------------------------------------------------------------------------------------------------------------
+
+def current(actor, case, period):
+    """(connection settings, the usable stored company read) for the month, or None. Only a Finance Lead at the organisation home reads it."""
+    found = report_ledger.inspect_current(actor, case, period, 'accounts')
+    if not found:
+        return None
+    cfg, tag, read = found
+    if not read or not report_ledger.usable(read, tag) or read.payload.get('lane') != 'company':
+        return None
+    return cfg, read
+
+
+def origin(read):
+    return f'{ORIGIN}{read.pk}:{read.created_at.isoformat()}'
+
+
+def made_by_chidi(evidence):
+    return evidence.source.startswith(ORIGIN)
+
+
+def checked_at(evidence):
+    """When the read behind one of Chidi's records was checked, from the record's own origin."""
+    try:
+        return datetime.fromisoformat(evidence.source[len(ORIGIN):].split(':', 1)[1])
+    except (IndexError, ValueError):
+        return evidence.created_at
+
+
+def label(evidence):
+    return 'Read from QuickBooks by Chidi, ' + timezone.localtime(checked_at(evidence)).strftime('%-d %b %H:%M')
+
+
+def _made(case, kind, read):
+    return Evidence.objects.filter(case=case, kind=kind, source=origin(read)).order_by('-pk').first()
+
+
+def account_key(account):
+    """The account as the import and the account maps name it: its QuickBooks number when that number is unique, else its QuickBooks id."""
+    number = account.get('number') or ''
+    return number if account.get('unique') and KEY.fullmatch(number) else f'qbo-{account["id"]}'
+
+
+def reading_body(cfg, read):
+    data = read.payload
+    sales = data.get('sales')
+    return {
+        'protocol': PROTOCOL, 'provider': 'quickbooks', 'realm': cfg['realm'], 'reading_id': read.pk, 'checked_at': read.created_at.isoformat(),
+        'period': read.period, 'start': data['start'], 'through': data['through'], 'complete': bool(data['complete']),
+        'accounts': [{'id': a['id'], 'key': account_key(a), 'number': a['number'], 'name': a['name'], 'type': a['type'],
+                      'opening': a['opening'], 'closing': a['closing'], 'journal': a.get('journal')} for a in data['accounts']],
+        'counts': data['counts'], 'issues': data['issues'],
+        # None: the sales lines were not read (unknown); []: QuickBooks has no posted sales lines in the month.
+        'sales': None if sales is None else [s for s in sales if s['date'][:7] == read.period],
+    }
+
+
+def reading(actor, case, cfg, read):
+    """Chidi's private copy of the read (one per read)."""
+    made = _made(case, READ_KIND, read)
+    if made:
+        return made
+    body = json.dumps(reading_body(cfg, read), sort_keys=True)
+    if len(body) > 100000:
+        raise Held(('The read of the books', 'The month’s books are too large for Chidi to keep as one record. Add the records by hand.'))
+    return add_evidence(actor, case.pk, READ_KIND, body, origin(read))
+
+
+# --- PSL's own rules the records need -----------------------------------------------------------------------------------------------------
+
+def _rule(case, component):
+    resolved = resolve(component, case)
+    return reference_values(resolved.configuration) if resolved.status == 'ACTIVE' else None
+
+
+def ledger_settings(case, cfg):
+    """The ledger check rules' company, QuickBooks user and Finance treatment, or Held naming what to set."""
+    values = _rule(case, LEDGER_RULES)
+    where = 'Set them in Setup › Finance rules › Ledger sources.'
+    if not values:
+        raise Held(('The ledger check rules', 'Which QuickBooks company, QuickBooks user and Finance treatment the ledger checks use. ' + where))
+    rules = values[0]
+    items = []
+    if rules['provider'] != 'quickbooks' or rules['realm'] != cfg['realm']:
+        items.append(('The QuickBooks company', 'The ledger check rules name a different company from the connected QuickBooks company. ' + where))
+    if len(rules['incumbent_user_references']) != 1:
+        items.append(('The QuickBooks user', 'The ledger check rules must name the one QuickBooks user whose postings are checked. ' + where))
+    if len(rules['treatment_evidence_ids']) != 1:
+        items.append(('The Finance treatment', 'The ledger check rules must name the one Finance treatment the checks use. ' + where))
+    if items:
+        raise Held(*items)
+    return rules
+
+
+def mapping_settings(case, period):
+    """(the company the account maps name for the month, those maps), or Held naming what to set."""
+    where = 'Set them in Setup › Finance rules › Management accounts.'
+    convention, maps = _rule(case, CONVENTION), _rule(case, MAPS)
+    if not convention or not maps or not _rule(case, 'D06.source_schema_ref'):
+        raise Held(('The account maps', 'Which report line and business unit each account belongs to, and the month and units they apply to. ' + where))
+    convention = convention[0]
+    if convention['period'] != period or convention['currency'] != 'NGN' or convention['unit'] != MAJOR:
+        raise Held(('The account map month', f'The account mapping rules are set for {convention["period"]} in {convention["currency"]}, '
+                    f'not {month_label(period)} in naira. ' + where))
+    effective = [m for m in maps if m['from_period'] <= period <= m['to_period']]
+    entities = {m['entity'] for m in effective}
+    if len(entities) != 1:
+        raise Held(('The company of the account maps', f'The account maps for {month_label(period)} must name one company. ' + where))
+    return entities.pop(), effective
+
+
+def income_settings(case, period, entity):
+    where = 'Set them in Setup › Finance rules › Income schedules.'
+    values = _rule(case, INCOME_RULES)
+    if not values:
+        raise Held(('The income detail rules', 'Which report line the income detail explains, for which month and in which units. ' + where))
+    rule = values[0]
+    if rule['period'] != period or rule['entity'] != entity or rule['currency'] != 'NGN':
+        raise Held(('The income detail month', f'The income detail rules are not set for {month_label(period)} in naira for this company. ' + where))
+    if rule['source_unit'] != MAJOR or rule['target_unit'] != MAJOR:
+        raise Held(('The income detail units', 'The income detail rules use another unit. Chidi does not convert the amounts QuickBooks gives. ' + where))
+    return rule
+
+
+# --- the records --------------------------------------------------------------------------------------------------------------------------
+
+def ledger_body(case, cfg, read, copy):
+    from . import ledger
+    rules = ledger_settings(case, cfg)
+    data = read.payload
+    body = {'provider': 'quickbooks', 'realm': cfg['realm'], 'entity': rules['entity'], 'source_reference': f'quickbooks-month-{read.period}',
+            'transaction_date': data['through'], 'accounting_period': read.period, 'treatment_evidence_id': rules['treatment_evidence_ids'][0],
+            'incumbent_user_reference': rules['incumbent_user_references'][0], 'posting_evidence_id': copy.pk,
+            # QuickBooks gives no single posting for a month, so there is no target to name; the person checking names it.
+            'target_reference': None, 'outcome': 'reported_posted' if data['complete'] else 'uncertain', 'provenance': []}
+    validate(ledger.SOURCE, body)
+    if not Evidence.objects.filter(case=case, pk=body['treatment_evidence_id']).exists():
+        raise Held(('The Finance treatment', 'The Finance treatment the ledger check rules name is not in this workspace. '
+                    'Set it in Setup › Finance rules › Ledger sources.'))
+    return body
+
+
+def ledger_source(actor, case, cfg, read):
+    made = _made(case, 'ledger_source', read)
+    if made:
+        return made
+    copy = reading(actor, case, cfg, read)
+    body = ledger_body(case, cfg, read, copy)
+    return add_evidence(actor, case.pk, 'ledger_source', json.dumps(body, sort_keys=True), origin(read))
+
+
+def trial_balance_csv(read):
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator='\n')
+    writer.writerow(['account', 'amount', 'currency', 'period'])
+    for account in read.payload['accounts']:
+        # An account QuickBooks gives no closing balance for is left empty: the import records it as an unknown amount, not zero.
+        writer.writerow([account_key(account), account['closing'] or '', 'NGN', read.period])
+    return out.getvalue()
+
+
+def _source_units(actor, case, batch):
+    from .source_units import evidence_identity
+    body = {'schema': 'finance-source-unit-assertion/v1', 'batch_id': batch.pk, 'source_sha256': batch.source_sha256,
+            'input_key': INPUT_KEY, 'feed': FEED, 'unit': MAJOR}
+    proof = add_evidence(actor, case.pk, 'finance_source_unit', json.dumps(body, sort_keys=True), evidence_identity(batch.pk, INPUT_KEY, FEED))
+    return {'schema': 'finance-source-units/v1', 'batch': {'id': batch.pk, 'sha256': batch.source_sha256}, 'input_key': INPUT_KEY,
+            'declarations': [{'feed': FEED, 'unit': MAJOR, 'evidence': {'id': proof.pk, 'version': proof.version, 'sha256': proof.sha256}}]}
+
+
+def mapping(actor, case, read):
+    """The month's account mapping drafted from the trial balance through the mapping service; unmapped accounts stay unmapped."""
+    from . import analysis
+    from .services import capture_import
+    period = read.period
+    runs = FinanceRun.objects.filter(case=case, kind='mapping', source__batch__evidence__source=origin(read)).order_by('-pk')
+    if runs.exists():
+        return runs.first()
+    entity, _ = mapping_settings(case, period)
+    text = trial_balance_csv(read)
+    batch = FinancialImport.objects.filter(case=case, evidence__kind='financial_input', evidence__source__startswith=ORIGIN,
+                                           source_sha256=hashlib.sha256(text.encode()).hexdigest()).first()
+    if batch is not None:
+        # The same trial balance read again: the mapping already drafted from it stands.
+        run = FinanceRun.objects.filter(case=case, kind='mapping', source__batch=batch).order_by('-pk').first()
+        if run is not None:
+            return run
+    else:
+        raw = add_evidence(actor, case.pk, 'financial_input', text, origin(read))
+        case.refresh_from_db(fields=['revision'])
+        batch = capture_import(actor, case.pk, raw.pk, case.revision)
+    units = _source_units(actor, case, batch)
+    context = add_evidence(actor, case.pk, 'finance_source', json.dumps({
+        'protocol': PROTOCOL, 'reading_id': read.pk, 'checked_at': read.created_at.isoformat(), 'through': read.payload['through'],
+        'basis': 'accrual', 'statement': 'QuickBooks trial balance, accrual basis, in naira'}, sort_keys=True), origin(read))
+    case.refresh_from_db(fields=['revision'])
+    # The adapter accepts a trial balance only when its debit and credit totals agree, so the signed closing amounts add up to exactly 0.
+    source = analysis.capture_source(actor, case.pk, batch.pk, entity, 'accrual', read.created_at,
+                                     'complete' if read.payload['complete'] else 'partial', '0', context.pk, case.revision, unit_declaration=units)
+    case.refresh_from_db(fields=['revision'])
+    return analysis.map_source(actor, case.pk, source.pk, [], case.revision)
+
+
+def income_body(case, read, copy, entity):
+    _, maps = mapping_settings(case, read.period)
+    rule = income_settings(case, read.period, entity)
+    sales = json.loads(copy.body)['sales']
+    label = month_label(read.period)
+    if sales is None:
+        raise Held(('The sales lines', f'Chidi could not read the sales lines from QuickBooks for {label}. Read the books again or add the income detail.'))
+    keys = {a['id']: account_key(a) for a in read.payload['accounts']}
+    mapped = {m['account'] for m in maps if m['report_line'] == rule['report_line']}
+    lines = [s for s in sales if keys.get(s['account'], f'qbo-{s["account"]}') in mapped]
+    if not lines:
+        raise Held(('The sales accounts', f'No account with posted sales in {label} is mapped to {rule["report_line"]}. Finance to confirm the account maps.'))
+
+    def row(key, accounts, amount):
+        # Sales lines are credit-positive; the mapping keeps the books' debit-positive signs, so a sale is negative here as it is there.
+        return {'key': key, 'relationship': 'disaggregation', 'amount': format(-amount, '.2f'), 'unit': rule['target_unit'],
+                'source_accounts': accounts, 'evidence_id': copy.pk, 'duplicate_state': 'already_represented',
+                'duplicate_resolution_evidence_id': None, 'adjustment_lines': []}
+
+    if len(lines) <= MAX_ROWS:
+        rows = [row(s['ref'], [keys.get(s['account'], f'qbo-{s["account"]}')], Decimal(s['amount'])) for s in lines]
+    else:
+        totals = defaultdict(Decimal)
+        for s in lines:
+            totals[keys.get(s['account'], f'qbo-{s["account"]}')] += Decimal(s['amount'])
+        if len(totals) > MAX_ROWS:
+            raise Held(('The income detail', f'{label} has more sales accounts than one income detail holds. Add the income detail by hand.'))
+        rows = [row(f'{account}-{read.period}', [account], amount) for account, amount in sorted(totals.items())]
+    body = {'entity': entity, 'period': read.period, 'currency': 'NGN', 'report_line': rule['report_line'], 'source_unit': MAJOR,
+            'target_unit': rule['target_unit'], 'rows': rows}
+    from .schedules import DETAIL
+    validate(DETAIL, body)
+    return body
+
+
+def income_detail(actor, case, cfg, read):
+    made = _made(case, 'income_detail', read)
+    if made:
+        return made
+    entity, _ = mapping_settings(case, read.period)
+    copy = reading(actor, case, cfg, read)
+    body = income_body(case, read, copy, entity)
+    return add_evidence(actor, case.pk, 'income_detail', json.dumps(body, sort_keys=True), origin(read))
+
+
+# --- what the hub offers and does ---------------------------------------------------------------------------------------------------------
+
+KEYS = ('ledger', 'schedules')
+
+
+def offer(actor, case, period, key):
+    """Read only: None when there is no usable read of the month's books; else {'ready': True} or {'ready': False, 'items': [...]}."""
+    if key not in KEYS:
+        return None
+    found = current(actor, case, period)
+    if not found:
+        return None
+    cfg, read = found
+    try:
+        if key == 'ledger':
+            ledger_settings(case, cfg)
+        else:
+            entity, maps = mapping_settings(case, period)
+            if read.payload.get('sales') is None:
+                raise Held(('The sales lines', f'Chidi could not read the sales lines from QuickBooks for {month_label(period)}. '
+                            'Read the books again or add the income detail.'))
+            income_settings(case, period, entity)
+    except Held as held:
+        return {'ready': False, 'items': held.items, 'read': read}
+    return {'ready': True, 'items': [], 'read': read}
+
+
+def prepare(actor, case, period, key):
+    """Make the records the line starts from for the month's stored read. Idempotent; Held says what is missing."""
+    if key not in KEYS:
+        raise ValidationError('Chidi does not prepare this from the books.')
+    found = current(actor, case, period)
+    if not found:
+        raise ValidationError(f'Chidi has not read the books for {month_label(period)} yet. Prepare a report to read them.')
+    cfg, read = found
+    with transaction.atomic():
+        if key == 'ledger':
+            return {'ledger_source': ledger_source(actor, case, cfg, read)}
+        run = mapping(actor, case, read)
+        return {'mapping': run, 'income_detail': income_detail(actor, case, cfg, read)}
+
+
+def after_read(actor, case, period):
+    """When a month's read completes: make every record the read can give now, and note (never raise) the ones that wait for a rule."""
+    for key in KEYS:
+        try:
+            prepare(actor, case, period, key)
+        except Held as held:
+            event(actor, case, HELD, period=period, input=key, items=[title for title, _ in held.items])
+        except (ValidationError, PermissionDenied) as exc:
+            event(actor, case, HELD, period=period, input=key, items=[], error=type(exc).__name__)
+
+
+def unconfirmed(case, run):
+    """The month's mapping still needs Finance to confirm its source (the mapping service's own source review)."""
+    from . import analysis
+    return not analysis.current_review(case, 'source', source=run.source)['valid']
+
+
+def confirm(actor, case, period):
+    """Finance confirms the account mapping through the mapping service's source review, then the mapping is drawn again on it."""
+    from . import analysis
+    run = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').select_related('source').order_by('-pk')[:20]
+                if r.result.get('period') == period), None)
+    if run is None:
+        raise ValidationError(f'There is no account mapping for {month_label(period)} to confirm.')
+    if not unconfirmed(case, run):
+        return run
+    with transaction.atomic():
+        who = actor.get_full_name() or actor.get_username()
+        proof = add_evidence(actor, case.pk, 'finance_review', f'{who} confirmed the account mapping for {month_label(period)} on the monthly '
+                             f'reports page, {timezone.localtime().strftime("%-d %b %Y %H:%M")}.', f'hub-confirm:{period}:{run.pk}')
+        case.refresh_from_db(fields=['revision'])
+        analysis.review(actor, case.pk, 'source', run.source_id, 'Finance', 'approve', proof.pk,
+                        f'Account mapping for {month_label(period)} confirmed on the monthly reports page.', case.revision)
+        case.refresh_from_db(fields=['revision'])
+        return analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
+
+
+def unmapped(run, limit=8):
+    """Accounts the mapping could not place, for Finance to confirm (never a guessed line)."""
+    rows = [r for r in run.result['rows'] if r['origin'] == 'import' and not r['mapping_key']]
+    return rows[:limit], len(rows)

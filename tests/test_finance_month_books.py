@@ -1,0 +1,387 @@
+"""The Finance lines start from Chidi's records of the month's QuickBooks read and from ordinary register files (18 Dec 2026).
+
+Real services and PostgreSQL, the real organisation grant and the real line starts. QuickBooks is never called: the month's read is stored
+as the report preparation stores it (and, once, through `report_ledger.obtain` with the QuickBooks reply replaced). The model that reads a
+register file is replaced by its reply; the file's text is really extracted.
+"""
+import io
+import json
+from datetime import date, timedelta
+from unittest.mock import patch
+
+from django.core.exceptions import PermissionDenied
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from adapters.ledger import SuppliedQuickBooksReadAdapter
+from apps.core.evidence_access import restricted
+from apps.core.models import Case, Evidence
+from apps.finance import intuit_connection as oauth, ledger, month_books, month_hub, ppe, report_ledger
+from apps.finance.models import FinanceRun, FinancialImport, FinanceMonthWork, ScheduleWork
+from apps.finance.report_models import ReportLedgerReading, ReportPreparation
+from apps.policy import organisation_rules
+from apps.policy.ledger_drafts import draft_ledger_policy
+from apps.policy.ledger_validators import RULES
+from apps.policy.operator_drafts import draft_operator_policy
+from apps.policy.services import transition
+from apps.workflows import factory, factory_ledger, factory_ppe
+from apps.workflows.models import FactoryWork
+
+from . import test_intuit_connection as grants
+from .helpers import admit_department, rev
+from .ppe_helpers import fixture as ppe_fixture, review as ppe_review
+from .test_ledger_stations import xlsx
+
+PERIOD = '2026-10'
+LATER = '2026-11'
+TODAY = timezone.localdate()
+
+
+def account(key, number, kind, closing, opening=None):
+    return dict(id=key, name=f'Account {number}', number=number, unique=True, type=kind, opening=opening, closing=closing,
+                monthly=[], journal=None)
+
+
+def sale(ref, day, amount):
+    return dict(ref=ref * 32, date=day, account='1', journal='JE-' + ref, line='1', amount=amount)
+
+
+def books(*, sales=True, complete=True, changed=False):
+    """A month's company read as apps/finance/report_ledger stores it. The bank account has no closing balance in the read."""
+    data = dict(period=PERIOD, lane='company', start='2026-10-01', through='2026-10-31', complete=complete, issues={},
+                counts=dict(trial=4, accounts=5, JournalEntry=3 + changed), accounts=[
+                    account('1', 'sales', 'Income', '-1000.00'), account('2', 'direct_cost', 'Cost of Goods Sold', '200.00'),
+                    account('3', 'asset', 'Fixed Asset', '500.00'), account('4', 'travel', 'Expense', '300.00'),
+                    account('5', 'bank', 'Bank', None, '100.00')])
+    if sales:
+        data['sales'] = [sale('a', '2026-10-05', '600.00'), sale('b', '2026-10-20', '400.00'), sale('c', '2026-09-10', '50.00')]
+    return data
+
+
+def item(hub, key):
+    return next(row for row in hub['inputs'] + hub['reports'] if row['key'] == key)
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class MonthBooksTests(TestCase):
+    def setUp(self):
+        self.f = f = ppe_fixture()
+        self.case = f['case']
+        self.lead, self.member = admit_department(f['actor'], self.case, 'finance-lead', member=True)
+        self.enterContext(patch.dict('os.environ', dict(grants.CFG, PSL_QBO_TENANT=self.case.tenant)))
+        organisation_rules.register(f['actor'], self.case, f['actor'])
+        oauth.IntuitConnection.objects.create(home=self.case, status='connected', configuration=oauth.fingerprint(oauth.options()),
+                                              refresh_until=timezone.now() + timedelta(days=2))
+        self.tag = report_ledger.grant(self.lead, self.case)[2]
+        for definition, component, kinds in ((factory_ppe.DEFINITION, 'OPS.factory_ppe_execution', ['ppe_register']),
+                                             (factory_ledger.DEFINITION, 'OPS.factory_ledger_execution', [factory_ledger.KIND])):
+            value = {'definition': definition, 'max_steps': 40, 'max_tokens': 50000, 'tokens_per_call': 100, 'max_children': 100, 'max_depth': 3,
+                     'lease_seconds': 30, 'max_age_seconds': 86400, 'required_evidence_kinds': kinds, 'information_resolver_id': None,
+                     'executor_id': None, 'review_role': None, 'provider': 'synthetic_factory_v1', 'enabled': True}
+            policy = draft_operator_policy(f['actor'], self.case.pk, component, value, f['e']['policy_decision'].pk, timezone.now() - timedelta(seconds=1))
+            transition(f['actor'], policy.pk, 'validated')
+            transition(f['actor'], policy.pk, 'active')
+
+    # --- helpers --------------------------------------------------------------------------------------------------------------------------
+
+    def read(self, data=None):
+        data = data or books()
+        return ReportLedgerReading.objects.create(case=self.case, actor=self.lead, period=PERIOD, lane='company', grant=self.tag, payload=data,
+                                                  fingerprint=report_ledger.fingerprint(self.case, PERIOD, 'company', self.tag, data))
+
+    def ledger_rules(self):
+        f = self.f
+        rules = {'entity': 'synthetic-company', 'realm': grants.CFG['PSL_QBO_REALM_ID'], 'provider': 'quickbooks', 'mode': 'supplied_read_only',
+                 'max_age_seconds': 3600, 'evidence_kind': 'quickbooks_verification', 'treatment_evidence_ids': [f['e']['policy_decision'].pk],
+                 'incumbent_user_references': ['psl-finance-qbo']}
+        p = draft_ledger_policy(f['actor'], self.case.pk, RULES, rules, f['e']['policy_decision'].pk, timezone.now() - timedelta(seconds=1))
+        transition(f['actor'], p.pk, 'validated')
+        transition(f['actor'], p.pk, 'active')
+
+    def url(self, period=PERIOD):
+        return f'/api/v1/finance/reports/{self.case.pk}/month/{period}'
+
+    def hub(self, user=None, period=PERIOD):
+        self.client.force_login(user or self.lead)
+        response = self.client.get(self.url(period))
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        return response.json()['hub']
+
+    def post(self, tail, user=None, period=PERIOD, **body):
+        self.client.force_login(user or self.lead)
+        return self.client.post(f'{self.url(period)}/hub/{tail}', body, content_type='application/json')
+
+    def chidi(self, kind):
+        return list(Evidence.objects.filter(case=self.case, kind=kind, source__startswith=month_books.ORIGIN).order_by('pk'))
+
+    # --- the ledger ---------------------------------------------------------------------------------------------------------------------
+
+    def test_a_stored_read_offers_the_ledger_and_schedules_from_the_books_without_writing(self):
+        self.ledger_rules()
+        self.read()
+        before = Evidence.objects.count()
+        hub = self.hub()
+        ledger_item, schedules = item(hub, 'ledger'), item(hub, 'schedules')
+        self.assertEqual((ledger_item['action']['kind'], ledger_item['action']['label']), ('start', 'Check the ledger'))
+        self.assertIn('Chidi read the books from QuickBooks', ledger_item['text'])
+        self.assertIsNone(ledger_item['needs'])
+        self.assertEqual((schedules['action']['kind'], schedules['action']['label']), ('prepare', 'Draft the mapping'))
+        self.assertEqual(Evidence.objects.count(), before)   # opening the page writes nothing
+
+    def test_starting_the_ledger_makes_chidis_reading_and_runs_to_its_first_station(self):
+        self.ledger_rules()
+        self.read()
+        started = self.post('ledger/start')
+        self.assertEqual(started.status_code, 200, started.content[:400])
+        work = FactoryWork.objects.get(pk=started.json()['work_id'])
+        self.assertEqual(work.definition, 'finance-ledger/v1')
+        source, = self.chidi('ledger_source')
+        body = SuppliedQuickBooksReadAdapter().source(source, ledger.SOURCE)   # the ledger line's own validator
+        self.assertEqual((body['accounting_period'], body['transaction_date'], body['realm']), (PERIOD, '2026-10-31', '123'))
+        self.assertEqual((body['outcome'], body['target_reference'], body['incumbent_user_reference']), ('reported_posted', None, 'psl-finance-qbo'))
+        copy = Evidence.objects.get(pk=body['posting_evidence_id'])
+        self.assertEqual(copy.kind, month_books.READ_KIND)
+        self.assertTrue(restricted(copy))   # the balances stay with Finance
+        self.assertEqual(json.loads(copy.body)['reading_id'], ReportLedgerReading.objects.get().pk)
+        self.assertTrue(source.source.startswith(month_books.ORIGIN))
+        factory.run_until_wait(work.pk)
+        lineage = factory_ledger.lineage(work)
+        self.assertIsNotNone(lineage, FactoryWork.objects.get(pk=work.pk).finding)
+        self.assertEqual((lineage.evidence_id, lineage.payload), (source.pk, body))
+        shown = item(self.hub(), 'ledger')
+        self.assertEqual((shown['work_id'], shown['station']['name']), (work.pk, 'Check a transaction'))
+        self.assertEqual(FinanceMonthWork.objects.get(input='ledger').work_id, work.pk)
+
+    def test_a_newer_read_is_a_new_version_and_the_same_read_is_never_a_duplicate(self):
+        self.ledger_rules()
+        first = self.read()
+        month_books.prepare(self.lead, self.case, PERIOD, 'ledger')
+        month_books.prepare(self.lead, self.case, PERIOD, 'ledger')
+        self.assertEqual(len(self.chidi('ledger_source')), 1)
+        choice, = month_hub.candidates(self.case, PERIOD, 'ledger')
+        self.assertEqual(choice['by'], 'Chidi')
+        self.assertTrue(choice['title'].startswith('Read from QuickBooks by Chidi, '))
+        second = self.read(books(changed=True))
+        self.assertNotEqual(first.pk, second.pk)
+        month_books.prepare(self.lead, self.case, PERIOD, 'ledger')
+        older, newer = self.chidi('ledger_source')
+        self.assertEqual(newer.version, older.version + 1)
+        self.assertIn(f':{second.pk}:', newer.source)
+        # one record for the month: only the newest version is offered, so nobody has to choose between Chidi's copies
+        choices = month_hub.candidates(self.case, PERIOD, 'ledger')
+        self.assertEqual([c['ref'] for c in choices], [f'e{newer.pk}'])
+        self.assertEqual(month_hub.source_for(self.case, PERIOD, 'ledger')[0]['evidence_id'], newer.pk)
+        # the same trial balance read again keeps the mapping already drafted from it
+        month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
+        runs = FinanceRun.objects.filter(case=self.case, kind='mapping', source__batch__evidence__source__startswith=month_books.ORIGIN).count()
+        month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
+        self.assertEqual(FinanceRun.objects.filter(case=self.case, kind='mapping', source__batch__evidence__source__startswith=month_books.ORIGIN).count(), runs)
+
+    def test_unknown_amounts_stay_unknown(self):
+        self.ledger_rules()
+        self.read(books(complete=False))
+        made = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
+        copy = Evidence.objects.get(kind=month_books.READ_KIND)
+        bank = next(a for a in json.loads(copy.body)['accounts'] if a['number'] == 'bank')
+        self.assertEqual((bank['closing'], bank['opening']), (None, '100.00'))
+        batch = FinancialImport.objects.get(evidence__source__startswith=month_books.ORIGIN)
+        row = next(r for r in batch.rows if r['account'] == 'bank')
+        self.assertIsNone(row['amount'])
+        self.assertIn({'line': row['line'], 'field': 'amount', 'message': 'Unknown amount; not zero'}, batch.findings)
+        mapped = next(r for r in made['mapping'].result['rows'] if r['account'] == 'bank')
+        self.assertIsNone(mapped['amount'])
+        self.assertIn('Unknown or invalid exact source amount; not zero', mapped['findings'])
+        self.assertEqual(made['mapping'].source.completeness, 'partial')   # an open month is not called complete
+        # an open month's ledger reading is uncertain, never "posted"
+        source = month_books.prepare(self.lead, self.case, PERIOD, 'ledger')['ledger_source']
+        self.assertEqual(json.loads(source.body)['outcome'], 'uncertain')
+
+    def test_without_the_ledger_rules_the_hub_says_what_to_set_and_keeps_the_file(self):
+        self.read()
+        shown = item(self.hub(), 'ledger')
+        self.assertEqual(shown['action']['kind'], 'upload')
+        self.assertIn('Chidi has read the books for October 2026', shown['needs']['text'])
+        self.assertEqual(shown['needs']['items'][0]['state'], 'confirm')
+        self.assertEqual(shown['needs']['items'][0]['title'], 'The ledger check rules')
+        self.assertEqual(shown['needs']['where'], {'label': 'Open Setup › Finance rules', 'url': '/setup/rules'})
+        self.assertEqual(shown['needs']['upload']['accept'], ['.json'])
+        self.assertEqual(self.post('ledger/start').status_code, 422)
+        self.assertEqual(self.chidi('ledger_source'), [])
+
+    def test_a_finished_read_makes_the_records_at_once(self):
+        """The hook in report_ledger.obtain: the reply from QuickBooks is replaced; everything after it is real."""
+        self.ledger_rules()
+        job = ReportPreparation.objects.create(actor=self.lead, case=self.case, period=PERIOD, kind='accounts', state='running', revision=1,
+                                               available=timezone.now())
+        with patch('apps.finance.intuit_connection.access_token', return_value='sample-access'), \
+                patch('adapters.quickbooks_close.capture', return_value=books()) as reply:
+            report_ledger.obtain(job)
+        reply.assert_called_once()
+        self.assertEqual(len(self.chidi('ledger_source')), 1)
+        self.assertEqual(len(self.chidi('income_detail')), 1)
+        self.assertTrue(FinanceRun.objects.filter(kind='mapping', source__batch__evidence__source__startswith=month_books.ORIGIN).exists())
+
+    # --- the account mapping and the schedules ------------------------------------------------------------------------------------------
+
+    def test_the_mapping_is_drafted_finance_confirms_it_then_the_schedules_start(self):
+        self.read()
+        prepared = self.post('schedules/prepare')
+        self.assertEqual(prepared.status_code, 200, prepared.content[:400])
+        run = FinanceRun.objects.filter(kind='mapping', source__batch__evidence__source__startswith=month_books.ORIGIN).get()
+        self.assertEqual(run.source.actor_id, self.lead.pk)
+        # anything the account maps do not place stays unmapped, for Finance to confirm; nothing is guessed
+        travel = next(r for r in run.result['rows'] if r['account'] == 'travel')
+        self.assertEqual((travel['mapping_key'], travel['report_line']), (None, None))
+        detail, = self.chidi('income_detail')
+        rows = json.loads(detail.body)['rows']
+        self.assertEqual([(r['amount'], r['source_accounts']) for r in rows], [('-600.00', ['sales']), ('-400.00', ['sales'])])   # October only
+        shown = item(self.hub(), 'schedules')
+        self.assertEqual((shown['action']['kind'], shown['action']['label'], shown['action']['enabled']), ('confirm', 'Confirm the account mapping', False))
+        self.assertIn({'state': 'finance', 'title': 'travel', 'text': 'Not mapped. Finance to confirm.'}, shown['needs']['items'])
+        self.assertEqual(self.post('schedules/start').status_code, 422)
+        self.assertEqual(shown['action']['why'], 'Only a Finance reviewer named in the Finance rules confirms the mapping.')
+        self.assertEqual(self.post('schedules/confirm').status_code, 403)   # the mapping service's own review authority decides
+        self.assertTrue(month_books.unconfirmed(self.case, run))
+        # a Finance reviewer the Finance rules name confirms it through that same review
+        redrawn = month_books.confirm(self.f['reviewer'], self.case, PERIOD)
+        self.assertEqual(redrawn.source_id, run.source_id)
+        self.assertFalse(month_books.unconfirmed(self.case, redrawn))
+        ready = item(self.hub(), 'schedules')
+        self.assertEqual((ready['action']['kind'], ready['action']['label']), ('start', 'Prepare the schedules'))
+        started = self.post('schedules/start')
+        self.assertEqual(started.status_code, 200, started.content[:400])
+        work = FactoryWork.objects.get(pk=started.json()['work_id'])
+        self.assertEqual((work.definition, work.request['kind']), ('finance-schedules/v1', 'income'))
+        intake = json.loads(work.source_head.body)
+        self.assertEqual((intake['evidence_id'], intake['parent_id']), (detail.pk, redrawn.pk))
+
+    # --- the fixed asset register from a file -------------------------------------------------------------------------------------------
+
+    def model(self, reading):
+        self.enterContext(patch.dict('os.environ', {'OPENROUTER_MODEL': 'test-model', 'OPENROUTER_API_KEY': 'test-key'}))
+        return self.enterContext(patch('apps.agents.register_reader.openrouter.completion', return_value=(reading, 'gen', 'test-model')))
+
+    def upload(self, name, data, period=LATER):
+        self.client.force_login(self.lead)
+        return self.client.post(f'{self.url(period)}/hub/ppe/source', {'file': SimpleUploadedFile(name, data)})
+
+    def test_an_excel_register_is_read_into_a_draft_that_finance_confirms_and_someone_else_reviews(self):
+        serial = lambda day: (day - date(1899, 12, 30)).days
+        data = xlsx([['Item', 'Category', 'Cost', 'Date bought', 'Disposed'],
+                     ['Dell laptop', 'IT equipment', 450000, serial(date(2026, 9, 1)), None],
+                     ['Office chairs', 'Furniture', 120000, serial(date(2026, 11, 10)), None],
+                     ['Generator', 'Plant', 'about 2m', serial(date(2026, 8, 1)), None]], dates=(3,))
+        from apps.agents import register_reader
+        text = register_reader.text_of('register.xlsx', data)
+        lines = text.splitlines()
+        sent = self.model({'rows': [
+            {'item': 'Dell laptop', 'category': 'IT equipment', 'cost': '450000', 'bought': '2026-09-01', 'disposed': None, 'quote': lines[1]},
+            {'item': 'Office chairs', 'category': 'Furniture', 'cost': '120000', 'bought': '2026-11-10', 'disposed': None, 'quote': lines[2]},
+            {'item': 'Generator', 'category': 'Plant', 'cost': '2000000', 'bought': '2026-08-01', 'disposed': None, 'quote': lines[3]}]})
+        added = self.upload('register.xlsx', data)
+        self.assertEqual(added.status_code, 201, added.content[:400])
+        self.assertEqual(added.json()['unread'], 1)
+        self.assertIn('2026-11-10', json.loads(sent.call_args.args[2])['document'])   # Excel dates are read as dates
+        register = ScheduleWork.objects.get(pk=int(added.json()['source'][1:]))
+        assets = {a['asset_id']: a for a in register.payload['assets']}
+        self.assertEqual(set(assets), {'dell-laptop', 'office-chairs'})
+        self.assertEqual((assets['dell-laptop']['opening_cost'], assets['dell-laptop']['opening_accumulated']), ('450000', None))
+        self.assertEqual([(e['kind'], e['asset_id'], e['cost_delta']) for e in register.payload['events']], [('addition', 'office-chairs', '120000')])
+        # depreciation is never read or set: PSL confirms it
+        self.assertTrue(all(a[k] is None for a in assets.values() for k in ('life', 'residual', 'fraction')))
+        self.assertEqual(register.payload['completeness'], 'partial')
+        shown = item(self.hub(period=LATER), 'ppe')
+        self.assertEqual(shown['action']['kind'], 'start')
+        self.assertEqual(shown['reading']['read'], 2)
+        self.assertEqual(shown['reading']['unread'], [{'row': 3, 'text': lines[3], 'reason': 'The cost is not clear.'}])
+        # Finance confirms Chidi's draft at the Register station; a second person reviews it
+        started = self.post('ppe/start', period=LATER)
+        self.assertEqual(started.status_code, 200, started.content[:400])
+        work = FactoryWork.objects.get(pk=started.json()['work_id'])
+        factory.run_until_wait(work.pk)
+        self.assertEqual(item(self.hub(period=LATER), 'ppe')['station']['name'], 'Register')
+        self.client.force_login(self.lead)
+        read = self.client.get(f'/api/v1/work/{work.pk}/ppe-stations').json()
+        sent = self.client.post(f'/api/v1/work/{work.pk}/station-record', {'station': 'register', 'expected_revision': read['expected_revision'],
+                                'case_revision': read['case_revision']}, content_type='application/json')
+        self.assertEqual(sent.status_code, 200, sent.content[:300])
+        with self.assertRaises(PermissionDenied):
+            ppe.review(self.lead, self.case.pk, register.pk, 'register', 'approve', self.f['e']['finance_review'].pk, 'My own check', rev(self.case))
+        reviewed = ppe_review(self.f, register, 'register')
+        self.assertNotEqual(reviewed.actor_id, register.actor_id)
+        self.assertEqual(reviewed.verdict, 'approve')
+
+    def test_a_pdf_register_is_read_and_an_unclear_row_is_listed_not_guessed(self):
+        from reportlab.pdfgen.canvas import Canvas
+        from apps.agents import register_reader
+        out = io.BytesIO()
+        canvas = Canvas(out)
+        for n, line in enumerate(['Fixed asset register, November 2026', 'Projector | AV equipment | 85,000 | 12 Nov 2026',
+                                  'Printer | Office equipment | 60,000 | 03/11/2026']):
+            canvas.drawString(72, 760 - 20 * n, line)
+        canvas.save()
+        data = out.getvalue()
+        lines = register_reader.text_of('register.pdf', data).splitlines()
+        projector, printer = (next(line for line in lines if word in line) for word in ('Projector', 'Printer'))
+        self.model({'rows': [
+            {'item': 'Projector', 'category': 'AV equipment', 'cost': '85000', 'bought': '2026-11-12', 'disposed': None, 'quote': projector},
+            {'item': 'Printer', 'category': 'Office equipment', 'cost': '60000', 'bought': '2026-11-03', 'disposed': None, 'quote': printer},
+            {'item': 'Scanner', 'category': 'Office equipment', 'cost': '40000', 'bought': '2026-11-04', 'disposed': None, 'quote': 'Scanner | 40,000'}]})
+        added = self.upload('register.pdf', data)
+        self.assertEqual(added.status_code, 201, added.content[:400])
+        register = ScheduleWork.objects.get(pk=int(added.json()['source'][1:]))
+        self.assertEqual([a['asset_id'] for a in register.payload['assets']], ['projector'])
+        self.assertEqual(register.payload['assets'][0]['category'], 'av-equipment')
+        reading = item(self.hub(period=LATER), 'ppe')['reading']
+        self.assertEqual([(u['row'], u['reason']) for u in reading['unread']], [
+            (2, 'The date bought could be read either way round (day and month).'), (3, 'Chidi could not find this row in the file.')])
+
+    def test_a_register_file_needs_the_register_rules_and_a_readable_row(self):
+        self.model({'rows': [{'item': 'Desk', 'category': 'Furniture', 'cost': 'n/a', 'bought': '2026-11-02', 'disposed': None, 'quote': 'Desk,Furniture,n/a,2026-11-02'}]})
+        refused = self.upload('register.csv', b'Item,Category,Cost,Date bought\nDesk,Furniture,n/a,2026-11-02\n')
+        self.assertEqual(refused.status_code, 422)
+        self.assertIn('could not read any asset', refused.content.decode())
+        self.assertFalse(ScheduleWork.objects.filter(reference=f'asset-register-{LATER}').exists())
+        self.assertEqual(self.upload('register.docx', b'not a register').status_code, 422)
+
+    # --- who may do it ------------------------------------------------------------------------------------------------------------------
+
+    def test_a_pmo_member_cannot_trigger_any_of_it(self):
+        from apps.identity import staff, teams
+        self.ledger_rules()
+        self.read()
+        team = teams.create_team(self.f['actor'], self.case.pk, 'pmo-lead', 'Books check pmo')
+        _, token = staff.invite_person(self.f['actor'], self.case.pk, 'books-pmo', 'books-pmo', 'books-pmo@example.invalid', rev(self.case),
+                                      role='pmo-lead', mode='lead', team_id=team.pk)
+        pmo = staff.accept(token, 'synthetic-department-password')
+        before = Evidence.objects.count()
+        self.client.force_login(pmo)
+        self.assertEqual(self.client.get(self.url()).status_code, 404)
+        for tail in ('ledger/start', 'schedules/prepare', 'schedules/confirm'):
+            self.assertEqual(self.post(tail, pmo).status_code, 404, tail)
+        self.assertEqual(self.client.post(f'{self.url(LATER)}/hub/ppe/source', {'file': SimpleUploadedFile('r.csv', b'Item\n')}).status_code, 404)
+        self.assertIsNone(month_books.offer(pmo, self.case, PERIOD, 'ledger'))
+        self.assertEqual(Evidence.objects.count(), before)
+
+    # --- the smaller fixes --------------------------------------------------------------------------------------------------------------
+
+    def test_the_page_opens_on_the_organisation_and_workspace_names_are_distinct(self):
+        for title in ('Aardvark app', 'Ogun Fresh Farms · order and delivery app', 'Ogun Fresh Farms · order and delivery app'):
+            Case.objects.create(kind='project', title=title, tenant=self.case.tenant, synthetic=True)
+        self.client.force_login(self.lead)
+        spaces = self.client.get('/api/v1/finance/reports').json()['finance']
+        self.assertEqual(spaces[0]['id'], str(self.case.pk))   # the organisation's own workspace, before any project
+        names = [s['name'] for s in spaces]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(sum(n.startswith('Ogun Fresh Farms · order and delivery app') for n in names), 2)
+
+    def test_a_waiting_report_names_what_it_waits_for(self):
+        ready = {key: False for key in month_hub.INPUTS}
+        waiting = month_hub.report_item(self.lead, self.case, PERIOD, 'accounts', ready, {}, [{'kind': 'accounts', 'state': 'waiting', 'revision': 1}])
+        self.assertEqual(waiting['text'], 'Waiting for the ledger checks and the fixed asset schedule and the schedules.')
+        self.assertEqual(waiting['holds'], ['Ledger checks', 'Fixed asset schedule', 'Schedules'])
+        running = month_hub.report_item(self.lead, self.case, PERIOD, 'accounts', ready, {}, [{'kind': 'accounts', 'state': 'running', 'revision': 1}])
+        self.assertEqual(running['text'], 'Chidi is preparing this from the available records.')
+        done = month_hub.report_item(self.lead, self.case, PERIOD, 'receivables', ready, {}, [{'kind': 'receivables', 'state': 'waiting', 'revision': 1}])
+        self.assertEqual(done['text'], 'Waiting for the records Chidi asked for.')

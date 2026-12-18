@@ -1,5 +1,9 @@
 # Build progress log
 
+## 18 December 2026 · Finance lines start from the QuickBooks read and register files (API 1.145.0)
+
+Branch `fix/finance-inputs-from-quickbooks`. New `apps/finance/month_books.py` (records from the stored read; runs after a company read completes in `report_ledger.obtain`, and on Start/Draft the mapping), `apps/agents/register_reader.py` (model reads register rows with quotes; costs and dates are checked against the quote, ambiguous day/month dates are refused), `apps/finance/register_file.py` (draft `ppe_register` through `ppe.capture`). Hub: new `POST .../hub/{key}/prepare` and `.../confirm`, `reading` on each item, register upload accepts .xlsx/.csv/.pdf/.json, `unread` in the upload reply. Finance options list the organisation first with distinct names. Report rows: "Waiting for the …" while waiting, "Chidi is preparing this …" only while queued or running. `DateRangeField`/`DateRangePanel` gain `past` (Overview revenue).
+
 ## 18 December 2026 · Concurrent checks
 
 Replayed migration 0103 through simultaneous GitHub push events. Distributed spare slots across three changes, reduced repeated permission and reference lookups and isolated the clean-install registry cache. Kept two workflow workers alongside migration verification after comparing three four-way schedules. All three simultaneous migration pushes passed within 7m13s. Four passed in 5m58s–8m33s, averaging 7m28.5s. The 80% reduction against 38m19s holds for three and for the four-way mean. Two of four exceeded 7m39s.

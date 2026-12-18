@@ -4,6 +4,7 @@ The application already owns one protected Intuit grant per organisation.
 A report can use it only at that organisation's home, in a Finance Lead's
 own scope. Reading the books does not approve a mapping or change an input.
 """
+import logging
 from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -20,6 +21,7 @@ from . import intuit_connection as conn, ledger_layout, ledger_schedules as sche
 from .report_calculations import money
 from .report_models import ReportLedgerLayout, ReportLedgerReading, ReportLedgerSource, ReportPreparation
 
+logger = logging.getLogger(__name__)
 LANES = dict(accounts='company', units='company', receivables='receivables', forecast='forecast')
 ERRORS = {
     'reconnect':'Ask an Admin to reconnect the company, then refresh the books.',
@@ -146,6 +148,13 @@ def obtain(job):
         event(job.actor,home,'finance.ledger_read_failed' if 'error' in result else 'finance.ledger_read',
               report=job.kind,period=job.period,reading=read.pk,signature=signature,
               through=result.get('through'),error=result.get('error'))
+    if lane == 'company' and 'error' not in result:
+        # 18 Dec 2026: Chidi makes the month's starting records for the Finance lines from this read. They never stop the report.
+        from . import month_books
+        try:
+            month_books.after_read(job.actor,home,job.period)
+        except Exception:  # noqa: BLE001 - the report preparation that read the books goes on; the hub offers the records again
+            logger.warning('Starting records from read %s were not made',read.pk,exc_info=True)
 
 
 def import_template(actor, case, file):

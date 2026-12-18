@@ -17,6 +17,9 @@ import {
 
 type Pair = { value: string | null; previous: string | null };
 
+/** Revenue is past data: the custom range never reaches a day after today (18 Dec 2026). */
+const FUTURE = 'Revenue can’t be in the future';
+
 /** The inline change: a solid triangle (down for a fall) and the percentage, with the earlier figure on hover. */
 function ChangeMark({ figure, name, days, size }: { figure: Pair | undefined; name: FigureKey; days: number; size: number }) {
   const change = changeOf(figure);
@@ -67,10 +70,11 @@ export function PeriodPicker({ period, from, to }: { period: PeriodKey; from?: s
           ),
         )}
       </div>
-      {period === 'custom' && <DateRangeField hideLabel label="Custom dates" value={range} onChange={show} fieldClassName="ov-custom" />}
+      {period === 'custom' && <DateRangeField hideLabel label="Custom dates" value={range} onChange={show} fieldClassName="ov-custom" past={FUTURE} />}
       {open && (
         <DateRangePanel
           end
+          past={FUTURE}
           value={range}
           onApply={show}
           onClear={() => show({ from: '', to: '' })}

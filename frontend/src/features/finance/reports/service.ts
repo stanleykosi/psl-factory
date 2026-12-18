@@ -22,6 +22,12 @@ export const hubSource = (case_id: string, period: string, key: HubKey, file: Fi
   return call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/source', {
     params: { path: { case_id, period, key }, ...csrfHeader }, body: { file: '' }, bodySerializer: () => form }));
 };
+/** Chidi makes the input's starting records from the month's stored accounting read. */
+export const hubPrepare = (case_id: string, period: string, key: HubKey) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/prepare', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
+/** Finance confirms the account mapping Chidi drafted (the mapping service's own source review). */
+export const hubConfirm = (case_id: string, period: string, key: HubKey) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/confirm', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
 export const hubRemind = (case_id: string, period: string, key: HubKey) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/remind', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
 export type Report = Awaited<ReturnType<typeof report>>;

@@ -4,7 +4,7 @@ from django.db.models.expressions import RawSQL
 PLANNING_PRIVATE=['planning_packet','planning_prd_alignment','planning_scope_alignment','planning_contract_comparison','planning_readiness','planning_department_review']
 INVOICE_MILESTONE_PROOF = 'invoice_milestone_proof'
 CLIENT_WORKSPACE_LINK_PROOF = 'client_workspace_link'
-PRIVATE=['qbo_native_intent','qbo_native_observation','template_current_source','ledger_source','quickbooks_verification','ledger_resolution','ledger_resolution_review','approval_source','approval_observation','migration_proof','d03_source','issue_message_receipt','rfp_estimate_receipt',INVOICE_MILESTONE_PROOF]+PLANNING_PRIVATE
+PRIVATE=['qbo_native_intent','qbo_native_observation','qbo_month_read','template_current_source','ledger_source','quickbooks_verification','ledger_resolution','ledger_resolution_review','approval_source','approval_observation','migration_proof','d03_source','issue_message_receipt','rfp_estimate_receipt',INVOICE_MILESTONE_PROOF]+PLANNING_PRIVATE
 PRIVATE_PREFIXES=('d03_control_','p14_','ops_','integration_','agent_private_','coverage_','usage_intake_','payment_reminder_','role_work_')
 PRIVATE.append(CLIENT_WORKSPACE_LINK_PROOF)
 CONFIRMED_CHANGE_SOURCE='psl:p56-confirmed-request/v1'

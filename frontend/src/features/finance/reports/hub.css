@@ -68,3 +68,5 @@
 .mh-before dd.mh-now {color:var(--ink);font-weight:600}
 .mh-head-main {display:grid;gap:6px}
 .mh-body>.psl-reason {display:block;padding:0 16px 8px;margin-top:-8px}
+.mh .mh-reading .mh-small,.mh .mh-reading .mh-label {margin:8px 0 4px;padding:0}
+.mh .mh-reading .mh-needs li {padding:8px 0}
