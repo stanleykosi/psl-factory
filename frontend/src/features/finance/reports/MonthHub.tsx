@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { Button, buttonClass, Callout, FileUpload, type FileState, Icon, Panel, RadioGroup, Tag, type TagTone, useToastWhen } from '@/components';
 
 import type { Change } from './seen';
-import { hubRemind, hubSource, hubStart, errorText, type Month } from './service';
+import { hubConfirm, hubPrepare, hubRemind, hubSource, hubStart, errorText, type Month } from './service';
 import './hub.css';
 
 type Hub = NonNullable<Month['hub']>;
@@ -48,11 +48,16 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     reload();
     router.push(result.url);
   }
-  // A file added here becomes the month's source; when it is then the only one, the line starts from it at once.
+  // A file added here becomes the month's source; when it is then the only one, the line starts from it at once. When Chidi could not
+  // read some rows of a register file, the page stays here so the person sees them on the card before starting.
   async function add(item: HubItem, file: File) {
     setBusy(item.key); setNotice(undefined);
     try {
       const added = await hubSource(scope, period, item.key, file);
+      if (added.unread) {
+        setNotice({ text: `Chidi read the file. ${added.unread} row${added.unread === 1 ? '' : 's'} could not be read; see the card.`, problem: false });
+        setBusy(''); reload(); return;
+      }
       await begin(item, added.source);
     } catch (e) { setNotice({ text: errorText(e), problem: true }); setBusy(''); }
   }
@@ -63,7 +68,15 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     setBusy(item.key); setNotice(undefined);
     try {
       if (action.kind === 'start') await begin(item, source);
-      else if (action.kind === 'remind') {
+      else if (action.kind === 'prepare') {
+        await hubPrepare(scope, period, item.key);
+        setNotice({ text: `Chidi drafted the ${item.title.toLowerCase()} records from the books.`, problem: false });
+        reload();
+      } else if (action.kind === 'confirm') {
+        await hubConfirm(scope, period, item.key);
+        setNotice({ text: 'Account mapping confirmed.', problem: false });
+        reload();
+      } else if (action.kind === 'remind') {
         const result = await hubRemind(scope, period, item.key);
         setNotice({ text: 'Reminder sent to ' + result.sent.join(', ') + '.', problem: false });
         reload();
@@ -119,7 +132,8 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     </Panel>}
     </div>
     {needing?.needs && <Needs item={needing} hub={hub} monthName={monthName} busy={busy === needing.key}
-      onPick={ref => void act({ ...needing, action: { ...needing.action!, kind: 'start' } }, ref)} onFile={file => void add(needing, file)} you={you} />}
+      onPick={ref => void act({ ...needing, action: { ...needing.action!, kind: 'start' } }, ref)} onFile={file => void add(needing, file)}
+      onConfirm={() => void act(needing)} you={you} />}
     {reviewing?.review && <Review item={reviewing} hub={hub} built={BUILT_FROM[reviewing.key]} monthName={monthName} you={you} busy={busy === reviewing.key} onAct={() => void act(reviewing)} />}
   </div>;
 }
@@ -158,13 +172,14 @@ function Progress({ ready, total }: { ready: number; total: number }) {
 
 function Card({ item, fresh, busy, onAct }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void }) {
   const action = item.action;
-  const primary = action && (action.kind === 'review' || (action.kind === 'start' && item.kind === 'input'));
+  const primary = action && (action.kind === 'review' || (['start', 'prepare', 'confirm'].includes(action.kind) && item.kind === 'input'));
   const kind = primary ? 'primary' : 'secondary';
   return <article className="mh-cell" aria-label={item.title} id={item.kind === 'input' && item.key === 'ledger' ? 'mh-inputs' : undefined}>
     <span className="mh-tags"><Tag tone={TONES[item.tone]}>{item.state_label}</Tag>{fresh && <Tag tone="agent">Just now</Tag>}</span>
     <h3>{item.title}</h3>
     {item.progress && item.progress.total > 0 && <><Progress {...item.progress} /><p className="mh-count">{item.progress.ready} of {item.progress.total} inputs ready</p></>}
     {item.text && <p>{item.text}</p>}
+    {item.reading && <Reading reading={item.reading} />}
     {item.ask && <p className="mh-ask"><strong>Ask {item.ask.name ?? 'someone in HR'}</strong> ({item.ask.role})
       {item.ask.asked && <small> Asked by {item.ask.asked.by}, {when(item.ask.asked.at)}. No reply yet.</small>}</p>}
     {action && action.kind !== 'report' && (action.url && action.enabled ? <Link href={action.url} className={buttonClass(kind, 'md', true)}>{action.label}</Link>
@@ -174,8 +189,20 @@ function Card({ item, fresh, busy, onAct }: { item: HubItem; fresh: boolean; bus
   </article>;
 }
 
-function Needs({ item, hub, monthName, busy, onPick, onFile, you }: {
-  item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => void; you?: string;
+/** What Chidi read from a register file, and each row it could not read with the reason (never a guessed row). */
+function Reading({ reading }: { reading: NonNullable<HubItem['reading']> }) {
+  return <div className="mh-reading">
+    <p className="mh-small">Read from {reading.file}: {reading.read} row{reading.read === 1 ? '' : 's'}.</p>
+    {reading.unread.length > 0 && <><p className="mh-label">Couldn’t read</p>
+      <ul className="mh-needs">{reading.unread.map(row => <li key={row.row}><Tag tone="waiting">Couldn’t read</Tag>
+        <span><strong>Row {row.row} · {row.text}</strong><small>{row.reason}</small></span></li>)}</ul></>}
+  </div>;
+}
+
+const NEED_TAGS = { have: ['done', 'Have it'], confirm: ['waiting', 'PSL to confirm'], finance: ['waiting', 'Finance to confirm'], missing: ['person', 'Missing'] } as const;
+
+function Needs({ item, hub, monthName, busy, onPick, onFile, onConfirm, you }: {
+  item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => void; onConfirm: () => void; you?: string;
 }) {
   const needs = item.needs!;
   const [picked, setPicked] = useState('');
@@ -184,25 +211,29 @@ function Needs({ item, hub, monthName, busy, onPick, onFile, you }: {
   const first = needs.stations[0];
   const label = `Prepare the ${item.title.toLowerCase()}`;
   const reason = needs.choices.length ? (!picked ? 'Choose one first.' : undefined) : needs.upload ? `Add the ${needs.upload.label.replace(/^Add the /i, '')} first.` : undefined;
+  const confirming = item.action?.kind === 'confirm' ? item.action : null;
   return <div className="mh-split">
     <Panel id="mh-needs" head={<span className="mh-head">{item.title} · what Chidi needs<Tag tone="neutral">{item.state_label}</Tag></span>} headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
-      <Callout kind="info" plain announce={false}><p><strong>{needs.choices.length ? 'More than one record fits.' : 'One input is missing.'}</strong> {needs.text}</p></Callout>
+      <Callout kind="info" plain announce={false}><p><strong>{confirming ? 'Chidi drafted the mapping.' : needs.choices.length ? 'More than one record fits.' : 'One input is missing.'}</strong> {needs.text}</p></Callout>
       {needs.choices.length > 0 && <RadioGroup legend="Which one should Chidi use?" cards disabled={busy} value={picked || undefined} onChange={setPicked}
         options={needs.choices.map(c => ({ value: c.ref, label: c.title, detail: `Added by ${c.by}, ${when(c.at)}` }))} />}
       {needs.upload && <div className="mh-upload"><FileUpload label={needs.upload.label} accept={needs.upload.accept} maxBytes={1_000_000} state={file} pending={busy}
         onFile={f => { setFile({ status: 'uploaded', name: f.name, size: f.size }); onFile(f); }} onRemove={() => setFile({ status: 'empty' })} /></div>}
       <ul className="mh-needs">{needs.items.map(row => <li key={row.title}>
-        <Tag tone={row.state === 'have' ? 'done' : row.state === 'confirm' ? 'waiting' : 'person'}>{row.state === 'have' ? 'Have it' : row.state === 'confirm' ? 'PSL to confirm' : 'Missing'}</Tag>
+        <Tag tone={NEED_TAGS[row.state][0]}>{NEED_TAGS[row.state][1]}</Tag>
         <span><strong>{row.title}</strong><small>{row.text}</small></span></li>)}</ul>
+      {needs.where && (needs.choices.length > 0 || needs.upload) && <p className="mh-small"><Link href={needs.where.url} className="psl-link">{needs.where.label}</Link></p>}
       {item.why && <div className="mh-chidi"><span className="mh-mark" aria-hidden="true">C</span><p><strong>Chidi · why does this come first?</strong> {item.why}</p></div>}
     </Panel>
     <Panel as="aside" head="What happens next" darkHead headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
       <ol className="mh-steps">{needs.stations.map((s, n) => <li key={s.label} aria-current={s.status === 'current' ? 'step' : undefined}>
         <strong>{n + 1} {s.label}</strong><small>{s.role}</small></li>)}</ol>
       {!!holding.length && <><p className="mh-label">This holds up</p><p className="mh-tags mh-holds">{holding.map(r => <Tag key={r.key} tone="neutral">{r.title}</Tag>)}</p></>}
-      {(needs.choices.length > 0 || needs.upload) && <Button kind="primary" block busy={busy} disabled={!!reason} reason={reason}
+      {confirming && <Button kind="primary" block busy={busy} busyLabel="Working…" disabled={!confirming.enabled} reason={!confirming.enabled ? confirming.why ?? undefined : undefined}
+        onClick={onConfirm}>{confirming.label}</Button>}
+      {!confirming && (needs.choices.length > 0 || needs.upload) && <Button kind="primary" block busy={busy} disabled={!!reason} reason={reason}
         onClick={() => onPick(picked)}>{label}</Button>}
-      {!needs.choices.length && !needs.upload && item.action && item.action.url && <Link href={item.action.url} className={buttonClass('primary', 'md', true)}>{item.action.label}</Link>}
+      {!confirming && !needs.choices.length && !needs.upload && item.action && item.action.url && <Link href={item.action.url} className={buttonClass('primary', 'md', true)}>{item.action.label}</Link>}
       <p className="mh-small">{you ? `Records ${you} and the time. ` : ''}{first ? `Opens ${item.title}, station 1 of ${needs.stations.length}, ${first.label}. ` : ''}Nothing is posted to the books. {monthName}.</p>
     </Panel>
   </div>;

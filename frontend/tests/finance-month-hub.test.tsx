@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => nav
 type Hub = NonNullable<Month['hub']>;
 const base: HubItem = { key: 'ledger', kind: 'input', title: 'Ledger checks', state: 'ready', state_label: 'Ready', tone: 'positive', text: '',
   work_id: null, station: null, finished: null, ask: null, needs: null, review: null, progress: null, why: null, action: null, holds: [],
-  start: null, edition: null };
+  start: null, edition: null, reading: null };
 const item = (over: Partial<HubItem>): HubItem => ({ ...base, ...over });
 const hub = (over: Partial<Hub> = {}): Hub => ({
   books: { state: 'ready', provider: 'QuickBooks', company: 'PSL Group · Lagos', message: '', checked_at: '2026-12-15T09:12:00Z', through: '2026-11-30', accounts: 141, entries: 282, complete: true },

@@ -38,6 +38,8 @@ export type DateRangeFieldProps = FieldText & {
   max?: string;
   /** ISO date marked as today; the device's date by default. */
   today?: string;
+  /** For past data: why a day after today cannot be chosen. The panel then opens on the previous and current month. */
+  past?: string;
   hideLabel?: boolean;
   disabled?: boolean;
   id?: string;
@@ -92,6 +94,7 @@ export function DateRangeField({
   min,
   max,
   today,
+  past,
   hideLabel = false,
   disabled = false,
   id,
@@ -149,6 +152,7 @@ export function DateRangeField({
           <DateRangePanel
             value={value}
             today={today}
+            past={past}
             unavailable={unavailable}
             min={min}
             max={max}
@@ -172,6 +176,8 @@ export function DateRangeField({
 type PanelProps = {
   value: DateRange;
   today?: string;
+  /** For past data: why a day after today cannot be chosen; the panel opens on the previous and current month. */
+  past?: string;
   unavailable?: (iso: string) => string | undefined;
   min?: string;
   max?: string;
@@ -186,6 +192,7 @@ type PanelProps = {
 export function DateRangePanel({
   value,
   today: todayProp,
+  past,
   unavailable,
   min,
   max,
@@ -209,19 +216,27 @@ export function DateRangePanel({
   );
   const [view, setView] = useState<Ymd>(() => {
     const at = fromIso(value.from) ?? fromIso(todayIso) ?? todayYmd();
-    return { y: at.y, m: at.m, d: 1 };
+    const shown = { y: at.y, m: at.m, d: 1 };
+    if (!past) return shown;
+    // Past data: the last month shown is this month, so the panel opens on the previous and current month.
+    const now = fromIso(todayIso) ?? todayYmd();
+    const latest = shiftMonth({ y: now.y, m: now.m, d: 1 }, -(count - 1));
+    return shown.y * 12 + shown.m <= latest.y * 12 + latest.m ? shown : latest;
   });
   // Whether a move of the focused day also moves the keyboard focus (not when an arrow button was pressed).
   const moveFocus = useRef(true);
   const focusIso = toIso(focus);
-  const quick = quickChoices(todayIso, max);
+  const last = past && (!max || todayIso < max) ? todayIso : max;
+  const quick = quickChoices(todayIso, last);
 
   const reasonOf = (iso: string) =>
     min && iso < min
       ? `before ${isoText(min)}`
-      : max && iso > max
-        ? `after ${isoText(max)}`
-        : unavailable?.(iso);
+      : past && iso > todayIso
+        ? past
+        : max && iso > max
+          ? `after ${isoText(max)}`
+          : unavailable?.(iso);
 
   useEffect(() => {
     if (moveFocus.current)
