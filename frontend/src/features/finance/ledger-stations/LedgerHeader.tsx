@@ -17,7 +17,8 @@ export function monthWords(period: string | null | undefined): string | null {
 
 export function ledgerHeading(r: Readback | undefined, turn: boolean | null, finished: boolean): InvoiceHeading {
   const month = monthWords(r?.source.accounting_period);
-  const entity = r?.source.entity?.trim() ? r.source.entity : null;
+  // For Chidi's reading of a month the company is the organisation's name; a QuickBooks id is never shown as a name.
+  const entity = r?.month_reading ? r.month_reading.company : r?.source.entity?.trim() ? r.source.entity : null;
   return {
     title: 'Ledger',
     subtitle: [entity, month, 'Ledger checks and trial balance', r?.finance_lead ? `Finance Lead ${r.finance_lead}` : null].filter(Boolean).join(' · '),

@@ -127,7 +127,16 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if mcp and mcp.get('status')=='completed' and not Attempt.objects.filter(activity__work=work,phase='observed',result__mcp_intent=mcp['intent'],result__has_key='mcp_result_evidence').exists():return ['ACT12'],'Reconcile the original MCP observation; no new external read'
     if n['stage']=='observation' and state.get('mcp',{} ) and state['mcp'].get('ready'):return ['ACT11'],'Reserve the configured scoped MCP read; no posting or Finance verification'
     if n['stage']=='complete':return ['ACT13'],'Verify current supplied observation and independent Finance decision'
-    return [],n['finding'] or 'Await exact supplied observation or independent Finance decision'
+    return [],n['finding'] or waiting(work,n['stage'])
+
+def waiting(work,stage):
+    """Who the work waits for, in plain words."""
+    if stage=='review':return 'Waiting for a second Finance person to review the check.'
+    if stage=='observation':
+        from apps.finance.month_books import month_reading
+        w=lineage(work);reading=month_reading(w) if w else None
+        return f'Waiting for a Finance person to confirm Chidi’s reading of the {reading["month"]} books.' if reading else 'Waiting for a Finance person to confirm what they saw in QuickBooks.'
+    return 'Waiting for Chidi to read the supplied reference.'
 
 def investigation(work,actor):
     """Read-only selected-evidence assessment using existing native authority/checks.

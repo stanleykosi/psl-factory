@@ -1,17 +1,20 @@
 """Private file provenance for one supplied incumbent observation."""
 from dataclasses import dataclass
 import hashlib
+import json
 import logging
 import re
 import secrets
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, transaction
+from django.utils import timezone
 
 from adapters import case_uploads
+from adapters.hrfinance import timestamp
 from apps.core.models import Audit
-from apps.core.services import event
-from apps.finance import ledger, ledger_check_facts as facts
+from apps.core.services import add_evidence, event
+from apps.finance import ledger, ledger_check_facts as facts, month_books
 from apps.identity.services import require
 from . import factory, factory_ledger as flow
 from .factory_ppe_opening import pdf_bytes
@@ -91,6 +94,40 @@ def record(actor, work_id, revision, case_revision, target, evidence, outcome, u
         if isinstance(exc,OSError):
             raise ValidationError('Private proof storage is unavailable. Try again later.') from exc
         raise
+
+
+def confirm_month(actor, work_id, revision, case_revision):
+    """Chidi's own reading of the whole month is the observation: recorded as found through the native check, never for incomplete books.
+
+    The reading Chidi stored is what the check rests on; the observation names it and carries the time Chidi read. The independence and
+    permission rules are the native service's, unchanged: someone else reviews it."""
+    with transaction.atomic(durable=True):
+        work = FactoryWork.objects.select_for_update(of=('self',)).select_related('case','source_head').get(
+            pk=work_id, definition=flow.DEFINITION)
+        factory.access(actor,work.case,'ledger.verify',flow.DEFINITION)
+        require(actor,work.case,'evidence.add')
+        lineage = flow.lineage(work)
+        reading = month_books.month_reading(flow.match(work,lineage,actor)) if lineage else None
+        if reading is None:
+            raise ValidationError('This check is not Chidi’s reading of a month, so there is nothing to confirm here.')
+        month = reading['month']
+        if not reading['complete']:
+            raise ValidationError(f'Chidi’s reading of the {month} books is not complete, so it can’t be confirmed. Read the books again from the monthly reports page.')
+        _, rules = ledger.config(work.case, ledger.RULES)
+        at = timestamp(reading['checked_at'])
+        if (timezone.now() - at).total_seconds() > rules['max_age_seconds']:
+            raise ValidationError(f'Chidi’s reading of the {month} books is older than the ledger check rules allow. Read the books again from the monthly reports page.')
+        source = lineage.payload
+        value = {key: source[key] for key in ('provider', 'realm', 'entity', 'source_reference', 'target_reference', 'transaction_date',
+                                              'accounting_period', 'treatment_evidence_id')}
+        value.update(state='found', observed_at=reading['checked_at'], incumbent_version=f'chidi-reading-{reading["evidence"].pk}')
+        saved = add_evidence(actor, work.case_id, 'quickbooks_verification', json.dumps(value, sort_keys=True),
+                             f'chidi:quickbooks-month-confirmed:{reading["evidence"].pk}', case_revision)
+        work.case.refresh_from_db(fields=['revision'])
+        check = flow.command(actor,work.pk,revision,work.case.revision,'observe',lineage.pk,saved.pk,outcome='found')
+        event(actor,work.case,BASIS,work=work.pk,lineage=check.lineage_id,check=check.pk,basis=READ,read_at=reading['checked_at'],
+              amount=None,currency=None,reading=reading['evidence'].pk)
+        return check
 
 
 def basis_for(work, check):

@@ -10,6 +10,7 @@ import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { ledgerCommands, type Readback } from '@/features/ledger-source/labels';
 import { LedgerStations } from '@/features/finance/ledger-stations/LedgerStations';
+import { ledgerHeading } from '@/features/finance/ledger-stations/LedgerHeader';
 import { confirmHeld, decideHeld, stationOf, working } from '@/features/finance/ledger-stations/model';
 import { StationViewContext } from '@/features/stations/viewing';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
@@ -126,6 +127,49 @@ describe('the ledger line’s Check a transaction station', () => {
     page(8103, 'observe');
     expect(screen.queryByRole('button', { name: 'Confirm what I saw' })).toBeNull();
     expect((screen.getByRole('radio', { name: 'Found' }) as HTMLButtonElement).getAttribute('aria-checked')).toBe('true');
+  });
+});
+
+const MONTH = { company: 'PSL · Organisation', period: '2026-11', month: 'November 2026', checked_at: '2026-12-17T17:00:00Z', accounts: 141, entries: 53, through: '2026-11-30', complete: true };
+
+describe('the ledger line’s Check a transaction station when Chidi read the month from QuickBooks', () => {
+  it('shows what Chidi read and one button to confirm it, with no lookup form, amount or proof', async () => {
+    page(8102, 'observe', { month_reading: MONTH, proof_required: false });
+    expect(screen.getByText(/Chidi read November 2026 from QuickBooks on .*141 accounts, 53 entries, through 30 Nov 2026\./)).toBeTruthy();
+    expect(screen.getAllByText('PSL · Organisation').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Chidi can’t see QuickBooks/)).toBeNull();
+    expect(screen.queryByText('What you saw in QuickBooks')).toBeNull();
+    expect(screen.queryByText('Amount')).toBeNull();
+    expect(screen.queryByText('Proof')).toBeNull();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.getByText(/Who may post in QuickBooks/)).toBeTruthy();
+    expect(screen.getByText('Must be someone else')).toBeTruthy();
+    expect(screen.getByText('Draft')).toBeTruthy();
+    expect(screen.queryByText('Confirmed')).toBeNull();
+    fireEvent.click(button('Confirm November’s books'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].path).toBe('/api/v1/work/8102/incumbent-reference');
+    expect((await bodies())[0].body).toMatchObject({ action: 'confirm_month' });
+  });
+
+  it('says so when the month is not complete and keeps the books from being confirmed', () => {
+    page(8102, 'observe', { month_reading: { ...MONTH, complete: false }, proof_required: false, source: { ...readOf(8102).source, outcome: 'uncertain' } });
+    expect(screen.getAllByText('Not complete').length).toBeGreaterThan(0);
+    expect(screen.getByText('Uncertain')).toBeTruthy();
+    expect(button('Confirm November’s books').disabled).toBe(true);
+    expect(screen.getByText(/isn’t complete, so it can’t be confirmed/)).toBeTruthy();
+  });
+
+  it('names the organisation in the page subtitle, never the QuickBooks company id', () => {
+    const r = { ...readOf(8102), month_reading: MONTH } as Readback;
+    expect(ledgerHeading({ ...r, source: { ...r.source, entity: 'quickbooks-9130349860911786', accounting_period: '2026-11' } }, true, false).subtitle).toBe('PSL · Organisation · November 2026 · Ledger checks and trial balance');
+  });
+
+  it('does not call a waiting check confirmed', () => {
+    page(8102, 'observe', { month_reading: MONTH, can_observe: false });
+    expect(screen.queryByText('Confirmed')).toBeNull();
+    expect(screen.getByText('WAITING')).toBeTruthy();
   });
 });
 

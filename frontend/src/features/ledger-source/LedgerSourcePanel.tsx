@@ -62,6 +62,7 @@ export function useLedgerWrites({ readback, ctx, commands, reload, onAccessLost 
 
   const observe = commands.find((c) => c.id === IDS.observe);
   const review = commands.find((c) => c.id === IDS.review);
+  const confirmMonth = commands.find((c) => c.id === IDS.confirmMonth);
 
   useEffect(() => {
     const wait = awaiting.current;
@@ -117,6 +118,26 @@ export function useLedgerWrites({ readback, ctx, commands, reload, onAccessLost 
     }
   }
 
+  /** Chidi's own reading of the month is confirmed as it is: nothing is typed and no proof file is attached. */
+  async function confirmReading() {
+    if (!confirmMonth || working.current || send.busy) return;
+    working.current = true;
+    setStarting(true);
+    setLastId(IDS.confirmMonth);
+    setLocal(null);
+    setDone(null);
+    try {
+      const outcome = await send.run(confirmMonth, {});
+      if (outcome === 'sent') {
+        awaiting.current = { what: 'observe', revision: readback.expected_revision };
+        setAccepted((n) => n + 1);
+      }
+    } finally {
+      working.current = false;
+      setStarting(false);
+    }
+  }
+
   async function decide(verdict: 'approve' | 'reject', evidenceId: number, reason: string) {
     if (!review || readback.check_id === null) return;
     setLastId(IDS.review);
@@ -131,12 +152,12 @@ export function useLedgerWrites({ readback, ctx, commands, reload, onAccessLost 
 
   const shown = local ?? (send.notice?.kind === 'error' ? send.notice : null);
   // only a press that was not answered keeps the observation words; every other answer uses the shared words
-  const text = shown && shown.text === WORK_COMMAND_TEXT.uncertain && lastId === IDS.observe ? TEXT.uncertain : shown?.text;
+  const text = shown && shown.text === WORK_COMMAND_TEXT.uncertain && (lastId === IDS.observe || lastId === IDS.confirmMonth) ? TEXT.uncertain : shown?.text;
   const detail = shown && shown.text !== 'You can’t do this.' ? shown.detail : undefined;
-  const lockedAny = [IDS.observe, IDS.review].some((id) => send.lockedReason(id) !== null);
+  const lockedAny = [IDS.observe, IDS.review, IDS.confirmMonth].some((id) => send.lockedReason(id) !== null);
   const idle = !send.busy && !starting;
 
-  return { observe, review, send, starting, idle, lockedAny, shown, text, detail, resetKey, recordObservation, decide };
+  return { observe, review, confirmMonth, confirmReading, send, starting, idle, lockedAny, shown, text, detail, resetKey, recordObservation, decide };
 }
 
 export function LedgerSourcePanel(props: LineActionsProps<Readback>) {

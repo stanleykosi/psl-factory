@@ -30584,6 +30584,17 @@ export interface operations {
                             at: string;
                         } | null;
                         proof_required: boolean;
+                        month_reading: {
+                            company: string;
+                            period: string;
+                            month: string;
+                            /** Format: date-time */
+                            checked_at: string;
+                            accounts: number | null;
+                            entries: number | null;
+                            through: string;
+                            complete: boolean;
+                        } | null;
                         observation_basis: {
                             /** @enum {string} */
                             kind: "quickbooks_read" | "proof_file";
@@ -30652,6 +30663,11 @@ export interface operations {
                     /** @enum {string} */
                     verdict: "approve" | "reject";
                     reason: string;
+                } | {
+                    /** @constant */
+                    action: "confirm_month";
+                    expected_revision: number;
+                    case_revision: number;
                 } | {
                     /** @enum {string} */
                     action: "recheck" | "restart";

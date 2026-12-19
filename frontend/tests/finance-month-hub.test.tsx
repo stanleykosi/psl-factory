@@ -88,6 +88,22 @@ it('shrinks the month to a glance while an item needs the person, with the missi
   expect(within(cell).queryAllByRole('button')).toHaveLength(0);
 });
 
+it('keeps each input\u2019s own button in the glance, so the ledger starts while the register is missing', async () => {
+  const fetcher = vi.fn(async () => reply({ work_id: 9, url: '/work/9', created: true }));
+  vi.stubGlobal('fetch', fetcher);
+  const value = missing(hub());
+  value.inputs = value.inputs.map((i): HubItem => i.key !== 'ledger' ? i : item({ key: 'ledger', title: 'Ledger checks', state: 'not_started', state_label: 'Not started', tone: 'neutral',
+    action: { kind: 'start', label: 'Check the ledger', url: null, enabled: true, why: null, report: null } }));
+  render(<MonthHub {...props(value)} />);
+  expect(screen.getByRole('heading', { name: 'This month at a glance' })).toBeTruthy();
+  const tile = screen.getByRole('article', { name: 'Ledger checks' });
+  fireEvent.click(within(tile).getByRole('button', { name: 'Check the ledger' }));
+  await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/9'));
+  expect(new URL((fetcher.mock.calls[0] as unknown as [Request])[0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/hub/ledger/start');
+  // the item shown in the open panel below keeps its button there only
+  expect(within(screen.getByRole('article', { name: 'Fixed asset schedule' })).queryAllByRole('button')).toHaveLength(0);
+});
+
 it('says what is needed and adds the file right there, never an id field', async () => {
   const fetcher = vi.fn(async (r: Request) => new URL(r.url).pathname.endsWith('/source') ? reply({ source: 'r7' }, 201) : reply({ work_id: 9, url: '/work/9', created: true }));
   vi.stubGlobal('fetch', fetcher);
