@@ -191,3 +191,8 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 ## Production re-test after #414 (19 Dec 12:00, Finance Lead)
 - ✅ P21: "Confirm November’s books" now shows disabled with a reason, and the side panel no longer says "confirmed" before any check exists.
 - P22: the Finance Lead still sees the button disabled, with "Only the Finance Lead can confirm the books." Why: the ledger readback works out can_observe from stored grants only, while the actions count the role too; #414 gave the permission through the role. Where: apps/core/factory_api/ledger.py detail(). What: use the same role-aware check (can). PR #415.
+
+## Production re-test after #415 (19 Dec 12:20, Finance Lead)
+- ✅ P22: "Confirm November’s books" is enabled for the Finance Lead (can_observe true). Not pressed yet: it records that the books were checked, so it waits for the design engineer's OK.
+- P23: the side panel still says "Reviewed by · Must be someone else". With the 19 Dec decision (the Finance Lead reviews her own work), it should say she can review it herself. Sent to the Finance-Lead-reviews builder.
+- Noted: "PSL to confirm · 1: Who may post in QuickBooks. Chidi never posts. Which roles can is not set yet." This is PSL's to decide and doesn't block confirming.
