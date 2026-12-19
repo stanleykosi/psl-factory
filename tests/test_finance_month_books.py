@@ -248,7 +248,7 @@ class MonthBooksTests(TestCase):
         self.review_rules()
         work = self.month_line()
         for user in (self.lead, self.member):
-            Grant.objects.filter(user=user, case=self.case).delete()
+            Grant.objects.filter(user=user, case_id=work.case_id).delete()
         self.assertTrue(self.detail(work, self.lead)['can_observe'])
         self.assertFalse(self.detail(work, self.member)['can_observe'])
         refused = self.command(work, {'action': 'confirm_month'}, self.member)
