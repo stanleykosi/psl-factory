@@ -367,6 +367,12 @@ def _names(actor, case, period):
 
 
 def read(actor, case):
+    from apps.core.read_observation import observe_reads
+    with observe_reads():
+        return _read(actor, case)
+
+
+def _read(actor, case):
     require_home(case)
     allowed = may_set(actor, case)
     ledger, rules = ledger_state(case)
@@ -383,7 +389,7 @@ def read(actor, case):
     treatment = None
     if rules:
         row = Evidence.objects.filter(case=case, pk=rules['treatment_evidence_ids'][0]).select_related('created_by').first()
-        treatment = {'id': row.pk, 'title': (row.body.strip().splitlines() or [''])[0][:160]} if row else None
+        treatment = {'id': row.pk, 'title': (row.body.strip().splitlines() or [''])[0][:500]} if row else None
     months = _months(case)
     targets = sorted({*months, *([next_month(period)] if period else [])} - {period}, reverse=True)[:6] if period else []
     reader = bool(finance_lead_membership(actor, case))

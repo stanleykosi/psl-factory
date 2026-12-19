@@ -457,6 +457,13 @@ def reference_values(configuration, *, budget=None):
                 raise RegisteredReference.DoesNotExist('A registered reference was not found.')
             return [deepcopy(observed[ref].content) for ref in value]
     records = RegisteredReference.objects.filter(case_id=configuration.case_id)
+    if budget is None and len(refs) > 1:
+        wanted = set(refs)
+        found = {(r.ref, r.version): r.content
+                 for r in records.filter(ref__in={ref for ref, _ in refs}).only('ref', 'version', 'content')}
+        if not wanted <= set(found):
+            raise RegisteredReference.DoesNotExist('A registered reference was not found.')
+        return [found[pair] for pair in refs]
     if budget is not None:
         records = records.defer('content')
     values = []

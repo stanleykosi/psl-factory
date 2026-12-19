@@ -360,3 +360,22 @@ class DialogueChatTests(TestCase):
             windows = AssistantTurn.objects.get(pk=older['id']).operation['state']['windows']
             self.assertEqual([a for a, b in windows], ['2026-10-01', '2026-09-01'])
             self.assertEqual(model.call_count, 2)
+
+    def test_finance_rules_tool_reads_live_setup_and_routes_split_questions_to_dialogue(self, _today):
+        self.assertTrue(chat_dialogue.freeform(
+            self.chat, 'reports', '', {},
+            'What are PSL’s current Business Unit split rules and how does the Salary % vs Headcount % switch work?'))
+        self.assertTrue(chat_dialogue.freeform(
+            self.chat, 'books', '', {},
+            'Are Share Capital and Share Premium classified under Liabilities or Equity in our mapped accounts?'))
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('finance_rules', search='share capital'),
+                answer('Share Capital is mapped under Equity.')]) as model:
+            row = self.complete(self.ask('Are Share Capital and Share Premium classified under Equity in our Finance rules?'))
+        self.assertIn('Share Capital is mapped under Equity.', row['answer'])
+        self.assertIn('salary_weighted', str(model.call_args.args[1]))
+        self.assertIn('headcount_weighted', str(model.call_args.args[1]))
+        result = AssistantTurn.objects.get(pk=row['id'])
+        self.assertIn('finance_rules', result.operation['state']['calls'])
+        self.assertTrue(chat_dialogue.current(result.conversation, result.operation['state']))
+
