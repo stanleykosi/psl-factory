@@ -171,6 +171,14 @@ describe('the ledger line’s Check a transaction station when Chidi read the mo
     expect(screen.queryByText('Confirmed')).toBeNull();
     expect(screen.getByText('WAITING')).toBeTruthy();
   });
+
+  it('shows the confirm button off, with who may confirm, when the viewer cannot confirm; the panel does not say a check was confirmed', () => {
+    page(8102, 'observe', { month_reading: MONTH, can_observe: false, check_id: null, observation: null });
+    expect(button('Confirm November’s books').disabled).toBe(true);
+    expect(screen.getByText('Only the Finance Lead can confirm the books.')).toBeTruthy();
+    expect(screen.queryByText(/This check was confirmed/)).toBeNull();
+    expect(screen.getByText('Nothing is posted or changed in QuickBooks.')).toBeTruthy();
+  });
 });
 
 describe('the ledger line’s Review the check station', () => {
@@ -204,6 +212,13 @@ describe('the ledger line’s Review the check station', () => {
     expect(screen.getByText(/You confirmed it\. You can’t review your own confirmation\./)).toBeTruthy();
     expect(button('Approve').disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Send back' })).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('a viewer who cannot review sees Approve off, with who reviews', () => {
+    page(8104, 'review', { review_hold_code: null, review_options: [] });
+    expect(button('Approve').disabled).toBe(true);
+    expect(screen.getByText('A second Finance person reviews; it can’t be the person who confirmed.')).toBeTruthy();
     expect(posts()).toHaveLength(0);
   });
 
