@@ -18,7 +18,7 @@ from apps.core.services import add_evidence
 from apps.finance import ledger as domain, ledger_check_facts as facts, ledger_resolution as resolution, month_books
 from apps.finance.models import LedgerCheck, LedgerLineage, LedgerResolution
 from apps.identity.factory_access import finance_lead_membership
-from apps.identity.services import active_case_grants
+from apps.identity.services import active_case_grants, can
 from apps.workflows.factory_execution import available_actor
 from apps.workflows import factory_ledger as native, factory_ledger_observation_proof as proof_storage
 from apps.workflows.factory_progress import wake_waiting
@@ -67,7 +67,6 @@ def detail(request, work_id):
         panel = native.projection(actor, work)
         lineage = panel['lineage']
         conflict = native.conflicting_source(work, data, lineage)
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
         check = lineage.checks.order_by('-pk').first() if lineage else None
         decision = check.decisions.select_related('actor').order_by('-pk').first() if check else None
         rejected = decision and decision.verdict == 'reject'
@@ -108,7 +107,8 @@ def detail(request, work_id):
                 basis = {'kind': proof_storage.FILE, 'read_at': None, 'amount': None, 'currency': None}
             if work.status == 'verified' and not panel['readiness_changed']:
                 verified = domain.report(actor, work.case_id, lineage.pk)
-        can_observe = active and lineage is not None and conflict is None and 'ledger.verify' in grants
+        # The same authority the confirm and observe actions check (stored grants and the person's role, e.g. the Finance Lead).
+        can_observe = active and lineage is not None and conflict is None and can(actor, work.case, 'ledger.verify')
         choices = work.case.evidence.only('id', 'kind', 'version').order_by('-pk')
         reason = Audit.objects.filter(case=work.case, action='ledger.review', data__decision=decision.pk).values_list(
             'data__reason', flat=True).first() if rejected else None
