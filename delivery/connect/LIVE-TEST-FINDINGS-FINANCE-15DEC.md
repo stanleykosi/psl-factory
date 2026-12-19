@@ -196,3 +196,8 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - ✅ P22: "Confirm November’s books" is enabled for the Finance Lead (can_observe true). Not pressed yet: it records that the books were checked, so it waits for the design engineer's OK.
 - P23: the side panel still says "Reviewed by · Must be someone else". With the 19 Dec decision (the Finance Lead reviews her own work), it should say she can review it herself. Sent to the Finance-Lead-reviews builder.
 - Noted: "PSL to confirm · 1: Who may post in QuickBooks. Chidi never posts. Which roles can is not set yet." This is PSL's to decide and doesn't block confirming.
+
+## November books confirmed on production (19 Dec, Finance Lead, design engineer's OK)
+- ✅ Pressed "Confirm November’s books" on work 18. The laptop's network dropped during the request, and the page showed "We couldn’t confirm that this was recorded. Check the page before trying again." The readback shows it was recorded once: check 1, state found, Chidi's reading 182, period 2026-11. Not pressed again. The uncertain-result message worked as designed.
+- Work 18 is now at "Review the check". Approve is off for the Finance Lead ("You confirmed it. You can’t review your own confirmation"; hold independent_reviewer_required) until #417 is live.
+- Note: the check pins treatment evidence 177, the Finance treatment text saved on 18 Dec. Whether that is PSL's booking guide is still to confirm.
