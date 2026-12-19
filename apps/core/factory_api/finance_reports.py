@@ -249,7 +249,9 @@ HUB = obj(dict(books=HUB_BOOKS,changes=array(obj(dict(who=TEXT,what=TEXT,at=DATE
                             preparations=array(PENDING,limit=4),hub=HUB),optional=('preparations',)),
           summary='Read report versions, active preparation states, the Finance line inputs and revenue inputs for a month')
 def month(request,case_id,period):
-    return reports.board(request.user,case_id,period)
+    from apps.core.read_observation import observation_scope
+    with observation_scope():
+        return reports.board(request.user,case_id,period)
 
 
 HUB_PATH = dict(period=MONTH,key=HUB_KEY)

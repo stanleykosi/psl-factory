@@ -5,9 +5,10 @@ import { Table } from '@/components';
 // A small, deliberately non-interactive text format. No HTML, link, image or action
 // is ever taken from an answer. Only the separate server result can provide a link.
 function words(line: string) {
-  return line.split(/(\*\*[^*\n]+\*\*)/g).map((part, i) =>
-    i % 2 ? <strong key={i}>{part.slice(2, -2)}</strong> : part,
-  );
+  return line.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g).map((part, i) => {
+    if (i % 2 === 0) return part;
+    return part.startsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <em key={i}>{part.slice(1, -1)}</em>;
+  });
 }
 
 const bullet = /^\s*[-*•]\s+(.+)/;
