@@ -45374,6 +45374,27 @@ export interface operations {
                                 label: string;
                             }[];
                         };
+                        pools: {
+                            /** @enum {string} */
+                            status: "set" | "not_set" | "confirm";
+                            why: string | null;
+                            version: number | null;
+                            set_by: string | null;
+                            set_at: string | null;
+                            title: string;
+                            anchor: string;
+                            period: string | null;
+                            shared_weights: {
+                                unit: string;
+                                weight: string | null;
+                            }[];
+                            staff_method: ("salary_weighted" | "headcount_weighted") | null;
+                            staff_method_label: string | null;
+                            staff_methods: {
+                                key: string;
+                                label: string;
+                            }[];
+                        };
                     };
                 };
             };
@@ -45440,6 +45461,16 @@ export interface operations {
                     rule: "income";
                     version: number | null;
                     report_line: string;
+                } | {
+                    /** @constant */
+                    rule: "pools";
+                    version: number | null;
+                    shared_weights: {
+                        unit: string;
+                        weight: string;
+                    }[];
+                    /** @enum {string} */
+                    staff_method: "salary_weighted" | "headcount_weighted";
                 };
             };
         };
@@ -45533,6 +45564,27 @@ export interface operations {
                             report_line: string | null;
                             line_label: string | null;
                             lines: {
+                                key: string;
+                                label: string;
+                            }[];
+                        };
+                        pools: {
+                            /** @enum {string} */
+                            status: "set" | "not_set" | "confirm";
+                            why: string | null;
+                            version: number | null;
+                            set_by: string | null;
+                            set_at: string | null;
+                            title: string;
+                            anchor: string;
+                            period: string | null;
+                            shared_weights: {
+                                unit: string;
+                                weight: string | null;
+                            }[];
+                            staff_method: ("salary_weighted" | "headcount_weighted") | null;
+                            staff_method_label: string | null;
+                            staff_methods: {
                                 key: string;
                                 label: string;
                             }[];

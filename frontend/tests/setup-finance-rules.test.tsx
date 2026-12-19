@@ -45,6 +45,10 @@ const unset = {
   maps: { ...stamp('Management accounts', 'management-accounts'), period: null, rows: [], lines: LINES, units: ['BaaS', 'IT Services', 'SaaS', 'Core Banking'], pools: POOLS,
     months: ['2026-11', '2026-10'], carry_to: [], can_draft: true, max: 100 },
   income: { ...stamp('Income schedules', 'income-schedules'), period: null, report_line: null, line_label: null, lines: [] },
+  pools: { ...stamp('Business unit splits', 'business-unit-splits'), period: null,
+    shared_weights: [{ unit: 'BaaS', weight: null }, { unit: 'IT Services', weight: null }, { unit: 'SaaS', weight: null }, { unit: 'Core Banking', weight: null }],
+    staff_method: null, staff_method_label: null,
+    staff_methods: [{ key: 'salary_weighted', label: 'Salary %' }, { key: 'headcount_weighted', label: 'Headcount %' }] },
 };
 const set = {
   ...unset,
@@ -57,6 +61,9 @@ const set = {
       { account: '8000', name: 'Investment income', line: 'other', line_label: 'Other income and expenses', treatment: 'company', unit: null, pool: null }] },
   income: { ...unset.income, status: 'set', version: 1, set_by: 'Funke Adebayo', set_at: '2026-12-18T10:06:00Z', period: '2026-11', report_line: 'revenue',
     line_label: 'Revenue', lines: [{ key: 'revenue', label: 'Revenue' }] },
+  pools: { ...unset.pools, status: 'set', version: 1, set_by: 'Funke Adebayo', set_at: '2026-12-18T10:07:00Z', period: '2026-11',
+    shared_weights: [{ unit: 'BaaS', weight: '50' }, { unit: 'IT Services', weight: '5' }, { unit: 'SaaS', weight: '15' }, { unit: 'Core Banking', weight: '30' }],
+    staff_method: 'salary_weighted', staff_method_label: 'Salary %' },
 };
 const why = (text: string) => `QuickBooks type “Income”: revenue. ${text}`;
 const draft = { period: '2026-11', checked_at: '2026-12-18T08:00:00Z', rows: [
@@ -257,6 +264,24 @@ describe('Setup › Finance rules', () => {
     choose('The report line the income detail explains', 'Revenue', income);
     fireEvent.click(within(income).getByRole('button', { name: 'Save the income detail rules' }));
     await waitFor(() => expect(sent).toEqual([{ rule: 'income', version: null, report_line: 'revenue' }]));
+  });
+
+  it('lets Finance set the Shared Services & OPEX split and switch Other Staff Cost between Salary % and Headcount %', async () => {
+    current = { ...set, pools: { ...unset.pools, period: '2026-11' } };
+    open();
+    const pools = await screen.findByRole('region', { name: /^Business unit splits/ });
+    fireEvent.change(within(pools).getByLabelText('BaaS (%)'), { target: { value: '50' } });
+    fireEvent.change(within(pools).getByLabelText('IT Services (%)'), { target: { value: '5' } });
+    fireEvent.change(within(pools).getByLabelText('SaaS (%)'), { target: { value: '15' } });
+    fireEvent.change(within(pools).getByLabelText('Core Banking (%)'), { target: { value: '30' } });
+    fireEvent.click(within(pools).getByRole('radio', { name: 'Headcount %' }));
+    fireEvent.click(within(pools).getByRole('button', { name: 'Save business unit splits' }));
+    await waitFor(() => expect(sent).toEqual([{
+      rule: 'pools', version: null, staff_method: 'headcount_weighted',
+      shared_weights: [{ unit: 'BaaS', weight: '50' }, { unit: 'IT Services', weight: '5' },
+        { unit: 'SaaS', weight: '15' }, { unit: 'Core Banking', weight: '30' }],
+    }]));
+    expect(await screen.findByText('Business unit splits saved.')).toBeTruthy();
   });
 
   it('shows the rules read only to someone who may not set them', async () => {

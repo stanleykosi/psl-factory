@@ -34,7 +34,7 @@ SCHEMAS={
     oracle_evidence_id={'type':'integer','minimum':1},oracles=rows(obj({'key':KEY,'inputs':rows(obj({'kind':{'enum':['line','formula']},'key':KEY,'value':{'anyOf':[DEC,{'type':'null'}]}})),
         'expected':{'anyOf':[DEC,{'type':'null'}]}}),2)))),
 'D10.report_category_effective_dates':('finance-bu',obj(dict(BASE,name={'type':'string','minLength':1,'maxLength':160}))),
-'D07.allocation_pool_rules':('finance-pool',obj(dict(BASE,pool=KEY,metric={'enum':['revenue','direct_cost','staff_cost','opex','other']},method={'enum':['fixed_weights','headcount_weighted']},
+'D07.allocation_pool_rules':('finance-pool',obj(dict(BASE,pool=KEY,metric={'enum':['revenue','direct_cost','staff_cost','opex','other']},method={'enum':['fixed_weights','headcount_weighted','salary_weighted']},
     weights=rows(obj({'bu':KEY,'weight':DEC}),0),excluded_bu_keys=KEYS,excluded_accounts={'type':'array','maxItems':100,'uniqueItems':True,'items':ACCOUNT}))),
 'D07.rounding_residual_rule_id':('finance-rounding',obj({'decimal_places':{'type':'integer','minimum':0,'maximum':8},'rounding':{'enum':['half_even','half_up','down']},
     'residual':{'enum':['hold','assign_to_configured_bu']},'residual_bu':{'anyOf':[KEY,{'type':'null'}]},'source_precision':{'const':'reject_excess_precision'}})),
@@ -117,7 +117,7 @@ def validate_reference(component,target,case,runtime=False):
             from .allocation_coverage import validate_contract
             validate_contract(v,case)
         if any(x!=x.strip() for x in v['excluded_accounts']):raise ValidationError('Excluded accounts must match exact supplied identifiers')
-        if v['method']=='headcount_weighted' and v['weights'] or v['method']=='fixed_weights' and not v['weights']:raise ValidationError('Only fixed-weight rules supply explicit weights')
+        if v['method'] in ('headcount_weighted','salary_weighted') and v['weights'] or v['method']=='fixed_weights' and not v['weights']:raise ValidationError('Only fixed-weight rules supply explicit weights')
         if len({x['bu'] for x in v['weights']})!=len(v['weights']):raise ValidationError('Duplicate BU weight')
         for x in v['weights']:decimal(x['weight'],nonnegative=True)
         if v['weights'] and sum(decimal(x['weight']) for x in v['weights'])<=0:raise ValidationError('Fixed-weight denominator must be positive')

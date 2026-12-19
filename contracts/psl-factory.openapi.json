@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.147.0",
+    "version": "1.148.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -143042,6 +143042,175 @@
                         "lines"
                       ],
                       "additionalProperties": false
+                    },
+                    "pools": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "set",
+                            "not_set",
+                            "confirm"
+                          ]
+                        },
+                        "why": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "version": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "set_by": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "set_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "anchor": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "period": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "shared_weights": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "unit": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "weight": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "unit",
+                              "weight"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 12
+                        },
+                        "staff_method": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "salary_weighted",
+                                "headcount_weighted"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "staff_method_label": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "staff_methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 2
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "why",
+                        "version",
+                        "set_by",
+                        "set_at",
+                        "title",
+                        "anchor",
+                        "period",
+                        "shared_weights",
+                        "staff_method",
+                        "staff_method_label",
+                        "staff_methods"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -143051,7 +143220,8 @@
                     "connection",
                     "ledger",
                     "maps",
-                    "income"
+                    "income",
+                    "pools"
                   ],
                   "additionalProperties": false
                 }
@@ -143750,6 +143920,175 @@
                         "lines"
                       ],
                       "additionalProperties": false
+                    },
+                    "pools": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "set",
+                            "not_set",
+                            "confirm"
+                          ]
+                        },
+                        "why": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "version": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "set_by": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "set_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "anchor": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "period": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "shared_weights": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "unit": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "weight": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "unit",
+                              "weight"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 12
+                        },
+                        "staff_method": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "salary_weighted",
+                                "headcount_weighted"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "staff_method_label": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "staff_methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 2
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "why",
+                        "version",
+                        "set_by",
+                        "set_at",
+                        "title",
+                        "anchor",
+                        "period",
+                        "shared_weights",
+                        "staff_method",
+                        "staff_method_label",
+                        "staff_methods"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -143759,7 +144098,8 @@
                     "connection",
                     "ledger",
                     "maps",
-                    "income"
+                    "income",
+                    "pools"
                   ],
                   "additionalProperties": false
                 }
@@ -144042,6 +144382,65 @@
                       "rule",
                       "version",
                       "report_line"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "rule": {
+                        "const": "pools"
+                      },
+                      "version": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "shared_weights": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "unit": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40
+                            },
+                            "weight": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 20
+                            }
+                          },
+                          "required": [
+                            "unit",
+                            "weight"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 12,
+                        "minItems": 1
+                      },
+                      "staff_method": {
+                        "type": "string",
+                        "enum": [
+                          "salary_weighted",
+                          "headcount_weighted"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "rule",
+                      "version",
+                      "shared_weights",
+                      "staff_method"
                     ],
                     "additionalProperties": false
                   }
