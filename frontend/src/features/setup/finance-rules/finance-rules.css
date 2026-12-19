@@ -20,6 +20,9 @@
 .fr-why { margin: 0; }
 .fr-companywide { display: inline-block; padding-block: var(--space-2); }
 .fr-bulk .setup-help { flex: 1 1 320px; margin: 0; }
+.fr-weights { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+.fr-switch { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.fr-switch .setup-help { margin: 0; }
 @media (max-width: 640px) {
   .fr-facts { grid-template-columns: minmax(0, 1fr); }
   .fr-facts dt { margin-top: var(--space-2); }

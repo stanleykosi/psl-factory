@@ -6,7 +6,7 @@
 // Every value, every choice and every permission is the server's (apps/finance/books_rules.py); nothing here fills in a business value.
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
-import { Breadcrumb, Button, Callout, Disclosure, formatDayTime, PageGate, PageTitle, Panel, Select, Table, Tag, TextArea, useToastWhen, type TagTone } from '@/components';
+import { Breadcrumb, Button, Callout, Disclosure, formatDayTime, PageGate, PageTitle, Panel, Segmented, Select, Table, Tag, TextArea, TextField, useToastWhen, type TagTone } from '@/components';
 
 import { OutcomeNotice, type Notice } from '../Notice';
 import { useRead } from '../read';
@@ -78,6 +78,7 @@ function Page({ caseId, read, done }: { caseId: string; read: Read; done: Done }
       <LedgerSection caseId={caseId} read={read} done={done} />
       <MapsSection caseId={caseId} read={read} done={done} />
       <IncomeSection caseId={caseId} read={read} done={done} />
+      <PoolsSection caseId={caseId} read={read} done={done} />
       <OtherRules caseId={caseId} />
     </div>
   );
@@ -402,6 +403,95 @@ function IncomeSection({ caseId, read, done }: { caseId: string; read: Read; don
         </form>
       )}
     </Section>
+  );
+}
+
+// --- Business unit splits ---------------------------------------------------------------------------------------------------------------
+
+type StaffMethod = NonNullable<Read['pools']['staff_method']>;
+
+function PoolsSection({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+  const pools = read.pools;
+  const hasWeights = pools.shared_weights.length > 0 && pools.shared_weights.every((w) => w.weight !== null);
+  const summary = hasWeights ? pools.shared_weights.map((w) => `${w.unit} ${w.weight}%`).join(' · ') : null;
+  return (
+    <Section stamp={pools}>
+      <p className="setup-help">How shared company costs are divided across PSL’s business units in the Business Unit report. Shared Services and Operating Expenses use fixed percentages; Other Staff Cost can switch between each unit’s share of direct salaries or headcount.</p>
+      <Facts rows={[
+        ['Month', notSet(pools.period ? monthName(pools.period) : null)],
+        ['Shared Services & OPEX split', notSet(summary)],
+        ['Other Staff Cost split', notSet(pools.staff_method_label)],
+      ]} />
+      {read.can_set && (
+        <Disclosure summary="Change the business unit splits" defaultOpen={pools.status !== 'set'}>
+          <PoolsForm caseId={caseId} read={read} done={done} />
+        </Disclosure>
+      )}
+    </Section>
+  );
+}
+
+function PoolsForm({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+  const pools = read.pools;
+  const [weights, setWeights] = useState<Record<string, string>>(() =>
+    Object.fromEntries(pools.shared_weights.map((w) => [w.unit, w.weight ?? ''])),
+  );
+  const [staffMethod, setStaffMethod] = useState<StaffMethod | undefined>(pools.staff_method ?? undefined);
+  const { busy, notice, send } = useSave(caseId, done);
+
+  const units = pools.shared_weights.map((w) => w.unit);
+  const parsed = units.map((u) => {
+    const raw = (weights[u] ?? '').trim();
+    const num = raw === '' ? Number.NaN : Number(raw);
+    return { unit: u, raw, valid: raw !== '' && Number.isFinite(num) && num >= 0 && num <= 100, num };
+  });
+  const allValid = parsed.length > 0 && parsed.every((p) => p.valid);
+  const total = allValid ? Math.round(parsed.reduce((acc, p) => acc + p.num, 0) * 10000) / 10000 : null;
+  const reason = !read.maps.period ? 'Set the account maps first: the business unit splits follow the account maps month.'
+    : units.length === 0 ? 'Add business units in Setup › Business units first.'
+    : !allValid ? 'Enter a percentage between 0 and 100 for every business unit.'
+    : total !== 100 ? `Shared Services & OPEX percentages must total 100% (currently ${total}%).`
+    : !staffMethod ? 'Choose Salary % or Headcount % for Other Staff Cost.' : undefined;
+
+  return (
+    <form className="fr-form" noValidate onSubmit={(e) => {
+      e.preventDefault();
+      if (reason || !staffMethod) return;
+      void send({
+        rule: 'pools',
+        version: pools.version,
+        shared_weights: parsed.map((p) => ({ unit: p.unit, weight: p.raw })),
+        staff_method: staffMethod,
+      }, 'Business unit splits saved.');
+    }}>
+      <div className="fr-weights">
+        {units.map((u) => (
+          <TextField key={u} label={`${u} (%)`} value={weights[u] ?? ''} onChange={(v) => setWeights((prev) => ({ ...prev, [u]: v }))}
+            inputMode="decimal" placeholder="0" disabled={busy} />
+        ))}
+      </div>
+      <p className="setup-help">
+        {total !== null ? `Shared Services & OPEX total: ${total}%${total === 100 ? '.' : ' (must total 100%).'}` : 'Enter a percentage for each unit so they total 100%.'}
+      </p>
+      <div className="fr-switch">
+        <span id="fr-staff-method-label" className="setup-help"><strong>Other Staff Cost split method</strong></span>
+        <Segmented<StaffMethod>
+          labelledBy="fr-staff-method-label"
+          options={pools.staff_methods.map((m) => ({ value: m.key as StaffMethod, label: m.label }))}
+          value={staffMethod}
+          onChange={setStaffMethod}
+        />
+        <p className="setup-help">
+          {staffMethod === 'headcount_weighted'
+            ? 'Splits Other Staff Cost by each business unit’s share of staff headcount (uses HR’s active staff snapshot).'
+            : 'Splits Other Staff Cost by each business unit’s share of direct salaries (matches Victoria’s April Excel sheet).'}
+        </p>
+      </div>
+      {notice && <OutcomeNotice notice={notice} />}
+      <div className="fr-actions">
+        <Button type="submit" busy={busy} disabled={!!reason} reason={reason}>Save business unit splits</Button>
+      </div>
+    </form>
   );
 }
 

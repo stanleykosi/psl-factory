@@ -32,6 +32,7 @@ import hashlib
 import json
 import re
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -53,6 +54,11 @@ MAPS = month_books.MAPS
 CONVENTION = month_books.CONVENTION
 SCHEMA = 'D06.source_schema_ref'
 INCOME = month_books.INCOME_RULES
+POOLS_RULE = 'D07.allocation_pool_rules'
+ROUNDING = 'D07.rounding_residual_rule_id'
+DEFAULT_ROUNDING = {'decimal_places': 2, 'rounding': 'half_up', 'residual': 'hold', 'residual_bu': None,
+                    'source_precision': 'reject_excess_precision'}
+STAFF_METHODS = (('salary_weighted', 'Salary %'), ('headcount_weighted', 'Headcount %'))
 COLUMNS = {'columns': ['account', 'amount', 'currency', 'period']}   # the trial balance month_books writes (trial_balance_csv)
 SOURCE = 'setup-finance-rules/v1'
 SET = 'policy.finance_rule_set'
@@ -61,7 +67,7 @@ MAX_MAPPED = limit(MAPS)   # accounts one version of the maps holds (apps/policy
 PERIOD = re.compile(r'^\d{4}-(0[1-9]|1[0-2])$')
 KEY = month_books.KEY
 SECTIONS = {'ledger': ('Ledger sources', 'ledger-sources'), 'maps': ('Management accounts', 'management-accounts'),
-            'income': ('Income schedules', 'income-schedules')}
+            'income': ('Income schedules', 'income-schedules'), 'pools': ('Business unit splits', 'business-unit-splits')}
 # Report lines named by what the account maps record as the line's measure (`metric`). Engineering proposal: one line per measure.
 LINES = (('revenue', 'Revenue'), ('direct_cost', 'Direct costs'), ('staff_cost', 'Staff costs'), ('opex', 'Operating expenses'),
          ('other', 'Other income and expenses'), ('asset', 'Assets'), ('liability', 'Liabilities'), ('equity', 'Equity'))
@@ -223,6 +229,29 @@ def income_state(case, convention, maps):
     return _stamp(config, 'confirm' if why else 'set', why), rule
 
 
+def pools_state(case, convention, units):
+    config = _active(case, POOLS_RULE)
+    if config is None:
+        return _stamp(None, 'not_set'), None, {}, None
+    items = reference_values(config)
+    unit_name = {unit_key(u): u for u in units}
+    shared = next((r for r in items if r.get('pool') == 'shared-costs'), None)
+    staff = next((r for r in items if r.get('pool') == 'staff-costs'), None)
+    weights = {unit_name.get(w['bu'], w['bu']): w['weight'] for w in (shared.get('weights') or ())} if shared else {}
+    staff_method = staff.get('method') if staff else None
+    period = (shared or staff or {}).get('to_period')
+    why = None
+    if convention is None:
+        why = 'Set the account maps first: the business unit splits follow the account maps month and company.'
+    elif not shared or not staff:
+        why = 'Configure both the Shared Services & OPEX split and the Other Staff Cost split method.'
+    elif not (shared['from_period'] <= convention['period'] <= shared['to_period']) or not (staff['from_period'] <= convention['period'] <= staff['to_period']):
+        why = f'These splits cover through {month_label(period)} and the maps are for {month_label(convention["period"])}. Save or carry them for the same month.'
+    elif any(u not in weights for u in units):
+        why = 'Every business unit in Setup › Business units needs a percentage in the Shared Services & OPEX split.'
+    return _stamp(config, 'confirm' if why else 'set', why), period, weights, staff_method
+
+
 # --- the account maps Chidi drafts from the books ---------------------------------------------------------------------------------------
 
 def _units(case):
@@ -345,6 +374,7 @@ def read(actor, case):
     income, rule = income_state(case, convention, maps)
     live = connection(case)
     units = _units(case)
+    pools_stamp, pools_period, shared_weights, staff_method = pools_state(case, convention, units)
     period = convention['period'] if convention else None
     accounts = _names(actor, case, period)
     lines = line_choices(maps)
@@ -378,6 +408,12 @@ def read(actor, case):
                    'period': rule['period'] if rule else period, 'report_line': rule['report_line'] if rule else None,
                    'line_label': label(rule['report_line']) if rule else None,
                    'lines': [{'key': key, 'label': label(key)} for key in sorted({m['report_line'] for m in maps or ()})]},
+        'pools': {**pools_stamp, 'title': SECTIONS['pools'][0], 'anchor': SECTIONS['pools'][1],
+                  'period': pools_period or period,
+                  'shared_weights': [{'unit': u, 'weight': shared_weights.get(u)} for u in units],
+                  'staff_method': staff_method,
+                  'staff_method_label': dict(STAFF_METHODS).get(staff_method) if staff_method else None,
+                  'staff_methods': [{'key': key, 'label': text} for key, text in STAFF_METHODS]},
     }
 
 
@@ -580,6 +616,11 @@ def carry(actor, case, body):
     if income is not None:
         content = dict(reference_values(income)[0], period=period)
         made.append(_income(actor, run, case, content, decision))
+    pools = _active(case, POOLS_RULE)
+    if pools is not None:
+        from apps.policy.finance_drafts import draft_finance_policy
+        carried = [dict(r, from_period=min(r['from_period'], period), to_period=max(r['to_period'], period)) for r in reference_values(pools)]
+        made.append(_in_force(actor, run, case, draft_finance_policy(run, case.pk, POOLS_RULE, carried, decision.pk, timezone.now() - timedelta(seconds=1))))
     return made
 
 
@@ -615,7 +656,64 @@ def set_income(actor, case, body):
     return [_income(actor, run, case, content, decision)]
 
 
-SAVES = {'ledger': set_ledger, 'maps': set_maps, 'carry': carry, 'income': set_income}
+@transaction.atomic
+def set_pools(actor, case, body):
+    from apps.policy.finance_drafts import draft_finance_policy
+    run = runner(actor, case)
+    _stale(case, POOLS_RULE, body['version'])
+    _, rule, maps = maps_state(case)
+    if not maps or rule is None:
+        raise ValidationError('Set the account maps first: the business unit splits follow the account maps month and company.')
+    company = maps[0]['entity']
+    period = rule['period']
+    units = _units(case)
+    if not units:
+        raise ValidationError('Add business units in Setup › Business units first.')
+    staff_method = body.get('staff_method')
+    if staff_method not in dict(STAFF_METHODS):
+        raise ValidationError('Choose Salary % or Headcount % for Other Staff Cost.')
+    seen, cleaned, total = set(), [], Decimal('0')
+    for row in body.get('shared_weights') or ():
+        unit = row.get('unit')
+        if unit not in units:
+            raise ValidationError(f'Unknown business unit: {unit}.')
+        if unit in seen:
+            raise ValidationError(f'{unit} is listed twice in the Shared Services & OPEX split.')
+        seen.add(unit)
+        raw = str(row.get('weight') or '').strip()
+        try:
+            value = Decimal(raw)
+        except InvalidOperation:
+            raise ValidationError(f'Enter a valid percentage for {unit}.') from None
+        if value < 0 or value > 100 or value.as_tuple().exponent < -4:
+            raise ValidationError(f'Enter a percentage between 0 and 100 for {unit}.')
+        total += value
+        cleaned.append({'bu': unit_key(unit), 'weight': format(value.normalize(), 'f') if value != 0 else '0'})
+    if set(seen) != set(units):
+        raise ValidationError('Enter a percentage for every business unit in Setup › Business units.')
+    if total != Decimal('100'):
+        raise ValidationError(f'The Shared Services & OPEX percentages must total 100% (currently {total.normalize()}%).')
+    existing = _active(case, POOLS_RULE)
+    prior = reference_values(existing) if existing else []
+    from_p = min([period, *(r['from_period'] for r in prior if r.get('entity') == company)])
+    to_p = max([period, *(r['to_period'] for r in prior if r.get('entity') == company)])
+    values = [
+        {'key': 'pool-shared-costs', 'entity': company, 'from_period': from_p, 'to_period': to_p,
+         'pool': 'shared-costs', 'metric': 'opex', 'method': 'fixed_weights',
+         'weights': cleaned, 'excluded_bu_keys': [], 'excluded_accounts': []},
+        {'key': 'pool-staff-costs', 'entity': company, 'from_period': from_p, 'to_period': to_p,
+         'pool': 'staff-costs', 'metric': 'staff_cost', 'method': staff_method,
+         'weights': [], 'excluded_bu_keys': [], 'excluded_accounts': []},
+    ]
+    decision = _decision(actor, run, case, f'the business unit splits for {month_label(period)}',
+                         {'period': period, 'shared_weights': cleaned, 'staff_method': staff_method})
+    made = [_in_force(actor, run, case, draft_finance_policy(run, case.pk, POOLS_RULE, values, decision.pk, timezone.now() - timedelta(seconds=1)))]
+    if _active(case, ROUNDING) is None:
+        made.append(_in_force(actor, run, case, draft_finance_policy(run, case.pk, ROUNDING, DEFAULT_ROUNDING, decision.pk, timezone.now() - timedelta(seconds=1))))
+    return made
+
+
+SAVES = {'ledger': set_ledger, 'maps': set_maps, 'carry': carry, 'income': set_income, 'pools': set_pools}
 
 
 def save(actor, case, body):

@@ -620,3 +620,95 @@ class FinanceRulesSetupTests(TestCase):
         self.set_maps()
         check(self.hub(), self.page())
         self.assertNotIn('realm', self.page()['connection'] or {})
+
+    # --- business unit splits & salary-weighted switch ------------------------------------------------------------------------------
+
+    def test_finance_sets_business_unit_splits_toggles_other_staff_cost_method_and_carries_forward(self):
+        self.read(chart())
+        self.set_maps()
+        page = self.page()
+        self.assertEqual(page['pools']['status'], 'not_set')
+        self.assertEqual([w['unit'] for w in page['pools']['shared_weights']], ['BaaS', 'IT Services', 'SaaS', 'Core Banking'])
+        # invalid total (95%) is refused
+        bad = self.save(
+            rule='pools', version=None, staff_method='salary_weighted',
+            shared_weights=[{'unit': 'BaaS', 'weight': '50'}, {'unit': 'IT Services', 'weight': '5'},
+                            {'unit': 'SaaS', 'weight': '15'}, {'unit': 'Core Banking', 'weight': '25'}],
+        )
+        self.assertEqual(bad.status_code, 422)
+        self.assertIn('100%', bad.json()['message'])
+        # valid 50 / 5 / 15 / 30 with Salary % saves D07.allocation_pool_rules + D07.rounding_residual_rule_id
+        weights = [{'unit': 'BaaS', 'weight': '50'}, {'unit': 'IT Services', 'weight': '5'},
+                   {'unit': 'SaaS', 'weight': '15'}, {'unit': 'Core Banking', 'weight': '30'}]
+        saved = self.save(rule='pools', version=None, staff_method='salary_weighted', shared_weights=weights)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        pools = saved.json()['pools']
+        self.assertEqual((pools['status'], pools['staff_method'], pools['staff_method_label']),
+                         ('set', 'salary_weighted', 'Salary %'))
+        self.assertEqual(pools['shared_weights'], weights)
+        self.assertEqual(resolve(books_rules.ROUNDING, self.case).status, 'ACTIVE')
+        # switching Other Staff Cost from Salary % to Headcount % creates a new version cleanly
+        toggled = self.save(rule='pools', version=pools['version'], staff_method='headcount_weighted', shared_weights=weights)
+        self.assertEqual(toggled.status_code, 201, toggled.content[:400])
+        self.assertEqual(toggled.json()['pools']['staff_method'], 'headcount_weighted')
+        self.assertEqual(toggled.json()['pools']['staff_method_label'], 'Headcount %')
+        # carrying maps forward to next month carries the pool rules too
+        carried = self.save(rule='carry', version=saved.json()['maps']['version'], period=LATER)
+        self.assertEqual(carried.status_code, 201, carried.content[:400])
+        self.assertEqual((carried.json()['pools']['status'], carried.json()['pools']['period']), ('set', LATER))
+
+    def test_salary_weighted_pool_allocates_by_direct_staff_cost_and_holds_when_missing(self):
+        from types import SimpleNamespace
+        from apps.finance.allocation import CATALOG, POOLS, ROUNDING, allocate_rows
+        from apps.policy.finance_drafts import draft_finance_policy
+        from apps.policy.services import transition
+        self.read(chart())
+        self.set_maps()
+        saved = self.save(
+            rule='pools', version=None, staff_method='salary_weighted',
+            shared_weights=[{'unit': 'BaaS', 'weight': '50'}, {'unit': 'IT Services', 'weight': '5'},
+                            {'unit': 'SaaS', 'weight': '15'}, {'unit': 'Core Banking', 'weight': '30'}],
+        )
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        decision = Evidence.objects.filter(case=self.case, kind='policy_decision').order_by('-pk').first()
+        cat_rows = [{'key': books_rules.unit_key(u), 'name': u, 'entity': 'quickbooks-123',
+                     'from_period': PERIOD, 'to_period': PERIOD}
+                    for u in ('BaaS', 'IT Services', 'SaaS', 'Core Banking')]
+        cat_cfg = draft_finance_policy(self.f['actor'], self.case.pk, CATALOG, cat_rows, decision.pk)
+        transition(self.f['actor'], cat_cfg.pk, 'validated')
+        transition(self.f['actor'], cat_cfg.pk, 'active')
+        configs = {
+            CATALOG: resolve(CATALOG, self.case).configuration,
+            POOLS: resolve(POOLS, self.case).configuration,
+            ROUNDING: resolve(ROUNDING, self.case).configuration,
+        }
+        parent = SimpleNamespace(
+            source=SimpleNamespace(entity='quickbooks-123', case=self.case),
+            result={
+                'status': 'complete', 'entity': 'quickbooks-123', 'period': PERIOD, 'currency': 'NGN',
+                'source_evidence_ids': [decision.pk],
+                'rows': [
+                    {'source_line': 'L1', 'account': 's-baas', 'metric': 'staff_cost', 'treatment': 'direct', 'bu': 'baas', 'pool': None, 'amount': '200'},
+                    {'source_line': 'L2', 'account': 's-it', 'metric': 'staff_cost', 'treatment': 'direct', 'bu': 'it-services', 'pool': None, 'amount': '100'},
+                    {'source_line': 'L3', 'account': 's-saas', 'metric': 'staff_cost', 'treatment': 'direct', 'bu': 'saas', 'pool': None, 'amount': '300'},
+                    {'source_line': 'L4', 'account': 's-cb', 'metric': 'staff_cost', 'treatment': 'direct', 'bu': 'core-banking', 'pool': None, 'amount': '400'},
+                    {'source_line': 'L5', 'account': 'other-staff', 'metric': 'staff_cost', 'treatment': 'pool', 'bu': None, 'pool': 'staff-costs', 'amount': '1000'},
+                    {'source_line': 'L6', 'account': 'rent', 'metric': 'opex', 'treatment': 'pool', 'bu': None, 'pool': 'shared-costs', 'amount': '1000'},
+                ],
+            },
+        )
+        out = allocate_rows(parent, ['staff_cost', 'opex'], configs, actor=self.lead)
+        self.assertEqual(out['status'], 'complete', out['findings'])
+        by_line = {r['source_line']: r for r in out['rows']}
+        # Other Staff Cost splits 20/10/30/40 by direct salary share
+        self.assertEqual(by_line['L5']['allocations'], {'baas': '200', 'core-banking': '400', 'it-services': '100', 'saas': '300'})
+        self.assertEqual(by_line['L5']['basis']['method'], 'salary_weighted')
+        # OPEX splits 50/5/15/30 by Victoria's fixed weights
+        self.assertEqual(by_line['L6']['allocations'], {'baas': '500', 'core-banking': '300', 'it-services': '50', 'saas': '150'})
+        self.assertTrue(out['conservation']['staff_cost']['conserved'])
+        self.assertTrue(out['conservation']['opex']['conserved'])
+        # Without direct staff costs, salary_weighted holds cleanly instead of fabricating weights
+        parent.result['rows'] = [by_line['L5']]
+        held = allocate_rows(parent, ['staff_cost'], configs, actor=self.lead)
+        self.assertEqual(held['status'], 'needs_attention')
+        self.assertIn('Direct staff costs per business unit are required', held['findings'][0])

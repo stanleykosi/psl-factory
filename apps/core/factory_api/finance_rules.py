@@ -35,6 +35,11 @@ READ = obj({
                  'months': array(MONTH, limit=12), 'carry_to': array(MONTH, limit=6), 'can_draft': BOOLEAN, 'max': ID}),
     'income': obj({**STAMP, 'period': nullable(MONTH), 'report_line': nullable(KEYED), 'line_label': nullable(TEXT),
                    'lines': array(LINE, limit=rules.MAX_MAPPED + len(rules.LINES))}),
+    'pools': obj({**STAMP, 'period': nullable(MONTH),
+                  'shared_weights': array(obj({'unit': TEXT, 'weight': nullable(TEXT)}), limit=12),
+                  'staff_method': nullable(choice(*(k for k, _ in rules.STAFF_METHODS))),
+                  'staff_method_label': nullable(TEXT),
+                  'staff_methods': array(LINE, limit=len(rules.STAFF_METHODS))}),
 })
 VERSION = nullable(REVISION)
 ROW = obj({'account': {**TEXT, 'maxLength': 160}, 'line': nullable(KEYED), 'treatment': nullable(TREATMENT), 'unit': nullable({**TEXT, 'maxLength': 40}),
@@ -46,6 +51,9 @@ SAVE = {'oneOf': [
     obj({'rule': {'const': 'maps'}, 'version': VERSION, 'period': MONTH, 'rows': {**array(ROW, limit=1000), 'minItems': 1}}),
     obj({'rule': {'const': 'carry'}, 'version': VERSION, 'period': MONTH}),
     obj({'rule': {'const': 'income'}, 'version': VERSION, 'report_line': KEYED}),
+    obj({'rule': {'const': 'pools'}, 'version': VERSION,
+         'shared_weights': {**array(obj({'unit': {**TEXT, 'maxLength': 40}, 'weight': {**TEXT, 'maxLength': 20}}), limit=12), 'minItems': 1},
+         'staff_method': choice(*(k for k, _ in rules.STAFF_METHODS))}),
 ]}
 # Chidi's suggestion for an income or cost account (engineering proposal): applied only when Finance accepts the suggestions.
 SUGGESTION = obj({'treatment': TREATMENT, 'unit': nullable(TEXT), 'pool': nullable(KEYED)})

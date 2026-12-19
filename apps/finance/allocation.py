@@ -39,6 +39,18 @@ def headcount_weights(source,period,eligible,configs,actor=None):
     if hr_basis:lineage.update(hr_snapshot_id=basis['snapshot_id'],membership_bu_keys=sorted({r['bu'] for r in basis['rows']},key=str))
     return weights,lineage
 
+def salary_weights(data,eligible):
+    weights={key:Decimal(0) for key in eligible}
+    direct=[r for r in data['rows'] if r.get('metric')=='staff_cost' and r.get('treatment')=='direct' and r.get('bu') in eligible]
+    if not direct:raise ValidationError('Direct staff costs per business unit are required for salary-weighted allocation')
+    for row in direct:
+        if row.get('amount') is None:raise ValidationError('Unknown direct staff cost; salary-weighted denominator cannot be computed')
+        amount=decimal(row['amount'],nonnegative=True)
+        with localcontext() as context:
+            context.prec=512;weights[row['bu']]+=amount
+    if sum(weights.values(),Decimal(0))<=0:raise ValidationError('Direct staff costs per business unit must be positive for salary-weighted allocation')
+    return weights,{'method':'salary_weighted','weights':{key:number(value) for key,value in weights.items()}}
+
 def allocate_rows(parent,metrics,configs,actor=None):
     data=parent.result;period=data['period'];entity=data['entity'];source=parent.source
     catalog=effective(reference_values(configs[CATALOG]),entity,period) if CATALOG in configs else []
@@ -74,6 +86,8 @@ def allocate_rows(parent,metrics,configs,actor=None):
                         weights=checked_weights(rule['weights'],rule['weight_contract'])
                     else:weights={x['bu']:decimal(x['weight'],nonnegative=True) for x in rule['weights']}
                     basis={'method':'explicit_fixed_weights','weight_contract':rule.get('weight_contract'),'weight_semantics':'explicit_contract' if 'weight_contract' in rule else 'legacy_relative_v1','weights':{k:number(v) for k,v in weights.items()}}
+                elif rule['method']=='salary_weighted':
+                    weights,basis=salary_weights(data,eligible)
                 else:
                     used.update([INPUTS,JOIN,MEMBERSHIP]);weights,basis=headcount_weights(source,period,eligible,configs,actor)
                     unknown_bus=set(basis['membership_bu_keys'])-set(bus) if 'hr_snapshot_id' in basis else {x['bu'] for x in reference_values(configs[MEMBERSHIP])[0]['rows']}-set(bus)
