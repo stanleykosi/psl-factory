@@ -206,3 +206,14 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - #417 is live; the "different person" hold is gone (review_hold_code null).
 - P24: Approve is still off and no review options are offered. Why: none of the Finance "who reviews" rules has ever been set on production. Read-only check: F01.review_authority (ledger), SCHEDULES.review_authority, F07.review_authority (assets), BU.review_authority and F18.review_authority (payroll) all show "MISSING No activated component version". These rules name the reviewers. They can only be set through the admin's generic typed-policy flow, which needs an uploaded owner decision; Setup › Finance rules (the Finance Lead's page) has no "Who reviews" section. Where: apps/core/factory_api/visibility_settings.py draft_policy; Setup › Finance rules. What: needs a decision on how reviewers get named.
 - P25: the review panel says "Independent · You didn’t confirm it" though the Finance Lead confirmed it (readback self_review false); the panel's own reason line still says "A second Finance person reviews; it can’t be the person who confirmed." Fix together with P24.
+
+## Reviewer rules set on production (19 Dec, Design Engineer · Admin, design engineer's choice)
+- Owner decision: delivery/connect/decisions/finance-lead-reviews-2026-12-19.pdf, uploaded as file 28 and recorded as owner decision 189 (ref PSL-FIN-REVIEW-2026-12-19). The network dropped mid-request; a read-only check showed it was recorded once.
+- Set, checked and switched on, one version each, each naming the Finance Lead (user 11), with the different-person setting on (the Finance Lead is exempt, per #417):
+  - 447 F01.review_authority (ledger checks)
+  - 448 SCHEDULES.review_authority (income, inventory)
+  - 449 F07.review_authority (register, basis, schedule)
+  - 450 BU.review_authority (all six purposes)
+  - 451 F18.review_authority (payroll costs, Finance side, all five purposes)
+- Network drops during BU and payroll left 450 at "validated" and 451 at "draft". Each was read back and continued from its recorded state; no duplicates.
+- Still unset (not reviewer rules): F01.conflict_rules, F07.source_rules, F44.source_rules, F21.allocation_rules. They hold their own lines (asset sources, business-unit sources and allocation) until PSL's values are in.
