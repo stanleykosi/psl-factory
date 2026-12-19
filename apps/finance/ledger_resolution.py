@@ -6,6 +6,7 @@ from django.utils import timezone
 from apps.core.models import Case
 from apps.core.services import event,bump
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.agents.boundary import lock_principals
 from apps.documents.contracts import digest,validate
 from apps.pmo.services import subject
@@ -129,7 +130,7 @@ def current(r,for_review=False):
 def accepted(r):
  members=current(r);rr=r.reviews.select_related('actor').order_by('-pk').first()
  if not rr or rr.verdict!='confirm':raise ValidationError('Independent current Finance resolution review required')
- if rr.actor_id in {r.actor_id}|{m.lineage.actor_id for m in members}|{m.verification.actor_id for m in members}:raise PermissionDenied('Independent resolution reviewer required')
+ finance_lead_self_review(rr.actor,r.case,{r.actor_id}|{m.lineage.actor_id for m in members}|{m.verification.actor_id for m in members},True,'Independent resolution reviewer required')
  if member_scope(rr.actor,[m.lineage for m in members],'reviewer')!=rr.authority:raise ValidationError('Resolution reviewer authority changed')
  for m in members:
   _,v=d.config(m.lineage.case,RESOLUTION)
@@ -141,10 +142,11 @@ def review(a,case_id,pk,verdict,evidence_id,expected=None):
  r=Resolution.objects.select_related('case','selected').filter(case_id=case_id,pk=pk).first()
  if not r or verdict not in ['confirm','return','withdraw']:raise ValidationError('Exact resolution and typed human verdict required')
  c,rows=locked_scope(a,case_id,list(r.members.values_list('lineage_id',flat=True)),'reviewer',expected)
- if a.pk in {r.actor_id}|{w.actor_id for w in rows}|set(r.members.values_list('verification__actor_id',flat=True)):raise PermissionDenied('Independent resolution reviewer required')
+ # 19 Dec 2026: the current Finance Lead may review a resolution she proposed or whose sources she captured or confirmed.
+ own=finance_lead_self_review(a,c,{r.actor_id}|{w.actor_id for w in rows}|set(r.members.values_list('verification__actor_id',flat=True)),True,'Independent resolution reviewer required')
  if verdict=='confirm':current(r,True)
  rr=Review.objects.create(resolution=r,actor=a,verdict=verdict,authority=member_scope(a,rows,'reviewer'),evidence=subject(c,evidence_id,'ledger_resolution_review'))
- event(a,c,'agent.data.ledger_resolution_review',review=rr.pk,verdict=verdict);bump(c);return rr
+ event(a,c,'agent.data.ledger_resolution_review',review=rr.pk,verdict=verdict,**own);bump(c);return rr
 
 def exclusions(w):
  # Resolve only the newest relevant packet. No fallback after withdrawal, staleness or a pending successor.

@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from apps.core.services import lock_case,event,bump
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.identity.models import Grant
 from apps.pmo.services import subject
 from apps.documents.contracts import validate,digest
@@ -134,8 +135,10 @@ def current(x):
  if LedgerLineage.objects.filter(identity=w.identity).exclude(pk__in=ancestors|{w.pk}|retired).exists():raise ValidationError('Unresolved duplicate source identity')
 def authority(a,x):
  c=x.lineage.case;readable(a,c);require(a,c,'ledger.review');p,v=config(c,AUTH)
- if a.pk not in v['user_ids'] or (v['independent_reviewer'] and a.pk in [x.actor_id,x.lineage.actor_id]):raise PermissionDenied('Configured independent Finance reviewer required')
- return {AUTH:p.pk,**decision_authority(a,c,'Finance')}
+ if a.pk not in v['user_ids']:raise PermissionDenied('Configured independent Finance reviewer required')
+ # 19 Dec 2026: the current Finance Lead may review a check she captured or confirmed; the decision records it.
+ own=finance_lead_self_review(a,c,[x.actor_id,x.lineage.actor_id],v['independent_reviewer'],'Configured independent Finance reviewer required')
+ return {AUTH:p.pk,**decision_authority(a,c,'Finance'),**own}
 def guard_review(a,c,check_id,evidence_id,verdict='approve'):
  readable(a,c);require(a,c,'ledger.review')
  x=LedgerCheck.objects.filter(lineage__case=c,pk=check_id).first()

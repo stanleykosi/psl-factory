@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from apps.core.evidence_access import PPE_ASSET_DATES_SOURCE, PPE_OPENING_SOURCE
 from apps.core.services import add_evidence,lock_case,event,bump
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.identity.models import Grant
 from apps.pmo.services import subject
 from apps.policy.services import resolve,active_component,reference_values,decision_authority
@@ -72,8 +73,9 @@ def latest(w,purpose):return w.reviews.filter(authority__purpose=purpose).order_
 def authority(actor,w,purpose):
  readable(actor,w.case);require(actor,w.case,'ppe.review');p=active_component(AUTH,w.case);v=reference_values(p)[0]
  if not any(a['user_id']==actor.pk and purpose in a['purposes'] for a in v['assignments']):raise PermissionDenied('Actual configured Finance purpose authority required')
- if v['independent_reviewer'] and actor.pk==w.actor_id:raise PermissionDenied('Independent Finance reviewer required')
- return dict(decision_authority(actor,w.case,'Finance'),**{AUTH:p.pk,'purpose':purpose})
+ # 19 Dec 2026: the current Finance Lead may review asset work she prepared; the decision records it.
+ own=finance_lead_self_review(actor,w.case,[w.actor_id],v['independent_reviewer'],'Independent Finance reviewer required')
+ return dict(decision_authority(actor,w.case,'Finance'),**{AUTH:p.pk,'purpose':purpose},**own)
 def approved(w,purpose):
  r=latest(w,purpose)
  if not r or r.verdict!='approve':raise ValidationError('Current exact '+purpose+' human review required')

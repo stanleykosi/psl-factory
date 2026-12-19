@@ -4,6 +4,7 @@ from django.db import transaction,IntegrityError
 from django.utils import timezone
 from apps.core.services import lock_case,event,bump
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.policy.services import active_component,reference_values,decision_authority
 from apps.pmo.services import subject
 from adapters.cash_statements import parse
@@ -118,7 +119,10 @@ def guard_verify(actor,case,receipt_id,role,evidence_id,*,lock=False):
 def verification_facts(actor,case,payload,report_evidence,report_actor_id,role,evidence_id,*,lock=True):
     source_config=active_component('D14.receipt_verification_source_ref',case);source=reference_values(source_config)[0]
     rule,auth=(authority if lock else authority_facts)(actor,case,'D14.recorder_authority_ref',role,'finance.cash.verify')
-    if report_actor_id==actor.pk and not rule['allow_reporter_verify']:raise PermissionDenied('Configured cash verifier must differ from reporter')
+    if report_actor_id==actor.pk and not rule['allow_reporter_verify']:
+        if role!='Finance':raise PermissionDenied('Configured cash verifier must differ from reporter')
+        # 19 Dec 2026: the current Finance Lead may check a payment she recorded; the verification records it.
+        auth.update(finance_lead_self_review(actor,case,[report_actor_id],True,'Configured cash verifier must differ from reporter'))
     e=subject(case,evidence_id,'cash_verification');v=parse(e.body)
     if v!=payload or v['amount'] is None:raise ValidationError('Verification source must match exact reported known cash facts')
     if (v['source'],v['currency'],v['amount_basis'])!=(source['source'],source['currency'],source['amount_basis']):raise ValidationError('Receipt does not match configured verification source/dimensions')
@@ -138,8 +142,11 @@ def correction_authority(actor,case,target,role,lot):
     matches=[r for r in reference_values(c) if r['target']==target];docs=[r for r in reference_values(legal) if r['target']==target]
     if len(matches)!=1 or len(docs)!=1:raise ValidationError('Configure exact cash correction target and legal evidence requirements')
     rule=matches[0]
-    if role not in rule['roles'] or rule['require_distinct_verifier'] and lot.actor_id==actor.pk:raise PermissionDenied('Current cash correction role/separation rule is not satisfied')
-    return dict(decision_authority(actor,case,role),**{c.component:c.pk,legal.component:legal.pk,'rule':rule,'legal':docs[0]})
+    if role not in rule['roles']:raise PermissionDenied('Current cash correction role/separation rule is not satisfied')
+    # 19 Dec 2026: the current Finance Lead may correct a payment she checked; the correction records it.
+    own=finance_lead_self_review(actor,case,[lot.actor_id],rule['require_distinct_verifier'],'Current cash correction role/separation rule is not satisfied') if role=='Finance' else {}
+    if not own and rule['require_distinct_verifier'] and lot.actor_id==actor.pk:raise PermissionDenied('Current cash correction role/separation rule is not satisfied')
+    return dict(decision_authority(actor,case,role),**{c.component:c.pk,legal.component:legal.pk,'rule':rule,'legal':docs[0]},**own)
 
 @transaction.atomic
 def reverse(actor,case_id,target,subject_id,role,evidence_id,reason,expected):
@@ -214,7 +221,10 @@ def guard_allocate(actor,case,lot_id,issue_id,amount,operation_key,role,evidence
     with localcontext() as ctx:
         ctx.prec=512
         if n!=n.quantize(Decimal(1).scaleb(-rule['decimal_places'])):raise ValidationError('Allocation exceeds configured precision; no implicit rounding')
-    if lot.actor_id==actor.pk and not rule['allow_verifier_allocation']:raise PermissionDenied('Configured allocator must differ from verifier')
+    if lot.actor_id==actor.pk and not rule['allow_verifier_allocation']:
+        if role!='Finance':raise PermissionDenied('Configured allocator must differ from verifier')
+        # 19 Dec 2026: the current Finance Lead may apply a payment she checked; the allocation records it.
+        auth.update(finance_lead_self_review(actor,case,[lot.actor_id],True,'Configured allocator must differ from verifier'))
     if CashReversal.objects.filter(lot=lot).exists():raise ValidationError('Cash lot has been reversed')
     from .corrections import unresolved,state
     if unresolved(issue):raise ValidationError('Invoice correction is reserved or uncertain; reconcile before new allocation')

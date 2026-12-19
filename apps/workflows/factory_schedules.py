@@ -354,7 +354,8 @@ def projection(actor,work,*,include_progress=False):
     pending_reviews=[];names=[];can_review=False
     if s and n.get('stage') in ('output_review', 'withdrawn') and s.result['status']=='ready' and not work.cancel_requested:
         pending_reviews=[s.pk]
-        for user in __import__('django.contrib.auth',fromlist=['get_user_model']).get_user_model().objects.filter(is_active=True,grant__case=work.case,grant__action='schedules.review',grant__active=True).distinct():
+        from apps.identity.factory_access import finance_review_candidates
+        for user in finance_review_candidates(work.case,'schedules.review'):
             try:native.authority(user,s)
             except (ValidationError,PermissionDenied):continue
             names.append(user.get_full_name() or user.username);can_review=can_review or user.pk==actor.pk

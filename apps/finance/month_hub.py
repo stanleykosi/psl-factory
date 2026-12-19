@@ -20,7 +20,7 @@ from apps.core.models import Audit, Evidence
 from apps.core.read_budget import ReadLimit
 from apps.core.services import event
 from apps.documents.contracts import validate
-from apps.identity.factory_access import may_start, require_line
+from apps.identity.factory_access import finance_lead_membership, may_start, require_line
 from apps.identity.team_models import StaffMembership
 from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
@@ -384,8 +384,9 @@ def _stamp(at):
 
 
 def _team(actor, case, preparer):
-    """Finance people other than the preparer: who can review (the line's own independence rule: never the person who prepared)."""
-    return [u for u in people(case, 'finance-lead') if u.pk != getattr(preparer, 'pk', None)]
+    """Finance people who can review: never the person who prepared (the line's own independence rule), except the current Finance
+    Lead, who may also review her own work (19 Dec 2026)."""
+    return [u for u in people(case, 'finance-lead') if u.pk != getattr(preparer, 'pk', None) or finance_lead_membership(u, case)]
 
 
 def _work_item(actor, case, period, key, item, work):
@@ -427,12 +428,14 @@ def _review_item(actor, case, key, item, work, row, prepared):
     owners = [n for n in (row.get('owner') or '').split(', ') if n and n != 'Unassigned']
     reviewers = owners or [name(u) for u in team]
     mine = work.actor_id == actor.pk
+    # 19 Dec 2026: the current Finance Lead may review her own work where the line offers her the review.
+    own = mine and bool(row.get('needs_me')) and finance_lead_membership(actor, case) is not None
     station = item['station']
     review = {'preparer': prepared, 'prepared_at': work.created_at, 'you_prepared': mine, 'reviewers': reviewers, 'can_review': False,
               'message': '', 'reviewer_names': [name(u) for u in team]}
     item['review'] = review
     where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station {station["index"]} of {station["count"]}, {station["name"]}' if station else '')
-    if mine:
+    if mine and not own:
         review['message'] = (f'You prepared this on {work.created_at.strftime("%-d %b")}, so you can’t review it.'
                              + (f' {", ".join(reviewers)} can review it.' if reviewers else ''))
         _set(item, 'with_other', f'With {reviewers[0]}' if reviewers else 'Needs a reviewer', f'Prepared by {prepared}. Needs the review of someone else.')
@@ -447,7 +450,8 @@ def _review_item(actor, case, key, item, work, row, prepared):
     elif row.get('needs_me'):
         review['can_review'] = True
         _set(item, 'ready_to_review', text=f'Prepared by {prepared}')
-        review['message'] = f'Records {name(actor)} and the time. {where}. Approve or return with a reason.'
+        review['message'] = (('You prepared this. As Finance Lead you can also approve it. ' if own else '')
+                             + f'Records {name(actor)} and the time. {where}. Approve or return with a reason.')
         item['action'] = _action('review', f'Review the {TITLES[key].lower()}', url=f'/work/{work.pk}')
     else:
         _set(item, 'with_other', f'With {reviewers[0]}' if reviewers else 'With a reviewer', f'Prepared by {prepared}')

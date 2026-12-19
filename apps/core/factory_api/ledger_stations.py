@@ -10,6 +10,7 @@ with transactions left without a unit) is returned as `null` and drawn as "PSL t
 from decimal import Decimal
 
 from apps.finance import ledger as domain, ledger_stations as stations
+from apps.identity.factory_access import finance_lead_membership
 from apps.workflows import factory_ledger as native
 
 from .commands import require_line
@@ -51,7 +52,7 @@ UNITS = obj({
 })
 READ = obj({
     'work_id': ID, 'expected_revision': REVISION, 'case_revision': REVISION,
-    'viewer': obj({'name': TEXT, 'can_prepare': BOOLEAN, 'can_review_units': BOOLEAN}),
+    'viewer': obj({'name': TEXT, 'can_prepare': BOOLEAN, 'can_review_units': BOOLEAN, 'finance_lead': BOOLEAN}),
     'ready': BOOLEAN, 'trial': nullable(TRIAL), 'units': nullable(UNITS),
 })
 
@@ -104,7 +105,9 @@ def read(request, work_id):
     domain.readable(actor, work.case)
     return {'work_id': work.pk, 'expected_revision': work.revision, 'case_revision': work.case.revision,
             'viewer': {'name': stations.name(actor), 'can_prepare': stations.prepares(actor, work.case),
-                       'can_review_units': stations.reviews_units(actor, work.case)},
+                       'can_review_units': stations.reviews_units(actor, work.case),
+                       # 19 Dec 2026: the current Finance Lead may review unit totals she sent herself.
+                       'finance_lead': finance_lead_membership(actor, work.case) is not None},
             'ready': stations.ready_for_stations(work, actor), 'trial': _trial(work), 'units': _units(work)}
 
 

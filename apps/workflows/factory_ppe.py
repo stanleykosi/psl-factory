@@ -220,7 +220,8 @@ def projection(actor,work,*,include_progress=False):
             try:ppe.approved(target,purpose)
             except (ValidationError,PermissionDenied):
                 pending_reviews.append({'target':target.pk,'purpose':purpose})
-                for user in get_user_model().objects.filter(is_active=True,grant__case=work.case,grant__active=True,grant__action='ppe.review').distinct():
+                from apps.identity.factory_access import finance_review_candidates
+                for user in finance_review_candidates(work.case,'ppe.review'):
                     try:ppe.authority(user,target,purpose)
                     except (ValidationError,PermissionDenied):continue
                     reviewer_names.append(user.get_full_name() or user.username)

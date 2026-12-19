@@ -19,6 +19,7 @@ from django.db import transaction
 
 from adapters import upload_text
 from apps.core.services import add_evidence, bump, event
+from apps.identity.factory_access import finance_lead_membership, finance_lead_self_review
 from apps.identity.services import can, require
 
 from .ledger_station_models import LedgerStationRecord
@@ -369,7 +370,7 @@ def acts(actor, work):
             out.add('units')
     if done['units'] and not done['unitreview'] and reviews_units(actor, work.case):
         _, proposal, _ = units_state(work)
-        if proposal.actor_id != actor.pk:
+        if proposal.actor_id != actor.pk or finance_lead_membership(actor, work.case):
             out.add('unitreview')
     return out
 
@@ -532,8 +533,8 @@ def review_units(actor, work, case_revision, verdict, note):
     _, proposal, review = units_state(work)
     if proposal is None or review is not None:
         raise ValidationError('There are no unit totals waiting for review.')
-    if proposal.actor_id == actor.pk:
-        raise PermissionDenied('The person who sent the proposals cannot review them.')
+    # 19 Dec 2026: the current Finance Lead may review unit totals she sent; the review records it.
+    own = finance_lead_self_review(actor, case, [proposal.actor_id], True, 'The person who sent the proposals cannot review them.')
     note = (note or '').strip()
     if verdict not in ('approve', 'return') or len(note) > 2000:
         raise ValidationError('Approve or send back, with a reason of at most 2,000 characters.')
@@ -541,4 +542,4 @@ def review_units(actor, work, case_revision, verdict, note):
         raise ValidationError('Tell the preparer what to change.')
     if verdict == 'approve' and review_held(proposal.payload):
         raise ValidationError(review_held(proposal.payload))
-    return _record(actor, work, 'units_review', {'proposal': proposal.pk, 'verdict': verdict, 'note': note or None})
+    return _record(actor, work, 'units_review', {'proposal': proposal.pk, 'verdict': verdict, 'note': note or None, **own})

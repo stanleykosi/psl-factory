@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from apps.core.services import lock_case,event,bump
 from apps.identity.models import Grant
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.pmo.services import subject
 from apps.documents.contracts import validate,digest
 from apps.documents import validation as acceptance
@@ -202,8 +203,9 @@ def authority(actor,w):
  readable(actor,w.case);require(actor,w.case,'schedules.review')
  config=active_component(AUTH,w.case);rules=reference_values(config)[0]
  if not any(a['user_id']==actor.pk and w.kind in a['purposes'] for a in rules['assignments']):raise PermissionDenied('Configured human Finance review authority required')
- if rules['independent_reviewer'] and actor.pk==w.actor_id:raise PermissionDenied('Independent reviewer required')
- return dict(decision_authority(actor,w.case,'Finance'),**{AUTH:config.pk})
+ # 19 Dec 2026: the current Finance Lead may review a schedule she prepared; the decision records it.
+ own=finance_lead_self_review(actor,w.case,[w.actor_id],rules['independent_reviewer'],'Independent reviewer required')
+ return dict(decision_authority(actor,w.case,'Finance'),**{AUTH:config.pk},**own)
 
 def approved(w):
  current(w);r=w.reviews.order_by('-pk').first()

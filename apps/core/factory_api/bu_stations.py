@@ -19,6 +19,7 @@ from apps.core.services import add_evidence
 from apps.finance import bu as domain, business_units
 from apps.finance.bu_models import BUReceipt, BUReview
 from apps.identity.services import can
+from apps.identity.factory_access import finance_lead_self_review
 from apps.policy.bu_validators import DISCLOSE
 from apps.workflows import factory, factory_bu as native, finance_station_records as records
 from apps.workflows.finance_line_rows import BU_SAVED, finance_lead, saved_flags
@@ -421,9 +422,9 @@ def _review_report(actor, work, body):
         raise Problem(422, 'note_needed', 'Tell the Finance Lead what to change.')
     if not records.saved(work, 'chart'):
         raise Problem(409, 'not_here', 'The chart and commentary have not been saved yet.')
-    if records.saved(work, 'chart').actor_id == actor.pk:
-        raise PermissionDenied
-    row = records.save(actor, work, 'report_review', {'verdict': verdict, 'note': note or None})
+    # 19 Dec 2026: the current Finance Lead may review the report she saved; the review records it.
+    own = finance_lead_self_review(actor, work.case, [records.saved(work, 'chart').actor_id], True, 'Someone else saves the report.')
+    row = records.save(actor, work, 'report_review', {'verdict': verdict, 'note': note or None, **own})
     if verdict == 'return':
         records.save(actor, work, 'chart', {**records.values_of(records.saved(work, 'chart')), 'returned': True})
     return recorded(work, row)

@@ -245,7 +245,8 @@ def review_candidates(work, kind, target, accounting=None):
     scoped = assigned_reviewers(work,kind,target,accounting)
     grant = 'finance.invoice.review' if kind=='invoice' else 'finance.review'
     candidates = Q(grant__case=work.case,grant__active=True,grant__action=grant) | Q(pk__in=scoped)
-    if kind == 'invoice' and work.case.kind == 'project':
+    # The current Finance Leads review invoices and, from 19 Dec 2026, the management accounts through their role.
+    if kind in ('invoice', 'accounting') and work.case.kind == 'project':
         leads = StaffMembership.objects.filter(active=True, role='finance-lead', mode='lead',
             case__kind='project', case__tenant=work.case.tenant, case__synthetic=work.case.synthetic)
         candidates |= Q(pk__in=leads.values('user_id'))
