@@ -208,14 +208,16 @@ def finance_scopes(cases):
 @endpoint(response=obj(dict(finance=array(SPACE),tracking=array(SPACE),drivers=array(DRIVER),company=SPACE),optional=('company',)),
           summary='Find authorised Finance workspaces and executive revenue scopes')
 def options(request):
-    info = dict(finance=finance_scopes(revenue.finance_cases(request.user)),tracking=scopes(revenue.tracker_cases(request.user)),
-                drivers=[dict(unit=k,services=v) for k,v in revenue.DRIVERS.items()])
-    home = report_ledger.company_home(request.user)
-    if home:
-        info['company'] = dict(id=str(home.pk),name=home.title,sample=home.synthetic)
-        if not any(r['id']==str(home.pk) for r in info['finance']):
-            info['finance'].insert(0,info['company'])
-    return info
+    from apps.core.read_observation import observation_scope
+    with observation_scope():
+        info = dict(finance=finance_scopes(revenue.finance_cases(request.user)),tracking=scopes(revenue.tracker_cases(request.user)),
+                    drivers=[dict(unit=k,services=v) for k,v in revenue.DRIVERS.items()])
+        home = report_ledger.company_home(request.user)
+        if home:
+            info['company'] = dict(id=str(home.pk),name=home.title,sample=home.synthetic)
+            if not any(r['id']==str(home.pk) for r in info['finance']):
+                info['finance'].insert(0,info['company'])
+        return info
 
 
 PENDING = obj(dict(kind=KIND,state=choice('queued','running','waiting','failed'),revision=COUNT))
