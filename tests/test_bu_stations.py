@@ -76,8 +76,10 @@ class BUStationTests(TestCase):
         self.start()
         self.settle()
         units = self.read(self.f['preparer'])['business_units']
-        self.assertEqual((units['confirmed'], units['count'], units['connected'], units['shared_split']), (False, 1, 1, None))
-        self.assertEqual([(u['name'], u['connected']) for u in units['units']], [('SaaS', True)])
+        # nothing saved: PSL's four report units, SaaS the only one on a line (design engineer, 18 Dec 2026)
+        self.assertEqual((units['confirmed'], units['count'], units['connected'], units['shared_split']), (False, 4, 1, None))
+        self.assertEqual([(u['name'], u['connected']) for u in units['units']],
+                         [('BaaS', False), ('IT Services', False), ('SaaS', True), ('Core Banking', False)])
         # an administrator's second unit with no line has no figure at all
         case = self.f['case']
         BusinessUnitSetting.objects.create(tenant=case.tenant, synthetic=case.synthetic, version=1,
@@ -102,7 +104,8 @@ class BUStationTests(TestCase):
         self.assertEqual(page['stage'], 'result_review')
         self.assertTrue(page['viewer']['can_see_figures'])
         # one list of units: the setting's. The native name alpha is no unit in it yet, so it is Chidi's "your call", not a second name
-        self.assertEqual([(u['unit'], u['amount']) for u in page['result']['units']], [('SaaS', None)])
+        self.assertEqual([(u['unit'], u['amount']) for u in page['result']['units']],
+                         [('BaaS', None), ('IT Services', None), ('SaaS', None), ('Core Banking', None)])
         self.assertEqual([u['unit'] for u in page['result']['your_call']], ['alpha'])
         native = page['result']['your_call'][0]['amount']
         case = self.f['case']
@@ -185,10 +188,14 @@ class OneListTests(TestCase):
         from apps.core.factory_api.bu_stations import _one_list
 
         case = SimpleNamespace(tenant='one-list', synthetic=True)
-        native = [{'unit': ' saas ', 'amount': '10.50'}, {'unit': 'SAAS', 'amount': '4.50'}, {'unit': 'Baas', 'amount': '3'}]
+        native = [{'unit': ' saas ', 'amount': '10.50'}, {'unit': 'SAAS', 'amount': '4.50'}, {'unit': 'Baas', 'amount': '3'},
+                  {'unit': 'Studio', 'amount': '2'}]
         units, your_call = _one_list(case, native)
-        self.assertEqual(units, [{'unit': 'SaaS', 'amount': '15.00'}])
-        self.assertEqual(your_call, [{'unit': 'Baas', 'amount': '3'}])
+        # the default list is PSL's four units; a native name that is none of them is Finance's call
+        self.assertEqual(units, [{'unit': 'BaaS', 'amount': '3'}, {'unit': 'IT Services', 'amount': None}, {'unit': 'SaaS', 'amount': '15.00'},
+                                 {'unit': 'Core Banking', 'amount': None}])
+        self.assertEqual(your_call, [{'unit': 'Studio', 'amount': '2'}])
         # one unknown part makes the unit unknown; a unit with no native row is unknown, never 0
-        self.assertEqual(_one_list(case, [{'unit': 'SaaS', 'amount': None}, {'unit': 'saas', 'amount': '1'}])[0], [{'unit': 'SaaS', 'amount': None}])
-        self.assertEqual(_one_list(case, [])[0], [{'unit': 'SaaS', 'amount': None}])
+        unknown = [{'unit': name, 'amount': None} for name in ('BaaS', 'IT Services', 'SaaS', 'Core Banking')]
+        self.assertEqual(_one_list(case, [{'unit': 'SaaS', 'amount': None}, {'unit': 'saas', 'amount': '1'}])[0], unknown)
+        self.assertEqual(_one_list(case, [])[0], unknown)
