@@ -15,7 +15,7 @@ from apps.core.evidence_access import public_evidence
 from apps.core.models import Audit, Case
 from apps.core.read_budget import limit_queries
 from apps.core.services import add_evidence
-from apps.finance import ledger as domain, ledger_check_facts as facts, ledger_resolution as resolution
+from apps.finance import ledger as domain, ledger_check_facts as facts, ledger_resolution as resolution, month_books
 from apps.finance.models import LedgerCheck, LedgerLineage, LedgerResolution
 from apps.identity.factory_access import finance_lead_membership
 from apps.identity.services import active_case_grants
@@ -32,6 +32,7 @@ from .work import WORK_RESULT
 
 OUTCOME = choice('found', 'not_found', 'unknown', 'multiple')
 VERDICT = choice('approve', 'reject')
+COUNT = {'type': 'integer', 'minimum': 0}
 NOTE = {'type': 'string', 'maxLength': 2000}
 BINARY = {'type': 'string', 'format': 'binary'}
 RESPONSE = obj({**WORK_RESULT['properties'], 'record_id': ID})
@@ -51,6 +52,8 @@ VERIFIED = obj({'lineage_id': ID, 'source': domain.SOURCE, 'check_id': ID, 'revi
     'supplied': obj({'by': TEXT, 'at': DATETIME}),
     'amount': nullable(obj({'value': TEXT, 'currency': nullable(TEXT), 'at': DATETIME})),
     'proof_required': BOOLEAN,
+    'month_reading': nullable(obj({'company': TEXT, 'period': TEXT, 'month': TEXT, 'checked_at': DATETIME, 'accounts': nullable(COUNT),
+                                   'entries': nullable(COUNT), 'through': TEXT, 'complete': BOOLEAN})),
     'observation_basis': nullable(obj({'kind': choice('quickbooks_read', 'proof_file'), 'read_at': nullable(DATETIME),
                                        'amount': nullable(TEXT), 'currency': nullable(TEXT)})),
     'changed': nullable(array(obj({'field': TEXT, 'was': TEXT, 'now': TEXT}), limit=20)),
@@ -78,6 +81,7 @@ def detail(request, work_id):
         attachment = None
         basis = None
         amount = facts.amount(work.case, lineage)
+        reading = month_books.month_reading(lineage) if lineage else None
         active = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
         if check and not conflict:
             if active and not rejected and not reopened and actor.pk not in (lineage.actor_id, check.actor_id):
@@ -110,7 +114,8 @@ def detail(request, work_id):
             'data__reason', flat=True).first() if rejected else None
         lead = available_actor(work)
         return {'expected_revision': work.revision, 'case_revision': work.case.revision,
-                'supplied': facts.supplied(evidence), 'amount': amount, 'proof_required': amount is None, 'observation_basis': basis, 'changed': facts.changes(lineage),
+                'supplied': facts.supplied(evidence), 'amount': amount, 'proof_required': amount is None and reading is None,
+                'month_reading': reading and {key: value for key, value in reading.items() if key != 'evidence'}, 'observation_basis': basis, 'changed': facts.changes(lineage),
                 'finance_lead': facts.name(lead) if lead is not None and finance_lead_membership(lead, work.case) else None,
                 'stage': 'duplicate' if conflict else 'rejected' if rejected else 'recheck_open' if reopened else panel['native']['stage'],
                 'finding': panel['finding'], 'source_id': evidence.pk, 'source': source,
@@ -131,6 +136,7 @@ def detail(request, work_id):
 @endpoint(method='POST', request={'oneOf': [
     obj({'action': {'const': 'observe'}, **VERSIONS, 'lineage_id': ID, 'evidence_id': ID, 'outcome': OUTCOME}),
     obj({'action': {'const': 'review'}, **VERSIONS, 'check_id': ID, 'evidence_id': ID, 'verdict': VERDICT, 'reason': NOTE}),
+    obj({'action': {'const': 'confirm_month'}, **VERSIONS}),
     obj({'action': choice('recheck', 'restart'), **VERSIONS, 'reason': {**NOTE, 'minLength': 1}}),
 ]}, response=RESPONSE, status=201, summary='Observe, independently review or renew the exact incumbent reference work')
 def command(request, work_id, *, body):
@@ -138,7 +144,9 @@ def command(request, work_id, *, body):
     work = require_line(actor, work_id, native.DEFINITION)
     args = (actor, work.pk, body['expected_revision'], body['case_revision'])
     action = body['action']
-    if action == 'observe':
+    if action == 'confirm_month':
+        row = proof_storage.confirm_month(*args)
+    elif action == 'observe':
         row = native.command(*args, action, body['lineage_id'], body['evidence_id'], outcome=body['outcome'])
     elif action == 'review':
         row = native.command(*args, action, body['check_id'], body['evidence_id'], body['verdict'], reason=body['reason'])

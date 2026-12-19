@@ -10,7 +10,7 @@ export type Readback = LiveIncumbentReference;
 export type State = NonNullable<Readback['observation']>['state'];
 export type Verdict = Readback['review_options'][number];
 
-export const IDS = { observe: 'ledger.observe', review: 'ledger.review' } as const;
+export const IDS = { observe: 'ledger.observe', review: 'ledger.review', confirmMonth: 'ledger.confirm_month' } as const;
 /** The contract's own literal for the review body: the type fails to build if the contract renames it. */
 const REVIEW_ACTION: LedgerReviewBody['action'] = 'review';
 export const REASON_LIMIT = 2000;
@@ -182,7 +182,19 @@ export function ledgerCommands(r: Readback, ctx: { workId: number }): CommandDes
   const url = `/api/v1/work/${ctx.workId}/incumbent-reference`;
   const tokens = { expected_revision: r.expected_revision, case_revision: r.case_revision };
   const out: CommandDescriptor[] = [];
-  if (r.can_observe) {
+  if (r.can_observe && r.month_reading) {
+    // Chidi read the whole month from QuickBooks: the one write confirms that reading, so no answer or proof file is sent.
+    out.push(
+      makeCommand({
+        id: IDS.confirmMonth,
+        label: 'Confirm the books',
+        url,
+        tokens,
+        successStatuses: [201],
+        disabledReason: r.lineage_id === null ? TEXT.noLineage : undefined,
+      }),
+    );
+  } else if (r.can_observe) {
     out.push(
       makeCommand({
         id: IDS.observe,

@@ -87645,6 +87645,74 @@
                     "proof_required": {
                       "type": "boolean"
                     },
+                    "month_reading": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "company": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "period": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "month": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "checked_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "accounts": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "entries": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "through": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "complete": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "company",
+                            "period",
+                            "month",
+                            "checked_at",
+                            "accounts",
+                            "entries",
+                            "through",
+                            "complete"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "observation_basis": {
                       "anyOf": [
                         {
@@ -87773,6 +87841,7 @@
                     "supplied",
                     "amount",
                     "proof_required",
+                    "month_reading",
                     "observation_basis",
                     "changed",
                     "finance_lead"
@@ -88041,6 +88110,30 @@
                       "evidence_id",
                       "verdict",
                       "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "confirm_month"
+                      },
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "expected_revision",
+                      "case_revision"
                     ],
                     "additionalProperties": false
                   },

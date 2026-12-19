@@ -102,13 +102,21 @@ def verify(a,case_id,pk,evidence_id,expected=None):
  from .ledger_resolution import exclusions,enrolled
  retired,resolution=exclusions(w)
  conflict=duplicates.exclude(pk__in=allowed|retired).exists()
- status='candidate' if is_head(w) and not conflict and not target_conflict(w) and r['state']=='found' and r['target_reference'] and r['target_reference']==w.payload['target_reference'] and r['incumbent_version'] else 'held'
+ status='candidate' if is_head(w) and not conflict and not target_conflict(w) and r['state']=='found' and named(w,r) and r['incumbent_version'] else 'held'
  if w.predecessor_id and enrolled(c) and (not resolution or resolution['selected']!=w.pk):status='held'
  if resolution and at<=timestamp(resolution['reviewed_at']):status='held'
  pins={RULES:p.pk}
  if resolution:pins['resolution']=resolution
  x=LedgerCheck.objects.create(lineage=w,actor=a,evidence=e,payload=r,snapshot=pins,status=status)
  event(a,c,'ledger.verify',check=x.pk,status=status,native_verified=False);bump(c);return x
+def month_read(w):
+ """True for a source Chidi made from the month's QuickBooks read: QuickBooks names no single posting for a month."""
+ from .month_books import month_reading
+ return month_reading(w) is not None
+def named(w,r):
+ """The observation names the source's own QuickBooks record, or, for Chidi's whole-month reading, no record at all."""
+ t=w.payload['target_reference']
+ return r['target_reference']==t if t else r['target_reference'] is None and month_read(w)
 def current(x):
  w=x.lineage;readable(w.actor,w.case);require(w.actor,w.case,'ledger.capture');readable(x.actor,w.case);require(x.actor,w.case,'ledger.verify');p,v=context(w)
  if target_conflict(w):raise ValidationError('Incumbent target reference claimed by another source')

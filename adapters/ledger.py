@@ -12,7 +12,8 @@ class SuppliedQuickBooksReadAdapter:
   value=self.read(check.evidence,schema)
   if value!=check.payload:raise ValidationError('Recorded observation differs from exact supplied evidence')
   if any(value[k]!=lineage.payload[k] for k in ['provider','realm','entity','source_reference','transaction_date','accounting_period','treatment_evidence_id']):raise ValidationError('Exact source/economic observation correlation required')
-  if value['state']!='found' or not value['target_reference'] or not value['incumbent_version']:raise ValidationError('Uncertain, multiple or absent outcomes cannot adjudicate a claim')
+  from apps.finance.ledger import named
+  if value['state']!='found' or not value['incumbent_version'] or (not value['target_reference'] and not named(lineage,value)):raise ValidationError('Uncertain, multiple or absent outcomes cannot adjudicate a claim')
   if not 0<=(timezone.now()-timestamp(value['observed_at'])).total_seconds()<=rules['max_age_seconds']:raise ValidationError('Fresh incumbent evidence required')
   return value
  def read(self,evidence,schema,kind='quickbooks_verification'):

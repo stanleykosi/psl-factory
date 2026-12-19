@@ -239,6 +239,24 @@ def ledger_body(case, cfg, read, copy):
     return body
 
 
+def month_reading(lineage):
+    """What Chidi read, for a ledger source Chidi made from the month's QuickBooks read; None for any other source (one a person supplied).
+
+    The source must be Chidi's own record, name the month and no single posting, and point at Chidi's stored copy of that read."""
+    p = lineage.payload
+    if not made_by_chidi(lineage.evidence) or p['target_reference'] is not None or p['source_reference'] != f'quickbooks-month-{p["accounting_period"]}':
+        return None
+    copy = Evidence.objects.filter(case_id=lineage.case_id, pk=p['posting_evidence_id'], kind=READ_KIND).first()
+    try:
+        data = json.loads(copy.body) if copy else None
+        return None if not data else {
+            'evidence': copy, 'company': lineage.case.title, 'period': data['period'], 'month': month_label(data['period']),
+            'checked_at': data['checked_at'], 'accounts': data['counts'].get('trial'), 'entries': data['counts'].get('JournalEntry'),
+            'through': data['through'], 'complete': bool(data['complete'])}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def ledger_source(actor, case, cfg, read):
     made = _made(case, 'ledger_source', read)
     if made:

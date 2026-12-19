@@ -43,6 +43,9 @@ function basisWords(r: Readback): string {
   if (b.kind === 'proof_file') return r.has_attachment ? 'A proof file the person attached' : 'A proof file (not available to you)';
   return `QuickBooks read${b.read_at ? ` · ${formatDayTime(b.read_at)}` : ''}${b.amount ? ` · ${amountWords({ value: b.amount, currency: b.currency, at: b.read_at ?? '' })}` : ''}`;
 }
+type MonthReading = NonNullable<Readback['month_reading']>;
+const count = (n: number | null, what: string) => (n === null ? `${what} not recorded` : `${n} ${what}`);
+const readWords = (m: MonthReading) => `Chidi read ${m.month} from QuickBooks on ${formatDayTime(m.checked_at)}: ${count(m.accounts, 'accounts')}, ${count(m.entries, 'entries')}, through ${formatDate(m.through)}.`;
 const changedWords = (r: Readback) =>
   r.changed === null
     ? 'Nothing: this is the first capture'
@@ -69,10 +72,10 @@ export function LedgerStations(props: LineActionsProps<Readback>) {
       label: 'The supplied record',
       body: (
         <ul className="sl-receipt__lines">
-          <li>Reference · {known(s.source_reference)}</li>
+          <li>{r.month_reading ? `Books · ${r.month_reading.company}, ${r.month_reading.month}` : `Reference · ${known(s.source_reference)}`}</li>
           <li>Supplied by · {suppliedBy(r)}</li>
           <li>Posted by · {postedBy(s.incumbent_user_reference)}</li>
-          <li>Entity · {known(s.entity)}</li>
+          <li>Entity · {r.month_reading ? r.month_reading.company : known(s.entity)}</li>
           <li>Transaction date · {s.transaction_date ? formatDate(s.transaction_date) : NOT_RECORDED}</li>
           <li>Accounting period · {known(s.accounting_period)}</li>
         </ul>
@@ -132,31 +135,77 @@ type Writes = ReturnType<typeof useLedgerWrites>;
 function CheckStation({ r, w, found, setFound, file, setFile, phone, references, problem, duplicate }: { r: Readback; w: Writes; found: State | ''; setFound: (s: State | '') => void; file: File | null; setFile: (f: File | null) => void; phone: boolean; references: ReactNode; problem: ReactNode; duplicate: boolean }) {
   const name = usePersonName();
   const s = r.source;
-  const open = w.observe !== undefined && r.can_observe;
+  const month = r.month_reading;
+  const confirm = month ? w.confirmMonth : w.observe;
+  const open = confirm !== undefined && r.can_observe;
   const wait = working(r);
   const seen = open ? found : (r.observation?.state ?? '');
   const held = confirmHeld(r, found, file);
-  const lock = w.observe ? (w.observe.disabledReason ?? w.send.lockedReason(w.observe.id) ?? (w.lockedAny ? 'Check the page before trying again.' : null)) : null;
-  const lines: ReceiptLine[] = [
+  const lock = confirm ? (confirm.disabledReason ?? w.send.lockedReason(confirm.id) ?? (w.lockedAny ? 'Check the page before trying again.' : null)) : null;
+  const incomplete = month && !month.complete ? `Chidi’s reading of ${month.month} isn’t complete, so it can’t be confirmed. Read the books again from the monthly reports page.` : null;
+  const lines: ReceiptLine[] = month ? [
+    { key: 'month', label: 'Books', value: `${month.company} · ${month.month}`, sub: 'Read by Chidi from QuickBooks' },
+    { key: 'read', label: 'Chidi’s reading', value: month.complete ? 'Complete' : 'Not complete', sub: `Through ${formatDate(month.through)}` },
+    { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
+  ] : [
     { key: 'ref', label: 'Reference', value: known(s.source_reference), sub: 'As supplied' },
     { key: 'seen', label: 'Found in QuickBooks', value: seen === '' ? 'Not chosen yet' : FOUND_WORDS[seen], sub: open ? 'What you saw' : 'What was seen' },
     { key: 'proof', label: 'Proof', value: r.has_attachment ? 'Attached' : !r.proof_required ? 'Not needed' : file ? file.name : 'Not attached yet', sub: !r.proof_required ? 'QuickBooks was read' : undefined },
     { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
   ];
-  const action = open && w.observe ? { label: 'Confirm what I saw', reason: lock ?? held, busy: w.starting || w.send.pending === w.observe.id, busyLabel: 'Working…', disabled: !w.idle, onClick: () => seen !== '' && void w.recordObservation(seen, r.proof_required ? file : null) } : undefined;
+  const action = open && confirm && month ? { label: `Confirm ${month.month.split(' ')[0]}’s books`, reason: lock ?? incomplete, busy: w.starting || w.send.pending === confirm.id, busyLabel: 'Working…', disabled: !w.idle, onClick: () => void w.confirmReading() }
+    : open && confirm ? { label: 'Confirm what I saw', reason: lock ?? held, busy: w.starting || w.send.pending === confirm.id, busyLabel: 'Working…', disabled: !w.idle, onClick: () => seen !== '' && void w.recordObservation(seen, r.proof_required ? file : null) } : undefined;
   return (
     <StationLayout
       id="station-incumbent-reference"
       label="Check a transaction"
       title={chidi(wait ? 'Chidi is reading the reference' : phone ? <span><strong>Chidi’s check.</strong> Change anything</span> : 'Chidi’s check · change anything', wait)}
-      badge={wait ? <Tag tone="agent" pulse>WORKING</Tag> : open ? <Tag tone="neutral">Draft</Tag> : <Tag tone="done">Confirmed</Tag>}
+      badge={wait ? <Tag tone="agent" pulse>WORKING</Tag> : open ? <Tag tone="neutral">Draft</Tag> : r.observation !== null ? <Tag tone="done">Confirmed</Tag> : <Tag tone="waiting">WAITING</Tag>}
       work={
         <>
           <p className="st-line" style={{ minHeight: 0 }}>
             {wait
               ? 'Chidi is reading the supplied reference and will tell you when it is ready for your check. Nothing is recorded before that.'
-              : 'Chidi read the supplied reference and filled in everything it could. Chidi can’t see QuickBooks, so the last block is the one thing only you can enter. Check it, then confirm what you saw.'}
+              : month
+                ? `${readWords(month)} Check it, then confirm the books.`
+                : 'Chidi read the supplied reference and filled in everything it could. Chidi can’t see QuickBooks, so the last block is the one thing only you can enter. Check it, then confirm what you saw.'}
           </p>
+          {month ? (
+            <>
+          <ColHead title="What Chidi read" note="From QuickBooks, read only" />
+          <FieldRow label="Company" why="The company the QuickBooks connection reads. Nothing in QuickBooks is changed.">
+            <RowText label="Company">{month.company}</RowText>
+          </FieldRow>
+          <FieldRow label="Month" why="The month Chidi read, as one reading of the books.">
+            <RowText label="Month">{month.month}</RowText>
+          </FieldRow>
+          <FieldRow label="Read by Chidi" why="When Chidi read the month. Confirming does not read QuickBooks again.">
+            <RowText label="Read by Chidi">{formatDayTime(month.checked_at)}</RowText>
+          </FieldRow>
+          <FieldRow label="Accounts" why="The accounts in the trial balance Chidi read.">
+            <RowText label="Accounts">{month.accounts === null ? NOT_RECORDED : month.accounts}</RowText>
+          </FieldRow>
+          <FieldRow label="Entries" why="The journal entries Chidi read for the month.">
+            <RowText label="Entries">{month.entries === null ? NOT_RECORDED : month.entries}</RowText>
+          </FieldRow>
+          <FieldRow label="Read through" why="The last day the reading covers.">
+            <RowText label="Read through">{formatDate(month.through)}</RowText>
+          </FieldRow>
+          <FieldRow label="Complete?" why={month.complete ? 'QuickBooks gave every account and entry for the month.' : 'QuickBooks did not give every account or entry, so the reading stays uncertain. Chidi does not mark incomplete books as complete.'}>
+            <RowText label="Complete?">{month.complete ? 'Complete' : 'Not complete'}</RowText>
+          </FieldRow>
+          <FieldRow label="Logged before?" why={duplicate ? 'Another capture uses this reference. The comparison is below the check.' : 'No other capture in this case uses this reference.'}>
+            <RowText label="Logged before?">{duplicate ? 'Logged before' : 'Not logged before'}</RowText>
+          </FieldRow>
+          <FieldRow label="What changed" why="A correction extends the capture it replaces. Each field that differs from that capture is listed.">
+            <RowText label="What changed">{changedWords(r)}</RowText>
+          </FieldRow>
+          <FieldRow label="Reported as" why="Uncertain means QuickBooks did not give the whole month. Complete books are reported as posted. Chidi has not marked anything complete that QuickBooks did not give.">
+            <RowText label="Reported as">{OUTCOME_WORDS[s.outcome] ?? NOT_RECORDED}</RowText>
+          </FieldRow>
+            </>
+          ) : (
+            <>
           <ColHead title="The reference" note="From the supplied record" />
           <FieldRow label="Reference" why="The reference is kept exactly as it was supplied. Chidi has not changed the wording.">
             <RowText label="Reference">{known(s.source_reference)}</RowText>
@@ -198,10 +247,12 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
               />
             </div>
           )}
+            </>
+          )}
           <FieldRow label="Account and treatment">
             <RowText label="Account and treatment">Finance’s choice. Chidi doesn’t suggest one and nothing here sets it.</RowText>
           </FieldRow>
-          <p className="st-foot">Chidi read the supplied record. Only you can look the reference up in QuickBooks. Nothing is posted or changed there.</p>
+          <p className="st-foot">{month ? 'Chidi read the books from QuickBooks. Confirming records that you checked the reading. Nothing is posted or changed in QuickBooks.' : 'Chidi read the supplied record. Only you can look the reference up in QuickBooks. Nothing is posted or changed there.'}</p>
         </>
       }
       receipt={
@@ -211,7 +262,7 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
           card={phone}
           action={action}
           problem={problem}
-          note={open ? `Records ${name} and the time. Nothing is posted or changed in QuickBooks. Recording what you saw isn’t an approval.` : 'This check was confirmed. Nothing is posted or changed in QuickBooks.'}
+          note={open ? `Records ${name} and the time. Nothing is posted or changed in QuickBooks. ${month ? 'Confirming the books' : 'Recording what you saw'} isn’t an approval.` : 'This check was confirmed. Nothing is posted or changed in QuickBooks.'}
           back={
             open && (found !== '' || file !== null) ? (
               <Button
@@ -247,6 +298,7 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
 function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, references, problem }: { r: Readback; w: Writes; evidence: string; setChosen: (v: string) => void; reason: string; setReason: (v: string) => void; phone: boolean; references: ReactNode; problem: ReactNode }) {
   const name = usePersonName();
   const o = r.observation;
+  const month = r.month_reading;
   const d = r.latest_decision;
   const mine = r.review_hold_code !== null;
   const canDecide = w.review !== undefined && r.review_options.length > 0;
@@ -264,7 +316,7 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
   const buttons = canDecide ? r.review_options.map(decide) : mine ? [off] : [];
   const done = r.verified !== null;
   const lines: ReceiptLine[] = [
-    { key: 'seen', label: 'Seen in QuickBooks', value: o ? FOUND_WORDS[o.state] : NOT_RECORDED, sub: 'By the person who confirmed it' },
+    { key: 'seen', label: month ? 'Chidi’s reading' : 'Seen in QuickBooks', value: o ? (month ? `${o.state === 'found' ? 'Confirmed' : FOUND_WORDS[o.state]} · ${month.month}` : FOUND_WORDS[o.state]) : NOT_RECORDED, sub: 'By the person who confirmed it' },
     { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
   ];
   return (
@@ -280,11 +332,11 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           </p>
           <ColHead title="What you are reviewing" note="Read only" />
           <FieldRow label="Reference" why="The reference as it was supplied.">
-            <RowText label="Reference">{known(r.source.source_reference)}</RowText>
+            <RowText label="Reference">{month ? `${month.company} · ${month.month}` : known(r.source.source_reference)}</RowText>
           </FieldRow>
-          <FieldRow label="Seen in QuickBooks" why="Chidi can’t see QuickBooks. This is what the person who confirmed the check saw, so it is their observation, not Chidi’s.">
-            <RowText label="Seen in QuickBooks">
-              {o ? `${FOUND_WORDS[o.state]}${o.observed_at ? ` · ${formatDayTime(o.observed_at)}` : ''}` : NOT_RECORDED}
+          <FieldRow label={month ? 'Chidi’s reading' : 'Seen in QuickBooks'} why={month ? 'Chidi read the books from QuickBooks. The person who confirmed the check recorded that the reading is right.' : 'Chidi can’t see QuickBooks. This is what the person who confirmed the check saw, so it is their observation, not Chidi’s.'}>
+            <RowText label={month ? 'Chidi’s reading' : 'Seen in QuickBooks'}>
+              {o ? `${month && o.state === 'found' ? 'Confirmed' : FOUND_WORDS[o.state]}${o.observed_at ? ` · ${formatDayTime(o.observed_at)}` : ''}` : NOT_RECORDED}
             </RowText>
           </FieldRow>
           <FieldRow label="Backed by" why="How the check was backed: QuickBooks' own figure from a read of this record, or the proof file the person attached.">

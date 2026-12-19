@@ -16,20 +16,20 @@ from django.utils import timezone
 
 from adapters.ledger import SuppliedQuickBooksReadAdapter
 from apps.core.evidence_access import restricted
-from apps.core.models import Case, Evidence
+from apps.core.models import Audit, Case, Evidence
 from apps.finance import intuit_connection as oauth, ledger, month_books, month_hub, ppe, report_ledger
 from apps.finance.models import FinanceRun, FinancialImport, FinanceMonthWork, ScheduleWork
 from apps.finance.report_models import ReportLedgerReading, ReportPreparation
 from apps.policy import organisation_rules
 from apps.policy.ledger_drafts import draft_ledger_policy
-from apps.policy.ledger_validators import RULES
+from apps.policy.ledger_validators import AUTH, RULES
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
 from apps.workflows import factory, factory_ledger, factory_ppe
 from apps.workflows.models import FactoryWork
 
 from . import test_intuit_connection as grants
-from .helpers import admit_department, rev
+from .helpers import admit_department, grant_fixture_actions, rev
 from .ppe_helpers import fixture as ppe_fixture, review as ppe_review
 from .test_ledger_stations import xlsx
 
@@ -152,6 +152,130 @@ class MonthBooksTests(TestCase):
         shown = item(self.hub(), 'ledger')
         self.assertEqual((shown['work_id'], shown['station']['name']), (work.pk, 'Check a transaction'))
         self.assertEqual(FinanceMonthWork.objects.get(input='ledger').work_id, work.pk)
+
+    # --- station 1 confirms Chidi's reading of the month (19 Dec 2026) -----------------------------------------------------------------
+
+    def month_line(self, data=None):
+        """Chidi's month reading started as the ledger line, and the line run to its first station."""
+        self.ledger_rules()
+        self.read(data)
+        work = FactoryWork.objects.get(pk=self.post('ledger/start').json()['work_id'])
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.person = self.confirmer()
+        return work
+
+    def review_rules(self):
+        """The Finance reviewer the ledger review authority names: someone other than the Finance Lead who confirms."""
+        f = self.f
+        value = {'independent_reviewer': True, 'user_ids': [f['reviewer'].pk]}
+        p = draft_ledger_policy(f['actor'], self.case.pk, AUTH, value, f['e']['policy_decision'].pk, timezone.now() - timedelta(seconds=1))
+        transition(f['actor'], p.pk, 'validated')
+        transition(f['actor'], p.pk, 'active')
+
+    def confirmer(self):
+        """A Finance person granted ledger.verify (the Finance Lead role carries none of its own)."""
+        from django.contrib.auth import get_user_model
+        user = get_user_model().objects.create_user('month-confirmer')
+        grant_fixture_actions(self.case, user)
+        return user
+
+    def detail(self, work, user=None):
+        self.client.force_login(user or self.person)
+        response = self.client.get(f'/api/v1/work/{work.pk}/incumbent-reference')
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        return response.json()
+
+    def command(self, work, body, user=None):
+        page = self.detail(work, user)
+        payload = {'expected_revision': page['expected_revision'], 'case_revision': page['case_revision'], **body}
+        return self.client.post(f'/api/v1/work/{work.pk}/incumbent-reference', payload, content_type='application/json')
+
+    def test_station_one_shows_what_chidi_read_and_needs_no_lookup_or_proof(self):
+        work = self.month_line()
+        page = self.detail(work)
+        reading = page['month_reading']
+        self.assertEqual((reading['company'], reading['month'], reading['accounts'], reading['entries'], reading['through'], reading['complete']),
+                         (self.case.title, 'October 2026', 4, 3, '2026-10-31', True))
+        self.assertEqual(reading['checked_at'], json.loads(Evidence.objects.get(kind=month_books.READ_KIND).body)['checked_at'])
+        self.assertFalse(page['proof_required'])
+        self.assertIsNone(page['amount'])
+        self.assertTrue(page['can_observe'])
+        self.assertNotIn('Await exact', page['finding'])
+        self.assertEqual(page['finding'], 'Waiting for a Finance person to confirm Chidi’s reading of the October 2026 books.')
+
+    def test_confirming_the_month_records_chidis_reading_as_the_observation_through_the_native_check(self):
+        self.review_rules()
+        work = self.month_line()
+        done = self.command(work, {'action': 'confirm_month'})
+        self.assertEqual(done.status_code, 201, done.content[:400])
+        lineage = factory_ledger.lineage(work)
+        check = lineage.checks.get()
+        self.assertEqual((check.actor_id, check.status, check.payload['state'], check.payload['target_reference']), (self.person.pk, 'candidate', 'found', None))
+        copy = Evidence.objects.get(pk=lineage.payload['posting_evidence_id'])
+        self.assertEqual(copy.kind, month_books.READ_KIND)
+        self.assertEqual(check.evidence.source, f'chidi:quickbooks-month-confirmed:{copy.pk}')
+        self.assertEqual(check.payload['observed_at'], json.loads(copy.body)['checked_at'])
+        self.assertEqual(Audit.objects.filter(action='factory.ledger_observation_proof_attached').count(), 0)
+        basis = self.detail(work, self.f['reviewer'])['observation_basis']
+        self.assertEqual((basis['kind'], basis['amount']), ('quickbooks_read', None))
+        self.assertEqual(Audit.objects.get(action='factory.ledger_observation_basis').data['reading'], copy.pk)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(self.detail(work)['stage'], 'review')
+
+    def test_the_person_who_confirmed_the_month_cannot_review_it_but_someone_else_can(self):
+        self.review_rules()
+        work = self.month_line()
+        self.assertEqual(self.command(work, {'action': 'confirm_month'}).status_code, 201)
+        factory.run_until_wait(work.pk)
+        mine = self.detail(work)
+        self.assertEqual((mine['review_options'], mine['review_hold_code']), ([], 'independent_reviewer_required'))
+        proof = Evidence.objects.filter(case=self.case, kind='policy_decision').first()
+        check = factory_ledger.lineage(work).checks.get()
+        refused = self.command(work, {'action': 'review', 'check_id': check.pk, 'evidence_id': proof.pk, 'verdict': 'approve', 'reason': ''})
+        self.assertIn(refused.status_code, (403, 422))
+        self.assertFalse(check.decisions.exists())
+        other = self.detail(work, self.f['reviewer'])
+        self.assertEqual(other['review_options'], ['approve', 'reject'])
+        approved = self.command(work, {'action': 'review', 'check_id': check.pk, 'evidence_id': proof.pk, 'verdict': 'approve', 'reason': ''}, self.f['reviewer'])
+        self.assertEqual(approved.status_code, 201, approved.content[:400])
+        self.assertEqual(check.decisions.get().actor_id, self.f['reviewer'].pk)
+
+    def test_books_that_are_not_complete_cannot_be_confirmed_and_stay_uncertain(self):
+        self.review_rules()
+        work = self.month_line(books(complete=False))
+        page = self.detail(work)
+        self.assertFalse(page['month_reading']['complete'])
+        self.assertEqual(page['source']['outcome'], 'uncertain')
+        refused = self.command(work, {'action': 'confirm_month'})
+        self.assertEqual(refused.status_code, 422)
+        self.assertIn('is not complete', refused.json()['message'])
+        self.assertFalse(factory_ledger.lineage(work).checks.exists())
+
+    def test_an_old_reading_is_not_confirmed_as_current(self):
+        self.review_rules()
+        work = self.month_line()
+        # three hours later: past the ledger rules' hour, so the reading is no longer current
+        with patch('apps.workflows.factory_ledger_observation_proof.timezone') as clock:
+            clock.now.return_value = timezone.now() + timedelta(hours=3)
+            refused = self.command(work, {'action': 'confirm_month'})
+        self.assertEqual(refused.status_code, 422)
+        self.assertIn('older than the ledger check rules allow', refused.json()['message'])
+
+    def test_a_supplied_single_transaction_is_not_a_month_reading_and_keeps_its_own_check(self):
+        """The emailed transaction path is unchanged: no month reading, a proof is asked for, and confirm_month is refused."""
+        work = self.month_line()
+        lineage = factory_ledger.lineage(work)
+        self.assertIsNotNone(month_books.month_reading(lineage))   # Chidi's own month reading is one
+        single = lineage.payload | {'source_reference': 'invoice-1042', 'target_reference': '42'}
+        lineage.payload = single
+        self.assertIsNone(month_books.month_reading(lineage))
+        # a person's own record that only copies the month's words is not Chidi's reading
+        lineage.payload = lineage.payload | {'source_reference': f'quickbooks-month-{PERIOD}', 'target_reference': None}
+        lineage.evidence.source = 'supplied:private-ledger-api'
+        self.assertIsNone(month_books.month_reading(lineage))
+        self.assertFalse(ledger.month_read(lineage))
 
     def test_a_newer_read_is_a_new_version_and_the_same_read_is_never_a_duplicate(self):
         self.ledger_rules()
