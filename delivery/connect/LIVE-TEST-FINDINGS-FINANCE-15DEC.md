@@ -217,3 +217,9 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
   - 451 F18.review_authority (payroll costs, Finance side, all five purposes)
 - Network drops during BU and payroll left 450 at "validated" and 451 at "draft". Each was read back and continued from its recorded state; no duplicates.
 - Still unset (not reviewer rules): F01.conflict_rules, F07.source_rules, F44.source_rules, F21.allocation_rules. They hold their own lines (asset sources, business-unit sources and allocation) until PSL's values are in.
+
+## Production re-test after the reviewer rules (19 Dec 16:45, Finance Lead)
+- ✅ P24: work 18 "Review the check" is "Your turn" for the Finance Lead; the server offers approve and reject, marked as her self-review.
+- ✅ P25: the panel says "Independent · You confirmed it. As Finance Lead you can also approve it." (fixed by #417).
+- P26: Approve stays off until the reviewer chooses "Reviewed against". The list shows all 25 owner decisions on the workspace as "Policy decision · version 1 … 25", with no titles or dates, so she can't tell which one applies. Why: the review asks for the evidence the decision rests on and lists every policy_decision document. Where: the ledger review panel (frontend LedgerStations review evidence picker; readback choices in apps/core/factory_api/ledger.py `choices`). What: preselect the owner decision behind the active ledger reviewer rule (here 189 / version 25, "PSL-FIN-REVIEW-2026-12-19"), show each document's reference and date, and keep the rest behind "Choose another".
+- The slow, flaky laptop connection repeatedly broke page sections ("We couldn’t load this part of the page"). The server answered 200 throughout; the failures were all local network errors.
