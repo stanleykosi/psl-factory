@@ -25,6 +25,8 @@ from tests.test_primary_roles import fixture
 
 PATH = '/api/v1/setup/{case_id}/business-units'
 SAAS = {'name': 'SaaS', 'line': 'pm-projects'}
+# PSL's four report units (design engineer, 18 Dec 2026): only SaaS has a connected line.
+FOUR = [{'name': 'BaaS', 'line': None}, {'name': 'IT Services', 'line': None}, SAAS, {'name': 'Core Banking', 'line': None}]
 
 
 class SettingTests(TestCase):
@@ -51,10 +53,13 @@ class SettingTests(TestCase):
         Draft202012Validator(schema, format_checker=FormatChecker()).validate(response.json())
         return response.json()
 
-    def test_before_anything_is_saved_the_default_is_saas_on_the_pm_line_and_says_it_is_not_confirmed(self):
+    def test_before_anything_is_saved_the_default_is_psls_four_units_with_saas_on_the_pm_line_and_says_it_is_not_confirmed(self):
         read = self.valid(self.get(self.admin), 'get', 200)
         self.assertEqual((read['version'], read['confirmed'], read['can_edit']), (None, False, True))
-        self.assertEqual(read['units'], [{'name': 'SaaS', 'line': 'pm-projects', 'line_title': 'PM projects', 'connected': True}])
+        self.assertEqual(read['units'], [{'name': 'BaaS', 'line': None, 'line_title': None, 'connected': False},
+                                         {'name': 'IT Services', 'line': None, 'line_title': None, 'connected': False},
+                                         {'name': 'SaaS', 'line': 'pm-projects', 'line_title': 'PM projects', 'connected': True},
+                                         {'name': 'Core Banking', 'line': None, 'line_title': None, 'connected': False}])
         self.assertEqual([(l['key'], l['connected']) for l in read['lines']], [('pm-projects', True), ('baas', False), ('subscriptions', False)])
 
     def test_the_admin_sets_the_units_and_each_save_is_a_new_audited_version(self):
@@ -131,7 +136,7 @@ class SettingTests(TestCase):
         self.valid(self.post(self.admin, [SAAS, {'name': 'Studio', 'line': None}]), 'post', 201)
         self.assertEqual(domain.names(self.other), ['SaaS', 'Studio'])    # the other workspace of the same organisation shares it
         stranger = SimpleNamespace(tenant='another-organisation', synthetic=self.case.synthetic)
-        self.assertEqual(domain.names(stranger), ['SaaS'])    # a different organisation has its own (the default here)
+        self.assertEqual(domain.names(stranger), ['BaaS', 'IT Services', 'SaaS', 'Core Banking'])    # another organisation: the default
 
 
 class RevenueTests(TestCase):
@@ -228,3 +233,21 @@ class SeedTests(TestCase):
                          [('seed-one', True, 1, [SAAS], None), ('seed-two', False, 1, [SAAS], None)])
         case = Case.objects.get(title='C')
         self.assertEqual((domain.current(case)['version'], domain.current(case)['set_by'], domain.names(case)), (1, None, ['SaaS']))
+
+    def test_the_migration_gives_the_four_units_only_where_the_untouched_saas_seed_is_the_only_version(self):
+        from importlib import import_module
+
+        from django.apps import apps
+
+        admin = get_user_model().objects.create_user('bu-seed-admin')
+        BusinessUnitSetting.objects.create(tenant='seeded', synthetic=True, version=1, units=[SAAS])
+        BusinessUnitSetting.objects.create(tenant='chosen', synthetic=True, version=1, units=[SAAS], actor=admin)   # an admin saved it
+        BusinessUnitSetting.objects.create(tenant='edited', synthetic=True, version=1, units=[SAAS])
+        BusinessUnitSetting.objects.create(tenant='edited', synthetic=True, version=2, units=[SAAS, {'name': 'Studio', 'line': None}],
+                                           actor=admin)
+        import_module('apps.finance.migrations.0104_business_units_psl_four').seed(apps, None)
+        rows = {(r.tenant, r.version): (r.units, r.actor_id) for r in BusinessUnitSetting.objects.all()}
+        self.assertEqual(rows[('seeded', 2)], (FOUR, None))
+        self.assertNotIn(('chosen', 2), rows)
+        self.assertNotIn(('edited', 3), rows)
+        self.assertEqual(FOUR, domain.DEFAULT_UNITS)

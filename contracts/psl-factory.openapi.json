@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.146.0",
+    "version": "1.147.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -142477,6 +142477,11 @@
                             }
                           ]
                         },
+                        "suggested_max_age_seconds": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
                         "ages": {
                           "type": "array",
                           "items": {
@@ -142498,7 +142503,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 4
+                          "maxItems": 5
                         },
                         "treatments": {
                           "type": "array",
@@ -142551,6 +142556,7 @@
                         "posted_by",
                         "treatment",
                         "max_age_seconds",
+                        "suggested_max_age_seconds",
                         "ages",
                         "treatments"
                       ],
@@ -142717,11 +142723,15 @@
                               "label": {
                                 "type": "string",
                                 "minLength": 1
+                              },
+                              "needs_unit": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "key",
-                              "label"
+                              "label",
+                              "needs_unit"
                             ],
                             "additionalProperties": false
                           },
@@ -142734,6 +142744,29 @@
                             "minLength": 1
                           },
                           "maxItems": 12
+                        },
+                        "pools": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 2
                         },
                         "months": {
                           "type": "array",
@@ -142772,6 +142805,7 @@
                         "rows",
                         "lines",
                         "units",
+                        "pools",
                         "months",
                         "carry_to",
                         "can_draft",
@@ -143151,6 +143185,11 @@
                             }
                           ]
                         },
+                        "suggested_max_age_seconds": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
                         "ages": {
                           "type": "array",
                           "items": {
@@ -143172,7 +143211,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "maxItems": 4
+                          "maxItems": 5
                         },
                         "treatments": {
                           "type": "array",
@@ -143225,6 +143264,7 @@
                         "posted_by",
                         "treatment",
                         "max_age_seconds",
+                        "suggested_max_age_seconds",
                         "ages",
                         "treatments"
                       ],
@@ -143391,11 +143431,15 @@
                               "label": {
                                 "type": "string",
                                 "minLength": 1
+                              },
+                              "needs_unit": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "key",
-                              "label"
+                              "label",
+                              "needs_unit"
                             ],
                             "additionalProperties": false
                           },
@@ -143408,6 +143452,29 @@
                             "minLength": 1
                           },
                           "maxItems": 12
+                        },
+                        "pools": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 2
                         },
                         "months": {
                           "type": "array",
@@ -143446,6 +143513,7 @@
                         "rows",
                         "lines",
                         "units",
+                        "pools",
                         "months",
                         "carry_to",
                         "can_draft",
@@ -143705,7 +143773,8 @@
                           3600,
                           86400,
                           604800,
-                          2592000
+                          2592000,
+                          2678400
                         ]
                       }
                     },
@@ -144014,6 +144083,55 @@
                               }
                             ]
                           },
+                          "suggestion": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "treatment": {
+                                    "type": "string",
+                                    "enum": [
+                                      "company",
+                                      "direct",
+                                      "pool"
+                                    ]
+                                  },
+                                  "unit": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "pool": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 100
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "treatment",
+                                  "unit",
+                                  "pool"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "why": {
                             "type": "string",
                             "minLength": 1
@@ -144028,6 +144146,7 @@
                           "treatment",
                           "unit",
                           "pool",
+                          "suggestion",
                           "why"
                         ],
                         "additionalProperties": false

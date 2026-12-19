@@ -45293,6 +45293,7 @@ export interface operations {
                                 title: string;
                             } | null;
                             max_age_seconds: number | null;
+                            suggested_max_age_seconds: number;
                             ages: {
                                 seconds: number;
                                 label: string;
@@ -45328,8 +45329,13 @@ export interface operations {
                             lines: {
                                 key: string;
                                 label: string;
+                                needs_unit: boolean;
                             }[];
                             units: string[];
+                            pools: {
+                                key: string;
+                                label: string;
+                            }[];
                             months: string[];
                             carry_to: string[];
                             can_draft: boolean;
@@ -45395,7 +45401,7 @@ export interface operations {
                     treatment: number | null;
                     treatment_text: string | null;
                     /** @enum {integer} */
-                    max_age_seconds: 3600 | 86400 | 604800 | 2592000;
+                    max_age_seconds: 3600 | 86400 | 604800 | 2592000 | 2678400;
                 } | {
                     /** @constant */
                     rule: "maps";
@@ -45450,6 +45456,7 @@ export interface operations {
                                 title: string;
                             } | null;
                             max_age_seconds: number | null;
+                            suggested_max_age_seconds: number;
                             ages: {
                                 seconds: number;
                                 label: string;
@@ -45485,8 +45492,13 @@ export interface operations {
                             lines: {
                                 key: string;
                                 label: string;
+                                needs_unit: boolean;
                             }[];
                             units: string[];
+                            pools: {
+                                key: string;
+                                label: string;
+                            }[];
                             months: string[];
                             carry_to: string[];
                             can_draft: boolean;
@@ -45567,6 +45579,12 @@ export interface operations {
                             treatment: ("company" | "direct" | "pool") | null;
                             unit: string | null;
                             pool: string | null;
+                            suggestion: {
+                                /** @enum {string} */
+                                treatment: "company" | "direct" | "pool";
+                                unit: string | null;
+                                pool: string | null;
+                            } | null;
                             why: string;
                         }[];
                     };

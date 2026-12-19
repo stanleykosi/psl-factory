@@ -8,13 +8,18 @@ import re
 
 from datetime import timedelta
 
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from adapters.ledger import SuppliedQuickBooksReadAdapter
 from apps.core.models import Audit, Case, Evidence
-from apps.finance import books_rules, intuit_connection as oauth, ledger as ledger_line, ledger_check_facts, month_books, month_hub, report_ledger
+from apps.core.services import add_evidence
+from apps.finance import analysis, books_rules, intuit_connection as oauth, ledger as ledger_line, ledger_check_facts, month_books, month_hub, report_ledger
+from apps.finance.business_unit_models import BusinessUnitSetting
+from apps.finance.models import FinanceRun
 from apps.finance.report_models import ReportLedgerReading
 from apps.policy.ledger_drafts import draft_ledger_policy
 from apps.policy.models import Configuration, RegisteredReference
@@ -24,6 +29,8 @@ from apps.workflows.models import FactoryWork
 
 from . import test_intuit_connection as grants
 from . import test_finance_month_books as month_tests
+from .finance_analysis_helpers import policy as finance_policy
+from .helpers import rev
 from .test_finance_month_books import LATER, PERIOD, account, books, item
 
 
@@ -36,6 +43,33 @@ def chart():
     for row in data['accounts']:
         row['name'] = named.get(row['id'], row['name'])
     return data
+
+
+def balance_chart():
+    """A read shaped like PSL's whole-company chart: the balance sheet (bank, receivables, fixed assets, payables, card, equity) and the
+    income and cost accounts the production books name (BaaS, POS, IT services, app build, implementation, other income, tax)."""
+    data = chart()
+    data['accounts'] += [account('10', 'receivables', 'Accounts Receivable', '150.00'), account('11', 'payables', 'Accounts Payable', '-120.00'),
+                         account('12', 'card', 'Credit Card', '-20.00'), account('13', 'capital', 'Equity', '-30.00'),
+                         account('14', 'pos', 'Income', '-70.00'), account('15', 'it', 'Income', '-60.00'), account('16', 'app-build', 'Income', '-40.00'),
+                         account('17', 'implementation-cost', 'Cost of Goods Sold', '15.00'), account('18', 'investment', 'Other Income', '-5.00'),
+                         account('19', 'tax', 'Other Expense', '25.00')]
+    named = {'1': 'BAAS REVENUE SHARE', '2': 'BAAS EXPENSE', '14': 'POS DEVICE FINANCING', '15': 'IT SERVICES', '16': 'APP BUILD DEVELOPMENT',
+             '17': 'Cost of Implementation services', '18': 'Investment income', '19': 'Income tax'}
+    for row in data['accounts']:
+        row['name'] = named.get(row['id'], row['name'])
+        if row['id'] == '5':
+            row['closing'] = '40.00'   # the bank's closing balance, so the balance sheet has known amounts
+    return data
+
+
+BALANCE_SHEET = {'bank': 'asset', 'asset': 'asset', 'receivables': 'asset', 'payables': 'liability', 'card': 'liability', 'capital': 'equity'}
+# Chidi's suggestion for each income and cost account of balance_chart: (line, treatment, unit, pool); None where Finance chooses.
+SUGGESTED = {'sales': ('revenue', 'direct', 'BaaS', None), 'pos': ('revenue', 'direct', 'BaaS', None), 'it': ('revenue', 'direct', 'IT Services', None),
+             'saas': ('revenue', 'direct', 'SaaS', None), 'direct_cost': ('direct_cost', 'direct', 'BaaS', None),
+             'travel': ('opex', 'pool', None, 'shared-costs'), 'salaries': ('staff_cost', 'pool', None, 'staff-costs'),
+             'investment': ('other', 'company', None, None), 'tax': ('other', 'company', None, None)}
+FINANCE_CHOOSES = {'app-build': 'revenue', 'implementation-cost': 'direct_cost'}
 
 
 def later_books():
@@ -94,13 +128,15 @@ class FinanceRulesSetupTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content[:400])
         return {row['account']: row for row in response.json()['rows']}
 
-    def map_rows(self, rows, unit='SaaS'):
-        """The rows as Finance saves them: Chidi's line, and the business unit Finance picks where Chidi left it unset."""
+    def map_rows(self, rows, unit='SaaS', chosen=None):
+        """The rows as Finance saves them after “Accept Chidi's suggestions”: Chidi's line, company-wide for a balance-sheet line, each
+        suggestion accepted, and the unit Finance picks (`chosen`, else `unit`) for an income or cost row Chidi suggested nothing for."""
         out = []
         for row in rows.values():
-            chosen = row['line'] is not None
-            out.append({'account': row['account'], 'line': row['line'], 'treatment': row['treatment'] or ('direct' if chosen else None),
-                        'unit': row['unit'] or (unit if chosen else None)})
+            pick = {'treatment': row['treatment'], 'unit': row['unit'], 'pool': row['pool']}
+            if row['line'] is not None and row['treatment'] is None:
+                pick = row['suggestion'] or {'treatment': 'direct', 'unit': (chosen or {}).get(row['account'], unit), 'pool': None}
+            out.append({'account': row['account'], 'line': row['line'], **pick})
         return out
 
     def read_later(self):
@@ -137,9 +173,13 @@ class FinanceRulesSetupTests(TestCase):
         self.assertIsNone(held['needs']['upload'])   # no structured file for Finance
         page = self.page()
         ledger = page['ledger']
-        # the company is filled in from the live connection and never shown; the treatment is never prefilled
+        # the company is filled in from the live connection and never shown; the treatment is never prefilled; all postings are checked
+        # from the start; how long a check stays current is not set, with our suggestion of 31 days for the form
         self.assertEqual(page['connection'], {'provider': 'QuickBooks'})
-        self.assertEqual((ledger['status'], ledger['posted_by'], ledger['treatment'], ledger['max_age_seconds']), ('not_set', None, None, None))
+        self.assertEqual((ledger['status'], ledger['posted_by'], ledger['treatment'], ledger['max_age_seconds']),
+                         ('not_set', 'All postings in PSL’s QuickBooks', None, None))
+        self.assertEqual(ledger['suggested_max_age_seconds'], 31 * 86400)
+        self.assertIn({'seconds': 31 * 86400, 'label': '31 days'}, ledger['ages'])
         self.assertTrue(page['can_set'])
         saved = self.set_ledger()   # no QuickBooks user: only Finance posts, so all postings are checked
         self.assertEqual(saved.status_code, 201, saved.content[:600])
@@ -175,6 +215,14 @@ class FinanceRulesSetupTests(TestCase):
         again = self.set_ledger(version=ledger['version'], treatment=treatment.pk, treatment_text=None, max_age_seconds=3600)
         self.assertEqual(again.status_code, 201, again.content[:400])
         self.assertEqual(again.json()['ledger']['version'], ledger['version'] + 1)
+
+    def test_the_suggested_31_days_is_saved_only_when_finance_saves(self):
+        self.read()
+        self.assertEqual(resolve(books_rules.LEDGER, self.case).status, 'MISSING')   # the suggestion is never a rule by itself
+        saved = self.set_ledger(max_age_seconds=self.page()['ledger']['suggested_max_age_seconds'])
+        self.assertEqual(saved.status_code, 201, saved.content[:600])
+        self.assertEqual(reference_values(resolve(books_rules.LEDGER, self.case).configuration)[0]['max_age_seconds'], 2678400)
+        self.assertEqual(saved.json()['ledger']['max_age_seconds'], 2678400)
 
     def test_the_ledger_rules_refuse_a_guess_shaped_value(self):
         for extra in (dict(treatment_text=None), dict(treatment=999999, treatment_text=None)):
@@ -227,10 +275,15 @@ class FinanceRulesSetupTests(TestCase):
         # a clear QuickBooks type (or type and name) places the account, with the reason on the row
         self.assertEqual((rows['travel']['line'], rows['bank']['line'], rows['salaries']['line']), ('opex', 'asset', 'staff_cost'))
         self.assertIn('QuickBooks type “Expense” and the name says “Salaries”', rows['salaries']['why'])
-        # a unit only where the name names one: Finance chooses the rest
-        self.assertEqual((rows['saas']['treatment'], rows['saas']['unit']), ('direct', 'SaaS'))
-        self.assertEqual((rows['travel']['treatment'], rows['travel']['unit']), (None, None))
-        self.assertIn('Finance to choose', rows['travel']['why'])
+        # a unit is only suggested, where the name says it; an expense naming none is suggested for a shared pool; nothing is applied
+        self.assertEqual((rows['saas']['treatment'], rows['saas']['unit'], rows['saas']['suggestion']),
+                         (None, None, {'treatment': 'direct', 'unit': 'SaaS', 'pool': None}))
+        self.assertEqual((rows['travel']['treatment'], rows['travel']['suggestion']), (None, {'treatment': 'pool', 'unit': None, 'pool': 'shared-costs'}))
+        self.assertIn('Engineering proposal from PSL’s Notes and account names', rows['travel']['why'])
+        self.assertIn('How it is split is PSL to confirm', rows['travel']['why'])
+        self.assertEqual((rows['sales']['suggestion'], rows['sales']['treatment']), (None, None))   # “Account sales” names no unit
+        self.assertIn('No business unit in the name: Finance to choose.', rows['sales']['why'])
+        self.assertEqual((rows['bank']['treatment'], rows['bank']['unit']), ('company', None))   # a balance-sheet account: company-wide
         # unclear: the two bases disagree, or QuickBooks gives a type that says nothing about the line
         for key in ('cogs-staff', 'odd'):
             self.assertEqual((rows[key]['line'], rows[key]['treatment']), (None, None), key)
@@ -242,7 +295,9 @@ class FinanceRulesSetupTests(TestCase):
         values = {m['account']: m for m in reference_values(maps)}
         self.assertNotIn('travel', values)
         self.assertNotIn('odd', values)
-        self.assertEqual((values['salaries']['report_line'], values['salaries']['metric'], values['salaries']['bu']), ('staff_cost', 'staff_cost', 'saas'))
+        self.assertEqual((values['salaries']['report_line'], values['salaries']['metric'], values['salaries']['treatment'], values['salaries']['pool']),
+                         ('staff_cost', 'staff_cost', 'pool', 'staff-costs'))
+        self.assertEqual((values['sales']['treatment'], values['sales']['bu']), ('direct', 'saas'))   # the unit Finance picked
         self.assertEqual({m['entity'] for m in values.values()}, {'quickbooks-123'})
         convention = reference_values(resolve(books_rules.CONVENTION, self.case).configuration)[0]
         self.assertEqual((convention['period'], convention['currency'], convention['unit'], convention['sign_convention']),
@@ -264,21 +319,187 @@ class FinanceRulesSetupTests(TestCase):
         self.assertEqual(held.exception.where, '/setup/rules/finance#management-accounts')
         self.assertIn('Use them for October 2026', held.exception.items[0][1])
 
+    def test_the_maps_month_is_the_latest_month_chidi_has_read(self):
+        self.read()
+        failed = {'error': 'unavailable'}
+        ReportLedgerReading.objects.create(case=self.case, actor=self.lead, period='2026-12', lane='company', grant=self.tag, payload=failed,
+                                           fingerprint=report_ledger.fingerprint(self.case, '2026-12', 'company', self.tag, failed))
+        self.assertEqual(self.page()['maps']['months'], [PERIOD])   # a read that failed is not a month Chidi has read
+        self.read_later()
+        self.assertEqual(self.page()['maps']['months'], [LATER, PERIOD])
+
     def test_all_141_accounts_map_in_one_version(self):
         self.read(wide_chart())
         rows = self.draft()
         self.assertEqual(len(rows), 141)
         self.assertEqual({row['line'] for row in rows.values()}, {'opex'})   # Chidi places every account the type makes clear
-        saved = self.save(rule='maps', version=self.page()['maps']['version'], period=PERIOD,
-                          rows=[dict(row, treatment='company', unit=None) for row in self.map_rows(rows)])
+        saved = self.save(rule='maps', version=self.page()['maps']['version'], period=PERIOD, rows=self.map_rows(rows))
         self.assertEqual(saved.status_code, 201, saved.content[:600])
         self.assertEqual(len(reference_values(resolve(books_rules.MAPS, self.case).configuration)), 141)
         self.assertEqual((len(saved.json()['maps']['rows']), saved.json()['maps']['max']), (141, 500))
         self.assertEqual(len(month_books.mapping_settings(self.case, PERIOD)[1]), 141)
-        rows = [{'account': f'acct-{n}', 'line': 'opex', 'treatment': 'company', 'unit': None} for n in range(501)]
+        rows = [{'account': f'acct-{n}', 'line': 'opex', 'treatment': 'direct', 'unit': 'SaaS'} for n in range(501)]
         refused = self.save(rule='maps', version=saved.json()['maps']['version'], period=PERIOD, rows=rows)
         self.assertEqual(refused.status_code, 422)
         self.assertIn('at most 500 accounts', refused.json()['message'])
+
+    def draft_body(self, period=PERIOD):
+        self.client.force_login(self.lead)
+        response = self.client.get(f'{self.api}/maps-draft?period={period}')
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        return response.json()
+
+    def set_balance_maps(self):
+        """Production's case: Chidi drafts every account a line, Finance presses “Accept Chidi's suggestions”, picks the unit of the app
+        build and implementation accounts Chidi suggested nothing for, and saves once."""
+        self.read(balance_chart())
+        rows = {row['account']: row for row in self.draft_body()['rows']}
+        chosen = {'app-build': 'Core Banking', 'implementation-cost': 'SaaS'}
+        saved = self.save(rule='maps', version=self.page()['maps']['version'], period=PERIOD, rows=self.map_rows(rows, chosen=chosen))
+        self.assertEqual(saved.status_code, 201, saved.content[:600])
+        return saved.json(), {m['account']: m for m in reference_values(resolve(books_rules.MAPS, self.case).configuration)}
+
+    def test_balance_sheet_accounts_are_company_wide_and_chidi_suggests_psls_units_pools_and_company_level(self):
+        self.read(balance_chart())
+        draft = self.draft_body()
+        self.assertNotIn('proposed_unit', draft)   # no unit is proposed for everything
+        rows = {row['account']: row for row in draft['rows']}
+        for key, line in BALANCE_SHEET.items():
+            self.assertEqual((rows[key]['line'], rows[key]['treatment'], rows[key]['unit'], rows[key]['pool'], rows[key]['suggestion']),
+                             (line, 'company', None, None, None), key)
+            self.assertIn('company-wide: no business unit', rows[key]['why'])
+        # PSL's four units are Setup's default: BaaS for BaaS and POS, IT Services for IT services, SaaS by its name; a shared pool for an
+        # expense or staff cost naming no unit; the company level for other income and tax. Each is only a suggestion, labelled as ours.
+        for key, (line, treatment, unit, pool) in SUGGESTED.items():
+            row = rows[key]
+            self.assertEqual((row['line'], row['treatment'], row['unit'], row['suggestion']),
+                             (line, None, None, {'treatment': treatment, 'unit': unit, 'pool': pool}), key)
+            self.assertIn('Engineering proposal from PSL’s Notes and account names', row['why'], key)
+        self.assertIn('the name says “POS”, so Chidi suggests BaaS', rows['pos']['why'])
+        self.assertIn('the name says “IT SERVICES”, so Chidi suggests IT Services', rows['it']['why'])
+        self.assertIn('the shared pool “Staff costs”. How it is split is PSL to confirm.', rows['salaries']['why'])
+        self.assertIn('reports income tax below unit profit, at the company level only', rows['tax']['why'])
+        # app build and implementation can be SaaS or Core Banking work: nothing is suggested, Finance chooses
+        for key, line in FINANCE_CHOOSES.items():
+            self.assertEqual((rows[key]['line'], rows[key]['treatment'], rows[key]['suggestion']), (line, None, None), key)
+            self.assertIn('the account can be SaaS or Core Banking work, so Chidi suggests no business unit. Finance chooses.', rows[key]['why'])
+        # the lines say which need a unit; the page offers Setup's units and the shared pools, with no weights
+        page = self.page()['maps']
+        self.assertEqual({line['key']: line['needs_unit'] for line in page['lines']},
+                         {'revenue': True, 'direct_cost': True, 'staff_cost': True, 'opex': True, 'other': True,
+                          'asset': False, 'liability': False, 'equity': False})
+        self.assertEqual((page['units'], page['pools']), (['BaaS', 'IT Services', 'SaaS', 'Core Banking'],
+                                                          [{'key': 'shared-costs', 'label': 'Shared costs'}, {'key': 'staff-costs', 'label': 'Staff costs'}]))
+        # accept the suggestions, choose the two Chidi left, one save: every account with a line is mapped in one version
+        saved, values = self.set_balance_maps()
+        self.assertEqual(set(values), {key for key, row in rows.items() if row['line']})
+        self.assertEqual(saved['maps']['version'], resolve(books_rules.MAPS, self.case).configuration.revision)
+        for key, line in BALANCE_SHEET.items():
+            self.assertEqual((values[key]['metric'], values[key]['treatment'], values[key]['bu'], values[key]['pool']), (line, 'company', None, None))
+        keys = {'BaaS': 'baas', 'IT Services': 'it-services', 'SaaS': 'saas', None: None}
+        for key, (line, treatment, unit, pool) in SUGGESTED.items():
+            self.assertEqual((values[key]['metric'], values[key]['treatment'], values[key]['bu'], values[key]['pool']),
+                             (line, treatment, keys[unit], pool), key)
+        self.assertEqual((values['app-build']['bu'], values['implementation-cost']['bu']), ('core-banking', 'saas'))
+        shown = {row['account']: row for row in saved['maps']['rows']}
+        self.assertEqual((shown['bank']['treatment'], shown['bank']['unit']), ('company', None))
+        self.assertEqual((shown['sales']['treatment'], shown['sales']['unit']), ('direct', 'BaaS'))
+        self.assertEqual((shown['travel']['treatment'], shown['travel']['pool']), ('pool', 'shared-costs'))
+
+    def test_an_income_or_cost_row_with_no_choice_and_a_balance_sheet_row_with_a_unit_are_refused(self):
+        self.read(balance_chart())
+        version = self.page()['maps']['version']
+        rows = {row['account']: row for row in self.draft_body()['rows']}
+        good = {row['account']: row for row in self.map_rows(rows)}
+        before = Configuration.objects.count()
+        for account, change, words in (
+                ('travel', dict(treatment=None, unit=None, pool=None), 'income and cost accounts need one'),
+                ('app-build', dict(treatment=None, unit=None, pool=None), 'income and cost accounts need one'),
+                ('investment', dict(treatment='company', unit='SaaS'), 'Company level: it has no business unit'),
+                ('sales', dict(treatment='direct', unit='Elsewhere'), 'Choose a business unit from Setup › Business units'),
+                ('bank', dict(treatment='direct', unit='SaaS'), 'company-wide'),
+                ('capital', dict(treatment=None, unit='SaaS'), 'company-wide'),
+                ('payables', dict(treatment='pool', unit=None, pool='shared-costs'), 'company-wide')):
+            sent = [dict(row, **change) if key == account else row for key, row in good.items()]
+            refused = self.save(rule='maps', version=version, period=PERIOD, rows=sent)
+            self.assertEqual(refused.status_code, 422, (account, refused.content[:300]))
+            self.assertIn(words, refused.json()['message'], account)
+        self.assertEqual(Configuration.objects.count(), before)
+        # the maps' own validator refuses a unit on a balance-sheet account for any other path too
+        value = {'key': 'map-bank', 'entity': 'quickbooks-123', 'from_period': PERIOD, 'to_period': PERIOD, 'account': 'bank', 'report_line': 'asset',
+                 'metric': 'asset', 'treatment': 'direct', 'bu': 'saas', 'pool': None, 'source_rows': 'reject_duplicate_accounts'}
+        decision = self.f['e']['policy_decision']
+        with self.assertRaisesMessage(ValidationError, 'Balance-sheet accounts are company-wide'):
+            finance_policy(self.f['actor'], self.case, books_rules.MAPS, [value], decision)
+        self.assertEqual(finance_policy(self.f['actor'], self.case, books_rules.MAPS, [dict(value, treatment='company', bu=None)], decision).component,
+                         books_rules.MAPS)
+
+    def test_chidi_suggests_only_units_listed_in_setup(self):
+        data = balance_chart()
+        data['accounts'].append(dict(account('20', 'studio-rent', 'Expense', '10.00'), name='Studio rent'))
+        self.read(data)
+        # SaaS alone (0102's seed before 0104): BaaS and IT Services are not units here, so those names get no unit
+        BusinessUnitSetting.objects.create(tenant=self.case.tenant, synthetic=self.case.synthetic, version=1,
+                                           units=[{'name': 'SaaS', 'line': 'pm-projects'}])
+        rows = {row['account']: row for row in self.draft_body()['rows']}
+        for key in ('sales', 'pos', 'it'):
+            self.assertIsNone(rows[key]['suggestion'], key)
+            self.assertIn('No business unit in the name: Finance to choose.', rows[key]['why'])
+        self.assertEqual(rows['saas']['suggestion'], {'treatment': 'direct', 'unit': 'SaaS', 'pool': None})
+        # a unit's own name always counts; an expense naming none still goes to the shared pool
+        BusinessUnitSetting.objects.create(tenant=self.case.tenant, synthetic=self.case.synthetic, version=2, actor=self.f['actor'],
+                                           units=[{'name': 'SaaS', 'line': 'pm-projects'}, {'name': 'Studio', 'line': None}])
+        rows = {row['account']: row for row in self.draft_body()['rows']}
+        self.assertEqual(rows['studio-rent']['suggestion'], {'treatment': 'direct', 'unit': 'Studio', 'pool': None})
+        self.assertEqual(rows['travel']['suggestion'], {'treatment': 'pool', 'unit': None, 'pool': 'shared-costs'})
+        self.assertEqual((rows['bank']['treatment'], rows['bank']['unit']), ('company', None))
+
+    def test_month_books_management_accounts_and_the_unit_report_keep_company_accounts_out_of_units(self):
+        self.set_balance_maps()
+        saved = self.save(rule='income', version=self.page()['income']['version'], report_line='revenue')
+        self.assertEqual(saved.status_code, 201, saved.content[:600])
+        # month books: the mapping and the income detail from the maps
+        made = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
+        run = made['mapping']
+        mapped = {r['account']: r for r in run.result['rows']}
+        for key in BALANCE_SHEET:
+            self.assertEqual((mapped[key]['treatment'], mapped[key]['bu'], mapped[key]['findings']), ('company', None, []), key)
+        self.assertEqual((mapped['sales']['treatment'], mapped['sales']['bu']), ('direct', 'baas'))
+        self.assertEqual((mapped['travel']['treatment'], mapped['travel']['pool']), ('pool', 'shared-costs'))
+        self.assertEqual((mapped['tax']['treatment'], mapped['tax']['bu']), ('company', None))
+        self.assertEqual([r['amount'] for r in json.loads(made['income_detail'].body)['rows']], ['-600.00', '-400.00'])
+        # the business-unit allocation, with PSL's four units: each unit gets what is directly its own; the company-level and
+        # balance-sheet accounts are never given to a unit; the shared pools wait for PSL's split (never 0)
+        entity = 'quickbooks-123'
+        decision = self.f['e']['policy_decision']
+        finance_policy(self.f['actor'], self.case, 'D10.report_category_effective_dates',
+                       [{'entity': entity, 'from_period': PERIOD, 'to_period': PERIOD, 'key': key, 'name': name}
+                        for key, name in (('baas', 'BaaS'), ('it-services', 'IT Services'), ('saas', 'SaaS'), ('core-banking', 'Core Banking'))],
+                       decision)
+        allocation = analysis.allocate(self.lead, self.case.pk, run.pk, ['revenue', 'direct_cost', 'staff_cost', 'opex', 'other'], rev(self.case))
+        allocated = {r['account']: r for r in allocation.result['rows']}
+        self.assertFalse(set(BALANCE_SHEET) & set(allocated))
+        self.assertEqual((allocated['sales']['allocations'], allocated['app-build']['allocations']), ({'baas': '-1000.00'}, {'core-banking': '-40.00'}))
+        for key in ('investment', 'tax'):
+            self.assertEqual((allocated[key]['status'], allocated[key]['allocations']), ('company_only', {}), key)
+        for key in ('travel', 'salaries'):
+            self.assertEqual((allocated[key]['status'], allocated[key]['allocations']), ('held', {}), key)
+            self.assertIn('Configure exactly one effective pool rule', allocated[key]['allocation_findings'][0])
+        # management accounts: the company figures keep everything; a unit holds only what was allocated to it
+        rules = []
+        for rule in json.loads((settings.BASE_DIR / 'fixtures/finance-analysis.json').read_text())['formulas']:
+            oracle = add_evidence(self.f['actor'], self.case.pk, 'finance_oracle', json.dumps(rule['oracles'], sort_keys=True),
+                                  'synthetic:manual-golden-' + rule['key'])
+            rules.append(dict(rule, entity=entity, from_period=PERIOD, to_period=PERIOD, oracle_evidence_id=oracle.pk))
+        finance_policy(self.f['actor'], self.case, 'D06.rule_oracle_refs', rules, decision)
+        formula = analysis.calculate(self.lead, self.case.pk, allocation.pk, rev(self.case))
+        company, units = formula.result['company'], formula.result['by_bu']
+        self.assertEqual(company['asset_display']['value'], '0.69')   # bank 40 + fixed asset 500 + receivables 150, in thousands
+        self.assertEqual(set(units), {'baas', 'it-services', 'saas', 'core-banking'})
+        self.assertFalse(any('asset_display' in figures for figures in units.values()))
+        self.assertEqual(formula.result['bu_comparison']['revenue']['difference'], '0.00')   # every revenue account is a unit's
+        self.assertIsNotNone(company['expenses']['value'])
+        self.assertEqual({figures['expenses']['value'] for figures in units.values()}, {None})   # the pools' split is PSL to confirm
 
     # --- income schedules ------------------------------------------------------------------------------------------------------------
 

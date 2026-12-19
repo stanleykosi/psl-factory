@@ -93,6 +93,8 @@ export function ScopedPage({ home = false, children }: Props) {
   const organisation = home ? resolveHome(scopes, params.get('company')) : undefined;
   if (organisation) {
     const companies = (scopes.homes ?? []).map((h) => h.organisation);
+    // The home workspace's own name ('PSL · Organisation'), not the organisation's code ('psl'), when the scopes list it.
+    const homeName = scopes.workspaces.find((w) => w.case_id === organisation.caseId)?.name ?? organisation.company;
     return (
       <>
         <div className="setup-scopebar">
@@ -105,7 +107,7 @@ export function ScopedPage({ home = false, children }: Props) {
               onChange={(name) => move('company', name, 'push')}
             />
           ) : (
-            <p className="setup-scopebar__name">{organisation.company}</p>
+            <p className="setup-scopebar__name">{homeName}</p>
           )}
         </div>
         <Fragment key={organisation.caseId}>{children({ caseId: organisation.caseId, canConfigure: false, company: organisation.company })}</Fragment>

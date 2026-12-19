@@ -33,13 +33,16 @@ const scopes = { organisations: [], organisation_homes: [{ organisation: 'psl', 
     { case_id: HOME, organisation: 'psl', name: 'PSL · Organisation', revision: 4, can_configure: false, rules_url: '', policy_scopes_url: '' }],
   organisation_policies: [], organisation_policies_limited: false, next_page: null };
 const stamp = (title: string, anchor: string) => ({ status: 'not_set', why: null, version: null, set_by: null, set_at: null, title, anchor });
-const LINES = [{ key: 'revenue', label: 'Revenue' }, { key: 'opex', label: 'Operating expenses' }, { key: 'staff_cost', label: 'Staff costs' }];
+const LINES = [{ key: 'revenue', label: 'Revenue', needs_unit: true }, { key: 'opex', label: 'Operating expenses', needs_unit: true },
+  { key: 'staff_cost', label: 'Staff costs', needs_unit: true }, { key: 'other', label: 'Other income and expenses', needs_unit: true },
+  { key: 'asset', label: 'Assets', needs_unit: false }];
+const POOLS = [{ key: 'shared-costs', label: 'Shared costs' }, { key: 'staff-costs', label: 'Staff costs' }];
 const unset = {
   organisation: 'psl', can_set: true, set_note: null, connection: { provider: 'QuickBooks' },
-  ledger: { ...stamp('Ledger sources', 'ledger-sources'), posted_by: null, treatment: null, max_age_seconds: null,
-    ages: [{ seconds: 3600, label: '1 hour' }, { seconds: 86400, label: '1 day' }],
+  ledger: { ...stamp('Ledger sources', 'ledger-sources'), posted_by: 'All postings in PSL’s QuickBooks', treatment: null, max_age_seconds: null,
+    suggested_max_age_seconds: 2678400, ages: [{ seconds: 3600, label: '1 hour' }, { seconds: 86400, label: '1 day' }, { seconds: 2678400, label: '31 days' }],
     treatments: [{ id: 41, title: 'Postings are checked against the signed invoice', at: '2026-12-18T09:00:00Z', by: 'Funke Adebayo' }] },
-  maps: { ...stamp('Management accounts', 'management-accounts'), period: null, rows: [], lines: LINES, units: ['SaaS', 'Studio'],
+  maps: { ...stamp('Management accounts', 'management-accounts'), period: null, rows: [], lines: LINES, units: ['BaaS', 'IT Services', 'SaaS', 'Core Banking'], pools: POOLS,
     months: ['2026-11', '2026-10'], carry_to: [], can_draft: true, max: 100 },
   income: { ...stamp('Income schedules', 'income-schedules'), period: null, report_line: null, line_label: null, lines: [] },
 };
@@ -48,27 +51,38 @@ const set = {
   ledger: { ...unset.ledger, status: 'set', version: 2, set_by: 'Funke Adebayo', set_at: '2026-12-18T10:00:00Z', posted_by: 'All postings in PSL’s QuickBooks', max_age_seconds: 86400,
     treatment: { id: 41, title: 'Postings are checked against the signed invoice' } },
   maps: { ...unset.maps, status: 'set', version: 3, set_by: 'Funke Adebayo', set_at: '2026-12-18T10:05:00Z', period: '2026-11', carry_to: ['2026-12'],
-    rows: [{ account: '4000', name: 'Sales', line: 'revenue', line_label: 'Revenue', treatment: 'direct', unit: 'SaaS', pool: null }] },
+    rows: [{ account: '4000', name: 'Sales', line: 'revenue', line_label: 'Revenue', treatment: 'direct', unit: 'SaaS', pool: null },
+      { account: '1000', name: 'Bank', line: 'asset', line_label: 'Assets', treatment: 'company', unit: null, pool: null },
+      { account: '6000', name: 'Rent', line: 'opex', line_label: 'Operating expenses', treatment: 'pool', unit: null, pool: 'shared-costs' },
+      { account: '8000', name: 'Investment income', line: 'other', line_label: 'Other income and expenses', treatment: 'company', unit: null, pool: null }] },
   income: { ...unset.income, status: 'set', version: 1, set_by: 'Funke Adebayo', set_at: '2026-12-18T10:06:00Z', period: '2026-11', report_line: 'revenue',
     line_label: 'Revenue', lines: [{ key: 'revenue', label: 'Revenue' }] },
 };
+const why = (text: string) => `QuickBooks type “Income”: revenue. ${text}`;
 const draft = { period: '2026-11', checked_at: '2026-12-18T08:00:00Z', rows: [
-  { account: '4000', name: 'Sales', number: '4000', type: 'Income', line: 'revenue', treatment: null, unit: null, pool: null, why: 'QuickBooks type “Income”: revenue. No business unit in the name: Finance to choose.' },
-  { account: '4100', name: 'SaaS subscriptions', number: '4100', type: 'Income', line: 'revenue', treatment: 'direct', unit: 'SaaS', pool: null, why: 'QuickBooks type “Income”: revenue. The name names the business unit “SaaS”.' },
-  { account: 'qbo-9', name: 'Clearing', number: null, type: 'Suspense', line: null, treatment: null, unit: null, pool: null, why: 'QuickBooks gives the type “Suspense”, which does not say which line it is. Finance to choose.' },
+  { account: '4000', name: 'Sales', number: '4000', type: 'Income', line: 'revenue', treatment: null, unit: null, pool: null, suggestion: null as null | { treatment: 'direct' | 'pool' | 'company'; unit: string | null; pool: string | null }, why: why('No business unit in the name: Finance to choose.') },
+  { account: '4100', name: 'BAAS REVENUE SHARE', number: '4100', type: 'Income', line: 'revenue', treatment: null, unit: null, pool: null, suggestion: { treatment: 'direct', unit: 'BaaS', pool: null }, why: why('Engineering proposal from PSL’s Notes and account names: the name says “BAAS”, so Chidi suggests BaaS. Finance to confirm.') },
+  { account: '6000', name: 'Rent', number: '6000', type: 'Expense', line: 'opex', treatment: null, unit: null, pool: null, suggestion: { treatment: 'pool', unit: null, pool: 'shared-costs' }, why: 'QuickBooks type “Expense”: operating expenses. No business unit in the name. Engineering proposal from PSL’s Notes and account names: PSL’s BU sheet splits shared services, operating expenses and staff costs by unit, so Chidi suggests the shared pool “Shared costs”. How it is split is PSL to confirm.' },
+  { account: '8000', name: 'Investment income', number: '8000', type: 'Other Income', line: 'other', treatment: null, unit: null, pool: null, suggestion: { treatment: 'company', unit: null, pool: null }, why: 'QuickBooks type “Other Income”: other income and expenses. Engineering proposal from PSL’s Notes and account names: PSL’s BU sheet reports investment income below unit profit, at the company level only, so Chidi suggests Company level. Finance to confirm.' },
+  { account: 'qbo-9', name: 'Clearing', number: null, type: 'Suspense', line: null, treatment: null, unit: null, pool: null, suggestion: null, why: 'QuickBooks gives the type “Suspense”, which does not say which line it is. Finance to choose.' },
+  { account: '1000', name: 'Bank', number: '1000', type: 'Bank', line: 'asset', treatment: 'company', unit: null, pool: null, suggestion: null, why: 'QuickBooks type “Bank”: assets. A balance-sheet account is company-wide: no business unit.' },
 ] };
+// Nothing Chidi can suggest: the rows wait for Finance, who may fill the ones without a unit in one go.
+const plain = { ...draft, rows: draft.rows.map((r) => ({ ...r, suggestion: null })) };
 const rules = { revision: 4, as_of: '2026-12-18T10:00:00Z', items: [
   { label: 'Short payments (e.g. tax deducted)', area: 'Finance', component: 'D14.short_payment_rules', status: 'MISSING', version: null, value: null, details: [], roles: [], url: '/setup/rules/finance' },
   { label: 'Invoice payment terms default', area: 'Finance', component: 'D12.stage_terms', status: 'MISSING', version: null, value: null, details: [], roles: [], url: '/setup/rules/finance' },
 ] };
 
 let current: unknown;
+let drafted: typeof draft;
 let sent: unknown[];
 let asked: string[];
 
 beforeEach(() => {
   setCsrfToken('token');
   current = unset;
+  drafted = draft;
   sent = [];
   asked = [];
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
@@ -80,7 +94,7 @@ beforeEach(() => {
     if (url.pathname === '/api/v1/setup/scopes') return json(200, scopes);
     if (url.pathname === '/api/v1/setup/primary-roles') return json(200, { roles: [] });
     if (url.pathname === `/api/v1/setup/${HOME}/rules`) return json(200, rules);
-    if (url.pathname === `/api/v1/setup/${HOME}/finance-rules/maps-draft`) return json(200, { ...draft, period: url.searchParams.get('period') });
+    if (url.pathname === `/api/v1/setup/${HOME}/finance-rules/maps-draft`) return json(200, { ...drafted, period: url.searchParams.get('period') });
     if (url.pathname === `/api/v1/setup/${HOME}/finance-rules`) {
       if (request.method === 'POST') {
         sent.push(JSON.parse(await request.text()));
@@ -98,7 +112,7 @@ afterEach(() => {
 
 const open = () => render(<AppShell><SetupScopeProvider><FinancePageView /></SetupScopeProvider></AppShell>);
 const section = (name: string) => screen.getByRole('region', { name: new RegExp(`^${name}`) });
-const choose = (combobox: string, option: string, within_?: HTMLElement) => {
+const choose = (combobox: string, option: string | RegExp, within_?: HTMLElement) => {
   fireEvent.click((within_ ? within(within_) : screen).getByRole('combobox', { name: combobox }));
   fireEvent.click(screen.getByRole('option', { name: option }));
 };
@@ -116,10 +130,29 @@ describe('Setup › Finance rules', () => {
     expect(screen.getByText('Short payments (e.g. tax deducted)')).toBeTruthy();
     expect(screen.getByText('Invoice payment terms default')).toBeTruthy();
     // no company and no QuickBooks user to pick: every posting is checked; the treatment is PSL's and never prefilled
-    expect(screen.queryByText(/Company/)).toBeNull();
+    expect(screen.queryByText(/Company(?!-wide| level)/)).toBeNull();
     expect(screen.queryByRole('textbox', { name: /QuickBooks user/ })).toBeNull();
     expect(screen.getByRole('combobox', { name: 'The Finance treatment' }).textContent).toContain('Not set');
     expect(screen.getAllByText('Not set · PSL to confirm').length).toBeGreaterThan(2);
+    // every posting is checked from the start (18 Dec decision), never "Not set"
+    const postings = within(section('Ledger sources')).getByText('Postings checked').nextElementSibling;
+    expect(postings?.textContent).toBe('All postings in PSL’s QuickBooks');
+    // the page names the organisation's workspace, not its code
+    expect(screen.getByText('PSL · Organisation')).toBeTruthy();
+    expect(screen.queryByText('psl')).toBeNull();
+  });
+
+  it('starts how long a check stays current on our 31-day suggestion, labelled, and saves it only on save', async () => {
+    open();
+    const ledger = await screen.findByRole('region', { name: /^Ledger sources/ });
+    const fact = within(ledger).getAllByText('How long a confirmed check stays current').find((el) => el.tagName === 'DT');
+    expect(fact?.nextElementSibling?.textContent).toBe('Not set · PSL to confirm');
+    expect(within(ledger).getByRole('combobox', { name: 'How long a confirmed check stays current' }).textContent).toContain('31 days');
+    expect(within(ledger).getByText('Our suggestion: one check covers a month. PSL can change it.')).toBeTruthy();
+    expect(sent).toHaveLength(0);
+    choose('The Finance treatment', /^Postings are checked against the signed invoice/, ledger);
+    fireEvent.click(within(ledger).getByRole('button', { name: 'Save the ledger check rules' }));
+    await waitFor(() => expect(sent).toEqual([{ rule: 'ledger', version: null, treatment: 41, treatment_text: null, max_age_seconds: 2678400 }]));
   });
 
   it('saves the ledger check rules once, with a described treatment, and says so from the re-read', async () => {
@@ -141,23 +174,69 @@ describe('Setup › Finance rules', () => {
   it('drafts the maps from the books, keeps unclear accounts unmapped with a Why?, and saves the rows', async () => {
     open();
     const maps = await screen.findByRole('region', { name: /^Management accounts/ });
-    choose('Month', 'November 2026', maps);
+    // the month is the latest Chidi has read, without choosing it
+    expect(within(maps).getByRole('combobox', { name: 'Month' }).textContent).toContain('November 2026');
     fireEvent.click(within(maps).getByRole('button', { name: 'Draft from QuickBooks' }));
     const table = await within(maps).findByRole('table', { name: 'Account maps to save' });
     expect(within(table).getByRole('combobox', { name: 'Report line for Clearing' }).textContent).toContain('Unmapped');
-    expect(within(table).getAllByText('Unmapped · Finance to choose')).toHaveLength(2);   // Sales has no unit, Clearing no line
+    // nothing is applied before Finance accepts: every income and cost row waits, and Clearing has no line
+    expect(within(table).getAllByText('Unmapped · Finance to choose')).toHaveLength(5);
+    // a balance-sheet account is mapped with its line alone: company-wide, no unit to choose
+    expect(within(table).getByText('Company-wide')).toBeTruthy();
+    expect(within(table).queryByRole('combobox', { name: 'Business unit for Bank' })).toBeNull();
     fireEvent.click(within(table).getByRole('button', { name: 'Why? Clearing' }));
     expect(within(table).getByText(/does not say which line it is/)).toBeTruthy();
-    choose('Business unit for Sales', 'Studio', table);
-    expect(within(maps).getByText('2 of 3 accounts mapped (at most 100 in one version).', { exact: false })).toBeTruthy();
+    fireEvent.click(within(table).getByRole('button', { name: 'Why? BAAS REVENUE SHARE' }));
+    expect(within(table).getByText(/Engineering proposal from PSL’s Notes and account names: the name says “BAAS”/)).toBeTruthy();
+    // no unit for everything: Chidi's suggestions fill only the rows they are clear for
+    expect(within(maps).queryByRole('button', { name: /for all income and costs$/ })).toBeNull();
+    expect(within(maps).getByText(/for 3 income and cost accounts, from PSL’s Notes and account names \(an engineering proposal\)\. The other 1 income and cost account is yours to choose\./)).toBeTruthy();
+    fireEvent.click(within(maps).getByRole('button', { name: 'Accept Chidi’s suggestions' }));
+    expect(within(table).getByRole('combobox', { name: 'Business unit for BAAS REVENUE SHARE' }).textContent).toContain('BaaS');
+    expect(within(table).getByRole('combobox', { name: 'Business unit for Rent' }).textContent).toContain('Shared costs');
+    expect(within(table).getByRole('combobox', { name: 'Business unit for Investment income' }).textContent).toContain('Company level');
+    expect(within(table).getByRole('combobox', { name: 'Business unit for Sales' }).textContent).toContain('Not set');
+    expect(sent).toHaveLength(0);   // Finance still saves
+    // the one Chidi left holds the save until Finance chooses it
+    expect(within(maps).getByText('Choose a business unit, a shared pool or Company level for 1 income and cost account, or leave it unmapped.')).toBeTruthy();
+    choose('Business unit for Sales', 'Core Banking', table);
+    expect(within(maps).getByText('5 of 6 accounts mapped (at most 100 in one version).', { exact: false })).toBeTruthy();
     fireEvent.click(within(maps).getByRole('button', { name: 'Save the maps for November 2026' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ rule: 'maps', version: null, period: '2026-11', rows: [
-      { account: '4000', line: 'revenue', treatment: 'direct', unit: 'Studio', pool: null },
-      { account: '4100', line: 'revenue', treatment: 'direct', unit: 'SaaS', pool: null },
+      { account: '4000', line: 'revenue', treatment: 'direct', unit: 'Core Banking', pool: null },
+      { account: '4100', line: 'revenue', treatment: 'direct', unit: 'BaaS', pool: null },
+      { account: '6000', line: 'opex', treatment: 'pool', unit: null, pool: 'shared-costs' },
+      { account: '8000', line: 'other', treatment: 'company', unit: null, pool: null },
       { account: 'qbo-9', line: null, treatment: null, unit: null, pool: null },
+      { account: '1000', line: 'asset', treatment: 'company', unit: null, pool: null },
     ] });
     expect(await screen.findByText('Account maps for November 2026 saved.')).toBeTruthy();
+  });
+
+  it('offers no acceptance when Chidi has no clear suggestion, and Finance can fill the rows without a unit in one go', async () => {
+    drafted = plain;
+    open();
+    const maps = await screen.findByRole('region', { name: /^Management accounts/ });
+    fireEvent.click(within(maps).getByRole('button', { name: 'Draft from QuickBooks' }));
+    const table = await within(maps).findByRole('table', { name: 'Account maps to save' });
+    expect(within(maps).queryByRole('button', { name: 'Accept Chidi’s suggestions' })).toBeNull();
+    choose('Business unit for income and cost rows without one', 'IT Services', maps);
+    fireEvent.click(within(maps).getByRole('button', { name: 'Apply to those rows' }));
+    expect(within(table).getByRole('combobox', { name: 'Business unit for Rent' }).textContent).toContain('IT Services');
+    expect(within(table).queryByRole('combobox', { name: 'Business unit for Bank' })).toBeNull();   // the balance sheet keeps no unit
+    expect(within(maps).getByText('5 of 6 accounts mapped (at most 100 in one version).', { exact: false })).toBeTruthy();
+  });
+
+  it('opens the maps on the latest month read even when the maps in force are for an earlier one, and shows Company-wide', async () => {
+    current = { ...set, maps: { ...set.maps, period: '2026-10' } };
+    open();
+    const maps = await screen.findByRole('region', { name: /^Management accounts/ });
+    fireEvent.click(within(maps).getByText('See the 4 mapped accounts'));
+    const force = within(within(maps).getByRole('table', { name: 'The account maps in force' }));
+    expect([force.getByText('Company-wide'), force.getByText('Shared costs'), force.getByText('Company level')]).toHaveLength(3);
+    fireEvent.click(within(maps).getByText('Change the account maps'));
+    expect(within(maps).getByRole('combobox', { name: 'Month' }).textContent).toContain('November 2026');
   });
 
   it('uses the confirmed maps for the next month in one press', async () => {
@@ -187,7 +266,7 @@ describe('Setup › Finance rules', () => {
     expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Use these maps/ })).toBeNull();
     expect(screen.getByText('All postings in PSL’s QuickBooks')).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/quickbooks-company-all|quickbooks-\d|PSL Group Ltd|Company/);
+    expect(document.body.textContent).not.toMatch(/quickbooks-company-all|quickbooks-\d|PSL Group Ltd|Company(?!-wide| level)/);
   });
 
   it('keeps the treatment already chosen when the rules are saved again', async () => {

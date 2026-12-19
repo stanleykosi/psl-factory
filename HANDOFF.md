@@ -1,3 +1,7 @@
+## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
+
+After merge, as the Finance Lead open Setup › Finance rules › Management accounts: Draft from QuickBooks for November, press "Accept Chidi’s suggestions", choose the unit of the app build and implementation accounts, check any row, and save. Then choose the ledger check rules (31 days is our suggestion) and the income line. Check Setup › Business units shows BaaS, IT Services, SaaS and Core Banking (if an administrator had saved SaaS alone, add the other three there). Next: PSL to confirm the shared pools' split, the booking guide and the report-control tolerance.
+
 ## 18 December 2026 · Finance lines start from the QuickBooks read and register files
 
 After merge, open /finance/reports for November 2026 as the Finance Lead. Ledger checks and Schedules start from Chidi's records only once the Finance rules they need are active (F01 ledger check rules with one incumbent user and one treatment record; D06 source schema, units for the month and account maps; F12 income detail rules); otherwise the hub names the rule and links to Setup. Next: decide who reviews a drafted account mapping on production. Finance staff do not hold `finance.review` through their role, so Confirm the account mapping stays disabled for them.

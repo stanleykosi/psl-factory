@@ -5,9 +5,12 @@ module sets those rules through the existing typed, versioned policy components 
 
 - Ledger sources: F01.verification_rules. The provider and company come from the live QuickBooks connection and are never shown. Only
   Finance posts in PSL's QuickBooks (design engineer, 18 Dec 2026), so the checks cover all postings in the company: the rules store the
-  fixed month_books.ALL_POSTINGS reference, not a QuickBooks user. The Finance treatment record (PSL's booking guide) and how long a
-  confirmed check stays current are Finance's choices, never prefilled; once chosen, the treatment is kept for every later month and save.
-- Management accounts: D06.account_bu_maps (each account to a report line and a business unit), D06.unit_sign_currency_period and
+  fixed month_books.ALL_POSTINGS reference, not a QuickBooks user. The Finance treatment record (PSL's booking guide) is Finance's choice,
+  never prefilled; once chosen, it is kept for every later month and save. How long a confirmed check stays current is prefilled with our
+  suggestion of 31 days (one check covers a month; engineering suggestion, design engineer 18 Dec 2026) and saved only when Finance saves.
+- Management accounts: D06.account_bu_maps (each account to a report line; an income-statement account to a business unit, a shared
+  pool or the company level; balance-sheet accounts are company-wide, the maps' `company` treatment with no unit: design engineer,
+  18 Dec 2026), D06.unit_sign_currency_period and
   D06.source_schema_ref. The convention names ONE month (`period`, YYYY-MM) and month_books uses it only for that month, so each month
   needs its own version: `carry` makes it from the last confirmed maps. The source schema is the reviewed controlled CSV the trial
   balance is written in (apps/policy/services.py accepts exactly one value), so it is a technical constant set with the maps.
@@ -19,8 +22,11 @@ recorded decision that names her. Everyone else reads them. Each save is a polic
 version through apps/policy/services.py.
 
 The draft maps (`proposal`) come from the stored chart of accounts in the month's read, never a new call to QuickBooks. An account is placed
-only where its QuickBooks type (or its type and name together) gives a clear basis, which is said on the row; a business unit only where
-the account's name names exactly one unit. Everything else stays unmapped for Finance to choose.
+only where its QuickBooks type (or its type and name together) gives a clear basis, which is said on the row. A balance-sheet account is
+company-wide. For an income-statement account Chidi only suggests (`suggestion`, applied when Finance accepts the suggestions): a unit where
+the name clearly says it, a shared pool for operating expenses and staff costs that name no unit, and the company level for other income
+and tax, as PSL's BU sheet reports them (engineering proposal, from PSL's Notes and account names; design engineer, 18 Dec 2026).
+Everything else stays unmapped for Finance to choose.
 """
 import hashlib
 import json
@@ -36,7 +42,7 @@ from apps.core.services import add_evidence, event
 from apps.identity.factory_access import finance_lead_membership
 from apps.identity.services import can
 from apps.policy import organisation_rules
-from apps.policy.finance_validators import limit
+from apps.policy.finance_validators import BALANCE_SHEET, limit
 from apps.policy.models import Configuration, PolicyState
 from apps.policy.services import reference_values, resolve
 
@@ -60,14 +66,31 @@ SECTIONS = {'ledger': ('Ledger sources', 'ledger-sources'), 'maps': ('Management
 LINES = (('revenue', 'Revenue'), ('direct_cost', 'Direct costs'), ('staff_cost', 'Staff costs'), ('opex', 'Operating expenses'),
          ('other', 'Other income and expenses'), ('asset', 'Assets'), ('liability', 'Liabilities'), ('equity', 'Equity'))
 LINE_NAMES = dict(LINES)
-# How long a confirmed ledger check stays current (F01 `max_age_seconds`): Finance chooses; there is no default.
-AGES = ((3600, '1 hour'), (86400, '1 day'), (604800, '7 days'), (2592000, '30 days'))
+# The measures of the balance-sheet lines: their accounts belong to no business unit (design engineer, 18 Dec 2026). Every other measure is
+# an income-statement one, whose accounts need a business unit (or a shared pool the maps already use).
+COMPANY_WIDE = BALANCE_SHEET   # the maps validator refuses a unit or pool on them (apps/policy/finance_validators)
+# How long a confirmed ledger check stays current (F01 `max_age_seconds`). Finance chooses; the form starts on SUGGESTED_AGE, an engineering
+# suggestion (one check covers a month; design engineer, 18 Dec 2026), saved only when Finance saves.
+AGES = ((3600, '1 hour'), (86400, '1 day'), (604800, '7 days'), (2592000, '30 days'), (2678400, '31 days'))
+SUGGESTED_AGE = 2678400
 # QuickBooks account types (adapters/quickbooks_close) and the line each one clearly is.
 TYPE_LINES = {'Income': 'revenue', 'Other Income': 'other', 'Cost of Goods Sold': 'direct_cost', 'Expense': 'opex', 'Other Expense': 'other',
               'Bank': 'asset', 'Accounts Receivable': 'asset', 'Other Current Asset': 'asset', 'Fixed Asset': 'asset', 'Other Asset': 'asset',
               'Accounts Payable': 'liability', 'Credit Card': 'liability', 'Other Current Liability': 'liability',
               'Long Term Liability': 'liability', 'Equity': 'equity'}
 STAFF = re.compile(r'\b(salary|salaries|wages?|payroll|pension|staff)\b', re.I)
+# Engineering proposal from PSL's Notes and account names (design engineer, 18 Dec 2026), never a PSL rule. Words that say an account's unit
+# (only units listed in Setup › Business units are suggested; a unit's own name always counts):
+UNIT_WORDS = {'BaaS': re.compile(r'\b(baas|pos)\b', re.I), 'IT Services': re.compile(r'\bit services\b', re.I)}
+# app build, app maintenance, implementation and the cost of apps developed can be SaaS or Core Banking work: no unit is suggested;
+EITHER = re.compile(r'\b(apps?\s+(build|development|developed|maintenance)|implementation)\b', re.I)
+# PSL's BU sheet splits shared services, operating expenses and staff costs by unit, so those naming no unit go to a shared pool (how a pool
+# is split, D07.allocation_pool_rules, is PSL to confirm; no weights are set here);
+POOLS = (('shared-costs', 'Shared costs'), ('staff-costs', 'Staff costs'))
+POOL_FOR = {'opex': 'shared-costs', 'staff_cost': 'staff-costs'}
+# and it reports other income and tax below unit profit, at the company level only.
+COMPANY_LEVEL = re.compile(r'\b(other income|investment income|gains?\s+on\s+(the\s+)?(sale|disposal)\b[\w\s]*|income tax|deferred tax)', re.I)
+PROPOSAL = 'Engineering proposal from PSL’s Notes and account names'
 
 
 def where(section):
@@ -206,30 +229,62 @@ def _units(case):
     return business_units.names(case)
 
 
+def needs_unit(metric):
+    return metric not in COMPANY_WIDE
+
+
 def _named_unit(account_name, units):
-    found = [u for u in units if re.search(r'(?<![A-Za-z0-9])' + re.escape(u) + r'(?![A-Za-z0-9])', account_name, re.I)]
-    return found[0] if len(found) == 1 else None
+    """(unit, the words that say it) when the name clearly says exactly one Setup unit, else None."""
+    found = {}
+    for u in units:
+        said = re.search(r'(?<![A-Za-z0-9])' + re.escape(u) + r'(?![A-Za-z0-9])', account_name, re.I) or (
+            UNIT_WORDS[u].search(account_name) if u in UNIT_WORDS else None)
+        if said:
+            found[u] = said.group(0)
+    return next(iter(found.items())) if len(found) == 1 else None
 
 
 def propose(account, units):
-    """Chidi's proposal for one account: {line, treatment, unit, why}. Only a clear basis places it; the rest stays unmapped."""
+    """Chidi's draft for one account: {line, treatment, unit, suggestion, why}. Only a clear basis places a line; the rest stays unmapped. A
+    balance-sheet account is company-wide. For an income-statement account the unit, pool or company level is only a `suggestion`
+    ({treatment, unit, pool}) that Finance accepts or changes; nothing is applied until then."""
     kind, label = account.get('type') or '', account.get('name') or ''
     line = TYPE_LINES.get(kind)
     staff = STAFF.search(label)
+    none = {'line': None, 'treatment': None, 'unit': None, 'suggestion': None}
     if line is None:
         reason = f'QuickBooks gives the type “{kind}”, which does not say which line it is.' if kind else 'QuickBooks gives no type.'
-        return {'line': None, 'treatment': None, 'unit': None, 'why': reason + ' Finance to choose.'}
+        return {**none, 'why': reason + ' Finance to choose.'}
     if staff and kind == 'Expense':
         line, reason = 'staff_cost', f'QuickBooks type “{kind}” and the name says “{staff.group(0)}”: {LINE_NAMES["staff_cost"].lower()}.'
     elif staff and line in ('direct_cost', 'other'):
-        return {'line': None, 'treatment': None, 'unit': None,
-                'why': f'QuickBooks type “{kind}”, but the name says “{staff.group(0)}”. Which line it is, is Finance’s choice.'}
+        return {**none, 'why': f'QuickBooks type “{kind}”, but the name says “{staff.group(0)}”. Which line it is, is Finance’s choice.'}
     else:
         reason = f'QuickBooks type “{kind}”: {LINE_NAMES[line].lower()}.'
-    unit = _named_unit(label, units)
-    if unit:
-        return {'line': line, 'treatment': 'direct', 'unit': unit, 'why': reason + f' The name names the business unit “{unit}”.'}
-    return {'line': line, 'treatment': None, 'unit': None, 'why': reason + ' No business unit in the name: Finance to choose.'}
+    placed = dict(none, line=line)
+    if not needs_unit(line):
+        return {**placed, 'treatment': 'company', 'why': reason + ' A balance-sheet account is company-wide: no business unit.'}
+    level = COMPANY_LEVEL.search(label)
+    level = level.group(0).strip() if level else 'other income' if kind == 'Other Income' else None
+    if level:
+        return {**placed, 'suggestion': {'treatment': 'company', 'unit': None, 'pool': None},
+                'why': reason + f' {PROPOSAL}: PSL’s BU sheet reports {level.lower()} below unit profit, at the company level only, so Chidi '
+                                'suggests Company level. Finance to confirm.'}
+    either = EITHER.search(label)
+    if either:
+        return {**placed, 'why': reason + f' The name says “{either.group(0)}”: the account can be SaaS or Core Banking work, so Chidi suggests '
+                                          'no business unit. Finance chooses.'}
+    named = _named_unit(label, units)
+    if named:
+        unit, said = named
+        return {**placed, 'suggestion': {'treatment': 'direct', 'unit': unit, 'pool': None},
+                'why': reason + f' {PROPOSAL}: the name says “{said}”, so Chidi suggests {unit}. Finance to confirm.'}
+    if line in POOL_FOR:
+        pool = POOL_FOR[line]
+        return {**placed, 'suggestion': {'treatment': 'pool', 'unit': None, 'pool': pool},
+                'why': reason + f' No business unit in the name. {PROPOSAL}: PSL’s BU sheet splits shared services, operating expenses and staff '
+                                f'costs by unit, so Chidi suggests the shared pool “{dict(POOLS)[pool]}”. How it is split is PSL to confirm.'}
+    return {**placed, 'why': reason + ' No business unit in the name: Finance to choose.'}
 
 
 def proposal(actor, case, period):
@@ -257,7 +312,7 @@ def proposal(actor, case, period):
         mapped = current.get(key)
         if mapped:
             unit = next((u for u in units if unit_key(u) == mapped['bu']), mapped['bu']) if mapped['bu'] else None
-            row.update(line=mapped['report_line'], treatment=mapped['treatment'], unit=unit, pool=mapped['pool'],
+            row.update(line=mapped['report_line'], treatment=mapped['treatment'], unit=unit, pool=mapped['pool'], suggestion=None,
                        why=f'In the maps Finance confirmed (version {version}).')
         else:
             row.update(propose(account, units), pool=None)
@@ -268,9 +323,10 @@ def proposal(actor, case, period):
 # --- the page -----------------------------------------------------------------------------------------------------------------------
 
 def _months(case):
-    """The months the organisation's books have been read for (their periods only), newest first."""
+    """The months Chidi has read the organisation's books for (their periods only; a read that failed is not one), newest first."""
     from .report_models import ReportLedgerReading
-    return list(ReportLedgerReading.objects.filter(case=case, lane='company').order_by('-period').values_list('period', flat=True).distinct()[:12])
+    return list(ReportLedgerReading.objects.filter(case=case, lane='company').exclude(payload__has_key='error').order_by('-period')
+                .values_list('period', flat=True).distinct()[:12])
 
 
 def _names(actor, case, period):
@@ -306,15 +362,17 @@ def read(actor, case):
         'set_note': None if allowed else 'Only the Finance Lead or an administrator sets these rules. You can read them.',
         # The company is filled in from the connection and never shown (design engineer, 18 Dec 2026).
         'connection': {'provider': 'QuickBooks'} if live else None,
+        # Saving always checks all postings (the 18 Dec decision), so that is what the rules say before they are first set too.
         'ledger': {**ledger, 'title': SECTIONS['ledger'][0], 'anchor': SECTIONS['ledger'][1],
-                   'posted_by': month_books.posted_by_words(month_books.posted_by(rules)) if rules else None,
-                   'treatment': treatment, 'max_age_seconds': rules['max_age_seconds'] if rules else None,
+                   'posted_by': month_books.posted_by_words(month_books.posted_by(rules) if rules else month_books.ALL_POSTINGS),
+                   'treatment': treatment, 'max_age_seconds': rules['max_age_seconds'] if rules else None, 'suggested_max_age_seconds': SUGGESTED_AGE,
                    'ages': [{'seconds': s, 'label': t} for s, t in AGES], 'treatments': treatments(case) if allowed else []},
         'maps': {**maps_stamp, 'title': SECTIONS['maps'][0], 'anchor': SECTIONS['maps'][1], 'period': period,
                  'rows': [{'account': m['account'], 'name': (accounts.get(m['account']) or {}).get('name'), 'line': m['report_line'],
                            'line_label': label(m['report_line']), 'treatment': m['treatment'],
                            'unit': unit_name.get(m['bu'], m['bu']) if m['bu'] else None, 'pool': m['pool']} for m in maps or ()],
-                 'lines': [{'key': key, 'label': label(key)} for key in lines], 'units': units,
+                 'lines': [{'key': key, 'label': label(key), 'needs_unit': needs_unit(metric)} for key, metric in lines.items()], 'units': units,
+                 'pools': [{'key': key, 'label': text} for key, text in POOLS],
                  'months': months if reader else [], 'carry_to': targets if allowed else [], 'can_draft': allowed and reader, 'max': MAX_MAPPED},
         'income': {**income, 'title': SECTIONS['income'][0], 'anchor': SECTIONS['income'][1],
                    'period': rule['period'] if rule else period, 'report_line': rule['report_line'] if rule else None,
@@ -424,24 +482,34 @@ def _map_rows(case, rows, period, company, lines):
         if account in seen:
             raise ValidationError(f'{account} is listed twice. Map each account once.')
         seen.add(account)
-        if not row.get('line') or not row.get('treatment'):
+        if not row.get('line'):
             continue   # unmapped: Finance has not chosen yet
         if row['line'] not in lines:
             raise ValidationError(f'Choose one of the report lines for {account}.')
+        metric, treatment = lines[row['line']], row.get('treatment')
         bu = pool = None
-        if row['treatment'] == 'direct':
+        if not needs_unit(metric):
+            # A balance-sheet account belongs to no business unit: it is never given one, and none is silently dropped either.
+            if treatment not in (None, 'company') or row.get('unit') or row.get('pool'):
+                raise ValidationError(f'{account} is on a balance-sheet line: it is company-wide and has no business unit.')
+            treatment = 'company'
+        elif treatment == 'direct':
             bu = unit_key(row.get('unit') or '')
             if not row.get('unit') or bu not in units:
                 raise ValidationError(f'Choose a business unit from Setup › Business units for {account}.')
-        elif row['treatment'] == 'pool':
+        elif treatment == 'pool':
             pool = row.get('pool')
             if not pool or not KEY.fullmatch(pool):
                 raise ValidationError(f'Choose the shared pool for {account}.')
+        elif treatment != 'company':
+            raise ValidationError(f'Choose a business unit, a shared pool or Company level for {account}: income and cost accounts need one.')
+        elif row.get('unit') or row.get('pool'):
+            raise ValidationError(f'{account} is set to Company level: it has no business unit or pool.')
         out.append({'key': 'map-' + hashlib.sha256(account.encode()).hexdigest()[:20], 'entity': company, 'from_period': period, 'to_period': period,
-                    'account': account, 'report_line': row['line'], 'metric': lines[row['line']], 'treatment': row['treatment'], 'bu': bu,
+                    'account': account, 'report_line': row['line'], 'metric': metric, 'treatment': treatment, 'bu': bu,
                     'pool': pool, 'source_rows': 'reject_duplicate_accounts'})
     if not out:
-        raise ValidationError('Map at least one account to a report line and a business unit.')
+        raise ValidationError('Map at least one account to a report line, with a business unit where the line needs one.')
     if len(out) > MAX_MAPPED:
         raise ValidationError(f'The account maps hold at most {MAX_MAPPED} accounts in one version; {len(out)} are mapped. '
                               'Leave the ones the reports do not need unmapped.')

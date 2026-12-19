@@ -252,13 +252,13 @@ class LedgerStationTests(TestCase):
         with self.assertRaises(ValidationError):
             domain.read_transactions('Supplier,Amount\nA,\n')
 
-    def test_the_unit_list_is_saas_until_an_administrator_sets_others(self):
+    def test_the_unit_list_is_psls_four_units_until_an_administrator_sets_others(self):
         self.finish_check()
         self.add_tb()
         self.act(self.prepare, {'action': 'accept'})
         self.act(self.prepare, {'action': 'add_transactions', 'filename': 'tx.csv', 'csv': TRANSACTIONS})
-        # nothing saved yet: the business-unit setting's default, SaaS; a unit named in the file that is not on the list is not placed
-        self.assertEqual(self.read(self.prepare)['units']['unit_list'], ['SaaS'])
+        # nothing saved yet: the business-unit setting's default, PSL's four units; a unit named in the file that is not on the list is not placed
+        self.assertEqual(self.read(self.prepare)['units']['unit_list'], ['BaaS', 'IT Services', 'SaaS', 'Core Banking'])
         self.act(self.prepare, {'action': 'send_units', 'choices': {}, 'row_units': {}})
 
     def test_who_may_do_what_is_decided_on_the_server(self):

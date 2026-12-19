@@ -14,6 +14,9 @@ PL = 'Income statement'
 UNITS = 'Income stat'
 PLAN = 'Sheet1'
 THOUSAND = Decimal(1000)
+# PSL's BU sheet heads the core-banking unit "Bank"; people see it as Core Banking (design engineer, 18 Dec 2026). The sheet label is still
+# checked as "Bank".
+SHOWN_UNITS = {'Bank': 'Core Banking'}
 
 
 def money(number):
@@ -160,8 +163,9 @@ class Calculation:
                 key = col+str(r)
                 parts = {6:[4,-5],8:[6,-7],12:[8,-9,-10,-11]}.get(r,[])
                 gap = 'Confirm the allocation working for this cost pool.' if r in (7,9,10,11) and col!='X' else ''
-                self.line(key, name+' · '+(self.book.label(UNITS,'A'+str(r)) or 'After staff costs'),UNITS,key,
-                          section=name,components=[(col+str(abs(p)),1 if p>0 else -1) for p in parts],gap=gap)
+                shown = SHOWN_UNITS.get(name, name)
+                self.line(key, shown+' · '+(self.book.label(UNITS,'A'+str(r)) or 'After staff costs'),UNITS,key,
+                          section=shown,components=[(col+str(abs(p)),1 if p>0 else -1) for p in parts],gap=gap)
         self.line('X13','Company other income',UNITS,'X13',section='Company')
         self.line('X14','Company profit before tax',UNITS,'X14',components=[('X12',1),('X13',1)],section='Company')
         for r in (4,5,7,9,10,11,12):
