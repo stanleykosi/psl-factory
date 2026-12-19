@@ -81,6 +81,8 @@ const base = (patch = {}) => ({
   amount: null,
   changed: null,
   finance_lead: null,
+  viewer_finance_lead: false,
+  self_review: false,
   state: 'processing',
   ...patch,
 });

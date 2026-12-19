@@ -355,8 +355,11 @@ function ReviewStation({ r, name, send, problem, cmd, phone, reference, layout, 
   const live = liveUnits(u, { suppliers: {}, rows: {} });
   const reviewed = u.review;
   const mine = r.viewer.name === u.sent.by;
-  const canReview = r.viewer.can_review_units && !mine && !reviewed;
-  const off = reviewed ? null : mine ? 'You sent these proposals, so you can’t review them.' : !r.viewer.can_review_units ? 'Only the BU reviewer can review the totals.' : null;
+  // 19 Dec 2026: the Finance Lead may review unit totals she sent herself.
+  const own = mine && r.viewer.finance_lead;
+  const blocked = mine && !own;
+  const canReview = r.viewer.can_review_units && !blocked && !reviewed;
+  const off = reviewed ? null : blocked ? 'You sent these proposals, so you can’t review them.' : !r.viewer.can_review_units ? 'Only the BU reviewer can review the totals.' : null;
   const approve = press(send, cmd(IDS.approve), 'Approve', off ?? u.review_held);
   const back = press(send, cmd(IDS.sendBack), 'Send back', off ?? (reason.trimmed === '' ? 'Write a reason to send it back.' : null), { note: reason.trimmed }, 'secondary');
   const lines: ReceiptLine[] = [
@@ -367,7 +370,7 @@ function ReviewStation({ r, name, send, problem, cmd, phone, reference, layout, 
   return layout(
     'Review unit totals',
     'What you are reviewing · read only',
-    reviewed ? <Tag tone={reviewed.verdict === 'approve' ? 'done' : 'waiting'}>{reviewed.verdict === 'approve' ? 'APPROVED' : 'SENT BACK'}</Tag> : canReview ? <Tag tone="person">YOUR TURN</Tag> : <Tag tone="waiting">{mine ? 'NOT YOURS TO REVIEW' : 'WAITING FOR THE REVIEWER'}</Tag>,
+    reviewed ? <Tag tone={reviewed.verdict === 'approve' ? 'done' : 'waiting'}>{reviewed.verdict === 'approve' ? 'APPROVED' : 'SENT BACK'}</Tag> : canReview ? <Tag tone="person">YOUR TURN</Tag> : <Tag tone="waiting">{blocked ? 'NOT YOURS TO REVIEW' : 'WAITING FOR THE REVIEWER'}</Tag>,
     <>
       <Plain>{u.sent.by} sent the unit proposals · {when(u.sent.at)}. You see what changed from Chidi’s suggestions and what is still without a unit. The decision is yours.</Plain>
       <ColHead title="What was changed from Chidi’s suggestions" note={`${u.sent.changes.length} change${u.sent.changes.length === 1 ? '' : 's'}`} />
@@ -383,7 +386,8 @@ function ReviewStation({ r, name, send, problem, cmd, phone, reference, layout, 
       <FieldRow label="Ledger costs"><RowText label="Ledger costs">{naira(u.ledger, NOT_RECORDED)}</RowText></FieldRow>
       {reviewed && <FieldRow label="Decision"><RowText label="Decision">{reviewed.by} {reviewed.verdict === 'approve' ? 'approved the totals' : 'sent them back'}{reviewed.note ? `: “${reviewed.note}”` : ''} · {when(reviewed.at)}</RowText></FieldRow>}
       {canReview && <ReasonBox value={reason.note} onChange={reason.setNote} placeholder="Why you are sending it back" />}
-      {mine && !reviewed && <Callout kind="info">You sent these proposals. The BU reviewer reviews them. Approve is off for you.</Callout>}
+      {blocked && !reviewed && <Callout kind="info">You sent these proposals. The BU reviewer reviews them. Approve is off for you.</Callout>}
+      {own && canReview && <Callout kind="info">You sent these proposals. As Finance Lead you can also approve them.</Callout>}
       <p className="st-foot">Approving records these totals with any gap still showing as “no unit”. It doesn’t close the gap.</p>
     </>,
     <Receipt
@@ -406,7 +410,7 @@ function ReviewStation({ r, name, send, problem, cmd, phone, reference, layout, 
         <dt>Proposed by</dt>
         <dd>{u.sent.by} · {when(u.sent.at)}</dd>
         <dt>BU reviewer</dt>
-        <dd>{reviewed ? reviewed.by : mine ? 'Someone other than you' : 'Your review is needed'}</dd>
+        <dd>{reviewed ? reviewed.by : blocked ? 'Someone other than you' : own ? 'You, or another Finance person' : 'Your review is needed'}</dd>
         <dt>The factory</dt>
         <dd>Adds up the approved totals</dd>
       </dl>

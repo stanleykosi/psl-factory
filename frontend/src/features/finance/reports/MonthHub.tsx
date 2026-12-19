@@ -254,6 +254,8 @@ function Review({ item, hub, built, monthName, you, busy, onAct }: {
   const action = item.action;
   const inputs = (built ?? []).map(key => [...hub.inputs, ...hub.reports].find(i => i.key === key)).filter((i): i is HubItem => !!i && i.state === 'ready');
   const yours = review.can_review;
+  // 19 Dec 2026: the Finance Lead may review and approve her own work.
+  const own = yours && review.you_prepared;
   const others = review.reviewer_names.filter(n => n !== you);
   return <div className="mh-split">
     <Panel head={<span className="mh-head">{item.title} · {monthName}<Tag tone={yours ? 'person' : 'waiting'}>{yours ? 'Your turn · reviewer' : item.state_label}</Tag></span>}
@@ -268,13 +270,13 @@ function Review({ item, hub, built, monthName, you, busy, onAct }: {
       {yours && item.kind === 'report' && <p className="mh-small">{review.message}</p>}
       {review.preparer && <p className="mh-small">Prepared by {review.preparer}, {when(review.prepared_at)}.</p>}
     </Panel>
-    <Panel as="aside" head="Who reviews · not the preparer" darkHead headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
+    <Panel as="aside" head={own ? 'Who reviews' : 'Who reviews · not the preparer'} darkHead headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
       <ul className="mh-people">
-        {review.preparer && <li><Icon name="check" className="mh-tick" /><span><span><strong>{review.preparer}</strong> · prepared it</span><small>{review.you_prepared ? 'Cannot review your own work' : 'Cannot review their own work'}</small></span></li>}
+        {review.preparer && <li><Icon name="check" className="mh-tick" /><span><span><strong>{review.preparer}</strong> · prepared it</span><small>{own ? 'As Finance Lead you can also approve it' : review.you_prepared ? 'Cannot review your own work' : 'Cannot review their own work'}</small></span></li>}
         {yours && <li aria-current="step"><span className="mh-dot" aria-hidden="true" /><span><span><strong>{you ?? 'You'}</strong> · you, reviewer</span><small>Your decision is needed</small></span></li>}
         {others.map(n => <li key={n}><span className="mh-dot" aria-hidden="true" /><span><span><strong>{n}</strong> · Finance</span><small>{yours ? 'Could also review' : 'Can review'}</small></span></li>)}
       </ul>
-      <p className="mh-small">The reviewer has to be a different person from the preparer. <Link href="/setup/your-team" className="psl-link">Setup → Your team</Link> decides who is a Finance reviewer.</p>
+      <p className="mh-small">{own ? 'You prepared this. As Finance Lead you can also approve it.' : 'The reviewer has to be a different person from the preparer.'} <Link href="/setup/your-team" className="psl-link">Setup → Your team</Link> decides who is a Finance reviewer.</p>
     </Panel>
   </div>;
 }

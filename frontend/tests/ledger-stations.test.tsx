@@ -172,6 +172,16 @@ describe('the ledger line’s Check a transaction station when Chidi read the mo
     expect(screen.getByText('WAITING')).toBeTruthy();
   });
 
+  it('tells the Finance Lead she may review the check herself; everyone else that someone else reviews', () => {
+    page(8102, 'observe', { viewer_finance_lead: true });
+    expect(screen.getByText('You, or another Finance person')).toBeTruthy();
+    expect(screen.queryByText('Must be someone else')).toBeNull();
+    cleanup();
+    page(8102, 'observe');
+    expect(screen.getByText('Must be someone else')).toBeTruthy();
+    expect(screen.queryByText('You, or another Finance person')).toBeNull();
+  });
+
   it('shows the confirm button off, with who may confirm, when the viewer cannot confirm; the panel does not say a check was confirmed', () => {
     page(8102, 'observe', { month_reading: MONTH, can_observe: false, check_id: null, observation: null });
     expect(button('Confirm November’s books').disabled).toBe(true);
@@ -220,6 +230,25 @@ describe('the ledger line’s Review the check station', () => {
     expect(button('Approve').disabled).toBe(true);
     expect(screen.getByText('A second Finance person reviews; it can’t be the person who confirmed.')).toBeTruthy();
     expect(posts()).toHaveLength(0);
+  });
+
+  it('the Finance Lead who confirmed it can approve it herself, with a plain note', async () => {
+    const r = page(8103, 'review', { self_review: true, viewer_finance_lead: true, review_evidence: [{ id: 71, version: 1, kind: 'quickbooks_verification' }] });
+    expect(button('Approve').disabled).toBe(false);
+    expect(screen.getByText('YOUR TURN')).toBeTruthy();
+    expect(screen.queryByText('NOT YOURS TO REVIEW')).toBeNull();
+    expect(screen.getByText('You confirmed it. As Finance Lead you can also approve it.')).toBeTruthy();
+    expect(screen.getAllByText(/You confirmed this\. As Finance Lead you can also approve it\./).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/can’t review your own confirmation/)).toBeNull();
+    fireEvent.click(button('Approve'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect((await bodies())[0].body).toMatchObject({ action: 'review', verdict: 'approve', check_id: r.check_id, evidence_id: 71 });
+  });
+
+  it('someone who is not the Finance Lead and confirmed it keeps Approve off', () => {
+    page(8104, 'review', { viewer_finance_lead: false, self_review: false });
+    expect(button('Approve').disabled).toBe(true);
+    expect(screen.queryByText(/As Finance Lead you can also approve it/)).toBeNull();
   });
 
   it('a reviewed and verified reference is read only', () => {
