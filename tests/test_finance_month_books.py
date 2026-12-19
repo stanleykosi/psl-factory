@@ -20,6 +20,7 @@ from apps.core.models import Audit, Case, Evidence
 from apps.finance import intuit_connection as oauth, ledger, month_books, month_hub, ppe, report_ledger
 from apps.finance.models import FinanceRun, FinancialImport, FinanceMonthWork, ScheduleWork
 from apps.finance.report_models import ReportLedgerReading, ReportPreparation
+from apps.identity.factory_access import finance_lead_membership
 from apps.policy import organisation_rules
 from apps.policy.ledger_drafts import draft_ledger_policy
 from apps.policy.ledger_validators import AUTH, RULES
@@ -169,6 +170,16 @@ class MonthBooksTests(TestCase):
         """The Finance reviewers the ledger review authority names: the fixture's reviewer, and anyone else the test names."""
         f = self.f
         value = {'independent_reviewer': True, 'user_ids': [f['reviewer'].pk, *(user.pk for user in also)]}
+        leads = [user for user in also if finance_lead_membership(user, self.case)]
+        if leads:
+            # As PSL would: a named Finance Lead also holds the Finance role in Who does what (D05), which every decision checks.
+            from apps.policy.services import active_component, register_reference
+            from .helpers import activate
+            proof = f['e']['policy_decision']
+            refs = [register_reference(f['actor'], self.case.pk, f'month-books-review:{user.pk}', 'schema:psl/role-assignment/v1',
+                                       {'role': 'Finance', 'user_id': user.pk}, proof.pk).ref for user in leads]
+            previous = active_component('D05.role_principal_assignments', self.case)
+            activate(f['actor'], self.case, 'D05.role_principal_assignments', [*previous.envelope['value'], *refs], proof)
         p = draft_ledger_policy(f['actor'], self.case.pk, AUTH, value, f['e']['policy_decision'].pk, timezone.now() - timedelta(seconds=1))
         transition(f['actor'], p.pk, 'validated')
         transition(f['actor'], p.pk, 'active')
@@ -261,7 +272,8 @@ class MonthBooksTests(TestCase):
         self.assertEqual((check.actor_id, check.status), (self.lead.pk, 'candidate'))
         factory.run_until_wait(work.pk)
         mine = self.detail(work, self.lead)
-        self.assertEqual((mine['review_options'], mine['review_hold_code']), (['approve', 'reject'], None))
+        self.assertEqual((mine['review_options'], mine['review_hold_code']), (['approve', 'reject'], None),
+                         {k: mine.get(k) for k in ('stage', 'finding', 'self_review', 'viewer_finance_lead')})
         self.assertTrue(mine['viewer_finance_lead'])
         self.assertTrue(mine['self_review'])
         # The Finance team member holds no review of her own; she sees no options and is refused.
@@ -282,21 +294,23 @@ class MonthBooksTests(TestCase):
         self.assertEqual(work.status, 'verified', work.finding)
 
     def test_a_finance_member_who_confirmed_the_month_still_cannot_review_it(self):
-        """Only the Finance Lead may review her own work: a named member who confirmed is held by the independence setting."""
+        """Only the Finance Lead may review her own work: anyone else who confirmed, even when named as a reviewer, is held by
+        the independence setting. (A Finance team member holds no ledger.verify of her own, so the fixture's granted confirmer
+        stands in: a workspace with staff assignments refuses direct grants to a staff member.)"""
         from apps.identity.models import Grant
-        self.review_rules(self.member)
         work = self.month_line()
-        grant_fixture_actions(self.case, self.member)
-        done = self.command(work, {'action': 'confirm_month'}, self.member)
+        confirmer = self.person
+        self.review_rules(confirmer)
+        done = self.command(work, {'action': 'confirm_month'}, confirmer)
         self.assertEqual(done.status_code, 201, done.content[:400])
         check = factory_ledger.lineage(work).checks.get()
-        self.assertEqual(check.actor_id, self.member.pk)
+        self.assertEqual(check.actor_id, confirmer.pk)
         factory.run_until_wait(work.pk)
-        mine = self.detail(work, self.member)
+        mine = self.detail(work, confirmer)
         self.assertEqual((mine['review_options'], mine['review_hold_code'], mine['self_review']), ([], 'independent_reviewer_required', False))
         proof = Evidence.objects.filter(case=self.case, kind='policy_decision').first()
         review = {'action': 'review', 'check_id': check.pk, 'evidence_id': proof.pk, 'verdict': 'approve', 'reason': ''}
-        self.assertIn(self.command(work, review, self.member).status_code, (403, 422))
+        self.assertIn(self.command(work, review, confirmer).status_code, (403, 422))
         # Someone outside Finance is refused too, holding only their own role.
         from apps.identity import staff, teams
         team = teams.create_team(self.f['actor'], self.case.pk, 'pmo-lead', 'Books review pmo')
