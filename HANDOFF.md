@@ -1,3 +1,7 @@
+## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
+
+After merge, as the Finance Lead with no other Finance person: confirm a month's ledger check, then review it yourself; the station shows "You confirmed this. As Finance Lead you can also approve it." and the side panel says "You, or another Finance person". Check a fixed asset or income schedule, a payment (check and apply) and the monthly hub the same way. Where a line names its reviewers (Setup), PSL must name the Finance Lead there for her to review. PSL to confirm the decision.
+
 ## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
 
 After merge, as the Finance Lead open Setup › Finance rules › Management accounts: Draft from QuickBooks for November, press "Accept Chidi’s suggestions", choose the unit of the app build and implementation accounts, check any row, and save. Then choose the ledger check rules (31 days is our suggestion) and the income line. Check Setup › Business units shows BaaS, IT Services, SaaS and Core Banking (if an administrator had saved SaaS alone, add the other three there). Next: PSL to confirm the shared pools' split, the booking guide and the report-control tolerance.

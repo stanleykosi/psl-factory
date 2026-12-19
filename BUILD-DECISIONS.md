@@ -1,5 +1,11 @@
 # Build decisions
 
+## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
+
+- Design engineer (19 Dec 2026, PSL to confirm): PSL has one Finance person, the Finance Lead, who does everything. She may review and approve any Finance step she prepared, confirmed or verified herself. A Finance team member added later is an extra hand; the Finance Lead still reviews and approves. Extends the 14 Dec invoice self-review and the 19 Dec ledger confirmation (#414).
+- Engineering choice: the exemption applies only to the current Finance Lead of the case's organisation (`finance_lead_membership`), even when an independence setting is on; the setting keeps holding everyone else. Each self-review records `self_review: true`, added only when the different-person rule would otherwise refuse her, so earlier decisions keep their recorded authority.
+- Unchanged: named reviewer settings PSL configures (F01 `user_ids`, line assignments, resolution reviewer), payroll access (D-217), agents stay `human_only` (Chidi approves nothing), independent-evidence rules, publication and acceptance steps, group forecast publication, and non-Finance lines.
+
 ## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
 
 - Design engineer (18 Dec): business units apply only to income-statement accounts (Revenue, Direct costs, Staff costs, Operating expenses, Other income and expenses). Assets, Liabilities and Equity have no unit and show as "Company-wide"; they are stored with the maps' existing `company` treatment (no unit, no pool). An income or cost account is mapped with a unit, a shared pool, or Company level (other income and tax sit below unit profit in PSL's BU sheet); Setup refuses one with no choice, a Company-level row with a unit, and a balance-sheet row with a unit or pool. The D06.account_bu_maps validator already allowed `company` (no unit) on any measure and still does for income-statement measures; the one validator change (first brief) refuses a unit or pool on a balance-sheet measure for every path.

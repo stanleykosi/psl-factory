@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
+
+Local: vitest `tests/ledger-stations.test.tsx`, `tests/ledger-later-stations.test.tsx`, `tests/finance-month-hub.test.tsx`, `tests/ledger-source-live.test.tsx`, `tests/ledger-source.test.tsx` (5 files, 145 passed); `npx tsc --noEmit` and eslint on the changed frontend files passed. Backend test modules changed (`tests.test_finance_lead_guards`, `tests.test_finance_month_books`, `tests.test_finance_month_hub`, `tests.test_bank_receipt_capture`) compile and import under Django; they were not run locally because free disk fell below 2 GB. GitHub CI runs the full suite on PostgreSQL.
+
 ## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
 
 Local PostgreSQL 16, QuickBooks reply mocked: `tests.test_finance_rules_setup` (17, six new: company-wide drafts and Chidi's suggestions saved in one version, refused rows and the validator, suggestions only for Setup units, month books mapping and income detail with allocation and formulas keeping company accounts out of units and pools unknown, the 31-day suggestion, latest read month), `tests.test_business_units` (four default units, migration 0104), with the month books, month hub, policy, ledger, accounts, analysis, business-unit and `test_factory_api` suites; full vitest under TZ=UTC (`setup-finance-rules.test.tsx`, 11), tsc and eslint. See the PR for counts.

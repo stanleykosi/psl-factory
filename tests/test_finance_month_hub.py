@@ -193,6 +193,23 @@ class HubTests(TestCase):
         self.assertEqual(self.post('ppe/remind').status_code, 422)
         self.assertEqual(work.definition, 'finance-ppe/v1')
 
+    def test_the_finance_lead_may_review_her_own_work_when_the_line_offers_it(self):
+        """19 Dec 2026: PSL has one Finance person. Where the line offers the Finance Lead the review of her own work, the hub says so."""
+        work = FactoryWork.objects.get(pk=self.post('ppe/start').json()['work_id'])
+        self.assertEqual(work.actor_id, self.lead.pk)
+        row = {'state': 'Awaiting native Finance review', 'owner': '', 'needs_me': True, 'department_wait': True}
+        review = {'index': 4, 'count': 5, 'name': 'Review the schedule'}
+        with patch.object(month_hub, '_station', lambda w, r: review), patch.object(month_hub, '_row', lambda actor, w: (w, row)):
+            mine = item(self.board(self.lead), 'ppe')
+            theirs = item(self.board(self.member), 'ppe')
+        self.assertTrue(mine['review']['you_prepared'])
+        self.assertTrue(mine['review']['can_review'])
+        self.assertEqual(mine['state_label'], 'Ready to review')
+        self.assertTrue(mine['review']['message'].startswith('You prepared this. As Finance Lead you can also approve it. '))
+        self.assertEqual((mine['action']['kind'], mine['action']['url']), ('review', f'/work/{work.pk}'))
+        self.assertFalse(theirs['review']['you_prepared'])
+        self.assertNotIn('As Finance Lead', theirs['review']['message'])
+
     def other_department(self, role):
         from apps.identity import staff, teams
         from tests.helpers import rev

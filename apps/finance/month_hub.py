@@ -384,9 +384,9 @@ def _stamp(at):
 
 
 def _team(actor, case, preparer):
-    """Finance people who can review: never the person who prepared (the line's own independence rule), except the current Finance
-    Lead, who may also review her own work (19 Dec 2026)."""
-    return [u for u in people(case, 'finance-lead') if u.pk != getattr(preparer, 'pk', None) or finance_lead_membership(u, case)]
+    """Finance people other than the preparer: who can review (the line's own independence rule: never the person who prepared).
+    The current Finance Lead's review of her own work (19 Dec 2026) comes from the line itself, through `needs_me`."""
+    return [u for u in people(case, 'finance-lead') if u.pk != getattr(preparer, 'pk', None)]
 
 
 def _work_item(actor, case, period, key, item, work):

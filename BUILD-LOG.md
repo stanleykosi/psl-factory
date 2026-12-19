@@ -1,5 +1,9 @@
 # Build progress log
 
+## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
+
+Branch `fix/finance-lead-reviews-all`. `apps/identity/factory_access.py` (`FINANCE_LEAD_REVIEWS`, `finance_lead_self_review`, `finance_review_candidates`); `apps/workflows/migrations/0144_finance_lead_reviews_all.py`; the different-person checks in `apps/finance/` ledger, ledger_resolution, ledger_agents, ledger_stations, schedules, ppe, bu, payroll, analysis, cash, bank_receipt_capture, financial_reviews, followup_successors, forecast and month_hub, and `apps/policy/ledger_validators.py`; readbacks in `apps/core/factory_api/` (ledger, ledger_stations, bu_stations, bank_payments, assets, schedule_work, financial_corrections) and the reviewer lists of the ledger, PPE and schedules lines. Frontend: `LedgerStations.tsx`, `LaterStations.tsx`, `MonthHub.tsx`.
+
 ## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
 
 Branch `fix/finance-maps-units`. `apps/finance/books_rules.py` (company-wide balance-sheet lines, Chidi's suggestions on income and costs, the line rule on save, `needs_unit` and pools on the read, 31-day suggestion, read months without failed reads), `apps/policy/finance_validators.py` (balance-sheet measures take only `company`), `apps/finance/business_units.py` and migration `finance.0104` (PSL's four units), `report_calculations.py` and `LedgerPanel.tsx` ("Core Banking" label), `apps/core/factory_api/finance_rules.py`, the Setup page and the home-page header in `SetupScope.tsx`. OpenAPI and live schema regenerated.
