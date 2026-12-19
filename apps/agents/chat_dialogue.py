@@ -166,6 +166,14 @@ def freeform(conversation, name, active, state, question):
         return chat_processes._staff_request(conversation, question, state) != chat_processes._text(question)
     if name not in ('lines', 'reports', 'books'):
         return False
+    # Questions about PSL's Finance setup rules, BU split rules (including "Other Staff Cost"
+    # and Salary % vs Headcount %) or mapped account classifications belong to the model-led
+    # dialogue with the finance_rules tool, even when they mention "staff cost".
+    if (name in ('books', 'reports') and not state.get('attachments') and not state.get('asking')
+            and state.get('stage') not in ('note', 'confirm')
+            and not qb.has(r'confirm|submit|approve|return for correction|publish|sign off|generate|prepare|download|export|create|run|start', q)
+            and qb.has(r'split rules?|allocation (?:rules?|weights?|methods?)|business unit (?:splits?|rules?)|salary\s*%.*headcount|headcount.*salary\s*%|mapped accounts?|classified|classification|share capital|share premium|finance rules?', q)):
+        return True
     if state.get('attachments') or state.get('asking') or re.search(
             r'\b(?:payroll|staff costs?|work #?\d+|invoice #?\d+|psl.inv|upload|attach\w*|download|export)\b|[;\n@]', question, re.I):
         return False
@@ -174,9 +182,7 @@ def freeform(conversation, name, active, state, question):
     if (name in ('books', 'reports') and state.get('stage') not in ('note', 'confirm')
             and not qb.has(r'confirm|submit|approve|return for correction|publish|sign off', q)
             and (re.search(r'^(?:what if|if |suppose|imagine|assuming|how would|what would)', q)
-                 or qb.has(r'hypothetical\w*|what would happen|in plain (?:language|english)|explain .* as if|walk me through why', q)
-                 or (not qb.has(r'generate|prepare|download|export|create|run|start', q)
-                     and qb.has(r'split rules?|allocation (?:rules?|weights?|methods?)|business unit (?:splits?|rules?)|salary\s*%.*headcount|headcount.*salary\s*%|mapped accounts?|classified|classification|share capital|share premium|finance rules?', q)))):
+                 or qb.has(r'hypothetical\w*|what would happen|in plain (?:language|english)|explain .* as if|walk me through why', q))):
         return True
     # References to the conversation itself need the chronological history. The
     # report picker only knows the current form and cannot resolve older turns.

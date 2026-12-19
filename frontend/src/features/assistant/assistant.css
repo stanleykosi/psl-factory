@@ -322,6 +322,7 @@ main.shell-main:has(.as) { margin: 0; width: 100%; max-width: none; padding: 0; 
 .as .as-mention__pop { width: min(360px, calc(100vw - 48px)); max-height: min(400px, 54dvh); overflow-y: auto; }
 .as .as-mention__list { overflow-wrap: anywhere; min-height: 0; }
 @media (max-width: 719.98px) {
+  .as__thread { padding-bottom: calc(var(--space-6) + 148px); }
   .as__titlebar { padding: var(--space-1) var(--space-4); }
   .as-fresh.psl-link { min-height: var(--control-md); }
   .as .cmp-chat__answer { font-size: var(--text-body-phone-size); }
