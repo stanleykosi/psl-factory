@@ -68,9 +68,12 @@ LEAD_ACTIONS = {
         # 1 Dec 2026: ledger investigation (agent.ledger) and invoice preparation (finance.billing.prepare). BU totals and
         # payroll agent steps stay closed.
         'agent.ledger', 'finance.billing.prepare',
-        # The ledger line records its source reference (capture) before the investigation; verification and review stay
-        # with their own authority (migration 0106 lets the database guard accept the role for these two).
+        # The ledger line records its source reference (capture) before the investigation; review stays with its own
+        # authority (migration 0106 lets the database guard accept the role for read and capture).
         'ledger.read', 'ledger.capture',
+        # 19 Dec 2026 (design engineer): the Finance Lead confirms ledger checks (verify). Review stays with someone else.
+        # Migration 0143 lets the database guard accept the role for it.
+        'ledger.verify',
         # 1 Dec 2026: the asset (PPE) and schedule lines' agent and preparation steps, which the database guards accept
         # through the role (migration 0105). Reviews, policy, publishing and approvals stay with their own authority.
         'agent.ppe', 'agent.schedules', 'ppe.prepare', 'ppe.capture', 'ppe.report', 'schedules.prepare', 'schedules.report',

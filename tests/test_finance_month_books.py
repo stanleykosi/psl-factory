@@ -242,6 +242,30 @@ class MonthBooksTests(TestCase):
         self.assertEqual(approved.status_code, 201, approved.content[:400])
         self.assertEqual(check.decisions.get().actor_id, self.f['reviewer'].pk)
 
+    def test_the_finance_lead_with_only_the_role_confirms_the_month_but_cannot_review_it(self):
+        """19 Dec 2026: ledger.verify belongs to the Finance Lead role (and its database guard); ledger.review does not."""
+        from apps.identity.models import Grant
+        self.review_rules()
+        work = self.month_line()
+        for user in (self.lead, self.member):
+            Grant.objects.filter(user=user, case=self.case).delete()
+        self.assertTrue(self.detail(work, self.lead)['can_observe'])
+        self.assertFalse(self.detail(work, self.member)['can_observe'])
+        refused = self.command(work, {'action': 'confirm_month'}, self.member)
+        self.assertIn(refused.status_code, (403, 422))
+        self.assertFalse(factory_ledger.lineage(work).checks.exists())
+        done = self.command(work, {'action': 'confirm_month'}, self.lead)
+        self.assertEqual(done.status_code, 201, done.content[:400])
+        check = factory_ledger.lineage(work).checks.get()
+        self.assertEqual((check.actor_id, check.status), (self.lead.pk, 'candidate'))
+        factory.run_until_wait(work.pk)
+        mine = self.detail(work, self.lead)
+        self.assertEqual(mine['review_options'], [])
+        proof = Evidence.objects.filter(case=self.case, kind='policy_decision').first()
+        refused = self.command(work, {'action': 'review', 'check_id': check.pk, 'evidence_id': proof.pk, 'verdict': 'approve', 'reason': ''}, self.lead)
+        self.assertIn(refused.status_code, (403, 422))
+        self.assertFalse(check.decisions.exists())
+
     def test_books_that_are_not_complete_cannot_be_confirmed_and_stay_uncertain(self):
         self.review_rules()
         work = self.month_line(books(complete=False))

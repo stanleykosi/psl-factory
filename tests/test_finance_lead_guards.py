@@ -20,7 +20,7 @@ from . import ppe_helpers, schedule_helpers
 from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
-LATEST = import_module('apps.workflows.migrations.0138_finance_lead_receipts')
+LATEST = import_module('apps.workflows.migrations.0143_finance_lead_ledger_verify')
 INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 APPS = Path(__file__).resolve().parent.parent / 'apps'
 CALL = re.compile(r'psl_(?:ppe|schedules)_grants\([^;]*?ARRAY\[([^\]]*)\]')
@@ -73,12 +73,17 @@ class FinanceLeadGuardTests(TestCase):
             self.assertTrue(guard(name, self.f['case'], self.lead, PREPARATION), name)
             self.assertTrue(guard(name, self.f['case'], self.lead, ['ppe.prepare']), name)
 
-    def test_the_lead_captures_a_ledger_source_but_does_not_verify_or_review_it(self):
+    def test_the_lead_captures_and_verifies_a_ledger_source_but_does_not_review_it(self):
+        """19 Dec 2026: the Finance Lead confirms ledger checks (migration 0143); review stays with someone else."""
         capture = ['case.read', 'finance.read', 'ledger.read', 'ledger.capture']
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, capture))
+        self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, capture + ['ledger.verify']))
         self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.member, capture))
-        for action in ('ledger.verify', 'ledger.review', 'ledger.resolve_review'):
+        self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.member, ['ledger.verify']))
+        self.assertFalse(guard('psl_ppe_grants', self.f['case'], self.lead, ['ledger.verify']))
+        for action in ('ledger.review', 'ledger.resolve', 'ledger.resolve_review'):
             self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, capture + [action]), action)
+        self.assertNotIn('ledger.review', LEAD_ACTIONS['finance-lead'])
 
     def test_invoice_authority_is_specific_to_the_active_lead_and_the_schedules_guard(self):
         draft = ['case.read', 'finance.read', 'finance.invoice.draft']
