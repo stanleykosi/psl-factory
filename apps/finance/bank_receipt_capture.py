@@ -18,6 +18,7 @@ from apps.core.evidence_access import CASH_BANK_SOURCE_PREFIX
 from apps.core.models import Audit
 from apps.core.services import add_evidence, event, lock_case
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.policy.services import active_component, reference_values
 from apps.workflows.factory_ppe_opening import pdf_bytes
 from . import cash, cash_reported_amount
@@ -189,7 +190,9 @@ def verify(actor, case_id, issue_id, receipt_id, revision, role, locator, file, 
                 raise PermissionDenied('Current Finance verification authority is required.')
             recorder=reference_values(active_component(VERIFIER_POLICY,case))[0]
             if actor.pk==receipt.actor_id and not recorder['allow_reporter_verify']:
-                raise PermissionDenied('Configured cash verifier must differ from reporter.')
+                if role!='Finance':raise PermissionDenied('Configured cash verifier must differ from reporter.')
+                # 19 Dec 2026: the current Finance Lead may check a payment she recorded (cash.verification_facts records it).
+                finance_lead_self_review(actor,case,[receipt.actor_id],True,'Configured cash verifier must differ from reporter.')
         supplied=cash_reported_amount.current(receipt)
         if (supplied.pk if supplied else None)!=reported_amount_id:
             raise ValidationError('Review the current reported amount and proof before verifying this receipt.')

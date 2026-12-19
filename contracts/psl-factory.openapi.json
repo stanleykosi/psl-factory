@@ -84935,12 +84935,16 @@
                         },
                         "can_review_units": {
                           "type": "boolean"
+                        },
+                        "finance_lead": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
                         "name",
                         "can_prepare",
-                        "can_review_units"
+                        "can_review_units",
+                        "finance_lead"
                       ],
                       "additionalProperties": false
                     },
@@ -87816,6 +87820,12 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "viewer_finance_lead": {
+                      "type": "boolean"
+                    },
+                    "self_review": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -87844,7 +87854,9 @@
                     "month_reading",
                     "observation_basis",
                     "changed",
-                    "finance_lead"
+                    "finance_lead",
+                    "viewer_finance_lead",
+                    "self_review"
                   ],
                   "additionalProperties": false
                 }

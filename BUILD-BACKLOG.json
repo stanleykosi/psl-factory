@@ -1,4 +1,5 @@
 {
+  "finance_lead_reviews_20261219": {"completed": "The Finance Lead reviews and approves every Finance step through her role, her own work included (workflows.0144, self_review recorded); a Finance team member gains nothing.", "next": "PSL to confirm the 19 Dec decision; name the Finance Lead in each line's reviewer settings where PSL wants her to review."},
   "finance_chat_latency_20261217": {"current": "Measure dated close readiness, follow-up reads and private draft responses on Railway.", "next": "Track cold and warm timings after removing the live billing scan from month close."},
   "ci_speed_20261217": {
     "completed": "Dynamic matrix with all 182 selectors, separate clean upgrade verification and frontend checks. Paired migration pushes passed in 451s and 453s against 2299s.",

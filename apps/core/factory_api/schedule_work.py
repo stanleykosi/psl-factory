@@ -6,7 +6,7 @@ from django.db import transaction
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.finance import schedules
-from apps.identity.services import active_case_grants
+from apps.identity.services import active_case_grants, can
 from apps.policy.services import active_component, reference_values
 from apps.workflows import factory_schedules as native
 from apps.workflows.factory_execution import can_control
@@ -84,8 +84,8 @@ def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, native.DEFINITION)
     with transaction.atomic(), limit_queries(950):
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
-        can_read = 'schedules.report' in grants
+        # The same authority the report action checks: stored grants and the person's role (the Finance Lead's, 19 Dec 2026).
+        can_read = can(actor, work.case, 'schedules.report')
         if can_read:
             work.case = schedules.locked(actor, work.case_id, 'schedules.report')
         else:
@@ -103,6 +103,7 @@ def detail(request, work_id):
         last = current.reviews.order_by('-pk').first() if current else None
         stage = facts['stage']
         live = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
+        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
         can_fix = live and can_control(actor, work) and {
             'factory.manage', 'schedules.prepare', 'schedules.report', 'finance.calculate', 'evidence.add',
         } <= grants

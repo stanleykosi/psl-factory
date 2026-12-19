@@ -130,23 +130,58 @@ class BankReceiptCaptureTests(TestCase):
             self.assertIsNone(self.client.get(exact).json()['report_url'])
             self.assertEqual(self.client.get(checked['verification_url']).status_code, 403)
 
-    def test_lead_permissions_do_not_override_independent_bank_checks(self):
-        lead, _ = admit_department(self.actor, self.case, 'finance-lead')
-        self.client.force_login(lead)
-        url = f'/api/v1/projects/{self.case.pk}/invoices/{self.issue.pk}/payments'
+    def independent_bank_checks(self):
+        """PSL's payment rules with both independence settings on: a different checker and a different person to apply the money."""
         verify_rule = reference_values(active_component(VERIFIER_POLICY, self.case))[0]
         allocate_rule = reference_values(active_component(ALLOCATION_POLICY, self.case))[0]
         policy(self.actor, self.case, VERIFIER_POLICY, dict(verify_rule, allow_reporter_verify=False))
         policy(self.actor, self.case, ALLOCATION_POLICY, dict(allocate_rule, allow_verifier_allocation=False))
+
+    def record_own_payment(self, reference):
         with (patch('adapters.case_uploads.put', side_effect=self.objects.__setitem__),
               patch('adapters.case_uploads.read', side_effect=lambda proof: self.objects[proof.key])):
-            posted = self.client.post(url, {
+            posted = self.client.post(self.url, {
                 'revision': rev(self.case), 'customer': self.coverage.customer, 'amount': '20', 'currency': 'NGN',
                 'amount_basis': 'gross_including_tax', 'received_at': self.at, 'source': 'synthetic-bank',
-                'transaction_ref': 'SAMPLE-LEAD-PAY', 'locator': 'sample-statement', 'file': pdf_file('proof.pdf'),
+                'transaction_ref': reference, 'locator': 'sample-statement', 'file': pdf_file('proof.pdf'),
             })
-            self.assertEqual(posted.status_code, 201, posted.content)
-            detail = f"{url}/{posted.json()['receipt_id']}"
+        self.assertEqual(posted.status_code, 201, posted.content)
+        return f"{self.url}/{posted.json()['receipt_id']}"
+
+    def test_the_finance_lead_checks_and_applies_her_own_payment_with_independent_checks_on(self):
+        """19 Dec 2026: PSL has one Finance person. The Finance Lead may check a payment she recorded and apply the money she checked,
+        even with the independence settings on; each record says it was her self-review."""
+        lead, _ = admit_department(self.actor, self.case, 'finance-lead')
+        self.independent_bank_checks()
+        self.client.force_login(lead)
+        detail = self.record_own_payment('SAMPLE-LEAD-PAY')
+        with (patch('adapters.case_uploads.put', side_effect=self.objects.__setitem__),
+              patch('adapters.case_uploads.read', side_effect=lambda proof: self.objects[proof.key])):
+            held = self.client.get(detail).json()
+            self.assertEqual((held['verification_roles'], held['verification_hold']), (['Finance'], None))
+            checked = self.client.post(detail + '/verification', {
+                'revision': held['revision'], 'role': 'Finance', 'confirmed': 'on',
+            })
+            self.assertEqual(checked.status_code, 201, checked.content)
+            lot = CashVerification.objects.get(receipt__case=self.case)
+            self.assertEqual(lot.actor_id, lead.pk)
+            self.assertTrue(lot.authority['self_review'])
+            held = self.client.get(detail).json()
+            self.assertEqual((held['allocation_roles'], held['allocation_hold']), (['Finance'], None))
+            applied = self.client.post(detail + '/allocations', {
+                'revision': held['revision'], 'role': 'Finance', 'amount': '20', 'key': 'sample-lead-alone',
+                'reason': 'The Finance Lead applies the money she checked.',
+            }, content_type='application/json')
+            self.assertEqual(applied.status_code, 201, applied.content)
+            allocation = CashAllocation.objects.get(issue=self.issue)
+            self.assertEqual(allocation.actor_id, lead.pk)
+            self.assertTrue(allocation.authority['self_review'])
+
+    def test_someone_who_is_not_the_finance_lead_keeps_the_independent_bank_checks(self):
+        self.independent_bank_checks()
+        detail = self.record_own_payment('SAMPLE-OTHER-PAY')
+        with (patch('adapters.case_uploads.put', side_effect=self.objects.__setitem__),
+              patch('adapters.case_uploads.read', side_effect=lambda proof: self.objects[proof.key])):
             held = self.client.get(detail).json()
             self.assertEqual(held['verification_roles'], [])
             self.assertIn('another person', held['verification_hold'])
@@ -156,11 +191,13 @@ class BankReceiptCaptureTests(TestCase):
             self.assertEqual(blocked.status_code, 403)
             self.assertEqual(blocked.json()['message'], held['verification_hold'])
             self.assertFalse(CashVerification.objects.exists())
+            verify_rule = reference_values(active_component(VERIFIER_POLICY, self.case))[0]
             policy(self.actor, self.case, VERIFIER_POLICY, dict(verify_rule, allow_reporter_verify=True))
             checked = self.client.post(detail + '/verification', {
                 'revision': rev(self.case), 'role': 'Finance', 'confirmed': 'on',
             })
             self.assertEqual(checked.status_code, 201, checked.content)
+            self.assertNotIn('self_review', CashVerification.objects.get(receipt__case=self.case).authority)
             held = self.client.get(detail).json()
             self.assertEqual(held['allocation_roles'], [])
             self.assertIn('other than the verifier', held['allocation_hold'])

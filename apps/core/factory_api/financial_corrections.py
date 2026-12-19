@@ -13,7 +13,7 @@ from apps.finance.models import (
     CashAllocation, CashReversal, CashSuccessor, CashSuccessorAcceptance, CashVerification,
     FinancialCorrectionReview, InvoiceCorrection, InvoiceCorrectionAcceptance, InvoiceCorrectionDelivery, InvoiceIssue, InvoiceJob,
 )
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import active_case_grants, can, require
 from apps.policy.document_validators import ROLES
 
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, array, choice, endpoint, nullable, obj
@@ -74,7 +74,9 @@ def options(request, case_id):
     actor = request.user
     case = case_for(actor, case_id)
     grants = {action for _, action in active_case_grants(actor, [case.pk])}
-    actions = [action for action, required in ACTION_GRANTS.items() if required <= grants]
+    # The review flag uses the same authority as the review action (stored grants and the person's role, 19 Dec 2026).
+    actions = [action for action, required in ACTION_GRANTS.items()
+               if required <= grants or action == 'review' and can(actor, case, 'finance.correction.review')]
     effects = [effect for effect, grant in RESERVATION_GRANTS.items() if grant in grants]
     if effects:
         actions.append('invoice_effect')

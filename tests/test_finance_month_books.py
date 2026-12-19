@@ -165,10 +165,10 @@ class MonthBooksTests(TestCase):
         self.person = self.confirmer()
         return work
 
-    def review_rules(self):
-        """The Finance reviewer the ledger review authority names: someone other than the Finance Lead who confirms."""
+    def review_rules(self, *also):
+        """The Finance reviewers the ledger review authority names: the fixture's reviewer, and anyone else the test names."""
         f = self.f
-        value = {'independent_reviewer': True, 'user_ids': [f['reviewer'].pk]}
+        value = {'independent_reviewer': True, 'user_ids': [f['reviewer'].pk, *(user.pk for user in also)]}
         p = draft_ledger_policy(f['actor'], self.case.pk, AUTH, value, f['e']['policy_decision'].pk, timezone.now() - timedelta(seconds=1))
         transition(f['actor'], p.pk, 'validated')
         transition(f['actor'], p.pk, 'active')
@@ -242,10 +242,11 @@ class MonthBooksTests(TestCase):
         self.assertEqual(approved.status_code, 201, approved.content[:400])
         self.assertEqual(check.decisions.get().actor_id, self.f['reviewer'].pk)
 
-    def test_the_finance_lead_with_only_the_role_confirms_the_month_but_cannot_review_it(self):
-        """19 Dec 2026: ledger.verify belongs to the Finance Lead role (and its database guard); ledger.review does not."""
+    def test_the_finance_lead_with_only_the_role_confirms_the_month_and_reviews_it(self):
+        """19 Dec 2026: PSL has one Finance person. The Finance Lead confirms the month (ledger.verify, 0143) and, through her
+        role alone, reviews her own confirmation (ledger.review, 0144); the decision records it as her self-review."""
         from apps.identity.models import Grant
-        self.review_rules()
+        self.review_rules(self.lead)
         work = self.month_line()
         for user in (self.lead, self.member):
             Grant.objects.filter(user=user, case_id=work.case_id).delete()
@@ -260,11 +261,63 @@ class MonthBooksTests(TestCase):
         self.assertEqual((check.actor_id, check.status), (self.lead.pk, 'candidate'))
         factory.run_until_wait(work.pk)
         mine = self.detail(work, self.lead)
-        self.assertEqual(mine['review_options'], [])
+        self.assertEqual((mine['review_options'], mine['review_hold_code']), (['approve', 'reject'], None))
+        self.assertTrue(mine['viewer_finance_lead'])
+        self.assertTrue(mine['self_review'])
+        # The Finance team member holds no review of her own; she sees no options and is refused.
+        member = self.detail(work, self.member)
+        self.assertEqual(member['review_options'], [])
+        self.assertFalse(member['viewer_finance_lead'])
         proof = Evidence.objects.filter(case=self.case, kind='policy_decision').first()
-        refused = self.command(work, {'action': 'review', 'check_id': check.pk, 'evidence_id': proof.pk, 'verdict': 'approve', 'reason': ''}, self.lead)
-        self.assertIn(refused.status_code, (403, 422))
+        review = {'action': 'review', 'check_id': check.pk, 'evidence_id': proof.pk, 'verdict': 'approve', 'reason': ''}
+        self.assertIn(self.command(work, review, self.member).status_code, (403, 404, 422))
         self.assertFalse(check.decisions.exists())
+        approved = self.command(work, review, self.lead)
+        self.assertEqual(approved.status_code, 201, approved.content[:400])
+        decision = check.decisions.get()
+        self.assertEqual(decision.actor_id, self.lead.pk)
+        self.assertTrue(decision.authority['self_review'])
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'verified', work.finding)
+
+    def test_a_finance_member_who_confirmed_the_month_still_cannot_review_it(self):
+        """Only the Finance Lead may review her own work: a named member who confirmed is held by the independence setting."""
+        from apps.identity.models import Grant
+        self.review_rules(self.member)
+        work = self.month_line()
+        grant_fixture_actions(self.case, self.member)
+        done = self.command(work, {'action': 'confirm_month'}, self.member)
+        self.assertEqual(done.status_code, 201, done.content[:400])
+        check = factory_ledger.lineage(work).checks.get()
+        self.assertEqual(check.actor_id, self.member.pk)
+        factory.run_until_wait(work.pk)
+        mine = self.detail(work, self.member)
+        self.assertEqual((mine['review_options'], mine['review_hold_code'], mine['self_review']), ([], 'independent_reviewer_required', False))
+        proof = Evidence.objects.filter(case=self.case, kind='policy_decision').first()
+        review = {'action': 'review', 'check_id': check.pk, 'evidence_id': proof.pk, 'verdict': 'approve', 'reason': ''}
+        self.assertIn(self.command(work, review, self.member).status_code, (403, 422))
+        # Someone outside Finance is refused too, holding only their own role.
+        from apps.identity import staff, teams
+        team = teams.create_team(self.f['actor'], self.case.pk, 'pmo-lead', 'Books review pmo')
+        _, token = staff.invite_person(self.f['actor'], self.case.pk, 'books-review-pmo', 'books-review-pmo', 'books-review-pmo@example.invalid',
+                                      rev(self.case), role='pmo-lead', mode='lead', team_id=team.pk)
+        pmo = staff.accept(token, 'synthetic-department-password')
+        Grant.objects.filter(user=pmo, case=self.case).delete()
+        self.client.force_login(pmo)
+        page = self.client.get(f'/api/v1/work/{work.pk}/incumbent-reference')
+        if page.status_code == 200:
+            self.assertEqual(page.json()['review_options'], [])
+            body = {'expected_revision': page.json()['expected_revision'], 'case_revision': page.json()['case_revision'], **review}
+            self.assertIn(self.client.post(f'/api/v1/work/{work.pk}/incumbent-reference', body, content_type='application/json').status_code,
+                          (403, 404, 422))
+        else:
+            self.assertIn(page.status_code, (403, 404))
+        self.assertFalse(check.decisions.exists())
+        # The named reviewer, not the member, approves.
+        approved = self.command(work, review, self.f['reviewer'])
+        self.assertEqual(approved.status_code, 201, approved.content[:400])
+        self.assertNotIn('self_review', check.decisions.get().authority)
 
     def test_books_that_are_not_complete_cannot_be_confirmed_and_stay_uncertain(self):
         self.review_rules()

@@ -274,10 +274,11 @@ def projection(actor,work,*,include_progress=False):
     except (ValidationError,PermissionDenied) as exc:message=finding(exc);changed=work.status=='verified'
     w=lineage(work);names=[];can_review=False
     if w and n['stage']=='review' and not work.cancel_requested:
-        from django.contrib.auth import get_user_model
+        from apps.identity.factory_access import finance_lead_membership,finance_review_candidates
         x=w.checks.order_by('-pk').first()
-        for reviewer in get_user_model().objects.filter(is_active=True,grant__case=work.case,grant__action='ledger.review',grant__active=True).distinct():
-            if not x or reviewer.pk in [w.actor_id,x.actor_id]:continue
+        for reviewer in finance_review_candidates(work.case,'ledger.review'):
+            # 19 Dec 2026: the current Finance Lead may review a check she captured or confirmed (native.authority records it).
+            if not x or reviewer.pk in [w.actor_id,x.actor_id] and not finance_lead_membership(reviewer,work.case):continue
             try:readable(reviewer,work.case);native.authority(reviewer,x)
             except (ValidationError,PermissionDenied):continue
             names.append(reviewer.get_full_name() or reviewer.username);can_review=can_review or reviewer.pk==actor.pk

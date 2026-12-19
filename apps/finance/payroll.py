@@ -8,6 +8,7 @@ from apps.core.models import Audit, Case
 from apps.core.services import lock_case,event,bump
 from apps.identity.models import Grant
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.pmo.services import subject
 from apps.documents.contracts import validate,digest
 from apps.documents.validation import finite
@@ -277,8 +278,10 @@ def aggregate(actor,case_id,parent_id,operation_key,expected):
 def authority(actor,q,purpose,preparer=None):
  config=active_component(AUTH,q.case);v=reference_values(config)[0]
  if not any(r['user_id']==actor.pk and purpose in r['purposes'] for r in v['assignments']):raise PermissionDenied('No actual configured Finance authority for this payroll decision')
- if purpose!='publish' and v['independent_reviewer'] and preparer==actor.pk:raise PermissionDenied('Independent configured Finance reviewer required')
- return {AUTH:config.pk,**decision_authority(actor,q.case,'Finance')}
+ # 19 Dec 2026: the current Finance Lead may review payroll work she prepared; the decision records it. Her access to the
+ # payroll itself still comes from the payroll access rule (D-217).
+ own=finance_lead_self_review(actor,q.case,[preparer],purpose!='publish' and v['independent_reviewer'],'Independent configured Finance reviewer required')
+ return {AUTH:config.pk,**decision_authority(actor,q.case,'Finance'),**own}
 
 def current_review(item):
  first=item.reviews.order_by('-pk').first()

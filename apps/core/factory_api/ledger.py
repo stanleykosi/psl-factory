@@ -57,7 +57,7 @@ VERIFIED = obj({'lineage_id': ID, 'source': domain.SOURCE, 'check_id': ID, 'revi
     'observation_basis': nullable(obj({'kind': choice('quickbooks_read', 'proof_file'), 'read_at': nullable(DATETIME),
                                        'amount': nullable(TEXT), 'currency': nullable(TEXT)})),
     'changed': nullable(array(obj({'field': TEXT, 'was': TEXT, 'now': TEXT}), limit=20)),
-    'finance_lead': nullable(TEXT)}),
+    'finance_lead': nullable(TEXT), 'viewer_finance_lead': BOOLEAN, 'self_review': BOOLEAN}),
     summary='Read the exact private incumbent source, duplicate status, observation and verified original reference')
 def detail(request, work_id):
     actor = request.user
@@ -82,8 +82,11 @@ def detail(request, work_id):
         amount = facts.amount(work.case, lineage)
         reading = month_books.month_reading(lineage) if lineage else None
         active = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
+        # 19 Dec 2026: the current Finance Lead may review a check she captured or confirmed herself.
+        viewer_lead = finance_lead_membership(actor, work.case) is not None
+        mine = bool(lineage and check and actor.pk in (lineage.actor_id, check.actor_id))
         if check and not conflict:
-            if active and not rejected and not reopened and actor.pk not in (lineage.actor_id, check.actor_id):
+            if active and not rejected and not reopened and (not mine or viewer_lead):
                 try:
                     domain.authority(actor, check)
                 except (PermissionDenied, ValidationError):
@@ -125,8 +128,9 @@ def detail(request, work_id):
                 'latest_decision': {'id': decision.pk, 'verdict': decision.verdict, 'reason': reason,
                                     'reviewer': decision.actor.get_full_name() or decision.actor.get_username(),
                                     'at': decision.created_at} if decision else None,
-                'review_hold_code': 'independent_reviewer_required' if active and lineage and check and not conflict
-                    and not rejected and not reopened and actor.pk in (lineage.actor_id, check.actor_id) else None,
+                'review_hold_code': 'independent_reviewer_required' if active and mine and not viewer_lead and not conflict
+                    and not rejected and not reopened else None,
+                'viewer_finance_lead': viewer_lead, 'self_review': mine and viewer_lead and bool(options),
                 'review_options': options, 'can_observe': can_observe, 'verified': verified,
                 'verification_evidence': proof_rows(choices.filter(kind='quickbooks_verification')[:30]) if can_observe else [],
                 'review_evidence': proof_rows(public_evidence(choices.filter(kind__in=('finance_review', 'policy_decision')))[:30])

@@ -36,7 +36,7 @@ const units = (patch: Partial<NonNullable<Read['units']>> = {}): NonNullable<Rea
   sent: null, returned: null, review: null, review_held: null, ...patch,
 });
 const read = (patch: Partial<Read> = {}): Read => ({
-  work_id: 9, expected_revision: 4, case_revision: 7, viewer: { name: 'Bisi Ade', can_prepare: true, can_review_units: false }, ready: true, trial: null, units: null, ...patch,
+  work_id: 9, expected_revision: 4, case_revision: 7, viewer: { name: 'Bisi Ade', can_prepare: true, can_review_units: false, finance_lead: false }, ready: true, trial: null, units: null, ...patch,
 });
 
 beforeEach(() => {
@@ -204,7 +204,7 @@ describe('Review unit totals', () => {
   const accepted = trial({ accepted: { by: 'Bisi Ade', at: '2026-12-03T09:00:00Z' } });
   const proposal = (patch: Partial<NonNullable<Read['units']>> = {}) =>
     units({ no_unit: [], gap: '0.00', in_units: '1304.00', sent: { by: 'Bisi Ade', at: '2026-12-03T14:20:00Z', changes: [{ supplier: 'Marlow Couriers', was: 'Studio', now: 'Product' }], choices: {}, row_units: {} }, ...patch });
-  const reviewer = { name: 'Adaeze Nwosu', can_prepare: false, can_review_units: true };
+  const reviewer = { name: 'Adaeze Nwosu', can_prepare: false, can_review_units: true, finance_lead: false };
 
   it('shows what changed, and Approve records one command; Send back needs a reason', async () => {
     page(read({ viewer: reviewer, trial: accepted, units: proposal() }), 'unitreview');
@@ -224,9 +224,20 @@ describe('Review unit totals', () => {
   });
 
   it('the person who sent the proposals sees Approve off and why', () => {
-    page(read({ viewer: { name: 'Bisi Ade', can_prepare: true, can_review_units: true }, trial: accepted, units: proposal() }), 'unitreview');
+    page(read({ viewer: { name: 'Bisi Ade', can_prepare: true, can_review_units: true, finance_lead: false }, trial: accepted, units: proposal() }), 'unitreview');
     expect(button('Approve').disabled).toBe(true);
     expect(screen.getAllByText(/You sent these proposals/).length).toBeGreaterThan(0);
+  });
+
+  it('the Finance Lead who sent the proposals may approve them herself, with a plain note', async () => {
+    page(read({ viewer: { name: 'Bisi Ade', can_prepare: true, can_review_units: true, finance_lead: true }, trial: accepted, units: proposal() }), 'unitreview');
+    expect(button('Approve').disabled).toBe(false);
+    expect(screen.getByText('You sent these proposals. As Finance Lead you can also approve them.')).toBeTruthy();
+    expect(screen.queryByText('NOT YOURS TO REVIEW')).toBeNull();
+    expect(screen.getByText('You, or another Finance person')).toBeTruthy();
+    fireEvent.click(button('Approve'));
+    await waitFor(() => expect(fetchStub).toHaveBeenCalled());
+    expect((await sent())[0]).toMatchObject({ action: 'review_units', verdict: 'approve' });
   });
 
   it('opens only once the proposals are sent', () => {

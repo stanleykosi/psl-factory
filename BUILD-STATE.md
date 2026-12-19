@@ -1,5 +1,13 @@
 # PSL Operations Factory build state
 
+## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
+
+Design engineer decision (19 Dec 2026, PSL to confirm): PSL has one Finance person, the Finance Lead. She reviews and approves the Finance steps she prepared, confirmed or verified herself: ledger checks (review, resolution and conflict reviews, unit totals), schedules, fixed assets, management accounts and other D05 Finance reviews, cash forecast and its actuals, the business-unit report, payments (check, apply, correct) and the Finance side of payroll costs. Invoices already worked this way (14 Dec) and are unchanged.
+
+Through her role: `FINANCE_LEAD_REVIEWS` in `LEAD_ACTIONS['finance-lead']` and guard migration `workflows.0144` (schedules and PPE grant lists, plus the ledger, ledger resolution, BU, forecast and first-payment-check guards). Shared helper `finance_lead_self_review` in `apps/identity/factory_access.py`; each self-review records `self_review: true` on the decision. Independence settings stay on and still hold everyone else; named reviewer settings (F01 `user_ids`, line assignments, resolution reviewer) still choose who may review. Finance team members gain nothing.
+
+Screens: ledger Review the check, ledger side panel ("You, or another Finance person"), unit totals review and the monthly hub show review on for the Finance Lead with a plain note on her own work; everyone else keeps the old text.
+
 ## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)
 
 Setup › Finance rules › Management accounts saves a whole chart in one version: balance-sheet accounts are company-wide; each income and cost account takes a unit, a shared pool or Company level. Chidi suggests from PSL's Notes and account names (BaaS, IT Services, SaaS by name; app build and implementation left to Finance; shared pools for unnamed costs; Company level for other income and tax) and "Accept Chidi’s suggestions" fills only those rows. Business units default to BaaS, IT Services, SaaS and Core Banking. Month books, the mapping run, the business-unit allocation and the formulas keep balance-sheet and company-level accounts out of every unit; pooled costs wait for PSL's split (unknown, never 0). Ledger sources start the freshness choice on our 31-day suggestion; the maps month starts on the latest month read.

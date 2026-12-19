@@ -9,6 +9,7 @@ from apps.core.models import Case
 from apps.core.services import lock_case,event,bump
 from apps.identity.models import Grant
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.pmo.services import subject
 from apps.documents.contracts import validate,digest
 from apps.documents.validation import finite
@@ -116,8 +117,9 @@ def save(actor,c,kind,reference,key,intent,payload,codes,pins,scope,retention,pa
 def authority(actor,w,purpose):
  p,v=config(AUTH,w.case)
  if not any(a['user_id']==actor.pk and purpose in a['purposes'] for a in v['assignments']):raise PermissionDenied('No actual configured Finance authority for this decision')
- if purpose!='publish' and v['independent_reviewer'] and w.actor_id==actor.pk:raise PermissionDenied('Independent actual reviewer required')
- return {AUTH:p.pk,**decision_authority(actor,w.case,'Finance')}
+ # 19 Dec 2026: the current Finance Lead may review business-unit work she prepared; the decision records it.
+ own=finance_lead_self_review(actor,w.case,[w.actor_id],purpose!='publish' and v['independent_reviewer'],'Independent actual reviewer required')
+ return {AUTH:p.pk,**decision_authority(actor,w.case,'Finance'),**own}
 
 @transaction.atomic
 def rule(actor,case_id,payroll_id,reference,key,payload,expected):

@@ -28,6 +28,12 @@ def resolution_principal(case,v,key):
  if not a:raise ValidationError('Actual active resolution principal required')
  readable(a,case);require(a,case,'ledger.resolve' if key=='proposer' else 'ledger.resolve_review');decision_authority(a,case,'Finance');return a
 
+def finance_lead(case,user_id):
+ """19 Dec 2026: the current Finance Lead may be the reviewer of work she also prepares (`finance_lead_self_review`)."""
+ from apps.identity.factory_access import finance_lead_membership
+ a=get_user_model().objects.filter(pk=user_id,is_active=True).first()
+ return a is not None and case is not None and finance_lead_membership(a,case) is not None
+
 def validate_reference(component,target,case,runtime=False):
  v=typed(target,*SCHEMAS[component])
  if component==PUBLICATION:
@@ -51,7 +57,7 @@ def validate_reference(component,target,case,runtime=False):
  if component==PROJECTION:
   from apps.finance.ledger_models import LedgerLineage
   if LedgerLineage.objects.filter(case=case,pk__in=v['lineage_ids']).count()!=len(v['lineage_ids']):raise ValidationError('Exact case F01 source inventory required')
-  if v['reviewer_id'] in [v['projector_id'],v['owner_id']]:raise ValidationError('Independent Finance draft reviewer required')
+  if v['reviewer_id'] in [v['projector_id'],v['owner_id']] and not finance_lead(case,v['reviewer_id']):raise ValidationError('Independent Finance draft reviewer required')
   if not runtime:
    from apps.finance.ledger_agents import authority
    try:
@@ -62,7 +68,7 @@ def validate_reference(component,target,case,runtime=False):
    except PermissionDenied:raise ValidationError('Actual private Finance source/action/D05 grants required') from None
   return
  if component==RESOLUTION:
-  if v['proposer_id']==v['reviewer_id']:raise ValidationError('Independent Finance resolution reviewer required')
+  if v['proposer_id']==v['reviewer_id'] and not finance_lead(case,v['reviewer_id']):raise ValidationError('Independent Finance resolution reviewer required')
   if not runtime:
    try:
     for key in ['proposer','reviewer']:resolution_principal(case,v,key)

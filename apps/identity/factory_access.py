@@ -9,6 +9,11 @@ from .team_models import StaffMembership
 
 DEPARTMENT_LEADS = ('pmo-lead', 'finance-lead')
 
+# 19 Dec 2026: the Finance review and approval actions the Finance Lead holds through her role (ledger check, ledger
+# resolution, schedules, fixed assets, management accounts, cash forecast and its actuals, business-unit totals).
+FINANCE_LEAD_REVIEWS = ('ledger.review', 'ledger.resolve', 'ledger.resolve_review', 'schedules.review', 'ppe.review',
+                        'finance.review', 'finance.forecast.review', 'finance.forecast.actual_verify', 'bu.review')
+
 # Preparation and source discovery. Decisions, publishing, private source
 # access and external effects continue to require their native authority.
 LEAD_ACTIONS = {
@@ -71,9 +76,15 @@ LEAD_ACTIONS = {
         # The ledger line records its source reference (capture) before the investigation; review stays with its own
         # authority (migration 0106 lets the database guard accept the role for read and capture).
         'ledger.read', 'ledger.capture',
-        # 19 Dec 2026 (design engineer): the Finance Lead confirms ledger checks (verify). Review stays with someone else.
-        # Migration 0143 lets the database guard accept the role for it.
+        # 19 Dec 2026 (design engineer): the Finance Lead confirms ledger checks (verify). Migration 0143 lets the database
+        # guard accept the role for it.
         'ledger.verify',
+        # 19 Dec 2026 (design engineer, PSL to confirm): PSL has one Finance person, the Finance Lead, who does everything. She
+        # reviews and approves every Finance step, including work she prepared, confirmed or verified herself
+        # (`finance_lead_self_review`); a Finance team member is an extra hand and never holds these through a role. Each
+        # review still needs the line's named reviewer setting and Who does what; migration 0144 lets the database guards
+        # accept the role. Payroll review stays with the payroll access rule (D-217, private payroll data).
+        *FINANCE_LEAD_REVIEWS,
         # 1 Dec 2026: the asset (PPE) and schedule lines' agent and preparation steps, which the database guards accept
         # through the role (migration 0105). Reviews, policy, publishing and approvals stay with their own authority.
         'agent.ppe', 'agent.schedules', 'ppe.prepare', 'ppe.capture', 'ppe.report', 'schedules.prepare', 'schedules.report',
@@ -243,6 +254,35 @@ def finance_lead_membership(actor, case):
     return department_memberships(actor, 'finance-lead').filter(
         mode='lead', case__tenant=case.tenant, case__synthetic=case.synthetic,
     ).order_by('pk').values_list('pk', flat=True).first()
+
+
+def finance_lead_self_review(actor, case, preparers, independent=True, refusal='A different Finance reviewer is required'):
+    """19 Dec 2026 (design engineer, PSL to confirm): the current Finance Lead may review and approve Finance work she prepared,
+    confirmed or verified herself.
+
+    `preparers` are the people the line's different-person rule keeps out of the review and `independent` is whether that rule
+    is on (a policy setting, or True where the line fixes it). Returns {} when the rule does not apply to this actor, and
+    {'self_review': True} when it would and the actor is the current Finance Lead for the case's organisation
+    (`finance_lead_membership`): the caller records it with the decision, so the history shows the self-review. Anyone else
+    is refused with `refusal`, so the setting keeps binding a Finance team member and every other role.
+    """
+    if not independent or actor.pk not in {pk for pk in preparers if pk is not None}:
+        return {}
+    if finance_lead_membership(actor, case) is None:
+        raise PermissionDenied(refusal)
+    return {'self_review': True}
+
+
+def finance_review_candidates(case, action):
+    """Active people who may review this Finance case's work: stored grants of `action`, and the current Finance Leads of its
+    organisation (who hold the Finance reviews through their role). Each one still passes the line's own authority check."""
+    from django.contrib.auth import get_user_model
+
+    leads = StaffMembership.objects.filter(active=True, role='finance-lead', mode='lead', case__kind='project',
+                                           case__tenant=case.tenant, case__synthetic=case.synthetic).values('user_id')
+    stored = Q(grant__case=case, grant__action=action, grant__active=True)
+    return get_user_model().objects.filter(stored | Q(pk__in=leads) if case.kind == 'project' else stored,
+                                           is_active=True).distinct()
 
 
 def department_cases(actor, role, *, heads_only=False):

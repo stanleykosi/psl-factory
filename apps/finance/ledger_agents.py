@@ -7,6 +7,7 @@ from django.utils import timezone
 from apps.core.models import Case
 from apps.core.services import add_evidence,event,bump
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.documents.contracts import digest,validate
 from apps.policy.services import decision_authority
 from apps.policy.ledger_validators import PROJECTION as COMPONENT
@@ -36,8 +37,9 @@ def authority(a,c,stem,preparers=(),value=None):
  if a.pk!=v[stem+'_id']:raise PermissionDenied('Exact configured Finance principal required')
  if stem=='projector':
   require(a,c,'agent.data.project');require(a,c,'evidence.add')
- if stem=='reviewer' and a.pk in set(preparers)|{v['projector_id'],v['owner_id']}:raise PermissionDenied('Independent Finance reviewer required')
- return {'policy':p.pk if p else None,'native_authority':decision_authority(a,c,'Finance')}
+ # 19 Dec 2026: the current Finance Lead may review a draft she projected, owns or wrote; the decision records it.
+ own=finance_lead_self_review(a,c,set(preparers)|{v['projector_id'],v['owner_id']},stem=='reviewer','Independent Finance reviewer required')
+ return {'policy':p.pk if p else None,'native_authority':decision_authority(a,c,'Finance'),**own}
 
 def binding(p):
  r=LedgerProjection.objects.select_related('lineage__case','actor').filter(projection=p,case=p.case).first()
@@ -119,7 +121,7 @@ def revise(a,case_id,pk,body,expected=None):
 def review(a,case_id,pk,verdict,expected=None):
  c=locked(a,case_id,'ledger.agent.review',expected);r=draft_for(c,pk);projection_access(a,r.source.projection);auth=authority(a,c,'reviewer',[r.actor_id,r.owner_id,r.source.actor_id]);_,v=rules(c)
  if verdict not in ['approve','return','withdraw']:raise ValidationError('Typed draft review required')
- if v['independent_review'] and a.pk in [r.actor_id,r.owner_id,r.source.actor_id]:raise PermissionDenied('Independent draft reviewer required')
+ if v['independent_review'] and a.pk in [r.actor_id,r.owner_id,r.source.actor_id] and not auth.get('self_review'):raise PermissionDenied('Independent draft reviewer required')
  if verdict=='approve':current_draft(r.owner,r)
  row=Review.objects.create(draft=r,actor=a,verdict=verdict,authority=auth);event(a,c,'agent.data.ledger_draft_reviewed',review=row.pk);bump(c);return row
 @transaction.atomic

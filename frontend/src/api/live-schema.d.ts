@@ -29945,6 +29945,7 @@ export interface operations {
                             name: string;
                             can_prepare: boolean;
                             can_review_units: boolean;
+                            finance_lead: boolean;
                         };
                         ready: boolean;
                         trial: {
@@ -30608,6 +30609,8 @@ export interface operations {
                             now: string;
                         }[] | null;
                         finance_lead: string | null;
+                        viewer_finance_lead: boolean;
+                        self_review: boolean;
                     };
                 };
             };

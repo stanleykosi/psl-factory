@@ -134,6 +134,8 @@ type Writes = ReturnType<typeof useLedgerWrites>;
 
 const CANT_CONFIRM = 'Only the Finance Lead can confirm the books.';
 const CANT_REVIEW = 'A second Finance person reviews; it can’t be the person who confirmed.';
+/** 19 Dec 2026: the Finance Lead may review and approve a check she confirmed herself. */
+const LEAD_SELF_REVIEW = 'You confirmed this. As Finance Lead you can also approve it.';
 
 function CheckStation({ r, w, found, setFound, file, setFile, phone, references, problem, duplicate }: { r: Readback; w: Writes; found: State | ''; setFound: (s: State | '') => void; file: File | null; setFile: (f: File | null) => void; phone: boolean; references: ReactNode; problem: ReactNode; duplicate: boolean }) {
   const name = usePersonName();
@@ -286,7 +288,7 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
             <dt>Confirmed by</dt>
             <dd>{open ? 'You, when you press the button' : 'Recorded when the check was confirmed'}</dd>
             <dt>Reviewed by</dt>
-            <dd>Must be someone else</dd>
+            <dd>{r.viewer_finance_lead ? 'You, or another Finance person' : 'Must be someone else'}</dd>
           </dl>
           <div className="lg-confirm">
             <span className="lg-confirm__tag">{PSL_TO_CONFIRM} · 1</span>
@@ -305,6 +307,7 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
   const d = r.latest_decision;
   const mine = r.review_hold_code !== null;
   const canDecide = w.review !== undefined && r.review_options.length > 0;
+  const own = canDecide && r.self_review;
   const lock = w.review ? (w.review.disabledReason ?? w.send.lockedReason(w.review.id) ?? (w.lockedAny ? 'Check the page before trying again.' : null)) : null;
   const decide = (verdict: 'approve' | 'reject') => ({
     label: verdict === 'approve' ? 'Approve' : 'Send back',
@@ -346,8 +349,8 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           <FieldRow label="Backed by" why="How the check was backed: QuickBooks' own figure from a read of this record, or the proof file the person attached.">
             <RowText label="Backed by">{basisWords(r)}</RowText>
           </FieldRow>
-          <FieldRow label="Independent" why="The reviewer must be someone other than the person who confirmed the check.">
-            <RowText label="Independent">{mine ? 'You confirmed it. You can’t review your own confirmation.' : 'You didn’t confirm it'}</RowText>
+          <FieldRow label="Independent" why={own ? 'The Finance Lead may also review a check she confirmed.' : 'The reviewer must be someone other than the person who confirmed the check.'}>
+            <RowText label="Independent">{mine ? 'You confirmed it. You can’t review your own confirmation.' : own ? 'You confirmed it. As Finance Lead you can also approve it.' : 'You didn’t confirm it'}</RowText>
           </FieldRow>
           {d && (
             <FieldRow label="Decision" why="The latest decision on this check.">
@@ -371,6 +374,7 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
             </div>
           )}
           {mine && <Callout kind="info">You can’t review a reference you confirmed. The ledger reviewer does. Approve is off for you.</Callout>}
+          {own && <Callout kind="info">{LEAD_SELF_REVIEW}</Callout>}
           <p className="st-foot">You see what was confirmed. The decision is the reviewer’s. Nothing is posted.</p>
         </>
       }
@@ -382,7 +386,7 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           action={buttons[0]}
           more={buttons.slice(1)}
           problem={problem}
-          note={canDecide ? `Records ${name} and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.` : mine ? 'Approve is off because you can’t review your own confirmation. Nothing is posted.' : 'Nothing is posted.'}
+          note={own ? `${LEAD_SELF_REVIEW} Records ${name} and the time. Nothing is posted.` : canDecide ? `Records ${name} and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.` : mine ? 'Approve is off because you can’t review your own confirmation. Nothing is posted.' : 'Nothing is posted.'}
           reference={references}
         />
       }

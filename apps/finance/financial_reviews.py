@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from apps.core.services import lock_case,event,bump
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.identity.models import Grant
 from apps.policy.services import active_component,reference_values,decision_authority
 from apps.pmo.services import subject
@@ -19,8 +20,11 @@ def policy(case,target):
 def execution_authority(actor,request,target,role,action):
     case=request.case;list(Grant.objects.select_for_update().filter(case=case).order_by('pk'));require(actor,case,action)
     p=policy(case,target)
-    if role not in p['rule']['roles'] or p['rule']['require_distinct_preparer'] and request.actor_id==actor.pk:raise PermissionDenied('Configured correction executor role/separation is not satisfied')
-    return dict(decision_authority(actor,case,role),**p)
+    if role not in p['rule']['roles']:raise PermissionDenied('Configured correction executor role/separation is not satisfied')
+    # 19 Dec 2026: the current Finance Lead may carry out a correction she asked for; the authority records it.
+    own=finance_lead_self_review(actor,case,[request.actor_id],p['rule']['require_distinct_preparer'],'Configured correction executor role/separation is not satisfied') if role=='Finance' else {}
+    if not own and p['rule']['require_distinct_preparer'] and request.actor_id==actor.pk:raise PermissionDenied('Configured correction executor role/separation is not satisfied')
+    return dict(decision_authority(actor,case,role),**p,**own)
 
 def request_for(case,kind,pk):
     model=InvoiceCorrection if kind=='invoice' else CashSuccessor if kind=='cash' else None

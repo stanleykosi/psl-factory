@@ -254,6 +254,22 @@ it('names the reviewer to a reviewer and tells the preparer they cannot review t
   expect(screen.getByText('Your turn · reviewer')).toBeTruthy();
 });
 
+it('lets the Finance Lead review her own work, with a plain note', () => {
+  const value = hub({ reports: [item({ key: 'accounts', kind: 'report', title: 'Management accounts', state: 'ready_to_review', state_label: 'Ready to review', tone: 'info',
+    text: 'Prepared by Ada Okafor',
+    review: { preparer: 'Ada Okafor', prepared_at: '2026-12-10T16:20:00Z', you_prepared: true, reviewers: ['Ada Okafor'], can_review: true, reviewer_names: ['Ada Okafor'],
+      message: 'You prepared this. As Finance Lead you can also approve it. Records Ada Okafor and the time. Opens Management accounts, station 3 of 8, Review.' },
+    action: { kind: 'review', label: 'Review the management accounts', url: '/work/8', enabled: true, why: null, report: null } })] });
+  render(<MonthHub {...props(value)} />);
+  expect(screen.getAllByRole('link', { name: 'Review the management accounts' })[0].getAttribute('href')).toBe('/work/8');
+  expect(screen.getByText('Your turn · reviewer')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Who reviews' })).toBeTruthy();
+  expect(screen.queryByText(/Cannot review your own work/)).toBeNull();
+  expect(screen.getByText('As Finance Lead you can also approve it')).toBeTruthy();
+  expect(screen.getAllByText(/You prepared this. As Finance Lead you can also approve it./).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/The reviewer has to be a different person/)).toBeNull();
+});
+
 it('points to Setup → Your team when no one else can review', () => {
   const value = hub({ reports: [item({ key: 'accounts', kind: 'report', title: 'Management accounts', state: 'attention', state_label: 'Needs a second person', tone: 'warning',
     review: { preparer: 'Ada Okafor', prepared_at: '2026-12-10T16:20:00Z', you_prepared: true, reviewers: [], can_review: false, reviewer_names: [],

@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.utils import timezone
 from apps.core.services import lock_case
+from apps.identity.factory_access import finance_lead_self_review
 from apps.policy.services import active_component,reference_values,decision_authority
 from apps.policy.followup_successor_validators import COMPONENT,KINDS,EVIDENCE
 from apps.documents.contracts import validate,digest
@@ -71,18 +72,19 @@ def acceptance(p):
         raise ValidationError('Original effect must be proven or explicitly cancelled/replaced through normal controls')
     return cfg,v,{'subject':p.pin,'policy':cfg.pk,'owner_policy':owner_cfg.pk,'owner_authority':owner_authority,'decision':latest.pk}
 
-def reviewer(a,c,v):
+def reviewer(a,c,v,proposer_id=None):
     source.access(a,c,'review_successor')
     if a.pk!=v['reviewer_id']:raise PermissionDenied('Configured Finance lineage reviewer required')
-    return decision_authority(a,c,v['reviewer_role'])
+    # 19 Dec 2026: the current Finance Lead may review a successor she proposed; the review records it.
+    own=finance_lead_self_review(a,c,[proposer_id],True,'Independent human lineage review required')
+    return {**decision_authority(a,c,v['reviewer_role']),**own}
 
 @transaction.atomic
 def review(a,case_id,proposal_id,verdict,evidence_id,note,operation_key):
     c=lock_case(a,case_id,'finance.receipt_followup.review_successor');source.access(a,c,'review_successor')
     p=Proposal.objects.select_related('followup__case','original__invoice','successor__invoice','actor','evidence').get(pk=proposal_id,followup__case=c)
     validate(KEY,operation_key);rationale(note)
-    cfg=active_component(COMPONENT,c);v=reference_values(cfg)[0];authority=reviewer(a,c,v)
-    if a.pk==p.actor_id:raise PermissionDenied('Independent human lineage review required')
+    cfg=active_component(COMPONENT,c);v=reference_values(cfg)[0];authority=reviewer(a,c,v,p.actor_id)
     if verdict not in ['approve','hold']:raise ValidationError('Approve or hold required')
     e=c.evidence.filter(pk=evidence_id,kind__in=v['evidence_kinds']).first()
     if e is None:raise ValidationError('Current same-case review evidence required')
@@ -107,8 +109,8 @@ def status(p):
         'review_ref':str(latest.pk) if latest else None,'successor_receipt':'unverified','execution_authorized':False,'financial_effect_verified':False,'debt_waived':False}
     if latest is None or latest.verdict!='approve':return result
     try:
-        cfg,v,pin=acceptance(p);authority=reviewer(latest.actor,p.followup.case,v)
-        if latest.actor_id==p.actor_id or latest.pin!={**pin,'reviewer_authority':authority,'execution_authorized':False,'financial_effect_verified':False,'debt_waived':False}:raise ValidationError('Reviewed lineage authority changed')
+        cfg,v,pin=acceptance(p);authority=reviewer(latest.actor,p.followup.case,v,p.actor_id)
+        if latest.pin!={**pin,'reviewer_authority':authority,'execution_authorized':False,'financial_effect_verified':False,'debt_waived':False}:raise ValidationError('Reviewed lineage authority changed')
         receipt=InternalInvoiceAdapter().lookup(p.successor)
         result.update(status='current',successor_receipt='present' if receipt else 'unknown')
     except (ValidationError,PermissionDenied):result['status']='stale'

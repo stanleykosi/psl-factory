@@ -3,6 +3,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from apps.finance import bank_receipt_capture as domain, bank_receipt_views as forms, cash, cash_reported_amount, corrections, invoice_numbers
 from apps.finance.models import CashReceipt, CashReversal, CashVerification
 from apps.finance.rules import amount_text
+from apps.identity.factory_access import finance_lead_membership
 from apps.identity.services import require
 
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, Problem, array, choice, endpoint, nullable, obj
@@ -96,7 +97,10 @@ def verified_roles(actor, case, receipt):
     if roles:
         rule = domain.reference_values(domain.active_component(domain.VERIFIER_POLICY, case))[0]
         if receipt.actor_id == actor.pk and not rule['allow_reporter_verify']:
-            return [], 'The payment rule requires another person to check the bank statement.'
+            # 19 Dec 2026: the current Finance Lead may check a payment she recorded, as Finance.
+            if 'Finance' not in roles or finance_lead_membership(actor, case) is None:
+                return [], 'The payment rule requires another person to check the bank statement.'
+            roles = ['Finance']
     if not roles:
         return [], 'Finance must confirm who can check this payment and the bank statement.'
     return roles, None
@@ -111,7 +115,10 @@ def allocations(actor, case, receipt, lot, issue):
     if roles and actor.pk == lot.actor_id:
         rule = domain.reference_values(domain.active_component(domain.ALLOCATION_POLICY, case))[0]
         if not rule['allow_verifier_allocation']:
-            return [], 'The payment rule requires someone other than the verifier to apply the money.'
+            # 19 Dec 2026: the current Finance Lead may apply a payment she checked, as Finance.
+            if 'Finance' not in roles or finance_lead_membership(actor, case) is None:
+                return [], 'The payment rule requires someone other than the verifier to apply the money.'
+            roles = ['Finance']
     if not roles:
         return [], 'Finance must confirm who can match payments to this invoice.'
     if corrections.unresolved(issue):

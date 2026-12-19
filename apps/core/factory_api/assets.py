@@ -15,7 +15,7 @@ from apps.core.read_budget import limit_queries
 from apps.core.read_observation import observation_scope
 from apps.finance import ppe, ppe_dates
 from apps.finance.models import ScheduleWork
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import can, require
 from apps.workflows import factory_ppe as native, factory_ppe_date_proof as date_proof, factory_ppe_opening as opening
 
 from .commands import require_line
@@ -56,11 +56,10 @@ def project(actor, case_id):
 def registers(request, case_id):
     actor = request.user
     case = project(actor, case_id)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
     evidence = public_evidence(case.evidence.all()).only('id', 'kind', 'version').order_by('-pk')
     queryset = ScheduleWork.objects.filter(case=case, kind='ppe_register')
     heads = queryset.order_by('reference', '-version').distinct('reference').values('pk')
-    return {'case_revision': case.revision, 'can_capture': 'ppe.capture' in grants,
+    return {'case_revision': case.revision, 'can_capture': can(actor, case, 'ppe.capture'),
             'registers': list(queryset.filter(pk__in=heads).order_by('-pk').values('id', 'reference', 'version')[:40]),
             'register_sources': proof_rows(evidence.filter(kind='ppe_register')[:40]),
             'date_sources': proof_rows(evidence.filter(kind__in=ppe_dates.SUPPORT_KINDS)[:40])}
@@ -137,8 +136,8 @@ def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, native.DEFINITION)
     with transaction.atomic(), limit_queries(950):
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
-        permitted = 'ppe.report' in grants
+        # The same authority the report action checks: stored grants and the person's role (the Finance Lead's, 19 Dec 2026).
+        permitted = can(actor, work.case, 'ppe.report')
         if permitted:
             work.case = ppe.locked(actor, work.case_id, 'ppe.report')
         with observation_scope():

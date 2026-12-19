@@ -8,6 +8,7 @@ from django.utils import timezone
 from apps.core.read_observation import observed_fact
 from apps.core.services import lock_case,event,bump
 from apps.identity.services import require
+from apps.identity.factory_access import finance_lead_self_review
 from apps.identity.models import Grant
 from apps.pmo.services import subject
 from apps.policy.services import active_component,reference_values,resolve,decision_authority
@@ -398,9 +399,12 @@ def verify_actual(actor,case_id,actual_id,role,evidence_id,expected):
     require(actor,case,'finance.read')
     proof=subject(case,evidence_id,'forecast_actual_verification')
     if r.lot_id:raise ValidationError('Existing verified cash lot is already the actual source; no second attestation')
-    if role not in m['actual_roles'] or m['distinct_actual_reporter'] and r.actor_id==actor.pk:raise PermissionDenied('Configured actual verifier role/separation is required')
+    if role not in m['actual_roles']:raise PermissionDenied('Configured actual verifier role/separation is required')
+    # 19 Dec 2026: the current Finance Lead may verify an actual she reported; the verification records it.
+    own=finance_lead_self_review(actor,case,[r.actor_id],m['distinct_actual_reporter'],'Configured actual verifier role/separation is required') if role=='Finance' else {}
+    if not own and m['distinct_actual_reporter'] and r.actor_id==actor.pk:raise PermissionDenied('Configured actual verifier role/separation is required')
     if r.payload['amount'] is None or parse_actual(proof.body)!=r.payload:raise ValidationError('Known exact actual verification statement is required')
-    precise(r.payload['amount'],m);auth=dict(decision_authority(actor,case,role),**{METHOD:c.pk})
+    precise(r.payload['amount'],m);auth=dict(decision_authority(actor,case,role),**{METHOD:c.pk},**own)
     result,created=ForecastActualVerification.objects.get_or_create(actual=r,defaults={'evidence':proof,'authority':auth,'actor':actor})
     if created:event(actor,case,'forecast.actual_verified',actual=r.pk,verification=result.pk);bump(case)
     return result

@@ -1,4 +1,8 @@
-"""1 Dec 2026: the Finance Lead runs the asset (PPE) and income-schedule lines through the role, in the database guards too."""
+"""1 Dec 2026: the Finance Lead runs the asset (PPE) and income-schedule lines through the role, in the database guards too.
+
+19 Dec 2026: PSL has one Finance person. The Finance Lead also reviews and approves the Finance steps through her role,
+her own work included (migration 0144); a Finance team member does not.
+"""
 import copy
 import re
 from datetime import timedelta
@@ -10,7 +14,7 @@ from django.db import connection
 from django.test import TestCase
 from django.utils import timezone
 
-from apps.identity.factory_access import LEAD_ACTIONS
+from apps.identity.factory_access import FINANCE_LEAD_REVIEWS, LEAD_ACTIONS
 from apps.identity.models import Grant
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
@@ -20,7 +24,7 @@ from . import ppe_helpers, schedule_helpers
 from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
-LATEST = import_module('apps.workflows.migrations.0143_finance_lead_ledger_verify')
+LATEST = import_module('apps.workflows.migrations.0144_finance_lead_reviews_all')
 INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 # Reinstalls the whole schedules guard as 0137 left it (invoice authority), whatever later migrations added.
 RESTORE = import_module('apps.workflows.migrations.0137_finance_lead_invoice_authority')
@@ -28,7 +32,7 @@ APPS = Path(__file__).resolve().parent.parent / 'apps'
 CALL = re.compile(r'psl_(?:ppe|schedules)_grants\([^;]*?ARRAY\[([^\]]*)\]')
 PREPARATION = ['case.read', 'finance.read', 'ppe.read', 'ppe.capture', 'ppe.prepare', 'ppe.report', 'evidence.add',
                'factory.start', 'factory.execute', 'finance.calculate', 'schedules.read', 'schedules.prepare']
-REFUSED = ['ppe.review', 'schedules.review', 'finance.review', 'policy.configure', 'policy.activate', 'document.publish',
+REFUSED = ['policy.configure', 'policy.activate', 'document.publish',
            'document.review_controlled', 'meeting.record', 'validation.accept', 'bu.publish', 'factory.manage',
            'finance.billing.capture', 'finance.publish']
 INVOICE_ACTIONS = ('finance.invoice.review', 'finance.invoice.issue', 'finance.invoice.deliver',
@@ -54,9 +58,15 @@ class FinanceLeadGuardListTests(TestCase):
     def test_the_migration_list_is_the_finance_lead_actions_the_guards_are_called_with(self):
         self.assertTrue((LEAD_ACTIONS['finance-lead'] & called_actions()).issubset(set(LATEST.FINANCE_LEAD_ACTIONS)))
 
-    def test_the_list_holds_only_the_invoice_review_and_current_policy_reads(self):
+    def test_the_migration_reviews_are_the_finance_lead_reviews(self):
+        self.assertEqual(set(LATEST.REVIEWS), set(FINANCE_LEAD_REVIEWS))
+        self.assertTrue(set(FINANCE_LEAD_REVIEWS) <= LEAD_ACTIONS['finance-lead'])
+        self.assertTrue(set(FINANCE_LEAD_REVIEWS) <= set(LATEST.FINANCE_LEAD_ACTIONS))
+        self.assertTrue({'ppe.review', 'finance.review'} <= set(LATEST.PPE_FINANCE_LEAD_ACTIONS))
+
+    def test_the_list_holds_only_the_finance_reviews_and_current_policy_reads(self):
         for action in LATEST.FINANCE_LEAD_ACTIONS:
-            if action == 'policy.read' or action in INVOICE_ACTIONS:
+            if action == 'policy.read' or action in INVOICE_ACTIONS or action in FINANCE_LEAD_REVIEWS:
                 continue
             self.assertNotRegex(action, r'review|policy|publish|approve|decide|accept|record|manage', action)
         self.assertFalse({'policy.configure', 'policy.activate'} & set(LATEST.FINANCE_LEAD_ACTIONS))
@@ -75,8 +85,8 @@ class FinanceLeadGuardTests(TestCase):
             self.assertTrue(guard(name, self.f['case'], self.lead, PREPARATION), name)
             self.assertTrue(guard(name, self.f['case'], self.lead, ['ppe.prepare']), name)
 
-    def test_the_lead_captures_and_verifies_a_ledger_source_but_does_not_review_it(self):
-        """19 Dec 2026: the Finance Lead confirms ledger checks (migration 0143); review stays with someone else."""
+    def test_the_lead_captures_verifies_and_reviews_a_ledger_source(self):
+        """19 Dec 2026: the Finance Lead confirms ledger checks (0143) and reviews them (0144); a member does neither."""
         capture = ['case.read', 'finance.read', 'ledger.read', 'ledger.capture']
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, capture))
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, capture + ['ledger.verify']))
@@ -84,8 +94,51 @@ class FinanceLeadGuardTests(TestCase):
         self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.member, ['ledger.verify']))
         self.assertFalse(guard('psl_ppe_grants', self.f['case'], self.lead, ['ledger.verify']))
         for action in ('ledger.review', 'ledger.resolve', 'ledger.resolve_review'):
-            self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, capture + [action]), action)
-        self.assertNotIn('ledger.review', LEAD_ACTIONS['finance-lead'])
+            self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, capture + [action]), action)
+            self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.member, [action]), action)
+        self.assertIn('ledger.review', LEAD_ACTIONS['finance-lead'])
+
+    def test_the_lead_passes_every_finance_review_in_the_guards_and_a_member_does_not(self):
+        case = self.f['case']
+        for action in FINANCE_LEAD_REVIEWS:
+            self.assertTrue(guard('psl_schedules_grants', case, self.lead, ['case.read', 'finance.read', action]), action)
+            self.assertFalse(guard('psl_schedules_grants', case, self.member, [action]), action)
+        for action in ('ppe.review', 'finance.review'):
+            self.assertTrue(guard('psl_ppe_grants', case, self.lead, ['case.read', 'finance.read', 'ppe.read', action]), action)
+            self.assertFalse(guard('psl_ppe_grants', case, self.member, [action]), action)
+        self.assertFalse(guard('psl_ppe_grants', case, self.lead, ['ledger.review']))
+
+    def test_the_self_review_helpers_know_only_the_current_lead(self):
+        case = self.f['case']
+
+        def ask(sql, *args):
+            with connection.cursor() as cursor:
+                cursor.execute(sql, [str(case.pk), *args])
+                return cursor.fetchone()[0]
+        self.assertTrue(ask('SELECT psl_finance_lead_current(%s, %s)', self.lead.pk))
+        self.assertFalse(ask('SELECT psl_finance_lead_current(%s, %s)', self.member.pk))
+        self.assertFalse(ask('SELECT psl_finance_lead_current(%s, %s)', self.f['actor'].pk))
+        self.assertTrue(ask('SELECT psl_finance_lead_self_review(%s, %s, %s::jsonb)', self.lead.pk, '{"self_review": true}'))
+        self.assertFalse(ask('SELECT psl_finance_lead_self_review(%s, %s, %s::jsonb)', self.lead.pk, '{}'))
+        self.assertFalse(ask('SELECT psl_finance_lead_self_review(%s, %s, %s::jsonb)', self.member.pk, '{"self_review": true}'))
+        from apps.identity.team_models import StaffMembership
+        StaffMembership.objects.filter(user=self.lead).update(active=False)
+        self.assertFalse(ask('SELECT psl_finance_lead_current(%s, %s)', self.lead.pk))
+
+    def test_the_review_migration_goes_back_and_forward(self):
+        case = self.f['case']
+        with connection.schema_editor(atomic=False) as editor:
+            LATEST.backwards(None, editor)
+        self.assertFalse(guard('psl_schedules_grants', case, self.lead, ['ledger.review']))
+        self.assertFalse(guard('psl_ppe_grants', case, self.lead, ['ppe.review']))
+        self.assertTrue(guard('psl_schedules_grants', case, self.lead, ['ledger.verify']))
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT to_regprocedure('psl_finance_lead_current(uuid,bigint)')")
+            self.assertIsNone(cursor.fetchone()[0])
+        with connection.schema_editor(atomic=False) as editor:
+            LATEST.forwards(None, editor)
+        self.assertTrue(guard('psl_schedules_grants', case, self.lead, ['ledger.review']))
+        self.assertTrue(guard('psl_ppe_grants', case, self.lead, ['ppe.review']))
 
     def test_invoice_authority_is_specific_to_the_active_lead_and_the_schedules_guard(self):
         draft = ['case.read', 'finance.read', 'finance.invoice.draft']
@@ -96,19 +149,23 @@ class FinanceLeadGuardTests(TestCase):
             self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.member, [action]), action)
             self.assertFalse(guard('psl_ppe_grants', self.f['case'], self.lead, [action]), action)
 
-    def test_the_lead_holds_the_accounts_agent_and_invoice_permissions_only(self):
+    def test_the_lead_holds_the_accounts_agent_invoice_and_review_permissions_only(self):
         from apps.identity.services import require
         case = self.f['case']
         for action in ('agent.finance', 'finance.invoice.draft', *INVOICE_ACTIONS):
             require(self.lead, case, action)
             with self.assertRaises(PermissionDenied):
                 require(self.member, case, action)
-        for action in ('finance.review', 'finance.publish', 'finance.billing.capture', 'finance.cash.reverse',
+        for action in FINANCE_LEAD_REVIEWS:
+            require(self.lead, case, action)
+            with self.assertRaises(PermissionDenied):
+                require(self.member, case, action)
+        for action in ('finance.publish', 'finance.billing.capture', 'finance.cash.reverse',
                        'finance.cash.successor.request', 'finance.invoice.correct'):
             with self.assertRaises(PermissionDenied):
                 require(self.lead, case, action)
 
-    def test_the_lead_is_refused_review_decision_policy_and_publishing_actions(self):
+    def test_the_lead_is_refused_policy_and_publishing_actions(self):
         for name in ('psl_ppe_grants', 'psl_schedules_grants'):
             for action in REFUSED:
                 self.assertFalse(guard(name, self.f['case'], self.lead, [action]), (name, action))
@@ -180,12 +237,39 @@ class FinanceLeadRunTests(TestCase):
         Grant.objects.filter(user=lead, case=f['case']).delete()
         return lead
 
-    def test_a_finance_lead_with_no_grants_runs_the_asset_line_to_the_review_stop(self):
+    def nominate(self, f, user, purposes, policy_key, module, d05=True):
+        """Name the user as a Finance reviewer, as PSL would: in Who does what (D05) and in the line's reviewer assignments."""
+        from apps.policy.services import active_component, register_reference
+        from .helpers import activate
+        actor, case, proof = f['actor'], f['case'], f['e']['policy_decision']
+        if d05:
+            ref = register_reference(actor, case.pk, f'finance-lead-review:{user.pk}', 'schema:psl/role-assignment/v1',
+                                     {'role': 'Finance', 'user_id': user.pk}, proof.pk)
+            previous = active_component('D05.role_principal_assignments', case)
+            activate(actor, case, 'D05.role_principal_assignments', [*previous.envelope['value'], ref.ref], proof)
+        authority = copy.deepcopy(f['ppe']['authority'] if module is ppe_helpers else f['values']['authority'])
+        authority['assignments'] = [*authority['assignments'], {'user_id': user.pk, 'role': 'Finance', 'purposes': purposes}]
+        module.policy(f, policy_key, authority)
+
+    def outsider(self, f):
+        from apps.identity import staff, teams
+        team = teams.create_team(f['actor'], f['case'].pk, 'pmo-lead', 'Lead review pmo')
+        _, token = staff.invite_person(f['actor'], f['case'].pk, 'lead-review-pmo', 'lead-review-pmo', 'lead-review-pmo@example.invalid',
+                                      rev(f['case']), role='pmo-lead', mode='lead', team_id=team.pk)
+        user = staff.accept(token, 'synthetic-department-password')
+        Grant.objects.filter(user=user, case=f['case']).delete()
+        return user
+
+    def test_a_finance_lead_with_no_grants_runs_the_asset_line_and_reviews_her_own_schedule(self):
+        from apps.policy.ppe_validators import AUTH
         f = ppe_helpers.fixture()
         base = self.value(factory_ppe.DEFINITION, 'ppe_register')
         self.policy(f, 'OPS.factory_ppe_execution', base)
-        lead = self.lead_of(f)
+        lead, member = admit_department(f['actor'], f['case'], 'finance-lead', member=True)
+        Grant.objects.filter(user__in=(lead, member), case=f['case']).delete()
         self.assertFalse(Grant.objects.filter(user=lead).exists())
+        self.nominate(f, lead, ['schedule'], AUTH, ppe_helpers)
+        ppe_helpers.refresh_after_nomination(f)
         work = factory_ppe.start(lead, f['case'].pk, 'PPE-LEAD', f['register'].pk, None, f['parent'].pk, 'factory-assets',
                                  rev(f['case']))
         factory.run_until_wait(work.pk)
@@ -195,14 +279,34 @@ class FinanceLeadRunTests(TestCase):
         self.assertEqual(schedule.actor_id, lead.pk)
         self.assertEqual(schedule.result['status'], 'ready')
         self.assertNotEqual(work.status, 'verified')
-        # The preparer cannot review their own schedule: the review action stays closed.
-        with self.assertRaises((PermissionDenied, Exception)):
-            ppe_helpers.ppe.review(lead, f['case'].pk, schedule.pk, 'schedule', 'approve',
-                                   f['e']['finance_review'].pk, 'Lead must not review', rev(f['case']))
-        ppe_helpers.review(f, schedule)
+        # A Finance team member and someone outside Finance cannot review it.
+        for other in (member, self.outsider(f)):
+            with self.assertRaises(PermissionDenied):
+                ppe_helpers.ppe.review(other, f['case'].pk, schedule.pk, 'schedule', 'approve',
+                                       f['e']['finance_review'].pk, 'Not a Finance Lead review', rev(f['case']))
+        # 19 Dec 2026: the Finance Lead reviews the schedule she prepared; the review records it as her self-review.
+        review = ppe_helpers.ppe.review(lead, f['case'].pk, schedule.pk, 'schedule', 'approve',
+                                        f['e']['finance_review'].pk, 'Finance Lead reviews her own schedule', rev(f['case']))
+        self.assertEqual(review.actor_id, lead.pk)
+        self.assertTrue(review.authority['self_review'])
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT psl_ppe_review_current(%s)', [review.pk])
+            self.assertTrue(cursor.fetchone()[0])
+
+    def test_a_named_preparer_who_is_not_the_finance_lead_cannot_review_their_own_schedule(self):
+        from apps.policy.ppe_validators import AUTH
+        f = ppe_helpers.fixture()
+        # The fixture's preparer is already Finance in Who does what; PSL names them as a schedule reviewer too.
+        self.nominate(f, f['actor'], ['schedule'], AUTH, ppe_helpers, d05=False)
+        ppe_helpers.refresh_after_nomination(f)
+        schedule = ppe_helpers.prepare(f, reference='ppe-own')
+        self.assertEqual(schedule.actor_id, f['actor'].pk)
+        with self.assertRaisesMessage(PermissionDenied, 'Independent Finance reviewer required'):
+            ppe_helpers.ppe.review(f['actor'], f['case'].pk, schedule.pk, 'schedule', 'approve',
+                                   f['e']['finance_review'].pk, 'Preparer must not review', rev(f['case']))
 
     def test_a_finance_lead_with_no_grants_runs_the_schedule_line_to_the_review_stop(self):
         f = schedule_helpers.fixture()
@@ -224,6 +328,42 @@ class FinanceLeadRunTests(TestCase):
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
         self.assertTrue(FactoryWork.objects.filter(pk=work.pk, actor=lead).exists())
+
+    def test_a_finance_lead_with_no_grants_reviews_her_own_income_schedule(self):
+        from apps.finance import analysis, schedules
+        from apps.policy.schedule_validators import AUTH
+        f = schedule_helpers.fixture()
+        self.policy(f, 'OPS.factory_schedules_execution', self.value(factory_schedules.DEFINITION, factory_schedules.KIND))
+        lead, member = admit_department(f['actor'], f['case'], 'finance-lead', member=True)
+        Grant.objects.filter(user__in=(lead, member), case=f['case']).delete()
+        self.nominate(f, lead, ['income'], AUTH, schedule_helpers)
+        actor, case = f['actor'], f['case']
+        # Who does what changed, so the fixture's current approvals and mapping are made again under it.
+        analysis.review(actor, case.pk, 'source', f['source'].pk, 'Finance', 'approve', f['e']['finance_review'].pk, 'After nomination', rev(case))
+        for key, purpose in analysis.PURPOSE.items():
+            analysis.review(actor, case.pk, purpose, f['configs'][key].pk, 'Finance', 'approve', f['e']['finance_review'].pk, 'After nomination', rev(case))
+        f['parent'] = analysis.map_source(actor, case.pk, f['source'].pk, [], rev(case))
+        payload = copy.deepcopy(f['values']['detail'])
+        payload['rows'] = [schedule_helpers.row(f, 'a', '-600'), schedule_helpers.row(f, 'b', '-400')]
+        work = factory_schedules.start(lead, case.pk, 'SCHED-LEAD-OWN', 'income', f['parent'].pk,
+                                       f['e']['income_detail'].pk, payload, 'factory-schedules', rev(case))
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        schedule = factory_schedules.schedule(work)
+        self.assertIsNotNone(schedule, work.finding)
+        self.assertEqual(schedule.actor_id, lead.pk)
+        for other in (member, self.outsider(f)):
+            with self.assertRaises(PermissionDenied):
+                schedules.review(other, case.pk, schedule.pk, 'approve', f['e']['finance_review'].pk, 'Not a Finance Lead review', rev(case))
+        review = schedules.review(lead, case.pk, schedule.pk, 'approve', f['e']['finance_review'].pk,
+                                  'Finance Lead reviews her own schedule', rev(case))
+        self.assertTrue(review.authority['self_review'])
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'verified', work.finding)
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT psl_schedules_review_current(%s)', [review.pk])
+            self.assertTrue(cursor.fetchone()[0])
 
     def test_a_finance_lead_with_no_grants_drafts_and_can_claim_their_completion_invoice(self):
         from unittest.mock import patch
