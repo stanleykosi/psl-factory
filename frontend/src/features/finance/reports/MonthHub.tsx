@@ -94,7 +94,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     {notice?.problem && <Callout kind="problem">{notice.text}</Callout>}
     <div className={layout ? 'mh-layout' : undefined}>
     <div className="mh-main">
-    {focus ? <Glance hub={hub} /> : <>
+    {focus ? <Glance hub={hub} shown={[needing, reviewing]} busy={busy} onAct={item => void act(item)} /> : <>
     {hub.books && <Panel head={<span className="mh-head">What Chidi read from {hub.books.provider}
         {hub.books.state === 'ready' && hub.books.checked_at && <Tag tone="done">Checked {when(hub.books.checked_at)}</Tag>}</span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
@@ -139,7 +139,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
 }
 
 /** Board 2 and 3: while one item needs the person, the month shrinks to a glance and the item's own panel opens below it. */
-function Glance({ hub }: { hub: Hub }) {
+function Glance({ hub, shown, busy, onAct }: { hub: Hub; shown: (HubItem | undefined)[]; busy: string; onAct: (item: HubItem) => void }) {
   const held = hub.reports.flatMap(r => r.holds);
   const short = (item: HubItem): string => {
     if (item.kind === 'input') {
@@ -156,7 +156,8 @@ function Glance({ hub }: { hub: Hub }) {
   const group = (title: string, note: string, items: HubItem[]) => <>
     <h3 className="mh-group"><strong>{title}</strong> <span>{note}</span></h3>
     <div className="mh-grid">{items.map(item => <article key={item.key} className="mh-cell" aria-label={item.title}>
-      <Tag tone={TONES[item.tone]}>{item.state_label}</Tag><h3>{item.title}</h3><p>{short(item)}</p></article>)}</div>
+      <Tag tone={TONES[item.tone]}>{item.state_label}</Tag><h3>{item.title}</h3><p>{short(item)}</p>
+      {item.action?.enabled && !shown.includes(item) && <ActionButton item={item} busy={busy === item.key} onAct={() => onAct(item)} />}</article>)}</div>
   </>;
   return <Panel head="This month at a glance" headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
     {group('Inputs', 'What the reports are built from', hub.inputs)}
@@ -170,10 +171,19 @@ function Progress({ ready, total }: { ready: number; total: number }) {
   </div>;
 }
 
-function Card({ item, fresh, busy, onAct }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void }) {
+/** The item's one action, the same on a card and on a glance tile. */
+function ActionButton({ item, busy, onAct }: { item: HubItem; busy: boolean; onAct: () => void }) {
   const action = item.action;
-  const primary = action && (action.kind === 'review' || (['start', 'prepare', 'confirm'].includes(action.kind) && item.kind === 'input'));
+  if (!action) return null;
+  const primary = action.kind === 'review' || (['start', 'prepare', 'confirm'].includes(action.kind) && item.kind === 'input');
   const kind = primary ? 'primary' : 'secondary';
+  if (action.kind === 'report') return <Button kind={kind} block onClick={onAct}>{action.label}</Button>;
+  return action.url && action.enabled ? <Link href={action.url} className={buttonClass(kind, 'md', true)}>{action.label}</Link>
+    : <Button kind={kind} block disabled={!action.enabled} busy={busy} busyLabel="Working…" onClick={onAct}
+        reason={!action.enabled ? action.why : undefined}>{action.label}</Button>;
+}
+
+function Card({ item, fresh, busy, onAct }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void }) {
   return <article className="mh-cell" aria-label={item.title} id={item.kind === 'input' && item.key === 'ledger' ? 'mh-inputs' : undefined}>
     <span className="mh-tags"><Tag tone={TONES[item.tone]}>{item.state_label}</Tag>{fresh && <Tag tone="agent">Just now</Tag>}</span>
     <h3>{item.title}</h3>
@@ -182,10 +192,7 @@ function Card({ item, fresh, busy, onAct }: { item: HubItem; fresh: boolean; bus
     {item.reading && <Reading reading={item.reading} />}
     {item.ask && <p className="mh-ask"><strong>Ask {item.ask.name ?? 'someone in HR'}</strong> ({item.ask.role})
       {item.ask.asked && <small> Asked by {item.ask.asked.by}, {when(item.ask.asked.at)}. No reply yet.</small>}</p>}
-    {action && action.kind !== 'report' && (action.url && action.enabled ? <Link href={action.url} className={buttonClass(kind, 'md', true)}>{action.label}</Link>
-      : <Button kind={kind} block disabled={!action.enabled} busy={busy} busyLabel="Working…" onClick={onAct}
-          reason={!action.enabled ? action.why : undefined}>{action.label}</Button>)}
-    {action?.kind === 'report' && <Button kind={kind} block onClick={onAct}>{action.label}</Button>}
+    <ActionButton item={item} busy={busy} onAct={onAct} />
   </article>;
 }
 
