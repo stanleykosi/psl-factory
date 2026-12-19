@@ -31,7 +31,7 @@ class PolicyHold(ValidationError):
 
 def _observed_list(case_id, values, budget):
     """One fresh query per command lookup. Only read observations can reuse it."""
-    if (budget is not None or not 1 < len(values) <= 100
+    if (budget is not None or not 1 < len(values) <= 500
             or not all(isinstance(ref, str) for ref in values)):
         return None
     def read():
@@ -109,6 +109,10 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
     storage_rule = envelope['component_id'] == 'D11.template_storage_retention_rules'
     resolved_contents=[]
     observed = _observed_list(case.pk, values, budget)
+    batched = None
+    if observed is None and budget is None and len(values) > 1:
+        wanted_refs = {item['artifact_ref'] if isinstance(item, dict) else item for item in values}
+        batched = {(row.ref, row.version): row for row in RegisteredReference.objects.filter(case=case, ref__in=wanted_refs)}
     for item in values:
         if isinstance(item, dict):
             ref, version = item['artifact_ref'], item['artifact_version']
@@ -116,6 +120,8 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
             ref, version = item, 1
         if observed is not None:
             target = observed.get(ref)
+        elif batched is not None:
+            target = batched.get((ref, version))
         else:
             targets = RegisteredReference.objects.filter(case=case, ref=ref, version=version)
             if budget is not None:

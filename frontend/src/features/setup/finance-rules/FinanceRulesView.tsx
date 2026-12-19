@@ -46,6 +46,8 @@ export function FinanceRulesPageView() {
 
 function Body({ caseId }: { caseId: string }) {
   const { state, retry, set } = useRead(() => readFinanceRules(caseId));
+  // Start reading Other Finance rules in parallel with Finance rules instead of waiting for Page to mount.
+  const otherRules = useSetupRules(caseId);
   const [message, setMessage] = useState<string | null>(null);
   useToastWhen(message);
   useSetupPhoneBack('RULES');
@@ -62,10 +64,10 @@ function Body({ caseId }: { caseId: string }) {
     setMessage(null);
     setMessage(text);
   };
-  return <Page caseId={caseId} read={state.data} done={done} />;
+  return <Page caseId={caseId} read={state.data} done={done} otherRules={otherRules} />;
 }
 
-function Page({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+function Page({ caseId, read, done, otherRules }: { caseId: string; read: Read; done: Done; otherRules: ReturnType<typeof useSetupRules> }) {
   const query = useKeptQuery();
   return (
     <div className="setup-page fr-page">
@@ -79,7 +81,7 @@ function Page({ caseId, read, done }: { caseId: string; read: Read; done: Done }
       <MapsSection caseId={caseId} read={read} done={done} />
       <IncomeSection caseId={caseId} read={read} done={done} />
       <PoolsSection caseId={caseId} read={read} done={done} />
-      <OtherRules caseId={caseId} />
+      <OtherRules otherRules={otherRules} />
     </div>
   );
 }
@@ -497,8 +499,8 @@ function PoolsForm({ caseId, read, done }: { caseId: string; read: Read; done: D
 
 // --- The other Finance rules (short payments, invoice payment terms) --------------------------------------------------------------------
 
-function OtherRules({ caseId }: { caseId: string }) {
-  const { state, names } = useSetupRules(caseId);
+function OtherRules({ otherRules }: { otherRules: ReturnType<typeof useSetupRules> }) {
+  const { state, names } = otherRules;
   if (state.status !== 'ready') return null;
   const rows = inArea(state.data.items, 'finance');
   if (rows.length === 0) return null;

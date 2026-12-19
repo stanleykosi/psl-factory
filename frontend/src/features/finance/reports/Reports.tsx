@@ -3,7 +3,7 @@
 import { Breadcrumb, Button, buttonClass, Callout, Disclosure, FileUpload, Loading, MonthField, PageTitle, SampleLabel, Select, Tag } from '@/components';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { useMe } from '@/shell/AppShell';
 
@@ -30,15 +30,37 @@ export function Reports() {
   return <ReportWorkspace key={params.toString()} />;
 }
 
+function rememberedScope(viewer: string | undefined): string {
+  if (!viewer || typeof window === 'undefined') return '';
+  try {
+    return window.sessionStorage.getItem(`psl:finance-reports-scope:${viewer}`) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 function ReportWorkspace() {
   const params = useSearchParams();
   const router = useRouter();
+  const me = useMe();
   const { data, error } = useData(options);
-  const [scope, setScope] = useState(params.get('case') ?? '');
+  const urlScope = params.get('case') ?? '';
+  const [scope, setScope] = useState(urlScope);
   const [period, setPeriod] = useState(params.get('period') || today().slice(0,7));
   const [edition, setEdition] = useState(Number(params.get('report')));
   const [refresh, setRefresh] = useState(0);
-  const id = scope || data?.finance[0]?.id;
+  const cachedScope = !urlScope && !scope ? rememberedScope(me.viewer_scope) : '';
+  const resolved = data ? (scope && data.finance.some(s => s.id === scope) ? scope : data.finance[0]?.id ?? '') : '';
+  const id = data ? resolved : (scope || cachedScope);
+  useEffect(() => {
+    const first = data?.finance[0]?.id;
+    if (!first || !me.viewer_scope || typeof window === 'undefined') return;
+    try {
+      window.sessionStorage.setItem(`psl:finance-reports-scope:${me.viewer_scope}`, first);
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [data, me.viewer_scope]);
   function selectPeriod(nextScope: string, nextPeriod: string, nextEdition = 0) {
     setEdition(nextEdition); setScope(nextScope); setPeriod(nextPeriod);
     if (!nextPeriod || !nextScope) return;
@@ -60,17 +82,17 @@ function ReportWorkspace() {
     </div>
   </header>;
   return <div className="fr">
-    {!data && head(null)}
+    {!id && !data && head(null)}
     {error && <Callout kind="problem" announce={false}>{error}</Callout>}
-    {!data && !error && <Loading>Finding your reports…</Loading>}
+    {!id && !data && !error && <Loading>Finding your reports…</Loading>}
     {data && !data.finance.length && <>{head(null)}<Callout kind="info">No Finance workspace is assigned to this account.</Callout></>}
-    {id && period && data && <Board key={[id,period,refresh].join('/')} head={head} scope={id} period={period} data={data} edition={edition}
+    {id && period && (!data || data.finance.length > 0) && <Board key={[id,period,refresh].join('/')} head={head} scope={id} period={period} data={data} edition={edition}
       open={n=>{ if (n) selectPeriod(id,period,n); else setEdition(0); }}
       changeMonth={(p, n) => selectPeriod(id,p,n)} reload={() => setRefresh(v => v+1)} />}
   </div>;
 }
 
-type Props = { head: (chips: ReactNode) => ReactNode; scope: string; period: string; data: Options; edition: number; open: (n: number) => void;
+type Props = { head: (chips: ReactNode) => ReactNode; scope: string; period: string; data: Options | undefined; edition: number; open: (n: number) => void;
   changeMonth: (p: string, n: number) => void; reload: () => void };
 
 function Board({ head, scope, period, data, edition, open, changeMonth, reload }: Props) {
@@ -106,7 +128,7 @@ function Board({ head, scope, period, data, edition, open, changeMonth, reload }
   const updated = changes.length ? board.hub.changes[0]?.at : undefined;
   const headline = board.hub.headline;
   const chips = <div className="fr-chips">
-    {data.finance.find(s => s.id === scope)?.sample && <SampleLabel />}
+    {data?.finance.find(s => s.id === scope)?.sample && <SampleLabel />}
     {updated ? <Tag tone="done">{'UPDATED ' + new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(updated)).replace(',', '').toUpperCase()}</Tag>
       : headline && <Tag tone={headline.tone === 'danger' ? 'person' : 'waiting'}>{headline.label.toUpperCase()}</Tag>}
   </div>;
@@ -150,7 +172,7 @@ function Board({ head, scope, period, data, edition, open, changeMonth, reload }
     {!!edition && <ReportReader key={edition} scope={scope} edition={edition} reload={reload}
       replace={k => { open(0); setMonitor(false); setKind(k); }} />}
     {board.checks.length>0 && !edition && <section className="fr-section"><h2 className="fr-title">Company and unit checks</h2>{board.checks.map(c => <p key={c.label}>{c.label} · {c.passed ? 'Matches' : naira(c.difference)}</p>)}</section>}
-    {evidence ? <ActivityForm data={data} board={board} scope={scope} period={period} reload={reload} />
+    {evidence && data ? <ActivityForm data={data} board={board} scope={scope} period={period} reload={reload} />
       : (admin || toReview) && <Link href={'/finance/reports?'+new URLSearchParams({case:scope,period,activity:'1'})} className="psl-link">Open service evidence</Link>}
   </>;
 }
