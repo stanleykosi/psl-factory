@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.utils import timezone
 from apps.core.models import Audit
 from apps.core.services import lock_case,add_evidence,event
+from apps.identity.factory_access import finance_lead_self_review
 from apps.identity.services import require
 from apps.documents.contracts import digest,validate
 from apps.finance import ledger as native
@@ -93,7 +94,8 @@ def conflicting_source(work, data, selected=None):
 
 def verify(work,actor):
     w=match(work,lineage(work),actor);result=native.report(actor,work.case_id,w.pk);x=w.checks.latest('pk');r=x.decisions.latest('pk')
-    if r.actor_id in [w.actor_id,x.actor_id]:raise ValidationError('Independent Finance review required for factory verification')
+    # 19 Dec 2026: the current Finance Lead's own review counts; native.report re-derives the recorded self_review as current.
+    if r.actor_id in [w.actor_id,x.actor_id] and r.authority.get('self_review') is not True:raise ValidationError('Independent Finance review required for factory verification')
     return {'verified':True,'verification_scope':'selected_supplied_incumbent_reference','head':work.source_head_id,'lineage':w.pk,'source_evidence':w.evidence_id,'check':x.pk,'review':r.pk,'report_sha256':digest(result),'verification_mode':'supplied_read_only','posting_performed':False,'native_authenticity_verified':False,'financial_completeness_verified':False}
 
 def report(work,actor):
@@ -131,7 +133,7 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
 
 def waiting(work,stage):
     """Who the work waits for, in plain words."""
-    if stage=='review':return 'Waiting for a second Finance person to review the check.'
+    if stage=='review':return 'Waiting for Finance to review the check.'
     if stage=='observation':
         from apps.finance.month_books import month_reading
         w=lineage(work);reading=month_reading(w) if w else None
@@ -166,7 +168,7 @@ def investigation(work,actor):
         query=native.FinanceRun.objects.filter(case=work.case,pk=ref['id'],kind='mapping') if ref['kind']=='finance_mapping' else native.ScheduleWork.objects.filter(case=work.case,pk=ref['id'],kind=ref['kind'])
         available=query.exists();provenance.append({'kind':ref['kind'],'id':ref['id'],'same_case_reference_exists':available})
         if not available:issues.append({'code':'provenance','detail':'Selected '+ref['kind']+' reference is not present in this case.'})
-    x=w.checks.select_related('evidence').order_by('-pk').first() if w else None;observation={'check':x.pk if x else None,'state':x.payload['state'] if x else None,'mismatched_fields':[],'current':False};decision={'review':None,'verdict':None,'independent':False,'currently_approved':False}
+    x=w.checks.select_related('evidence').order_by('-pk').first() if w else None;observation={'check':x.pk if x else None,'state':x.payload['state'] if x else None,'mismatched_fields':[],'current':False};decision={'review':None,'verdict':None,'independent':False,'currently_approved':False};lead_own=False
     if x:
         citations.add(x.evidence_id)
         observation['mismatched_fields']=[k for k in ['provider','realm','entity','source_reference','target_reference','transaction_date','accounting_period','treatment_evidence_id'] if x.payload[k]!=body[k]]
@@ -175,10 +177,10 @@ def investigation(work,actor):
             SuppliedQuickBooksReadAdapter().checked_observation(w,x,native.RESPONSE,rules);native.current(x);observation['current']=True
         except (ValidationError,PermissionDenied) as exc:issues.append({'code':'observation','detail':finding(exc)})
         r=x.decisions.order_by('-pk').first()
-        if r:decision.update(review=r.pk,verdict=r.verdict,independent=r.actor_id not in [w.actor_id,x.actor_id]);citations.add(r.evidence_id)
+        if r:decision.update(review=r.pk,verdict=r.verdict,independent=r.actor_id not in [w.actor_id,x.actor_id]);citations.add(r.evidence_id);lead_own=r.authority.get('self_review') is True
         try:
             native.report(actor,work.case_id,w.pk)
-            if not decision['independent']:raise ValidationError('Independent Finance review required')
+            if not decision['independent'] and not lead_own:raise ValidationError('Independent Finance review required')
             decision['currently_approved']=True
         except (ValidationError,PermissionDenied) as exc:issues.append({'code':'review','detail':finding(exc)})
     else:issues.append({'code':'observation','detail':'No observation is recorded for this exact supplied source.'})
@@ -233,7 +235,8 @@ def command(actor,work_id,expected,case_expected,action,target=None,evidence=Non
     if action=='review':
         x=s.checks.order_by('-pk').first()
         if not x or target!=x.pk:raise ValidationError('Exact latest selected observation required')
-        if actor.pk in [s.actor_id,x.actor_id]:raise PermissionDenied('Independent Finance reviewer required')
+        # 19 Dec 2026: the current Finance Lead may approve a check she started or confirmed; anyone else stays refused.
+        finance_lead_self_review(actor,w.case,[s.actor_id,x.actor_id],True,'Independent Finance reviewer required')
         if not isinstance(reason,str) or len(reason)>2000 or (verdict=='reject' and not reason.strip()):
             raise ValidationError('Record why the observation was rejected.')
         return native.review(actor,w.case_id,x.pk,evidence,verdict,case_expected,reason=reason.strip())

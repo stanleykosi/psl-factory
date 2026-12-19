@@ -25,6 +25,7 @@ from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
 LATEST = import_module('apps.workflows.migrations.0144_finance_lead_reviews_all')
+MONTH_FINISH = import_module('apps.workflows.migrations.0145_ledger_month_reading_finish')
 INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 # Reinstalls the whole schedules guard as 0137 left it (invoice authority), whatever later migrations added.
 RESTORE = import_module('apps.workflows.migrations.0137_finance_lead_invoice_authority')
@@ -128,6 +129,9 @@ class FinanceLeadGuardTests(TestCase):
     def test_the_review_migration_goes_back_and_forward(self):
         case = self.f['case']
         with connection.schema_editor(atomic=False) as editor:
+            MONTH_FINISH.backwards(None, editor)
+        self.assertFalse(guard('psl_schedules_grants', case, self.lead, ['ledger.private.read']))
+        with connection.schema_editor(atomic=False) as editor:
             LATEST.backwards(None, editor)
         self.assertFalse(guard('psl_schedules_grants', case, self.lead, ['ledger.review']))
         self.assertFalse(guard('psl_ppe_grants', case, self.lead, ['ppe.review']))
@@ -139,6 +143,12 @@ class FinanceLeadGuardTests(TestCase):
             LATEST.forwards(None, editor)
         self.assertTrue(guard('psl_schedules_grants', case, self.lead, ['ledger.review']))
         self.assertTrue(guard('psl_ppe_grants', case, self.lead, ['ppe.review']))
+        self.assertFalse(guard('psl_schedules_grants', case, self.lead, ['ledger.private.read']))
+        with connection.schema_editor(atomic=False) as editor:
+            MONTH_FINISH.forwards(None, editor)
+        # 0145: the Finance Lead's role reads the private ledger source in the database too, as in the application.
+        self.assertTrue(guard('psl_schedules_grants', case, self.lead, ['ledger.private.read']))
+        self.assertFalse(guard('psl_schedules_grants', case, self.member, ['ledger.private.read']))
 
     def test_invoice_authority_is_specific_to_the_active_lead_and_the_schedules_guard(self):
         draft = ['case.read', 'finance.read', 'finance.invoice.draft']
