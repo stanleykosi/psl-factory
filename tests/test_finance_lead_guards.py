@@ -22,6 +22,8 @@ from .helpers import admit_department, rev
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
 LATEST = import_module('apps.workflows.migrations.0143_finance_lead_ledger_verify')
 INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
+# Reinstalls the whole schedules guard as 0137 left it (invoice authority), whatever later migrations added.
+RESTORE = import_module('apps.workflows.migrations.0137_finance_lead_invoice_authority')
 APPS = Path(__file__).resolve().parent.parent / 'apps'
 CALL = re.compile(r'psl_(?:ppe|schedules)_grants\([^;]*?ARRAY\[([^\]]*)\]')
 PREPARATION = ['case.read', 'finance.read', 'ppe.read', 'ppe.capture', 'ppe.prepare', 'ppe.report', 'evidence.add',
@@ -149,7 +151,7 @@ class FinanceLeadGuardTests(TestCase):
         self.assertFalse(guard('psl_schedules_grants', self.f['case'], self.lead, ['finance.invoice.draft']))
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, ['ledger.capture']))
         with connection.schema_editor(atomic=False) as editor:
-            LATEST.PRIOR.forwards(None, editor)
+            RESTORE.forwards(None, editor)
         self.assertTrue(guard('psl_schedules_grants', self.f['case'], self.lead, ['finance.invoice.draft']))
         with connection.schema_editor(atomic=False) as editor:
             MIGRATION.backwards(None, editor)
