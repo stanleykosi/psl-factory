@@ -132,6 +132,9 @@ export function LedgerStations(props: LineActionsProps<Readback>) {
 
 type Writes = ReturnType<typeof useLedgerWrites>;
 
+const CANT_CONFIRM = 'Only the Finance Lead can confirm the books.';
+const CANT_REVIEW = 'A second Finance person reviews; it can’t be the person who confirmed.';
+
 function CheckStation({ r, w, found, setFound, file, setFile, phone, references, problem, duplicate }: { r: Readback; w: Writes; found: State | ''; setFound: (s: State | '') => void; file: File | null; setFile: (f: File | null) => void; phone: boolean; references: ReactNode; problem: ReactNode; duplicate: boolean }) {
   const name = usePersonName();
   const s = r.source;
@@ -154,7 +157,7 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
     { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
   ];
   const action = open && confirm && month ? { label: `Confirm ${month.month.split(' ')[0]}’s books`, reason: lock ?? incomplete, busy: w.starting || w.send.pending === confirm.id, busyLabel: 'Working…', disabled: !w.idle, onClick: () => void w.confirmReading() }
-    : open && confirm ? { label: 'Confirm what I saw', reason: lock ?? held, busy: w.starting || w.send.pending === confirm.id, busyLabel: 'Working…', disabled: !w.idle, onClick: () => seen !== '' && void w.recordObservation(seen, r.proof_required ? file : null) } : undefined;
+    : open && confirm ? { label: 'Confirm what I saw', reason: lock ?? held, busy: w.starting || w.send.pending === confirm.id, busyLabel: 'Working…', disabled: !w.idle, onClick: () => seen !== '' && void w.recordObservation(seen, r.proof_required ? file : null) } : !open && !wait && r.check_id === null && !duplicate ? { label: month ? `Confirm ${month.month.split(' ')[0]}’s books` : 'Confirm what I saw', reason: CANT_CONFIRM, onClick: () => undefined } : undefined;
   return (
     <StationLayout
       id="station-incumbent-reference"
@@ -262,7 +265,7 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
           card={phone}
           action={action}
           problem={problem}
-          note={open ? `Records ${name} and the time. Nothing is posted or changed in QuickBooks. ${month ? 'Confirming the books' : 'Recording what you saw'} isn’t an approval.` : 'This check was confirmed. Nothing is posted or changed in QuickBooks.'}
+          note={open ? `Records ${name} and the time. Nothing is posted or changed in QuickBooks. ${month ? 'Confirming the books' : 'Recording what you saw'} isn’t an approval.` : r.check_id !== null ? 'This check was confirmed. Nothing is posted or changed in QuickBooks.' : 'Nothing is posted or changed in QuickBooks.'}
           back={
             open && (found !== '' || file !== null) ? (
               <Button
@@ -313,7 +316,8 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
     onClick: () => void w.decide(verdict, Number(evidence), reason),
   });
   const off = { label: 'Approve', kind: 'primary' as const, reason: 'You confirmed this reference, so you can’t approve it.', onClick: () => undefined };
-  const buttons = canDecide ? r.review_options.map(decide) : mine ? [off] : [];
+  const waiting = { label: 'Approve', kind: 'primary' as const, reason: CANT_REVIEW, onClick: () => undefined };
+  const buttons = canDecide ? r.review_options.map(decide) : mine ? [off] : r.check_id !== null && r.verified === null ? [waiting] : [];
   const done = r.verified !== null;
   const lines: ReceiptLine[] = [
     { key: 'seen', label: month ? 'Chidi’s reading' : 'Seen in QuickBooks', value: o ? (month ? `${o.state === 'found' ? 'Confirmed' : FOUND_WORDS[o.state]} · ${month.month}` : FOUND_WORDS[o.state]) : NOT_RECORDED, sub: 'By the person who confirmed it' },
@@ -378,7 +382,7 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           action={buttons[0]}
           more={buttons.slice(1)}
           problem={problem}
-          note={canDecide ? `Records ${name} and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.` : 'Approve is off because you can’t review your own confirmation. Nothing is posted.'}
+          note={canDecide ? `Records ${name} and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.` : mine ? 'Approve is off because you can’t review your own confirmation. Nothing is posted.' : 'Nothing is posted.'}
           reference={references}
         />
       }
