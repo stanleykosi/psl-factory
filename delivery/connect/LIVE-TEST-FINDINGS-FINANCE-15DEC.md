@@ -187,3 +187,7 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - ✅ P17 fixed: the December hub's glance tiles keep their own buttons ("Check the ledger", "Remind HR", "Prepare the report", "View progress") while the asset register is missing.
 - ✅ P18/P19 fixed on work 18: step 1 shows "Chidi read November 2026 from QuickBooks on 17 Dec 18:00: 141 accounts, 53 entries, through 30 Nov 2026", with company, month, read time, accounts, entries, read-through and Complete. No QuickBooks lookup, no proof, no amount. Subtitle reads PSL · Organisation; badge WAITING; stuck reason in plain words.
 - P21: with no "verify ledger" permission (P20) the Confirm button is simply missing, with no word on why or who can. And the side panel still ends "This check was confirmed" though nothing is confirmed. Fix: show the button disabled with who may confirm; drop the stale line until a check exists. Held until P20 is decided, since the wording names who confirms.
+
+## Production re-test after #414 (19 Dec 12:00, Finance Lead)
+- ✅ P21: "Confirm November’s books" now shows disabled with a reason, and the side panel no longer says "confirmed" before any check exists.
+- P22: the Finance Lead still sees the button disabled, with "Only the Finance Lead can confirm the books." Why: the ledger readback works out can_observe from stored grants only, while the actions count the role too; #414 gave the permission through the role. Where: apps/core/factory_api/ledger.py detail(). What: use the same role-aware check (can). PR #415.
