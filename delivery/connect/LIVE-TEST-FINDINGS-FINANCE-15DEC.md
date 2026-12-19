@@ -166,3 +166,11 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - **P13 A new business value: "How long a confirmed check stays current"** (Ledger sources). The ledger rules require it, so it's PSL's to give or ours to propose.
 - **P14 Small things.** The month defaults to December though the books are read for November. The page header shows the raw workspace code "psl". "Gain on Sales of Asset" and "Staff Advance" show the bank/asset type wording as QuickBooks names them (fine).
 - Not saved: no Finance rule was saved on production during this test.
+
+## Production re-test after #412 (19 Dec, Finance Lead)
+- ✅ Hub: Ledger checks is no longer held for November or December ("Check the ledger" enabled). December's Schedules can start ("Draft the mapping"). November's Schedules needs that month's income detail rules (the saved rules are for December; "Use these maps for" offers November).
+- ✅ Chidi's November draft (149 accounts): 103 balance-sheet rows Company-wide; BaaS revenue share, POS device financing and BaaS expense → BaaS; IT services → IT Services; other income, investment income, gains and both taxes → Company level; 25 operating costs → Shared costs pool; 5 staff costs → Staff costs pool. Left for Finance: app build, app maintenance, implementation, cost of apps developed, cost of implementation, depreciation, amortisation.
+- ⚠️ Already saved on production before this re-test, by the Finance Lead account on 18 Dec 17:51 (not by us): Ledger sources v1 (a Finance treatment statement and 7 days current), Management accounts v1 for December (3 accounts), Income schedules v1 for December. To confirm who saved them and whether the treatment text is PSL's booking guide.
+- P15: Staff-related costs suggested as operating expenses: 13th month, productivity bonus, ITF, NHF, NSITF, group life assurance. PSL's BU sheet has an "Other staff cost" row. Fix: widen Chidi's staff words (engineering proposal).
+- P16: Depreciation and amortisation get no suggestion. PSL's BU sheet splits them with opex, so Chidi could suggest the Shared costs pool.
+- Still waiting, as expected: fixed asset register upload; payroll from HR; second Finance person for reviews.
