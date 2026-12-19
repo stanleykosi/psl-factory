@@ -281,12 +281,20 @@ def _facts(conversation, topic, category, *, focus=None):
 
 
 def _finance_rules(conversation, search=''):
+    from apps.core.workbench import granted
     from apps.finance import books_rules
-    home = chat_reports._home(conversation)
-    if not home:
-        raise PermissionDenied
-    case = chat_reports._workspace(conversation, home)
+    from apps.policy import organisation_rules
+    rule_set = organisation_rules.current_set(conversation.case.tenant, conversation.case.synthetic)
+    case = None
+    if rule_set is not None:
+        case = granted(conversation.actor, ['policy.read']).filter(pk=rule_set.home_id).first()
+    if case is None:
+        home = chat_reports._home(conversation)
+        if not home:
+            raise PermissionDenied
+        case = chat_reports._workspace(conversation, home)
     data = books_rules.read(conversation.actor, case)
+    home = str(case.pk)
     rows = data['maps']['rows']
     by_line = dict(sorted(Counter(r['line'] for r in rows).items()))
     result = {

@@ -367,8 +367,8 @@ def _names(actor, case, period):
 
 
 def read(actor, case):
-    from apps.core.read_observation import observe_reads
-    with observe_reads():
+    from apps.core.read_observation import observation_scope
+    with observation_scope():
         return _read(actor, case)
 
 
