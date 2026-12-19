@@ -466,7 +466,7 @@ function PoolsForm({ caseId, read, done }: { caseId: string; read: Read; done: D
     }}>
       <div className="fr-weights">
         {units.map((u) => (
-          <TextField key={u} label={`${u} (%)`} value={weights[u] ?? ''} onChange={(v) => setWeights((prev) => ({ ...prev, [u]: v }))}
+          <TextField key={u} label={`${u} (%)`} value={weights[u] ?? ''} onChange={(e) => setWeights((prev) => ({ ...prev, [u]: e.target.value }))}
             inputMode="decimal" placeholder="0" disabled={busy} />
         ))}
       </div>
