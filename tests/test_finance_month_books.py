@@ -237,15 +237,21 @@ class MonthBooksTests(TestCase):
         detail, = self.chidi('income_detail')
         rows = json.loads(detail.body)['rows']
         self.assertEqual([(r['amount'], r['source_accounts']) for r in rows], [('-600.00', ['sales']), ('-400.00', ['sales'])])   # October only
+        # a non-lead Finance member without finance.review cannot confirm the mapping
+        member_shown = item(self.hub(self.member), 'schedules')
+        self.assertEqual((member_shown['action']['kind'], member_shown['action']['label'], member_shown['action']['enabled']),
+                         ('confirm', 'Confirm the account mapping', False))
+        self.assertEqual(member_shown['action']['why'], 'Only the Finance Lead or a Finance reviewer named in the Finance rules confirms the mapping.')
+        self.assertEqual(self.post('schedules/confirm', user=self.member).status_code, 403)
+        self.assertTrue(month_books.unconfirmed(self.case, run))
+        # the Finance Lead confirms the drafted account mapping directly on the monthly reports page
         shown = item(self.hub(), 'schedules')
-        self.assertEqual((shown['action']['kind'], shown['action']['label'], shown['action']['enabled']), ('confirm', 'Confirm the account mapping', False))
+        self.assertEqual((shown['action']['kind'], shown['action']['label'], shown['action']['enabled']), ('confirm', 'Confirm the account mapping', True))
         self.assertIn({'state': 'finance', 'title': 'travel', 'text': 'Not mapped. Finance to confirm.'}, shown['needs']['items'])
         self.assertEqual(self.post('schedules/start').status_code, 422)
-        self.assertEqual(shown['action']['why'], 'Only a Finance reviewer named in the Finance rules confirms the mapping.')
-        self.assertEqual(self.post('schedules/confirm').status_code, 403)   # the mapping service's own review authority decides
-        self.assertTrue(month_books.unconfirmed(self.case, run))
-        # a Finance reviewer the Finance rules name confirms it through that same review
-        redrawn = month_books.confirm(self.f['reviewer'], self.case, PERIOD)
+        confirmed = self.post('schedules/confirm')
+        self.assertEqual(confirmed.status_code, 200, confirmed.content[:400])
+        redrawn = FinanceRun.objects.filter(kind='mapping', source=run.source).order_by('-pk').first()
         self.assertEqual(redrawn.source_id, run.source_id)
         self.assertFalse(month_books.unconfirmed(self.case, redrawn))
         ready = item(self.hub(), 'schedules')

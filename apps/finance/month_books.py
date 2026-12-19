@@ -398,6 +398,18 @@ def after_read(actor, case, period):
             event(actor, case, HELD, period=period, input=key, items=[], error=type(exc).__name__)
 
 
+def from_books(source):
+    """Whether this FinanceSource came from Chidi's stored QuickBooks month read."""
+    return source.batch.evidence.source.startswith(ORIGIN)
+
+
+def can_confirm(actor, case):
+    """Whether this actor may confirm the month's drafted account mapping (Finance Lead directly, or an authorised Finance reviewer)."""
+    from apps.identity.factory_access import finance_lead_membership
+    from apps.identity.services import can
+    return can(actor, case, 'finance.review') or bool(finance_lead_membership(actor, case))
+
+
 def unconfirmed(case, run):
     """The month's mapping still needs Finance to confirm its source (the mapping service's own source review)."""
     from . import analysis
@@ -406,20 +418,27 @@ def unconfirmed(case, run):
 
 def confirm(actor, case, period):
     """Finance confirms the account mapping through the mapping service's source review, then the mapping is drawn again on it."""
+    from contextlib import nullcontext
+    from apps.identity.factory_access import finance_lead_membership
+    from apps.identity.services import can, subject_actions
     from . import analysis
-    run = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').select_related('source').order_by('-pk')[:20]
+    run = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').select_related('source__batch__evidence').order_by('-pk')[:20]
                 if r.result.get('period') == period), None)
     if run is None:
         raise ValidationError(f'There is no account mapping for {month_label(period)} to confirm.')
     if not unconfirmed(case, run):
         return run
+    scope = (subject_actions(actor, case, ['finance.review'])
+             if not can(actor, case, 'finance.review') and finance_lead_membership(actor, case) and from_books(run.source)
+             else nullcontext())
     with transaction.atomic():
         who = actor.get_full_name() or actor.get_username()
         proof = add_evidence(actor, case.pk, 'finance_review', f'{who} confirmed the account mapping for {month_label(period)} on the monthly '
                              f'reports page, {timezone.localtime().strftime("%-d %b %Y %H:%M")}.', f'hub-confirm:{period}:{run.pk}')
         case.refresh_from_db(fields=['revision'])
-        analysis.review(actor, case.pk, 'source', run.source_id, 'Finance', 'approve', proof.pk,
-                        f'Account mapping for {month_label(period)} confirmed on the monthly reports page.', case.revision)
+        with scope:
+            analysis.review(actor, case.pk, 'source', run.source_id, 'Finance', 'approve', proof.pk,
+                            f'Account mapping for {month_label(period)} confirmed on the monthly reports page.', case.revision)
         case.refresh_from_db(fields=['revision'])
         return analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
 
