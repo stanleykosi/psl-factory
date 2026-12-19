@@ -13,6 +13,8 @@ team member PSL adds later is an extra hand; the Finance Lead still reviews and 
      payment's first check (`psl_cash_first_reported_amount_lot_guard`) when the decision records `self_review` (the
      services add it only when the different-person rule would otherwise refuse her);
    - a ledger resolution (`psl_factory_ledger_resolution_current`) when its configured reviewer is the current Finance Lead.
+   - an asset line's completion (`psl_factory_identity`), which also accepted only a stored `ppe.review` grant for the
+     schedule and register reviewers: the current Finance Lead now passes through her role.
    Everyone else is still refused by the same clause.
 """
 from importlib import import_module
@@ -78,6 +80,10 @@ REWRITES = (
      "AND (s.actor_id<>v.actor_id OR rule->'allow_preparer_review'='true'::jsonb));",
      "AND (s.actor_id<>v.actor_id OR rule->'allow_preparer_review'='true'::jsonb"
      " OR psl_finance_lead_self_review(v.case_id,v.actor_id,v.authority)));"),
+    ('psl_factory_identity()',
+     "g.case_id=NEW.case_id AND g.action='ppe.review' AND g.active)))",
+     "g.case_id=NEW.case_id AND g.action='ppe.review' AND g.active)"
+     " AND NOT psl_finance_lead_current(NEW.case_id,reviewer.id)))"),
     ('psl_cash_first_reported_amount_lot_guard()',
      "OR (NEW.actor_id=base.actor_id AND COALESCE(recorder->>'allow_reporter_verify','false')<>'true')",
      "OR (NEW.actor_id=base.actor_id AND COALESCE(recorder->>'allow_reporter_verify','false')<>'true'"
