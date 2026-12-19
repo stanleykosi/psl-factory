@@ -368,7 +368,7 @@ class DialogueChatTests(TestCase):
             defaults={'home': self.case, 'actor': self.lead, 'applier': self.lead})
         self.assertTrue(chat_dialogue.freeform(
             self.chat, 'reports', '', {},
-            'What are PSL’s current Business Unit split rules and how does the Salary % vs Headcount % switch work?'))
+            'What are PSL’s current Business Unit split rules for Shared Services, OPEX, and Other Staff Cost, and how does the Salary % vs Headcount % switch work?'))
         self.assertTrue(chat_dialogue.freeform(
             self.chat, 'books', '', {},
             'Are Share Capital and Share Premium classified under Liabilities or Equity in our mapped accounts?'))
