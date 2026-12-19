@@ -364,7 +364,7 @@ class DialogueChatTests(TestCase):
     def test_finance_rules_tool_reads_live_setup_and_routes_split_questions_to_dialogue(self, _today):
         from apps.policy.models import OrganisationRuleSet
         OrganisationRuleSet.objects.get_or_create(
-            tenant=self.case.tenant, synthetic=self.case.synthetic, defaults={'home': self.case})
+            tenant=self.case.tenant, synthetic=self.case.synthetic, defaults={'home': self.case, 'actor': self.lead})
         self.assertTrue(chat_dialogue.freeform(
             self.chat, 'reports', '', {},
             'What are PSL’s current Business Unit split rules and how does the Salary % vs Headcount % switch work?'))
