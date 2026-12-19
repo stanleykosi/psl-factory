@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PSL organogram</title>
+<meta name="claude:search" content="An organisation chart of Product Studio Limited built from its staff list: the Managing Director, the Chief Technical Officer and fifteen departments with their heads, headcounts and job roles. A second view shows which business-line team each department's people work in, and a note compares the business lines named in three PSL sources.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100,500;100,700;125,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#EEF0ED,#14181a);--card:light-dark(#FFFFFF,#1d2225);--ink:light-dark(#1F2427,#e9ecea);--muted:light-dark(#4A5357,#a9b2b5);--rule:light-dark(#D5D9D3,#343b3f);--signal:#C8401C;--stint:light-dark(#FBE3D9,#3b2219);--sink:light-dark(#9A2F10,#f3b59d);--wait:light-dark(#8A5A00,#e8c27a);--wtint:light-dark(#FFF1D6,#33290f);--act:light-dark(#2459D6,#8fb0f5);--atint:light-dark(#E9EEFB,#1c2742)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;font-stretch:125%;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.4vw,48px)}h2{font-size:24px;margin-bottom:6px}
+main{max-width:1240px;margin:0 auto;padding:28px 20px 56px}
+p{margin:0}.lede{color:var(--muted);max-width:70ch;margin-top:10px}
+.scroll{overflow-x:auto}
+section{margin-top:40px}
+.facts{display:flex;flex-wrap:wrap;gap:0;margin-top:18px;border-top:2px solid var(--ink);border-bottom:1px solid var(--rule)}
+.facts div{padding:10px 22px 10px 0;margin-right:22px}
+.facts b{display:block;font-family:Archivo,sans-serif;font-stretch:125%;font-size:28px;line-height:1.1}
+.facts span{color:var(--muted);font-size:13px}
+/* tree */
+.tree{background:var(--card);border:1px solid var(--rule);padding:24px 18px 28px;margin-top:22px}
+.top{display:flex;justify-content:center;gap:18px;flex-wrap:wrap;position:relative}
+.node{background:var(--card);border:2px solid var(--ink);padding:10px 14px;min-width:190px;text-align:center}
+.node.lead{background:#1F2427;color:#fff;border-color:#1F2427}
+:root[data-theme=dark] .node.lead{background:#C8401C;border-color:#C8401C}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .node.lead{background:#C8401C;border-color:#C8401C}}
+.node.lead small{color:#cfd5d2}
+.node strong{display:block;font-family:Archivo,sans-serif;font-stretch:125%;font-size:15px}
+.node small{display:block;color:var(--muted);font-size:13px}
+.stem{width:2px;height:22px;background:var(--ink);margin:0 auto}
+.dash{border-left:2px dashed var(--muted);height:22px;width:0;margin:0 auto}
+.bar{height:2px;background:var(--ink);margin:0 4%}
+.groups{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:22px;margin-top:0}
+.group{padding-top:14px;border-top:2px solid var(--ink)}
+.group h3{font-size:14px;letter-spacing:0;margin-bottom:10px}
+.group h3 span{font-family:"IBM Plex Sans",sans-serif;font-weight:500;font-stretch:100%;color:var(--muted);font-size:13px}
+.depts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.dept{border:1px solid var(--rule);background:var(--card);padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.dept .n{font-family:Archivo,sans-serif;font-stretch:125%;font-weight:800;font-size:24px;line-height:1}
+.dept .name{font-weight:600;font-size:14px;line-height:1.25}
+.dept .head{font-size:13px;color:var(--muted)}
+.dept .head.none{color:var(--wait)}
+.dept .roles{font-size:12.5px;color:var(--muted);margin-top:4px;line-height:1.35}
+.note{margin-top:16px;font-size:13.5px;color:var(--muted);max-width:90ch}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;background:var(--wtint);color:var(--wait)}
+/* matrix */
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+thead th{border-bottom:2px solid var(--ink);font-size:13px;color:var(--muted);font-weight:600}
+td .cell{display:inline-block;min-width:34px;padding:2px 6px}
+tfoot td{font-weight:700;border-top:2px solid var(--ink);border-bottom:0}
+/* compare */
+.cmp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.src{background:var(--card);border:1px solid var(--rule);padding:14px 16px}
+.src h3{font-size:15px;margin-bottom:4px}
+.src p.from{font-size:13px;color:var(--muted);margin-bottom:10px}
+.src ul{margin:0;padding:0;list-style:none}
+.src li{padding:6px 0;border-top:1px solid var(--rule);display:flex;justify-content:space-between;gap:10px}
+.src li em{font-style:normal;color:var(--muted);font-size:13px}
+.src li.odd b{color:var(--sink)}
+.ask{margin-top:14px;background:var(--stint);color:var(--sink);padding:12px 14px;font-size:14.5px}
+.ask b{color:var(--sink)}
+@media(max-width:900px){.groups{grid-template-columns:minmax(0,1fr)}.cmp{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.node{min-width:0;width:100%}.facts div{padding-right:14px;margin-right:14px}.facts b{font-size:22px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Product Studio Limited: 127 people in 15 departments</h1>
+  <p class="lede">Drawn from the staff sheet in BU Financials 2026 (four people marked Exited are left out). The sheet records each person's department, team and role, but not who reports to whom, so the grouping of departments under the Managing Director and the CTO below is a proposal for PSL to confirm.</p>
+
+  <div class="facts" id="facts"></div>
+
+  <div class="tree" role="img" aria-label="Organisation chart: the Managing Director at the top, the Chief Technical Officer beside, and fifteen departments in two groups beneath.">
+    <div class="top">
+      <div class="node lead"><strong>Managing Director</strong><small>Olayinka Olalere</small></div>
+    </div>
+    <div class="stem"></div>
+    <div class="top">
+      <div class="node"><strong>Chief Technical Officer</strong><small>Victor Nwaka</small></div>
+      <div class="node"><strong>Executive Office</strong><small>MD, CTO and 1 driver</small></div>
+    </div>
+    <div class="stem"></div>
+    <div class="bar"></div>
+    <div class="groups" id="groups"></div>
+    <p class="note"><span class="tag">PSL to confirm</span> Which departments report to the CTO and which to the Managing Director. The grouping into "build and run" and "business and support" is ours, made from the department names. Departments with no lead role in the sheet show "Head not recorded".</p>
+  </div>
+
+  <section>
+    <h2>Most people work across business lines, not inside one</h2>
+    <p class="lede">The staff sheet's "Team" column is the business line a person works for. Engineering alone splits 22 Bank, 21 SaaS and 9 BaaS, which matches the operating model: department and assignment are separate.</p>
+    <div class="scroll" style="margin-top:14px"><table id="matrix"></table></div>
+  </section>
+
+  <section>
+    <h2>Three sources name the business lines differently</h2>
+    <p class="lede">This matters for the Business-unit report and Setup › Business units, which list SaaS, BaaS and subscriptions today.</p>
+    <div class="cmp" id="cmp"></div>
+    <div class="ask"><b>For PSL to confirm:</b> is "Bank" (34 people, its own column in the BU report) a fifth business line, part of SaaS, or Security &amp; Control under another name? And is "IT Services" in the reports the same as "IT Operations"? Product subscriptions belong under SaaS in the operating model, not as a unit of their own.</div>
+  </section>
+</main>
+<script>
+{
+const D={
+"Engineering":{n:52,g:"b",t:{Bank:22,SaaS:21,BaaS:9},h:"",r:"21 backend, 10 frontend, 6 mobile, 2 lead mobile, 5 QA, 4 full stack, 1 Java, 3 interns"},
+"Design":{n:10,g:"b",t:{SaaS:7,Bank:2,BaaS:1},h:"",r:"6 product designers, 4 interns"},
+"Project Management":{n:10,g:"b",t:{Bank:5,SaaS:4,BaaS:1},h:"",r:"10 project managers"},
+"Products":{n:9,g:"b",t:{SaaS:5,BaaS:4},h:"",r:"9 product managers"},
+"Application Support":{n:9,g:"b",t:{BaaS:4,Bank:3,SaaS:1,General:1},h:"",r:"7 support officers, 2 interns"},
+"Information Technology":{n:8,g:"b",t:{"IT Operations":8},h:"Gabriel Awodipe, Team Lead",r:"3 helpdesk and network, 2 IT specialists, 2 interns"},
+"Infrastructure":{n:4,g:"b",t:{General:3,BaaS:1},h:"",r:"2 DevOps engineers, 1 infrastructure officer, 1 platforms consultant"},
+"Data":{n:3,g:"b",t:{BaaS:1,Bank:1,General:1},h:"",r:"Data analyst, data engineer, database administrator"},
+"Control and Security":{n:2,g:"b",t:{General:2},h:"George Okey, Lead",r:"Lead IT security, security consultant"},
+"Finance":{n:4,g:"s",t:{General:3,BaaS:1},h:"Victoria Faloye, Team Lead",r:"2 finance associates, 1 reconciliation analyst"},
+"Human Resources and Administration":{n:3,g:"s",t:{General:3},h:"Efemena Ovie, Lead",r:"HR officer, HR and admin officer"},
+"Marketing and Corporate Communications":{n:3,g:"s",t:{General:3},h:"",r:"Brand strategist, web master, graphic designer"},
+"Sales":{n:1,g:"s",t:{General:1},h:"Michael Owoade, Sales Manager",r:"Sales manager"},
+"Strategy":{n:1,g:"s",t:{General:1},h:"",r:"Strategy analyst"},
+"No department recorded":{n:5,g:"s",t:{SaaS:4,General:1},h:"",r:"5 contract staff with no role recorded"},
+"Executive Office":{n:3,g:"x",t:{General:2,Bank:1},h:"Managing Director",r:"Managing Director, CTO, driver"}
+};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const names=Object.keys(D);
+const facts=[["127","current staff"],["85","full time"],["31","on contract"],["11","interns"],["52","in Engineering"]];
+document.getElementById('facts').innerHTML=facts.map(([b,s])=>`<div><b>${b}</b><span>${s}</span></div>`).join('');
+const card=k=>{const d=D[k];return `<div class="dept"><span class="n">${d.n}</span><span class="name">${esc(k)}</span><span class="head ${d.h?'':'none'}">${d.h?esc(d.h):'Head not recorded'}</span><span class="roles">${esc(d.r)}</span></div>`};
+const grp=(g,title,sub)=>{const ks=names.filter(k=>D[k].g===g);const tot=ks.reduce((a,k)=>a+D[k].n,0);return `<div class="group"><h3>${title} <span>${tot} people · ${sub}</span></h3><div class="depts">${ks.map(card).join('')}</div></div>`};
+document.getElementById('groups').innerHTML=grp('b','Build and run','likely under the CTO, to confirm')+grp('s','Business and support','likely under the Managing Director, to confirm');
+const T=["SaaS","Bank","BaaS","IT Operations","General"];
+const tot=Object.fromEntries(T.map(t=>[t,names.reduce((a,k)=>a+(D[k].t[t]||0),0)]));
+const shade=v=>v?`background:color-mix(in srgb,var(--act) ${Math.min(80,10+v*3)}%,transparent);${v>=12?'color:#fff;':''}`:'';
+document.getElementById('matrix').innerHTML=`<thead><tr><th>Department</th>${T.map(t=>`<th>${t}</th>`).join('')}<th>Total</th></tr></thead><tbody>${names.map(k=>`<tr><td>${esc(k)}</td>${T.map(t=>`<td><span class="cell" style="${shade(D[k].t[t]||0)}">${D[k].t[t]||''}</span></td>`).join('')}<td><b>${D[k].n}</b></td></tr>`).join('')}</tbody><tfoot><tr><td>All departments</td>${T.map(t=>`<td>${tot[t]}</td>`).join('')}<td>127</td></tr></tfoot>`;
+const S=[
+ {h:"Operating model",f:"PSL Factory Business Structure, 7 Dec 2026",l:[["BaaS",""],["SaaS","incl. product subscriptions"],["IT Operations",""],["Security & Control",""]]},
+ {h:"Management accounts and BU report",f:"BU sheets, Jan to Apr 2026",l:[["BAAS",""],["SAAS",""],["IT SERVICES",""],["BANK","not in the operating model",1]]},
+ {h:"Staff sheet teams",f:"Team column, BU Financials 2026",l:[["SaaS","42 people"],["Bank","34 people",1],["BaaS","22 people"],["IT Operations","8 people"],["General","21 people, shared"]]}
+];
+document.getElementById('cmp').innerHTML=S.map(s=>`<div class="src"><h3>${esc(s.h)}</h3><p class="from">${esc(s.f)}</p><ul>${s.l.map(([a,b,o])=>`<li class="${o?'odd':''}"><b>${esc(a)}</b><em>${esc(b)}</em></li>`).join('')}</ul></div>`).join('');
+}
+</script>
+</body>
+</html>
