@@ -454,9 +454,11 @@ class TolaDialogueTests(TestCase):
 
     def test_tola_mid_flow_switch_focus_upload_escape_and_recall(self):
         # 1. Start bid intake (enters upload_waiting state with Cancel chip)
-        bid_turn = self._ask('I want to log a new received bid from Zenith Bank for a Core Banking upgrade')
+        bid_turn = self._ask('Log a received bid for Zenith Bank')
         self.assertEqual(bid_turn.status, 'answered')
         self.assertEqual(bid_turn.operation['tool'], 'lines')
+        self.assertTrue(bid_turn.operation['state'].get('upload_waiting'))
+        self.assertIn('Cancel', bid_turn.operation['result']['suggestions'])
         # 2. Switch focus mid-flow cleanly drops the bid form and answers the new question
         with patch('adapters.openrouter.chat_step', side_effect=[
                 call('workflow', process='P09'),
