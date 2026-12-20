@@ -29952,13 +29952,15 @@ export interface operations {
                             file: {
                                 name: string;
                                 /** @enum {string} */
-                                format: "csv" | "xlsx";
+                                format: "csv" | "xlsx" | "quickbooks";
                                 rows: number;
                                 fingerprint: string;
                                 by: string;
                                 /** Format: date-time */
                                 at: string;
                             };
+                            /** @enum {string} */
+                            source: "quickbooks" | "upload";
                             company: string;
                             period: string;
                             basis: string | null;

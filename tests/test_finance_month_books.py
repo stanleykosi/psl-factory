@@ -307,6 +307,25 @@ class MonthBooksTests(TestCase):
         tracking = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
         self.assertEqual(tracking['current_station'], 'trial', tracking['next_step'])
         self.assertEqual([s['status'] for s in tracking['stations'][:2]], ['done', 'done'])
+        # 20 Dec 2026: the trial balance station opens with the trial balance Chidi read from QuickBooks for the month (accrual basis,
+        # checked against QuickBooks' total line when read); accepting it records it as the file. The bank account has no closing
+        # balance in the read, so it is not in the month's trial balance.
+        later = self.client.get(f'/api/v1/work/{work.pk}/ledger-stations').json()
+        trial = later['trial']
+        self.assertEqual((trial['source'], trial['file']['by'], trial['file']['format'], trial['file']['rows'], trial['basis'],
+                          trial['accepted_rows'], trial['left_out'], trial['suspects'], trial['held']),
+                         ('quickbooks', 'Chidi', 'quickbooks', 4, 'Accrual', 4, [], [], None))
+        self.assertEqual(trial['totals'], {side: {'file': '1000.00', 'chidi': '1000.00', 'difference': '0.00'} for side in ('debit', 'credit')})
+        self.assertTrue(later['viewer']['can_prepare'])
+        accept = {'action': 'accept', 'expected_revision': later['expected_revision'], 'case_revision': later['case_revision']}
+        accepted = self.client.post(f'/api/v1/work/{work.pk}/ledger-stations', accept, content_type='application/json')
+        self.assertEqual(accepted.status_code, 201, accepted.content[:400])
+        kept = self.client.get(f'/api/v1/work/{work.pk}/ledger-stations').json()['trial']
+        self.assertEqual((kept['source'], kept['file']['by'], kept['file']['rows'], kept['file']['fingerprint'], kept['basis'], kept['left_out']),
+                         ('quickbooks', 'Chidi', 4, trial['file']['fingerprint'], 'Accrual', []))
+        self.assertIsNotNone(kept['accepted'])
+        tracking = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
+        self.assertEqual(tracking['current_station'], 'units', tracking['next_step'])
 
     def test_a_finance_member_who_confirmed_the_month_still_cannot_review_it(self):
         """Only the Finance Lead may review her own work: anyone else who confirmed, even when named as a reviewer, is held by

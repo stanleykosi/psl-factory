@@ -1,5 +1,14 @@
 # Build progress log
 
+## 20 December 2026 · The trial balance step starts from Chidi's QuickBooks read (API 1.150.0)
+
+Branch `fix/trial-balance-from-quickbooks`. Design engineer's decision (20 Dec): when Chidi has read the month from QuickBooks, the ledger line's Trial balance step opens already filled from that read; Finance checks it and accepts it. Upload stays as the fallback for a month Chidi could not read.
+
+- **Where the figures come from:** the reference check's lineage names Chidi's stored copy of the month read (`month_books.month_reading`). Every account with a closing balance becomes a row with its debit or credit (QuickBooks' signed closing: positive is a debit), then QuickBooks' total line. QuickBooks reports it on the accrual basis (the adapter asks for accrual and refuses any other), and the adapter checked the accounts against QuickBooks' own total when reading. An account without a closing balance is not in the month's trial balance and is left out, never read as 0. A read made before the month ended is not offered.
+- **Reading and accepting:** `GET /work/{id}/ledger-stations` returns the trial balance with `source: quickbooks`, `basis: Accrual`, read by Chidi at the read's time, before anyone has accepted it. `accept` records it as the trial balance file (evidence `ledger_trial_balance`, format `quickbooks`, with the read's id and time) and the acceptance in one step. Uploads read as before with `source: upload`.
+- **Page:** "Chidi read this month's trial balance from QuickBooks…", the accounts, QuickBooks' totals against Chidi's sum, the accrual basis (no longer "PSL to confirm" for a QuickBooks read), and Accept. "Upload an export instead" opens the upload form with "Back to Chidi's read". If the read did not balance, Accept stays off and the page says to read the month again or upload an export.
+- **Tests:** `tests.test_finance_month_books` (the Finance Lead's path goes on from the approved check: the step shows Chidi's 4 accounts, debits and credits 1,000.00 each, accrual, accepted, and the line moves to Business units), `tests.test_ledger_stations` (uploads unchanged), `tests.test_line_stations`, `tests.test_factory_api.ContractTests`; frontend `ledger-later-stations` (3 new) and `ledger-stations`, `tsc`, eslint.
+
 ## 20 December 2026 · A finished ledger check reads as finished, and Reviewed against names each decision (API 1.149.0)
 
 Branch `fix/ledger-after-approval`. Found on production after the Finance Lead approved November's check (work 18, P28 and P26 in `delivery/connect/LIVE-TEST-FINDINGS-FINANCE-15DEC.md`).

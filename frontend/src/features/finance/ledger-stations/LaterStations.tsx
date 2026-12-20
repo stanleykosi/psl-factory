@@ -61,8 +61,8 @@ const upload = (label: string, csv: ReturnType<typeof useCsv>) => (
   </div>
 );
 
-const KIND = { csv: 'CSV', xlsx: 'Excel' } as const;
-const KEPT = { csv: 'kept unchanged', xlsx: 'first sheet kept as Chidi read it' } as const;
+const KIND = { csv: 'CSV', xlsx: 'Excel', quickbooks: 'QuickBooks' } as const;
+const KEPT = { csv: 'kept unchanged', xlsx: 'first sheet kept as Chidi read it', quickbooks: 'read from QuickBooks by Chidi' } as const;
 
 export function LaterStations(props: LineActionsProps<Read>) {
   const { readback: r, ctx, commands, reload, onAccessLost } = props;
@@ -136,12 +136,15 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
         action={press(send, cmd(IDS.add), 'Add the trial balance', held, { ...csv.fields(), company: company.trim(), period })}
         problem={<Problem text={problem} />}
         note={`Records ${name} and the time. Nothing is posted to QuickBooks.`}
-        back={replacing ? <Button kind="text" onClick={() => setReplacing(false)}>Back to the extract</Button> : null}
+        back={replacing ? <Button kind="text" onClick={() => setReplacing(false)}>{t?.source === 'quickbooks' ? 'Back to Chidi’s read' : 'Back to the extract'}</Button> : null}
         reference={reference}
       />,
     );
   }
-  const different = t.totals.debit.difference !== '0.00' || t.totals.credit.difference !== '0.00';
+  // 20 Dec 2026: when the reference check was Chidi's whole-month QuickBooks read, the station opens with the trial balance from that
+  // read (every account's debit or credit, accrual basis). The person checks it and accepts it; an upload is only the fallback.
+  const qb = t.source === 'quickbooks';
+  const different = t.totals.debit.difference !== '0.00' || t.totals.credit.difference !== '0.00' || (qb && t.held !== null);
   const done = t.accepted !== null;
   const acceptCommand = cmd(IDS.accept);
   const held = !can ? 'Only the Finance preparer can accept the extract.' : t.held;
@@ -150,58 +153,88 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
     if (command) void send.run(command, row === null ? {} : { row });
   };
   const lines: ReceiptLine[] = [
-    line('rows', 'Accounts accepted', `${t.accepted_rows} of ${t.file.rows}`),
+    line('rows', qb ? 'Accounts' : 'Accounts accepted', qb ? `${t.accepted_rows}` : `${t.accepted_rows} of ${t.file.rows}`),
     line('debit', 'Debits', naira(t.totals.debit.file, NOT_RECORDED)),
     line('credit', 'Credits', naira(t.totals.credit.file, NOT_RECORDED)),
     line('diff', different ? 'Debits difference' : 'Difference', differenceWords(t.totals.debit.difference === '0.00' ? t.totals.credit.difference : t.totals.debit.difference), true),
-    line('file', 'Original file', KEPT[t.file.format].replace(/^./, (c) => c.toUpperCase())),
+    line('file', qb ? 'Source' : 'Original file', KEPT[t.file.format].replace(/^./, (c) => c.toUpperCase())),
   ];
   return layout(
     'Trial balance',
     different ? 'Chidi’s read of the trial balance · totals don’t agree' : 'Chidi’s read of the trial balance',
     done ? <Tag tone="done">ACCEPTED</Tag> : different ? <Tag tone="waiting">DIFFERENCE SHOWN</Tag> : <Tag tone="person">DRAFT</Tag>,
     <>
-      <Plain>
-        {t.file.by} added {t.file.name}. Chidi read all {t.file.rows} rows{t.file.format === 'csv' ? ' and kept the original file unchanged' : ' of the first sheet and kept its fingerprint'}. Check it, then accept it.
-      </Plain>
-      <FieldRow label="File" why="Its fingerprint is recorded so a later change would show. A CSV is kept exactly as supplied; for an Excel file Chidi keeps what it read from the first sheet.">
-        <RowText label="File">{t.file.name} · {KIND[t.file.format]} · {t.file.rows} rows · fingerprint {t.file.fingerprint.slice(0, 12)}</RowText>
-        {can && !done && <Button kind="text" onClick={() => setReplacing(true)}>Replace</Button>}
-      </FieldRow>
-      <ColHead title="Company and period" note="Told to Chidi, not read from the file" />
-      <FieldRow label="Exported from QuickBooks" why={`The file doesn’t say when it was exported. This is when ${t.file.by} added it.`}><RowText label="Exported from QuickBooks">{when(t.file.at)}</RowText></FieldRow>
-      <FieldRow label="Company" why="The file doesn’t say. The person who added it told Chidi."><RowText label="Company">{t.company}</RowText></FieldRow>
-      <FieldRow label="Period" why="The file doesn’t say. The person who added it told Chidi."><RowText label="Period">{t.period}</RowText></FieldRow>
-      <FieldRow label="Accounting basis" why={BASIS_WHY} note={PSL}><RowText label="Accounting basis">{NOT_RECORDED}</RowText></FieldRow>
-      <ColHead title="The rows" note={`${t.file.rows} rows in the file`} />
-      <FieldRow label="Accounts accepted" why="Rows with an account number and an amount. Everything else is left out below, with its reason."><RowText label="Accounts accepted">{t.accepted_rows} of {t.file.rows} rows</RowText></FieldRow>
+      {qb ? (
+        <Plain>Chidi read this month’s trial balance from QuickBooks on {when(t.file.at)}: {t.file.rows} accounts, each with its debit or credit. Nobody had to export a file. Check it, then accept it.</Plain>
+      ) : (
+        <Plain>
+          {t.file.by} added {t.file.name}. Chidi read all {t.file.rows} rows{t.file.format === 'csv' ? ' and kept the original file unchanged' : ' of the first sheet and kept its fingerprint'}. Check it, then accept it.
+        </Plain>
+      )}
+      {qb ? (
+        <FieldRow label="Read from QuickBooks" why="Chidi keeps QuickBooks’ figures exactly as read and records their fingerprint, so a later change would show. Upload an export only if this read is wrong.">
+          <RowText label="Read from QuickBooks">{t.file.name} · {t.file.rows} accounts · fingerprint {t.file.fingerprint.slice(0, 12)}</RowText>
+          {can && !done && <Button kind="text" onClick={() => setReplacing(true)}>Upload an export instead</Button>}
+        </FieldRow>
+      ) : (
+        <FieldRow label="File" why="Its fingerprint is recorded so a later change would show. A CSV is kept exactly as supplied; for an Excel file Chidi keeps what it read from the first sheet.">
+          <RowText label="File">{t.file.name} · {KIND[t.file.format]} · {t.file.rows} rows · fingerprint {t.file.fingerprint.slice(0, 12)}</RowText>
+          {can && !done && <Button kind="text" onClick={() => setReplacing(true)}>Replace</Button>}
+        </FieldRow>
+      )}
+      <ColHead title="Company and period" note={qb ? 'From Chidi’s QuickBooks read' : 'Told to Chidi, not read from the file'} />
+      {qb ? (
+        <>
+          <FieldRow label="Read from QuickBooks" why="When Chidi read the month from QuickBooks."><RowText label="Read on">{when(t.file.at)}</RowText></FieldRow>
+          <FieldRow label="Company" why="The company this workspace’s QuickBooks connection reads."><RowText label="Company">{t.company}</RowText></FieldRow>
+          <FieldRow label="Period" why="The month Chidi read."><RowText label="Period">{t.period}</RowText></FieldRow>
+        </>
+      ) : (
+        <>
+          <FieldRow label="Exported from QuickBooks" why={`The file doesn’t say when it was exported. This is when ${t.file.by} added it.`}><RowText label="Exported from QuickBooks">{when(t.file.at)}</RowText></FieldRow>
+          <FieldRow label="Company" why="The file doesn’t say. The person who added it told Chidi."><RowText label="Company">{t.company}</RowText></FieldRow>
+          <FieldRow label="Period" why="The file doesn’t say. The person who added it told Chidi."><RowText label="Period">{t.period}</RowText></FieldRow>
+        </>
+      )}
+      {t.basis ? (
+        <FieldRow label="Accounting basis" why="QuickBooks reported this trial balance on the accrual basis. Chidi asks QuickBooks for accrual and refuses any other."><RowText label="Accounting basis">{t.basis}</RowText></FieldRow>
+      ) : (
+        <FieldRow label="Accounting basis" why={BASIS_WHY} note={PSL}><RowText label="Accounting basis">{NOT_RECORDED}</RowText></FieldRow>
+      )}
+      <ColHead title={qb ? 'The accounts' : 'The rows'} note={qb ? `${t.file.rows} accounts in QuickBooks` : `${t.file.rows} rows in the file`} />
+      {qb ? (
+        <FieldRow label="Accounts" why="Every account with a balance at the end of the month. An account with no balance isn’t in the trial balance."><RowText label="Accounts">{t.accepted_rows} accounts</RowText></FieldRow>
+      ) : (
+        <FieldRow label="Accounts accepted" why="Rows with an account number and an amount. Everything else is left out below, with its reason."><RowText label="Accounts accepted">{t.accepted_rows} of {t.file.rows} rows</RowText></FieldRow>
+      )}
       {t.left_out.map((l) => (
         <FieldRow key={l.row} label={`Row ${l.row}`} why="Chidi left this row out of its sum and says why. Nothing was changed in the file."><RowText label={`Row ${l.row}`}>{l.why}</RowText></FieldRow>
       ))}
-      <ColHead title="Totals" note="The file’s own totals against Chidi’s sum" />
+      <ColHead title="Totals" note={qb ? 'QuickBooks’ own totals against Chidi’s sum' : 'The file’s own totals against Chidi’s sum'} />
       {(['debit', 'credit'] as const).map((side) => (
-        <FieldRow key={side} label={side === 'debit' ? 'Debits' : 'Credits'} why="The total line in the file, and what Chidi added up from the accepted rows.">
+        <FieldRow key={side} label={side === 'debit' ? 'Debits' : 'Credits'} why={qb ? 'QuickBooks’ total line, checked when Chidi read it, and what Chidi added up from the accounts.' : 'The total line in the file, and what Chidi added up from the accepted rows.'}>
           <RowText label={side === 'debit' ? 'Debits' : 'Credits'}>
-            In the file {naira(t.totals[side].file, NOT_RECORDED)} · Chidi added up {naira(t.totals[side].chidi, NOT_RECORDED)} · Difference {differenceWords(t.totals[side].difference)}
+            {qb ? 'In QuickBooks' : 'In the file'} {naira(t.totals[side].file, NOT_RECORDED)} · Chidi added up {naira(t.totals[side].chidi, NOT_RECORDED)} · Difference {differenceWords(t.totals[side].difference)}
           </RowText>
         </FieldRow>
       ))}
-      {different && <Where t={t} can={can && !done} decide={decide} />}
-      <p className="st-foot">Chidi can read and add up the file. Accepting it as the source for the accounts is your decision. Nothing goes to QuickBooks.</p>
+      {different && !qb && <Where t={t} can={can && !done} decide={decide} />}
+      {different && qb && !done && <Callout kind="warning">{t.held} Read the month again from the monthly reports page, or upload an export instead.</Callout>}
+      <p className="st-foot">{qb ? 'Chidi read and added up QuickBooks’ figures. Accepting them as the source for the accounts is your decision. Nothing goes to QuickBooks.' : 'Chidi can read and add up the file. Accepting it as the source for the accounts is your decision. Nothing goes to QuickBooks.'}</p>
     </>,
     <Receipt
       title="Trial balance · updates as you change"
       card={phone}
       lines={lines}
       action={done ? undefined : press(send, acceptCommand, 'Accept this extract', held)}
-      more={done || !different || !can ? [] : [press(send, cmd(IDS.newExport), 'Ask for a new export', null, {}, 'secondary')!].filter(Boolean)}
+      more={done || !different || !can || qb ? [] : [press(send, cmd(IDS.newExport), 'Ask for a new export', null, {}, 'secondary')!].filter(Boolean)}
       problem={<Problem text={problem} />}
-      note={done ? `Accepted by ${t.accepted?.by} · ${when(t.accepted?.at)}.` : `Records ${name} and the time. Keeps the original file unchanged. Nothing is posted to QuickBooks.`}
+      note={done ? `Accepted by ${t.accepted?.by} · ${when(t.accepted?.at)}.` : `Records ${name} and the time. ${qb ? 'Keeps Chidi’s read unchanged.' : 'Keeps the original file unchanged.'} Nothing is posted to QuickBooks.`}
       reference={reference}
     >
       <div className="lg-confirm">
-        <span className="lg-confirm__tag">{PSL} · 2</span>
-        <p>Accounting basis. Not in the file. Not guessed.</p>
+        <span className="lg-confirm__tag">{PSL} · {t.basis ? 1 : 2}</span>
+        {!t.basis && <p>Accounting basis. Not in the file. Not guessed.</p>}
         <p>Who may accept a source, and any allowed difference. No limit is set.</p>
       </div>
     </Receipt>,
