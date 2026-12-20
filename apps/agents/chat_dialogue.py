@@ -306,6 +306,10 @@ def freeform(conversation, name, active, state, question):
     # dialogue with the finance_rules tool, even when they mention "staff cost".
     if (name in ('books', 'reports') and not state.get('attachments') and not state.get('asking')
             and state.get('stage') not in ('note', 'confirm')
+            and qb.has(r'month[- ]end close|close checklist|close readiness|all (?:four|4) (?:monthly )?reports?', q)):
+        return True
+    if (name in ('books', 'reports') and not state.get('attachments') and not state.get('asking')
+            and state.get('stage') not in ('note', 'confirm')
             and not qb.has(r'confirm|submit|approve|return for correction|publish|sign off|generate|prepare|download|export|create|run|start', q)
             and qb.has(r'split rules?|allocation (?:rules?|weights?|methods?)|business unit (?:splits?|rules?)|salary\s*%.*headcount|headcount.*salary\s*%|mapped accounts?|classified|classification|share capital|share premium|finance rules?', q)):
         return True

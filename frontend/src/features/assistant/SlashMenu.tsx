@@ -38,7 +38,7 @@ export const SLASH_COMMANDS: Record<AgentName, SlashCommand[]> = {
     { command: '/closure', label: 'Start project closure', hint: 'Open final project closure and archive checks', prompt: 'Start project closure' },
   ],
   chidi: [
-    { command: '/close', label: 'Month-end close checklist', hint: 'Check all 4 monthly reports (Accounts, BU, Receivables, Forecast) & list missing inputs', prompt: 'Run a month-end close checklist for the current month across Management Accounts, Business Unit Financials, Receivables, and Cash Forecast. Show a table of what is ready, what inputs are missing, and what I can upload here.' },
+    { command: '/close', label: 'Month-end close checklist', hint: 'Check all 4 monthly reports (Accounts, BU, Receivables, Forecast) & list missing inputs', prompt: 'Show a month-end close readiness checklist for the current month across Management Accounts, Business Unit Financials, Receivables, and Cash Forecast in a table, listing what is ready and what inputs are still missing.' },
     { command: '/work', label: 'My Finance queue', hint: 'See your pending approvals, waits, exceptions, and report gaps', prompt: 'What do I have left to do?' },
     { command: '/books', label: 'Accounting summary', hint: 'Live Profit & Loss, Balance Sheet, Cash Flow, and ageing from the books', prompt: 'Show accounting summary' },
     { command: '/pnl', label: 'Profit & Loss', hint: 'Income statement revenue, costs, and net result for the period', prompt: 'Show Profit and Loss' },
