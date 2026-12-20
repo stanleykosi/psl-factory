@@ -416,6 +416,8 @@ class TolaDialogueTests(TestCase):
         _, token = staff.invite_person(cls.admin, cls.case.pk, username, username, f'{username}@example.test',
                                        rev(cls.case), role='pmo-lead', mode='lead', team_id=cls.team.pk)
         cls.pmo_lead = staff.accept(token, 'Synthetic Tola Lead 42!')
+        intake.provision(cls.root, cls.pmo_lead, 'psl-tola-dialogue', value, timezone.now() + timedelta(hours=2), True,
+                         'Synthetic Tola lead fresh bid authority')
 
     def setUp(self):
         from apps.agents.assistant_presentation import open_conversation
