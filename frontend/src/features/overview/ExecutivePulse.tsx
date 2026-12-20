@@ -5,11 +5,19 @@
 // Unknown figures always display "Not available", never ₦0 or 0%.
 import { Link, Tag } from '@/components';
 import { naira, NOT_AVAILABLE } from '@/features/finance/naira';
-import type { Me } from '@/shell/AppShell';
+import type { useMe } from '@/shell/AppShell';
 import { hasDestination } from '@/shell/destinations';
 
 import type { Revenue } from './revenue';
 import type { WorkCounts } from './types';
+
+type Me = ReturnType<typeof useMe>;
+
+function queueCount(counts: WorkCounts | null, key: WorkCounts['queues'][number]['key']): number | null {
+  const row = counts?.queues.find((item) => item.key === key);
+  if (!row) return null;
+  return row.total ?? row.observed;
+}
 
 function numeric(value: string | null | undefined): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -72,7 +80,10 @@ export function ExecutivePulse({
   const hasChidi = me.assistant_agents.includes('chidi');
   const hasFinanceReports = hasDestination(me, 'finance_reports');
 
-  const attention = counts ? counts.decisions + counts.waiting : null;
+  const decisions = queueCount(counts, 'decisions');
+  const waiting = queueCount(counts, 'waiting');
+  const active = queueCount(counts, 'active');
+  const attention = decisions !== null && waiting !== null ? decisions + waiting : decisions ?? waiting;
 
   return (
     <section className="ov-pulse" aria-label="Executive pulse and scheduled briefings">
@@ -157,8 +168,8 @@ export function ExecutivePulse({
             {attention !== null ? attention : <span className="ov-na">{NOT_AVAILABLE}</span>}
           </p>
           <p className="ov-pulse__meta">
-            {counts
-              ? `${counts.decisions} decision${counts.decisions === 1 ? '' : 's'} · ${counts.waiting} waiting · ${counts.total} open work`
+            {decisions !== null || waiting !== null || active !== null
+              ? `${decisions ?? 0} decision${decisions === 1 ? '' : 's'} · ${waiting ?? 0} waiting · ${active ?? 0} open work`
               : 'Live queue counts are loading'}
           </p>
           <div className="ov-pulse__foot">
