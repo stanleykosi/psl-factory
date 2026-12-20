@@ -21,6 +21,7 @@ export const SLASH_COMMANDS: Record<AgentName, SlashCommand[]> = {
     { command: '/start', label: 'Startable processes', hint: 'List all PMO processes you can start', prompt: 'What PMO processes can I start from here?' },
     { command: '/resume', label: 'Resume active work', hint: 'Pick up an active PMO work item', prompt: 'Show my active work' },
     { command: '/bid', label: 'Log a received bid', hint: 'Start received bid intake', prompt: 'Log a received bid' },
+    { command: '/migrate', label: 'Migrate a project', hint: 'Upload & classify raw project files (PMO Lead)', prompt: 'I want to migrate an existing project into PSL Factory. Tell me what files to attach and classify them for me.' },
     { command: '/costing', label: 'Start costing', hint: 'Commercial costing & proposal', prompt: 'Start costing' },
     { command: '/engagement', label: 'Log an engagement', hint: 'Onboard a direct client engagement', prompt: 'Log an engagement' },
     { command: '/planning', label: 'Start planning', hint: 'Open project planning baseline', prompt: 'Start planning' },

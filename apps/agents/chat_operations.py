@@ -37,6 +37,7 @@ PROGRESS = {
     'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
     'register': 'Checking issued invoices', 'ledger_sales': 'Checking posted sales',
     'books': 'Reading QuickBooks', 'lines': 'Checking the current step', 'documents': 'Checking attached document',
+    'migration': 'Preparing project migration',
     'reports': 'Checking report inputs', 'briefing': 'Checking your work', 'guidance': 'Thinking it through',
 }
 CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, ReadLimit)
@@ -115,6 +116,9 @@ def _tool(name):
     if name == 'documents':
         from . import chat_doc_intake
         return chat_doc_intake
+    if name == 'migration':
+        from . import chat_project_migration
+        return chat_project_migration
     if name == 'briefing':
         from . import chat_briefing
         return chat_briefing
@@ -151,12 +155,14 @@ FINANCE_FORMS = (
 
 
 def _route(conversation, question, active, state, files):
-    from . import chat_assignments, chat_briefing, chat_books, chat_doc_intake, chat_guidance, chat_lines, chat_processes, chat_reports
+    from . import chat_assignments, chat_briefing, chat_books, chat_doc_intake, chat_guidance, chat_lines, chat_processes, chat_project_migration, chat_reports
     q = question.casefold().strip()
     if files:
         if active in ('reports', 'lines', 'accounting', 'ledger_sales', 'scenarios', 'budget', 'usage'):
             return active
         return 'documents'
+    if active == 'migration' and chat_project_migration.matches(question, state):
+        return 'migration'
     if active == 'documents' and chat_doc_intake.matches(question, state):
         return 'documents'
     if active in ('guidance', 'books') and state.get('uploaded_docs') and chat_doc_intake.matches(question, state):
