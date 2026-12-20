@@ -36,7 +36,7 @@ PROGRESS = {
     'stations': 'Checking Finance stations',
     'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
     'register': 'Checking issued invoices', 'ledger_sales': 'Checking posted sales',
-    'books': 'Reading QuickBooks', 'lines': 'Checking the current step',
+    'books': 'Reading QuickBooks', 'lines': 'Checking the current step', 'documents': 'Checking attached document',
     'reports': 'Checking report inputs', 'briefing': 'Checking your work', 'guidance': 'Thinking it through',
 }
 CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, ReadLimit)
@@ -112,6 +112,9 @@ def _tool(name):
     if name == 'lines':
         from . import chat_lines
         return chat_lines
+    if name == 'documents':
+        from . import chat_doc_intake
+        return chat_doc_intake
     if name == 'briefing':
         from . import chat_briefing
         return chat_briefing
@@ -147,11 +150,17 @@ FINANCE_FORMS = (
 )
 
 
-def _route(conversation, question, active, state, files):
-    from . import chat_assignments, chat_briefing, chat_books, chat_guidance, chat_lines, chat_processes, chat_reports
+def _route(conversation, question, active, state, files, *, upload_step=False):
+    from . import chat_assignments, chat_briefing, chat_books, chat_doc_intake, chat_guidance, chat_lines, chat_processes, chat_reports
     q = question.casefold().strip()
     if files:
-        return active if active in ('reports', 'lines', 'accounting', 'ledger_sales', 'scenarios', 'budget', 'usage') else ''
+        if active in ('reports', 'lines', 'accounting', 'ledger_sales', 'scenarios', 'budget', 'usage') and upload_step:
+            return active
+        return 'documents'
+    if active == 'documents' and chat_doc_intake.matches(question, state):
+        return 'documents'
+    if active in ('guidance', 'books') and state.get('uploaded_docs') and chat_doc_intake.matches(question, state):
+        return 'documents'
     # A human's review note can itself mention invoices or payments. Keep it inside
     # the scoped form and out of free-form retrieval until confirmation.
     if conversation.persona == 'chidi':
@@ -261,13 +270,15 @@ def _route(conversation, question, active, state, files):
     return ''
 
 
-def _file_scope(conversation, operation, ids):
+def _file_scope(conversation, operation, ids, *, freeform=False):
     from .models import CaseUpload
     from .upload_views import file_workspaces
 
     if not ids:
         return
     target = (operation.get('result') or {}).get('upload_case_id')
+    if not target and freeform:
+        target = str(conversation.case_id)
     if (not target or type(ids) is not list or not 0 < len(ids) <= 3 or
             any(type(pk) is not int or pk < 1 for pk in ids) or len(set(ids)) != len(ids)):
         raise ValidationError('Choose the files requested by the current step.')
@@ -391,13 +402,15 @@ def _state(conversation, last, name, files, question=''):
             and _tool(name).independent_menu(conversation, question, prior.get('state') or {})):
         return {}
     if not files and name != prior.get('tool'):
+        if name == 'documents' and prior.get('tool') in ('guidance', 'books') and (prior.get('state') or {}).get('uploaded_docs'):
+            return {'uploaded_docs': deepcopy(prior['state']['uploaded_docs'])}
         return _report_handoff(conversation, prior, name, question)
     if name != prior.get('tool'):
         prior = {}
     state = deepcopy(prior.get('state') or {})
     # File IDs come from private, actor-owned uploads and are never provider arguments.
     if files:
-        _file_scope(conversation, prior, files)
+        _file_scope(conversation, prior, files, freeform=name in ('guidance', 'documents'))
         state['attachments'] = files
     # These handlers re-read and compare their own pins inside the action transaction.
     if (state and name not in ('briefing', 'forecast_actuals', 'contract_terms')
@@ -492,9 +505,13 @@ def reserve(conversation, key, question, files):
         previous, active, last = {}, '', None
     follow_up = (_tool('briefing').follow_up(route_q, previous.get('state', {}))
                  if active == 'briefing' and not files else '')
-    name = 'reports' if follow_up else _route(conversation, intake or route_q, active, previous.get('state', {}), files)
+    upload_step = bool((previous.get('result') or {}).get('upload_case_id'))
+    name = 'reports' if follow_up else _route(
+        conversation, intake or route_q, active, previous.get('state', {}), files, upload_step=upload_step)
     from . import chat_dialogue
     deliberate = False
+    if files and name == 'documents' and chat_dialogue.enabled(conversation):
+        name, deliberate = 'guidance', True
     if not files and not intake and not follow_up and chat_dialogue.enabled(conversation):
         # Keep private forms and explicit commands on their native path. A subject mentioned in
         # prose (especially a draft) does not establish an intent to open a billing action.

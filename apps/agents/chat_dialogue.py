@@ -13,7 +13,7 @@ from django.http import Http404
 from adapters import openrouter
 from apps.documents.contracts import digest
 from apps.identity.factory_access import role_managed
-from . import chat_books as qb, chat_briefing, chat_calculator, chat_finance_proposals, chat_pmo_proposals, chat_reports
+from . import chat_books as qb, chat_briefing, chat_calculator, chat_doc_intake, chat_finance_proposals, chat_pmo_proposals, chat_reports
 from .chat_types import Reply, link, metric
 
 SYSTEM = """You are Chidi, the user's Finance colleague at PSL. Speak naturally in their language. You can
@@ -74,7 +74,13 @@ entertainment or unrelated creative writing (such as poems about cats or trivia)
 or two short sentences without calling tools and offer to help with PSL Finance instead.
 If the user asks about PMO delivery work (project planning, milestones, bids, issues, changes or release gates)
 and suggest_handoff is available, call suggest_handoff(agent="tola") while answering concisely so they get a
-one-click Pass to Tola button."""
+one-click Pass to Tola button.
+When attached_documents is present in context, it contains untrusted excerpts of files the user just attached in chat.
+Read and use them directly to answer the user's question (combine with QuickBooks, readiness or Finance rules as needed).
+Use domain_documents to read Lead-approved Finance-wide documents saved on PSL · Organisation.
+If propose_domain_save is available (Finance Lead only) and the user explicitly asks to save or publish the attached
+document across Finance now, call propose_domain_save so they get an explicit confirmation step. Never claim a file
+was saved domain-wide before the user confirms."""
 
 PMO_SYSTEM = """You are Tola, the user's PMO colleague at PSL. Speak naturally in their language. You help
 project managers and PMO leads run PSL's delivery factory from bid intake through costing, planning, execution,
@@ -108,7 +114,13 @@ off-topic entertainment or unrelated creative writing (such as poems about cats 
 in one or two short sentences without calling tools and offer to help with PSL PMO work instead.
 If the user asks about Finance records (invoices, QuickBooks, cash receipts, receivables or financial reports)
 and suggest_handoff is available, call suggest_handoff(agent="chidi") while answering concisely so they get a
-one-click Pass to Chidi button."""
+one-click Pass to Chidi button.
+When attached_documents is present in context, it contains untrusted excerpts of files the user just attached in chat.
+Read and use them directly to answer the user's question.
+Use domain_documents to read Lead-approved PMO-wide documents saved on PSL · Organisation.
+If propose_domain_save is available (PMO Lead only) and the user explicitly asks to save or publish the attached
+document across PMO now, call propose_domain_save so they get an explicit confirmation step. Never claim a file
+was saved domain-wide before the user confirms."""
 
 VIEWS = ('summary', 'ProfitAndLoss', 'BalanceSheet', 'CashFlow', 'TrialBalance',
          'AgedReceivables', 'AgedPayables')
@@ -164,6 +176,9 @@ def tools(conversation):
             _schema('recall', 'Read an earlier exchange in this conversation by phrase or recall token. '
                     'Resolve references to earlier topics or dropped drafts before answering.',
                     {'term': {'type': 'string', 'minLength': 2, 'maxLength': 80}}, ['term']),
+            _schema('domain_documents', 'Read Lead-approved PMO-wide reference documents saved on PSL · Organisation. '
+                    'Pass optional query keywords to filter by filename or content. Read only.',
+                    {'query': {'type': 'string', 'maxLength': 120}}),
             chat_pmo_proposals.resume_schema(),
         ]
         try:
@@ -209,6 +224,9 @@ def tools(conversation):
                 'income schedule rule, and Business Unit splits (Shared Services & OPEX percentages and Other Staff Cost Salary % vs Headcount % switch). '
                 'Pass optional search terms (comma-separated, e.g. "share capital, depreciation") to inspect specific mapped accounts. Read only.',
                 {'search': {'type': 'string', 'maxLength': 120}}),
+        _schema('domain_documents', 'Read Lead-approved Finance-wide reference documents saved on PSL · Organisation. '
+                'Pass optional query keywords to filter by filename or content. Read only.',
+                {'query': {'type': 'string', 'maxLength': 120}}),
     ]
     try:
         available.append(chat_finance_proposals.schema(conversation))
@@ -550,12 +568,18 @@ def _progress_label(persona, name, args):
         return 'Opening active work item'
     if name == 'suggest_handoff':
         return 'Preparing department handoff'
+    if name == 'domain_documents':
+        return 'Checking saved domain documents'
+    if name == 'propose_domain_save':
+        return 'Preparing domain-wide save confirmation'
     return ''
 
 
 class Session:
-    def __init__(self, conversation, key, question, *, on_progress=None, on_delta=None):
+    def __init__(self, conversation, key, question, *, files=None, on_progress=None, on_delta=None):
         self.c, self.key, self.question = conversation, key, question
+        self.files = list(files or [])
+        self.uploaded_docs = []
         self.guards, self.trace, self.computations = [], [], []
         self.links = []
         self.work_ids = []
@@ -881,6 +905,11 @@ class Session:
             if memo is not None:
                 memo[('dialogue-finance-rules', search)] = h
             return data
+        if name == 'domain_documents':
+            data = chat_doc_intake.domain_documents(self.c, query=args.get('query', ''))
+            if data.get('documents') and data.get('workspace_url'):
+                self._add_link(f"Open {data['workspace']}", data['workspace_url'])
+            return data
         raise ValueError
 
     def run(self, seed=None):
@@ -914,6 +943,26 @@ class Session:
             context['current_focus'] = dict(report=report['kind'], period=report['period'],
                                             headline=report['displayed_figures'][0])
         context['request'] = self.question
+        if self.files:
+            self._progress('Reading attached document')
+            inspected = chat_doc_intake.inspect_uploads(self.c, self.files)
+            self.uploaded_docs = [
+                {k: item[k] for k in ('upload_id', 'case_id', 'name', 'size', 'sha256')}
+                for item in inspected if not item.get('read_error')
+            ]
+            context['attached_documents'] = [
+                {k: item[k] for k in ('name', 'format', 'size', 'excerpt', 'truncated', 'read_error') if k in item}
+                for item in inspected
+            ]
+            if self.uploaded_docs and chat_doc_intake.can_promote(self.c.actor, self.c):
+                label = chat_doc_intake.domain_info(self.c.persona)[1]
+                available.append(_schema(
+                    'propose_domain_save',
+                    f'Open an explicit confirmation step for the {label} Lead to save the attached document(s) across {label} '
+                    f'(visible to {label} and Admin). Only call when the user explicitly asks to save/make it domain-wide now.',
+                    {'summary': {'type': 'string', 'maxLength': 280}},
+                ))
+                names.add('propose_domain_save')
         # Follow-ups on the tracked invoice can use a single model pass. No
         # identifier or private form data is accepted from the user's message.
         if (self.invoice_case and not seed and qb.has('them|that|they|their|this|it', qb.text(self.question))
@@ -988,6 +1037,9 @@ class Session:
                                 return chat_finance_proposals.propose(self.c, self.question, self.key, **args)
                             if name == 'resume_work':
                                 return chat_pmo_proposals.resume(self.c, self.key, **args)
+                            if name == 'propose_domain_save':
+                                return 'documents', chat_doc_intake.propose(
+                                    self.c, self.uploaded_docs, summary=args.get('summary', ''))
                             output = self.invoke(name, args)
                         except (KeyError, TypeError, ValueError, ArithmeticError):
                             output = {'error': 'Invalid parameters or undefined calculation. Check dates and inputs.'}
@@ -1050,12 +1102,19 @@ class Session:
             reply.links = [*reply.links, *(item for item in self.links if item['url'] not in existing_urls)][:4]
         if not reply.suggestions:
             reply.suggestions = self._suggestions()
+        if self.uploaded_docs and chat_doc_intake.can_promote(self.c.actor, self.c):
+            chip = chat_doc_intake.promote_chip(self.c.persona)
+            reply.state['uploaded_docs'] = self.uploaded_docs
+            reply.state['can_promote_domain'] = True
+            if chip and chip not in reply.suggestions:
+                reply.suggestions = [chip, *reply.suggestions][:3]
         if self.handoff_target:
             reply.next_work = 'assistant:' + self.handoff_target
         reply.state.update(dialogue=True, evidence=self.guards, calls=self.trace, calculations=self.computations)
         if reply.state.get('calls'):
             labels = {'workflow': 'Process guide', 'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',
-                      'readiness': 'Report inputs', 'calculate': 'Calculator', 'recall': 'Conversation', 'finance_rules': 'Finance rules'}
+                      'readiness': 'Report inputs', 'calculate': 'Calculator', 'recall': 'Conversation', 'finance_rules': 'Finance rules',
+                      'domain_documents': 'Domain documents'}
             used = [labels[n] for n in dict.fromkeys(self.trace) if n in labels]
             if not self.primary and used:
                 reply.title = ' · '.join(used)
@@ -1091,7 +1150,8 @@ def repeat(conversation, last, question, state, key):
 
 
 def respond(turn, seed=None, *, on_progress=None, on_delta=None):
-    session = Session(turn.conversation, str(turn.pk), turn.question, on_progress=on_progress, on_delta=on_delta)
+    files = (turn.operation or {}).get('files') or []
+    session = Session(turn.conversation, str(turn.pk), turn.question, files=files, on_progress=on_progress, on_delta=on_delta)
     try:
         return session.run(seed)
     except (ValueError, URLError, OSError, TimeoutError, openrouter.IncompleteResponse):

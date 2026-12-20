@@ -12,7 +12,7 @@ import { SourcePicker } from './SourcePicker';
 import type { AgentName, Conversation } from './types';
 import type { useSend } from './useSend';
 
-export function ComposerBar({ agent, inputRef, conversation, send, pathname, loadSources, documents, onStop, stopping }: {
+export function ComposerBar({ agent, inputRef, conversation, send, pathname, loadSources, documents, allowDocuments, onStop, stopping }: {
   agent: AgentName;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   conversation?: Conversation;
@@ -20,6 +20,7 @@ export function ComposerBar({ agent, inputRef, conversation, send, pathname, loa
   pathname: string;
   loadSources?: () => Promise<Conversation | undefined>;
   documents?: boolean;
+  allowDocuments?: boolean;
   onStop?: () => void;
   stopping?: boolean;
 }) {
@@ -107,6 +108,7 @@ export function ComposerBar({ agent, inputRef, conversation, send, pathname, loa
         onRemoveImage={send.removeImage}
         dictation
         documents={documents}
+        allowDocuments={allowDocuments}
       />
       {conversation && send.working && !send.pending && (
         <div className="as-wait-bar" role="status">
