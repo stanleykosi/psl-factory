@@ -383,3 +383,91 @@ class DialogueChatTests(TestCase):
         self.assertIn('finance_rules', result.operation['state']['calls'])
         self.assertTrue(chat_dialogue.current(result.conversation, result.operation['state']))
 
+
+@patch.dict(os.environ, {'PSL_OPENROUTER_COORDINATION': '0', 'OPENROUTER_MODEL': 'mock/flash',
+                         'OPENROUTER_API_KEY': 'fixture', 'PSL_PMO_REASONING': '1'})
+class TolaDialogueTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from apps.agents.assistant_models import AssistantConversation
+        from apps.core.models import Case
+        from apps.identity.factory_access import assign_staff_role
+        from apps.identity.models import OrganisationMembership
+        User = get_user_model()
+        self.pmo_lead = User.objects.create_user(username='tola.lead', email='tola.lead@psl.test', password='x')
+        self.case = Case.objects.create(title='Ogun Fresh Farms', tenant='psl-tola-test', synthetic=True)
+        OrganisationMembership.objects.create(
+            tenant='psl-tola-test', actor=self.pmo_lead, role='pmo-lead', is_lead=True)
+        assign_staff_role(self.pmo_lead, self.case, 'pmo-lead', granted_by=self.pmo_lead)
+        self.chat = AssistantConversation.objects.create(
+            actor=self.pmo_lead, case=self.case, persona='tola', scope='department')
+
+    def _ask(self, text):
+        from uuid import uuid4
+        from apps.agents import assistant
+        turn = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), text)
+        if turn.status == 'queued':
+            claimed = assistant.claim_turn(turn.pk)
+            self.assertIsNotNone(claimed)
+            assistant.answer_claim(claimed, os.environ['OPENROUTER_MODEL'])
+            turn.refresh_from_db()
+        return turn
+
+    def test_tola_dialogue_tools_workflow_records_and_calculator(self):
+        self.assertTrue(chat_dialogue.enabled(self.chat))
+        names = {t['function']['name'] for t in chat_dialogue.tools(self.chat)}
+        self.assertTrue({'calculate', 'workflow', 'work', 'records', 'recall', 'resume_work', 'prepare_work'} <= names)
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('workflow', process='P57'),
+                call('workflow', process='P61'),
+                call('calculate', expression='(18500000 - 11400000) / 18500000 * 100'),
+                call('records', category='projects', topic=''),
+                answer('Change Request (P57) goes through formal assessment; Emergency Fix (P61) is for urgent production incidents. Margin is 38.38%.')]) as model:
+            turn = self._ask('What is the difference between a Change Request and an Emergency Fix, and what is the margin on 18.5M vs 11.4M?')
+        self.assertEqual(turn.status, 'answered')
+        self.assertIn('Change Request', turn.answer)
+        self.assertIn('workflow', turn.operation['state']['calls'])
+        self.assertIn('calculate', turn.operation['state']['calls'])
+        self.assertIn('records', turn.operation['state']['calls'])
+        self.assertIn('Ogun Fresh Farms', str(model.call_args.args[1]))
+        self.assertTrue(chat_dialogue.current(self.chat, turn.operation['state']))
+
+    def test_tola_mid_flow_switch_focus_upload_escape_and_recall(self):
+        # 1. Start bid intake (enters upload_waiting state with Cancel chip)
+        bid_turn = self._ask('I want to log a new received bid from Zenith Bank for a Core Banking upgrade')
+        self.assertEqual(bid_turn.status, 'answered')
+        self.assertEqual(bid_turn.operation['tool'], 'lines')
+        # 2. Switch focus mid-flow cleanly drops the bid form and answers the new question
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('workflow', process='P09'),
+                answer('Dropped the bid draft. Before starting planning, you need the engagement and scope inputs.')]):
+            switched = self._ask('Actually wait — cancel that and switch focus to checking what we need before starting project planning')
+        self.assertEqual(switched.status, 'answered')
+        self.assertEqual(switched.operation['tool'], 'guidance')
+        self.assertIn('planning', switched.answer.lower())
+        # 3. Recall earlier turn from the dropped lines turn
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('recall', term='Zenith'),
+                answer('You mentioned Zenith Bank for the Core Banking upgrade bid.')]) as model:
+            recalled = self._ask('Earlier in this chat, which bank did I mention for the bid?')
+        self.assertEqual(recalled.status, 'answered')
+        self.assertIn('Zenith Bank', recalled.answer)
+        self.assertIn('Zenith Bank', str(model.call_args.args[1]))
+
+    def test_tola_prepare_work_resume_work_and_topic_clip(self):
+        from apps.core.factory_api.agents import _topic_clip
+        clipped = _topic_clip('What projects and active work items do I have right now, and what should I focus on first?')
+        self.assertTrue(clipped.endswith('…'))
+        self.assertNotIn('firs', clipped)
+        # Tola can open a native PMO form via prepare_work
+        with patch('adapters.openrouter.chat_step', side_effect=[call('prepare_work', target='pmo-issues/v1')]):
+            opened = self._ask('Could you please help me register a new client defect we found today?')
+        self.assertEqual(opened.status, 'answered')
+        self.assertEqual(opened.operation['tool'], 'lines')
+        # Tola can resume active work via resume_work
+        with patch('adapters.openrouter.chat_step', side_effect=[call('resume_work')]):
+            resumed = self._ask('Let us pick up where we left off on our active PMO work')
+        self.assertEqual(resumed.status, 'answered')
+        self.assertEqual(resumed.operation['tool'], 'lines')
+
+

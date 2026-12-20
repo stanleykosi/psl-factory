@@ -250,6 +250,12 @@ def intent(conversation, question, previous):
     if not stage and previous.get('flow') == 'payment_receipt' and q in ('check again', 'refresh', 'show receipt'):
         return 'payment'
     if stage and not has(r'(?:generate|create|prepare|start|run|draft|make) (?:a |the |my |new )?(?:financial )?report', q):
+        # When waiting for a file upload and the user sends plain text instead of attaching a file,
+        # let non-upload questions or topic changes escape rather than trapping them in the upload prompt.
+        if previous.get('upload_waiting') and not previous.get('attachments'):
+            if q in ('skip', 'none', 'no', 'leave blank') or bid_reader.command(question):
+                return 'answer'
+            return ''
         return 'answer'
     return ''
 

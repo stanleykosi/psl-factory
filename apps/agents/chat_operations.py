@@ -449,43 +449,74 @@ def _changed():
                  suggestions=['What do I have left to do?', 'What can I start?'])
 
 
+_SWITCH_PREFIX = re.compile(
+    r'^(?:(?:actually|wait|hold on|sorry|hey|tola|chidi|please)[,\s—–-]*)*'
+    r'(?:(?:cancel|drop|pause|stop|forget|discard|leave)\s+(?:that|this|it|the\s+(?:draft|bid|form|request))|'
+    r'never\s*mind|scratch\s+that)'
+    r'(?:[\s,;—–-]+(?:and\s+)?(?:(?:let(?:\'s|’s| us)\s+)?(?:switch(?:\s+focus)?(?:\s+to)?|move\s+on(?:\s+to)?|go\s+to|focus\s+on|instead[,:\s]*)\s*)?)?'
+    r'(.*)$',
+    re.I | re.S,
+)
+_PURE_SWITCH = re.compile(
+    r'^(?:(?:actually|wait|hold on|please)[,\s—–-]*)*'
+    r'(?:let(?:\'s|’s| us)\s+)?(?:switch\s+focus\s+to|change\s+focus\s+to)\s+(.+)$',
+    re.I | re.S,
+)
+
+
+def _switch_focus(question):
+    """Extract a new request when the user cancels or switches focus away from an open form in one sentence."""
+    text = question.strip()
+    match = _SWITCH_PREFIX.match(text) or _PURE_SWITCH.match(text)
+    if not match:
+        return ''
+    tail = match.group(1).strip(' ,;—–-')
+    return tail if len(tail) >= 3 else ''
+
+
 def reserve(conversation, key, question, files):
     """Called with the conversation already locked. A short direct request commits once with its turn."""
     last = _last(conversation)
     previous = (last.operation or {}) if last and last.status == 'answered' else {}
     active = previous.get('tool', '')
+    switched = ''
+    if not files and active in ('lines', 'processes'):
+        switched = _switch_focus(question)
+        if switched:
+            previous, active, last = {}, '', None
     # Exact process shortcuts may open a fresh form, never carry approval or field values.
-    intake = '' if files else _tool('processes').source_intake(conversation, question)
+    route_q = switched or question
+    intake = '' if files else _tool('processes').source_intake(conversation, route_q)
     if intake or (not files and conversation.persona == 'chidi'
-                  and re.fullmatch(r'(?:start|run|open|launch|begin) f[0-9]{2}', question.strip(), re.I)):
+                  and re.fullmatch(r'(?:start|run|open|launch|begin) f[0-9]{2}', route_q.strip(), re.I)):
         previous, active, last = {}, '', None
-    follow_up = (_tool('briefing').follow_up(question, previous.get('state', {}))
+    follow_up = (_tool('briefing').follow_up(route_q, previous.get('state', {}))
                  if active == 'briefing' and not files else '')
-    name = 'reports' if follow_up else _route(conversation, intake or question, active, previous.get('state', {}), files)
+    name = 'reports' if follow_up else _route(conversation, intake or route_q, active, previous.get('state', {}), files)
     from . import chat_dialogue
     deliberate = False
     if not files and not intake and not follow_up and chat_dialogue.enabled(conversation):
         # Keep private forms and explicit commands on their native path. A subject mentioned in
         # prose (especially a draft) does not establish an intent to open a billing action.
-        offered = question in previous.get('result', {}).get('suggestions', [])
-        if not offered and chat_dialogue.freeform(conversation, name, active, previous.get('state', {}), question):
+        offered = route_q in previous.get('result', {}).get('suggestions', [])
+        if not offered and chat_dialogue.freeform(conversation, name, active, previous.get('state', {}), route_q):
             name = 'guidance'
         if name == 'books':
             books = _tool('books')
             prior_books = previous.get('state', {}) if active == 'books' else {}
-            view = books._kind(books.text(question), prior_books, {})
+            view = books._kind(books.text(route_q), prior_books, {})
             deliberate = view in ('summary', 'ProfitAndLoss', 'CashFlow', 'BalanceSheet') and (
-                question not in previous.get('result', {}).get('suggestions', []))
+                route_q not in previous.get('result', {}).get('suggestions', []))
         elif name in ('', 'guidance'):
             name, deliberate = 'guidance', True
     if not name:
         return None
     engine = _tool(name)
-    line_request = _tool('processes').line_request(conversation, question) if name == 'lines' and not files else ''
+    line_request = _tool('processes').line_request(conversation, route_q) if name == 'lines' and not files else ''
     if line_request:
         active, last = '', None
     try:
-        state = _state(conversation, last, name, files, question)
+        state = _state(conversation, last, name, files, route_q)
         if follow_up and not _tool('briefing').current(conversation, previous['state']):
             state = None
     except CHECK_ERRORS:
@@ -494,7 +525,7 @@ def reserve(conversation, key, question, files):
         state = None
     defer = state is not None and (name in ('books', 'guidance') or files or (
         name in ('lines', 'reports', 'accounting', 'register', 'ledger_sales', 'usage')
-        and engine.needs_worker(conversation, intake or follow_up or question, state)))
+        and engine.needs_worker(conversation, intake or follow_up or route_q, state)))
     operation = dict(tool=name, files=files, prior=str(last.pk) if last and (active == name or follow_up or state) else '')
     if deliberate:
         operation['deliberate'] = True
@@ -504,7 +535,7 @@ def reserve(conversation, key, question, files):
         conversation=conversation, question=question, operation=operation))
     if not created:
         raise ValidationError('This request key has already been used.')
-    cached = (engine.cached_reply(conversation, intake or question, state, str(key))
+    cached = (engine.cached_reply(conversation, intake or route_q, state, str(key))
               if defer and not deliberate and name in ('books', 'reports') and not files and not follow_up else None)
     if defer and deliberate and name == 'books' and active == name and state.get('dialogue'):
         cached = chat_dialogue.repeat(conversation, last, question, state, str(key))
@@ -512,7 +543,7 @@ def reserve(conversation, key, question, files):
         reply = cached
         if reply is None:
             reply = _changed() if state is None else engine.handle(
-                conversation, intake or follow_up or line_request or question, state, str(key))
+                conversation, intake or follow_up or line_request or route_q, state, str(key))
         if reply is None:
             reply = Reply('What would you like to check first?', suggestions=starters(conversation))
         _record(turn, reply, name, AssistantTurn.objects.filter(pk=turn.pk, status='queued'))

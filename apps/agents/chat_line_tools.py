@@ -297,6 +297,7 @@ class Flow:
         self.pins = self.state.setdefault('pins', {})
         self.state.pop('reads', None)
         self.state.pop('files', None)
+        self.state.pop('upload_waiting', None)
         self.state.pop('option_cases', None)
         self.state.pop('option_works', None)
         updates = inline(self.text, hint if self.state.get('flow') == 'start' else None)
@@ -323,6 +324,10 @@ class Flow:
 
     def ask(self, field, text, *, suggestions=(), upload=False):
         self.state['asking'] = field
+        if upload:
+            self.state['upload_waiting'] = True
+            if not suggestions:
+                suggestions = ['Cancel']
         self.reply(text, 'Your input', suggestions=suggestions, upload=upload)
 
     def remember(self, name, value, label, shown):
