@@ -6,7 +6,7 @@
 // Every value, every choice and every permission is the server's (apps/finance/books_rules.py); nothing here fills in a business value.
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
-import { Breadcrumb, Button, Callout, Disclosure, formatDayTime, PageGate, PageTitle, Panel, Segmented, Select, Table, Tag, TextArea, TextField, useToastWhen, type TagTone } from '@/components';
+import { Breadcrumb, Button, Callout, Disclosure, formatDayTime, PageGate, PageTitle, Panel, Segmented, Select, Table, Tag, TextArea, TextField, usePagedRows, usePageSize, useToastWhen, type TagTone } from '@/components';
 
 import { OutcomeNotice, type Notice } from '../Notice';
 import { useRead } from '../read';
@@ -155,7 +155,7 @@ function LedgerSection({ caseId, read, done }: { caseId: string; read: Read; don
         ['How long a confirmed check stays current', notSet(age)],
       ]} />
       {read.can_set && (live ? (
-        <Disclosure summary="Change the ledger check rules" defaultOpen={ledger.status !== 'set'}>
+        <Disclosure lazy summary="Change the ledger check rules" defaultOpen={ledger.status !== 'set'}>
           <LedgerForm caseId={caseId} read={read} done={done} />
         </Disclosure>
       ) : <Callout kind="warning">Connect the accounting system in Setup › Accounting connection first. The rules use the connected books.</Callout>)}
@@ -237,10 +237,26 @@ const poolName = (read: Read, key: string) => read.maps.pools.find((p) => p.key 
 
 const needsUnit = (read: Read): NeedsUnit => (line) => read.maps.lines.find((l) => l.key === line)?.needs_unit ?? true;
 
-function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+function MappedAccountsTable({ read }: { read: Read }) {
   const maps = read.maps;
   const label = (key: string) => maps.lines.find((l) => l.key === key)?.label ?? key;
   const needs = needsUnit(read);
+  const [size, setSize] = usePageSize(20);
+  const paged = usePagedRows({ items: maps.rows, next: false, busy: false, loadMore: () => {}, size, onSize: setSize });
+  return (
+    <Table caption="The account maps in force" className="fr-table" rows={paged.rows} rowKey={(r) => r.account} empty="No accounts are mapped."
+      paging={maps.rows.length > 10 ? paged.paging : undefined}
+      columns={[
+        { key: 'account', header: 'ACCOUNT', cell: (r) => r.name ?? r.account },
+        { key: 'line', header: 'REPORT LINE', cell: (r) => label(r.line) },
+        { key: 'unit', header: 'BUSINESS UNIT', cell: (r) => (r.treatment === 'company' ? (needs(r.line) ? COMPANY_LEVEL : COMPANY_WIDE)
+          : r.treatment === 'pool' && r.pool ? poolName(read, r.pool) : r.unit) },
+      ]} />
+  );
+}
+
+function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+  const maps = read.maps;
   return (
     <Section stamp={maps}>
       <p className="setup-help">Which report line each {booksName(read)} account belongs to, and the business unit, shared pool or company level of each income and cost account. Balance-sheet accounts (assets, liabilities, equity) are company-wide. The maps name one month at a time; use them again for the next month below.</p>
@@ -249,19 +265,13 @@ function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done:
         ['Accounts mapped', maps.rows.length ? `${maps.rows.length} of at most ${maps.max}` : notSet(null)],
       ]} />
       {maps.rows.length > 0 && (
-        <Disclosure look="link" summary={`See the ${maps.rows.length} mapped accounts`} openSummary="Hide the mapped accounts">
-          <Table caption="The account maps in force" className="fr-table" rows={maps.rows} rowKey={(r) => r.account} empty="No accounts are mapped."
-            columns={[
-              { key: 'account', header: 'ACCOUNT', cell: (r) => r.name ?? r.account },
-              { key: 'line', header: 'REPORT LINE', cell: (r) => label(r.line) },
-              { key: 'unit', header: 'BUSINESS UNIT', cell: (r) => (r.treatment === 'company' ? (needs(r.line) ? COMPANY_LEVEL : COMPANY_WIDE)
-                : r.treatment === 'pool' && r.pool ? poolName(read, r.pool) : r.unit) },
-            ]} />
+        <Disclosure lazy look="link" summary={`See the ${maps.rows.length} mapped accounts`} openSummary="Hide the mapped accounts">
+          <MappedAccountsTable read={read} />
         </Disclosure>
       )}
       {read.can_set && <CarryForward caseId={caseId} read={read} done={done} />}
       {read.can_set && (
-        <Disclosure summary="Change the account maps" defaultOpen={maps.status !== 'set'}>
+        <Disclosure lazy summary="Change the account maps" defaultOpen={maps.status !== 'set'}>
           <MapsEditor caseId={caseId} read={read} done={done} />
         </Disclosure>
       )}
@@ -296,6 +306,8 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
   const [rows, setRows] = useState<Row[]>(() => fromMaps(read, needs));
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [bulk, setBulk] = useState('');
+  const [size, setSize] = usePageSize(20);
+  const paged = usePagedRows({ items: rows, next: false, busy: false, loadMore: () => {}, resetKey: period, size, onSize: setSize });
   const drafting = useSetupWrite();
   const [draftNotice, setDraftNotice] = useState<Notice | null>(null);
   const { busy, notice, send } = useSave(caseId, done);
@@ -358,7 +370,8 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
               <Button kind="secondary" disabled={!bulk || busy} reason={!bulk ? 'Choose a business unit first.' : undefined} onClick={() => fillUnits(bulk)}>Apply to those rows</Button>
             </div>
           ))}
-          <Table caption="Account maps to save" className="fr-table fr-edit" rows={rows} rowKey={(r) => r.account} empty="No accounts."
+          <Table caption="Account maps to save" className="fr-table fr-edit" rows={paged.rows} rowKey={(r) => r.account} empty="No accounts."
+            paging={rows.length > 10 ? paged.paging : undefined}
             expanded={(r) => (open.has(r.account) && r.why ? <p className="fr-why"><strong>Chidi · why this line.</strong> {r.why}</p> : null)}
             columns={[
               { key: 'account', header: 'ACCOUNT', cell: (r) => <span className="fr-account"><strong>{r.name}</strong>{r.detail && <small>{r.detail}</small>}{!mapped(r, needs) && <Tag tone="waiting">Unmapped · Finance to choose</Tag>}</span> },
@@ -425,7 +438,7 @@ function PoolsSection({ caseId, read, done }: { caseId: string; read: Read; done
         ['Other Staff Cost split', notSet(pools.staff_method_label)],
       ]} />
       {read.can_set && (
-        <Disclosure summary="Change the business unit splits" defaultOpen={pools.status !== 'set'}>
+        <Disclosure lazy summary="Change the business unit splits" defaultOpen={pools.status !== 'set'}>
           <PoolsForm caseId={caseId} read={read} done={done} />
         </Disclosure>
       )}
