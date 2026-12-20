@@ -7,6 +7,8 @@ placed in business units, and the BU reviewer's decision on the unit totals. Eve
 PSL has not set (the accounting basis, who may accept a difference, the unit list, the shared-cost shares, whether totals may be approved
 with transactions left without a unit) is returned as `null` and drawn as "PSL to confirm". Unknown is never 0. Nothing is posted.
 """
+import hashlib
+from datetime import datetime
 from decimal import Decimal
 
 from apps.finance import ledger as domain, ledger_stations as stations
@@ -27,8 +29,8 @@ FILENAME = {**TEXT, 'maxLength': 200}
 SIDE = obj({'file': AMOUNT, 'chidi': AMOUNT, 'difference': AMOUNT})
 WHEN = obj({'by': TEXT, 'at': DATETIME})
 TRIAL = obj({
-    'file': obj({'name': TEXT, 'format': choice('csv', 'xlsx'), 'rows': COUNT, 'fingerprint': TEXT, 'by': TEXT, 'at': DATETIME}),
-    'company': TEXT, 'period': TEXT, 'basis': nullable(TEXT), 'accepted_rows': COUNT,
+    'file': obj({'name': TEXT, 'format': choice('csv', 'xlsx', 'quickbooks'), 'rows': COUNT, 'fingerprint': TEXT, 'by': TEXT, 'at': DATETIME}),
+    'source': choice('quickbooks', 'upload'), 'company': TEXT, 'period': TEXT, 'basis': nullable(TEXT), 'accepted_rows': COUNT,
     'left_out': array(obj({'row': COUNT, 'why': TEXT}), limit=1000),
     'totals': obj({'debit': SIDE, 'credit': SIDE}),
     'suspects': array(obj({'rows': array(COUNT, limit=2), 'account': TEXT, 'name': {'type': 'string'}, 'debit': AMOUNT, 'credit': AMOUNT}), limit=100),
@@ -61,15 +63,36 @@ def _amount(value):
     return None if value is None else str(value)
 
 
+def _read_at(value):
+    return datetime.fromisoformat(value)
+
+
+def _offered(reading, text):
+    """The trial balance Chidi read from QuickBooks, shown before anyone accepts it (accepting records it as the file)."""
+    read, _, mine, totals, diff = stations.figures(text, None)
+    return {'file': {'name': stations.quickbooks_name(reading), 'format': stations.QUICKBOOKS, 'rows': len(read['accepted']),
+                     'fingerprint': hashlib.sha256(text.encode()).hexdigest(), 'by': 'Chidi', 'at': _read_at(reading['checked_at'])},
+            'source': 'quickbooks', 'company': reading['company'], 'period': reading['period'], 'basis': 'Accrual',
+            'accepted_rows': len(read['accepted']), 'left_out': [row for row in read['left_out'] if row['why'] != stations.TOTAL_LINE],
+            'totals': {side: {'file': totals[side], 'chidi': mine[side], 'difference': diff[side]} for side in ('debit', 'credit')},
+            'suspects': [], 'decision': None, 'accepted': None, 'held': stations.accept_held(True, None, diff, totals, mine)}
+
+
 def _trial(work):
     file, decision, accept = stations.current_trial(work)
     if file is None:
-        return None
+        offered = stations.offered_trial(work)
+        return None if offered is None else _offered(*offered)
     read, skip, mine, totals, diff = stations.trial_figures(file, decision)
     p = file.payload
-    return {'file': {'name': p['filename'], 'format': p.get('format', 'csv'), 'rows': p['rows'], 'fingerprint': p['sha256'], 'by': stations.name(file.actor), 'at': file.created_at},
-            'company': p['company'], 'period': p['period'], 'basis': None, 'accepted_rows': len(read['accepted']) - len(skip),
-            'left_out': read['left_out'] + [{'row': r, 'why': 'Left out by your decision'} for r in sorted(skip)],
+    # 20 Dec 2026: a trial balance from Chidi's QuickBooks read says so: read by Chidi at the read's time, on QuickBooks' accrual basis.
+    quickbooks = p.get('format') == stations.QUICKBOOKS
+    left_out = [row for row in read['left_out'] if not quickbooks or row['why'] != stations.TOTAL_LINE]
+    return {'file': {'name': p['filename'], 'format': p.get('format', 'csv'), 'rows': p['rows'], 'fingerprint': p['sha256'],
+                     'by': 'Chidi' if quickbooks else stations.name(file.actor), 'at': _read_at(p['read_at']) if quickbooks else file.created_at},
+            'source': 'quickbooks' if quickbooks else 'upload',
+            'company': p['company'], 'period': p['period'], 'basis': 'Accrual' if quickbooks else None, 'accepted_rows': len(read['accepted']) - len(skip),
+            'left_out': left_out + [{'row': r, 'why': 'Left out by your decision'} for r in sorted(skip)],
             'totals': {side: {'file': totals[side], 'chidi': mine[side], 'difference': diff[side]} for side in ('debit', 'credit')},
             'suspects': [{**s} for s in read['suspects']],
             'decision': None if decision is None else {'kind': decision.payload['kind'], 'row': decision.payload['row'], 'by': stations.name(decision.actor), 'at': decision.created_at},

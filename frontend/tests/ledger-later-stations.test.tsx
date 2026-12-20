@@ -22,7 +22,7 @@ const sent = async () => Promise.all(fetchStub.mock.calls.filter(([r]) => r.meth
 const side = (file: string | null, chidi: string, difference: string | null) => ({ file, chidi, difference });
 const trial = (patch: Partial<NonNullable<Read['trial']>> = {}): NonNullable<Read['trial']> => ({
   file: { name: 'TB-Nov.csv', format: 'csv', rows: 415, fingerprint: 'abcdef0123456789', by: 'Bisi Ade', at: '2026-12-03T08:40:00Z' },
-  company: 'psl-group', period: '2026-11', basis: null, accepted_rows: 412,
+  source: 'upload', company: 'psl-group', period: '2026-11', basis: null, accepted_rows: 412,
   left_out: [{ row: 1, why: 'Heading · no account number' }, { row: 415, why: 'Total line · no account number' }],
   totals: { debit: side('1284600000.00', '1284600000.00', '0.00'), credit: side('1284600000.00', '1284600000.00', '0.00') },
   suspects: [], decision: null, accepted: null, held: null, ...patch,
@@ -145,6 +145,44 @@ describe('Trial balance', () => {
     page(read({ trial: t }), 'trial');
     expect(screen.getAllByText(/Not recorded/).length).toBeGreaterThan(0);
     expect(button('Accept this extract').disabled).toBe(true);
+  });
+
+  // 20 Dec 2026: the station opens with the trial balance Chidi read from QuickBooks; nobody exports a file.
+  const fromQuickBooks = (patch: Partial<NonNullable<Read['trial']>> = {}) => trial({
+    source: 'quickbooks', basis: 'Accrual', company: 'PSL · Organisation', accepted_rows: 141, left_out: [],
+    file: { name: 'QuickBooks trial balance · November 2026', format: 'quickbooks', rows: 141, fingerprint: '9f2c4e0a1b3d5e7f', by: 'Chidi', at: '2026-12-17T17:00:00Z' },
+    ...patch,
+  });
+
+  it('Chidi’s QuickBooks read opens the station: accrual basis read, no upload asked for, and Accept records it', async () => {
+    page(read({ trial: fromQuickBooks() }), 'trial');
+    expect(screen.getByText(/Chidi read this month’s trial balance from QuickBooks/)).toBeTruthy();
+    expect(screen.getAllByText(/QuickBooks trial balance · November 2026 · 141 accounts/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Accrual')).toBeTruthy();
+    expect(screen.queryByText('Accounting basis. Not in the file. Not guessed.')).toBeNull();
+    expect(screen.getAllByText(/In QuickBooks/).length).toBe(2);
+    expect(screen.queryByText('Total line · no account number')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask for a new export' })).toBeNull();
+    fireEvent.click(button('Accept this extract'));
+    await waitFor(() => expect(fetchStub).toHaveBeenCalled());
+    expect((await sent())[0]).toMatchObject({ action: 'accept' });
+  });
+
+  it('upload stays as the fallback, and the person can go back to Chidi’s read', () => {
+    page(read({ trial: fromQuickBooks() }), 'trial');
+    fireEvent.click(screen.getByRole('button', { name: 'Upload an export instead' }));
+    expect(screen.getByRole('button', { name: 'Back to Chidi’s read' })).toBeTruthy();
+    expect(button('Add the trial balance').disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Chidi’s read' }));
+    expect(screen.getByText(/Chidi read this month’s trial balance from QuickBooks/)).toBeTruthy();
+  });
+
+  it('a QuickBooks read that does not balance holds Accept and points to a new read or an upload', () => {
+    const held = 'Debits and credits differ by 50.00. A trial balance must balance. PSL to confirm who may accept a difference; no limit is set.';
+    page(read({ trial: fromQuickBooks({ totals: { debit: side('1050.00', '1050.00', '0.00'), credit: side('1000.00', '1000.00', '0.00') }, held }) }), 'trial');
+    expect(button('Accept this extract').disabled).toBe(true);
+    expect(screen.getByText(/Read the month again from the monthly reports page, or upload an export instead/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Keep both rows' })).toBeNull();
   });
 
   it('an accepted extract is read only', () => {

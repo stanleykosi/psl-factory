@@ -10,6 +10,7 @@ import base64
 import binascii
 import csv
 import io
+import json
 import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -277,7 +278,11 @@ def current_trial(work):
 
 def trial_figures(file, decision):
     from apps.core.models import Evidence
-    read = read_trial_balance(Evidence.objects.get(pk=file.payload['evidence_id']).body)
+    return figures(Evidence.objects.get(pk=file.payload['evidence_id']).body, decision)
+
+
+def figures(text, decision):
+    read = read_trial_balance(text)
     skip = {decision.payload['row']} if decision and decision.payload['kind'] == 'leave_out' else set()
     mine = sums(read['accepted'], skip)
     totals = read['file_totals'] or {'debit': None, 'credit': None}
@@ -310,6 +315,66 @@ def accept_held(file, decision, diff, totals=None, mine=None):
     if gap is not None:
         return f'Debits and credits differ by {gap}. A trial balance must balance. PSL to confirm who may accept a difference; no limit is set.'
     return None
+
+
+# --- the trial balance Chidi read from QuickBooks (20 Dec 2026) ----------------------------------------------------------------
+# When the reference check was Chidi's whole-month QuickBooks read, the month's trial balance is already in that read: QuickBooks gave
+# every account's closing debit or credit on the accrual basis, and the adapter checked them against QuickBooks' own total line when
+# reading. The station opens with that read; the person checks it and accepts it, which records it as the file. An upload stays for a
+# month Chidi could not read (QuickBooks not connected, the read failed, the month not over when read).
+
+QUICKBOOKS = 'quickbooks'
+TOTAL_LINE = 'Total line · no account number'
+
+
+def quickbooks_month(work):
+    """Chidi's QuickBooks read of the whole month this line checked, or None (a supplied single record, or a month not over when read)."""
+    from apps.workflows import factory_ledger
+    from . import month_books
+    lineage = factory_ledger.lineage(work)
+    reading = month_books.month_reading(lineage) if lineage else None
+    return reading if reading and reading['complete'] else None
+
+
+def quickbooks_name(reading):
+    return f'QuickBooks trial balance · {reading["month"]}'
+
+
+def quickbooks_trial_text(reading):
+    """The read's trial balance as the CSV Chidi reads every trial balance as: each account with a closing balance and its debit or
+    credit, then QuickBooks' total line (the sums the adapter checked against it). An account without a closing balance is not in the
+    month's trial balance and is left out, never read as 0."""
+    data = json.loads(reading['evidence'].body)
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator='\n')
+    writer.writerow(['Account', 'Name', 'Debit', 'Credit'])
+    debit = credit = Decimal('0')
+    for account in data['accounts']:
+        if account.get('closing') in (None, ''):
+            continue
+        amount = Decimal(account['closing'])
+        dr, cr = (amount, None) if amount >= 0 else (None, -amount)
+        debit += dr or 0
+        credit += cr or 0
+        writer.writerow([account['key'], account['name'], '' if dr is None else f'{dr:.2f}', '' if cr is None else f'{cr:.2f}'])
+    writer.writerow(['Total', '', f'{debit:.2f}', f'{credit:.2f}'])
+    return out.getvalue()
+
+
+def offered_trial(work):
+    """(reading, text) when the line has no trial balance yet and Chidi read the whole month from QuickBooks; else None."""
+    if latest(work, 'trial_file') is not None:
+        return None
+    reading = quickbooks_month(work)
+    return (reading, quickbooks_trial_text(reading)) if reading else None
+
+
+def _quickbooks_file(actor, work, case, case_revision, reading, text):
+    accounts = len(read_trial_balance(text)['accepted'])
+    evidence = add_evidence(actor, case.pk, 'ledger_trial_balance', text, f'psl:ledger-trial-balance/{work.pk}/quickbooks-{reading["period"]}', case_revision)
+    return _record(actor, work, 'trial_file', {'filename': quickbooks_name(reading), 'format': QUICKBOOKS, 'company': reading['company'],
+                                               'period': reading['period'], 'evidence_id': evidence.pk, 'sha256': evidence.sha256, 'rows': accounts,
+                                               'reading_id': reading['evidence'].pk, 'read_at': reading['checked_at']}, evidence)
 
 
 def ready_for_stations(work, actor):
@@ -431,10 +496,15 @@ def decide_difference(actor, work, case_revision, kind, row):
 
 @transaction.atomic
 def accept_trial_balance(actor, work, case_revision):
-    _prepare(actor, work, case_revision)
+    case = _prepare(actor, work, case_revision)
     file, decision, accept = current_trial(work)
     if accept is not None:
         raise ValidationError('This trial balance is already accepted.')
+    if file is None:
+        # 20 Dec 2026: accepting Chidi's QuickBooks read records it as the file first, in the same step.
+        offered = offered_trial(work)
+        if offered is not None:
+            file, decision = _quickbooks_file(actor, work, case, case_revision, *offered), None
     _, skip, mine, totals, diff = trial_figures(file, decision) if file else (None, set(), None, None, {})
     held = accept_held(file, decision, diff, totals, mine)
     if held:
