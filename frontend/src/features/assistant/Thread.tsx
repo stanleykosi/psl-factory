@@ -222,7 +222,7 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
                     {message.result && <ResultSummary message={message} />}
                     <AnswerBody text={state.answer} title={message.result?.title} />
                   </>
-                ) : state.kind === 'working' && message.answer?.trim() ? (
+                ) : state.kind === 'working' && message.result?.status === 'Writing reply' && message.answer?.trim() ? (
                   <AnswerBody text={message.answer} title={message.result?.title} />
                 ) : null}
               </ChatMessage>

@@ -11,7 +11,7 @@ describe('Assistant / quick-command menu', () => {
   it('filters PMO and Finance slash commands by keyword', () => {
     expect(matchSlashCommands('tola', '/').length).toBeGreaterThan(4);
     expect(matchSlashCommands('tola', '/bid')[0]?.prompt).toBe('Log a received bid');
-    expect(matchSlashCommands('chidi', '/qbo')[0]?.prompt).toBe('Show QuickBooks summary');
+    expect(matchSlashCommands('chidi', '/books')[0]?.prompt).toBe('Show accounting summary');
     expect(matchSlashCommands('tola', 'hello')).toEqual([]);
   });
 

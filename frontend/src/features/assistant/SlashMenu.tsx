@@ -37,9 +37,9 @@ export const SLASH_COMMANDS: Record<AgentName, SlashCommand[]> = {
   ],
   chidi: [
     { command: '/work', label: 'My Finance queue', hint: 'Priorities, approvals & report gaps', prompt: 'What do I have left to do?' },
-    { command: '/qbo', label: 'QuickBooks summary', hint: 'Live P&L, Balance Sheet & Cash Flow', prompt: 'Show QuickBooks summary' },
-    { command: '/pnl', label: 'QuickBooks P&L', hint: 'Profit and Loss from QuickBooks', prompt: 'Show QuickBooks Profit and Loss' },
-    { command: '/bs', label: 'QuickBooks Balance Sheet', hint: 'Assets, liabilities & equity', prompt: 'Show QuickBooks Balance Sheet' },
+    { command: '/books', label: 'Accounting summary', hint: 'Live P&L, Balance Sheet & Cash Flow', prompt: 'Show accounting summary' },
+    { command: '/pnl', label: 'Profit & Loss', hint: 'Income statement from the books', prompt: 'Show Profit and Loss' },
+    { command: '/bs', label: 'Balance Sheet', hint: 'Assets, liabilities & equity', prompt: 'Show Balance Sheet' },
     { command: '/report', label: 'Generate a report', hint: 'Management accounts, BU, Receivables or Forecast', prompt: 'Generate a report' },
     { command: '/bu', label: 'Business unit report', hint: '4-unit Business Unit financials', prompt: 'Generate business unit financials' },
     { command: '/rules', label: 'Finance rules & splits', hint: 'Mapped accounts & BU split percentages', prompt: 'What are PSL’s current Finance rules and Business Unit splits?' },
