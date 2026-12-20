@@ -54,7 +54,7 @@ const SOURCE = {
   provenance: [{ kind: 'ppe_schedule', id: 5 }],
 };
 const OBSERVATION = (patch = {}) => ({ provider: 'quickbooks', realm: SOURCE.realm, entity: SOURCE.entity, source_reference: SOURCE.source_reference, target_reference: 'LED-0049', state: 'found', observed_at: '2026-11-14T09:30:00Z', transaction_date: SOURCE.transaction_date, accounting_period: SOURCE.accounting_period, treatment_evidence_id: 61, incumbent_version: 'v3', ...patch });
-const REVIEW_EVIDENCE = [{ id: 71, version: 1, kind: 'quickbooks_verification' }, { id: 72, version: 1, kind: 'ledger_resolution_review' }];
+const REVIEW_EVIDENCE = [{ id: 71, version: 1, kind: 'quickbooks_verification', reference: null, at: '2026-11-14T09:00:00Z' }, { id: 72, version: 1, kind: 'ledger_resolution_review', reference: null, at: '2026-11-14T09:10:00Z' }];
 const DECISION = (verdict, patch = {}) => ({ id: 5, verdict, reason: verdict === 'reject' ? 'The screenshot shows JE-7714, not JE-7741.' : 'Matches the proof.', reviewer: 'Ada Okafor', at: '2026-11-14T10:05:00Z', ...patch });
 
 const base = (patch = {}) => ({
@@ -76,6 +76,7 @@ const base = (patch = {}) => ({
   observation_basis: null,
   verification_evidence: [],
   review_evidence: [],
+  suggested_evidence_id: null,
   verified: null,
   supplied: { by: 'Temisan Agbeyegbe', at: '2026-12-02T10:12:00Z' },
   amount: null,

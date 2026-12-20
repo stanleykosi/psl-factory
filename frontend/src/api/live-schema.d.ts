@@ -30526,7 +30526,11 @@ export interface operations {
                             id: number;
                             version: number;
                             kind: string;
+                            reference: string | null;
+                            /** Format: date-time */
+                            at: string;
                         }[];
+                        suggested_evidence_id: number | null;
                         verified: {
                             lineage_id: number;
                             source: {

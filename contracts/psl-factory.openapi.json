@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.148.0",
+    "version": "1.149.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -87360,16 +87360,45 @@
                           "kind": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
                           }
                         },
                         "required": [
                           "id",
                           "version",
-                          "kind"
+                          "kind",
+                          "reference",
+                          "at"
                         ],
                         "additionalProperties": false
                       },
                       "maxItems": 30
+                    },
+                    "suggested_evidence_id": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "verified": {
                       "anyOf": [
@@ -87847,6 +87876,7 @@
                     "has_attachment",
                     "verification_evidence",
                     "review_evidence",
+                    "suggested_evidence_id",
                     "verified",
                     "supplied",
                     "amount",

@@ -40,5 +40,13 @@ export function decideHeld(r: Readback, verdict: 'approve' | 'reject', evidence:
   return null;
 }
 
-/** The review evidence chosen for the person when the read lists exactly one; otherwise nothing is chosen. */
-export const onlyEvidence = (r: Readback): string => (r.review_evidence.length === 1 ? String(r.review_evidence[0].id) : '');
+/** The review evidence chosen for the person: the owner decision behind the current ledger reviewer rule when the read lists it
+ *  (20 Dec 2026, P26), else the only one listed; otherwise nothing is chosen. */
+export function onlyEvidence(r: Readback): string {
+  const suggested = r.suggested_evidence_id;
+  if (suggested !== null && r.review_evidence.some((e) => e.id === suggested)) return String(suggested);
+  return r.review_evidence.length === 1 ? String(r.review_evidence[0].id) : '';
+}
+
+/** A check with a verified result is finished: nothing is left to decide on it, whatever else the read lists (20 Dec 2026, P28). */
+export const finished = (r: Readback): boolean => r.verified !== null;
