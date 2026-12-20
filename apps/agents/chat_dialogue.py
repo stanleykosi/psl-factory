@@ -13,7 +13,7 @@ from django.http import Http404
 from adapters import openrouter
 from apps.documents.contracts import digest
 from apps.identity.factory_access import role_managed
-from . import chat_books as qb, chat_briefing, chat_calculator, chat_doc_intake, chat_finance_proposals, chat_pmo_proposals, chat_reports
+from . import chat_books as qb, chat_briefing, chat_calculator, chat_doc_intake, chat_finance_proposals, chat_pmo_proposals, chat_project_migration, chat_reports
 from .chat_types import Reply, link, metric
 
 SYSTEM = """You are Chidi, the user's Finance colleague at PSL. Speak naturally in their language. You can
@@ -120,7 +120,13 @@ Read and use them directly to answer the user's question.
 Use domain_documents to read Lead-approved PMO-wide documents saved on PSL · Organisation.
 If propose_domain_save is available (PMO Lead only) and the user explicitly asks to save or publish the attached
 document across PMO now, call propose_domain_save so they get an explicit confirmation step. Never claim a file
-was saved domain-wide before the user confirms."""
+was saved domain-wide before the user confirms.
+When migration_guide and propose_project_migration are available (PMO Lead only) and the user wants to migrate an
+existing project from raw documents: call migration_guide to see the native factory document slots, phase expectations
+and accumulated uploads in this thread; classify every uploaded file into its exact native slot; extract project name,
+client, phase and milestones; ask concise follow-up questions for any missing required documents or unclear milestones
+(never invent missing dates or approvals); and once ready (or when asked to proceed), call propose_project_migration
+so the PMO Lead can review and explicitly confirm before anything is created."""
 
 VIEWS = ('summary', 'ProfitAndLoss', 'BalanceSheet', 'CashFlow', 'TrialBalance',
          'AgedReceivables', 'AgedPayables')
@@ -185,6 +191,14 @@ def tools(conversation):
             available.append(chat_pmo_proposals.prepare_schema(conversation))
         except PermissionDenied:
             pass
+        if chat_project_migration.can_migrate(conversation):
+            available.append(_schema(
+                'migration_guide',
+                'Read PSL Factory native project document slots, expected documents by lifecycle phase, and all '
+                'private files uploaded so far in this conversation for a PMO Lead project migration. Read only.',
+                {},
+            ))
+            available.append(chat_project_migration.propose_schema())
         if other:
             available.append(_handoff_schema(other))
         return available
@@ -572,6 +586,10 @@ def _progress_label(persona, name, args):
         return 'Checking saved domain documents'
     if name == 'propose_domain_save':
         return 'Preparing domain-wide save confirmation'
+    if name == 'migration_guide':
+        return 'Checking project migration slots and files'
+    if name == 'propose_project_migration':
+        return 'Preparing project migration preview'
     return ''
 
 
@@ -910,6 +928,8 @@ class Session:
             if data.get('documents') and data.get('workspace_url'):
                 self._add_link(f"Open {data['workspace']}", data['workspace_url'])
             return data
+        if name == 'migration_guide':
+            return chat_project_migration.guide_payload(self.c, self.uploaded_docs)
         raise ValueError
 
     def run(self, seed=None):
@@ -951,7 +971,7 @@ class Session:
                 for item in inspected if not item.get('read_error')
             ]
             context['attached_documents'] = [
-                {k: item[k] for k in ('name', 'format', 'size', 'excerpt', 'truncated', 'read_error') if k in item}
+                {k: item[k] for k in ('upload_id', 'name', 'format', 'size', 'excerpt', 'truncated', 'read_error') if k in item}
                 for item in inspected
             ]
             if self.uploaded_docs and chat_doc_intake.can_promote(self.c.actor, self.c):
@@ -1040,6 +1060,8 @@ class Session:
                             if name == 'propose_domain_save':
                                 return 'documents', chat_doc_intake.propose(
                                     self.c, self.uploaded_docs, summary=args.get('summary', ''))
+                            if name == 'propose_project_migration':
+                                return 'migration', chat_project_migration.propose(self.c, **args)
                             output = self.invoke(name, args)
                         except (KeyError, TypeError, ValueError, ArithmeticError):
                             output = {'error': 'Invalid parameters or undefined calculation. Check dates and inputs.'}
@@ -1114,7 +1136,7 @@ class Session:
         if reply.state.get('calls'):
             labels = {'workflow': 'Process guide', 'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',
                       'readiness': 'Report inputs', 'calculate': 'Calculator', 'recall': 'Conversation', 'finance_rules': 'Finance rules',
-                      'domain_documents': 'Domain documents'}
+                      'domain_documents': 'Domain documents', 'migration_guide': 'Project migration'}
             used = [labels[n] for n in dict.fromkeys(self.trace) if n in labels]
             if not self.primary and used:
                 reply.title = ' · '.join(used)
