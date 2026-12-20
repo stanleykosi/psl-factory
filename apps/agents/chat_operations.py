@@ -150,11 +150,11 @@ FINANCE_FORMS = (
 )
 
 
-def _route(conversation, question, active, state, files, *, upload_step=False):
+def _route(conversation, question, active, state, files):
     from . import chat_assignments, chat_briefing, chat_books, chat_doc_intake, chat_guidance, chat_lines, chat_processes, chat_reports
     q = question.casefold().strip()
     if files:
-        if active in ('reports', 'lines', 'accounting', 'ledger_sales', 'scenarios', 'budget', 'usage') and upload_step:
+        if active in ('reports', 'lines', 'accounting', 'ledger_sales', 'scenarios', 'budget', 'usage'):
             return active
         return 'documents'
     if active == 'documents' and chat_doc_intake.matches(question, state):
@@ -505,9 +505,7 @@ def reserve(conversation, key, question, files):
         previous, active, last = {}, '', None
     follow_up = (_tool('briefing').follow_up(route_q, previous.get('state', {}))
                  if active == 'briefing' and not files else '')
-    upload_step = bool((previous.get('result') or {}).get('upload_case_id'))
-    name = 'reports' if follow_up else _route(
-        conversation, intake or route_q, active, previous.get('state', {}), files, upload_step=upload_step)
+    name = 'reports' if follow_up else _route(conversation, intake or route_q, active, previous.get('state', {}), files)
     from . import chat_dialogue
     deliberate = False
     if files and name == 'documents' and chat_dialogue.enabled(conversation):
