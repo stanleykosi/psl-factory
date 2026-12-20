@@ -180,3 +180,104 @@
 .ov-srow--link, .ov-srow--link strong, .ov-srow--link .ov-mono, .ov-card-row--link, .ov-card-row--link strong, .ov-card-row--link .ov-mono { color: var(--ink); }
 .ov-srow--link .ov-open, .ov-card-row--link .ov-open { color: var(--action); }
 .ov-srow--link .ov-muted, .ov-card-row--link .ov-muted { color: var(--ink-muted); }
+
+/* Executive Pulse & Scheduled Briefings */
+.ov-title__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.ov-pulse {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 var(--space-4);
+}
+.ov-pulse__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.ov-pulse__titlewrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ov-pulse__quick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  font-size: var(--text-small-size);
+}
+.ov-pulse__qlink {
+  font-weight: 600;
+}
+.ov-pulse__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+.ov-pulse__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--surface);
+  border: var(--rule-thin) solid var(--rule-soft);
+  border-top: var(--rule-strong) solid var(--ink);
+  border-radius: var(--radius-sm);
+}
+.ov-pulse__kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-hint-size);
+  font-weight: 700;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ov-pulse__value {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-title-size);
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.15;
+}
+.ov-pulse__value--compact {
+  font-size: var(--text-body-size);
+  font-family: var(--font-sans);
+  font-weight: 700;
+}
+.ov-pulse__meta {
+  margin: 0;
+  font-size: var(--text-hint-size);
+  color: var(--ink-strong);
+  line-height: 1.4;
+  flex: 1;
+}
+.ov-pulse__foot {
+  padding-top: var(--space-2);
+  border-top: var(--rule-thin) solid var(--rule-soft);
+  font-size: var(--text-small-size);
+  font-weight: 600;
+}
+
+@media print {
+  .ov-print-btn,
+  .ov-period,
+  .ov-pulse__quick,
+  .ov-pulse__foot,
+  .overview__legend {
+    display: none !important;
+  }
+  .ov-pulse__card {
+    break-inside: avoid;
+  }
+}

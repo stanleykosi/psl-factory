@@ -11,6 +11,7 @@ import { useMe } from '@/shell/AppShell';
 import { hasDestination, visibleDestinations } from '@/shell/destinations';
 import { LoadingState, NotOpenState, SignedOutState } from '@/shell/FrameStates';
 
+import { ExecutivePulse } from './ExecutivePulse';
 import { LINE_IDENTITY } from './lines';
 import { coverageText, figure, floorsOf, monthLabel, totalsOf, workLink, type Floor, type Station } from './model';
 import { CoverageBar, Headline, PeriodPicker, periodOf, SectionHead, Sources } from './RevenueSections';
@@ -224,6 +225,7 @@ function ExceptionsCard({ asOf }: { asOf: string }) {
 
 /** SCR-06: the lines GET /overview lists, with the figures GET /work/counts observed, flat or as the 3D floor. */
 function FactoryFloor() {
+  const me = useMe();
   const params = useSearchParams();
   const period = periodOf(params.get('period'));
   const from = period === 'custom' ? (params.get('from') ?? undefined) : undefined;
@@ -304,8 +306,14 @@ function FactoryFloor() {
             {phone ? 'Every revenue source' : 'Leadership and Finance · every revenue source'} · {revenue ? weekdayDate(revenue.period.to) : <When value={data.as_of} show="date" />}
           </p>
         </div>
-        {revenue && <PeriodPicker period={period} from={from} to={to} />}
+        <div className="ov-title__actions">
+          {revenue && <PeriodPicker period={period} from={from} to={to} />}
+          <Button kind="secondary" size="sm" className="ov-print-btn" onClick={() => window.print()}>
+            Export brief
+          </Button>
+        </div>
       </header>
+      <ExecutivePulse me={me} revenue={revenue} counts={counts} />
       {revenue ? (
         <>
           <CoverageBar revenue={revenue} phone={phone} />
