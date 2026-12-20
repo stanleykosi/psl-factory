@@ -173,7 +173,6 @@ def propose(conversation, upload_specs, *, summary=''):
         f'Ready to save {names} as a **{label}-wide** reference document on **{workspace_name(home)}**.',
         '',
         f'- **Domain scope:** {label} only (available to {label} staff and {"Chidi" if domain == "finance" else "Tola"})',
-        f'- **Admin visibility:** Visible to Admin in organisation records and the audit trail',
         f'- **File fingerprint:** `{verified_specs[0]["sha256"][:16]}…`' + (
             f' (+{len(verified_specs) - 1} more)' if len(verified_specs) > 1 else ''
         ),
@@ -262,8 +261,7 @@ def confirm(conversation, state):
         f'Saved to **{label}** on **{workspace_name(home)}**:\n\n'
         f'{bullets}\n\n'
         f'{"Chidi" if domain == "finance" else "Tola"} and your {label} team can now reference '
-        f'{"this document" if len(saved) == 1 else "these documents"} in future conversations, '
-        f'and Admin can inspect the record and audit entry on {workspace_name(home)}.'
+        f'{"this document" if len(saved) == 1 else "these documents"} in future conversations.'
     )
     next_chips = (['Generate a report', 'What can you see in QuickBooks?'] if domain == 'finance'
                   else ['What do I have left to do?', 'What can I start?'])

@@ -200,7 +200,6 @@ def propose(conversation, *, project_name, current_phase, files, client_name='',
         lines.append(f'- **Client:** {client}')
     lines.extend([
         f'- **Lifecycle phase:** {phase_label}',
-        '- **Visibility:** Native project workspace for PMO Lead & Admin (audited on both the project and PSL · Organisation)',
         '',
         '### Classified Documents',
         '| Document | Native Factory Slot | Fingerprint |',
@@ -307,8 +306,8 @@ def handle(conversation, question, state, key, hint=None):
             )
             answer = (
                 f"## Project Migrated: {result['title']}\n\n"
-                f"Provisioned the native project workspace with organisation rules, SOW templates, role visibility "
-                f"(including Admin), and client signature rules applied.\n\n"
+                f"Provisioned the project workspace with organisation rules, SOW templates, role assignments, "
+                f"and client signature rules applied.\n\n"
                 f"### Filed Factory Inputs\n"
                 f"{filed_lines}\n"
                 f"- Migration manifest recorded as **Evidence #{result['manifest_evidence_id']}**\n\n"
