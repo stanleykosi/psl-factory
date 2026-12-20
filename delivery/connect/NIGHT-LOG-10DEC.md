@@ -206,3 +206,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 20 Dec 21:39 Merged #430 (a795e4cd) on green, 22/22 checks. Main's CI then deploys to production. Undo: revert #430 (no migration).
 - 20 Dec 21:46 #430 live (API and app deployed 21:44). Work 18 re-checked on production: steps 1-2 Done, Trial balance is the Finance Lead's turn, status Verified, no decision buttons. P28 closed; P26 live, seen on the next check.
 - 20 Dec 22:14 Design engineer decided: the ledger Trial balance step starts from Chidi's QuickBooks month read (accrual, QuickBooks' total line); Finance checks and accepts; upload is the fallback. Opened #433 (API 1.150.0). Tested locally: 79 backend tests and 49 page tests pass. Not merged yet.
+- 20 Dec 22:26 Merged #433 (trial balance from Chidi's QuickBooks read) on green, 13/13 checks. Design engineer now: always merge on green without asking. Undo: revert #433 (no migration).
