@@ -49,8 +49,10 @@ export function plain(value: string): string {
 }
 
 /** An evidence row's label: its kind in words and its version. */
-export function evidenceLabel(row: Readback['review_evidence'][number]): string {
-  const kind = row.kind === 'quickbooks_verification' ? 'QuickBooks verification' : plain(row.kind);
+export function evidenceLabel(row: { id?: number; kind: string; version: number; reference?: string | null; at?: string }): string {
+  // 20 Dec 2026 (P26): an owner decision reads as the reference written on it and the day it was recorded, not its version number.
+  if (row.reference && row.at) return `${row.reference} · ${formatDate(row.at)}`;
+  const kind = row.kind === 'quickbooks_verification' ? 'QuickBooks verification' : row.kind === 'policy_decision' ? 'Owner decision' : plain(row.kind);
   return `${kind} · version ${row.version}`;
 }
 

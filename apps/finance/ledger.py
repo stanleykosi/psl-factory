@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError,PermissionDenied
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from apps.core.services import lock_case,event,bump
+from apps.core.read_observation import is_observing
 from apps.identity.services import require
 from apps.identity.factory_access import finance_lead_self_review
 from apps.identity.models import Grant
@@ -160,7 +161,13 @@ def review(a,case_id,pk,evidence_id,verdict='approve',expected=None,*,reason='')
  event(a,c,'ledger.review',decision=r.pk,verdict=verdict,**({'reason':reason} if reason else {}));bump(c);return r
 @transaction.atomic
 def report(a,case_id,pk):
- c=locked(a,case_id,'ledger.read');w=exact(c,pk);identity_lock(w.identity);target_lock(c,w.payload);x=w.checks.order_by('-pk').first()
+ # 20 Dec 2026: a page view is a read-only observation and may not take command locks, so it reads the same checks unlocked.
+ # Without this every verified ledger line read as needing revalidation on its work page. Commands still lock.
+ if is_observing():
+  from apps.core.models import Case
+  c=Case.objects.get(pk=case_id);readable(a,c);w=exact(c,pk)
+ else:c=locked(a,case_id,'ledger.read');w=exact(c,pk);identity_lock(w.identity);target_lock(c,w.payload)
+ x=w.checks.order_by('-pk').first()
  if not x:raise ValidationError('Incumbent verification required')
  current(x);r=x.decisions.order_by('-pk').first()
  if not r or r.verdict!='approve' or r.authority!=authority(r.actor,x):raise ValidationError('Current Finance review required')

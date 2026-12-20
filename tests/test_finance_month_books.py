@@ -276,6 +276,9 @@ class MonthBooksTests(TestCase):
                          {k: mine.get(k) for k in ('stage', 'finding', 'self_review', 'viewer_finance_lead')})
         self.assertTrue(mine['viewer_finance_lead'])
         self.assertTrue(mine['self_review'])
+        # 20 Dec 2026 (P26): the owner decision behind the reviewer rule is picked first, and each decision carries its reference and date.
+        self.assertEqual(mine['suggested_evidence_id'], self.f['e']['policy_decision'].pk)
+        self.assertTrue(mine['review_evidence'] and all({'reference', 'at'} <= set(row) for row in mine['review_evidence']))
         # The Finance team member holds no review of her own; she sees no options and is refused.
         member = self.detail(work, self.member)
         self.assertEqual(member['review_options'], [])
@@ -292,6 +295,18 @@ class MonthBooksTests(TestCase):
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
+        # 20 Dec 2026 (P28): the finished check offers no decision, and a page view (a read-only observation, which may not lock) reads it
+        # as finished: the line moves on to the trial balance instead of "a record this work relied on has changed".
+        after = self.detail(work, self.lead)
+        self.assertEqual((after['stage'], after['review_options'], after['suggested_evidence_id']), ('complete', [], None))
+        self.assertIsNotNone(after['verified'])
+        from apps.core.read_observation import observation_scope
+        with observation_scope():
+            panel = factory_ledger.projection(self.lead, work)
+        self.assertEqual((panel['native']['stage'], panel['readiness_changed']), ('complete', False), panel['finding'])
+        tracking = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
+        self.assertEqual(tracking['current_station'], 'trial', tracking['next_step'])
+        self.assertEqual([s['status'] for s in tracking['stations'][:2]], ['done', 'done'])
 
     def test_a_finance_member_who_confirmed_the_month_still_cannot_review_it(self):
         """Only the Finance Lead may review her own work: anyone else who confirmed, even when named as a reviewer, is held by

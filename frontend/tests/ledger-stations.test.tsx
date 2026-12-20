@@ -52,6 +52,10 @@ function page(id: number, station: string, patch: Partial<Readback> = {}) {
   return readback;
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const REVIEW_ROWS: Readback['review_evidence'] = [
+  { id: 189, version: 25, kind: 'policy_decision', reference: 'PSL-FIN-REVIEW-2026-12-19', at: '2026-12-19T12:00:00Z' },
+  { id: 160, version: 24, kind: 'policy_decision', reference: null, at: '2026-12-18T09:00:00Z' },
+];
 
 describe('the ledger line’s Check a transaction station', () => {
   it('fills who supplied the record, the amount and what changed from the read, and says Not recorded where nothing gives them', () => {
@@ -193,7 +197,7 @@ describe('the ledger line’s Check a transaction station when Chidi read the mo
 
 describe('the ledger line’s Review the check station', () => {
   it('Approve needs no reason; Send back needs one', async () => {
-    const r = page(8103, 'review', { review_evidence: [{ id: 71, version: 1, kind: 'quickbooks_verification' }] });
+    const r = page(8103, 'review', { review_evidence: [{ id: 71, version: 1, kind: 'quickbooks_verification', reference: null, at: '2026-11-14T09:00:00Z' }] });
     expect(screen.getByText('What you are reviewing · read only')).toBeTruthy();
     expect(screen.getByText('You didn’t confirm it')).toBeTruthy();
     expect(button('Approve').disabled).toBe(false);
@@ -233,7 +237,7 @@ describe('the ledger line’s Review the check station', () => {
   });
 
   it('the Finance Lead who confirmed it can approve it herself, with a plain note', async () => {
-    const r = page(8103, 'review', { self_review: true, viewer_finance_lead: true, review_evidence: [{ id: 71, version: 1, kind: 'quickbooks_verification' }] });
+    const r = page(8103, 'review', { self_review: true, viewer_finance_lead: true, review_evidence: [{ id: 71, version: 1, kind: 'quickbooks_verification', reference: null, at: '2026-11-14T09:00:00Z' }] });
     expect(button('Approve').disabled).toBe(false);
     expect(screen.getByText('YOUR TURN')).toBeTruthy();
     expect(screen.queryByText('NOT YOURS TO REVIEW')).toBeNull();
@@ -255,6 +259,41 @@ describe('the ledger line’s Review the check station', () => {
     page(8106, 'review');
     expect(screen.getByText('APPROVED')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  // 20 Dec 2026 (P28): on production the read still listed Approve and Send back after the Finance Lead approved, so the page kept asking.
+  it('an approved and verified check is finished even if the read still lists decisions', () => {
+    const r = readOf(8106);
+    page(8106, 'review', { review_options: ['approve', 'reject'], self_review: true, viewer_finance_lead: true, review_evidence: REVIEW_ROWS, suggested_evidence_id: 189 });
+    expect(r.verified).not.toBeNull();
+    expect(screen.getByText('APPROVED')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send back' })).toBeNull();
+    expect(screen.queryByText('Choose the evidence you reviewed against.')).toBeNull();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.queryByText('You didn’t confirm it')).toBeNull();
+    expect(screen.getAllByText('This check is finished. The trial balance is next. Nothing is posted.').length).toBeGreaterThan(0);
+  });
+
+  // 20 Dec 2026 (P26): 25 rows of "Policy decision · version N" gave no way to tell which decision applies.
+  it('picks the owner decision behind the reviewer rule, by its reference and date, and keeps the others one press away', async () => {
+    const r = page(8103, 'review', { self_review: true, viewer_finance_lead: true, review_evidence: REVIEW_ROWS, suggested_evidence_id: 189 });
+    const picked = screen.getByRole('radio', { name: 'PSL-FIN-REVIEW-2026-12-19 · 19 Dec 2026' }) as HTMLInputElement;
+    expect(picked.checked).toBe(true);
+    expect(screen.queryByRole('radio', { name: /version 24/ })).toBeNull();
+    expect(button('Approve').disabled).toBe(false);
+    fireEvent.click(button('Choose another'));
+    expect(screen.getByRole('radio', { name: 'Owner decision · version 24' })).toBeTruthy();
+    fireEvent.click(button('Approve'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect((await bodies())[0].body).toMatchObject({ action: 'review', verdict: 'approve', check_id: r.check_id, evidence_id: 189 });
+  });
+
+  it('with no rule decision in the list, nothing is picked and each decision still reads by its reference where it has one', () => {
+    page(8103, 'review', { review_evidence: REVIEW_ROWS, suggested_evidence_id: null });
+    expect(screen.getByText('Choose the evidence you reviewed against.')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'PSL-FIN-REVIEW-2026-12-19 · 19 Dec 2026' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Choose another' })).toBeNull();
   });
 });
 

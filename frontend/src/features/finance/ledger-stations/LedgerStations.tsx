@@ -19,7 +19,7 @@ import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/feat
 
 import { usePersonName } from '../who';
 import { naira } from '@/features/finance/naira';
-import { confirmHeld, decideHeld, FOUND_CHOICES, FOUND_WORDS, NOT_RECORDED, onlyEvidence, OUTCOME_WORDS, PSL_TO_CONFIRM, stationOf, working, type Station } from './model';
+import { confirmHeld, decideHeld, finished, FOUND_CHOICES, FOUND_WORDS, NOT_RECORDED, onlyEvidence, OUTCOME_WORDS, PSL_TO_CONFIRM, stationOf, working, type Station } from './model';
 
 import '@/features/stations/stations.css';
 import './ledger-stations.css';
@@ -305,8 +305,13 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
   const o = r.observation;
   const month = r.month_reading;
   const d = r.latest_decision;
-  const mine = r.review_hold_code !== null;
-  const canDecide = w.review !== undefined && r.review_options.length > 0;
+  // 20 Dec 2026 (P28): once the check is verified it is finished; the page stops offering a decision whatever else the read lists.
+  const done = finished(r);
+  const mine = !done && r.review_hold_code !== null;
+  const canDecide = !done && w.review !== undefined && r.review_options.length > 0;
+  const [others, setOthers] = useState(false);
+  const suggested = r.review_evidence.find((e) => e.id === r.suggested_evidence_id);
+  const listed = suggested && !others ? [suggested] : r.review_evidence;
   const own = canDecide && r.self_review;
   const lock = w.review ? (w.review.disabledReason ?? w.send.lockedReason(w.review.id) ?? (w.lockedAny ? 'Check the page before trying again.' : null)) : null;
   const decide = (verdict: 'approve' | 'reject') => ({
@@ -320,10 +325,10 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
   });
   const off = { label: 'Approve', kind: 'primary' as const, reason: 'You confirmed this reference, so you can’t approve it.', onClick: () => undefined };
   const waiting = { label: 'Approve', kind: 'primary' as const, reason: CANT_REVIEW, onClick: () => undefined };
-  const buttons = canDecide ? r.review_options.map(decide) : mine ? [off] : r.check_id !== null && r.verified === null ? [waiting] : [];
-  const done = r.verified !== null;
+  const buttons = done ? [] : canDecide ? r.review_options.map(decide) : mine ? [off] : r.check_id !== null ? [waiting] : [];
   const lines: ReceiptLine[] = [
     { key: 'seen', label: month ? 'Chidi’s reading' : 'Seen in QuickBooks', value: o ? (month ? `${o.state === 'found' ? 'Confirmed' : FOUND_WORDS[o.state]} · ${month.month}` : FOUND_WORDS[o.state]) : NOT_RECORDED, sub: 'By the person who confirmed it' },
+    ...(done && d ? [{ key: 'decision', label: 'Decision', value: d.verdict === 'approve' ? 'Approved' : 'Sent back', sub: `${d.reviewer} · ${formatDayTime(d.at)}` }] : []),
     { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
   ];
   return (
@@ -349,9 +354,11 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           <FieldRow label="Backed by" why="How the check was backed: QuickBooks' own figure from a read of this record, or the proof file the person attached.">
             <RowText label="Backed by">{basisWords(r)}</RowText>
           </FieldRow>
-          <FieldRow label="Independent" why={own ? 'The Finance Lead may also review a check she confirmed.' : 'The reviewer must be someone other than the person who confirmed the check.'}>
-            <RowText label="Independent">{mine ? 'You confirmed it. You can’t review your own confirmation.' : own ? 'You confirmed it. As Finance Lead you can also approve it.' : 'You didn’t confirm it'}</RowText>
-          </FieldRow>
+          {!done && (
+            <FieldRow label="Independent" why={own ? 'The Finance Lead may also review a check she confirmed.' : 'The reviewer must be someone other than the person who confirmed the check.'}>
+              <RowText label="Independent">{mine ? 'You confirmed it. You can’t review your own confirmation.' : own ? 'You confirmed it. As Finance Lead you can also approve it.' : 'You didn’t confirm it'}</RowText>
+            </FieldRow>
+          )}
           {d && (
             <FieldRow label="Decision" why="The latest decision on this check.">
               <RowText label="Decision">
@@ -364,8 +371,13 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
             <RowText label="Account and treatment">Finance’s choice. Not part of this check.</RowText>
           </FieldRow>
           {canDecide && r.review_evidence.length > 1 && (
-            <FieldRow label="Reviewed against" why="The evidence your decision rests on.">
-              <ChoiceGroup label="Reviewed against" choices={r.review_evidence.map((e) => ({ value: String(e.id), label: evidenceLabel(e) }))} value={evidence || null} onChange={setChosen} />
+            <FieldRow label="Reviewed against" why={suggested ? 'The owner decision behind who reviews ledger checks is picked for you. Choose another only if your decision rests on a different one.' : 'The evidence your decision rests on.'}>
+              <ChoiceGroup label="Reviewed against" choices={listed.map((e) => ({ value: String(e.id), label: evidenceLabel(e) }))} value={evidence || null} onChange={setChosen} />
+              {suggested && !others && (
+                <Button kind="text" onClick={() => setOthers(true)}>
+                  Choose another
+                </Button>
+              )}
             </FieldRow>
           )}
           {canDecide && (
@@ -375,7 +387,7 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           )}
           {mine && <Callout kind="info">You can’t review a reference you confirmed. The ledger reviewer does. Approve is off for you.</Callout>}
           {own && <Callout kind="info">{LEAD_SELF_REVIEW}</Callout>}
-          <p className="st-foot">You see what was confirmed. The decision is the reviewer’s. Nothing is posted.</p>
+          <p className="st-foot">{done ? 'This check is finished. The trial balance is next. Nothing is posted.' : 'You see what was confirmed. The decision is the reviewer’s. Nothing is posted.'}</p>
         </>
       }
       receipt={
@@ -386,7 +398,7 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           action={buttons[0]}
           more={buttons.slice(1)}
           problem={problem}
-          note={own ? `${LEAD_SELF_REVIEW} Records ${name} and the time. Nothing is posted.` : canDecide ? `Records ${name} and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.` : mine ? 'Approve is off because you can’t review your own confirmation. Nothing is posted.' : 'Nothing is posted.'}
+          note={done ? 'This check is finished. The trial balance is next. Nothing is posted.' : own ? `${LEAD_SELF_REVIEW} Records ${name} and the time. Nothing is posted.` : canDecide ? `Records ${name} and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.` : mine ? 'Approve is off because you can’t review your own confirmation. Nothing is posted.' : 'Nothing is posted.'}
           reference={references}
         />
       }

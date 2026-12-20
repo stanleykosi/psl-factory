@@ -36,9 +36,35 @@ COUNT = {'type': 'integer', 'minimum': 0}
 NOTE = {'type': 'string', 'maxLength': 2000}
 BINARY = {'type': 'string', 'format': 'binary'}
 RESPONSE = obj({**WORK_RESULT['properties'], 'record_id': ID})
+# 20 Dec 2026 (P26): each owner decision reads as its own reference and date, not "Policy decision · version N".
+REVIEW_PROOF = obj({**PROOF['properties'], 'reference': nullable(TEXT), 'at': DATETIME})
 VERIFIED = obj({'lineage_id': ID, 'source': domain.SOURCE, 'check_id': ID, 'review_id': ID, 'incumbent': domain.RESPONSE,
                 'verification_mode': {'const': 'supplied_read_only'}, 'native_authenticity_verified': {'const': False},
                 'posting_performed': {'const': False}})
+
+
+def review_rows(rows):
+    """The review evidence with the reference written on each owner decision and the day it was recorded (20 Dec 2026, P26)."""
+    def reference(row):
+        try:
+            value = json.loads(row.body).get('decision_reference')
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if not isinstance(value, str) or not value.strip():
+            return None
+        return value.strip()[:160]
+    return [{'id': row.pk, 'version': row.version, 'kind': row.kind, 'reference': reference(row), 'at': row.created_at} for row in rows]
+
+
+def suggested_evidence(case):
+    """The owner decision behind the current ledger reviewer rule, picked first in Reviewed against (20 Dec 2026, P26); None if unset."""
+    try:
+        configuration, _ = domain.config(case, domain.AUTH)
+    except (PermissionDenied, ValidationError):
+        return None
+    reference = str(configuration.envelope.get('human_decision_ref') or '')   # 'evidence:<id>', checked when the rule was drafted
+    key = reference.split(':')[-1]
+    return int(key) if reference.startswith('evidence:') and key.isdecimal() else None
 
 
 @endpoint(response=obj({**VERSIONS, 'stage': TEXT, 'finding': {'type': 'string'}, 'source_id': ID,
@@ -47,7 +73,8 @@ VERIFIED = obj({'lineage_id': ID, 'source': domain.SOURCE, 'check_id': ID, 'revi
     'latest_decision': nullable(obj({'id': ID, 'verdict': VERDICT, 'reason': nullable(NOTE), 'reviewer': TEXT, 'at': DATETIME})),
     'review_hold_code': nullable(choice('independent_reviewer_required')),
     'review_options': array(VERDICT), 'can_observe': BOOLEAN, 'has_attachment': BOOLEAN,
-    'verification_evidence': array(PROOF, limit=30), 'review_evidence': array(PROOF, limit=30),
+    'verification_evidence': array(PROOF, limit=30), 'review_evidence': array(REVIEW_PROOF, limit=30),
+    'suggested_evidence_id': nullable(ID),
     'verified': nullable(VERIFIED),
     'supplied': obj({'by': TEXT, 'at': DATETIME}),
     'amount': nullable(obj({'value': TEXT, 'currency': nullable(TEXT), 'at': DATETIME})),
@@ -112,7 +139,9 @@ def detail(request, work_id):
                 verified = domain.report(actor, work.case_id, lineage.pk)
         # The same authority the confirm and observe actions check (stored grants and the person's role, e.g. the Finance Lead).
         can_observe = active and lineage is not None and conflict is None and can(actor, work.case, 'ledger.verify')
-        choices = work.case.evidence.only('id', 'kind', 'version').order_by('-pk')
+        if verified is not None:
+            options = []   # 20 Dec 2026 (P28): an approved and verified check is finished; nothing is left to decide
+        choices = work.case.evidence.only('id', 'kind', 'version', 'body', 'created_at').order_by('-pk')
         reason = Audit.objects.filter(case=work.case, action='ledger.review', data__decision=decision.pk).values_list(
             'data__reason', flat=True).first() if rejected else None
         lead = available_actor(work)
@@ -133,8 +162,9 @@ def detail(request, work_id):
                 'viewer_finance_lead': viewer_lead, 'self_review': mine and viewer_lead and bool(options),
                 'review_options': options, 'can_observe': can_observe, 'verified': verified,
                 'verification_evidence': proof_rows(choices.filter(kind='quickbooks_verification')[:30]) if can_observe else [],
-                'review_evidence': proof_rows(public_evidence(choices.filter(kind__in=('finance_review', 'policy_decision')))[:30])
-                    if options else []}
+                'review_evidence': review_rows(public_evidence(choices.filter(kind__in=('finance_review', 'policy_decision')))[:30])
+                    if options else [],
+                'suggested_evidence_id': suggested_evidence(work.case) if options else None}
 
 
 @endpoint(method='POST', request={'oneOf': [
