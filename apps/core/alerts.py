@@ -29,9 +29,11 @@ def assignment_key(item):
 
 
 def items(actor):
+    from apps.core.briefings import scheduled_alerts
     from apps.pmo.rfp_followup import reminders
     from apps.workflows.factory_invoice_review import assigned_alerts
-    rows = list(reminders(actor))
+    rows = list(scheduled_alerts(actor))
+    rows.extend(reminders(actor))
     rows.extend(assigned_alerts(actor))
     from apps.finance.invoice_state import alerts as invoice_alerts
     rows.extend(invoice_alerts(actor))
