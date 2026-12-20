@@ -523,7 +523,7 @@ class TolaDialogueTests(TestCase):
         # 2. Invite a CEO (standalone access to both PMO and Finance) and verify Pass to Chidi handoff end-to-end
         ceo_name = 'tola-ceo-' + uuid4().hex[:8]
         _, token = staff.invite_person(self.admin, self.case.pk, ceo_name, ceo_name, f'{ceo_name}@example.test',
-                                       rev(self.case), role='ceo', mode='standalone')
+                                       rev(self.case), role='ceo', mode='standalone', team_id=None)
         ceo = staff.accept(token, 'Synthetic CEO Handoff 42!')
         ceo_chat = assistant_presentation.open_conversation(ceo, 'tola', None, uuid4(), 'department')
         self.assertIn('suggest_handoff', {t['function']['name'] for t in chat_dialogue.tools(ceo_chat)})
