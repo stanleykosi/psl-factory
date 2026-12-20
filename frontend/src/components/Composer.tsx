@@ -15,7 +15,7 @@ import { VisuallyHidden } from './VisuallyHidden';
 export type ComposerChip = { id: string; label: string };
 export type ComposerImage = { kind?: 'image' | 'document'; id: string; name: string; /** What the thumbnail shows (a local preview). */ src: string; state: 'uploading' | 'ready' | 'error'; /** The server's words, for `error`. */ error?: string };
 
-export function Composer({ agentName, inputRef, value, onChange, onSend, canSend, busy = false, placeholder, error, chips = [], onRemoveChip, toolbar, dictation = false, documents = false, images, onAttach, onRemoveImage, className }: {
+export function Composer({ agentName, inputRef, value, onChange, onSend, canSend, busy = false, placeholder, error, chips = [], onRemoveChip, toolbar, dictation = false, documents = false, allowDocuments = false, images, onAttach, onRemoveImage, className }: {
   /** Names the box for screen readers: "Message Tola". */
   agentName: string;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
@@ -36,6 +36,8 @@ export function Composer({ agentName, inputRef, value, onChange, onSend, canSend
   dictation?: boolean;
   /** The server has requested a document for the current case. */
   documents?: boolean;
+  /** Also allow attaching documents (.pdf, .docx, .xlsx, .csv, .txt) in free-form chat. */
+  allowDocuments?: boolean;
   /** The chosen images, in order. */
   images?: ComposerImage[];
   /** Opens the relevant file chooser, then receives the person's selection. */
@@ -164,7 +166,7 @@ export function Composer({ agentName, inputRef, value, onChange, onSend, canSend
           <span className="cmp-composer__end">
             {onAttach && (
               <>
-                <button type="button" className="psl-iconbtn cmp-composer__attach" aria-label={documents ? 'Attach documents' : 'Attach images'} disabled={voice.active || busy} onClick={() => picker.current?.click()}>
+                <button type="button" className="psl-iconbtn cmp-composer__attach" aria-label={documents ? 'Attach documents' : 'Attach images'} title={documents ? 'Attach documents (.pdf, .docx, .xlsx, .csv, .txt)' : allowDocuments ? 'Attach images or documents (.pdf, .docx, .xlsx, .csv, .txt)' : 'Attach images'} disabled={voice.active || busy} onClick={() => picker.current?.click()}>
                   <svg className="psl-icon" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square">
                     <path d="M16 9l-6.5 6.5a3.5 3.5 0 0 1-5-5L11 4a2.3 2.3 0 0 1 3.3 3.3L7.8 13.8a1.2 1.2 0 0 1-1.7-1.7L12 6.2" />
                   </svg>
@@ -173,7 +175,7 @@ export function Composer({ agentName, inputRef, value, onChange, onSend, canSend
                 <input
                   ref={picker}
                   type="file"
-                  accept={documents ? '.pdf,.docx,.csv,.xlsx,.txt' : 'image/*'}
+                  accept={documents ? '.pdf,.docx,.csv,.xlsx,.txt' : allowDocuments ? 'image/*,.pdf,.docx,.csv,.xlsx,.txt' : 'image/*'}
                   multiple
                   hidden
                   tabIndex={-1}

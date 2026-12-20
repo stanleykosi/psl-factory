@@ -1806,4 +1806,27 @@ describe('actionable chat', () => {
     expect((body.file_upload_ids as number[]).sort()).toEqual([9651, 9652, 9653]);
     expect(JSON.stringify(body)).not.toContain('.pdf');
   });
+
+  it('allows attaching a document in free-form Chidi or Tola chat without a prior upload_case_id', async () => {
+    const make = await useNodeUploads();
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), agent: 'chidi', messages: [first()],
+      });
+    };
+    thread(id(1));
+    await screen.findByRole('button', { name: 'Attach images' });
+    const input = document.querySelector('input[data-cmp-attach]') as HTMLInputElement;
+    expect(input.accept).toContain('.pdf');
+    fireEvent.change(input, { target: { files: [make('usage.csv', 'text/csv')] } });
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Uploading usage.csv' })).toBeNull());
+    type('Summarise this usage file');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('aria-disabled')).toBe(false));
+    send();
+    await waitFor(async () => expect(await sent(/\/messages$/)).toHaveLength(1));
+    expect((await sent(/\/files$/)).map((entry) => entry.path)).toEqual(['/api/v1/cases/' + caseOf(1) + '/files']);
+    const body = (await sent(/\/messages$/))[0].body;
+    expect(body.image_upload_ids).toEqual([]);
+    expect(body.file_upload_ids).toEqual([9651]);
+  });
 });

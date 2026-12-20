@@ -19,6 +19,7 @@ type Props = {
   working: boolean;
   listChanged: () => void;
   uploadCaseId?: string;
+  allowDocuments?: boolean;
 } & (
   | { home: { agent: AgentName; initialText?: string; prepare: (id: string) => void; open: (row: ConversationRow, message?: Message) => void } }
   | { home?: never; conversationId: string; caseId: string; reload: () => Promise<Conversation | undefined>; append: (message: Message) => void }
@@ -34,7 +35,7 @@ const notSetUp = (message: string) => /configured model/i.test(message);
 const release = (file: Attachment) => { if (file.src) URL.revokeObjectURL(file.src); };
 
 export function useSend(props: Props) {
-  const { working, listChanged, home, uploadCaseId } = props;
+  const { working, listChanged, home, uploadCaseId, allowDocuments = false } = props;
   const caseId = 'caseId' in props ? props.caseId : undefined;
   const [text, setText] = useState(home?.initialText ?? '');
   const [sources, setSources] = useState<string[]>([]);
@@ -57,7 +58,8 @@ export function useSend(props: Props) {
   const trimmed = text.trim();
   const over = text.length > TEXT_LIMIT;
   const uploading = images.some((file) => file.state === 'uploading');
-  const invalidDocument = images.some((file) => file.kind === 'document' && (file.caseId !== uploadCaseId || file.state === 'error'));
+  const docCaseId = uploadCaseId ?? (allowDocuments ? caseId : undefined);
+  const invalidDocument = images.some((file) => file.kind === 'document' && (file.caseId !== docCaseId || file.state === 'error'));
   const canSend = !!trimmed && !over && !uploading && !invalidDocument && !restricted;
   const busy = !!pending || working;
 
@@ -78,9 +80,17 @@ export function useSend(props: Props) {
     for (const file of files) {
       const document = /\.(pdf|docx|txt|csv|xlsx)$/i.test(file.name);
       const kind = document ? 'document' : 'image';
-      const target = document ? uploadCaseId : caseId;
+      const target = document ? docCaseId : caseId;
       if (!target || (!document && (uploadCaseId || !file.type.startsWith('image/')))) {
-        setLimit(uploadCaseId ? 'Choose a document in the requested format.' : 'Choose an image for this message.');
+        setLimit(uploadCaseId
+          ? 'Choose a document in the requested format.'
+          : allowDocuments
+            ? 'Choose an image or document (.pdf, .docx, .xlsx, .csv, .txt).'
+            : 'Choose an image for this message.');
+        continue;
+      }
+      if ([...images, ...added].some((item) => item.kind !== kind && item.state !== 'error')) {
+        setLimit('Send images and documents in separate messages.');
         continue;
       }
       const used = [...images, ...added].filter((item) => item.kind === kind && item.state !== 'error').length;
@@ -100,7 +110,7 @@ export function useSend(props: Props) {
       });
     }
     setImages((all) => [...all, ...added]);
-  }, [caseId, images, patch, uploadCaseId]);
+  }, [allowDocuments, caseId, docCaseId, images, patch, uploadCaseId]);
 
   const removeImage = useCallback((id: string) => {
     setLimit(undefined);

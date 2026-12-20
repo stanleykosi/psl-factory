@@ -50,9 +50,10 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
   if (title !== previousTitle) setPreviousTitle(title);
   const last = conversation.messages.at(-1);
   const uploadCaseId = last?.status === 'answered' ? last.result?.upload_case_id || undefined : undefined;
+  const allowDocuments = agent === 'chidi' || agent === 'tola';
   const send = useSend({
     conversationId: conversation.conversation_id, caseId: conversation.case_id,
-    working: isWorking(conversation.messages), reload, append, listChanged: list.refresh, uploadCaseId,
+    working: isWorking(conversation.messages), reload, append, listChanged: list.refresh, uploadCaseId, allowDocuments,
   });
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -157,7 +158,7 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
             </p>
           )}
         </div>
-        <ComposerBar agent={agent} inputRef={input} conversation={conversation} send={send} pathname={pathname} loadSources={loadSources} documents={!!uploadCaseId} onStop={() => void stopGeneration()} stopping={stopping} />
+        <ComposerBar agent={agent} inputRef={input} conversation={conversation} send={send} pathname={pathname} loadSources={loadSources} documents={!!uploadCaseId} allowDocuments={allowDocuments} onStop={() => void stopGeneration()} stopping={stopping} />
       </div>
       {!phone && (
         <SidePanel
