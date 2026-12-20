@@ -59,6 +59,14 @@ TURN = obj({
 }, optional=('transfer_agent', 'result', 'file_upload_ids'))
 
 
+def _topic_clip(text, limit=88):
+    clean = ' '.join((text or '').split())
+    if len(clean) <= limit:
+        return clean
+    clipped = clean[:limit - 1].rsplit(' ', 1)[0].rstrip(' ,;:-')
+    return (clipped or clean[:limit - 1]) + '…'
+
+
 def conversation_data(conversation):
     allowed = assistant_history.may_rename(conversation)
     custom = conversation.custom_title if allowed else None
@@ -68,7 +76,7 @@ def conversation_data(conversation):
             'last_status': getattr(conversation, 'last_status', None),
             'pinned': conversation.pinned_at is not None, 'archived': conversation.archived_at is not None,
             'custom_title': custom, 'can_rename': allowed,
-            'topic': custom or ' '.join((getattr(conversation, 'topic', '') or '').split())[:88],
+            'topic': custom or _topic_clip(getattr(conversation, 'topic', '')),
             'django_url': f'/assistant/{conversation.pk}'}
 
 

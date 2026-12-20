@@ -163,7 +163,9 @@ def _browse(conversation, q, previous):
     if 'processes' in q:
         search = re.split(r'\bprocesses\b', q, maxsplit=1)[-1].strip()
         search = re.sub(r'^(?:for|about|matching|related to|involving|with|on) ', '', search)[:80]
-        if search in ('can you do', 'are there', 'do you support', 'are available', 'can i start', 'in finance', 'in pmo'):
+        if search in ('can you do', 'are there', 'do you support', 'are available', 'are available here',
+                      'can i start', 'can i start from here', 'can we start', 'can we start from here',
+                      'in finance', 'in pmo'):
             search = ''
     automatic = previous.get('automatic') if q in FOLLOW else 'automatic' in q
     words = set(re.findall(r'[a-z]{3,}', search)) - {'and', 'for', 'the', 'what', 'are', 'you', 'pmo', 'finance'}
@@ -181,7 +183,8 @@ def _browse(conversation, q, previous):
     if subset and conversation.persona != 'chidi':
         suggestions.append('Explain ' + subset[0])
     if not rows:
-        return Reply('I couldn’t match that topic. Try one word, such as “invoice”, or ask for the complete process list.',
+        example = '“bid” or “planning”' if conversation.persona == 'tola' else '“invoice”'
+        return Reply(f'I couldn’t match that topic. Try one word, such as {example}, or ask for the complete process list.',
                      suggestions=['Show all processes', 'What can I start?'])
     info = [f"Here are {page*PAGE+1}–{page*PAGE+len(subset)} of {len(rows)}. Ask about a number to see the inputs "
             'and how work begins. I’ll check your access before opening anything.']

@@ -136,7 +136,7 @@ class OpenConversationTests(TestCase):
         self.client.force_login(self.member)
         self.assertEqual(self.client.get(f'/api/v1/assistant/conversations/{member.pk}').status_code, 404)
 
-    @patch.dict(os.environ, {'OPENROUTER_MODEL': MODEL, 'OPENROUTER_API_KEY': 'test-only'})
+    @patch.dict(os.environ, {'OPENROUTER_MODEL': MODEL, 'OPENROUTER_API_KEY': 'test-only', 'PSL_PMO_REASONING': '0'})
     def test_open_question_about_one_unnamed_project_asks_which_project(self):
         chat = open_conversation(self.lead, 'tola', None, uuid4(), 'department')
         turn = assistant.reserve(self.lead, chat.pk, uuid4(), 'What is this project about?')
