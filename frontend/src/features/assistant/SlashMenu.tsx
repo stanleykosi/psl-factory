@@ -91,8 +91,9 @@ export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
         const chosen = items[clamped];
         if (!chosen) return;
         event.preventDefault();
+        event.stopPropagation();
         event.stopImmediatePropagation();
-        onPick(chosen.prompt);
+        onPick(chosen.prompt.trim());
       } else if (event.key === 'Escape') {
         event.preventDefault();
         onDismiss();

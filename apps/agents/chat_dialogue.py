@@ -810,9 +810,10 @@ class Session:
             pin, items, checked, limited, spaces, month = chat_briefing._snapshot(self.c)
             self.guard('work', pin)
             for row in items[:4]:
-                if row.get('url'):
-                    self._add_link(row.get('text') or 'Open work', row['url'])
-                match = re.search(r'#([1-9]\d{0,10})\b', row.get('text', ''))
+                url = row.get('url') or ''
+                if url:
+                    self._add_link(row.get('text') or 'Open work', url)
+                match = re.search(r'/work/([1-9]\d{0,10})\b', url)
                 if match and int(match[1]) not in self.work_ids:
                     self.work_ids.append(int(match[1]))
             return dict(checked=checked, partial=limited or len(items) > 16, workspaces=spaces, month=month,
