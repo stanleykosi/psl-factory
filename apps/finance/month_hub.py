@@ -104,18 +104,28 @@ def house(case):
 
 
 def people(case, role):
-    seats = house(case).filter(role=role).select_related('user').order_by('user__first_name', 'user__pk')
-    seen, rows = set(), []
-    for seat in seats:
-        if seat.user_id not in seen:
-            seen.add(seat.user_id)
-            rows.append(seat.user)
-    return rows
+    from apps.core.read_observation import observed_value
+    def _load():
+        seats = house(case).filter(role=role).select_related('user').order_by('user__first_name', 'user__pk')
+        seen, rows = set(), []
+        for seat in seats:
+            if seat.user_id not in seen:
+                seen.add(seat.user_id)
+                rows.append(seat.user)
+        return rows
+    return observed_value(('month-hub.people', case.tenant, bool(case.synthetic), role), _load)
 
 
 # --- the work a line has for the month --------------------------------------------------------------------------------------------------
 
 def _linked(case, period, key):
+    from apps.core.read_observation import is_observing, observed_value
+    if is_observing():
+        by_key = observed_value(
+            ('month-hub.links', case.pk, period),
+            lambda: {r.input: r for r in FinanceMonthWork.objects.filter(case=case, period=period).select_related('work__case')},
+        )
+        return by_key.get(key)
     return FinanceMonthWork.objects.filter(case=case, period=period, input=key).select_related('work__case').first()
 
 
