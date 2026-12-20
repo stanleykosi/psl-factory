@@ -248,18 +248,18 @@
 .cmp-composer { display: flex; flex-direction: column; gap: var(--space-1); }
 .cmp-composer__box { position: relative; display: flex; flex-direction: column; border: var(--rule-strong) solid var(--ink); background: var(--surface); }
 .cmp-composer__box:has(textarea:focus) { border-color: var(--focus); }
-.cmp-composer__box--drag { border-color: var(--action-strong, #1d4ed8); background: var(--surface-tint, rgba(37, 99, 235, 0.06)); }
+.cmp-composer__box--drag { border-color: var(--action-strong); background: var(--action-tint); }
 .cmp-composer__drop {
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: var(--z-bar);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  background: rgba(255, 255, 255, 0.94);
-  border: 2px dashed var(--action-strong, #1d4ed8);
-  color: var(--action-strong, #1d4ed8);
+  background: var(--action-tint);
+  border: var(--rule-strong) dashed var(--action-strong);
+  color: var(--action-ink);
   font-weight: 700;
   font-size: var(--text-small-size);
   pointer-events: none;

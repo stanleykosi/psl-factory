@@ -327,22 +327,22 @@ main.shell-main:has(.as) { margin: 0; width: 100%; max-width: none; padding: 0; 
   display: flex;
   flex-direction: column;
   margin-bottom: var(--space-2);
-  background: var(--surface, #ffffff);
-  border: 1.5px solid var(--ink, #111827);
-  border-radius: var(--radius-md);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+  background: var(--surface);
+  border: var(--rule-strong) solid var(--ink);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-pop);
   max-height: min(380px, 50dvh);
   overflow: hidden;
-  z-index: 20;
+  z-index: var(--z-pop);
 }
 .as-slash__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 10px 14px;
-  background: var(--surface-subtle, #f1f5f9);
-  border-bottom: 1px solid var(--border-strong, #cbd5e1);
+  padding: var(--space-10px) var(--space-14px);
+  background: var(--surface-subtle);
+  border-bottom: var(--rule-thin) solid var(--rule-soft);
   flex-wrap: wrap;
 }
 .as-slash__title {
@@ -352,26 +352,26 @@ main.shell-main:has(.as) { margin: 0; width: 100%; max-width: none; padding: 0; 
   letter-spacing: -0.01em;
 }
 .as-slash__keys {
-  font-size: 12px;
-  color: var(--ink-soft, #475569);
+  font-size: var(--text-hint-size);
+  color: var(--ink-muted);
   font-weight: 500;
 }
 .as-slash__keys kbd {
   display: inline-block;
-  padding: 1px 5px;
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
+  padding: 1px var(--space-6px);
+  font-family: var(--font-mono);
+  font-size: var(--text-hint-size);
   font-weight: 600;
   color: var(--ink);
-  background: var(--surface, #ffffff);
-  border: 1px solid var(--border-strong, #cbd5e1);
-  border-radius: 4px;
+  background: var(--surface);
+  border: var(--rule-thin) solid var(--rule-soft);
+  border-radius: var(--radius-sm);
 }
 .as-slash__list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px;
+  padding: var(--space-6px);
   overflow-y: auto;
   min-height: 0;
 }
@@ -382,7 +382,7 @@ main.shell-main:has(.as) { margin: 0; width: 100%; max-width: none; padding: 0; 
   gap: var(--space-3);
   width: 100%;
   text-align: left;
-  padding: 9px 10px;
+  padding: var(--space-2) var(--space-10px);
   border: 0;
   border-left: 3px solid transparent;
   border-radius: var(--radius-sm);
@@ -390,31 +390,31 @@ main.shell-main:has(.as) { margin: 0; width: 100%; max-width: none; padding: 0; 
   color: var(--ink);
   font: inherit;
   cursor: pointer;
-  transition: background-color 100ms ease, border-color 100ms ease;
+  transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
 }
 .as-slash__item:hover, .as-slash__item--active {
-  background: var(--surface-tint, rgba(37, 99, 235, 0.1));
-  border-left-color: var(--action-strong, #1d4ed8);
+  background: var(--action-tint);
+  border-left-color: var(--action-strong);
 }
 .as-slash__cmd {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: var(--surface-subtle, #eef2ff);
-  border: 1px solid var(--border-strong, #cbd5e1);
-  font-family: var(--font-mono, monospace);
-  font-size: 12.5px;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--action-tint);
+  border: var(--rule-thin) solid var(--rule-soft);
+  font-family: var(--font-mono);
+  font-size: var(--text-small-size);
   font-weight: 700;
-  color: var(--action-strong, #1d4ed8);
+  color: var(--action-ink);
   white-space: nowrap;
   width: fit-content;
 }
 .as-slash__item--active .as-slash__cmd {
-  background: var(--action-strong, #1d4ed8);
-  border-color: var(--action-strong, #1d4ed8);
-  color: #ffffff;
+  background: var(--action-strong);
+  border-color: var(--action-strong);
+  color: var(--on-strong);
 }
 .as-slash__copy {
   display: flex;
@@ -429,8 +429,8 @@ main.shell-main:has(.as) { margin: 0; width: 100%; max-width: none; padding: 0; 
   line-height: 1.3;
 }
 .as-slash__hint {
-  font-size: 12.5px;
-  color: var(--ink-soft, #334155);
+  font-size: var(--text-hint-size);
+  color: var(--ink-strong);
   line-height: 1.35;
 }
 .as-shortcut { flex: 1 1 0; min-width: 0; }
