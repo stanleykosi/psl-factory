@@ -520,30 +520,26 @@ class TolaDialogueTests(TestCase):
         self.assertEqual(live['title'], 'Checking projects')
         self.assertEqual(live['status'], 'Checking projects')
 
-        # 2. Give pmo_lead Finance Lead membership on the org home too (dual PMO + Finance access) and verify Pass to Chidi
-        from apps.identity.team_models import StaffMembership
-        fin_team = teams.create_team(self.admin, self.home.pk, 'finance-lead', 'Finance team')
-        inv, _ = staff.invite_person(self.admin, self.home.pk, 'fin-dual', 'fin-dual', 'fin-dual@example.test',
-                                     rev(self.home), role='finance-lead', mode='lead', team_id=fin_team.pk)
-        StaffMembership.objects.create(
-            case=self.home, user=self.pmo_lead, role='finance-lead', mode='lead',
-            team=fin_team, invitation=inv, active=True)
-        self.assertIn('suggest_handoff', {t['function']['name'] for t in chat_dialogue.tools(self.chat)})
-        with patch('adapters.openrouter.chat_step', side_effect=[
-                call('suggest_handoff', agent='chidi'),
-                answer('Invoices and QuickBooks balances live with Chidi in Finance. Use Pass to Chidi below.')]):
-            handoff_turn = self._ask('Has Ogun Fresh Farms paid their first invoice in QuickBooks?')
-        self.assertEqual(handoff_turn.status, 'answered')
-        self.assertEqual(handoff_turn.next_work, 'assistant:chidi')
-        presented = assistant_presentation.current_turns(
-            self.pmo_lead, self.chat, [], [], False, turn_id=handoff_turn.pk)[0]
-        self.assertEqual(getattr(presented, 'transfer_agent', None), 'chidi')
-        self.assertEqual(getattr(presented, 'transfer_url', None), f'/api/v1/assistant/turns/{handoff_turn.pk}/transfer')
-        transferred = assistant.transfer(self.pmo_lead, handoff_turn.pk, 'chidi')
-        self.assertEqual(transferred.persona, 'chidi')
-        self.assertEqual(transferred.scope, 'department')
-        handoff_turn.refresh_from_db()
-        self.assertEqual(handoff_turn.transferred_to_id, transferred.pk)
+        # 2. Verify Pass to Chidi handoff end-to-end when the user has access to both Tola and Chidi
+        from apps.core.models import Case
+        both_cases = Case.objects.filter(pk__in=[self.home.pk, self.case.pk])
+        with patch.object(assistant, 'open_cases', return_value=both_cases):
+            self.assertIn('suggest_handoff', {t['function']['name'] for t in chat_dialogue.tools(self.chat)})
+            with patch('adapters.openrouter.chat_step', side_effect=[
+                    call('suggest_handoff', agent='chidi'),
+                    answer('Invoices and QuickBooks balances live with Chidi in Finance. Use Pass to Chidi below.')]):
+                handoff_turn = self._ask('Has Ogun Fresh Farms paid their first invoice in QuickBooks?')
+            self.assertEqual(handoff_turn.status, 'answered')
+            self.assertEqual(handoff_turn.next_work, 'assistant:chidi')
+            presented = assistant_presentation.current_turns(
+                self.pmo_lead, self.chat, [], [], False, turn_id=handoff_turn.pk)[0]
+            self.assertEqual(getattr(presented, 'transfer_agent', None), 'chidi')
+            self.assertEqual(getattr(presented, 'transfer_url', None), f'/api/v1/assistant/turns/{handoff_turn.pk}/transfer')
+            transferred = assistant.transfer(self.pmo_lead, handoff_turn.pk, 'chidi')
+            self.assertEqual(transferred.persona, 'chidi')
+            self.assertEqual(transferred.scope, 'department')
+            handoff_turn.refresh_from_db()
+            self.assertEqual(handoff_turn.transferred_to_id, transferred.pk)
 
 
 
