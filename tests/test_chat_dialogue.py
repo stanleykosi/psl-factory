@@ -400,7 +400,7 @@ class TolaDialogueTests(TestCase):
         cls.root = users.create_superuser('tola-dlg-root')
         cls.admin = users.create_user('tola-dlg-admin')
         access = ['case.read', 'action.manage', 'action.own', 'action.work', 'evidence.add', 'factory.read',
-                  'report.read', 'issue.manage', 'rfp.intake']
+                  'report.read', 'issue.manage', 'rfp.intake', 'rfp.read', 'document.read']
         value = {'format': 'psl.tenant-access/v3', 'create_cases': True, 'manage_access': True, 'kinds': ['project'],
                  'allowed_actions': access, 'initial_actions': access, 'classification': 'synthetic',
                  'staff_lifecycle': {'invite_minutes': 30, 'allow_invite': True, 'allow_deactivation': True,
