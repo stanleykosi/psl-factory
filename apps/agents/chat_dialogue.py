@@ -14,7 +14,7 @@ from adapters import openrouter
 from apps.documents.contracts import digest
 from apps.identity.factory_access import role_managed
 from . import chat_books as qb, chat_briefing, chat_calculator, chat_finance_proposals, chat_pmo_proposals, chat_reports
-from .chat_types import Reply, metric
+from .chat_types import Reply, link, metric
 
 SYSTEM = """You are Chidi, the user's Finance colleague at PSL. Speak naturally in their language. You can
 think with them about any subject, help write, challenge assumptions, reason through hypotheticals or work
@@ -71,7 +71,10 @@ When asked to summarise QuickBooks across income statement and balance sheet cat
 view="summary" and pair it with finance_rules when account mappings or split rules are relevant.
 Stay focused on PSL Finance, accounting, reporting and business operations. If asked for clearly off-topic
 entertainment or unrelated creative writing (such as poems about cats or trivia), decline politely in one
-or two short sentences without calling tools and offer to help with PSL Finance instead."""
+or two short sentences without calling tools and offer to help with PSL Finance instead.
+If the user asks about PMO delivery work (project planning, milestones, bids, issues, changes or release gates)
+and suggest_handoff is available, call suggest_handoff(agent="tola") while answering concisely so they get a
+one-click Pass to Tola button."""
 
 PMO_SYSTEM = """You are Tola, the user's PMO colleague at PSL. Speak naturally in their language. You help
 project managers and PMO leads run PSL's delivery factory from bid intake through costing, planning, execution,
@@ -102,7 +105,10 @@ Don't expose internal handles. Don't claim you sent, changed, approved, closed, 
 No tool can submit, approve or message clients on a person's behalf.
 Stay focused on PSL PMO, project delivery, bids, governance and business operations. If asked for clearly
 off-topic entertainment or unrelated creative writing (such as poems about cats or trivia), decline politely
-in one or two short sentences without calling tools and offer to help with PSL PMO work instead."""
+in one or two short sentences without calling tools and offer to help with PSL PMO work instead.
+If the user asks about Finance records (invoices, QuickBooks, cash receipts, receivables or financial reports)
+and suggest_handoff is available, call suggest_handoff(agent="chidi") while answering concisely so they get a
+one-click Pass to Chidi button."""
 
 VIEWS = ('summary', 'ProfitAndLoss', 'BalanceSheet', 'CashFlow', 'TrialBalance',
          'AgedReceivables', 'AgedPayables')
@@ -125,7 +131,24 @@ OPEN_RECORD = {
 }
 
 
+def _other_agent(conversation):
+    from . import assistant
+    other = 'chidi' if conversation.persona == 'tola' else 'tola' if conversation.persona == 'chidi' else ''
+    if other and assistant.open_cases(conversation.actor, other).exists():
+        return other
+    return ''
+
+
+def _handoff_schema(other):
+    name, dept = ('Chidi', 'Finance') if other == 'chidi' else ('Tola', 'PMO')
+    return _schema('suggest_handoff',
+                   f'Offer a one-click Pass to {name} button under your reply when the user asks about {dept} '
+                   f'records or workflows outside your department. You still write your reply after calling this.',
+                   {'agent': {'type': 'string', 'enum': [other]}}, ['agent'])
+
+
 def tools(conversation):
+    other = _other_agent(conversation)
     if conversation.persona == 'tola':
         available = [
             chat_calculator.SCHEMA,
@@ -147,6 +170,8 @@ def tools(conversation):
             available.append(chat_pmo_proposals.prepare_schema(conversation))
         except PermissionDenied:
             pass
+        if other:
+            available.append(_handoff_schema(other))
         return available
     available = [
         chat_calculator.SCHEMA,
@@ -195,6 +220,8 @@ def tools(conversation):
             'differences and a chart. Request fresh only to bypass the short reading cache.',
             {'view': {'type': 'string', 'enum': list(VIEWS)}, 'start': DAY, 'end': DAY,
              'compare_start': DAY, 'compare_end': DAY, 'fresh': {'type': 'boolean'}}, ['view', 'start', 'end']))
+    if other:
+        available.append(_handoff_schema(other))
     return available
 
 
@@ -311,7 +338,7 @@ PMO_REGISTERS = ('projects', 'work', 'intake', 'bid', 'planning', 'estimate', 'g
                  'meeting', 'action', 'issue', 'escalation', 'change', 'emergency', 'report')
 
 
-def _facts(conversation, topic, category, *, focus=None):
+def _facts(conversation, topic, category, *, focus=None, collect_links=None):
     from django.db.models import Q, Value
     from django.db.models.functions import Lower, StrIndex
     from . import department_context as department
@@ -339,13 +366,21 @@ def _facts(conversation, topic, category, *, focus=None):
             cases = named
             stage_scope = named
     if category == 'projects':
-        return dict(count=cases.count(), projects=list(cases.order_by('title', 'pk').values_list('title', flat=True)[:30]))
+        rows = list(cases.order_by('title', 'pk').values_list('pk', 'title')[:30])
+        if collect_links is not None:
+            for pk, title in rows[:4]:
+                collect_links.append((f'Open {title}', f'/projects/{pk}'))
+        return dict(count=cases.count(), projects=[title for _, title in rows])
     groups = department.registers(conversation.persona, cases, conversation.actor)
     group = next((g for g in groups if g.key == category), None)
     if not group:
         raise PermissionDenied
     rows = list(group.matching_entries(topic)[:6 if conversation.persona == 'tola' else 4])
     facts = [group.source(conversation.persona, row) for row in rows]
+    if collect_links is not None:
+        for r in facts[:4]:
+            if r.get('url'):
+                collect_links.append((r['label'], r['url']))
     result = [dict(label=r['label'], fact=r['fact']) for r in facts]
     response = dict(register=group.title, total_in_scope=group.rows.count(), matching_or_recent=result)
     if conversation.persona == 'chidi' and category == 'invoice':
@@ -469,15 +504,86 @@ def _display_number(calculation):
     return value
 
 
+_VIEW_LABELS = {
+    'summary': 'QuickBooks summary',
+    'ProfitAndLoss': 'QuickBooks Profit & Loss',
+    'BalanceSheet': 'QuickBooks Balance Sheet',
+    'CashFlow': 'QuickBooks Cash Flow',
+    'TrialBalance': 'QuickBooks Trial Balance',
+    'AgedReceivables': 'QuickBooks Receivables',
+    'AgedPayables': 'QuickBooks Payables',
+}
+_REGISTER_LABELS = {
+    'projects': 'projects', 'work': 'active work', 'intake': 'project intakes', 'bid': 'bids',
+    'planning': 'planning records', 'estimate': 'planning estimates', 'gate': 'delivery checks',
+    'milestone': 'milestones', 'meeting': 'meetings', 'action': 'action items', 'issue': 'issues',
+    'escalation': 'escalations', 'change': 'change requests', 'emergency': 'emergency fixes',
+    'report': 'reporting schedules', 'invoice': 'invoices', 'receipt': 'cash receipts',
+    'verified_cash': 'verified cash', 'allocation': 'allocations', 'handoff': 'milestone handoffs',
+    'schedule': 'Finance schedules', 'forecast': 'forecasts', 'finance_figure': 'approved figures',
+    'accounts': 'accounting runs', 'payment': 'payment assessments', 'ledger': 'ledger records',
+}
+
+
+def _progress_label(persona, name, args):
+    if name == 'work':
+        return 'Checking your PMO queue' if persona == 'tola' else 'Checking your Finance queue'
+    if name == 'books':
+        return 'Reading ' + _VIEW_LABELS.get(args.get('view', ''), 'QuickBooks')
+    if name == 'records':
+        return 'Checking ' + _REGISTER_LABELS.get(args.get('category', ''), 'department records')
+    if name == 'workflow':
+        return 'Checking PSL process guide'
+    if name == 'finance_rules':
+        return 'Checking Setup Finance rules'
+    if name == 'readiness':
+        return 'Checking report inputs'
+    if name == 'reports':
+        return 'Checking saved reports'
+    if name == 'calculate':
+        return 'Calculating figures'
+    if name == 'recall':
+        return 'Checking earlier messages'
+    if name == 'prepare_work':
+        return 'Opening intake form'
+    if name == 'resume_work':
+        return 'Opening active work item'
+    if name == 'suggest_handoff':
+        return 'Preparing department handoff'
+    return ''
+
+
 class Session:
-    def __init__(self, conversation, key, question):
+    def __init__(self, conversation, key, question, *, on_progress=None):
         self.c, self.key, self.question = conversation, key, question
         self.guards, self.trace, self.computations = [], [], []
+        self.links = []
+        self.work_ids = []
+        self.workflow_suggestions = []
+        self.handoff_target = ''
+        self.on_progress = on_progress
         self.invoice_case = None
         self.primary = None
         self.used = {}
         self.coverage = set()
         self.started = time.monotonic()
+
+    def _progress(self, label):
+        if label and self.on_progress is not None:
+            try:
+                self.on_progress(label)
+            except Exception:
+                pass
+
+    def _add_link(self, label, url):
+        if not label or not url or not str(url).startswith('/') or len(self.links) >= 4:
+            return
+        if any(item['url'] == url for item in self.links):
+            return
+        clean = ' '.join(str(label).split())
+        if len(clean) > 48:
+            clean = clean[:47].rstrip(' ·,-') + '…'
+        self.links.append(link(clean, url))
 
     def guard(self, kind, value):
         row = dict(kind=kind, value=value)
@@ -694,31 +800,53 @@ class Session:
             if pid not in catalogue:
                 raise ValueError
             reply = chat_processes._explain(self.c, pid)
+            for item in reply.suggestions[:2]:
+                if item and item not in self.workflow_suggestions:
+                    self.workflow_suggestions.append(item)
             return dict(name=reply.title, requirements=reply.answer, entry_points=reply.suggestions)
         if name == 'work':
+            import re
             pin, items, checked, limited, spaces, month = chat_briefing._snapshot(self.c)
             self.guard('work', pin)
+            for row in items[:4]:
+                if row.get('url'):
+                    self._add_link(row.get('text') or 'Open work', row['url'])
+                match = re.search(r'#([1-9]\d{0,10})\b', row.get('text', ''))
+                if match and int(match[1]) not in self.work_ids:
+                    self.work_ids.append(int(match[1]))
             return dict(checked=checked, partial=limited or len(items) > 16, workspaces=spaces, month=month,
                         tasks=[{k: row[k] for k in ('mine', 'group', 'text')} for row in items[:16]])
         if name == 'records':
+            collected = []
             if args['topic'] == 'current_project':
                 if not self.invoice_case:
                     raise PermissionDenied
-                facts = _facts(self.c, '', args['category'], focus=self.invoice_case)
+                facts = _facts(self.c, '', args['category'], focus=self.invoice_case, collect_links=collected)
                 h = digest(facts)
                 self.guard('records', dict(topic='', category=args['category'], hash=h,
                                            focus=self.invoice_case))
                 memo = getattr(self.c, '_chat_read_cache', None)
                 if memo is not None:
                     memo[('dialogue-register', args['category'], '', self.invoice_case)] = h
+                for label, url in collected:
+                    self._add_link(label, url)
                 return facts
-            facts = _facts(self.c, args['topic'], args['category'])
+            facts = _facts(self.c, args['topic'], args['category'], collect_links=collected)
             h = digest(facts)
             self.guard('records', dict(topic=args['topic'], category=args['category'], hash=h))
             memo = getattr(self.c, '_chat_read_cache', None)
             if memo is not None:
                 memo[('dialogue-register', args['category'], args['topic'], None)] = h
+            for label, url in collected:
+                self._add_link(label, url)
             return facts
+        if name == 'suggest_handoff':
+            other = _other_agent(self.c)
+            if not other or args.get('agent') != other:
+                raise PermissionDenied
+            self.handoff_target = other
+            target_name = 'Chidi' if other == 'chidi' else 'Tola'
+            return {'offered': f'A one-click Pass to {target_name} button will appear under your reply.'}
         if name == 'readiness':
             if args['kind'] == 'close_pack':
                 start = chat_reports.period_start(args['month'])
@@ -836,6 +964,7 @@ class Session:
                     else:
                         self.trace.append(name)
                         self.used[identity] = call['id']
+                        self._progress(_progress_label(self.c.persona, name, args))
                         try:
                             if name == 'inspect_finance':
                                 return self.open_record(**args)
@@ -860,10 +989,40 @@ class Session:
                         except (ValidationError, Http404, PermissionDenied):
                             output = {'error': 'Source unavailable for this request. Do not infer values.'}
                     messages.append(dict(role='tool', tool_call_id=call['id'], content=_json(output)[:14000]))
+                self._progress('Writing reply')
             raise ValueError
         finally:
             if not had_cache and hasattr(self.c, '_chat_read_cache'):
                 del self.c._chat_read_cache
+
+    def _suggestions(self):
+        chips = []
+        if self.c.persona == 'tola':
+            if self.work_ids:
+                chips.append(f'Check progress on work #{self.work_ids[0]}')
+            for item in self.workflow_suggestions:
+                if item not in chips and not item.startswith('Track '):
+                    chips.append(item)
+            if 'records' in self.trace or 'work' in self.trace:
+                chips.extend(['Show my active work', 'What can I start?'])
+            elif 'workflow' in self.trace:
+                chips.extend(['What can I start?', 'What do I have left to do?'])
+            elif 'calculate' in self.trace:
+                chips.extend(['Start costing', 'What do I have left to do?'])
+            else:
+                chips.extend(['What do I have left to do?', 'What can I start?'])
+        else:
+            if 'finance_rules' in self.trace:
+                chips.extend(['Generate a report', 'Show QuickBooks summary'])
+            elif 'books' in self.trace:
+                chips.extend(['Generate a report', 'Show my latest reports'])
+            elif 'readiness' in self.trace or 'reports' in self.trace:
+                chips.extend(['Generate a report', 'What do I have left to do?'])
+            elif 'work' in self.trace or 'records' in self.trace:
+                chips.extend(['What do I have left to do?', 'Show my invoices'])
+            else:
+                chips.extend(['What do I have left to do?', 'What can you see in QuickBooks?'])
+        return list(dict.fromkeys(chips))[:3]
 
     def finish(self, answer):
         if not answer:
@@ -881,6 +1040,13 @@ class Session:
                                                        self.computations[-1]['formula'])]
         if self.computations and not self.primary:
             reply.metrics = [metric('Calculation', _display_number(c), c['formula']) for c in self.computations[-3:]]
+        if self.links:
+            existing_urls = {item.get('url') for item in reply.links}
+            reply.links = [*reply.links, *(item for item in self.links if item['url'] not in existing_urls)][:4]
+        if not reply.suggestions:
+            reply.suggestions = self._suggestions()
+        if self.handoff_target:
+            reply.next_work = 'assistant:' + self.handoff_target
         reply.state.update(dialogue=True, evidence=self.guards, calls=self.trace, calculations=self.computations)
         if reply.state.get('calls'):
             labels = {'workflow': 'Process guide', 'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',
@@ -919,8 +1085,8 @@ def repeat(conversation, last, question, state, key):
     return fresh
 
 
-def respond(turn, seed=None):
-    session = Session(turn.conversation, str(turn.pk), turn.question)
+def respond(turn, seed=None, *, on_progress=None):
+    session = Session(turn.conversation, str(turn.pk), turn.question, on_progress=on_progress)
     try:
         return session.run(seed)
     except (ValueError, URLError, OSError, TimeoutError, openrouter.IncompleteResponse):

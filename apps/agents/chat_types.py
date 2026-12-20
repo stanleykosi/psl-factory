@@ -34,6 +34,7 @@ class Reply:
     kind: str = ''
     upload_case_id: str = ''
     comparison: dict = field(default_factory=dict)
+    next_work: str = ''
 
     def display(self, module, as_of):
         result = dict(kind=self.kind or module, title=self.title, status=self.status,

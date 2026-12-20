@@ -425,7 +425,7 @@ def _reply_data(turn, reply, name):
         operation['work'] = reply.work_id
     data = json.loads(json.dumps(dict(operation=operation, sources=reply.sources), cls=DjangoJSONEncoder, allow_nan=False))
     return dict(**data, status='answered', answer=reply.answer, context_hash=digest(data),
-                started_work_id=reply.work_id, finished_at=now)
+                started_work_id=reply.work_id, next_work=reply.next_work or '', finished_at=now)
 
 
 def _record(turn, reply, name, claim):
@@ -591,7 +591,10 @@ def execute(turn, claim):
         if seed and (not seed.state.get('reports') or seed.state.get('view') not in chat_dialogue.VIEWS):
             reply = seed
         else:
-            name, reply = chat_dialogue.respond(turn, seed)
+            def report_progress(label):
+                if label:
+                    claim.update(operation={**op, 'progress': label})
+            name, reply = chat_dialogue.respond(turn, seed, on_progress=report_progress)
     else:
         reply = engine.handle(conversation, start or prompt, state, str(turn.pk),
                               hint={'attached': True} if op.get('files') else None)
@@ -638,7 +641,8 @@ def public_result(turn):
         return op.get('result')
     if turn.status in ('queued', 'running') and op.get('tool') in PROGRESS:
         name = op['tool']
-        return Reply('', title=PROGRESS[name], status=PROGRESS[name]).display(
+        label = op.get('progress') or PROGRESS[name]
+        return Reply('', title=label, status=label).display(
             'lines' if name == 'accounting' else 'reports' if name in ('register', 'ledger_sales') else name,
             turn.created_at.isoformat())
     return None
