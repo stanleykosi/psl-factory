@@ -387,20 +387,40 @@ class DialogueChatTests(TestCase):
 @patch.dict(os.environ, {'PSL_OPENROUTER_COORDINATION': '0', 'OPENROUTER_MODEL': 'mock/flash',
                          'OPENROUTER_API_KEY': 'fixture', 'PSL_PMO_REASONING': '1'})
 class TolaDialogueTests(TestCase):
-    def setUp(self):
+    @classmethod
+    def setUpTestData(cls):
+        from datetime import timedelta
+        from uuid import uuid4
         from django.contrib.auth import get_user_model
-        from apps.agents.assistant_models import AssistantConversation
-        from apps.core.models import Case
-        from apps.identity.factory_access import assign_staff_role
-        from apps.identity.models import OrganisationMembership
-        User = get_user_model()
-        self.pmo_lead = User.objects.create_user(username='tola.lead', email='tola.lead@psl.test', password='x')
-        self.case = Case.objects.create(title='Ogun Fresh Farms', tenant='psl-tola-test', synthetic=True)
-        OrganisationMembership.objects.create(
-            tenant='psl-tola-test', actor=self.pmo_lead, role='pmo-lead', is_lead=True)
-        assign_staff_role(self.pmo_lead, self.case, 'pmo-lead', granted_by=self.pmo_lead)
-        self.chat = AssistantConversation.objects.create(
-            actor=self.pmo_lead, case=self.case, persona='tola', scope='department')
+        from django.utils import timezone
+        from apps.identity import intake, staff, teams
+        from apps.policy.models import OrganisationRuleSet
+        from tests.helpers import rev
+        users = get_user_model().objects
+        cls.root = users.create_superuser('tola-dlg-root')
+        cls.admin = users.create_user('tola-dlg-admin')
+        access = ['case.read', 'action.manage', 'action.own', 'action.work', 'evidence.add', 'factory.read',
+                  'report.read', 'issue.manage', 'rfp.intake']
+        value = {'format': 'psl.tenant-access/v3', 'create_cases': True, 'manage_access': True, 'kinds': ['project'],
+                 'allowed_actions': access, 'initial_actions': access, 'classification': 'synthetic',
+                 'staff_lifecycle': {'invite_minutes': 30, 'allow_invite': True, 'allow_deactivation': True,
+                                     'allow_profile_edit': True, 'allow_roster': True}}
+        intake.provision(cls.root, cls.admin, 'psl-tola-dialogue', value, timezone.now() + timedelta(hours=2), True,
+                         'Synthetic Tola dialogue authority')
+        cls.home = intake.create_case(cls.admin, 'psl-tola-dialogue', 'tola-home', 'PSL organisation home', 'project')
+        cls.case = intake.create_case(cls.admin, 'psl-tola-dialogue', 'ogun-farms', 'Ogun Fresh Farms', 'project')
+        OrganisationRuleSet.objects.create(tenant=cls.home.tenant, synthetic=cls.home.synthetic, home=cls.home,
+                                           applier=cls.admin, actor=cls.admin)
+        cls.team = teams.create_team(cls.admin, cls.case.pk, 'pmo-lead', 'PMO team')
+        username = 'tola-lead-' + uuid4().hex[:8]
+        _, token = staff.invite_person(cls.admin, cls.case.pk, username, username, f'{username}@example.test',
+                                       rev(cls.case), role='pmo-lead', mode='lead', team_id=cls.team.pk)
+        cls.pmo_lead = staff.accept(token, 'Synthetic Tola Lead 42!')
+
+    def setUp(self):
+        from apps.agents.assistant_presentation import open_conversation
+        from uuid import uuid4
+        self.chat = open_conversation(self.pmo_lead, 'tola', None, uuid4(), 'department')
 
     def _ask(self, text):
         from uuid import uuid4

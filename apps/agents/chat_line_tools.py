@@ -324,10 +324,6 @@ class Flow:
 
     def ask(self, field, text, *, suggestions=(), upload=False):
         self.state['asking'] = field
-        if upload:
-            self.state['upload_waiting'] = True
-            if not suggestions:
-                suggestions = ['Cancel']
         self.reply(text, 'Your input', suggestions=suggestions, upload=upload)
 
     def remember(self, name, value, label, shown):
@@ -473,12 +469,14 @@ class Flow:
     def uploaded(self, name, label, extensions, prompt):
         ids = self.state.get('attachments', [])
         if not ids:
-            self.ask(name, prompt, upload=True)
+            self.state['upload_waiting'] = True
+            self.ask(name, prompt, suggestions=['Cancel'], upload=True)
         files = [attachment(self.actor, self.case, pk) for pk in ids]
         allowed = [u for u in files if PurePath(u.name).suffix.lower() in extensions]
         if not allowed:
             self.state.pop('attachments', None)
-            self.ask(name, prompt, upload=True)
+            self.state['upload_waiting'] = True
+            self.ask(name, prompt, suggestions=['Cancel'], upload=True)
         # The upload turn's caption is not an answer to a file picker. When
         # several files arrive, offer a choice before accepting an ordinal.
         if self.waiting == name and not self.offered:
