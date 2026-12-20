@@ -241,3 +241,7 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - Work 18 as the Finance Lead: steps 01 Check a transaction and 02 Review the check show Done, 03 Trial balance shows "Your turn" (badge YOUR TURN), status "Verified", next step "Check Chidi's read of the trial balance, then accept it."
 - Review the check opened: APPROVED, "Finance Lead approved it · 20 Dec 00:00", receipt "Decision · Approved", "This check is finished. The trial balance is next. Nothing is posted." No Approve, Send back or decision list; the read offers no review options.
 - P26 (decision list by reference and date, rule's decision picked) is live but only shows while a check waits for review; it will be seen on the next ledger check. Covered by the page tests.
+
+### 20 Dec 22:40 · Trial balance from Chidi's QuickBooks read, live on production (#433, API 1.150.0)
+- Work 18 as the Finance Lead: step 03 Trial balance shows "Chidi's read of the trial balance" (DRAFT), read from QuickBooks on 17 Dec 18:00: 141 accounts, accrual basis, QuickBooks' totals equal Chidi's sum (difference none), nothing left out, no repeated rows. "Accept this extract" is enabled; "Upload an export instead" is offered. Not accepted yet: waiting for the design engineer's go-ahead.
+- Small polish noted (P29): Period shows "2026-11" instead of "November 2026", and "Read from QuickBooks" labels two rows (the read and its time).
