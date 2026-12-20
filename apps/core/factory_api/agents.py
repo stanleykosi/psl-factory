@@ -148,7 +148,7 @@ def _turn_data(turn):
             'started_at': turn.started_at, 'finished_at': turn.finished_at,
             'image_upload_ids': turn.image_upload_ids if not turn.stale else [],
             'file_upload_ids': op.get('files', []) if not turn.stale else [],
-            'answer': turn.answer if visible else None,
+            'answer': turn.answer if (visible or (turn.status == 'running' and not turn.stale and turn.answer)) else None,
             'result': result,
             'sources': [{'label': item['label'], 'django_url': item['url']} for item in turn.sources] if visible else [],
             'started_work_id': turn.started_work_id if visible and getattr(turn, 'started_visible', False) else None,

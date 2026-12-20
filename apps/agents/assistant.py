@@ -594,6 +594,34 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
         if question == TOTALS_QUESTION and previous.context_hash != digest(turn_context(previous)[0]):
             raise ValidationError('This report has changed. Open the current report.')
         return previous
+    if question.strip() == '/stop':
+        active_turn = conversation.turns.select_for_update().filter(
+            status__in=['queued', 'running']).order_by('-created_at', '-pk').first()
+        if active_turn is not None:
+            from .chat_types import Reply
+            partial = (active_turn.answer or '').strip()
+            answer_text = (partial + '\n\n*(Stopped before finishing.)*') if partial else 'Stopped before finishing. No action was taken.'
+            now = timezone.now()
+            reply = Reply(answer_text, title=PERSONAS[conversation.persona][0], status='Stopped',
+                          state={'stopped': True}, suggestions=[active_turn.question] if active_turn.question else [])
+            operation = {'tool': 'guidance', 'state': reply.state, 'files': (active_turn.operation or {}).get('files', []),
+                         'result': reply.display('guidance', now.isoformat())}
+            data = {'operation': operation, 'sources': []}
+            active_turn.status = 'answered'
+            active_turn.answer = answer_text
+            active_turn.sources = []
+            active_turn.operation = operation
+            active_turn.context_hash = digest(data)
+            active_turn.finished_at = now
+            active_turn.save(update_fields=['status', 'answer', 'sources', 'operation', 'context_hash', 'finished_at'])
+            conversation.save(update_fields=['updated_at'])
+            active_turn._fresh_result = True
+            return active_turn
+        latest = conversation.turns.order_by('-created_at', '-pk').first()
+        if latest is not None:
+            latest._fresh_result = True
+            return latest
+        raise ValidationError('Nothing is currently running to stop.')
     if conversation.turns.filter(status__in=['queued', 'running']).exists():
         raise ValidationError('Wait for the current answer before sending another question.')
     if not keys and not images and conversation.persona in ('chidi', 'tola') and role_managed(actor):
