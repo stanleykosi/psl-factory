@@ -519,6 +519,8 @@ class TolaDialogueTests(TestCase):
         live = chat_operations.public_result(claimed)
         self.assertEqual(live['title'], 'Checking projects')
         self.assertEqual(live['status'], 'Checking projects')
+        claimed.status = 'answered'
+        claimed.save(update_fields=['status'])
 
         # 2. Verify Pass to Chidi handoff end-to-end when the user has access to both Tola and Chidi
         from apps.core.models import Case
