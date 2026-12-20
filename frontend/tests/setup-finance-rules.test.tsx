@@ -308,4 +308,36 @@ describe('Setup › Finance rules', () => {
     expect(postedBy('quickbooks-company-all')).toBe('All postings in PSL’s QuickBooks');
     expect(postedBy(null)).toBe('Not recorded');
   });
+
+  it('mounts large account map tables lazily and paginates them when opened', async () => {
+    const many = Array.from({ length: 35 }, (_, i) => ({
+      account: String(4000 + i),
+      name: `Account ${i + 1}`,
+      line: 'revenue',
+      line_label: 'Revenue',
+      treatment: 'direct',
+      unit: 'SaaS',
+      pool: null,
+    }));
+    current = { ...set, maps: { ...set.maps, rows: many } };
+    open();
+    const maps = await screen.findByRole('region', { name: /^Management accounts/ });
+    // Closed disclosures do not mount the 35-row tables or editor selects on initial render
+    expect(within(maps).queryByRole('table', { name: 'The account maps in force' })).toBeNull();
+    expect(within(maps).queryByRole('table', { name: 'Account maps to save' })).toBeNull();
+    // Opening the read-only list renders the first 20 rows with a Show more footer
+    fireEvent.click(within(maps).getByText('See the 35 mapped accounts'));
+    const force = within(maps).getByRole('table', { name: 'The account maps in force' });
+    expect(within(force).getByText('Account 1')).toBeTruthy();
+    expect(within(force).getByText('Account 20')).toBeTruthy();
+    expect(within(force).queryByText('Account 21')).toBeNull();
+    expect(within(maps).getByText('20 of 35 showing')).toBeTruthy();
+    fireEvent.click(within(maps).getByRole('button', { name: 'Show 15 more' }));
+    expect(within(force).getByText('Account 35')).toBeTruthy();
+    // Opening the editor also starts paged at 20 rows instead of mounting all 35 rows of selects at once
+    fireEvent.click(within(maps).getByText('Change the account maps'));
+    const editor = within(maps).getByRole('table', { name: 'Account maps to save' });
+    expect(within(editor).getByText('Account 1')).toBeTruthy();
+    expect(within(editor).queryByText('Account 21')).toBeNull();
+  });
 });
