@@ -245,3 +245,11 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 ### 20 Dec 22:40 · Trial balance from Chidi's QuickBooks read, live on production (#433, API 1.150.0)
 - Work 18 as the Finance Lead: step 03 Trial balance shows "Chidi's read of the trial balance" (DRAFT), read from QuickBooks on 17 Dec 18:00: 141 accounts, accrual basis, QuickBooks' totals equal Chidi's sum (difference none), nothing left out, no repeated rows. "Accept this extract" is enabled; "Upload an export instead" is offered. Not accepted yet: waiting for the design engineer's go-ahead.
 - Small polish noted (P29): Period shows "2026-11" instead of "November 2026", and "Read from QuickBooks" labels two rows (the read and its time).
+
+## 21 Dec · Business units from the account maps (#437) on production
+
+- #437 merged as efed4a4d1. Main CI passed and production serves API 1.151.0.
+- **P30 · Step 4 still asks for an upload on work 18.**
+  - Why: the account maps on production are set for December 2026 (version 4, saved 19 Dec 10:50 during testing). The maps name one month at a time, and work 18 is November, so the step can't use them and falls back to upload.
+  - Where: Setup › Finance rules › Management accounts. "Use these maps for November 2026" is offered there.
+  - What: either switch the maps back to November in Setup (one action, a Finance rules change on production, so waiting for the design engineer), or change the code so each month uses the maps saved for that month.
