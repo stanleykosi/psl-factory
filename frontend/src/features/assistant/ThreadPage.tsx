@@ -216,23 +216,6 @@ function ConversationPage({ id }: { id: string }) {
         Nothing was changed.
       </ErrorState>
     );
-  const [stopping, setStopping] = useState(false);
-  const stopGeneration = useCallback(async () => {
-    if (stopping) return;
-    setStopping(true);
-    try {
-      const outcome = await postMessage(conversation.conversation_id, { text: '/stop', idempotency_key: crypto.randomUUID() });
-      if (outcome.kind === 'ok' && outcome.data.message) {
-        append(outcome.data.message);
-        list.refresh();
-      } else {
-        await reload();
-      }
-      input.current?.focus();
-    } finally {
-      setStopping(false);
-    }
-  }, [stopping, conversation.conversation_id, append, list, reload]);
   return (
     <div className="as__center">
       <TalkTo agents={agents} onPick={(next) => router.push(`/assistant?agent=${next}`)} />

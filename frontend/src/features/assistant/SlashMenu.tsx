@@ -4,6 +4,8 @@
 // actions and populates the composer in plain English so the user can review or press Enter to send.
 import { useEffect, useMemo, useState } from 'react';
 
+import { Button } from '@/components';
+
 import type { AgentName } from './types';
 
 export type SlashCommand = {
@@ -53,13 +55,14 @@ export function matchSlashCommands(agent: AgentName, value: string): SlashComman
   const query = value.slice(1).trim().toLowerCase();
   const list = SLASH_COMMANDS[agent] ?? [];
   if (!query) return list.slice(0, 8);
-  return list
-    .filter((item) =>
-      item.command.slice(1).includes(query)
-      || item.label.toLowerCase().includes(query)
-      || item.hint.toLowerCase().includes(query),
-    )
-    .slice(0, 8);
+  const scored: { item: SlashCommand; rank: number }[] = [];
+  for (const item of list) {
+    const cmd = item.command.slice(1);
+    if (cmd.startsWith(query)) scored.push({ item, rank: 0 });
+    else if (cmd.includes(query)) scored.push({ item, rank: 1 });
+    else if (item.label.toLowerCase().includes(query) || item.hint.toLowerCase().includes(query)) scored.push({ item, rank: 2 });
+  }
+  return scored.sort((a, b) => a.rank - b.rank).map((entry) => entry.item).slice(0, 8);
 }
 
 export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
@@ -70,12 +73,9 @@ export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
   onDismiss: () => void;
 }) {
   const items = useMemo(() => matchSlashCommands(agent, value), [agent, value]);
-  const [active, setActive] = useState(0);
+  const [selection, setSelection] = useState<{ query: string; index: number }>({ query: value, index: 0 });
+  const active = selection.query === value ? selection.index : 0;
   const clamped = items.length ? Math.min(active, items.length - 1) : 0;
-
-  useEffect(() => {
-    setActive(0);
-  }, [value]);
 
   useEffect(() => {
     const field = inputRef.current;
@@ -83,10 +83,10 @@ export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        setActive((index) => (index + 1) % items.length);
+        setSelection({ query: value, index: (clamped + 1) % items.length });
       } else if (event.key === 'ArrowUp') {
         event.preventDefault();
-        setActive((index) => (index - 1 + items.length) % items.length);
+        setSelection({ query: value, index: (clamped - 1 + items.length) % items.length });
       } else if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
         const chosen = items[clamped];
         if (!chosen) return;
@@ -100,7 +100,7 @@ export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
     }
     field.addEventListener('keydown', onKeyDown, true);
     return () => field.removeEventListener('keydown', onKeyDown, true);
-  }, [inputRef, items, clamped, onPick, onDismiss]);
+  }, [inputRef, items, clamped, value, onPick, onDismiss]);
 
   if (items.length === 0) return null;
 
@@ -108,13 +108,13 @@ export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
     <div className="as-slash" role="listbox" aria-label="Quick commands">
       <div className="as-slash__head">Quick commands · press Enter or click to fill</div>
       {items.map((item, index) => (
-        <button
+        <Button
           key={item.command}
-          type="button"
+          kind="bare"
           role="option"
           aria-selected={index === clamped}
           className={index === clamped ? 'as-slash__item as-slash__item--active' : 'as-slash__item'}
-          onMouseEnter={() => setActive(index)}
+          onMouseEnter={() => setSelection({ query: value, index })}
           onMouseDown={(event) => {
             event.preventDefault();
             onPick(item.prompt);
@@ -123,7 +123,7 @@ export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
           <span className="as-slash__cmd">{item.command}</span>
           <span className="as-slash__label">{item.label}</span>
           <span className="as-slash__hint">{item.hint}</span>
-        </button>
+        </Button>
       ))}
     </div>
   );

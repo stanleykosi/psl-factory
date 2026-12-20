@@ -170,14 +170,14 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
           <div key={message.id} id={'as-turn-' + message.id} tabIndex={-1} className="as-turn">
             <ChatMessage from="person" note={note}>
               {message.question}
-              {isLast && !limited && !busy && (
-                <div className="as-edit-last">
-                  <Button kind="bare" className="as-copy" onClick={() => onSuggest(message.question)}>
-                    Edit &amp; resend
-                  </Button>
-                </div>
-              )}
             </ChatMessage>
+            {isLast && !limited && !busy && (
+              <div className="as-edit-last">
+                <Button kind="bare" className="as-copy" onClick={() => onSuggest(message.question)}>
+                  Edit &amp; resend
+                </Button>
+              </div>
+            )}
             {earlierReport ? <EarlierReport chat={conversation} source={message} /> : (
               <ChatMessage
                 from="agent"
