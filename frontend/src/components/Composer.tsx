@@ -50,6 +50,12 @@ export function Composer({ agentName, inputRef, value, onChange, onSend, canSend
   const inputId = useId();
   const picker = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const setField = useCallback((element: HTMLTextAreaElement | null) => {
+    field.current = element;
+    assignRef(inputRef, element);
+  }, [inputRef]);
+  const voice = useDictation(dictation, field, onChange);
+  const voiceId = useId();
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const canDrop = !!onAttach && !busy && !voice.active;
@@ -79,12 +85,6 @@ export function Composer({ agentName, inputRef, value, onChange, onSend, canSend
     const files = Array.from(event.dataTransfer?.files ?? []);
     if (files.length > 0) onAttach?.(files);
   };
-  const setField = useCallback((element: HTMLTextAreaElement | null) => {
-    field.current = element;
-    assignRef(inputRef, element);
-  }, [inputRef]);
-  const voice = useDictation(dictation, field, onChange);
-  const voiceId = useId();
   const display = voice.active ? voice.preview : value;
   useLayoutEffect(() => {
     const input = field.current;
