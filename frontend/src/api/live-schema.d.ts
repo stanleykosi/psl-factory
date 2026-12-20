@@ -30007,11 +30007,14 @@ export interface operations {
                             file: {
                                 name: string;
                                 /** @enum {string} */
-                                format: "csv" | "xlsx";
+                                format: "csv" | "xlsx" | "account_maps";
                                 by: string;
                                 /** Format: date-time */
                                 at: string;
                             };
+                            /** @enum {string} */
+                            source: "account_maps" | "upload";
+                            company_level: number | null;
                             unit_list: string[] | null;
                             shares: string | null;
                             transactions: number;

@@ -377,6 +377,68 @@ def _quickbooks_file(actor, work, case, case_revision, reading, text):
                                                'reading_id': reading['evidence'].pk, 'read_at': reading['checked_at']}, evidence)
 
 
+# --- business units from the account maps (20 Dec 2026) ----------------------------------------------------------------------------
+# When the accepted trial balance is Chidi's QuickBooks read and the account maps are set for its month, the month's costs are already
+# placed: each cost account's map says its business unit, a shared pool, or the company level. The station opens with those
+# placements; the person places anything the maps don't, then sends the totals for review. An upload stays for any other month.
+
+MAPS = 'account_maps'
+COST_LINES = ('direct_cost', 'staff_cost', 'opex')
+COST_TYPES = ('Cost of Goods Sold', 'Expense')   # an unmapped account QuickBooks calls a cost still belongs on this station
+NOT_MAPPED = 'Not in the account maps yet'
+
+
+def maps_transactions(work):
+    """(text, company_level) for the month's cost accounts as the account maps place them, or None (the trial balance was uploaded, or
+    the maps are not set for its month). A mapped unit is direct, a pool is Shared and an unmapped cost has no unit; costs the maps
+    keep at the company level are reported below unit profit and only counted. Amounts are the accepted trial balance's own."""
+    from apps.core.models import Evidence
+    from . import books_rules, business_units, month_books
+    trial, _, accept = current_trial(work)
+    if accept is None or trial.payload.get('format') != QUICKBOOKS:
+        return None
+    period = trial.payload['period']
+    try:
+        entity, maps = month_books.mapping_settings(work.case, period)
+    except month_books.Held:
+        return None
+    units = {books_rules.unit_key(u): u for u in business_units.names(work.case) or ()}
+    mapped = {m['account']: m for m in maps if m['entity'] == entity}
+    data = json.loads(Evidence.objects.get(pk=trial.payload['reading_id']).body)
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator='\n')
+    writer.writerow(['Date', 'Supplier', 'Account', 'Amount', 'Unit'])
+    company = 0
+    for account in data['accounts']:
+        if account.get('closing') in (None, ''):
+            continue
+        m = mapped.get(account['key'])
+        if (m['report_line'] not in COST_LINES) if m else account.get('type') not in COST_TYPES:
+            continue
+        if m and m['treatment'] == 'company':
+            company += 1
+            continue
+        unit = '' if m is None else 'Shared' if m['treatment'] == 'pool' else units.get(m['bu'], m['bu']) if m['bu'] else ''
+        writer.writerow([data['through'], account['name'] or account['key'], account['key'], f'{Decimal(account["closing"]):.2f}', unit])
+    return out.getvalue(), company
+
+
+def offered_units(work):
+    """(text, company_level) when the line has no transactions file yet and the account maps place the month's costs; else None."""
+    if latest(work, 'units_file') is not None:
+        return None
+    found = maps_transactions(work)
+    return found if found and found[0].count('\n') > 1 else None
+
+
+def _maps_file(actor, work, case, case_revision, text, company):
+    trial, _, _ = current_trial(work)
+    rows = read_transactions(text, unit_list(work, trial))
+    evidence = add_evidence(actor, case.pk, 'ledger_transactions', text, f'psl:ledger-transactions/{work.pk}/account-maps-{trial.payload["period"]}', case_revision)
+    return _record(actor, work, 'units_file', {'filename': f'Account maps · {trial.payload["period"]}', 'format': MAPS, 'evidence_id': evidence.pk,
+                                               'sha256': evidence.sha256, 'rows': len(rows), 'company_level': company}, evidence)
+
+
 def ready_for_stations(work, actor):
     """The reference check is finished: only then do the later stations open."""
     from apps.workflows import factory_ledger
@@ -524,14 +586,15 @@ def add_transactions(actor, work, case_revision, filename, csv_text, xlsx=None):
     return _record(actor, work, 'units_file', {'filename': filename, 'format': form, 'evidence_id': evidence.pk, 'sha256': original or evidence.sha256, 'rows': len(rows)}, evidence)
 
 
-def units_figures(work, choices=None, row_units=None):
+def units_figures(work, choices=None, row_units=None, text=None):
     """What the units station shows for the file in force, with the person's choices applied: each unit's direct cost, shared cost,
     what is left without a unit and why, the suggestions by supplier, and whether the units add up to the ledger."""
     from apps.core.models import Evidence
     trial, _, _ = current_trial(work)
     units = unit_list(work, trial)
-    file = latest(work, 'units_file')
-    rows = read_transactions(Evidence.objects.get(pk=file.payload['evidence_id']).body, units)
+    if text is None:
+        text = Evidence.objects.get(pk=latest(work, 'units_file').payload['evidence_id']).body
+    rows = read_transactions(text, units)
     ideas = suggestions(rows)
     choices, row_units = choices or {}, row_units or {}
     groups, no_unit, placed, shared = {}, [], {}, Decimal('0')
@@ -561,9 +624,15 @@ def units_figures(work, choices=None, row_units=None):
 
 @transaction.atomic
 def send_units(actor, work, case_revision, choices, row_units):
-    _prepare(actor, work, case_revision)
+    case = _prepare(actor, work, case_revision)
     trial, _, accept = current_trial(work)
     file, proposal, review = units_state(work)
+    if accept is not None and file is None:
+        # 20 Dec 2026: sending the placements the account maps made records them as the month's transactions first, in the same step.
+        offered = offered_units(work)
+        if offered is not None:
+            _maps_file(actor, work, case, case_revision, *offered)
+            file, proposal, review = units_state(work)
     if accept is None or file is None:
         raise ValidationError('Add the month’s transactions first.')
     if proposal is not None and not (review and review.payload['verdict'] == 'return'):

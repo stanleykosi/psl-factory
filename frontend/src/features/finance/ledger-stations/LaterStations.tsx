@@ -296,6 +296,10 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
       />,
     );
   }
+  // 20 Dec 2026: with Chidi's QuickBooks read accepted and the account maps saved for the month, the station opens with each cost
+  // account where the maps put it. The person places what the maps leave out, then sends; an upload is only for other months.
+  const fromMaps = u.source === 'account_maps';
+  const what = (n: number) => (fromMaps ? `${n} account${n === 1 ? '' : 's'}` : `${n} transaction${n === 1 ? '' : 's'}`);
   const sent = u.sent !== null;
   const live = sent ? liveUnits(u, { suppliers: {}, rows: {} }) : liveUnits(u, choices);
   const unitChoices = (u.unit_list ?? []).map((value) => ({ value, label: value }));
@@ -306,9 +310,9 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
     line('ledger', 'Ledger costs', naira(u.ledger, NOT_RECORDED)),
     ...Object.entries(live.placed).map(([unit, v]) => line(unit, unit, KOBO(v))),
     line('in', 'In units', KOBO(live.inUnits), true),
-    line('none', 'No unit yet', `${live.open.length} transaction${live.open.length === 1 ? '' : 's'} · ${KOBO(live.gap)}`),
+    line('none', 'No unit yet', `${what(live.open.length)} · ${KOBO(live.gap)}`),
     line('shared', 'Shared, not yet shared out', naira(u.shared, NOT_RECORDED)),
-    line('complete', 'Complete?', live.complete ? 'Every transaction has a unit' : `Not yet: ${KOBO(live.gap)} has no unit`),
+    line('complete', 'Complete?', live.complete ? `Every ${fromMaps ? 'account' : 'transaction'} has a unit` : `Not yet: ${KOBO(live.gap)} has no unit`),
   ];
   return layout(
     'Business units',
@@ -316,9 +320,16 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
     sent ? <Tag tone="done">SENT FOR REVIEW</Tag> : <Tag tone="person">DRAFT</Tag>,
     <>
       {u.returned && <Callout kind="warning">{u.returned.by} sent the totals back · {when(u.returned.at)}: {u.returned.note}</Callout>}
-      <Plain>
-        Chidi sorted {u.transactions} transactions: {u.counts.direct} direct, {u.counts.shared} shared, {u.counts.none + u.counts.two} with no unit. Check the suggestions, change any, then send them for review. You decide each unit; Chidi doesn’t.
-      </Plain>
+      {fromMaps ? (
+        <Plain>
+          Chidi placed this month’s {what(u.transactions)} of costs where the account maps put them: {u.counts.direct} in a unit, {u.counts.shared} shared, {u.counts.none + u.counts.two} not in the maps yet.
+          {u.company_level ? ` ${what(u.company_level)} the maps keep at the company level ${u.company_level === 1 ? 'is' : 'are'} reported below unit profit, so ${u.company_level === 1 ? 'it isn’t' : 'they aren’t'} placed here.` : ''} Place any left, then send them for review. You decide each unit; Chidi doesn’t.
+        </Plain>
+      ) : (
+        <Plain>
+          Chidi sorted {u.transactions} transactions: {u.counts.direct} direct, {u.counts.shared} shared, {u.counts.none + u.counts.two} with no unit. Check the suggestions, change any, then send them for review. You decide each unit; Chidi doesn’t.
+        </Plain>
+      )}
       {u.groups.length > 0 && (
         <>
           <ColHead title="Suggested for your check" note={`${u.groups.reduce((n, g) => n + g.rows.length, 0)} transactions`} />
@@ -348,7 +359,7 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
           {u.no_unit.map((n) => {
             const now = (sent ? u.sent?.row_units[String(n.row)] : choices.rows[String(n.row)]) ?? null;
             return (
-              <FieldRow key={n.row} label={`${n.supplier} · row ${n.row}`} why={`${n.why}. Chidi doesn’t pick a unit for it.`}>
+              <FieldRow key={n.row} label={fromMaps ? n.supplier : `${n.supplier} · row ${n.row}`} why={fromMaps ? `${n.why}. Place it here for this month, or map it in Setup › Finance rules › Management accounts. Chidi doesn’t pick a unit for it.` : `${n.why}. Chidi doesn’t pick a unit for it.`}>
                 <RowText label={`${n.supplier} row ${n.row} amount`}>{naira(n.amount, NOT_RECORDED)} · {n.why}</RowText>
                 {u.unit_list && <ChoiceGroup label={`${n.supplier} row ${n.row} unit`} choices={unitChoices} value={now} readOnly={sent || !can} onChange={(v) => setChoices({ ...choices, rows: { ...choices.rows, [String(n.row)]: v } })} />}
               </FieldRow>
@@ -358,7 +369,7 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
       )}
       <ColHead title="Shared-cost shares" note="Set by the rule owner · not changed here" />
       <FieldRow label="Shares" why="The shares of shared costs are a rule PSL has not set here. Chidi doesn’t invent them, so shared costs are not shared out." note={PSL}><RowText label="Shares">{NOT_RECORDED}</RowText></FieldRow>
-      <p className="st-foot">Chidi suggests and adds up. You decide each unit. The roll-up ties only when every transaction has one.</p>
+      <p className="st-foot">{fromMaps ? 'Chidi placed each cost where the account maps put it and adds up. You decide each unit left. The roll-up ties only when every account has one.' : 'Chidi suggests and adds up. You decide each unit. The roll-up ties only when every transaction has one.'}</p>
     </>,
     <Receipt
       title="Unit totals · updates as you change"
@@ -366,7 +377,7 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
       lines={lines}
       action={sent ? undefined : press(send, cmd(IDS.send), 'Send the proposals for review', held, { choices: choices.suppliers, row_units: choices.rows })}
       problem={<Problem text={problem} />}
-      note={sent ? `Sent by ${u.sent?.by} · ${when(u.sent?.at)}. The BU reviewer reviews the totals next.` : `Records ${name} and the time. The BU reviewer reviews the totals next. Nothing is changed in QuickBooks.`}
+      note={sent ? `Sent by ${u.sent?.by} · ${when(u.sent?.at)}. The BU reviewer reviews the totals next.` : `Records ${name} and the time. The BU reviewer reviews the totals next. Nothing is changed in QuickBooks${fromMaps ? ' or the account maps' : ''}.`}
       back={!sent && (changes.length > 0 || Object.keys(choices.rows).length > 0) ? <Button kind="text" onClick={() => setChoices({ suppliers: {}, rows: {} })}>Back to Chidi’s suggestions</Button> : null}
       reference={reference}
     >

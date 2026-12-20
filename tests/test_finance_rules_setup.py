@@ -102,6 +102,8 @@ class FinanceRulesSetupTests(TestCase):
 
     base = month_tests.MonthBooksTests
     setUp, read, url, hub, post = base.setUp, base.read, base.url, base.hub, base.post
+    month_line, ledger_rules, review_rules, detail, command, confirmer = (base.month_line, base.ledger_rules, base.review_rules, base.detail,
+                                                                        base.command, base.confirmer)
 
     @property
     def api(self):
@@ -161,6 +163,51 @@ class FinanceRulesSetupTests(TestCase):
         saved = self.save(rule='maps', version=version, period=period, rows=self.map_rows(rows))
         self.assertEqual(saved.status_code, 201, saved.content[:600])
         return saved.json()
+
+    def test_business_units_open_with_the_costs_the_account_maps_place(self):
+        """20 Dec 2026 (design engineer): once Chidi's QuickBooks read is the month's accepted trial balance and the account maps are saved
+        for the month, Business units opens with each cost account where the maps put it: its unit, the shared pool, or no unit when the
+        maps leave it out. Revenue and balance-sheet accounts are not costs. Sending records the placements and the proposals."""
+        data = chart()
+        for row in data['accounts']:
+            if row['id'] == '6':
+                row['closing'] = '-90.00'   # debits and credits 1,090.00 each, so the trial balance can be accepted
+        self.review_rules(self.lead)
+        work = self.month_line(data)
+        rows = self.draft(PERIOD)
+        rows.pop('travel')   # Finance leaves one cost account unmapped
+        saved = self.save(rule='maps', version=self.page()['maps']['version'], period=PERIOD, rows=self.map_rows(rows))
+        self.assertEqual(saved.status_code, 201, saved.content[:600])
+        self.assertEqual(self.command(work, {'action': 'confirm_month'}, self.lead).status_code, 201)
+        factory.run_until_wait(work.pk)
+        check = factory_ledger.lineage(work).checks.get()
+        proof = Evidence.objects.filter(case=self.case, kind='policy_decision').first()
+        approved = self.command(work, {'action': 'review', 'check_id': check.pk, 'evidence_id': proof.pk, 'verdict': 'approve', 'reason': ''}, self.lead)
+        self.assertEqual(approved.status_code, 201, approved.content[:400])
+        factory.run_until_wait(work.pk)
+        url = f'/api/v1/work/{work.pk}/ledger-stations'
+        later = self.client.get(url).json()
+        self.assertIsNone(later['units'])   # nothing to place until the trial balance is accepted
+        versions = {'expected_revision': later['expected_revision'], 'case_revision': later['case_revision']}
+        self.assertEqual(self.client.post(url, {'action': 'accept', **versions}, content_type='application/json').status_code, 201)
+        later = self.client.get(url).json()
+        units = later['units']
+        self.assertEqual((units['source'], units['file']['by'], units['file']['format'], units['company_level'], units['transactions'], units['counts']),
+                         ('account_maps', 'Chidi', 'account_maps', 0, 4, {'direct': 1, 'shared': 1, 'none': 2, 'two': 0}))
+        self.assertEqual((units['placed'], units['shared'], units['gap'], units['ledger']), ({'SaaS': '200.00'}, '80.00', '310.00', '590.00'))
+        self.assertEqual({(n['supplier'], n['amount'], n['why']) for n in units['no_unit']},
+                         {('Account travel', '300.00', 'Not in the account maps yet'), ('Contract staff on delivery', '10.00', 'Not in the account maps yet')})
+        self.assertIsNone(units['sent'])
+        # Finance places the unmapped staff cost and sends: the placements are recorded as the month's transactions, then the proposals.
+        row = next(n['row'] for n in units['no_unit'] if n['supplier'] == 'Contract staff on delivery')
+        versions = {'expected_revision': later['expected_revision'], 'case_revision': later['case_revision']}
+        sent = self.client.post(url, {'action': 'send_units', 'choices': {}, 'row_units': {str(row): 'SaaS'}, **versions}, content_type='application/json')
+        self.assertEqual(sent.status_code, 201, sent.content[:400])
+        units = self.client.get(url).json()['units']
+        self.assertEqual((units['source'], units['sent']['row_units'], units['placed'], units['gap']), ('account_maps', {str(row): 'SaaS'}, {'SaaS': '210.00'}, '300.00'))
+        self.assertEqual(units['review_held'], 'PSL to confirm whether totals can be approved with transactions still without a unit. Not set.')
+        tracking = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
+        self.assertEqual(tracking['current_station'], 'unitreview', tracking['next_step'])
 
     # --- ledger sources ----------------------------------------------------------------------------------------------------------------
 
