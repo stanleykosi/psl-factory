@@ -594,7 +594,9 @@ def execute(turn, claim):
             def report_progress(label):
                 if label:
                     claim.update(operation={**op, 'progress': label})
-            name, reply = chat_dialogue.respond(turn, seed, on_progress=report_progress)
+            def report_delta(partial):
+                return bool(claim.update(answer=partial[:32000], operation={**op, 'progress': 'Writing reply'}))
+            name, reply = chat_dialogue.respond(turn, seed, on_progress=report_progress, on_delta=report_delta)
     else:
         reply = engine.handle(conversation, start or prompt, state, str(turn.pk),
                               hint={'attached': True} if op.get('files') else None)

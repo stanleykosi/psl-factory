@@ -271,7 +271,113 @@ def _unique_fields(pairs):
     return value
 
 
-def chat_step(model, messages, tools, *, timeout=35):
+def _request_stream(body, timeout, on_delta):
+    """Stream an OpenRouter chat completion over SSE, flushing text deltas to on_delta."""
+    if body['model'] == 'deepseek/deepseek-v4.1-flash-1017':
+        body['provider']['ignore'] = ['wafer']
+    body = {**body, 'stream': True}
+    request = Request(URL, json.dumps(body).encode(), {
+        'Authorization': 'Bearer ' + os.environ['OPENROUTER_API_KEY'],
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream',
+    })
+    started = monotonic()
+    content_parts = []
+    tool_calls = {}
+    reasoning_details = []
+    finish_reason = None
+    gen_id, actual_model, provider_name, usage = None, None, None, {}
+    last_flush = started
+    flushed_len = 0
+    total_bytes = 0
+    with open_completion(request, timeout) as response:
+        for raw_line in response:
+            total_bytes += len(raw_line)
+            if total_bytes > MAX_RESPONSE_BYTES:
+                raise ValueError('OpenRouter response exceeded maximum size')
+            line = raw_line.decode('utf-8', errors='replace').strip()
+            if not line or line.startswith(':') or not line.startswith('data:'):
+                continue
+            data_str = line[5:].strip()
+            if data_str == '[DONE]':
+                break
+            try:
+                chunk = json.loads(data_str)
+            except ValueError:
+                continue
+            if not isinstance(chunk, dict):
+                continue
+            if chunk.get('error'):
+                raise ValueError('OpenRouter returned an error payload')
+            gen_id = gen_id or chunk.get('id')
+            actual_model = actual_model or chunk.get('model')
+            provider_name = provider_name or chunk.get('provider')
+            if isinstance(chunk.get('usage'), dict):
+                usage = chunk['usage']
+            choices = chunk.get('choices') or []
+            if not choices or not isinstance(choices[0], dict):
+                continue
+            c0 = choices[0]
+            if c0.get('finish_reason'):
+                finish_reason = c0['finish_reason']
+            delta = c0.get('delta') or {}
+            if not isinstance(delta, dict):
+                continue
+            if delta.get('refusal'):
+                raise ValueError('Unexpected assistant refusal')
+            if isinstance(delta.get('reasoning_details'), list):
+                reasoning_details.extend(d for d in delta['reasoning_details'] if isinstance(d, dict))
+            if isinstance(delta.get('tool_calls'), list):
+                for tc in delta['tool_calls']:
+                    if not isinstance(tc, dict):
+                        continue
+                    idx = tc.get('index', len(tool_calls))
+                    slot = tool_calls.setdefault(idx, {'id': '', 'type': 'function', 'function': {'name': '', 'arguments': ''}})
+                    if tc.get('id'):
+                        slot['id'] = tc['id']
+                    if tc.get('type'):
+                        slot['type'] = tc['type']
+                    fn = tc.get('function') or {}
+                    if isinstance(fn, dict):
+                        if fn.get('name'):
+                            slot['function']['name'] += fn['name']
+                        if fn.get('arguments'):
+                            slot['function']['arguments'] += fn['arguments']
+            text = delta.get('content')
+            if isinstance(text, str) and text:
+                content_parts.append(text)
+                if not tool_calls and on_delta is not None:
+                    now = monotonic()
+                    joined_len = sum(len(p) for p in content_parts)
+                    if joined_len - flushed_len >= 60 or now - last_flush >= 0.25:
+                        flushed_len = joined_len
+                        last_flush = now
+                        if on_delta(''.join(content_parts)) is False:
+                            raise ValueError('Generation stopped by user')
+    content = ''.join(content_parts) if content_parts else None
+    if content and not tool_calls and on_delta is not None and len(content) > flushed_len:
+        if on_delta(content) is False:
+            raise ValueError('Generation stopped by user')
+    message = {'role': 'assistant', 'content': content}
+    if tool_calls:
+        message['tool_calls'] = [tool_calls[k] for k in sorted(tool_calls)]
+    if reasoning_details:
+        message['reasoning_details'] = reasoning_details[:64]
+    choice = {'finish_reason': finish_reason or ('tool_calls' if tool_calls else 'stop'), 'message': message}
+    payload = {'id': gen_id, 'model': actual_model, 'provider': provider_name, 'usage': usage}
+    details = _RECEIPT.get()
+    if details is not None:
+        details.clear()
+        details.update(generation=gen_id, model=actual_model, provider=provider_name,
+                       finish_reason=choice['finish_reason'], total_tokens=usage.get('total_tokens'),
+                       completion_tokens=usage.get('completion_tokens'), cost=usage.get('cost'),
+                       seconds=round(monotonic() - started, 2))
+    logging.getLogger(__name__).info('OpenRouter stream generation=%s model=%s tokens=%s cost=%s seconds=%.2f',
+        gen_id, actual_model, usage.get('total_tokens'), usage.get('cost'), monotonic() - started)
+    return payload, choice
+
+
+def chat_step(model, messages, tools, *, timeout=35, on_delta=None):
     """Return one assistant turn. Only the caller can authorise and run a proposed operation."""
     from jsonschema import Draft202012Validator
 
@@ -284,7 +390,7 @@ def chat_step(model, messages, tools, *, timeout=35):
     if schemas:
         body.update(tools=tools, tool_choice='auto')
         body['provider']['require_parameters'] = True
-    _, choice = _request(body, timeout)
+    _, choice = _request_stream(body, timeout, on_delta) if on_delta is not None else _request(body, timeout)
     finish = choice.get('finish_reason')
     if finish == 'length':
         raise IncompleteResponse('Incomplete model response')

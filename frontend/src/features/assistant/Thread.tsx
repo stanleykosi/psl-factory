@@ -171,6 +171,13 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
             <ChatMessage from="person" note={note}>
               {message.question}
             </ChatMessage>
+            {isLast && !limited && !busy && (
+              <div className="as-edit-last">
+                <Button kind="bare" className="as-copy" onClick={() => onSuggest(message.question)}>
+                  Edit &amp; resend
+                </Button>
+              </div>
+            )}
             {earlierReport ? <EarlierReport chat={conversation} source={message} /> : (
               <ChatMessage
                 from="agent"
@@ -210,12 +217,14 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
                   </>
                 }
               >
-                {answered && (
+                {answered ? (
                   <>
                     {message.result && <ResultSummary message={message} />}
                     <AnswerBody text={state.answer} title={message.result?.title} />
                   </>
-                )}
+                ) : state.kind === 'working' && message.result?.status === 'Writing reply' && message.answer?.trim() ? (
+                  <AnswerBody text={message.answer} title={message.result?.title} />
+                ) : null}
               </ChatMessage>
             )}
           </div>

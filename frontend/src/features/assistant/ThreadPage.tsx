@@ -11,6 +11,7 @@ import { usePhoneBack } from '@/shell/AppShell';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { useAssistant } from './AssistantContext';
+import { postMessage } from './api';
 import { TalkTo } from './Chrome';
 import { ComposerBar } from './ComposerBar';
 import { NOT_FOUND, REFRESH_FAILED, RESTRICTED, STILL_WORKING } from './labels';
@@ -111,6 +112,23 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
     controls.current.setText(question);
     input.current.focus();
   }, []);
+  const [stopping, setStopping] = useState(false);
+  const stopGeneration = useCallback(async () => {
+    if (stopping) return;
+    setStopping(true);
+    try {
+      const outcome = await postMessage(conversation.conversation_id, { text: '/stop', idempotency_key: crypto.randomUUID() });
+      if (outcome.kind === 'ok' && outcome.data.message) {
+        append(outcome.data.message);
+        list.refresh();
+      } else {
+        await reload();
+      }
+      input.current?.focus();
+    } finally {
+      setStopping(false);
+    }
+  }, [stopping, conversation.conversation_id, append, list, reload]);
   return (
     <>
       <div className="as__center">
@@ -139,7 +157,7 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
             </p>
           )}
         </div>
-        <ComposerBar agent={agent} inputRef={input} conversation={conversation} send={send} pathname={pathname} loadSources={loadSources} documents={!!uploadCaseId} />
+        <ComposerBar agent={agent} inputRef={input} conversation={conversation} send={send} pathname={pathname} loadSources={loadSources} documents={!!uploadCaseId} onStop={() => void stopGeneration()} stopping={stopping} />
       </div>
       {!phone && (
         <SidePanel

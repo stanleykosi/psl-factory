@@ -543,5 +543,43 @@ class TolaDialogueTests(TestCase):
             handoff_turn.refresh_from_db()
             self.assertEqual(handoff_turn.transferred_to_id, transferred.pk)
 
+    def test_streaming_deltas_live_partial_turn_and_stop_generation(self):
+        import io
+        from uuid import uuid4
+        from adapters import openrouter
+        from apps.agents import assistant, chat_operations
+        from apps.core.factory_api.agents import _turn_data
+
+        # 1. Verify SSE streaming flushes progressive deltas cleanly
+        sse = (
+            b'data: {"id":"gen-1","model":"mock/flash","choices":[{"delta":{"content":"Gross margin is "}}]}\n\n'
+            b'data: {"id":"gen-1","model":"mock/flash","choices":[{"delta":{"content":"NGN 7,100,000 (38.38%)."},"finish_reason":"stop"}]}\n\n'
+            b'data: [DONE]\n\n'
+        )
+        deltas = []
+        with patch.object(openrouter, 'open_completion', return_value=io.BytesIO(sse)):
+            result = openrouter.chat_step('mock/flash', [{'role': 'user', 'content': 'hi'}], [], on_delta=deltas.append)
+        self.assertEqual(result['content'], 'Gross margin is NGN 7,100,000 (38.38%).')
+        self.assertTrue(len(deltas) >= 1)
+
+        # 2. Verify running turn exposes partial streamed answer and /stop cancels it cleanly
+        turn = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), 'Check projects and summarize everything')
+        claimed = assistant.claim_turn(turn.pk)
+        claimed.answer = 'Working through your projects...'
+        claimed.save(update_fields=['answer'])
+        claimed.stale = False
+        self.assertEqual(_turn_data(claimed)['answer'], 'Working through your projects...')
+
+        stopped = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), '/stop')
+        self.assertEqual(stopped.pk, claimed.pk)
+        self.assertEqual(stopped.status, 'answered')
+        self.assertIn('Working through your projects...', stopped.answer)
+        self.assertIn('Stopped before finishing', stopped.answer)
+        self.assertTrue(chat_operations.verified(stopped))
+        # Composer is unlocked immediately for a follow-up turn
+        next_turn = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), 'What can I start?')
+        self.assertNotEqual(next_turn.pk, stopped.pk)
+
+
 
 

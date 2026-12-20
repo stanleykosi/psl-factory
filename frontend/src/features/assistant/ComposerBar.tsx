@@ -1,17 +1,18 @@
 'use client';
 
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 
 import { AGENTS, Button, Composer } from '@/components';
 import { SignedOutState } from '@/shell/FrameStates';
 
 import { PLACEHOLDER, SETUP_MISSING, SETUP_MISSING_DETAIL, WAIT_FOR_ANSWER } from './labels';
 import { questionsOnly } from './model';
+import { SlashMenu } from './SlashMenu';
 import { SourcePicker } from './SourcePicker';
 import type { AgentName, Conversation } from './types';
 import type { useSend } from './useSend';
 
-export function ComposerBar({ agent, inputRef, conversation, send, pathname, loadSources, documents }: {
+export function ComposerBar({ agent, inputRef, conversation, send, pathname, loadSources, documents, onStop, stopping }: {
   agent: AgentName;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   conversation?: Conversation;
@@ -19,7 +20,10 @@ export function ComposerBar({ agent, inputRef, conversation, send, pathname, loa
   pathname: string;
   loadSources?: () => Promise<Conversation | undefined>;
   documents?: boolean;
+  onStop?: () => void;
+  stopping?: boolean;
 }) {
+  const [slashDismissed, setSlashDismissed] = useState(false);
   if (send.signedOut) return <SignedOutState pathname={pathname} />;
   if (send.restricted) {
     return (
@@ -59,6 +63,10 @@ export function ComposerBar({ agent, inputRef, conversation, send, pathname, loa
     );
   }
   const prompt = conversation?.messages.length ? `Reply to ${AGENTS[agent].name}…` : PLACEHOLDER[agent];
+  const handleTextChange = (next: string) => {
+    if (slashDismissed && (!next.startsWith('/') || next === '/')) setSlashDismissed(false);
+    send.setText(next);
+  };
   return (
     <div className="as__composer">
       {send.setup && (
@@ -66,11 +74,24 @@ export function ComposerBar({ agent, inputRef, conversation, send, pathname, loa
           <strong>{SETUP_MISSING}</strong> {SETUP_MISSING_DETAIL}
         </p>
       )}
+      {!documents && !send.busy && !slashDismissed && send.text.startsWith('/') && (
+        <SlashMenu
+          agent={agent}
+          value={send.text}
+          inputRef={inputRef}
+          onPick={(chosen) => {
+            setSlashDismissed(false);
+            send.setText(chosen);
+            inputRef.current?.focus();
+          }}
+          onDismiss={() => setSlashDismissed(true)}
+        />
+      )}
       <Composer
         agentName={AGENTS[agent].name}
         inputRef={inputRef}
         value={send.text}
-        onChange={send.setText}
+        onChange={handleTextChange}
         onSend={() => void send.send()}
         canSend={send.canSend}
         busy={send.busy}
@@ -80,14 +101,23 @@ export function ComposerBar({ agent, inputRef, conversation, send, pathname, loa
         onRemoveChip={send.toggleSource}
         toolbar={conversation && loadSources && !documents
           ? <SourcePicker available={conversation.available_sources} selected={send.sources} onToggle={send.toggleSource} onLoad={loadSources} />
-          : <span className="as-shortcut">{documents ? 'Up to 3 files · 5 MB each' : 'Enter to send · Shift + Enter for a new line'}</span>}
+          : <span className="as-shortcut">{documents ? 'Up to 3 files · 5 MB each' : 'Enter to send · / for quick commands'}</span>}
         images={send.images}
         onAttach={conversation ? send.attach : undefined}
         onRemoveImage={send.removeImage}
         dictation
         documents={documents}
       />
-      {conversation && send.working && !send.pending && <p className="psl-hint as-wait" role="status">{WAIT_FOR_ANSWER}</p>}
+      {conversation && send.working && !send.pending && (
+        <div className="as-wait-bar" role="status">
+          <p className="psl-hint as-wait">{WAIT_FOR_ANSWER}</p>
+          {onStop && (
+            <Button kind="secondary" size="sm" busy={stopping} busyLabel="Stopping…" onClick={onStop}>
+              Stop
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

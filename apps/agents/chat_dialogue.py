@@ -554,7 +554,7 @@ def _progress_label(persona, name, args):
 
 
 class Session:
-    def __init__(self, conversation, key, question, *, on_progress=None):
+    def __init__(self, conversation, key, question, *, on_progress=None, on_delta=None):
         self.c, self.key, self.question = conversation, key, question
         self.guards, self.trace, self.computations = [], [], []
         self.links = []
@@ -562,6 +562,7 @@ class Session:
         self.workflow_suggestions = []
         self.handoff_target = ''
         self.on_progress = on_progress
+        self.on_delta = on_delta
         self.invoice_case = None
         self.primary = None
         self.used = {}
@@ -944,7 +945,10 @@ class Session:
                     offer = [t for t in offer if t['function']['name'] != 'records']
                 if self.trace.count('books') >= 3:
                     offer = [t for t in offer if t['function']['name'] != 'books']
-                response = openrouter.chat_step(os.environ['OPENROUTER_MODEL'], messages, offer, timeout=min(35, remaining))
+                step_kwargs = {'timeout': min(35, remaining)}
+                if self.on_delta is not None:
+                    step_kwargs['on_delta'] = self.on_delta
+                response = openrouter.chat_step(os.environ['OPENROUTER_MODEL'], messages, offer, **step_kwargs)
                 calls = response.get('tool_calls', [])
                 if not calls:
                     assistant.check(self.c.actor, self.c)
@@ -1085,8 +1089,8 @@ def repeat(conversation, last, question, state, key):
     return fresh
 
 
-def respond(turn, seed=None, *, on_progress=None):
-    session = Session(turn.conversation, str(turn.pk), turn.question, on_progress=on_progress)
+def respond(turn, seed=None, *, on_progress=None, on_delta=None):
+    session = Session(turn.conversation, str(turn.pk), turn.question, on_progress=on_progress, on_delta=on_delta)
     try:
         return session.run(seed)
     except (ValueError, URLError, OSError, TimeoutError, openrouter.IncompleteResponse):
