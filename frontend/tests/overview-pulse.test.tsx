@@ -11,7 +11,6 @@ type Me = ReturnType<typeof useMe>;
 
 const ME_CEO = {
   name: 'CEO User',
-  work_desk_url: '/my-work',
   destinations: [
     { key: 'overview', title: 'Overview', url: '/overview', available: true },
     { key: 'finance_reports', title: 'Finance', url: '/finance/reports', available: true },
@@ -31,7 +30,7 @@ const REVENUE: Revenue = {
     invoiced: { value: '20000000.00', previous: '18000000.00' },
     still_owed: { value: '5000000.00', previous: '4000000.00' },
     signed: { value: '25000000.00', previous: '20000000.00' },
-    overdue: '1200000.00',
+    overdue: { value: '1200000.00', previous: null },
     invoices_sent: 5,
     overdue_clients: 1,
     contracts_won: 3,
@@ -74,7 +73,7 @@ describe('ExecutivePulse', () => {
         invoiced: { value: null, previous: null },
         still_owed: { value: null, previous: null },
         signed: { value: null, previous: null },
-        overdue: null,
+        overdue: { value: null, previous: null },
         invoices_sent: null,
         overdue_clients: null,
         contracts_won: null,
