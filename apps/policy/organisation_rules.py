@@ -35,8 +35,12 @@ APPLIER_ACTIONS = ('case.read', 'evidence.add', 'policy.read', 'policy.configure
 
 
 def current_set(tenant, synthetic):
-    return OrganisationRuleSet.objects.filter(tenant=tenant, synthetic=synthetic).select_related(
-        'home', 'applier').order_by('-pk').first()
+    from apps.core.read_observation import observed_value
+    return observed_value(
+        ('org-rule-set', tenant, bool(synthetic)),
+        lambda: OrganisationRuleSet.objects.filter(tenant=tenant, synthetic=synthetic).select_related(
+            'home', 'applier').order_by('-pk').first(),
+    )
 
 
 @transaction.atomic
