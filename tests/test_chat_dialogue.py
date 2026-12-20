@@ -494,4 +494,53 @@ class TolaDialogueTests(TestCase):
         self.assertEqual(resumed.status, 'answered')
         self.assertEqual(resumed.operation['tool'], 'lines')
 
+    def test_live_progress_record_links_chips_and_cross_agent_handoff(self):
+        from apps.agents import assistant, assistant_presentation, chat_operations
+        from apps.identity import staff, teams
+        from tests.helpers import rev
+        # 1. Verify live tool progress, clickable project links, and smart next-step chips
+        progress_seen = []
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('records', category='projects', topic=''),
+                call('calculate', expression='100 + 250'),
+                answer('Ogun Fresh Farms is active and total is 350.')]):
+            from uuid import uuid4
+            turn = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), 'Check projects and calculate 100 + 250')
+            claimed = assistant.claim_turn(turn.pk)
+            _, reply = chat_dialogue.respond(claimed, on_progress=progress_seen.append)
+        self.assertIn('Checking projects', progress_seen)
+        self.assertIn('Calculating figures', progress_seen)
+        self.assertIn('Writing reply', progress_seen)
+        self.assertTrue(any(item['url'] == f'/projects/{self.case.pk}' for item in reply.links))
+        self.assertTrue(len(reply.suggestions) >= 2)
+        # Verify public_result uses live progress label while running
+        claimed.operation = {**(claimed.operation or {}), 'progress': 'Checking projects'}
+        live = chat_operations.public_result(claimed)
+        self.assertEqual(live['title'], 'Checking projects')
+        self.assertEqual(live['status'], 'Checking projects')
+
+        # 2. Grant Finance access too (dual-role) and verify Pass to Chidi handoff end-to-end
+        fin_team = teams.create_team(self.admin, self.case.pk, 'finance-lead', 'Finance team')
+        from apps.identity.team_models import StaffMembership
+        StaffMembership.objects.create(
+            user=self.pmo_lead, tenant=self.case.tenant, role='finance-lead',
+            mode='lead', team=fin_team, active=True, granted_by=self.admin)
+        self.assertIn('suggest_handoff', {t['function']['name'] for t in chat_dialogue.tools(self.chat)})
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('suggest_handoff', agent='chidi'),
+                answer('Invoices and QuickBooks balances live with Chidi in Finance. Use Pass to Chidi below.')]):
+            handoff_turn = self._ask('Has Ogun Fresh Farms paid their first invoice in QuickBooks?')
+        self.assertEqual(handoff_turn.status, 'answered')
+        self.assertEqual(handoff_turn.next_work, 'assistant:chidi')
+        presented = assistant_presentation.current_turns(
+            self.pmo_lead, self.chat, [], [], False, turn_id=handoff_turn.pk)[0]
+        self.assertEqual(getattr(presented, 'transfer_agent', None), 'chidi')
+        self.assertEqual(getattr(presented, 'transfer_url', None), f'/api/v1/assistant/turns/{handoff_turn.pk}/transfer')
+        transferred = assistant.transfer(self.pmo_lead, handoff_turn.pk, 'chidi')
+        self.assertEqual(transferred.persona, 'chidi')
+        self.assertEqual(transferred.scope, 'department')
+        handoff_turn.refresh_from_db()
+        self.assertEqual(handoff_turn.transferred_to_id, transferred.pk)
+
+
 

@@ -165,6 +165,25 @@ def cited_record(turn, field):
 def transfer(actor, turn_id, target):
     if target not in PERSONAS:
         raise PermissionDenied('Choose a department you can use.')
+    candidate = AssistantTurn.objects.select_for_update(of=('self',)).select_related(
+        'conversation__case', 'conversation__actor').filter(
+        pk=turn_id, conversation__actor=actor, status='answered', next_work='assistant:' + target).first()
+    if candidate is not None and candidate.operation and candidate.conversation.scope == 'department':
+        from . import chat_operations
+        from .assistant_presentation import open_conversation
+        check(actor, candidate.conversation)
+        candidate.conversation.actor = actor
+        if not chat_operations.verified(candidate):
+            raise ValidationError('The suggestion needs a fresh answer before you pass it on.')
+        if not open_cases(actor, target).exists():
+            raise PermissionDenied('This department is unavailable for your current access.')
+        if candidate.transferred_to_id:
+            return candidate.transferred_to
+        conversation = open_conversation(actor, target, None, uuid4(), 'department')
+        reserve(actor, conversation.pk, uuid4(), candidate.question)
+        candidate.transferred_to = conversation
+        candidate.save(update_fields=['transferred_to'])
+        return conversation
     turn = work_intent(actor, turn_id, 'assistant:' + target, lock=True)
     if not cases_for(actor, target).filter(pk=turn.conversation.case_id).exists():
         raise PermissionDenied('This department is unavailable for your current access.')
