@@ -1829,4 +1829,24 @@ describe('actionable chat', () => {
     expect(body.image_upload_ids).toEqual([]);
     expect(body.file_upload_ids).toEqual([9651]);
   });
+
+  it('opens the full slash command card on / with /close and /digest and supports drag-and-drop document upload', async () => {
+    const make = await useNodeUploads();
+    override = (_request, url) => {
+      if (url.pathname.endsWith('/conversations/' + id(1))) return json(200, {
+        ...detail(), agent: 'chidi', messages: [first()],
+      });
+    };
+    thread(id(1));
+    await screen.findByRole('button', { name: 'Attach images' });
+    type('/');
+    const listbox = await screen.findByRole('listbox', { name: 'Quick commands' });
+    expect(listbox.textContent).toContain('Chidi · Finance commands');
+    expect(listbox.textContent).toContain('/close');
+    expect(listbox.textContent).toContain('Month-end close checklist');
+    const boxEl = document.querySelector('.cmp-composer__box')!;
+    fireEvent.drop(boxEl, { dataTransfer: { types: ['Files'], files: [make('close.csv', 'text/csv')] } });
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Uploading close.csv' })).toBeNull());
+    expect((await sent(/\/files$/)).map((entry) => entry.path)).toEqual(['/api/v1/cases/' + caseOf(1) + '/files']);
+  });
 });
