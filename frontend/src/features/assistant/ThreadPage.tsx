@@ -78,11 +78,16 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
     const latest = el?.querySelector<HTMLElement>('.as-turn:last-child');
     if (!el || !latest || (!follow.current && previous.current === lastId)) return;
     previous.current = lastId;
-    // Keep the start of a long answer readable, and don't jump away from an earlier answer.
-    if (phone) latest.scrollIntoView?.({ block: 'nearest' });
-    else {
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+    if (phone) {
+      latest.scrollIntoView?.({ block: latest.offsetHeight <= (el.clientHeight || window.innerHeight) ? 'end' : 'start' });
+    } else if (latest.offsetHeight + 24 <= el.clientHeight) {
+      // Turn fits in the viewport: scroll to the bottom so action buttons and suggestion chips are immediately visible.
+      el.scrollTop = maxScroll;
+    } else {
+      // Keep the start of a very long answer readable, and don't jump away from an earlier answer.
       const top = latest.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
-      el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, top - 12);
+      el.scrollTop = Math.min(maxScroll, Math.max(0, top - 12));
     }
   }, [lastId, linked, phase, phone, last?.result?.status]);
   const name = AGENTS[agent].name;
