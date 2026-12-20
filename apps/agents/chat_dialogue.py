@@ -80,7 +80,11 @@ Read and use them directly to answer the user's question (combine with QuickBook
 Use domain_documents to read Lead-approved Finance-wide documents saved on PSL · Organisation.
 If propose_domain_save is available (Finance Lead only) and the user explicitly asks to save or publish the attached
 document across Finance now, call propose_domain_save so they get an explicit confirmation step. Never claim a file
-was saved domain-wide before the user confirms."""
+was saved domain-wide before the user confirms.
+When asked for a month-end close checklist (e.g. checking all four monthly Finance reports together), call
+readiness(kind="close_pack", month=...) for the target month (defaulting to the current month) and present a clear
+Markdown table covering Management Accounts, Business Unit Financials, Receivables, and Cash Forecast with each
+report's status, exact missing inputs, unresolved reconciliation checks, and what the Finance Lead can upload right here."""
 
 PMO_SYSTEM = """You are Tola, the user's PMO colleague at PSL. Speak naturally in their language. You help
 project managers and PMO leads run PSL's delivery factory from bid intake through costing, planning, execution,
@@ -126,7 +130,10 @@ existing project from raw documents: call migration_guide to see the native fact
 and accumulated uploads in this thread; classify every uploaded file into its exact native slot; extract project name,
 client, phase and milestones; ask concise follow-up questions for any missing required documents or unclear milestones
 (never invent missing dates or approvals); and once ready (or when asked to proceed), call propose_project_migration
-so the PMO Lead can review and explicitly confirm before anything is created."""
+so the PMO Lead can review and explicitly confirm before anything is created.
+When asked for a portfolio executive digest or cross-project pulse, batch work with records (projects, issue,
+escalation) and present a clean leadership-ready Markdown summary table covering active projects, overdue or blocked
+work, open escalations, high-severity issues, and top priority next steps."""
 
 VIEWS = ('summary', 'ProfitAndLoss', 'BalanceSheet', 'CashFlow', 'TrialBalance',
          'AgedReceivables', 'AgedPayables')

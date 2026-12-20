@@ -5,7 +5,7 @@
 // text. The paperclip ("Attach images", D-161) opens the image chooser; each chosen image is a thumbnail with a remove
 // button, a busy state while it uploads and its own error line (the caller uploads; this only draws and reports). On-device dictation is opt-in.
 // A transcript stays in the field until the person reviews and sends it.
-import { useCallback, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
 
 import { Icon } from './Icon';
 import { assignRef, cx, usePhone } from './internal';
@@ -50,6 +50,35 @@ export function Composer({ agentName, inputRef, value, onChange, onSend, canSend
   const inputId = useId();
   const picker = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const dragDepth = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  const canDrop = !!onAttach && !busy && !voice.active;
+  const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+  const handleDragEnter = (event: DragEvent) => {
+    if (!canDrop || !hasFiles(event)) return;
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  };
+  const handleDragOver = (event: DragEvent) => {
+    if (!canDrop || !hasFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  };
+  const handleDragLeave = (event: DragEvent) => {
+    if (!canDrop) return;
+    event.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  };
+  const handleDrop = (event: DragEvent) => {
+    if (!canDrop) return;
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length > 0) onAttach?.(files);
+  };
   const setField = useCallback((element: HTMLTextAreaElement | null) => {
     field.current = element;
     assignRef(inputRef, element);
@@ -78,7 +107,19 @@ export function Composer({ agentName, inputRef, value, onChange, onSend, canSend
         send();
       }}
     >
-      <div className="cmp-composer__box">
+      <div
+        className={cx('cmp-composer__box', dragging && 'cmp-composer__box--drag')}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {dragging && (
+          <div className="cmp-composer__drop" role="status">
+            <Icon name="doc" />
+            <span>{documents || allowDocuments ? 'Drop files to attach (.pdf, .docx, .xlsx, .csv, .txt or images)' : 'Drop images to attach'}</span>
+          </div>
+        )}
         {chips.length > 0 && (
           <ul className="cmp-composer__chips" aria-label="Mentions">
             {chips.map((chip) => (

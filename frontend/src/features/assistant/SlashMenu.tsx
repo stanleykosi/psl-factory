@@ -17,36 +17,38 @@ export type SlashCommand = {
 
 export const SLASH_COMMANDS: Record<AgentName, SlashCommand[]> = {
   tola: [
-    { command: '/work', label: 'My PMO queue', hint: 'Priorities, bids & blocked items', prompt: 'What do I have left to do?' },
-    { command: '/start', label: 'Startable processes', hint: 'List all PMO processes you can start', prompt: 'What PMO processes can I start from here?' },
-    { command: '/resume', label: 'Resume active work', hint: 'Pick up an active PMO work item', prompt: 'Show my active work' },
-    { command: '/bid', label: 'Log a received bid', hint: 'Start received bid intake', prompt: 'Log a received bid' },
-    { command: '/migrate', label: 'Migrate a project', hint: 'Upload & classify raw project files (PMO Lead)', prompt: 'I want to migrate an existing project into PSL Factory. Tell me what files to attach and classify them for me.' },
-    { command: '/costing', label: 'Start costing', hint: 'Commercial costing & proposal', prompt: 'Start costing' },
-    { command: '/engagement', label: 'Log an engagement', hint: 'Onboard a direct client engagement', prompt: 'Log an engagement' },
-    { command: '/planning', label: 'Start planning', hint: 'Open project planning baseline', prompt: 'Start planning' },
-    { command: '/issue', label: 'Log an issue', hint: 'Record a project issue or defect', prompt: 'Log an issue' },
-    { command: '/change', label: 'Request a change', hint: 'Register a formal scope change', prompt: 'Request a change' },
-    { command: '/emergency', label: 'Log an emergency fix', hint: 'Urgent production incident or hotfix', prompt: 'Log an emergency fix' },
-    { command: '/escalation', label: 'Raise an escalation', hint: 'Escalate a blocked issue for decision', prompt: 'Raise an escalation' },
-    { command: '/minutes', label: 'Draft meeting minutes', hint: 'Formal minutes & action handoff', prompt: 'Draft meeting minutes' },
-    { command: '/weekly', label: 'Weekly client report', hint: 'Start a weekly client status update', prompt: 'Start a weekly client report' },
-    { command: '/leadership', label: 'Leadership report', hint: 'Tuesday or monthly executive report', prompt: 'Prepare a leadership report' },
-    { command: '/release', label: 'Check release readiness', hint: 'Go-live & delivery readiness gates', prompt: 'Check release readiness' },
-    { command: '/milestone', label: 'Complete a milestone', hint: 'Record milestone completion', prompt: 'Complete a milestone' },
-    { command: '/closure', label: 'Start project closure', hint: 'Open project closure checks', prompt: 'Start project closure' },
+    { command: '/work', label: 'My PMO queue', hint: 'See your priorities, pending bids, waits, and blocked items', prompt: 'What do I have left to do?' },
+    { command: '/digest', label: 'Portfolio executive digest', hint: 'Cross-project summary of active work, overdue items, issues & escalations', prompt: 'Give me an executive portfolio digest across all active projects in my scope, highlighting overdue or blocked work, open escalations, high-severity issues, and priority next steps.' },
+    { command: '/migrate', label: 'Migrate a project', hint: 'Upload raw project files so Tola classifies them into native factory slots (PMO Lead)', prompt: 'I want to migrate an existing project into PSL Factory. Tell me what files to attach and classify them for me.' },
+    { command: '/start', label: 'Startable processes', hint: 'List every PMO process you are authorised to start from chat', prompt: 'What PMO processes can I start from here?' },
+    { command: '/resume', label: 'Resume active work', hint: 'Pick up and inspect an in-progress PMO work item', prompt: 'Show my active work' },
+    { command: '/bid', label: 'Log a received bid', hint: 'Start received bid / RFP intake in a new project workspace', prompt: 'Log a received bid' },
+    { command: '/costing', label: 'Start costing', hint: 'Open commercial costing and proposal preparation', prompt: 'Start costing' },
+    { command: '/engagement', label: 'Log an engagement', hint: 'Onboard a direct client engagement without a bid', prompt: 'Log an engagement' },
+    { command: '/planning', label: 'Start planning', hint: 'Open project planning baseline and schedule setup', prompt: 'Start planning' },
+    { command: '/issue', label: 'Log an issue', hint: 'Record a project issue, blocker, or defect', prompt: 'Log an issue' },
+    { command: '/change', label: 'Request a change', hint: 'Register a formal scope or timeline change request', prompt: 'Request a change' },
+    { command: '/emergency', label: 'Log an emergency fix', hint: 'Track an urgent production incident or hotfix', prompt: 'Log an emergency fix' },
+    { command: '/escalation', label: 'Raise an escalation', hint: 'Escalate a blocked issue for leadership decision', prompt: 'Raise an escalation' },
+    { command: '/minutes', label: 'Draft meeting minutes', hint: 'Record formal meeting minutes and action handoffs', prompt: 'Draft meeting minutes' },
+    { command: '/weekly', label: 'Weekly client report', hint: 'Prepare a weekly client status update deck', prompt: 'Start a weekly client report' },
+    { command: '/leadership', label: 'Leadership report', hint: 'Prepare a Tuesday or monthly executive PMO report', prompt: 'Prepare a leadership report' },
+    { command: '/release', label: 'Check release readiness', hint: 'Run go-live and delivery readiness gate checks', prompt: 'Check release readiness' },
+    { command: '/milestone', label: 'Complete a milestone', hint: 'Record verified milestone completion on a project', prompt: 'Complete a milestone' },
+    { command: '/closure', label: 'Start project closure', hint: 'Open final project closure and archive checks', prompt: 'Start project closure' },
   ],
   chidi: [
-    { command: '/work', label: 'My Finance queue', hint: 'Priorities, approvals & report gaps', prompt: 'What do I have left to do?' },
-    { command: '/books', label: 'Accounting summary', hint: 'Live P&L, Balance Sheet & Cash Flow', prompt: 'Show accounting summary' },
-    { command: '/pnl', label: 'Profit & Loss', hint: 'Income statement from the books', prompt: 'Show Profit and Loss' },
-    { command: '/bs', label: 'Balance Sheet', hint: 'Assets, liabilities & equity', prompt: 'Show Balance Sheet' },
-    { command: '/report', label: 'Generate a report', hint: 'Management accounts, BU, Receivables or Forecast', prompt: 'Generate a report' },
-    { command: '/bu', label: 'Business unit report', hint: '4-unit Business Unit financials', prompt: 'Generate business unit financials' },
-    { command: '/rules', label: 'Finance rules & splits', hint: 'Mapped accounts & BU split percentages', prompt: 'What are PSL’s current Finance rules and Business Unit splits?' },
-    { command: '/invoices', label: 'Show my invoices', hint: 'Balances, receipts & ready-to-bill', prompt: 'Show my invoices' },
-    { command: '/bill', label: 'What can we invoice?', hint: 'Signed milestones & accepted usage', prompt: 'What can we invoice now?' },
-    { command: '/start', label: 'Startable Finance work', hint: 'List Finance workflows you can start', prompt: 'What can I start?' },
+    { command: '/close', label: 'Month-end close checklist', hint: 'Check all 4 monthly reports (Accounts, BU, Receivables, Forecast) & list missing inputs', prompt: 'Run a month-end close checklist for the current month across Management Accounts, Business Unit Financials, Receivables, and Cash Forecast. Show a table of what is ready, what inputs are missing, and what I can upload here.' },
+    { command: '/work', label: 'My Finance queue', hint: 'See your pending approvals, waits, exceptions, and report gaps', prompt: 'What do I have left to do?' },
+    { command: '/books', label: 'Accounting summary', hint: 'Live Profit & Loss, Balance Sheet, Cash Flow, and ageing from the books', prompt: 'Show accounting summary' },
+    { command: '/pnl', label: 'Profit & Loss', hint: 'Income statement revenue, costs, and net result for the period', prompt: 'Show Profit and Loss' },
+    { command: '/bs', label: 'Balance Sheet', hint: 'Assets, liabilities, and equity balances as at period end', prompt: 'Show Balance Sheet' },
+    { command: '/report', label: 'Generate a report', hint: 'Build Management Accounts, Business Unit, Receivables, or Cash Forecast', prompt: 'Generate a report' },
+    { command: '/bu', label: 'Business unit report', hint: '4-unit Business Unit financials (BaaS, SaaS, IT Service, Core Banking)', prompt: 'Generate business unit financials' },
+    { command: '/rules', label: 'Finance rules & splits', hint: 'Inspect mapped accounts, BU split percentages, and Staff Cost switch', prompt: 'What are PSL’s current Finance rules and Business Unit splits?' },
+    { command: '/invoices', label: 'Show my invoices', hint: 'Issued invoice balances, verified receipts, and ready-to-bill stages', prompt: 'Show my invoices' },
+    { command: '/bill', label: 'What can we invoice?', hint: 'Check signed milestones and accepted usage ready for billing', prompt: 'What can we invoice now?' },
+    { command: '/start', label: 'Startable Finance work', hint: 'List every Finance workflow you can start from chat', prompt: 'What can I start?' },
   ],
   zainab: [],
 };
@@ -55,7 +57,7 @@ export function matchSlashCommands(agent: AgentName, value: string): SlashComman
   if (!value.startsWith('/') || value.includes('\n')) return [];
   const query = value.slice(1).trim().toLowerCase();
   const list = SLASH_COMMANDS[agent] ?? [];
-  if (!query) return list.slice(0, 8);
+  if (!query) return list;
   const scored: { item: SlashCommand; rank: number }[] = [];
   for (const item of list) {
     const cmd = item.command.slice(1);
@@ -63,7 +65,7 @@ export function matchSlashCommands(agent: AgentName, value: string): SlashComman
     else if (cmd.includes(query)) scored.push({ item, rank: 1 });
     else if (item.label.toLowerCase().includes(query) || item.hint.toLowerCase().includes(query)) scored.push({ item, rank: 2 });
   }
-  return scored.sort((a, b) => a.rank - b.rank).map((entry) => entry.item).slice(0, 8);
+  return scored.sort((a, b) => a.rank - b.rank).map((entry) => entry.item);
 }
 
 export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
@@ -106,27 +108,38 @@ export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
 
   if (items.length === 0) return null;
 
+  const agentTitle = agent === 'tola' ? 'Tola · PMO commands' : agent === 'chidi' ? 'Chidi · Finance commands' : 'Commands';
+
   return (
     <div className="as-slash" role="listbox" aria-label="Quick commands">
-      <div className="as-slash__head">Quick commands · press Enter or click to fill</div>
-      {items.map((item, index) => (
-        <Button
-          key={item.command}
-          kind="bare"
-          role="option"
-          aria-selected={index === clamped}
-          className={index === clamped ? 'as-slash__item as-slash__item--active' : 'as-slash__item'}
-          onMouseEnter={() => setSelection({ query: value, index })}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            onPick(item.prompt);
-          }}
-        >
-          <span className="as-slash__cmd">{item.command}</span>
-          <span className="as-slash__label">{item.label}</span>
-          <span className="as-slash__hint">{item.hint}</span>
-        </Button>
-      ))}
+      <div className="as-slash__head">
+        <span className="as-slash__title">{agentTitle}</span>
+        <span className="as-slash__keys">
+          <kbd>↑↓</kbd> navigate · <kbd>Enter</kbd> select · <kbd>Esc</kbd> close
+        </span>
+      </div>
+      <div className="as-slash__list">
+        {items.map((item, index) => (
+          <Button
+            key={item.command}
+            kind="bare"
+            role="option"
+            aria-selected={index === clamped}
+            className={index === clamped ? 'as-slash__item as-slash__item--active' : 'as-slash__item'}
+            onMouseEnter={() => setSelection({ query: value, index })}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              onPick(item.prompt);
+            }}
+          >
+            <span className="as-slash__cmd">{item.command}</span>
+            <span className="as-slash__copy">
+              <span className="as-slash__label">{item.label}</span>
+              <span className="as-slash__hint">{item.hint}</span>
+            </span>
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }
