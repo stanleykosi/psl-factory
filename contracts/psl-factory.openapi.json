@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.150.0",
+    "version": "1.151.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -85314,7 +85314,8 @@
                                   "type": "string",
                                   "enum": [
                                     "csv",
-                                    "xlsx"
+                                    "xlsx",
+                                    "account_maps"
                                   ]
                                 },
                                 "by": {
@@ -85333,6 +85334,24 @@
                                 "at"
                               ],
                               "additionalProperties": false
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "account_maps",
+                                "upload"
+                              ]
+                            },
+                            "company_level": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "unit_list": {
                               "anyOf": [
@@ -85679,6 +85698,8 @@
                           },
                           "required": [
                             "file",
+                            "source",
+                            "company_level",
                             "unit_list",
                             "shares",
                             "transactions",

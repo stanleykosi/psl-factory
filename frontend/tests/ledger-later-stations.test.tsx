@@ -28,7 +28,7 @@ const trial = (patch: Partial<NonNullable<Read['trial']>> = {}): NonNullable<Rea
   suspects: [], decision: null, accepted: null, held: null, ...patch,
 });
 const units = (patch: Partial<NonNullable<Read['units']>> = {}): NonNullable<Read['units']> => ({
-  file: { name: 'tx.csv', format: 'csv', by: 'Bisi Ade', at: '2026-12-03T09:00:00Z' }, unit_list: ['Studio', 'Product'], shares: null, transactions: 7,
+  file: { name: 'tx.csv', format: 'csv', by: 'Bisi Ade', at: '2026-12-03T09:00:00Z' }, source: 'upload', company_level: null, unit_list: ['Studio', 'Product'], shares: null, transactions: 7,
   counts: { direct: 2, shared: 1, none: 3, two: 1 },
   groups: [{ supplier: 'Kola Print Works', rows: [3], amount: '100.00', suggested: 'Studio', others: 1 }, { supplier: 'Marlow Couriers', rows: [5], amount: '50.00', suggested: 'Product', others: 3 }],
   no_unit: [{ row: 6, supplier: 'Eko Supplies', amount: '80.00', why: 'Two units named' }, { row: 7, supplier: 'Ghost Ltd', amount: '20.00', why: 'No unit and nothing to suggest one from' }],
@@ -230,6 +230,27 @@ describe('Business units', () => {
     page(read({ trial: accepted, units: units({ sent: { by: 'Bisi Ade', at: '2026-12-03T14:20:00Z', changes: [], choices: {}, row_units: {} } }) }), 'units');
     expect(screen.getByText('SENT FOR REVIEW')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Send the proposals for review' })).toBeNull();
+  });
+
+  // 20 Dec 2026: the account maps place the month's costs; nobody uploads a transactions file.
+  const fromMaps = (patch: Partial<NonNullable<Read['units']>> = {}) => units({
+    file: { name: 'Account maps · 2026-11', format: 'account_maps', by: 'Chidi', at: '2026-12-20T22:08:00Z' }, source: 'account_maps', company_level: 2,
+    unit_list: ['SaaS', 'BaaS'], transactions: 4, counts: { direct: 1, shared: 1, none: 2, two: 0 }, groups: [],
+    no_unit: [{ row: 3, supplier: 'Travel', amount: '300.00', why: 'Not in the account maps yet' }, { row: 5, supplier: 'Contract staff on delivery', amount: '10.00', why: 'Not in the account maps yet' }],
+    placed: { SaaS: '200.00' }, shared: '80.00', in_units: '200.00', gap: '310.00', ledger: '590.00', ...patch,
+  });
+
+  it('the account maps place the month’s costs: no upload, unmapped accounts are left for Finance, and Send records the choice', async () => {
+    page(read({ trial: accepted, units: fromMaps() }), 'units');
+    expect(screen.getByText(/Chidi placed this month’s 4 accounts of costs where the account maps put them/)).toBeTruthy();
+    expect(screen.getByText(/2 accounts the maps keep at the company level are reported below unit profit/)).toBeTruthy();
+    expect(screen.queryByText('Transactions file')).toBeNull();
+    expect(screen.getAllByText(/Not in the account maps yet/).length).toBeGreaterThan(0);
+    expect(screen.getByText('2 accounts · ₦310')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Contract staff on delivery row 5 unit' })).getByRole('radio', { name: 'SaaS' }));
+    fireEvent.click(button('Send the proposals for review'));
+    await waitFor(() => expect(fetchStub).toHaveBeenCalled());
+    expect((await sent())[0]).toMatchObject({ action: 'send_units', choices: {}, row_units: { '5': 'SaaS' } });
   });
 
   it('a return shows the reviewer’s reason', () => {

@@ -38,7 +38,8 @@ TRIAL = obj({
     'accepted': nullable(WHEN), 'held': nullable(TEXT),
 })
 UNITS = obj({
-    'file': obj({'name': TEXT, 'format': choice('csv', 'xlsx'), 'by': TEXT, 'at': DATETIME}),
+    'file': obj({'name': TEXT, 'format': choice('csv', 'xlsx', 'account_maps'), 'by': TEXT, 'at': DATETIME}),
+    'source': choice('account_maps', 'upload'), 'company_level': nullable(COUNT),
     'unit_list': nullable(array(TEXT, limit=100)), 'shares': nullable(TEXT), 'transactions': COUNT,
     'counts': obj({'direct': COUNT, 'shared': COUNT, 'none': COUNT, 'two': COUNT}),
     'groups': array(obj({'supplier': TEXT, 'rows': array(COUNT, limit=1000), 'amount': AMOUNT, 'suggested': TEXT, 'others': COUNT}), limit=500),
@@ -100,19 +101,39 @@ def _trial(work):
             'held': None if accept is not None else stations.accept_held(file, decision, diff, totals, mine)}
 
 
+def _no_unit(rows, maps):
+    """An unmapped cost says so; a supplier row keeps Chidi's own reason."""
+    default = 'No unit and nothing to suggest one from'
+    return [{**row, 'why': stations.NOT_MAPPED} if maps and row['why'] == default else row for row in rows]
+
+
+def _offered_units(work, text, company):
+    """The month's costs as the account maps place them, shown before anyone sends them (sending records them as the transactions)."""
+    figures = stations.units_figures(work, text=text)
+    trial, _, accept = stations.current_trial(work)
+    return {'file': {'name': f'Account maps · {trial.payload["period"]}', 'format': stations.MAPS, 'by': 'Chidi', 'at': accept.created_at},
+            'source': 'account_maps', 'company_level': company, 'unit_list': figures['units'], 'shares': None,
+            'transactions': figures['transactions'], 'counts': figures['counts'], 'groups': figures['groups'], 'no_unit': _no_unit(figures['no_unit'], True),
+            'placed': figures['placed'], 'shared': figures['shared'], 'in_units': figures['in_units'], 'gap': figures['gap'], 'ledger': figures['ledger'],
+            'sent': None, 'returned': None, 'review': None, 'review_held': None}
+
+
 def _units(work):
     file, proposal, review = stations.units_state(work)
-    if file is None:
-        return None
     trial, _, accept = stations.current_trial(work)
     if accept is None:
         return None
+    if file is None:
+        offered = stations.offered_units(work)
+        return None if offered is None else _offered_units(work, *offered)
     returned = review if review and review.payload['verdict'] == 'return' else None
     sent = proposal.payload if proposal and not returned else None
     figures = stations.units_figures(work, sent and sent['choices'], sent and sent['row_units'])
-    return {'file': {'name': file.payload['filename'], 'format': file.payload.get('format', 'csv'), 'by': stations.name(file.actor), 'at': file.created_at},
+    maps = file.payload.get('format') == stations.MAPS
+    return {'file': {'name': file.payload['filename'], 'format': file.payload.get('format', 'csv'), 'by': 'Chidi' if maps else stations.name(file.actor), 'at': file.created_at},
+            'source': 'account_maps' if maps else 'upload', 'company_level': file.payload.get('company_level') if maps else None,
             'unit_list': figures['units'], 'shares': None, 'transactions': figures['transactions'], 'counts': figures['counts'],
-            'groups': figures['groups'], 'no_unit': figures['no_unit'], 'placed': figures['placed'], 'shared': figures['shared'],
+            'groups': figures['groups'], 'no_unit': _no_unit(figures['no_unit'], maps), 'placed': figures['placed'], 'shared': figures['shared'],
             'in_units': figures['in_units'], 'gap': figures['gap'], 'ledger': figures['ledger'],
             'sent': None if sent is None else {'by': stations.name(proposal.actor), 'at': proposal.created_at, 'changes': sent['changes'],
                                                                'choices': sent['choices'], 'row_units': sent['row_units']},

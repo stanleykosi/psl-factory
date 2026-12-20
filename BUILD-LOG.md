@@ -1,5 +1,23 @@
 # Build progress log
 
+## 20 December 2026 · Business units starts from the account maps (API 1.151.0)
+
+Branch `fix/units-from-account-maps`. Design engineer's decision (20 Dec): the ledger line's Business units step fills itself from the account maps (decided 18 Dec: business units sit on income and cost accounts through the maps) instead of asking Finance to upload a transactions export. Upload stays for any other month.
+
+- **When it applies:** the accepted trial balance is Chidi's QuickBooks read, and the account maps are set for its month (`month_books.mapping_settings`). Otherwise the step asks for an upload as before.
+- **What it places:** each cost account in the accepted trial balance (maps line direct costs, staff costs or operating expenses; an account the maps leave out counts when QuickBooks calls it Cost of Goods Sold or Expense), with the trial balance's own amount:
+  - a mapped unit is direct;
+  - a shared pool is Shared;
+  - an account the maps leave out has no unit ("Not in the account maps yet").
+  
+  Costs the maps keep at the company level are reported below unit profit, so they are only counted (`company_level`). Revenue and balance-sheet accounts are not costs.
+- **Read and send:** `GET /work/{id}/ledger-stations` returns these placements with `source: account_maps` before anyone sends. `send_units` records them as the month's transactions (evidence `ledger_transactions`, format `account_maps`) and then the proposals, with the units Finance picked for unmapped accounts. Review unit totals is unchanged: approving with accounts still without a unit remains PSL to confirm.
+- **Page:** "Chidi placed this month's N accounts of costs where the account maps put them…"; each unmapped account says to place it here or map it in Setup; counts read as accounts, not transactions; nothing changes in QuickBooks or the maps.
+- **Tests:**
+  - `tests.test_finance_rules_setup`: new test. Maps are saved through Setup with one cost left out; the month is confirmed, reviewed and its trial balance accepted. The step then shows SaaS 200.00 direct, 80.00 shared and two unmapped accounts; one is placed and sent, and the line moves to Review unit totals.
+  - The ledger and month books suites, `tests.test_line_stations` and `tests.test_factory_api.ContractTests`.
+  - Frontend: `ledger-later-stations` (1 new test) and `ledger-stations`, `tsc`, eslint.
+
 ## 20 December 2026 · The trial balance step starts from Chidi's QuickBooks read (API 1.150.0)
 
 Branch `fix/trial-balance-from-quickbooks`. Design engineer's decision (20 Dec): when Chidi has read the month from QuickBooks, the ledger line's Trial balance step opens already filled from that read; Finance checks it and accepts it. Upload stays as the fallback for a month Chidi could not read.
