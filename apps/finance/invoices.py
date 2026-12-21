@@ -76,6 +76,13 @@ def draft(actor,case_id,preparation_id,reference,due_date,expected):
         'preparation':prep.pk,'preparation_key':prep.operation_key,'source_basis':cov.amount_basis,'amount_basis':'gross_including_tax',
         'currency':prep.result['currency'],'amount':format(amount,'f'),'due_date':due_date.isoformat() if due_date else None,'lines':prep.result['lines'],
         'usage_completeness':prep.result['usage_completeness'],'coverage_completeness':cov.completeness}
+    if prep.kind == 'usage':
+        component = 'D08.tax_tier_rounding_rules'
+        config = active_component(component,case)
+        if config.pk != prep.snapshot['policies'][component]['id']:
+            raise ValidationError('Pricing changed. Prepare the usage invoice again.')
+        method = reference_values(config)[0]
+        payload['presentation'] = {key:method[key] for key in ('decimal_places','rounding')}
     if prep.kind == 'fixed_contract':
         payload['contract_period'] = prep.fixed_charge.payload['period']
         payload['coverage_obligation'] = prep.fixed_charge.request.obligation_key

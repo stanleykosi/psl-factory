@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import json
 from http.client import HTTPException
-import math
+from decimal import Decimal, InvalidOperation
 import re
 import time
 import urllib.request
@@ -119,22 +119,22 @@ def pairs(items):
     return result
 
 
-def finite_float(value):
-    number = float(value)
-    require(math.isfinite(number))
-    return number
-
-
 def invalid_constant(_):
     raise ValueError('Nonfinite JSON')
 
 
 def total(obj):
     """The invoice total and its currency when the reply gives them to the cent; a missing or odd total is left out, never 0."""
-    value, currency = obj.get('TotalAmt'), (obj.get('CurrencyRef') or {}).get('value')
-    if type(value) not in (int, float) or not math.isfinite(value) or abs(value) >= 1e15 or round(value, 2) != value:
+    value, ref = obj.get('TotalAmt'), obj.get('CurrencyRef')
+    require(ref is None or isinstance(ref, dict))
+    currency = ref.get('value') if ref else None
+    if type(value) not in (int, Decimal):
         return {}
-    return {'amount': format(round(value, 2), '.2f'), 'currency': currency if isinstance(currency, str) and re.fullmatch('[A-Z]{3}', currency) else None}
+    amount = Decimal(value)
+    if (not amount.is_finite() or amount.copy_abs() >= Decimal('1e15')
+            or amount != amount.quantize(Decimal('0.01'))):
+        return {}
+    return {'amount': format(amount, '.2f'), 'currency': currency if isinstance(currency, str) and re.fullmatch('[A-Z]{3}', currency) else None}
 
 
 def read(intent, current_binding, secrets, resolve_secret, *, send=transport):
@@ -173,7 +173,7 @@ def read(intent, current_binding, secrets, resolve_secret, *, send=transport):
         return result('request_rejected')
     try:
         require(content_type == 'application/json' and isinstance(raw, bytes) and len(raw) <= MAX_BODY)
-        value = json.loads(raw.decode('utf-8'), object_pairs_hook=pairs, parse_constant=invalid_constant, parse_float=finite_float)
+        value = json.loads(raw.decode('utf-8'), object_pairs_hook=pairs, parse_constant=invalid_constant, parse_float=Decimal)
         require(isinstance(value, dict) and 'Fault' not in value)
         obj = value['Invoice']
         require(isinstance(obj, dict) and obj['Id'] == intent.object_id)
@@ -181,6 +181,7 @@ def read(intent, current_binding, secrets, resolve_secret, *, send=transport):
         require(isinstance(version, str) and ID.fullmatch(version))
         require(isinstance(txn_date, str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', txn_date))
         date.fromisoformat(txn_date)
-    except (ValueError, TypeError, KeyError, RecursionError):
+        projection = total(obj)
+    except (InvalidOperation, ValueError, TypeError, KeyError, RecursionError):
         return result('protocol_mismatch')
-    return result('observed_object', sync_token=version, transaction_date=txn_date, **total(obj))
+    return result('observed_object', sync_token=version, transaction_date=txn_date, **projection)

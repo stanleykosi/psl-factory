@@ -17,6 +17,7 @@ from .report_layout import Layout
 from .report_models import ReportEdition, RevenueEntry
 
 ACTIVITY_RULES = 'service-sales/v3'
+CLASSIFICATION_RULES = 'explicit-inventory/v2'
 
 
 def label(code):
@@ -25,7 +26,7 @@ def label(code):
 
 def sum_known(values):
     items = list(values)
-    return None if None in items else sum(items,Decimal(0))
+    return None if not items or None in items else sum(items,Decimal(0))
 
 
 def records(batch):
@@ -52,10 +53,12 @@ def active_inputs(case,period,kind):
     return {k:batches.get(k) for k in required}
 
 
-def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False):
+def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,classification_rules=CLASSIFICATION_RULES):
     start = period_start(period)
     active = active_inputs(case,period,kind)
     links = {k:v.sha256 if v else None for k,v in active.items()}
+    if kind in ('accounts','units','forecast') and classification_rules:
+        links['classification_rules'] = classification_rules
     # Change the pin only for affected legacy work. A valid monthly extract
     # retains its original identity, as does a frozen historical approval.
     invalid = inputs.off_date_balances(active,start)
@@ -107,7 +110,8 @@ def outdated(row,*,for_new_report=False):
         rules = row.result.get('activity_rules')
     # Reading an old sign-off keeps its original evidence. A new forecast
     # must instead pass the current closing-date checks on the prior debt.
-    current = sources(row.case,row.period,row.kind,activity_rules=rules,historical=approved and not for_new_report)
+    current = sources(row.case,row.period,row.kind,activity_rules=rules,historical=approved and not for_new_report,
+                      classification_rules=row.result.get('classification_rules') if approved else CLASSIFICATION_RULES)
     return row.result['source_pin']!=current[3]
 
 
@@ -130,11 +134,13 @@ class Run:
             # Retain the batch identity for replacement and the valid January opening.
             self.rows[source] = [row for row in self.rows[source] if row.get('basis')=='opening']
         self.coverage = {}
+        self.no_activity = defaultdict(set)
         self.result = dict(figures=[],checks=[],generated={},source_pin=self.pin,native=protected,
                            input_ids={s:b.pk for s,b in self.batches.items() if b})
         if projects:
             self.result['invoice_projects'] = sorted(projects)
         self.fee_links = []
+        self.result['classification_rules'] = CLASSIFICATION_RULES
         if kind in ('accounts','units'):
             self.result['activity_rules'] = ACTIVITY_RULES
             if self.activity and not self.batches.get('sales'):
@@ -163,6 +169,8 @@ class Run:
                 self.need(source,'The connected books changed or could not be checked. Review the updated schedule.')
                 continue
             self.ledger[source] = link
+        from .ledger_schedules import complete_inventory
+        self.complete_sources = {s for s,link in self.ledger.items() if complete_inventory(link,s)}
         if self.ledger:
             self.result['ledger_sources'] = {source:dict(reading=link.reading_id,review=link.pk,
                 through=link.reading.payload['through'],fingerprint=link.reading.fingerprint)
@@ -185,6 +193,8 @@ class Run:
                 continue
             months = {r['date'][:7] for r in b.records} if b else set()
             self.coverage[s] = months
+            if b:
+                self.no_activity[s] = {r['date'][:7] for r in b.records if r['reference']=='none'}
             if s in ('sales','costs','pay','plan','budget'):
                 target = self.horizon if s=='plan' else ([period[:4]+f'-{m:02d}' for m in range(1,13)]
                                                        if s=='budget' else self.months)
@@ -303,7 +313,8 @@ def generate(actor,case_id,period,kind,body):
     old = ReportEdition.objects.filter(case=case,period=period,kind=kind).order_by('-version').first()
     if run.pin!=body['pin']:
         raise ValidationError('STALE_VERSION: The inputs changed. Check the latest records.')
-    if old and old.result.get('source_pin')==run.pin and status(old)!='returned':
+    if (old and old.result.get('source_pin')==run.pin and status(old)!='returned'
+            and (status(old)!='approved' or old.result.get('classification_rules')==CLASSIFICATION_RULES)):
         return old
     if str(old.pk if old else 0)!=body['prior'] or (old and status(old)=='submitted'):
         raise ValidationError('STALE_VERSION: Reload the month or return the current review first.')

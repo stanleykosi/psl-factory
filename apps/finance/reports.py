@@ -12,7 +12,7 @@ from django.shortcuts import get_object_or_404
 from adapters import case_uploads
 from apps.core.services import event
 from apps.documents.contracts import digest
-from .report_calculations import TITLES, calculate, money, period_start
+from .report_calculations import TITLES, WORKBOOK_RULES, calculate, money, period_start
 from .report_models import ReportEdition, ReportAction, ReportPreparation
 from . import revenue
 
@@ -129,7 +129,11 @@ def read(actor,row,*,rows=None):
     state = status(row)
     pin = digest([row.sha256,pins,evidence])
     from .generation import outdated
-    stale = bool(submitted and submitted.payload['pin']!=pin) or outdated(row)
+    # Uploaded drafts must pass the current period and tax checks before a new sign-off.
+    legacy_upload = (not row.result.get('source_pin') and row.kind in ('accounts','units','forecast')
+                     and row.result.get('workbook_rules') != WORKBOOK_RULES)
+    stale = bool(submitted and submitted.payload['pin']!=pin) or outdated(row) or (
+        legacy_upload and state in ('draft','submitted'))
     frozen = next((a for a in reversed(events) if a.action in ('approved','returned') and 'checks' in a.payload),None)
     if frozen:
         checks = frozen.payload['checks']
@@ -178,7 +182,7 @@ def upload(actor,case_id,file,period,kind,prior):
     with transaction.atomic():
         case = get_object_or_404(revenue.finance_cases(actor).select_for_update(),pk=case_id)
         old = active(case,period).get(kind)
-        if old and old.sha256==sha and status(old)!='returned':
+        if old and old.sha256==sha and old.result.get('workbook_rules')==WORKBOOK_RULES and status(old)!='returned':
             return old
         if str(old.pk if old else 0) != prior or (old and status(old)=='submitted'):
             raise ValidationError('STALE_VERSION: Reload the report. Return an open review before changing its source.')

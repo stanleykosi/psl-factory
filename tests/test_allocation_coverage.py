@@ -32,6 +32,23 @@ def staff_value(f, weights=('50','50'), mode='declared_shares', denominator='100
 
 
 class CoverageMathTests(SimpleTestCase):
+    def test_residual_cannot_reverse_a_share_or_charge_a_zero_weight_unit(self):
+        from decimal import Decimal
+        from apps.finance.rules import proportional
+        policy = dict(decimal_places=2,rounding='half_up',residual='assign_to_configured_bu',residual_bu='D')
+        for amount in (Decimal('0.02'),Decimal('-0.02')):
+            with self.assertRaisesMessage(ValidationError,'reverse the sign'):
+                proportional(amount,dict(A=33,B=33,C=33,D=1),policy)
+            with self.assertRaisesMessage(ValidationError,'zero-weight'):
+                proportional(amount,dict(A=1,B=1,C=1,D=0),policy)
+            parts, residual, _ = proportional(amount,dict(A=1,B=1,C=1,D=9997),policy)
+            self.assertEqual(parts['D'],amount)
+            self.assertEqual(sum(parts.values()),amount)
+            self.assertEqual(residual,0)
+            parts, residual, _ = proportional(amount,dict(A=33,B=33,C=33,D=1),dict(policy,residual='hold'))
+            self.assertTrue(residual)
+            self.assertEqual(sum(parts.values())+residual,amount)
+
     def test_explicit_relative_one_one_and_two_one(self):
         for values in [('1','1'),('2','1')]:
             rows=[{'bu':b,'weight':w} for b,w in zip(['BU-A','BU-B'],values)]

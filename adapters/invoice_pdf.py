@@ -22,6 +22,11 @@ def _text(c, x, y, value, size=10, font=SANS, colour=INK):
     except UnicodeEncodeError:
         _glyphs()
         c.setFont(GLYPH, size)
+    # A supported 24-digit amount with eight decimals can exceed the column.
+    if x == WIDTH - MARGIN - 150:
+        width = c.stringWidth(str(value))
+        if width > 150:
+            c.setFontSize(size * 150 / width)
     c.drawString(x, y, str(value))
 
 

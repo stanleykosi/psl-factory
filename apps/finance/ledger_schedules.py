@@ -36,8 +36,34 @@ def schedule(row, source):
     if source == 'costs':
         return category in PROFIT - {'Income'} and bool(row['monthly'])
     if source == 'position':
-        return category not in PROFIT and any(Decimal(v) for v in (row['opening'],row['closing']) if v is not None)
+        return category not in PROFIT and any(row[basis] is not None for basis in ('opening','closing'))
     return False
+
+
+def complete_inventory(link, source):
+    """Only a current, fully mapped company ledger can support structural zeros."""
+    if source not in ('position','costs'):
+        return False
+    data = link.reading.payload
+    if data.get('lane') != 'company' or not data.get('complete') or data.get('issues'):
+        return False
+    accounts = data['accounts']
+    closing = [Decimal(a['closing']) for a in accounts if a['closing'] is not None]
+    profit = [a for a in accounts if a['type'] in PROFIT and a['monthly']]
+    counts = data['counts']
+    # "complete" by itself only indicates that the reporting period has ended.
+    if (not closing or len(closing) != counts.get('trial') or sum(closing) != 0 or
+            not profit or len(profit) != counts.get('profit')):
+        return False
+    if any(check is False for check in data.get('controls',{}).get('checks',{}).values()):
+        return False
+    selected = [a for a in accounts if schedule(a,source)]
+    if not selected or {identity(a) for a in selected} != {item['ref'] for item in link.selection}:
+        return False
+    if source == 'position':
+        return all(a['opening'] is not None and a['closing'] is not None for a in selected)
+    months = int(link.reading.period[-2:])
+    return all(len(a['monthly']) == months and None not in a['monthly'] for a in profit)
 
 
 def options(row,source,template_row=None):
@@ -155,9 +181,9 @@ def materialise(read, source, decisions, *, layout=None):
             if code == PAY_GROUP:
                 continue
             unit = choice['unit'] or 'Company'
+            require(len(account['monthly']) == int(read.period[-2:]) and None not in account['monthly'],
+                    'Supply every monthly balance for the selected cost account, including explicit zeros.')
             for index, value in enumerate(account['monthly'],1):
-                if value is None:
-                    continue
                 period = f'{first[:4]}-{index:02}'
                 n = Decimal(value)*(-1 if code in CREDIT else 1)
                 records.append(dict(date=period+'-01',reference=f'{ref}-{period}',account=label,unit=unit,
@@ -165,8 +191,7 @@ def materialise(read, source, decisions, *, layout=None):
         else:
             sign = -1 if account['type'] in DEBTS | {'Equity'} else 1
             for basis, stamp in [('opening',opening),('closing',day)]:
-                if account[basis] is None:
-                    continue
+                require(account[basis] is not None, 'Supply both balances for each mapped account, including explicit zeros.')
                 records.append(dict(date=stamp,basis=basis,reference=f'{ref}-{basis}',account=label,code=code,
                                     amount=money(Decimal(account[basis])*sign)))
     if source=='position':

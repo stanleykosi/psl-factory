@@ -1,5 +1,4 @@
 """April management and unit layouts. Signed postings use positive natural amounts."""
-import calendar
 from collections import defaultdict
 from decimal import Decimal
 
@@ -105,15 +104,28 @@ def transactions(run):
     return result
 
 
+def classified(run, source_name, month, amounts):
+    # A row proves its own classification only. A dated no-activity declaration
+    # covers the entire source for that month, including each unit and product.
+    if month not in run.coverage[source_name]:
+        return None
+    if month in run.no_activity[source_name]:
+        return Decimal(0)
+    amounts = list(amounts)
+    if not amounts and source_name in run.complete_sources:
+        return Decimal(0)
+    return sum_known(amounts)
+
+
 def bucket(rows,months,run,budget=False):
-    values = {code:Decimal(0) if set(months)<=run.coverage['budget' if budget else source(code)] else None
-              for code in RULES[29]}
+    monthly = defaultdict(list)
     refs = defaultdict(list)
     for m,r,value,ref in rows:
         if m in months:
-            if values[r['code']] is not None:
-                values[r['code']] += value
+            monthly[m,r['code']].append(value)
             refs[r['code']].append(ref)
+    values = {code:sum_known(classified(run,'budget' if budget else source(code),m,monthly[m,code])
+                             for m in months) for code in RULES[29]}
     return values,refs
 
 
@@ -188,7 +200,7 @@ def statements(run):
         for j,product in enumerate(PRODUCTS):
             r = j+3 if j<12 else j+4
             rows = [(v,ref) for month,item,v,ref in tx if month==m and item.get('product')==product]
-            value = sum_known(v for v,_ in rows) if m in run.coverage['sales'] else None
+            value = classified(run,'sales',m,(v for v,_ in rows))
             total.append(value)
             layout.set('INCOME LINE','B'+str(r),label(product))
             if m==run.period:
@@ -210,14 +222,21 @@ def position(run,ytd,values):
     positions = {}
     for basis,column in [('opening','D'),('closing','C')]:
         rows = [r for r in run.rows['position'] if r['basis']==basis]
-        complete = bool(rows and any(r['code']=='bank' for r in rows))
-        if not complete:
-            run.need('position','Provide '+basis+' balances including an explicit bank balance.')
+        missing = (set(POSITION.values()) | {'placements'}) - {r['code'] for r in rows}
+        # A withheld closing extract cannot borrow the valid opening's coverage.
+        covered = bool(rows) and 'position' in run.complete_sources
+        if covered:
+            missing.clear()
+        if missing:
+            run.need('position', 'Supply '+basis+' balances, including explicit zeros, for '+', '.join(sorted(missing))+'.')
         def amount(code):
-            return sum_known(Decimal(r['amount']) for r in rows if r['code']==code) if complete else None
+            amounts = [Decimal(r['amount']) for r in rows if r['code']==code]
+            if not amounts and covered:
+                return Decimal(0)
+            return sum_known(amounts)
         p = {i:amount(code) for i,code in POSITION.items()}
         p[8] = sum_known([amount('bank'),amount('placements')])
-        p[29] = ytd[29] if basis=='closing' else (Decimal(0) if complete else None)
+        p[29] = ytd[29] if basis=='closing' else (None if missing else Decimal(0))
         for n,parts in ((16,range(8,15)),(23,[20,21]),(33,range(26,32)),(35,[23,33])):
             p[n] = sum_known(p[k] for k in parts)
         names = POSITION|{8:'cash_and_placements',16:'total_assets',23:'total_liabilities',29:'year_profit_after_tax',
@@ -239,8 +258,11 @@ def position(run,ytd,values):
         layout.set(sheet,'E'+str(k),signed(v,1/THOUSAND))
     sheet = 'Statement of Cashflows'
     layout.row(sheet,4,['Year to date in NGN thousands','',run.period],True)
-    cf = {k:sum_known(Decimal(r['amount']) for r in run.rows['cash'] if r['code']==code)
-          if run.batches['cash'] else None for k,code in CASH.items()}
+    # Cash adjustments are a YTD schedule. A dated declaration for the cutoff
+    # covers an empty schedule, never a partially classified set of adjustments.
+    no_cash = not run.rows['cash'] and run.period in run.no_activity['cash']
+    cf = {k:Decimal(0) if no_cash else sum_known(
+        Decimal(r['amount']) for r in run.rows['cash'] if r['code']==code) for k,code in CASH.items()}
     cf.update({6:ytd[29],7:signed(ytd[28],-1),12:values['depreciation'],14:values['amortisation'],
                18:signed(change[9],-1),19:change[21],37:change[26],38:change[27],
                44:positions['opening'][8],48:amount('bank'),49:amount('placements')})
@@ -297,10 +319,10 @@ def units(run,tx):
         for i,u in enumerate(UNITS):
             c = col(2+i*(width+1)+idx)
             layout.set(BU,col(2+i*(width+1))+'2',u)
-            layout.set(BU,c+'3',calendar.month_abbr[idx+1])
+            layout.set(BU,c+'3',m)
             part = assigned[m,u]
-            vals = {code:sum_known(v for k,v,_ in part if k==code)
-                    if m in run.coverage[source(code)] and m not in gaps else None for code in RULES[29]}
+            vals = {code:classified(run,source(code),m,(v for k,v,_ in part if k==code))
+                    if m not in gaps else None for code in RULES[29]}
             rules = {4:terms(*SALES),5:terms(*DIRECT),7:terms(*PAY[:4]),9:terms('allowances'),10:terms('shared_services'),
                      11:terms(*(NOTES[j] for j in range(46,59)),'depreciation','amortisation','finance_charge','impairment')}
             for k,children in [(6,[4,5]),(8,[6,7]),(12,[8,9,10,11])]:
