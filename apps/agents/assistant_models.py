@@ -44,6 +44,14 @@ class AssistantTurn(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class AssistantStop(AppendOnly):
+    """A retry targets the same turn and claim even after the thread moves on."""
+    id = models.UUIDField(primary_key=True)
+    turn = models.ForeignKey(AssistantTurn, on_delete=models.PROTECT)
+    claimed_at = models.DateTimeField(null=True)
+    requested_at = models.DateTimeField(auto_now_add=True)
+
+
 class AssistantBookCache(models.Model):
     """Short-lived, encrypted read projections. The cache never grants access to the company."""
     key = models.CharField(max_length=64, primary_key=True)

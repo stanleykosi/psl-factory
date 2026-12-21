@@ -286,6 +286,7 @@ def _request_stream(body, timeout, on_delta):
     tool_calls = {}
     reasoning_details = []
     finish_reason = None
+    done = False
     gen_id, actual_model, provider_name, usage = None, None, None, {}
     last_flush = started
     flushed_len = 0
@@ -295,18 +296,16 @@ def _request_stream(body, timeout, on_delta):
             total_bytes += len(raw_line)
             if total_bytes > MAX_RESPONSE_BYTES:
                 raise ValueError('OpenRouter response exceeded maximum size')
-            line = raw_line.decode('utf-8', errors='replace').strip()
+            line = raw_line.decode('utf-8').strip()
             if not line or line.startswith(':') or not line.startswith('data:'):
                 continue
             data_str = line[5:].strip()
             if data_str == '[DONE]':
+                done = True
                 break
-            try:
-                chunk = json.loads(data_str)
-            except ValueError:
-                continue
+            chunk = json.loads(data_str)
             if not isinstance(chunk, dict):
-                continue
+                raise IncompleteResponse('Invalid stream event')
             if chunk.get('error'):
                 raise ValueError('OpenRouter returned an error payload')
             gen_id = gen_id or chunk.get('id')
@@ -315,14 +314,17 @@ def _request_stream(body, timeout, on_delta):
             if isinstance(chunk.get('usage'), dict):
                 usage = chunk['usage']
             choices = chunk.get('choices') or []
-            if not choices or not isinstance(choices[0], dict):
+            if not choices and 'usage' in chunk:
                 continue
+            if (not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict)
+                    or finish_reason is not None or choices[0].get('error')):
+                raise IncompleteResponse('Invalid stream choice')
             c0 = choices[0]
             if c0.get('finish_reason'):
                 finish_reason = c0['finish_reason']
             delta = c0.get('delta') or {}
             if not isinstance(delta, dict):
-                continue
+                raise IncompleteResponse('Invalid stream delta')
             if delta.get('refusal'):
                 raise ValueError('Unexpected assistant refusal')
             if isinstance(delta.get('reasoning_details'), list):
@@ -354,6 +356,8 @@ def _request_stream(body, timeout, on_delta):
                         last_flush = now
                         if on_delta(''.join(content_parts)) is False:
                             raise ValueError('Generation stopped by user')
+    if not done or finish_reason != ('tool_calls' if tool_calls else 'stop'):
+        raise IncompleteResponse('Incomplete model stream')
     content = ''.join(content_parts) if content_parts else None
     if content and not tool_calls and on_delta is not None and len(content) > flushed_len:
         if on_delta(content) is False:
@@ -363,7 +367,7 @@ def _request_stream(body, timeout, on_delta):
         message['tool_calls'] = [tool_calls[k] for k in sorted(tool_calls)]
     if reasoning_details:
         message['reasoning_details'] = reasoning_details[:64]
-    choice = {'finish_reason': finish_reason or ('tool_calls' if tool_calls else 'stop'), 'message': message}
+    choice = {'finish_reason': finish_reason, 'message': message}
     payload = {'id': gen_id, 'model': actual_model, 'provider': provider_name, 'usage': usage}
     details = _RECEIPT.get()
     if details is not None:

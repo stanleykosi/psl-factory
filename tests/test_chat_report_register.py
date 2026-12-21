@@ -110,13 +110,19 @@ class RegisterChatTests(TestCase):
         message = self.finish(self.send(question, key=key, tool=tool))
         if stage:
             self.assertEqual(self.operation(message)['state'].get('stage'), stage, message['answer'])
+        self.suggestions = (message.get('result') or {}).get('suggestions', [])
         return message
+
+    def choice(self, label):
+        command = self.suggestions[0]
+        self.assertTrue(command.startswith(label + ' [review '), command)
+        return command
 
     def preview(self):
         page = self.ask(NOVEMBER, stage='page')
         self.assertIn(self.number, page['answer'])
         preview = self.ask('Select row 1', stage='preview')
-        self.assertIn(LINK, preview['result']['suggestions'])
+        self.assertTrue(preview['result']['suggestions'][0].startswith(LINK + ' [review '))
         return preview
 
     def second_issue(self):
@@ -146,20 +152,21 @@ class RegisterChatTests(TestCase):
         preview = self.ask('Select ' + self.number, stage='preview')
         self.assertIn(self.number, preview['answer'])
         self.assertIn(money(self.issue.invoice.amount), preview['answer'])
-        self.assertIn(LINK, preview['result']['suggestions'])
+        self.assertTrue(preview['result']['suggestions'][0].startswith(LINK + ' [review '))
         self.assertNotIn(CONFIRM, preview['result']['suggestions'])
         self.assertEqual(report_register.batches(self.case, self.period), (None, None))
 
         key = uuid4()
-        pending = self.send(LINK, key=key)
+        link_command = self.choice(LINK)
+        pending = self.send(link_command, key=key)
         self.assertEqual(pending['status'], 'queued')
-        self.assertEqual(self.send(LINK, key=key)['id'], pending['id'])
+        self.assertEqual(self.send(link_command, key=key)['id'], pending['id'])
         self.assertEqual(report_register.batches(self.case, self.period), (None, None))
         linked = self.finish(pending)
         self.assertEqual(self.operation(linked)['state']['stage'], 'linked')
         self.assertIn(COVERAGE, linked['result']['suggestions'])
         self.assertIn(CHECK, linked['result']['suggestions'])
-        self.assertEqual(self.ask(LINK, key=key)['answer'], linked['answer'])
+        self.assertEqual(self.ask(link_command, key=key)['answer'], linked['answer'])
         self.assertEqual(self.post(self.route + '/messages', text=CONFIRM, idempotency_key=str(key)).status_code, 422)
         # Repeating the same words with a new id must not create a second batch either.
         self.ask(LINK, stage='linked')
@@ -176,12 +183,13 @@ class RegisterChatTests(TestCase):
         self.assertFalse(self.read(self.url_register)['confirmed'])
 
         review = self.ask(COVERAGE, stage='coverage')
-        self.assertIn(CONFIRM, review['result']['suggestions'])
+        self.assertTrue(review['result']['suggestions'][0].startswith(CONFIRM + ' [review '))
         self.assertFalse(ReportInput.objects.filter(source='settlements').exists())
         key = uuid4()
-        saved = self.ask(CONFIRM, key=key, stage='confirmed')
+        coverage_command = self.choice(CONFIRM)
+        saved = self.ask(coverage_command, key=key, stage='confirmed')
         self.assertIn(CHECK, saved['result']['suggestions'])
-        self.assertEqual(self.ask(CONFIRM, key=key)['answer'], saved['answer'])
+        self.assertEqual(self.ask(coverage_command, key=key)['answer'], saved['answer'])
         self.ask(CONFIRM, stage='confirmed')
         payment = ReportInput.objects.get(source='settlements')
         self.assertEqual(payment.actor_id, self.lead.pk)
@@ -234,9 +242,9 @@ class RegisterChatTests(TestCase):
         self.ask('Prepare when the records arrive', tool='reports')
         self.assertTrue(preparation.process())
         self.preview()
-        self.ask(LINK)
+        self.ask(self.choice(LINK))
         self.ask(COVERAGE)
-        self.ask(CONFIRM)
+        self.ask(self.choice(CONFIRM))
         self.close_control(self.issue.invoice.amount)
         self.assertTrue(preparation.process())
         debt = ReportEdition.objects.get(kind='receivables')
@@ -299,14 +307,14 @@ class RegisterChatTests(TestCase):
         self.ask(NOVEMBER, stage='page')
         preview = self.ask('Select ' + second.number.number, stage='preview')
         exact = LINK + ' For correction of receivables v1.'
-        self.assertIn(exact, preview['result']['suggestions'])
+        self.assertTrue(preview['result']['suggestions'][0].startswith(exact + ' [review '))
         self.ask(LINK, stage='preview')
         self.ask(exact.replace('v1', 'v2'), stage='preview')
         self.assertEqual(ReportInput.objects.filter(source='bills').count(), 1)
-        self.ask(exact, stage='linked')
+        self.ask(self.choice(exact), stage='linked')
         self.ask(COVERAGE, stage='coverage')
         self.ask(CONFIRM, stage='coverage')
-        checked = self.ask(CONFIRM + ' For correction of receivables v1.', stage='confirmed')
+        checked = self.ask(self.choice(CONFIRM + ' For correction of receivables v1.'), stage='confirmed')
         self.assertIn('Prepare a corrected draft', checked['result']['suggestions'])
         self.assertEqual(ReportEdition.objects.count(), 1)
         self.assertEqual(self.client.get(path + '/file').content, signed)
@@ -324,15 +332,15 @@ class RegisterChatTests(TestCase):
                 rejected = self.ask(question)
                 self.assertNotIn(LINK, rejected['result']['suggestions'])
         self.ask('Select row 1', stage='preview')
-        self.ask('yes')
+        self.assertEqual(self.post(self.route + '/messages', text='yes', idempotency_key=str(uuid4())).status_code, 409)
         self.assertFalse(ReportInput.objects.exists())
         self.preview()
         self.ask(CONFIRM)
         self.assertFalse(ReportInput.objects.exists())
         self.preview()
-        self.ask(LINK, stage='linked')
+        self.ask(self.choice(LINK), stage='linked')
         self.ask(COVERAGE, stage='coverage')
-        self.ask('yes')
+        self.assertEqual(self.post(self.route + '/messages', text='yes', idempotency_key=str(uuid4())).status_code, 409)
         self.assertFalse(ReportInput.objects.filter(source='settlements').exists())
         self.assertEqual(Audit.objects.filter(action='finance.register_linked').count(), 1)
 
@@ -353,7 +361,7 @@ class RegisterChatTests(TestCase):
             preview = self.ask('Select row 1', stage='preview')
             self.assertIn(self.number, preview['answer'])
             self.assertNotIn(newer.number.number, preview['answer'])
-            self.ask(LINK, stage='linked')
+            self.ask(self.choice(LINK), stage='linked')
         self.assertEqual([row['issue_id'] for row in ReportInput.objects.get().records], [self.issue.pk])
         self.assertEqual([r['state'] for r in self.read(self.url_register)['items']], ['ready', 'linked'])
 
@@ -371,7 +379,7 @@ class RegisterChatTests(TestCase):
         preview = self.ask('Select rows 1-2', stage='preview')
         for number in (newer.number.number, self.number):
             self.assertIn(number, preview['answer'])
-        self.ask(LINK, stage='linked')
+        self.ask(self.choice(LINK), stage='linked')
         self.assertEqual([r['issue_id'] for r in ReportInput.objects.get().records], [newer.pk, self.issue.pk])
         self.ask(NOVEMBER, stage='page')
         refused = self.ask('Select row 1')
@@ -380,7 +388,7 @@ class RegisterChatTests(TestCase):
 
     def test_invoice_or_payment_input_changed_after_send_stops_claim_without_losing_manual_rows(self):
         self.preview()
-        pending = self.send(LINK)
+        pending = self.send(self.choice(LINK))
         self.assertEqual(pending['status'], 'queued')
         prior = self.supply('bills', '2026-11-01,M1,Other,R1,2026-11-07,invoice,20,1', self.period)
         self.finish(pending)
@@ -388,7 +396,7 @@ class RegisterChatTests(TestCase):
         self.assertFalse(Audit.objects.filter(action='finance.register_linked').exists())
         payment = self.supply('settlements', '2026-11-08,C1,Other,R1,receipt,5', self.period)
         self.preview()
-        linked = self.ask(LINK, stage='linked')
+        linked = self.ask(self.choice(LINK), stage='linked')
         self.assertNotIn(COVERAGE, linked['result']['suggestions'])
         self.assertNotIn(CONFIRM, linked['result']['suggestions'])
         bills, payments = report_register.batches(self.case, self.period)
@@ -401,9 +409,9 @@ class RegisterChatTests(TestCase):
 
     def test_coverage_preview_cannot_replace_an_intervening_payment_file(self):
         self.preview()
-        self.ask(LINK)
+        self.ask(self.choice(LINK))
         self.ask(COVERAGE, stage='coverage')
-        pending = self.send(CONFIRM)
+        pending = self.send(self.choice(CONFIRM))
         self.assertEqual(pending['status'], 'queued')
         manual = self.supply('settlements', '2026-11-08,C1,Other,R1,receipt,5', self.period)
         self.finish(pending)
@@ -415,7 +423,7 @@ class RegisterChatTests(TestCase):
         newer = self.second_issue()
         self.ask(NOVEMBER)
         self.ask('Select rows 1, 2', stage='preview')
-        self.ask(LINK, stage='linked')
+        self.ask(self.choice(LINK), stage='linked')
         with patch.object(report_register, 'PAGE', 1):
             self.ask(NOVEMBER, stage='page')
             first = self.ask(COVERAGE, stage='coverage')
@@ -427,15 +435,15 @@ class RegisterChatTests(TestCase):
             self.assertFalse(ReportInput.objects.filter(source='settlements').exists())
             final = self.ask('Next linked invoices', stage='coverage')
             self.assertIn(self.number, final['answer'])
-            self.assertIn(CONFIRM, final['result']['suggestions'])
-            self.ask(CONFIRM, stage='confirmed')
+            self.assertTrue(final['result']['suggestions'][0].startswith(CONFIRM + ' [review '))
+            self.ask(self.choice(CONFIRM), stage='confirmed')
         self.assertTrue(self.read(self.url_register)['confirmed'])
 
     def test_applied_payment_arriving_during_review_requires_a_fresh_reading(self):
         self.preview()
-        self.ask(LINK)
+        self.ask(self.choice(LINK))
         previous = self.ask(COVERAGE, stage='coverage')
-        pending = self.send(CONFIRM)
+        pending = self.send(self.choice(CONFIRM))
         self.assertEqual(pending['status'], 'queued')
         with clock(22, 55):
             self.sample.pay(self)
@@ -446,7 +454,7 @@ class RegisterChatTests(TestCase):
         self.ask(NOVEMBER, stage='page')
         latest = self.ask(COVERAGE, stage='coverage')
         self.assertIn('Applied NGN 10.00', latest['answer'])
-        self.ask(CONFIRM, stage='confirmed')
+        self.ask(self.choice(CONFIRM), stage='confirmed')
         run = generation.Run(self.case, self.period, 'receivables', self.lead).calculate()
         self.assertEqual(run.result['debts'][0]['amount'], money(self.issue.invoice.amount - 10))
         self.assertEqual([entry['amount'] for entry in run.rows['settlements']], ['10.00'])
@@ -471,7 +479,7 @@ class RegisterChatTests(TestCase):
         self.assertFalse(ReportInput.objects.exists())
         self.route = self.open_chat(self.project)
         self.preview()
-        linked = self.ask(LINK, stage='linked')
+        linked = self.ask(self.choice(LINK), stage='linked')
         self.assertEqual(ReportInput.objects.get().case_id, self.project.pk)
         self.assertIn(CHECK, linked['result']['suggestions'])
         recheck = self.ask(CHECK, tool='reports')
@@ -505,12 +513,12 @@ class RegisterChatTests(TestCase):
             self.assertIsNone(item['answer'])
             self.assertIsNone(item['result'])
             self.assertEqual(item['sources'], [])
-        self.assertNotIn(self.number, str(self.ask(LINK)))
+        self.assertNotIn(self.number, str(self.ask(self.choice(LINK))))
         self.assertFalse(ReportInput.objects.exists())
 
     def test_role_loss_between_confirmation_and_claim_blocks_write_and_all_private_history(self):
         proposal = self.preview()
-        pending = self.send(LINK)
+        pending = self.send(self.choice(LINK))
         self.assertEqual(pending['status'], 'queued')
         role = StaffMembership.objects.get(case=self.case, user=self.lead, active=True)
         teams.revoke(self.admin, self.case.pk, role.pk, 'End the synthetic Finance Lead appointment')

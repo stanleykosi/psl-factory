@@ -1,7 +1,7 @@
 """Signed Finance schedules through the real Chidi and ledger services, with synthetic books."""
 from uuid import uuid4
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase, override_settings
 
 from apps.agents import assistant, chat_operations, chat_report_ledger as ledger, chat_reports as chat
@@ -70,12 +70,13 @@ class LedgerCorrections(TestCase):
         self.assertIn(CONFIRM, proposal.operation['result']['suggestions'])
         self.assertNotIn(ledger.CONFIRM, proposal.operation['result']['suggestions'])
         for phrase in ('Yes', ledger.CONFIRM, 'Confirm ledger correction for v2', CONFIRM + '?'):
-            self.assertEqual(self.message(phrase).operation['state']['step'], 'confirm')
+            with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+                self.message(phrase)
         sheet = self.message('Download review sheet')
         self.assertIn(CONFIRM, sheet.operation['result']['suggestions'])
         self.assertTrue(chat.download(self.chat, sheet.operation['state'])[1])
         self.assertEqual(ReportInput.objects.filter(source='costs').count(), 1)
-        saved = self.message(CONFIRM, worker=True)
+        saved = self.message(chat_operations.review_command(sheet), worker=True)
         self.assertIn('Prepare a corrected draft', saved.operation['result']['suggestions'])
         batch = ReportInput.objects.get(pk=saved.operation['state']['batch'])
         self.assertEqual((batch.source, batch.version, batch.actor), ('costs', 2, self.lead))

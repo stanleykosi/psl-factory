@@ -10,7 +10,8 @@ import os
 from datetime import datetime
 from http.client import HTTPException
 
-from adapters import openrouter, upload_text
+from adapters import openrouter
+from . import document_parser
 
 TEXT_CHARS = 14000
 FIELDS = ('project_name', 'reference', 'prospect_name', 'deadline', 'submission_method', 'submission_target', 'contacts', 'requirements')
@@ -81,7 +82,7 @@ def shaped(draft, document_text):
 def read(name, data):
     """(status, fields). status: 'read', 'unavailable' (no model configured, or it could not answer) or 'unreadable' (no text)."""
     try:
-        text = upload_text.extract(name, data)
+        text = document_parser.extract(name, data)
     except Exception:  # noqa: BLE001 - any unreadable file falls back to typing
         return 'unreadable', {}
     text = (text or '').strip()

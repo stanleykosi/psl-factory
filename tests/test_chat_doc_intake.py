@@ -4,14 +4,15 @@ import os
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from adapters import openrouter
 from apps.agents import assistant, chat_doc_intake, upload_views
 from apps.core.evidence_access import public_evidence, public_timeline
 from apps.core.models import Audit, Evidence
+from apps.agents.chat_operations import review_command
 from . import test_chat_operations as ops
 
 
@@ -78,7 +79,9 @@ class ChatDocIntakeTests(TestCase):
         self.assertFalse(Evidence.objects.filter(kind='finance_domain_document').exists())
 
         # Step 2: Lead explicitly confirms -> saved as audited Evidence visible to Admin & future chats.
-        confirmed = self._run_turn(self.lead, self.chat, 'Confirm domain-wide save')
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            self._run_turn(self.lead, self.chat, 'yesconfirm')
+        confirmed = self._run_turn(self.lead, self.chat, review_command(proposal))
         self.assertEqual(confirmed.status, 'answered')
         self.assertEqual((confirmed.operation.get('result') or {}).get('status'), 'Saved domain-wide')
         home = chat_doc_intake.home_case(self.chat)
@@ -102,32 +105,17 @@ class ChatDocIntakeTests(TestCase):
         self.assertIn('domain_documents', reused.operation['state'].get('calls', []))
 
     def test_finance_member_cannot_promote_document_domain_wide(self):
-        from pathlib import Path
-
-        from apps.core.services import add_evidence
-        from apps.identity.models import Grant
-        from apps.policy.bu_validators import SOURCE
-        from tests.bu_helpers import policy
-
-        # A Finance member needs an assigned source to upload on this project.
-        # Reading that source must not confer the lead's promotion authority.
         member = self.member
-        for action in ('policy.read', 'policy.configure', 'policy.activate'):
-            Grant.objects.get_or_create(case=self.case, user=self.admin, action=action)
-        evidence = {kind: add_evidence(self.admin, self.case.pk, kind, 'Synthetic approval', 'synthetic:chat')
-                    for kind in ('policy_decision', 'bu_source_contract', 'bu_design_decision')}
-        source = json.loads(Path('fixtures/bu.json').read_text(encoding='utf-8'))['source']
-        source.update(owner_id=self.lead.pk, reader_ids=[member.pk],
-                      source_contract_evidence_id=evidence['bu_source_contract'].pk,
-                      design_decision_evidence_id=evidence['bu_design_decision'].pk)
-        policy({'preparer': self.admin, 'case': self.case, 'e': evidence}, SOURCE, source)
         room = assistant.AssistantConversation.objects.create(
             actor=member, case=self.case, persona='chidi', scope='department',
         )
-        upload = upload_views.upload_file(
-            member, room.case,
-            SimpleUploadedFile('notes.txt', b'Draft Q4 notes for review.', content_type='text/plain'),
-        )
+        # A Finance member has no blanket upload grant. Even knowing a Lead's
+        # private upload ID must not let them attach or promote it.
+        with self.assertRaises(PermissionDenied):
+            upload_views.upload_file(member, room.case, SimpleUploadedFile('notes.txt', b'Draft Q4 notes'))
+        upload = upload_views.upload_file(self.lead, room.case, SimpleUploadedFile('notes.txt', b'Draft Q4 notes'))
+        with self.assertRaises(PermissionDenied):
+            self._run_turn(member, room, 'Read this document', files=[upload.pk])
         offered_tools = []
 
         def fake_chat_step(model, messages, tools, **kwargs):
@@ -135,7 +123,7 @@ class ChatDocIntakeTests(TestCase):
             return _answer('Read your draft Q4 notes.')
 
         with patch.object(openrouter, 'chat_step', side_effect=fake_chat_step):
-            turn = self._run_turn(member, room, 'What does this file say?', files=[upload.pk])
+            turn = self._run_turn(member, room, 'What documents can I save across Finance?')
 
         self.assertEqual(turn.status, 'answered')
         self.assertNotIn('propose_domain_save', offered_tools)
@@ -160,3 +148,24 @@ class ChatDocIntakeTests(TestCase):
         }
         with self.assertRaises(PermissionDenied):
             chat_doc_intake.confirm(self.chat, pmo_state)
+
+
+class ParserLimitsTests(SimpleTestCase):
+    def test_bounded_single_pass_and_timeout(self):
+        from apps.agents import document_parser
+        self.assertEqual(chat_doc_intake._extract_bounded('note.txt', b'abcdef', 4), ('abcd', True))
+        with patch.object(document_parser, 'TIMEOUT', 0.001), self.assertRaises(ValidationError):
+            chat_doc_intake._extract_bounded('note.txt', b'x' * 1000000)
+
+    def test_shared_string_expansion_is_truncated_before_row_join(self):
+        from io import BytesIO
+        from zipfile import ZipFile, ZIP_DEFLATED
+        ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+        body = BytesIO()
+        with ZipFile(body, 'w', ZIP_DEFLATED) as archive:
+            archive.writestr('xl/sharedStrings.xml', f'<sst xmlns="{ns}"><si><t>' + 'x' * 100000 + '</t></si></sst>')
+            archive.writestr('xl/worksheets/sheet1.xml', f'<worksheet xmlns="{ns}"><row>'
+                             + '<c t="s"><v>0</v></c>' * 10000 + '</row></worksheet>')
+        text, truncated = chat_doc_intake._extract_bounded('large.xlsx', body.getvalue(), 500)
+        self.assertEqual(len(text), 500)
+        self.assertTrue(truncated)

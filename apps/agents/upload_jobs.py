@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from adapters import case_uploads, openrouter, upload_text
+from . import document_parser
 from apps.identity.services import require
 from .models import AgentJob
 from .upload_recovery import LEASE, audit
@@ -112,7 +113,7 @@ def run_once():
     stage = 'source'
     try:
         authorize(job.actor, job.upload, job.role)
-        source = upload_text.extract(job.upload.name, case_uploads.read(job.upload), text_limit=upload_text.DOCUMENT_LIMIT)
+        source = document_parser.extract(job.upload.name, case_uploads.read(job.upload), text_limit=upload_text.DOCUMENT_LIMIT)
         # Source grants/account can change while private storage is being read.
         authorize(job.actor, job.upload, job.role)
         stage = 'provider'

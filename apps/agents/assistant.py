@@ -16,10 +16,11 @@ from apps.documents.contracts import digest
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases, department_cases, role_managed
 
 from .assistant_links import record_href
-from .assistant_models import AssistantConversation, AssistantTurn
+from .assistant_models import AssistantConversation, AssistantStop, AssistantTurn
 from . import assistant_access, assistant_images
 
 
+CLAIM_TIMEOUT = timedelta(minutes=5)
 PERSONAS = {
     'tola': ('Tola', 'Project management', 'factory.read'),
     'chidi': ('Chidi', 'Finance', 'finance.read'),
@@ -99,12 +100,28 @@ def open_cases(actor, persona):
     return assistant_cases(actor, persona)
 
 
-def open_anchor(actor, persona):
+def handoff_cases(conversation, target):
+    return open_cases(conversation.actor, target).filter(
+        tenant=conversation.case.tenant, synthetic=conversation.case.synthetic)
+
+
+def handoff_available(conversation, target, destination=None):
+    cases = handoff_cases(conversation, target)
+    if destination is not None:
+        if (destination.actor_id != conversation.actor_id or destination.scope != 'department'
+                or destination.persona != target):
+            return False
+        cases = cases.filter(pk=destination.case_id)
+    return cases.exists()
+
+
+def open_anchor(actor, persona, *, origin=None):
     """Where an open conversation is stored: the organisation home when the person can read it, else their first
     readable project. It holds the conversation's organisation; the answer still reads every project in open_cases."""
     from apps.policy.models import OrganisationRuleSet
 
-    cases = open_cases(actor, persona).order_by('created_at', 'pk')
+    cases = handoff_cases(origin, persona) if origin else open_cases(actor, persona)
+    cases = cases.order_by('created_at', 'pk')
     return cases.filter(pk__in=OrganisationRuleSet.objects.values('home_id')).first() or cases.first()
 
 
@@ -176,11 +193,14 @@ def transfer(actor, turn_id, target):
         candidate.conversation.actor = actor
         if not chat_operations.verified(candidate):
             raise ValidationError('The suggestion needs a fresh answer before you pass it on.')
-        if not open_cases(actor, target).exists():
+        if not handoff_available(candidate.conversation, target, candidate.transferred_to):
             raise PermissionDenied('This department is unavailable for your current access.')
         if candidate.transferred_to_id:
             return candidate.transferred_to
-        conversation = open_conversation(actor, target, None, uuid4(), 'department')
+        anchor = open_anchor(actor, target, origin=candidate.conversation)
+        if anchor is None:
+            raise PermissionDenied
+        conversation = open_conversation(actor, target, anchor, uuid4(), 'department')
         reserve(actor, conversation.pk, uuid4(), candidate.question)
         candidate.transferred_to = conversation
         candidate.save(update_fields=['transferred_to'])
@@ -189,7 +209,12 @@ def transfer(actor, turn_id, target):
     if not cases_for(actor, target).filter(pk=turn.conversation.case_id).exists():
         raise PermissionDenied('This department is unavailable for your current access.')
     if turn.transferred_to_id:
-        return turn.transferred_to
+        destination = turn.transferred_to
+        check(actor, destination)
+        if (destination.persona != target or destination.scope != 'project'
+                or destination.case_id != turn.conversation.case_id):
+            raise PermissionDenied
+        return destination
     conversation = AssistantConversation.objects.create(actor=actor, case=turn.conversation.case, persona=target)
     # The next department receives the original question and loads its own allowed records.
     reserve(actor, conversation.pk, uuid4(), turn.question)
@@ -230,6 +255,8 @@ def tool_context(conversation, *, question=''):
         from .department_context import records
 
         check(conversation.actor, conversation)
+        if conversation.persona == 'ops':
+            return records(conversation, question), []
         if conversation.scope == 'department':
             return official_rate_source(conversation) + records(conversation, question) + chat_sources(conversation, question), []
         native, next_work = _tool_context(conversation)
@@ -584,6 +611,12 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
     images = assistant_images.selected(conversation, image_upload_ids)
     if payroll_report_only(conversation) and (question not in payroll_questions_for(conversation) or len(keys) > 1):
         raise ValidationError('Choose a question about your received staff-cost report.')
+    stop = AssistantStop.objects.select_related('turn').filter(pk=operation_key).first()
+    if stop:
+        if (question.strip() != '/stop' or stop.turn.conversation_id != conversation.pk
+                or keys or images or file_upload_ids):
+            raise ValidationError('This request key has already been used.')
+        return stop.turn
     previous = AssistantTurn.objects.filter(pk=operation_key).first()
     if previous is not None:
         if (previous.conversation_id != conversation.pk or previous.question != question
@@ -594,35 +627,30 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
             raise ValidationError('This request key has already been used. Reload and try again.')
         if question == TOTALS_QUESTION and previous.context_hash != digest(turn_context(previous)[0]):
             raise ValidationError('This report has changed. Open the current report.')
+        if previous.status == 'running':
+            previous.answer = ''
         return previous
     if question.strip() == '/stop':
-        active_turn = conversation.turns.select_for_update().filter(
-            status__in=['queued', 'running']).order_by('-created_at', '-pk').first()
-        if active_turn is not None:
-            from .chat_types import Reply
-            partial = (active_turn.answer or '').strip()
-            answer_text = (partial + '\n\n*(Stopped before finishing.)*') if partial else 'Stopped before finishing. No action was taken.'
-            now = timezone.now()
-            reply = Reply(answer_text, title=PERSONAS[conversation.persona][0], status='Stopped',
-                          state={'stopped': True}, suggestions=[active_turn.question] if active_turn.question else [])
-            operation = {'tool': 'guidance', 'state': reply.state, 'files': (active_turn.operation or {}).get('files', []),
-                         'result': reply.display('guidance', now.isoformat())}
-            data = {'operation': operation, 'sources': []}
-            active_turn.status = 'answered'
-            active_turn.answer = answer_text
-            active_turn.sources = []
-            active_turn.operation = operation
-            active_turn.context_hash = digest(data)
-            active_turn.finished_at = now
-            active_turn.save(update_fields=['status', 'answer', 'sources', 'operation', 'context_hash', 'finished_at'])
+        if keys or images or file_upload_ids:
+            raise ValidationError('Send the stop request separately.')
+        # Serialize with claim acquisition, the dispatch fence and the worker receipt.
+        target = conversation.turns.select_for_update().order_by('-created_at', '-pk').first()
+        if target is None:
+            raise ValidationError('Nothing is currently running to stop.')
+        AssistantStop.objects.create(pk=operation_key, turn=target, claimed_at=target.started_at)
+        if target.status in ('queued', 'running') and not (target.operation or {}).get('dispatching'):
+            target.status = 'answered'
+            target.answer = 'Stopped before finishing.'
+            target.operation = {'stopped': True, 'files': (target.operation or {}).get('files', [])}
+            target.context_hash = ''
+            target.sources = []
+            target.next_work = ''
+            target.finished_at = timezone.now()
+            target.save(update_fields=['status', 'answer', 'operation', 'context_hash', 'sources',
+                                       'next_work', 'finished_at'])
             conversation.save(update_fields=['updated_at'])
-            active_turn._fresh_result = True
-            return active_turn
-        latest = conversation.turns.order_by('-created_at', '-pk').first()
-        if latest is not None:
-            latest._fresh_result = True
-            return latest
-        raise ValidationError('Nothing is currently running to stop.')
+        # Even no-op stops and retries go through the normal authorised projection.
+        return target
     if conversation.turns.filter(status__in=['queued', 'running']).exists():
         raise ValidationError('Wait for the current answer before sending another question.')
     if not keys and not images and conversation.persona in ('chidi', 'tola', 'ops') and role_managed(actor):
@@ -688,7 +716,7 @@ def claim_turn(turn_id=None, *, operational_only=False):
     if turn_id is not None:
         turns = turns.filter(pk=turn_id)
     now = timezone.now()
-    turns.filter(status='running', started_at__lt=now - timedelta(minutes=5)).update(status='held', finished_at=now)
+    turns.filter(status='running', started_at__lt=now - CLAIM_TIMEOUT).update(status='held', finished_at=now)
     turn = turns.select_for_update(skip_locked=True).filter(status='queued').order_by('created_at', 'pk').first()
     if turn is not None:
         turn.status = 'running'
@@ -703,13 +731,13 @@ def conversation_history(turn, handles, context_hash, *, report_only):
     conversation = turn.conversation
     sources = list(handles.values())
     # Filter before taking the window. An unrelated or superseded turn cannot crowd out useful history.
-    recent = conversation.turns.filter(status='answered', created_at__lt=turn.created_at,
+    recent = conversation.turns.filter(status='answered', operation__isnull=True, image_upload_ids=[], created_at__lt=turn.created_at,
             context_hash=context_hash).exclude(sources=[]).order_by('-created_at', '-pk')[:6]
     history = [{'question': entry.question[:1000], 'answer': entry.answer[:1000]}
                for entry in reversed(list(recent)) if all(source in sources for source in entry.sources)]
     if not history:
         # On changed evidence, retain only current references. An old answer may contain private or stale details.
-        recent = conversation.turns.filter(status='answered', created_at__lt=turn.created_at).exclude(
+        recent = conversation.turns.filter(status='answered', operation__isnull=True, image_upload_ids=[], created_at__lt=turn.created_at).exclude(
             sources=[]).order_by('-created_at', '-pk')[:12]
         bookmarks = list(dict.fromkeys(handle for entry in recent for handle, source in handles.items()
                                         if source in entry.sources))

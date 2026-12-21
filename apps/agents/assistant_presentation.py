@@ -158,11 +158,12 @@ def _read_turns(actor, conversation, sources, next_work, payroll_only, turn_id, 
             continue
         if turn.operation and turn.next_work.startswith('assistant:') and conversation.scope == 'department':
             target = turn.next_work.removeprefix('assistant:')
-            if target in assistant.PERSONAS and target != conversation.persona and assistant.open_cases(actor, target).exists():
+            if (target in assistant.PERSONAS and target != conversation.persona
+                    and assistant.handoff_available(conversation, target, turn.transferred_to)):
                 if not turn.transferred_to_id:
                     turn.transfer_agent = target
                     turn.transfer_url = f'/api/v1/assistant/turns/{turn.pk}/transfer'
-                elif turn.transferred_to.actor_id == actor.pk and turn.transferred_to.persona == target:
+                else:
                     turn.transfer_url = f'/assistant/{turn.transferred_to_id}'
             continue
         if turn.next_work not in next_work:

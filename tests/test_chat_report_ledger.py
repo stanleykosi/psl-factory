@@ -416,7 +416,7 @@ class LedgerReviewTests(TestCase):
         message(ledger.PREVIEW)
         proposal = message('Checked against close pack GL-42')
         self.assertIn(ledger.CONFIRM, proposal.operation['result']['suggestions'])
-        saved = message(ledger.CONFIRM, worker=True)
+        saved = message(chat_operations.review_command(proposal), worker=True)
         self.assertEqual(saved.operation['result']['status'], 'Ledger input saved', saved.answer)
         self.assertFalse(chat_operations.verified(proposal))
         self.assertEqual(ReportInput.objects.filter(source='control').count(), 1)

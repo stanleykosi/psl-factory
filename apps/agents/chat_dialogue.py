@@ -126,7 +126,7 @@ If propose_domain_save is available (PMO Lead only) and the user explicitly asks
 document across PMO now, call propose_domain_save so they get an explicit confirmation step. Never claim a file
 was saved domain-wide before the user confirms.
 When migration_guide and propose_project_migration are available (PMO Lead only) and the user wants to migrate an
-existing project from raw documents: call migration_guide to see the native factory document slots, phase expectations
+existing project from raw documents: call migration_guide and use only its exact file handles. Check the native factory document slots, phase expectations
 and accumulated uploads in this thread; classify every uploaded file into its exact native slot; extract project name,
 client, phase and milestones; ask concise follow-up questions for any missing required documents or unclear milestones
 (never invent missing dates or approvals); and once ready (or when asked to proceed), call propose_project_migration
@@ -159,7 +159,7 @@ OPEN_RECORD = {
 def _other_agent(conversation):
     from . import assistant
     other = 'chidi' if conversation.persona == 'tola' else 'tola' if conversation.persona == 'chidi' else ''
-    if other and assistant.open_cases(conversation.actor, other).exists():
+    if other and assistant.handoff_available(conversation, other):
         return other
     return ''
 
@@ -522,6 +522,10 @@ def _finance_rules(conversation, search=''):
 
 
 def current(conversation, state):
+    # Earlier permission diagnostics may have searched outside this organisation.
+    if 'permission_debug' in state.get('calls', []) and not any(
+            guard['kind'] == 'permission_debug' for guard in state.get('evidence', [])):
+        return False
     for guard in state.get('evidence', []):
         kind, value = guard['kind'], guard['value']
         if kind == 'records':
@@ -537,6 +541,9 @@ def current(conversation, state):
             else:
                 fingerprint = memo[key]
             if fingerprint != value['hash']:
+                return False
+        elif kind == 'permission_debug':
+            if digest(chat_ops.permission_debug(conversation, **value['args'])) != value['hash']:
                 return False
         elif kind == 'finance_rules':
             memo = getattr(conversation, '_chat_read_cache', None)
@@ -721,31 +728,32 @@ class Session:
         for index, row in enumerate(turns):
             op = row.operation
             state = op.get('state', {})
+            disclosure = op.get('disclosure')
+            if disclosure not in ('conversation', 'topic', 'report') or op.get('files'):
+                continue
             # A topic label orients follow-ups without exposing the form, its values or a record ID.
-            if op.get('tool') == 'lines' and not op.get('files'):
+            if op.get('tool') == 'lines':
+                if term:
+                    continue
+                try:
+                    row.conversation = self.c
+                    if not verified(row):
+                        continue
+                except CHECK_ERRORS:
+                    continue
                 from .chat_line_inputs import catalogue
                 label = catalogue(self.c.persona).get(state.get('line'))
-                if (not term and index == 0 and self.c.persona == 'chidi' and state.get('flow') == 'track'
+                if (index == 0 and self.c.persona == 'chidi' and state.get('flow') == 'track'
                         and state.get('invoice_target') and state.get('case_id')):
                     self.invoice_case = state['case_id']
                     history.append(dict(earlier_topic=label, detail=(
                         'For this customer use records category invoice with topic current_project. '
                         'Includes payments and next billable milestones.')))
-                elif term:
-                    # Recall can recover the user's own earlier prompt without exposing form answers or uploads.
-                    if state.get('flow') != 'action' and state.get('asking') != 'note':
-                        history.append(dict(earlier_topic=label or 'work', user=row.question[:500]))
                 elif index < 6 and label:
-                    entry = dict(earlier_topic=label, detail='Check current records before inferring progress.')
-                    if self.c.persona == 'tola' and state.get('flow') != 'action' and state.get('asking') != 'note':
-                        entry['earlier_user_request'] = row.question[:220]
-                    history.append(entry)
-                continue
-            if term and op.get('tool') == 'processes' and not op.get('files'):
-                history.append(dict(earlier_topic='processes', user=row.question[:500]))
+                    history.append(dict(earlier_topic=label, detail='Check current records before inferring progress.'))
                 continue
             # Never pass file contents, invoice names, form answers, approval reasons or private uploads.
-            if op.get('tool') not in ('guidance', 'books', 'reports', 'briefing') or op.get('files'):
+            if op.get('tool') not in ('guidance', 'books', 'reports', 'briefing'):
                 continue
             if op['tool'] == 'books' and state.get('view') not in VIEWS:
                 continue
@@ -815,6 +823,8 @@ class Session:
                 if op['tool'] == 'briefing' and state.get('mode') in ('work', 'waiting', 'exceptions', 'decisions'):
                     entry['details'] = 'Use work for the latest personal queue.'
                 history.append(entry)
+                continue
+            if disclosure != 'conversation':
                 continue
             if index >= 10:
                 # Compact older prompts for orientation. The recall tool can recover an exact exchange.
@@ -1004,14 +1014,16 @@ class Session:
                     self._add_link(f"Work #{item['work_id']} · {item['project']}", item['url'])
             return data
         if name == 'permission_debug':
-            return chat_ops.permission_debug(self.c, **args)
+            data = chat_ops.permission_debug(self.c, **args)
+            self.guard('permission_debug', dict(args=args, hash=digest(data)))
+            return data
         if name == 'policy_overview':
             data = chat_ops.policy_overview(self.c, **args)
             if data.get('url'):
                 self._add_link(f"Open {data['workspace']}", data['url'])
             return data
         if name == 'migration_guide':
-            return chat_project_migration.guide_payload(self.c, self.uploaded_docs)
+            return chat_project_migration.guide_payload(self.c)
         raise ValueError
 
     def run(self, seed=None):
@@ -1053,7 +1065,7 @@ class Session:
                 for item in inspected if not item.get('read_error')
             ]
             context['attached_documents'] = [
-                {k: item[k] for k in ('upload_id', 'name', 'format', 'size', 'excerpt', 'truncated', 'read_error') if k in item}
+                {k: item[k] for k in ('name', 'format', 'size', 'excerpt', 'truncated', 'read_error') if k in item}
                 for item in inspected
             ]
             if self.uploaded_docs and chat_doc_intake.can_promote(self.c.actor, self.c):
@@ -1219,7 +1231,7 @@ class Session:
             reply.state['can_promote_domain'] = True
             if chip and chip not in reply.suggestions:
                 reply.suggestions = [chip, *reply.suggestions][:3]
-        if self.handoff_target:
+        if self.handoff_target and self.handoff_target == _other_agent(self.c):
             reply.next_work = 'assistant:' + self.handoff_target
         reply.state.update(dialogue=True, evidence=self.guards, calls=self.trace, calculations=self.computations)
         if reply.state.get('calls'):
@@ -1231,6 +1243,8 @@ class Session:
             used = [labels[n] for n in dict.fromkeys(self.trace) if n in labels]
             if not self.primary and used:
                 reply.title = ' · '.join(used)
+        # Never compare the final evidence with the observation used to build the prompt.
+        getattr(self.c, '_chat_read_cache', {}).clear()
         if not current(self.c, reply.state):
             raise PermissionDenied
         return ('books' if self.primary else 'guidance'), reply
@@ -1267,7 +1281,9 @@ def respond(turn, seed=None, *, on_progress=None, on_delta=None):
     session = Session(turn.conversation, str(turn.pk), turn.question, files=files, on_progress=on_progress, on_delta=on_delta)
     try:
         return session.run(seed)
-    except (ValueError, URLError, OSError, TimeoutError, openrouter.IncompleteResponse):
+    except openrouter.IncompleteResponse:
+        raise
+    except (ValueError, URLError, OSError, TimeoutError):
         if seed:
             return 'books', seed
         if session.primary and current(turn.conversation, {'evidence': session.guards}):

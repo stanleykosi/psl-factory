@@ -9,7 +9,7 @@ from uuid import uuid4
 from django.http import Http404
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from apps.agents import assistant, chat_finance_original as original, chat_finance_readings as chat, chat_lines as lines
+from apps.agents import assistant, chat_finance_original as original, chat_finance_readings as chat, chat_lines as lines, chat_operations
 from apps.agents.chat_line_tools import normal
 from apps.finance import document_review as documents
 from apps.finance.models import FinanceDocument, FinancialImport, ReviewedFinanceFigure
@@ -186,7 +186,7 @@ class ReadingChat(TestCase):
         self.assertIn('Checked page 1', edited.operation['result']['suggestions'])
         last = assistant.reserve(lead, room.pk, uuid4(), 'Checked page 1')
         self.assertIn('Amended title', last.answer)
-        done = assistant.reserve(lead, room.pk, uuid4(), 'Confirm checked figures')
+        done = assistant.reserve(lead, room.pk, uuid4(), chat_operations.review_command(last))
         self.assertEqual(done.operation['result']['status'], 'Approved by Finance', done.answer)
         self.assertEqual(self.doc.figures.count(), 7)
 

@@ -178,13 +178,47 @@ class SignedBillingChat(SignedSow, TransactionTestCase):
         proposal = assistant.reserve(lead, room.pk, uuid4(), 'Email this invoice')
         self.assertIn('Confirm invoice email', proposal.answer)
         key = uuid4()
-        send = assistant.reserve(lead, room.pk, key, 'Confirm invoice email')
+        def button(turn):
+            response = self.client.get(f'/api/v1/assistant/turns/{turn.pk}')
+            self.assertEqual(response.status_code, 200)
+            return response.json()['result']['suggestions'][0]
+
+        old_command = button(proposal)
+        assistant.reserve(lead, room.pk, uuid4(), 'Cancel')
+        replacement = assistant.reserve(lead, room.pk, uuid4(), f'Email invoice {self.number}')
+        command = button(replacement)
+        self.assertNotEqual(old_command, command)
+        for stale in (old_command, 'Confirm invoice email', command.replace('invoice', 'manual')):
+            with self.assertRaises(ValidationError):
+                assistant.reserve(lead, room.pk, uuid4(), stale)
+        rejected = self.client.post(f'/api/v1/assistant/conversations/{room.pk}/messages',
+                                    {'text': old_command, 'idempotency_key': str(uuid4())},
+                                    content_type='application/json')
+        self.assertEqual(rejected.status_code, 409)
+        send = assistant.reserve(lead, room.pk, key, command)
         self.assertEqual(send.status, 'queued', send.answer)
         self.assertFalse(InvoiceSend.objects.exists())
         claim = assistant.claim_turn(send.pk)
-        self.assertTrue(assistant.answer_claim(claim, 'no-model-needed'))
+        from adapters import invoice_email
+        deliver = invoice_email.send
+        stop_key = uuid4()
+
+        def stop_during_delivery(*args, **kwargs):
+            self.assertEqual(InvoiceSend.objects.get().status, 'pending')
+            active = assistant.reserve(lead, room.pk, stop_key, '/stop')
+            self.assertEqual(active.status, 'running')
+            self.assertTrue(active.operation['dispatching'])
+            self.assertFalse(active.answer)
+            return deliver(*args, **kwargs)
+
+        with patch.object(invoice_email, 'send', side_effect=stop_during_delivery) as provider:
+            self.assertTrue(assistant.answer_claim(claim, 'no-model-needed'))
+        provider.assert_called_once()
+        send.refresh_from_db()
+        self.assertEqual(send.operation['result']['status'], 'Sent')
+        self.assertEqual(assistant.reserve(lead, room.pk, stop_key, '/stop').operation, send.operation)
         self.assertFalse(assistant.answer_claim(claim, 'no-model-needed'))
-        self.assertEqual(assistant.reserve(lead, room.pk, key, 'Confirm invoice email').status, 'answered')
+        self.assertEqual(assistant.reserve(lead, room.pk, key, command).status, 'answered')
         self.assertEqual(InvoiceSend.objects.get().operation_key, key)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(self.client.get(url).status_code, 404)
