@@ -125,7 +125,14 @@ function HomeFor({ agent, me, project, prompt }: { agent: AgentName; me: Me; pro
                 <h1 className="as__hello">{hello(agent, me.name?.trim().split(/\s+/)[0] ?? '')}</h1>
                 <p className="as__can">{HOME_ABILITY[agent]}</p>
               </div>
-              <img className="as__idle" src={'/agents/' + agent + '-idle.png'} alt="" />
+              {agent === 'ops' ? (
+                <svg className="as__idle" width="92" height="92" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+                  <path d="M12 2L4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3z" />
+                  <path d="M9 12l2 2 4-4" />
+                </svg>
+              ) : (
+                <img className="as__idle" src={'/agents/' + agent + '-idle.png'} alt="" />
+              )}
             </div>
             {agent !== 'zainab' && (
               <>

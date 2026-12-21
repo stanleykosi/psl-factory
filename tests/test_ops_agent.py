@@ -9,7 +9,7 @@ from django.core.exceptions import PermissionDenied
 from django.test import TestCase
 
 from adapters import openrouter
-from apps.agents import assistant, chat_ops
+from apps.agents import assistant, chat_operations, chat_ops
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
 from apps.core.models import Audit, Case
 from apps.identity import staff
@@ -95,6 +95,7 @@ class OpsAgentTests(TestCase):
             t1 = self._run_turn(self.admin_user, ops_room, 'Check system health and stuck work')
         self.assertEqual(t1.status, 'answered')
         self.assertIn(str(stuck.pk), t1.answer)
+        self.assertTrue(chat_operations.verified(t1))
 
         # Turn 2: Ops proposes releasing the stuck turn -> confirmation card, turn still held.
         with patch.object(openrouter, 'chat_step', side_effect=[

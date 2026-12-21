@@ -67,4 +67,4 @@ def handle(conversation, question, previous, key, *, hint=None):
 
 
 def current(conversation, state):
-    return conversation.persona in ('chidi', 'tola') and role_managed(conversation.actor)
+    return conversation.persona in ('chidi', 'tola', 'ops') and role_managed(conversation.actor)
