@@ -7347,6 +7347,15 @@ export interface operations {
                                         label: string;
                                         accept: string[];
                                     } | null;
+                                    mapping?: {
+                                        rows: {
+                                            account: string;
+                                            line: string | null;
+                                            unit: string | null;
+                                        }[];
+                                        total: number;
+                                        unmapped: number;
+                                    } | null;
                                 } | null;
                                 review: {
                                     preparer: string | null;
@@ -7451,6 +7460,15 @@ export interface operations {
                                     upload: {
                                         label: string;
                                         accept: string[];
+                                    } | null;
+                                    mapping?: {
+                                        rows: {
+                                            account: string;
+                                            line: string | null;
+                                            unit: string | null;
+                                        }[];
+                                        total: number;
+                                        unmapped: number;
                                     } | null;
                                 } | null;
                                 review: {
@@ -23082,6 +23100,11 @@ export interface operations {
                         workbook: string | null;
                         coverage: string | null;
                         holds: string[];
+                        fixes: {
+                            text: string;
+                            url: string;
+                            where: string;
+                        }[];
                         schedules: {
                             key: string;
                             purpose: string;
@@ -45373,6 +45396,12 @@ export interface operations {
                             carry_to: string[];
                             can_draft: boolean;
                             max: number;
+                            controls: {
+                                version: number | null;
+                                require_source_total: boolean | null;
+                                tolerance: string | null;
+                                bu_tolerance: string | null;
+                            };
                         };
                         income: {
                             /** @enum {string} */
@@ -45475,6 +45504,13 @@ export interface operations {
                     period: string;
                 } | {
                     /** @constant */
+                    rule: "controls";
+                    version: number | null;
+                    require_source_total: boolean;
+                    tolerance: string;
+                    bu_tolerance?: string | null;
+                } | {
+                    /** @constant */
                     rule: "income";
                     version: number | null;
                     report_line: string;
@@ -45567,6 +45603,12 @@ export interface operations {
                             carry_to: string[];
                             can_draft: boolean;
                             max: number;
+                            controls: {
+                                version: number | null;
+                                require_source_total: boolean | null;
+                                tolerance: string | null;
+                                bu_tolerance: string | null;
+                            };
                         };
                         income: {
                             /** @enum {string} */

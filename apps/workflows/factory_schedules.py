@@ -11,7 +11,7 @@ from apps.core.services import lock_case,add_evidence,event
 from apps.identity.models import Grant
 from apps.identity.services import require
 from apps.documents.contracts import digest,validate
-from apps.finance import schedules as native,analysis
+from apps.finance import schedules as native,analysis,finding_words as hold_words
 from apps.finance.models import FinanceRun,ScheduleWork,ScheduleAdjustment
 from apps.pmo.services import subject
 from . import reference_rule
@@ -119,11 +119,13 @@ def match(work,w,data,e,parent,body):
 
 def report(work,actor):
     data,e,parent,body=source(work,actor);w=schedule(work)
-    result={'schedule':w.pk if w else None,'kind':data['kind'],'stage':'preparation','finding':'','ledger_posted':False,'native_workbook_verified':False}
+    result={'schedule':w.pk if w else None,'kind':data['kind'],'stage':'preparation','finding':'','fixes':[],'ledger_posted':False,'native_workbook_verified':False}
     try:
         if parent:
             gaps=analysis.certification_findings(parent)
-            if gaps:raise ValidationError(gaps)
+            if gaps:
+                result['fixes']=hold_words.plain(gaps)
+                raise ValidationError([x['text'] for x in result['fixes']])
         if not w:return result
         result['stage']='rebuild';match(work,w,data,e,parent,body)
         if w.result['status']!='ready':result['stage']='source_correction';raise ValidationError(finding_words(w.result))
@@ -164,7 +166,7 @@ def verify(work,actor):
     if w.result['status']!='ready':raise ValidationError('Resolve native dependent holds')
     if parent:
         gaps=analysis.certification_findings(parent)
-        if gaps:raise ValidationError(gaps)
+        if gaps:raise ValidationError([x['text'] for x in hold_words.plain(gaps)])
     return {'verified':True,'verification_scope':'selected_supplied_income_detail' if w.kind=='income' else 'selected_supplied_schedule_dependency_inventory','head':work.source_head_id,'schedule':w.pk,'schedule_sha256':w.sha256,'schedule_review':review.pk,'parent':w.parent_id,'source_evidence':e.pk,'ledger_posted':False,'native_workbook_verified':False,'complete_inventory':w.result.get('complete_inventory',False),'consumer_refs':sorted({x for s in body.get('schedules',[]) for x in s['consumer_refs']}),'adjustment_ids':list(ScheduleAdjustment.objects.filter(work=w).order_by('pk').values_list('adjustment_id',flat=True))}
 
 def act(work,choice,value,latest,missing,tasks,jobs):

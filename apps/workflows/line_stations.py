@@ -818,10 +818,10 @@ INCOME_STATIONS = (
     agent('investigate', 'Investigate', 'Chidi', 'investigating the supplied detail'),
     auto('prepare', 'Prepare the schedule', 'preparing the schedule', 'the schedules preparer'),
     Station('review', 'Review the schedule', PERSON, 'the schedules reviewer', 'Review the schedule, then approve or return it.',
-            'review the schedule', 'finance-schedule', 'Go to the review'),
+            'review the schedule', 'schedules-stations', 'Go to the review'),
     verify(),
     Station('export', 'Export (optional)', PERSON, 'the Finance adjuster', 'Export the verified schedule if you need it.', 'export the schedule',
-            'finance-schedule', 'Go to the schedule'))
+            'schedules-stations', 'Go to the schedule'))
 
 
 @line('finance-schedules/v1',

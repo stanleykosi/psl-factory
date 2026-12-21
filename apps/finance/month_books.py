@@ -50,6 +50,7 @@ LEDGER_RULES = 'F01.verification_rules'
 INCOME_RULES = 'F12.detail_rules'
 MAPS = 'D06.account_bu_maps'
 CONVENTION = 'D06.unit_sign_currency_period'
+MAP_RULES = (MAPS,)
 KEY = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')
 # Whose postings the ledger checks cover (F01 `incumbent_user_references`). Only Finance posts in PSL's QuickBooks (design engineer,
 # 18 Dec 2026), so Setup stores this one fixed reference, meaning every posting in the connected company, instead of a QuickBooks user.
@@ -434,30 +435,64 @@ def unconfirmed(case, run):
     return not analysis.current_review(case, 'source', source=run.source)['valid']
 
 
-def confirm(actor, case, period):
-    """Finance confirms the account mapping through the mapping service's source review, then the mapping is drawn again on it."""
+def _scope(actor, case, run):
+    """The Finance Lead of a QuickBooks-drafted mapping reviews it with the review action for the moment (the same grant the source review uses)."""
     from contextlib import nullcontext
     from apps.identity.factory_access import finance_lead_membership
     from apps.identity.services import can, subject_actions
+    return (subject_actions(actor, case, ['finance.review'])
+            if not can(actor, case, 'finance.review') and finance_lead_membership(actor, case) and from_books(run.source)
+            else nullcontext())
+
+
+def rules_pending(actor, case, run):
+    """The account map versions in force whose review is not recorded and that this person may review (never one they may not: a rule review
+    that is refused to them is not asked for again here)."""
+    from . import analysis
+    pending = []
+    for component in MAP_RULES:
+        resolved = resolve(component, case)
+        config = resolved.configuration
+        if resolved.status != 'ACTIVE' or analysis.current_review(case, analysis.PURPOSE[component], configuration=config)['valid']:
+            continue
+        try:
+            with _scope(actor, case, run):
+                analysis.review_authority(actor, case, analysis.PURPOSE[component], 'Finance', 'approve', config.created_by_id)
+        except PermissionDenied:
+            continue
+        pending.append(config)
+    return pending
+
+
+def needs_confirming(actor, case, run):
+    """Whether the mapping still waits for Finance: its source is not confirmed, or the account maps it was drawn with were never reviewed."""
+    return unconfirmed(case, run) or bool(rules_pending(actor, case, run))
+
+
+def confirm(actor, case, period):
+    """Finance confirms the account mapping through the mapping service's source review (and reviews the account maps it was drawn with,
+    which Setup saves without a review of that version), then the mapping is drawn again on them."""
     from . import analysis
     run = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').select_related('source__batch__evidence').order_by('-pk')[:20]
                 if r.result.get('period') == period), None)
     if run is None:
         raise ValidationError(f'There is no account mapping for {month_label(period)} to confirm.')
-    if not unconfirmed(case, run):
+    if not needs_confirming(actor, case, run):
         return run
-    scope = (subject_actions(actor, case, ['finance.review'])
-             if not can(actor, case, 'finance.review') and finance_lead_membership(actor, case) and from_books(run.source)
-             else nullcontext())
     with transaction.atomic():
         who = actor.get_full_name() or actor.get_username()
         proof = add_evidence(actor, case.pk, 'finance_review', f'{who} confirmed the account mapping for {month_label(period)} on the monthly '
                              f'reports page, {timezone.localtime().strftime("%-d %b %Y %H:%M")}.', f'hub-confirm:{period}:{run.pk}')
         case.refresh_from_db(fields=['revision'])
-        with scope:
-            analysis.review(actor, case.pk, 'source', run.source_id, 'Finance', 'approve', proof.pk,
-                            f'Account mapping for {month_label(period)} confirmed on the monthly reports page.', case.revision)
-        case.refresh_from_db(fields=['revision'])
+        with _scope(actor, case, run):
+            if unconfirmed(case, run):
+                analysis.review(actor, case.pk, 'source', run.source_id, 'Finance', 'approve', proof.pk,
+                                f'Account mapping for {month_label(period)} confirmed on the monthly reports page.', case.revision)
+                case.refresh_from_db(fields=['revision'])
+            for config in rules_pending(actor, case, run):
+                analysis.review(actor, case.pk, analysis.PURPOSE[config.component], config.pk, 'Finance', 'approve', proof.pk,
+                                f'The account maps for {month_label(period)} confirmed with the account mapping on the monthly reports page.', case.revision)
+                case.refresh_from_db(fields=['revision'])
         return analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
 
 
@@ -465,3 +500,14 @@ def unmapped(run, limit=8):
     """Accounts the mapping could not place, for Finance to confirm (never a guessed line)."""
     rows = [r for r in run.result['rows'] if r['origin'] == 'import' and not r['mapping_key']]
     return rows[:limit], len(rows)
+
+
+def mapping_view(run, limit=60):
+    """The drafted mapping to check before Finance confirms it, read only: each imported account with the line and business unit Chidi gave it
+    (unmapped first, never a guessed line)."""
+    from .books_rules import LINE_NAMES
+    rows = [r for r in run.result['rows'] if r['origin'] == 'import']
+    shown = sorted(rows, key=lambda r: bool(r['mapping_key']))[:limit]
+    return {'rows': [{'account': r['account'], 'line': LINE_NAMES.get(r['report_line'], r['report_line']) if r['mapping_key'] else None,
+                      'unit': r.get('bu') or None} for r in shown],
+            'total': len(rows), 'unmapped': sum(not r['mapping_key'] for r in rows)}

@@ -214,6 +214,13 @@ def maps_state(case):
     return _stamp(maps, 'confirm' if why else 'set', why), rule, reference_values(maps)
 
 
+def controls_state(case, convention):
+    """The report checks on the month's source total (D06 report_controls): what Finance set, or nothing. Never a default: PSL sets them."""
+    values = (convention or {}).get('report_controls') or {}
+    return {'version': _latest(case, CONVENTION), 'require_source_total': values.get('require_source_total'), 'tolerance': values.get('tolerance'),
+            'bu_tolerance': values.get('bu_tolerance')}
+
+
 def income_state(case, convention, maps):
     config = _active(case, INCOME)
     if config is None:
@@ -409,7 +416,8 @@ def _read(actor, case):
                            'unit': unit_name.get(m['bu'], m['bu']) if m['bu'] else None, 'pool': m['pool']} for m in maps or ()],
                  'lines': [{'key': key, 'label': label(key), 'needs_unit': needs_unit(metric)} for key, metric in lines.items()], 'units': units,
                  'pools': [{'key': key, 'label': text} for key, text in POOLS],
-                 'months': months if reader else [], 'carry_to': targets if allowed else [], 'can_draft': allowed and reader, 'max': MAX_MAPPED},
+                 'months': months if reader else [], 'carry_to': targets if allowed else [], 'can_draft': allowed and reader, 'max': MAX_MAPPED,
+                 'controls': controls_state(case, convention)},
         'income': {**income, 'title': SECTIONS['income'][0], 'anchor': SECTIONS['income'][1],
                    'period': rule['period'] if rule else period, 'report_line': rule['report_line'] if rule else None,
                    'line_label': label(rule['report_line']) if rule else None,
@@ -630,6 +638,37 @@ def carry(actor, case, body):
     return made
 
 
+def _amount(value, field):
+    """A non-negative decimal as text with at most 4 places, else a plain refusal naming the field."""
+    raw = str(value if value is not None else '').strip()
+    try:
+        number = Decimal(raw)
+    except InvalidOperation:
+        raise ValidationError(f'Enter {field} as a number, for example 0.50.') from None
+    if not number.is_finite() or number < 0 or number.as_tuple().exponent < -4:
+        raise ValidationError(f'Enter {field} as a number from 0 with at most 4 decimal places.')
+    return raw
+
+
+@transaction.atomic
+def set_controls(actor, case, body):
+    """PSL's check on the month's source total: whether one is required and how big a difference is allowed. A new version of the month's
+    convention that keeps everything else in it. Nothing is set until Finance enters it."""
+    run = runner(actor, case)
+    _stale(case, CONVENTION, body['version'])
+    _, rule, _ = maps_state(case)
+    if rule is None:
+        raise ValidationError('Set the account maps first: the report checks belong to the maps’ month.')
+    if type(body.get('require_source_total')) is not bool:
+        raise ValidationError('Say whether a source total is required.')
+    controls = {'require_source_total': body['require_source_total'], 'tolerance': _amount(body.get('tolerance'), 'the allowed difference')}
+    if body.get('bu_tolerance') not in (None, ''):
+        controls['bu_tolerance'] = _amount(body['bu_tolerance'], 'the allowed business unit difference')
+    content = dict(rule, report_controls=controls)
+    decision = _decision(actor, run, case, f'the report checks for {month_label(rule["period"])}', {'period': rule['period'], 'report_controls': controls})
+    return [_in_force(actor, run, case, _convention(run, case, content, decision))]
+
+
 def _income(actor, run, case, content, decision):
     from apps.policy.schedule_drafts import draft_schedule_policy
     return _in_force(actor, run, case, draft_schedule_policy(run, case.pk, INCOME, content, decision.pk, timezone.now() - timedelta(seconds=1)))
@@ -719,7 +758,7 @@ def set_pools(actor, case, body):
     return made
 
 
-SAVES = {'ledger': set_ledger, 'maps': set_maps, 'carry': carry, 'income': set_income, 'pools': set_pools}
+SAVES = {'ledger': set_ledger, 'maps': set_maps, 'carry': carry, 'controls': set_controls, 'income': set_income, 'pools': set_pools}
 
 
 def save(actor, case, body):

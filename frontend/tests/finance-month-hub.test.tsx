@@ -156,11 +156,17 @@ it('drafts the mapping from the books, then Finance confirms it in the panel', a
   unmount();
   schedules.state = 'needs_you'; schedules.state_label = 'Confirm the mapping';
   schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping. 1 account is not mapped.', choices: [], upload: null, where: null,
-    items: [{ state: 'finance', title: 'travel', text: 'Not mapped. Finance to confirm.' }], stations: [{ label: 'Prepare', role: 'Finance', status: 'current' }] };
+    items: [{ state: 'finance', title: 'travel', text: 'Not mapped. Finance to confirm.' }], stations: [{ label: 'Prepare', role: 'Finance', status: 'current' }],
+    mapping: { total: 2, unmapped: 1, rows: [{ account: 'travel', line: null, unit: null }, { account: 'sales', line: 'Revenue', unit: 'SaaS' }] } };
   schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs', enabled: true, why: null, report: null };
   render(<MonthHub {...p} />);
   expect(screen.getByText('Finance to confirm')).toBeTruthy();
   expect(screen.getByText('Chidi drafted the mapping.')).toBeTruthy();
+  // the drafted mapping can be read before it is confirmed: unmapped accounts say so, placed ones show their line and unit
+  fireEvent.click(screen.getByText('See the 2 accounts Chidi mapped'));
+  const drafted = within(screen.getByRole('table', { name: 'The mapping Chidi drafted' }));
+  expect(drafted.getByText('Not mapped. Finance to confirm.')).toBeTruthy();
+  expect([drafted.getByText('Revenue'), drafted.getByText('SaaS')]).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Confirm the account mapping' }));
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
   expect(new URL((fetcher.mock.calls[1] as unknown as [Request])[0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/hub/schedules/confirm');

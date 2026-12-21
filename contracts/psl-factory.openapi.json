@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.152.0",
+    "version": "1.153.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -1118,6 +1118,73 @@
                                             "type": "null"
                                           }
                                         ]
+                                      },
+                                      "mapping": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "rows": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "account": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    },
+                                                    "line": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string",
+                                                          "minLength": 1
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "unit": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string",
+                                                          "minLength": 1
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "account",
+                                                    "line",
+                                                    "unit"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                "maxItems": 60
+                                              },
+                                              "total": {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              "unmapped": {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              }
+                                            },
+                                            "required": [
+                                              "rows",
+                                              "total",
+                                              "unmapped"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -1807,6 +1874,73 @@
                                             "required": [
                                               "label",
                                               "accept"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "mapping": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "rows": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "account": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    },
+                                                    "line": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string",
+                                                          "minLength": 1
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "unit": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string",
+                                                          "minLength": 1
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "account",
+                                                    "line",
+                                                    "unit"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                "maxItems": 60
+                                              },
+                                              "total": {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              "unmapped": {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              }
+                                            },
+                                            "required": [
+                                              "rows",
+                                              "total",
+                                              "unmapped"
                                             ],
                                             "additionalProperties": false
                                           },
@@ -58823,6 +58957,33 @@
                       },
                       "maxItems": 40
                     },
+                    "fixes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "url": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "where": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "url",
+                          "where"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 20
+                    },
                     "schedules": {
                       "type": "array",
                       "items": {
@@ -59216,6 +59377,7 @@
                     "workbook",
                     "coverage",
                     "holds",
+                    "fixes",
                     "schedules",
                     "people",
                     "inventory",
@@ -142992,6 +143154,62 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 9223372036854775807
+                        },
+                        "controls": {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "require_source_total": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "tolerance": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "bu_tolerance": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "require_source_total",
+                            "tolerance",
+                            "bu_tolerance"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -143010,7 +143228,8 @@
                         "months",
                         "carry_to",
                         "can_draft",
-                        "max"
+                        "max",
+                        "controls"
                       ],
                       "additionalProperties": false
                     },
@@ -143870,6 +144089,62 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 9223372036854775807
+                        },
+                        "controls": {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "require_source_total": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "tolerance": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "bu_tolerance": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "require_source_total",
+                            "tolerance",
+                            "bu_tolerance"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -143888,7 +144163,8 @@
                         "months",
                         "carry_to",
                         "can_draft",
-                        "max"
+                        "max",
+                        "controls"
                       ],
                       "additionalProperties": false
                     },
@@ -144459,6 +144735,53 @@
                       "rule",
                       "version",
                       "period"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "rule": {
+                        "const": "controls"
+                      },
+                      "version": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "require_source_total": {
+                        "type": "boolean"
+                      },
+                      "tolerance": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20
+                      },
+                      "bu_tolerance": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 20
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "rule",
+                      "version",
+                      "require_source_total",
+                      "tolerance"
                     ],
                     "additionalProperties": false
                   },

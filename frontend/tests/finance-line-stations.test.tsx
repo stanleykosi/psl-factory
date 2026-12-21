@@ -75,6 +75,7 @@ const LINES: Record<string, Line> = {
       ...tokens,
       kind: 'inventory',
       holds: [],
+      fixes: [],
       stage: 'preparation',
       investigated: true,
       texts: {},
@@ -301,6 +302,19 @@ describe('FL5 Schedules, an income schedule', () => {
     expect(screen.getAllByText(/Treated as additive/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/duplicate_unresolved/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save the inventory' })).toBeNull();
+  });
+});
+
+describe('FL5 Schedules, an income schedule that is held before it is prepared', () => {
+  it('says each hold in plain words with the place that fixes it, never a rule key', async () => {
+    const fixes = [{ text: 'The review of the account maps isn’t recorded for this month.', url: '/setup/rules/finance#management-accounts', where: 'Setup › Finance rules' },
+      { text: 'PSL hasn’t set the source-total check yet (whether a source total is required and how big a difference is allowed).', url: '/setup/rules/finance#management-accounts', where: 'Setup › Finance rules › Management accounts' }];
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: { ...HEADER, entity: 'synthetic-company', period: 'November 2026' }, holds: [], fixes, schedules: [] });
+    expect(screen.getByText(/The review of the account maps isn’t recorded/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Setup › Finance rules' }).getAttribute('href')).toBe('/setup/rules/finance#management-accounts');
+    expect(screen.getByText(/PSL hasn’t set the source-total check yet/)).toBeTruthy();
+    expect(screen.queryByText(/D06\.|mapping #/)).toBeNull();
+    expect(screen.getAllByText('HELD').length).toBeGreaterThan(0);
   });
 });
 

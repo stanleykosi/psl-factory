@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import { Button, buttonClass, Callout, FileUpload, type FileState, Icon, Panel, RadioGroup, Tag, type TagTone, useToastWhen } from '@/components';
+import { Button, buttonClass, Callout, Disclosure, FileUpload, type FileState, Icon, Panel, RadioGroup, Table, Tag, type TagTone, useToastWhen } from '@/components';
 
 import type { Change } from './seen';
 import { hubConfirm, hubPrepare, hubRemind, hubSource, hubStart, errorText, type Month } from './service';
@@ -208,6 +208,19 @@ function Reading({ reading }: { reading: NonNullable<HubItem['reading']> }) {
 
 const NEED_TAGS = { have: ['done', 'Have it'], confirm: ['waiting', 'PSL to confirm'], finance: ['waiting', 'Finance to confirm'], missing: ['person', 'Missing'] } as const;
 
+/** The mapping Chidi drafted, read only, so the person can check it before confirming (unmapped accounts first). */
+function MappingView({ mapping }: { mapping: NonNullable<NonNullable<HubItem['needs']>['mapping']> }) {
+  return <Disclosure lazy look="link" summary={`See the ${mapping.total} accounts Chidi mapped`} openSummary="Hide the mapped accounts">
+    <Table caption="The mapping Chidi drafted" rows={mapping.rows} rowKey={r => r.account} empty="No accounts were read."
+      columns={[
+        { key: 'account', header: 'ACCOUNT', cell: r => r.account },
+        { key: 'line', header: 'REPORT LINE', cell: r => r.line ?? 'Not mapped. Finance to confirm.' },
+        { key: 'unit', header: 'BUSINESS UNIT', cell: r => r.unit ?? '' },
+      ]} />
+    {mapping.total > mapping.rows.length && <p className="mh-small">Showing {mapping.rows.length} of {mapping.total}. Accounts not placed come first.</p>}
+  </Disclosure>;
+}
+
 function Needs({ item, hub, monthName, busy, onPick, onFile, onConfirm, you }: {
   item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => void; onConfirm: () => void; you?: string;
 }) {
@@ -226,6 +239,7 @@ function Needs({ item, hub, monthName, busy, onPick, onFile, onConfirm, you }: {
         options={needs.choices.map(c => ({ value: c.ref, label: c.title, detail: `Added by ${c.by}, ${when(c.at)}` }))} />}
       {needs.upload && <div className="mh-upload"><FileUpload label={needs.upload.label} accept={needs.upload.accept} maxBytes={1_000_000} state={file} pending={busy}
         onFile={f => { setFile({ status: 'uploaded', name: f.name, size: f.size }); onFile(f); }} onRemove={() => setFile({ status: 'empty' })} /></div>}
+      {needs.mapping && <MappingView mapping={needs.mapping} />}
       <ul className="mh-needs">{needs.items.map(row => <li key={row.title}>
         <Tag tone={NEED_TAGS[row.state][0]}>{NEED_TAGS[row.state][1]}</Tag>
         <span><strong>{row.url ? <Link href={row.url} className="psl-link">{row.title}</Link> : row.title}</strong><small>{row.text}</small></span></li>)}</ul>

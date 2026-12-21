@@ -231,7 +231,9 @@ HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=cho
                              where=nullable(obj(dict(label=TEXT,url=TEXT))),
                              stations=array(obj(dict(label=TEXT,role=TEXT,status=choice('current','todo')))),
                              choices=array(obj(dict(ref=TEXT,title=TEXT,at=DATETIME,by=TEXT))),
-                             upload=nullable(obj(dict(label=TEXT,accept=array(TEXT)))))))
+                             upload=nullable(obj(dict(label=TEXT,accept=array(TEXT)))),
+                             mapping=nullable(obj(dict(rows=array(obj(dict(account=TEXT,line=nullable(TEXT),unit=nullable(TEXT))),limit=60),total=COUNT,unmapped=COUNT)))),
+                             optional=('mapping',)))
 HUB_REVIEW = nullable(obj(dict(preparer=nullable(TEXT),prepared_at=DATETIME,you_prepared=BOOLEAN,reviewers=array(TEXT),
                                can_review=BOOLEAN,message=TEXT,reviewer_names=array(TEXT))))
 HUB_ITEM = obj(dict(key=HUB_KEY,kind=choice('input','report'),title=TEXT,state=HUB_STATE,state_label=TEXT,tone=HUB_TONE,text=STR,
