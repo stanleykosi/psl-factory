@@ -35,7 +35,6 @@ export function useRead<T>(load: () => Promise<T>, initial?: T) {
       return;
     }
     // One read per opened view; the effect only starts the request.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void retry();
   }, [retry]);
 
