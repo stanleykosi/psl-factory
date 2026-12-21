@@ -60,7 +60,7 @@ class Phase2DatabaseIndexTests(TestCase):
             lease_until=None,
         )
         fake_qs = SimpleNamespace(
-            select_for_update=lambda: SimpleNamespace(
+            select_for_update=lambda *_a, **_kw: SimpleNamespace(
                 select_related=lambda *a: SimpleNamespace(get=lambda **kw: fake_work),
             ),
         )
