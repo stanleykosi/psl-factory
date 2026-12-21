@@ -115,7 +115,7 @@ def organisation_source(case):
     from apps.policy.costing_validators import COMPONENT
     from apps.policy.organisation_rules import active_sources
 
-    return next((s for s in active_sources(case.tenant, case.synthetic) if s.configuration.component == COMPONENT), None)
+    return next((s for s in active_sources(case.tenant, case.synthetic, components=[COMPONENT]) if s.configuration.component == COMPONENT), None)
 
 
 def changed_on(case):

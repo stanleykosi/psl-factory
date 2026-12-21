@@ -26,7 +26,7 @@ from django.db.models import OuterRef, Subquery
 from apps.core.models import Case
 from apps.core.services import add_evidence, event
 
-from .models import OrganisationRuleSet, ScopeState, ScopeVersion
+from .models import OrganisationRuleSet, PolicyState, ScopeState, ScopeVersion
 from . import scopes
 
 # `costing.read` lets the costing rule's studio link be drafted on the project (read only).
@@ -57,19 +57,50 @@ def register(actor, home, applier):
 
 def active_sources(tenant, synthetic, *, components=None):
     """The current head of each organisation rule of this organisation and classification, when ACTIVE."""
+    from apps.core.read_observation import is_observing, observed_value
+    from .models import RegisteredReference
+
     heads = {}
     latest = ScopeState.objects.filter(source_id=OuterRef('pk')).order_by('-pk').values('state')[:1]
+    cfg_latest = PolicyState.objects.filter(configuration_id=OuterRef('configuration_id')).order_by('-pk').values('state')[:1]
     rows = ScopeVersion.objects.filter(kind='organization', ref=tenant, configuration__case__tenant=tenant,
                                        configuration__case__synthetic=synthetic)
     if components is not None:
         rows = rows.filter(configuration__component__in=components)
     rows = rows.select_related('configuration__case').annotate(
-        latest_state=Subquery(latest)).order_by('configuration__component', '-revision')
+        latest_state=Subquery(latest), config_state=Subquery(cfg_latest),
+    ).order_by('configuration__component', '-revision')
     for source in rows:
         key = (source.configuration.case_id, source.configuration.component)
         if key not in heads and source.latest_state in ('active', 'revoked'):
             heads[key] = source
-    return [source for source in heads.values() if scopes.source_health(source) == 'ACTIVE']
+    candidates = [s for s in heads.values() if s.latest_state == 'active']
+    if not candidates:
+        return []
+    activated_by_source = {}
+    for row in ScopeState.objects.filter(source_id__in=[s.pk for s in candidates], state='active').select_related('actor').order_by('-pk'):
+        activated_by_source.setdefault(row.source_id, row)
+    if is_observing() and len(candidates) > 1:
+        by_case = {}
+        for s in candidates:
+            val = s.configuration.envelope.get('value')
+            if isinstance(val, dict) and 'artifact_ref' in val:
+                by_case.setdefault(s.configuration.case_id, set()).add(val['artifact_ref'])
+        for cid, refs in by_case.items():
+            for ref_row in RegisteredReference.objects.filter(case_id=cid, ref__in=refs):
+                observed_value(('registered-ref', cid, ref_row.ref, ref_row.version), lambda r=ref_row: r)
+    return [
+        source for source in candidates
+        if scopes.source_health(
+            source,
+            prefetched={
+                'state': source.latest_state,
+                'head_pk': source.pk,
+                'activated': activated_by_source.get(source.pk),
+                'config_state': source.config_state,
+            },
+        ) == 'ACTIVE'
+    ]
 
 
 def _grant(applier, case):
@@ -282,7 +313,7 @@ def costing_plan(tenant, synthetic):
     rule_set = current_set(tenant, synthetic)
     if rule_set is None:
         raise ValidationError('This organisation has no home workspace for organisation rules.')
-    source = next((s for s in active_sources(tenant, synthetic) if s.configuration.component == COSTING), None)
+    source = next((s for s in active_sources(tenant, synthetic, components=[COSTING]) if s.configuration.component == COSTING), None)
     if source is None:
         return []
     out = []

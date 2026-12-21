@@ -32,7 +32,8 @@ VALUES = {
 
 
 def organisation_sources(tenant, synthetic=False):
-    return {source.configuration.component: source for source in organisation_rules.active_sources(tenant, synthetic)
+    return {source.configuration.component: source
+            for source in organisation_rules.active_sources(tenant, synthetic, components=COMPONENTS)
             if source.configuration.component in COMPONENTS}
 
 

@@ -73,7 +73,11 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
         if not ref.startswith('evidence:') or not key.isdecimal():
             raise ValidationError('Evidence/decision references must identify evidence on this case')
         evidence_ids.add(int(key))
-    if Evidence.objects.filter(case=case, pk__in=evidence_ids).count() != len(evidence_ids):
+    evidence_count = observed_value(
+        ('envelope-evidence', case.pk, tuple(sorted(evidence_ids))),
+        lambda: Evidence.objects.filter(case=case, pk__in=evidence_ids).count(),
+    )
+    if evidence_count != len(evidence_ids):
         raise ValidationError('Evidence/decision references must identify evidence on this case')
     value = envelope['value']
     from .registry import PROJECT_USE_COMPONENTS
@@ -122,6 +126,11 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
             target = observed.get(ref)
         elif batched is not None:
             target = batched.get((ref, version))
+        elif budget is None and is_observing():
+            target = observed_value(
+                ('registered-ref', case.pk, ref, version),
+                lambda r=ref, v=version: RegisteredReference.objects.filter(case=case, ref=r, version=v).first(),
+            )
         else:
             targets = RegisteredReference.objects.filter(case=case, ref=ref, version=version)
             if budget is not None:
@@ -474,8 +483,18 @@ def reference_values(configuration, *, budget=None):
         records = records.defer('content')
     values = []
     for ref, version in refs:
-        record = records.get(ref=ref, version=version)
-        values.append(record.content if budget is None else budget.load(record, 'content'))
+        if budget is None and is_observing():
+            from copy import deepcopy
+            record = observed_value(
+                ('registered-ref', configuration.case_id, ref, version),
+                lambda r=ref, v=version: records.filter(ref=r, version=v).first(),
+            )
+            if record is None:
+                raise RegisteredReference.DoesNotExist('A registered reference was not found.')
+            values.append(deepcopy(record.content))
+        else:
+            record = records.get(ref=ref, version=version)
+            values.append(record.content if budget is None else budget.load(record, 'content'))
     return values
 
 
