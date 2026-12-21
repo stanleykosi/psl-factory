@@ -22,6 +22,7 @@ describe('work header', () => {
   });
   it('drops a code such as STALE_VERSION from a hold', () => {
     expect(plainBlocker('STALE_VERSION: The issue changed since this work last read it.')).toBe('The issue changed since this work last read it.');
+    expect(plainBlocker('Current configured supplied evidence required')).not.toMatch(/configured supplied/);
     expect(plainBlocker('No owner yet. The project’s PM sets the owner.')).toBe('No owner yet. The project’s PM sets the owner.');
   });
 });

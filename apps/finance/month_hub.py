@@ -29,6 +29,7 @@ from . import month_books, register_file, report_ledger, revenue
 from .reports import status as reports_status
 from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSource, ForecastScenario, LedgerDecision, PayrollRequest,
                      PayrollRun, ScheduleReview, ScheduleWork)
+from .ledger_station_models import LedgerStationRecord
 from .report_calculations import period_start
 
 PROVIDER = 'QuickBooks'
@@ -509,9 +510,9 @@ def _needing(case, item, need):
     add it."""
     item['needs'] = need
     if need['choices']:
-        item['action'] = _action('pick', 'Choose the source', url='#mh-needs')
+        item['action'] = _action('pick', 'Choose the source', url=f"#mh-needs-{item['key']}")
     elif need['upload']:
-        item['action'] = _action('upload', need['upload']['label'], url='#mh-needs')
+        item['action'] = _action('upload', need['upload']['label'], url=f"#mh-needs-{item['key']}")
     elif need['where']:
         item['action'] = _action('where', 'Set it in Setup › Finance rules', url=need['where']['url'])
     else:
@@ -542,7 +543,7 @@ def doer(actor, case, station):
         others = [u for u in team if u.pk != actor.pk]
         if len(others) == 1:
             return f'{name(others[0])} (not you)'
-        return 'A Finance reviewer (not you)' if others else 'A second Finance person (not you)'
+        return 'You, or another Finance person'
     if len(team) == 1:
         return 'You' if team[0].pk == actor.pk else name(team[0])
     return 'You or another Finance team member'
@@ -624,7 +625,7 @@ def _confirming(actor, case, period, item, run, stations):
     item['needs'] = need
     permitted = month_books.can_confirm(actor, case)
     _set(item, 'needs_you' if permitted else 'attention', 'Confirm the mapping', need['text'])
-    item['action'] = _action('confirm', CONFIRM_WORDS, url='#mh-needs', **({} if permitted else {
+    item['action'] = _action('confirm', CONFIRM_WORDS, url=f"#mh-needs-{item['key']}", **({} if permitted else {
         'enabled': False, 'why': 'Only the Finance Lead or a Finance reviewer named in the Finance rules confirms the mapping.'}))
     return item
 
@@ -871,6 +872,13 @@ def changes(case, period, items):
             events.append({'who': done['by'], 'what': f'reviewed the {item["title"].lower()}', 'at': done['at']})
         elif done:
             events.append({'who': done['prepared_by'] or 'Someone', 'what': f'finished the {item["title"].lower()}', 'at': done['at']})
+    ledger = work_for(case, period, 'ledger')
+    if ledger is not None:
+        # the Business units step's two decisions (20 Dec 2026): the proposals sent for review and the totals approved
+        words = {'units_proposal': lambda row: 'sent the unit proposals',
+                 'units_review': lambda row: 'approved the unit totals' if row.payload.get('verdict') == 'approve' else 'sent the unit totals back'}
+        for row in LedgerStationRecord.objects.filter(work=ledger, station__in=list(words)).select_related('actor'):
+            events.append({'who': _who(row.actor), 'what': words[row.station](row), 'at': row.created_at})
     for audit in Audit.objects.filter(case=case, action=REMINDER, data__period=period).select_related('actor').order_by('-pk')[:5]:
         events.append({'who': _who(audit.actor), 'what': f'reminded someone about the {TITLES[audit.data["input"]].lower()}', 'at': audit.created_at})
     events.sort(key=lambda e: e['at'], reverse=True)

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.151.1",
+    "version": "1.152.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -85497,6 +85497,39 @@
                               },
                               "maxItems": 1000
                             },
+                            "placed_rows": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "supplier": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "unit": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "supplier",
+                                  "unit",
+                                  "amount"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 1000
+                            },
                             "placed": {
                               "type": "object",
                               "additionalProperties": {
@@ -85707,6 +85740,7 @@
                             "counts",
                             "groups",
                             "no_unit",
+                            "placed_rows",
                             "placed",
                             "shared",
                             "in_units",

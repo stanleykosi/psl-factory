@@ -5,7 +5,7 @@
 // trial balance is accepted as a source (never posted); transactions are placed in business units; the BU reviewer reviews the totals.
 // Whatever PSL has not set (the accounting basis, who may accept a difference, the unit list, the shared-cost shares, whether totals can be
 // approved with transactions still without a unit) says "PSL to confirm" and holds only the step that needs it. Unknown is never 0.
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
 import { Button, Callout, FileUpload, formatDayTime, MonthField, Tag, useIsPhone } from '@/components';
 import { naira } from '@/features/finance/naira';
@@ -269,6 +269,13 @@ function Where({ t, can, decide }: { t: Trial; can: boolean; decide: (id: string
 
 // --- 4 Business units -------------------------------------------------------------------------------------------------------------
 
+/** The placed accounts grouped by unit (the API sends them unit by unit, the shared pool last). */
+function placedByUnit(rows: NonNullable<Units['placed_rows']>): [string, typeof rows][] {
+  const groups = new Map<string, typeof rows>();
+  for (const row of rows) groups.set(row.unit, [...(groups.get(row.unit) ?? []), row]);
+  return [...groups];
+}
+
 function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, waiting }: Shared) {
   const csv = useCsv();
   const [choices, setChoices] = useState<Choices>({ suppliers: {}, rows: {} });
@@ -351,6 +358,19 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
               Showing {suppliers.length} of {u.groups.length}. The others follow the same rule. <Button kind="text" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${u.groups.length}`}</Button>
             </p>
           ) : null}
+        </>
+      )}
+      {u.placed_rows.length > 0 && (
+        <>
+          <ColHead title="Where each account went" note={`${u.placed_rows.length} placed · read only`} />
+          {placedByUnit(u.placed_rows).map(([unit, rows]) => (
+            <Fragment key={unit}>
+              <p className="st-foot"><strong>{unit}</strong></p>
+              {rows.map((p, n) => (
+                <FieldRow key={`${unit}-${n}`} label={p.supplier}><RowText label={`${p.supplier} placed in ${unit}`}>{unit} · {naira(p.amount, NOT_RECORDED)}</RowText></FieldRow>
+              ))}
+            </Fragment>
+          ))}
         </>
       )}
       {u.no_unit.length > 0 && (
