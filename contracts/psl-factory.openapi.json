@@ -8362,7 +8362,8 @@
                         "enum": [
                           "tola",
                           "chidi",
-                          "zainab"
+                          "zainab",
+                          "ops"
                         ]
                       }
                     },
@@ -107262,7 +107263,8 @@
                             "enum": [
                               "tola",
                               "chidi",
-                              "zainab"
+                              "zainab",
+                              "ops"
                             ]
                           },
                           "scope": {
@@ -153965,7 +153967,8 @@
                                     "enum": [
                                       "tola",
                                       "chidi",
-                                      "zainab"
+                                      "zainab",
+                                      "ops"
                                     ]
                                   }
                                 },
@@ -165518,7 +165521,8 @@
                             "enum": [
                               "tola",
                               "chidi",
-                              "zainab"
+                              "zainab",
+                              "ops"
                             ]
                           },
                           "updated_at": {
@@ -165687,7 +165691,8 @@
                       "enum": [
                         "tola",
                         "chidi",
-                        "zainab"
+                        "zainab",
+                        "ops"
                       ]
                     },
                     "updated_at": {
@@ -165810,7 +165815,8 @@
                     "enum": [
                       "tola",
                       "chidi",
-                      "zainab"
+                      "zainab",
+                      "ops"
                     ]
                   },
                   "case_id": {
@@ -165903,7 +165909,8 @@
                       "enum": [
                         "tola",
                         "chidi",
-                        "zainab"
+                        "zainab",
+                        "ops"
                       ]
                     },
                     "updated_at": {
@@ -166073,7 +166080,8 @@
                             "enum": [
                               "tola",
                               "chidi",
-                              "zainab"
+                              "zainab",
+                              "ops"
                             ]
                           },
                           "result": {
@@ -166538,7 +166546,8 @@
                               "enum": [
                                 "tola",
                                 "chidi",
-                                "zainab"
+                                "zainab",
+                                "ops"
                               ]
                             },
                             "result": {
@@ -166758,7 +166767,8 @@
                           "enum": [
                             "tola",
                             "chidi",
-                            "zainab"
+                            "zainab",
+                            "ops"
                           ]
                         },
                         "updated_at": {
@@ -166924,7 +166934,8 @@
                     "enum": [
                       "tola",
                       "chidi",
-                      "zainab"
+                      "zainab",
+                      "ops"
                     ]
                   }
                 },
@@ -166991,7 +167002,8 @@
                       "enum": [
                         "tola",
                         "chidi",
-                        "zainab"
+                        "zainab",
+                        "ops"
                       ]
                     },
                     "updated_at": {
@@ -167274,7 +167286,8 @@
                       "enum": [
                         "tola",
                         "chidi",
-                        "zainab"
+                        "zainab",
+                        "ops"
                       ]
                     },
                     "result": {
@@ -167695,7 +167708,8 @@
                       "enum": [
                         "tola",
                         "chidi",
-                        "zainab"
+                        "zainab",
+                        "ops"
                       ]
                     },
                     "updated_at": {
@@ -167818,7 +167832,8 @@
                     "enum": [
                       "tola",
                       "chidi",
-                      "zainab"
+                      "zainab",
+                      "ops"
                     ]
                   }
                 },

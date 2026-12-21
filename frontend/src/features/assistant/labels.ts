@@ -8,12 +8,14 @@ export const HOME_ABILITY: Record<AgentName, string> = {
   tola: 'I can check project progress, start a task or draft a client update.',
   chidi: 'I can check QuickBooks, explain a balance or put a report together for you.',
   zainab: 'I match staff records for payroll, prepare HR summaries and answer HR questions, and I keep private details private.',
+  ops: 'I inspect system health, search immutable audit logs, diagnose stuck work or permissions, and prepare Admin-confirmed recovery actions.',
 };
 
 export const PLACEHOLDER: Record<AgentName, string> = {
   tola: 'Message Tola…',
   chidi: 'Message Chidi…',
   zainab: 'Ask Zainab about staff matching or payroll preparation…',
+  ops: 'Ask Ops to check system health, audit logs, stuck work or permissions…',
 };
 
 export function hello(agent: AgentName, firstName: string): string {
@@ -21,6 +23,7 @@ export function hello(agent: AgentName, firstName: string): string {
   const welcome = /^\p{L}[\p{L}\p{M}'’-]{0,31}$/u.test(firstName) ? 'Hi ' + firstName + '. ' : '';
   if (agent === 'tola') return welcome + 'What should we move forward?';
   if (agent === 'chidi') return welcome + 'What do you need from Finance?';
+  if (agent === 'ops') return welcome + 'What should we inspect across the factory?';
   return welcome + 'How can I help with people and payroll?';
 }
 

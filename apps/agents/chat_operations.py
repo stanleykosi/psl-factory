@@ -37,7 +37,7 @@ PROGRESS = {
     'processes': 'Checking handoffs', 'accounting': 'Checking the accounting source',
     'register': 'Checking issued invoices', 'ledger_sales': 'Checking posted sales',
     'books': 'Reading QuickBooks', 'lines': 'Checking the current step', 'documents': 'Checking attached document',
-    'migration': 'Preparing project migration',
+    'migration': 'Preparing project migration', 'ops': 'Running Ops diagnostics',
     'reports': 'Checking report inputs', 'briefing': 'Checking your work', 'guidance': 'Thinking it through',
 }
 CHECK_ERRORS = (PermissionDenied, ValidationError, ObjectDoesNotExist, Http404, ReadLimit)
@@ -119,6 +119,9 @@ def _tool(name):
     if name == 'migration':
         from . import chat_project_migration
         return chat_project_migration
+    if name == 'ops':
+        from . import chat_ops
+        return chat_ops
     if name == 'briefing':
         from . import chat_briefing
         return chat_briefing
@@ -126,7 +129,7 @@ def _tool(name):
 
 
 def _scope(conversation):
-    return conversation.persona in ('chidi', 'tola') and role_managed(conversation.actor)
+    return conversation.persona in ('chidi', 'tola', 'ops') and role_managed(conversation.actor)
 
 
 def greeting(conversation):
@@ -136,12 +139,15 @@ def greeting(conversation):
         'chidi': 'What would you like to check in Finance?',
         'tola': 'Which project or decision should we work on?',
         'zainab': 'How can I help with your HR work?',
+        'ops': 'What system health check, audit log, or permission issue should we investigate?',
     }[conversation.persona]
 
 
 def starters(conversation):
     if not _scope(conversation):
         return []
+    if conversation.persona == 'ops':
+        return ['Check system health', 'Show recent audit log', 'Show stuck or held work', 'Audit organisation policies']
     extra = ['Generate a report', 'What can you see in QuickBooks?'] if conversation.persona == 'chidi' else [
         'Log an issue', 'Start a weekly client report']
     return ['What do I have left to do?', *extra, 'What can I start?']
@@ -155,8 +161,12 @@ FINANCE_FORMS = (
 
 
 def _route(conversation, question, active, state, files):
-    from . import chat_assignments, chat_briefing, chat_books, chat_doc_intake, chat_guidance, chat_lines, chat_processes, chat_project_migration, chat_reports
+    from . import chat_assignments, chat_briefing, chat_books, chat_doc_intake, chat_guidance, chat_lines, chat_ops, chat_processes, chat_project_migration, chat_reports
     q = question.casefold().strip()
+    if conversation.persona == 'ops':
+        if not files and active == 'ops' and chat_ops.matches(question, state):
+            return 'ops'
+        return ''
     if files:
         if active in ('reports', 'lines', 'accounting', 'ledger_sales', 'scenarios', 'budget', 'usage'):
             return active

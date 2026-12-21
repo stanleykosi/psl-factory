@@ -321,6 +321,8 @@ main.shell-main:has(.as) { margin: 0; width: 100%; max-width: none; padding: 0; 
 .as-downloaded { font-size: var(--text-hint-size); color: var(--ink-muted); order: 1; }
 .as-wait { margin: 0; }
 .as-wait-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.psl-avatar--ops { background: var(--ink); color: var(--on-strong); }
+.as__pose--ops { display: flex; align-items: center; justify-content: center; background: var(--surface-subtle); color: var(--ink); border: var(--rule-thin) solid var(--rule-soft); border-radius: var(--radius-sm); }
 .as-edit-last { margin-top: var(--space-1); display: flex; justify-content: flex-end; }
 .as-slash {
   position: relative;

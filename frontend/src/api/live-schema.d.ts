@@ -9433,7 +9433,7 @@ export interface operations {
                         }[];
                         startable_lines: string[];
                         csrf_token: string;
-                        assistant_agents: ("tola" | "chidi" | "zainab")[];
+                        assistant_agents: ("tola" | "chidi" | "zainab" | "ops")[];
                         positions: {
                             /** @enum {string} */
                             role: "pmo-lead" | "finance-lead" | "hr" | "admin" | "cto" | "ceo";
@@ -35505,7 +35505,7 @@ export interface operations {
                         };
                         assistant: {
                             /** @enum {string} */
-                            agent: "tola" | "chidi" | "zainab";
+                            agent: "tola" | "chidi" | "zainab" | "ops";
                             /** @constant */
                             scope: "project";
                             api_url: string;
@@ -49082,7 +49082,7 @@ export interface operations {
                             /** @enum {string} */
                             scope: "project" | "department";
                             /** @enum {string} */
-                            agent: "tola" | "chidi" | "zainab";
+                            agent: "tola" | "chidi" | "zainab" | "ops";
                             /** Format: date-time */
                             updated_at: string;
                             django_url: string;
@@ -49133,7 +49133,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    agent: "tola" | "chidi" | "zainab";
+                    agent: "tola" | "chidi" | "zainab" | "ops";
                     /** Format: uuid */
                     case_id?: string;
                     /** Format: uuid */
@@ -49158,7 +49158,7 @@ export interface operations {
                         /** @enum {string} */
                         scope: "project" | "department";
                         /** @enum {string} */
-                        agent: "tola" | "chidi" | "zainab";
+                        agent: "tola" | "chidi" | "zainab" | "ops";
                         /** Format: date-time */
                         updated_at: string;
                         django_url: string;
@@ -49223,7 +49223,7 @@ export interface operations {
                         /** @enum {string} */
                         scope: "project" | "department";
                         /** @enum {string} */
-                        agent: "tola" | "chidi" | "zainab";
+                        agent: "tola" | "chidi" | "zainab" | "ops";
                         /** Format: date-time */
                         updated_at: string;
                         django_url: string;
@@ -49253,7 +49253,7 @@ export interface operations {
                             draft_url: string | null;
                             transfer_url: string | null;
                             /** @enum {string} */
-                            transfer_agent?: "tola" | "chidi" | "zainab";
+                            transfer_agent?: "tola" | "chidi" | "zainab" | "ops";
                             result?: {
                                 kind: string;
                                 title: string;
@@ -49341,7 +49341,7 @@ export interface operations {
                     image_upload_ids?: number[];
                     file_upload_ids?: number[];
                     /** @enum {string} */
-                    open_with?: "tola" | "chidi" | "zainab";
+                    open_with?: "tola" | "chidi" | "zainab" | "ops";
                 };
             };
         };
@@ -49375,7 +49375,7 @@ export interface operations {
                             draft_url: string | null;
                             transfer_url: string | null;
                             /** @enum {string} */
-                            transfer_agent?: "tola" | "chidi" | "zainab";
+                            transfer_agent?: "tola" | "chidi" | "zainab" | "ops";
                             result?: {
                                 kind: string;
                                 title: string;
@@ -49418,7 +49418,7 @@ export interface operations {
                             /** @enum {string} */
                             scope: "project" | "department";
                             /** @enum {string} */
-                            agent: "tola" | "chidi" | "zainab";
+                            agent: "tola" | "chidi" | "zainab" | "ops";
                             /** Format: date-time */
                             updated_at: string;
                             django_url: string;
@@ -49491,7 +49491,7 @@ export interface operations {
                         /** @enum {string} */
                         scope: "project" | "department";
                         /** @enum {string} */
-                        agent: "tola" | "chidi" | "zainab";
+                        agent: "tola" | "chidi" | "zainab" | "ops";
                         /** Format: date-time */
                         updated_at: string;
                         django_url: string;
@@ -49564,7 +49564,7 @@ export interface operations {
                         draft_url: string | null;
                         transfer_url: string | null;
                         /** @enum {string} */
-                        transfer_agent?: "tola" | "chidi" | "zainab";
+                        transfer_agent?: "tola" | "chidi" | "zainab" | "ops";
                         result?: {
                             kind: string;
                             title: string;
@@ -49716,7 +49716,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    agent: "tola" | "chidi" | "zainab";
+                    agent: "tola" | "chidi" | "zainab" | "ops";
                 };
             };
         };
@@ -49735,7 +49735,7 @@ export interface operations {
                         /** @enum {string} */
                         scope: "project" | "department";
                         /** @enum {string} */
-                        agent: "tola" | "chidi" | "zainab";
+                        agent: "tola" | "chidi" | "zainab" | "ops";
                         /** Format: date-time */
                         updated_at: string;
                         django_url: string;

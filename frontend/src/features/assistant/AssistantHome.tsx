@@ -37,6 +37,12 @@ const suggestions: Record<AgentName, Starter[]> = {
     { title: 'Meeting notes', prompt: 'Draft meeting minutes', icon: 'doc' },
   ],
   zainab: [],
+  ops: [
+    { title: 'System health', prompt: 'Run a full system health check across the factory.', icon: 'check', read: true },
+    { title: 'Recent audit log', prompt: 'Show the recent audit trail across the organisation for the last 7 days.', icon: 'search', read: true },
+    { title: 'Stuck or held work', prompt: 'Check for any stuck assistant turns, held background jobs, or waiting work.', icon: 'doc', read: true },
+    { title: 'Policies & roles', prompt: 'Audit organisation policies and active staff roles.', icon: 'cal', read: true },
+  ],
 };
 
 /** Phone bar: "← Home" and "N earlier", which opens the conversation list (the boards draw both in the bar). */

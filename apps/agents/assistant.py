@@ -24,6 +24,7 @@ PERSONAS = {
     'tola': ('Tola', 'Project management', 'factory.read'),
     'chidi': ('Chidi', 'Finance', 'finance.read'),
     'zainab': ('Zainab', 'HR', 'hrfinance.read'),
+    'ops': ('Ops', 'System oversight', 'staff.manage'),
 }
 INSUFFICIENT_EVIDENCE = 'I could not answer from the available records.'
 PAYROLL_REPORT_QUESTIONS = tuple(PAYROLL_REPORT_TOPICS.values())
@@ -624,7 +625,7 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
         raise ValidationError('Nothing is currently running to stop.')
     if conversation.turns.filter(status__in=['queued', 'running']).exists():
         raise ValidationError('Wait for the current answer before sending another question.')
-    if not keys and not images and conversation.persona in ('chidi', 'tola') and role_managed(actor):
+    if not keys and not images and conversation.persona in ('chidi', 'tola', 'ops') and role_managed(actor):
         from . import chat_operations
         turn = chat_operations.reserve(conversation, operation_key, question, file_upload_ids)
         if turn is not None:
