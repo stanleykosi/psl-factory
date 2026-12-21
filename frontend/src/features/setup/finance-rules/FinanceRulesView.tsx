@@ -270,12 +270,44 @@ function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done:
         </Disclosure>
       )}
       {read.can_set && <CarryForward caseId={caseId} read={read} done={done} />}
+      <ReportChecks caseId={caseId} read={read} done={done} />
       {read.can_set && (
         <Disclosure lazy summary="Change the account maps" defaultOpen={maps.status !== 'set'}>
           <MapsEditor caseId={caseId} read={read} done={done} />
         </Disclosure>
       )}
     </Section>
+  );
+}
+
+/** PSL's check on the month's source total: whether one is required and how big a difference is allowed. Shown as not set until Finance enters it. */
+function ReportChecks({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+  const controls = read.maps.controls;
+  const [required, setRequired] = useState<string>(controls.require_source_total === null ? '' : controls.require_source_total ? 'yes' : 'no');
+  const [tolerance, setTolerance] = useState(controls.tolerance ?? '');
+  const [buTolerance, setBuTolerance] = useState(controls.bu_tolerance ?? '');
+  const { busy, notice, send } = useSave(caseId, done);
+  const reason = read.maps.status === 'not_set' ? 'Set the account maps first: the checks belong to the maps’ month.' : !required ? 'Say whether a source total is required.' : tolerance.trim() === '' ? 'Enter the allowed difference.' : undefined;
+  const isSet = controls.require_source_total !== null;
+  return (
+    <div className="fr-checks" id="report-checks">
+      <h3 className="setup-subhead">Report checks on the source total</h3>
+      <p className="setup-help">Whether the books must give a source total, and how big a difference between it and the books is allowed. The same for the business unit totals against the company total. The schedules and the reports stay held until PSL sets these.</p>
+      <Facts rows={[
+        ['A source total is required', isSet ? (controls.require_source_total ? 'Yes' : 'No') : notSet(null)],
+        ['Allowed difference', notSet(controls.tolerance)],
+        ['Allowed business unit difference', notSet(controls.bu_tolerance)],
+      ]} />
+      {read.can_set && (
+        <form className="fr-form fr-inline" noValidate onSubmit={(e) => { e.preventDefault(); if (!reason) void send({ rule: 'controls', version: controls.version, require_source_total: required === 'yes', tolerance: tolerance.trim(), bu_tolerance: buTolerance.trim() || null }, 'Report checks saved.'); }}>
+          <Segmented label="A source total is required" options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} value={required || undefined} onChange={setRequired} />
+          <TextField label="Allowed difference" value={tolerance} onChange={(e) => setTolerance(e.target.value)} inputMode="decimal" disabled={busy} />
+          <TextField label="Allowed business unit difference (optional)" value={buTolerance} onChange={(e) => setBuTolerance(e.target.value)} inputMode="decimal" disabled={busy} />
+          <Button type="submit" busy={busy} disabled={!!reason} reason={reason}>Save the report checks</Button>
+          {notice && <OutcomeNotice notice={notice} />}
+        </form>
+      )}
+    </div>
   );
 }
 

@@ -6,6 +6,7 @@
 // sends them: each owner gets an in-app alert and the page shows the delivery receipt. Waiting for evidence: who was asked, when it was
 // alerted and opened, what each owner sent back (an owner answers on the request, which the waiting station picks up); remind. Review and
 // Verified read the existing schedule review. The rules and acceptance checks read "PSL to confirm".
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
 import { Button, Checkbox, Select, Tag, TextArea, useIsPhone, useToastWhen } from '@/components';
@@ -252,7 +253,7 @@ type Send = ReturnType<typeof useWorkCommand>;
 
 /** The income schedule: why it is held in plain words, its rows, and the writes the schedule page offers (settle duplicates, correct a returned row). */
 function IncomeStation({ st, phone, reference, toConfirm, actions }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode }) {
-  const held = st.holds.length > 0;
+  const held = st.holds.length > 0 || st.fixes.length > 0;
   return (
     <StationLayout
       id="station-income"
@@ -261,6 +262,11 @@ function IncomeStation({ st, phone, reference, toConfirm, actions }: { st: Readb
       badge={<Tag tone={held ? 'waiting' : 'neutral'}>{held ? 'HELD' : 'IN PROGRESS'}</Tag>}
       work={
         <>
+          {st.fixes.map((f) => (
+            <Fact key={f.text} tone="held" lead={<strong>{f.text}</strong>} mark="!">
+              <Link href={f.url} className="psl-link">{f.where}</Link>
+            </Fact>
+          ))}
           {st.holds.map((h) => (
             <Fact key={h} tone="held" lead={<strong>{h}</strong>} mark="!" />
           ))}
@@ -277,7 +283,7 @@ function IncomeStation({ st, phone, reference, toConfirm, actions }: { st: Readb
         </>
       }
       receipt={
-        <Receipt title="The income schedule" lines={lines(['Rows', st.schedules.length], ['Held for', st.holds.length === 0 ? 'Nothing' : plural(st.holds.length, 'reason', 'reasons')])} card={phone} note="Nothing is added to the accounts from this page." reference={reference}>
+        <Receipt title="The income schedule" lines={lines(['Rows', st.schedules.length], ['Held for', st.holds.length + st.fixes.length === 0 ? 'Nothing' : plural(st.holds.length + st.fixes.length, 'reason', 'reasons')])} card={phone} note="Nothing is added to the accounts from this page." reference={reference}>
           <ToConfirm items={toConfirm} />
         </Receipt>
       }

@@ -561,6 +561,9 @@ NOT_YOURS = 'Your role does not start this. Ask your Lead if you need it.'
 def _unstarted(actor, case, period, key, item):
     inputs, need = source_for(case, period, key)
     stations = line_stations.LINES.get(LINE[key])
+    if key == 'schedules' and (inputs is None or inputs.get('kind') == 'income'):
+        # the hub makes the income detail from the books; only a supplied inventory opens the inventory line's six stations
+        stations = (line_stations.INCOME_STATIONS,)
     item['why'] = WHY.get(key)
     permitted = may_start(actor, LINE[key])
     first = stations[0][0] if stations else None
@@ -585,7 +588,7 @@ def _unstarted(actor, case, period, key, item):
         return item
     if key == 'schedules' and inputs.get('kind') == 'income':
         run = FinanceRun.objects.select_related('source').get(pk=inputs['parent_id'])
-        if month_books.unconfirmed(case, run):
+        if month_books.needs_confirming(actor, case, run):
             return _confirming(actor, case, period, item, run, stations)
     if key == 'ppe':
         register = ScheduleWork.objects.filter(pk=inputs['register_id']).first()
@@ -617,11 +620,14 @@ def _confirming(actor, case, period, item, run, stations):
     """The mapping Chidi drafted waits for Finance to confirm it (the mapping service's source review) before the schedules start."""
     rows, total = month_books.unmapped(run)
     label = month_label(period)
+    first = month_books.unconfirmed(case, run)
     need = _need(f'Confirm the account mapping for {label}',
-                 f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
+                 (f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
+                  if first else f'The review of the account maps is not recorded for {label}. Check the mapping, then confirm it so the schedules can start.')
                  + (f' {total} account{"s are" if total != 1 else " is"} not mapped; they stay unmapped until Finance confirms them.' if total else ''),
                  [{'state': 'finance', 'title': r['account'], 'text': 'Not mapped. Finance to confirm.'} for r in rows])
     need['stations'] = stations_for(actor, case, stations)
+    need['mapping'] = month_books.mapping_view(run)
     item['needs'] = need
     permitted = month_books.can_confirm(actor, case)
     _set(item, 'needs_you' if permitted else 'attention', 'Confirm the mapping', need['text'])
@@ -754,7 +760,7 @@ def start(actor, case_id, period, key, chosen=None):
     inputs, need = source_for(case, period, key, chosen)
     if inputs is None:
         raise ValidationError(need['text'])
-    if key == 'schedules' and inputs.get('kind') == 'income' and month_books.unconfirmed(case, FinanceRun.objects.get(pk=inputs['parent_id'])):
+    if key == 'schedules' and inputs.get('kind') == 'income' and month_books.needs_confirming(actor, case, FinanceRun.objects.get(pk=inputs['parent_id'])):
         raise ValidationError('Confirm the account mapping first.')
     case = intake.start_projects(actor, line).filter(pk=case.pk).first()
     if case is None:

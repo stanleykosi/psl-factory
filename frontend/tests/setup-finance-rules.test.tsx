@@ -43,7 +43,8 @@ const unset = {
     suggested_max_age_seconds: 2678400, ages: [{ seconds: 3600, label: '1 hour' }, { seconds: 86400, label: '1 day' }, { seconds: 2678400, label: '31 days' }],
     treatments: [{ id: 41, title: 'Postings are checked against the signed invoice', at: '2026-12-18T09:00:00Z', by: 'Funke Adebayo' }] },
   maps: { ...stamp('Management accounts', 'management-accounts'), period: null, rows: [], lines: LINES, units: ['BaaS', 'IT Services', 'SaaS', 'Core Banking'], pools: POOLS,
-    months: ['2026-11', '2026-10'], carry_to: [], can_draft: true, max: 100 },
+    months: ['2026-11', '2026-10'], carry_to: [], can_draft: true, max: 100,
+    controls: { version: null, require_source_total: null, tolerance: null, bu_tolerance: null } },
   income: { ...stamp('Income schedules', 'income-schedules'), period: null, report_line: null, line_label: null, lines: [] },
   pools: { ...stamp('Business unit splits', 'business-unit-splits'), period: null,
     shared_weights: [{ unit: 'BaaS', weight: null }, { unit: 'IT Services', weight: null }, { unit: 'SaaS', weight: null }, { unit: 'Core Banking', weight: null }],
@@ -254,6 +255,21 @@ describe('Setup › Finance rules', () => {
     fireEvent.click(within(maps).getByRole('button', { name: 'Use these maps for December 2026' }));
     await waitFor(() => expect(sent).toEqual([{ rule: 'carry', version: 3, period: '2026-12' }]));
     expect(await screen.findByText('Account maps in use for December 2026.')).toBeTruthy();
+  });
+
+  it('shows the report checks as not set and saves what Finance enters, nothing filled in for them', async () => {
+    current = set;
+    open();
+    const maps = await screen.findByRole('region', { name: /^Management accounts/ });
+    expect(within(maps).getAllByText('Not set · PSL to confirm').length).toBeGreaterThanOrEqual(2);
+    const save = within(maps).getByRole('button', { name: 'Save the report checks' });
+    expect((within(maps).getByRole('textbox', { name: 'Allowed difference' }) as HTMLInputElement).value).toBe('');
+    expect(save.getAttribute('aria-disabled') ?? (save as HTMLButtonElement).disabled).toBeTruthy();
+    fireEvent.click(within(maps).getByRole('radio', { name: 'Yes' }));
+    fireEvent.change(within(maps).getByRole('textbox', { name: 'Allowed difference' }), { target: { value: '0.50' } });
+    fireEvent.click(within(maps).getByRole('button', { name: 'Save the report checks' }));
+    await waitFor(() => expect(sent).toEqual([{ rule: 'controls', version: null, require_source_total: true, tolerance: '0.50', bu_tolerance: null }]));
+    expect(await screen.findByText('Report checks saved.')).toBeTruthy();
   });
 
   it('lets Finance pick the income line from the maps’ lines; the units and currency are the books’', async () => {

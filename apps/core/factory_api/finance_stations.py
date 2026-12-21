@@ -243,7 +243,8 @@ REQUEST = obj({'schedule': TEXT, 'owner_id': ID, 'owner': TEXT, 'text': TEXT})
 
 
 @endpoint(response=obj({**VERSIONS, 'kind': choice('income', 'inventory'), 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'],
-    'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'holds': array(TEXT, limit=40), 'schedules': array(SCHEDULE_ROW, limit=100),
+    'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'holds': array(TEXT, limit=40),
+    'fixes': array(obj({'text': TEXT, 'url': TEXT, 'where': TEXT}), limit=20), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
@@ -319,6 +320,7 @@ def schedules_read(request, work_id):
             'texts': texts, 'header': header(work, body.get('entity'), month_name(body.get('period') or '') or None),
             'workbook': 'The workbook is attached' if body.get('workbook_evidence_id') else None, 'coverage': body.get('coverage'),
             'holds': factory_schedules.finding_words(held) if held and kind == 'income' else [],
+            'fixes': (panel['native'] or {}).get('fixes') or [],
             'schedules': schedules, 'people': people_on(work.case) if can(actor, work.case, 'schedules.prepare') else [],
             'inventory': records.said(saved) and {k: v for k, v in records.said(saved).items() if k != 'payload'},
             'requests': records.said(asked) and {k: v for k, v in records.said(asked).items() if k != 'payload'},

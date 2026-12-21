@@ -1,0 +1,196 @@
+"""The Schedules line (22 Dec 2026): the hub opens the line it names and the page draws its stations, every hold is said in plain words with the
+place that fixes it, confirming the account mapping also reviews the account maps (Setup saves each version without a review of that version),
+and Setup holds the report checks PSL sets (never a default).
+
+Real services, PostgreSQL, the real policy lifecycle and the real hub; QuickBooks is never called (tests/test_finance_month_books.py).
+"""
+import re
+
+from datetime import timedelta
+
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
+
+from apps.finance import analysis, books_rules, finding_words, month_books
+from apps.finance.models import FinanceRun
+from apps.policy.services import reference_values, resolve, transition
+from apps.policy.operator_drafts import draft_operator_policy
+from apps.workflows import factory_schedules, line_stations
+from apps.workflows.models import FactoryWork
+
+from . import test_finance_month_books as month_tests
+from . import test_intuit_connection as grants
+from .test_finance_month_books import LATER, PERIOD, item
+from . import test_finance_rules_setup as setup_tests
+
+RAW = re.compile(r'D\d\d\.|#\d+|_|mapping #|\bBU\b')
+
+
+class FindingWordsTests(SimpleTestCase):
+    FINDINGS = ['mapping #2 contains unknowns, unallocated values or source exceptions',
+                'Current Finance source acceptance is missing',
+                'Current Finance rule review missing: D06.account_bu_maps',
+                'Current Finance rule review missing: D07.allocation_pool_rules',
+                'Source inventory completeness is not explicitly complete',
+                'Configure explicit report source-total requirement and tolerance (source conventions v2)',
+                'Required source control total is unknown',
+                'Source control-total difference exceeds configured tolerance',
+                'Configure the BU/company comparison tolerance',
+                'BU/company comparison fails for revenue',
+                'something nobody has written words for']
+
+    def test_every_finding_is_a_plain_sentence_with_a_place_that_fixes_it(self):
+        for found in self.FINDINGS:
+            text, url, where = finding_words.explain(found)
+            self.assertFalse(RAW.search(text), (found, text))
+            self.assertTrue(text[0].isupper() and text.endswith('.'), text)
+            self.assertTrue(url.startswith('/') and where, (found, url, where))
+
+    def test_the_named_examples_point_at_finance_rules(self):
+        maps = finding_words.explain('Current Finance rule review missing: D06.account_bu_maps')
+        self.assertEqual(maps, ('The review of the account maps isn’t recorded for this month.', '/setup/rules/finance#management-accounts', 'Setup › Finance rules'))
+        total = finding_words.explain('Configure explicit report source-total requirement and tolerance (source conventions v2)')
+        self.assertIn('PSL hasn’t set the source-total check yet', total[0])
+        self.assertEqual(total[1], '/setup/rules/finance#management-accounts')
+
+    def test_the_same_sentence_is_said_once(self):
+        both = finding_words.plain(['mapping #2 contains unknowns, unallocated values or source exceptions',
+                                    'allocation #3 contains unknowns, unallocated values or source exceptions', 'formula #4 contains unknowns, unallocated values or source exceptions'])
+        self.assertEqual(len(both), 3)   # one for each stage's own words
+        self.assertEqual(len(finding_words.plain(['Current Finance source acceptance is missing'] * 2)), 1)
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class SchedulesLineTests(TestCase):
+    base = month_tests.MonthBooksTests
+    read, url, hub, post = base.read, base.url, base.hub, base.post
+    setup = setup_tests.FinanceRulesSetupTests
+    review_rules = month_tests.MonthBooksTests.review_rules
+    page, save, draft, map_rows, set_maps, api, read_later = setup.page, setup.save, setup.draft, setup.map_rows, setup.set_maps, setup.api, setup.read_later
+
+    def setUp(self):
+        self.base.setUp(self)
+        f = self.f
+        value = {'definition': factory_schedules.DEFINITION, 'max_steps': 40, 'max_tokens': 50000, 'tokens_per_call': 100, 'max_children': 100, 'max_depth': 3,
+                 'lease_seconds': 30, 'max_age_seconds': 86400, 'required_evidence_kinds': ['income_detail'], 'information_resolver_id': None,
+                 'executor_id': None, 'review_role': None, 'provider': 'synthetic_factory_v1', 'enabled': True}
+        policy = draft_operator_policy(f['actor'], self.case.pk, 'OPS.factory_schedules_execution', value, f['e']['policy_decision'].pk, timezone.now() - timedelta(seconds=1))
+        transition(f['actor'], policy.pk, 'validated')
+        transition(f['actor'], policy.pk, 'active')
+
+    def unset_controls(self):
+        """The month's convention as Setup first makes it: the fixture's carries report checks, and PSL's are not set."""
+        transition(self.f['actor'], resolve(books_rules.CONVENTION, self.case).configuration.pk, 'revoked')
+
+    def prepared(self, reviewer=True):
+        """The maps set in Setup for the month, the income rules, then Chidi's drafted mapping and income detail from the books."""
+        self.unset_controls()
+        if reviewer:
+            self.review_rules(self.lead)   # as PSL would: the named Finance Lead also holds the Finance role in Who does what
+        self.set_maps()
+        saved = self.save(rule='income', version=self.page()['income']['version'], report_line='revenue')
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        made = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
+        return made['mapping']
+
+    def findings(self, run):
+        return analysis.certification_findings(FinanceRun.objects.get(pk=run.pk))
+
+    def test_the_hub_names_the_line_it_opens_and_the_page_draws_its_stations(self):
+        run = self.prepared()
+        shown = item(self.hub(), 'schedules')
+        self.assertEqual(shown['action']['kind'], 'confirm')
+        self.assertEqual([s['label'] for s in shown['needs']['stations']],
+                         ['Investigate', 'Prepare the schedule', 'Review the schedule', 'Verify', 'Export (optional)'])
+        self.assertEqual(self.post('schedules/confirm').status_code, 200)
+        ready = item(self.hub(), 'schedules')
+        self.assertEqual((ready['action']['kind'], ready['start']['where']), ('start', 'Opens Schedules, station 1 of 5, Investigate.'))
+        started = self.post('schedules/start')
+        self.assertEqual(started.status_code, 200, started.content[:400])
+        work = FactoryWork.objects.get(pk=started.json()['work_id'])
+        self.assertEqual(work.request['kind'], 'income')
+        detail = self.client.get(f'/api/v1/work/{work.pk}').json()
+        self.assertEqual([p['key'] for p in detail['panels']], ['schedules-stations'])
+        self.assertEqual(len(line_stations.stations_of(work, ())), 5)
+
+    def test_the_hub_shows_the_drafted_mapping_to_check_before_it_is_confirmed(self):
+        self.prepared()
+        need = item(self.hub(), 'schedules')['needs']
+        mapping = need['mapping']
+        self.assertGreater(mapping['total'], 0)
+        self.assertGreaterEqual(mapping['unmapped'], 1)
+        travel = next(r for r in mapping['rows'] if r['account'] == 'travel')
+        self.assertIsNone(travel['line'])
+        self.assertEqual(mapping['rows'][0]['account'], 'travel')   # unmapped first
+        placed = next(r for r in mapping['rows'] if r['account'] == 'sales')
+        self.assertEqual(placed['line'], 'Revenue')
+
+    def test_confirming_the_mapping_also_reviews_the_account_maps_it_was_drawn_with(self):
+        run = self.prepared()
+        before = self.findings(run)
+        self.assertIn('Current Finance rule review missing: ' + month_books.MAPS, before)
+        # the Finance Lead already confirmed the mapping itself (as production did): the rule review is still asked for
+        self.post('schedules/confirm')
+        again = FinanceRun.objects.filter(kind='mapping', source=run.source).order_by('-pk').first()
+        self.assertNotIn('Current Finance rule review missing: ' + month_books.MAPS, self.findings(again))
+        self.assertFalse(month_books.needs_confirming(self.lead, self.case, again))
+
+    def test_a_person_who_may_not_review_the_maps_is_not_asked_and_nothing_is_recorded(self):
+        run = self.prepared(reviewer=False)
+        for who in (self.member, self.lead):   # the Finance Lead holds no Finance role here: the authority check refuses, so nothing is asked
+            self.assertEqual(month_books.rules_pending(who, self.case, run), [])
+        self.assertEqual(self.post('schedules/confirm').status_code, 200)   # the source is still confirmed
+        again = FinanceRun.objects.filter(kind='mapping', source=run.source).order_by('-pk').first()
+        self.assertFalse(month_books.unconfirmed(self.case, again))
+        self.assertIn('Current Finance rule review missing: ' + month_books.MAPS, self.findings(again))
+
+    def test_the_page_says_each_hold_in_plain_words_with_its_fix(self):
+        self.prepared()
+        self.post('schedules/confirm')
+        started = self.post('schedules/start')
+        work = FactoryWork.objects.get(pk=started.json()['work_id'])
+        read = self.client.get(f'/api/v1/work/{work.pk}/schedules-stations').json()
+        self.assertEqual(read['kind'], 'income')
+        shown = read['fixes']
+        self.assertTrue(any('source-total check' in x['text'] for x in shown), shown)
+        for fix in shown:
+            self.assertFalse(RAW.search(fix['text']), fix)
+            self.assertTrue(fix['url'].startswith('/') and fix['where'])
+        page = self.client.get(f'/api/v1/work/{work.pk}/finance-schedule').json()
+        self.assertFalse(RAW.search(page['finding']), page['finding'])
+
+    def test_setup_holds_the_report_checks_and_never_sets_them_itself(self):
+        self.unset_controls()
+        self.set_maps()
+        first = self.page()['maps']['controls']
+        self.assertEqual((first['require_source_total'], first['tolerance'], first['bu_tolerance']), (None, None, None))
+        convention = reference_values(resolve(books_rules.CONVENTION, self.case).configuration)[0]
+        self.assertNotIn('report_controls', convention)
+        bad = self.save(rule='controls', version=first['version'], require_source_total=True, tolerance='-1')
+        self.assertEqual(bad.status_code, 422, bad.content[:400])
+        self.assertIn('allowed difference', bad.content.decode())
+        bad = self.save(rule='controls', version=first['version'], require_source_total=True, tolerance='0.5', bu_tolerance='lots')
+        self.assertEqual(bad.status_code, 422, bad.content[:400])
+        saved = self.save(rule='controls', version=first['version'], require_source_total=True, tolerance='0.50', bu_tolerance=None)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        controls = saved.json()['maps']['controls']
+        self.assertEqual((controls['require_source_total'], controls['tolerance'], controls['bu_tolerance']), (True, '0.50', None))
+        self.assertGreater(controls['version'], first['version'])
+        made = reference_values(resolve(books_rules.CONVENTION, self.case).configuration)[0]
+        self.assertEqual((made['report_controls'], made['period'], made['currency']), ({'require_source_total': True, 'tolerance': '0.50'}, PERIOD, 'NGN'))
+        # a version that changed while editing is refused, and the controls carry to the next month with the maps
+        stale = self.save(rule='controls', version=first['version'], require_source_total=False, tolerance='0')
+        self.assertEqual(stale.status_code, 409)
+        self.read_later()
+        self.save(rule='carry', version=self.page()['maps']['version'], period=LATER)
+        carried = reference_values(resolve(books_rules.CONVENTION, self.case).configuration)[0]
+        self.assertEqual((carried['period'], carried['report_controls']['tolerance']), (LATER, '0.50'))
+
+    def test_only_the_finance_lead_sets_the_report_checks(self):
+        self.unset_controls()
+        self.set_maps()
+        version = self.page()['maps']['controls']['version']
+        refused = self.save(self.member, rule='controls', version=version, require_source_total=True, tolerance='1')
+        self.assertIn(refused.status_code, (403, 404))
+        self.assertIsNone(self.page()['maps']['controls']['require_source_total'])
+

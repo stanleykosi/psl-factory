@@ -1,5 +1,15 @@
 # Build progress log
 
+## 22 December 2026 · Schedules line drawn to FL5, plain holds (API 1.153.0)
+
+Branch `fix/schedules-line-page`. Production work 18: "Prepare the schedules" opened a bare "Income detail and schedule inventory" page of raw text.
+
+- **P39, the page:** the hub starts the income detail (Chidi makes it from the books), but the work page sent that kind to the old schedule panel, so none of the FL5 station page drew, and the hub described the inventory line's six stations. An income detail now opens on the `schedules-stations` panel (its stations Investigate, Prepare the schedule, Review the schedule, Verify, Export), and the hub says "station 1 of 5, Investigate" for it. Only a supplied inventory opens the six inventory stations.
+- **Holds in plain words:** every finding of the accounting note the schedules rest on (`apps/finance/finding_words.py`) is a plain sentence with a link to where it is fixed (Setup › Finance rules, or the monthly reports page). No rule keys or run numbers show. API `fixes` on the schedules read.
+- **Cause of "rule review missing: account maps":** Setup saves each version of the account maps, including one carried to a new month, without a review of that exact version, and the mapping's source confirmation on the hub reviews the source only. The check wants a review of the maps version in force. Confirming the mapping on the hub now also reviews the account maps (same authority checks; a person who may not review them is not asked, and nothing is recorded). A mapping confirmed before this change asks to be confirmed again, once.
+- **Report checks:** Setup › Finance rules › Management accounts now holds the source-total check (required or not, allowed difference, allowed business unit difference) as a new version of the month's convention. Nothing is set or defaulted; they read "Not set · PSL to confirm" until Finance enters them, and the schedules name them.
+- **P38:** the hub's "Confirm the account mapping" panel lists the drafted mapping read only (unmapped accounts first) under "See the N accounts Chidi mapped".
+
 ## 21 December 2026 · Ledger and hub polish (API 1.152.0)
 
 Branch `fix/ledger-hub-polish`. Seven small findings from production work 18 and the Monthly Finance reports hub.
