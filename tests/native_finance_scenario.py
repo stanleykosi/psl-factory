@@ -44,7 +44,7 @@ def provider_seed():
     from apps.core.management.commands.seed_demo import ACTIONS
     from apps.pmo.services import complete_milestone
     from apps.workflows.models import Outbox
-    from adapters.finance import InternalFinanceAdapter
+    from apps.workflows.services import run_once as deliver_handoff
     from tests.helpers import signed,rev
     with n.connect(v['target']) as db:source_case=db.execute('SELECT case_id::text FROM workflows_outbox ORDER BY id LIMIT 1').fetchone()[0]
     a=get_user_model().objects.create_user(username='independent-current-finance-operator')
@@ -56,7 +56,7 @@ def provider_seed():
         # Native fixture intentionally supplies a different second completion payload.
         evidence=add_evidence(a,c.pk,'completion','Different current-provider evidence','synthetic:provider-conflict') if i==1 else ev['completion']
         m=complete_milestone(a,c.pk,name,evidence.pk,rev(c));job=Outbox.objects.get(milestone=m)
-        if i<2:InternalFinanceAdapter().deliver(job)
+        if i<2:deliver_handoff(case_id=c.pk)
     cases=[source_case]
     if v.get('with_invoice_variants'):
         # Fresh current service graph with explicit incumbent fixture IDs, never restored rows/authority.

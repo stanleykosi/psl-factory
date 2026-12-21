@@ -122,6 +122,51 @@ class ArchiveFileTests(TestCase):
         with self.assertRaises(DatabaseError), transaction.atomic():
             ArchiveCopyReceipt.objects.filter(file__plan=plan).delete()
 
+    def test_corrected_inventory_requires_successor_index_and_copies_before_handover(self):
+        from apps.pmo.delivery_documents import draft_delivery_document
+        f = self.f
+
+        def copy_and_verify(plan):
+            for job in ArchiveCopyJob.objects.filter(file__plan=plan):
+                self.assertTrue(archive_transfer.run_once(job.pk))
+            factory.run_until_wait(f.work.pk)
+            f.work.refresh_from_db()
+            self.assertEqual(f.work.status, 'verified', f.work.finding)
+            self.assertEqual(factory_archive.verify(f.work)['file_archive'], plan.pk)
+
+        old = reserve(f)
+        copy_and_verify(old)
+        new = f.evidence('technical_document', 'Corrected technical instructions')
+        f.inventory = dict(f.inventory, technical_document=new.pk)
+        f.source('technical_finalization', evidence=new)
+        f.work = factory_archive.correct(f.actor, f.work.pk, f.work.revision, rev(f.case),
+                                         f.inventory, 'Use the corrected final document')
+        factory.run_until_wait(f.work.pk)
+        f.work.refresh_from_db()
+        index = delivery_closure.archive_index(f.d)
+        self.assertNotEqual(index.pk, old.archive_id)
+        self.assertEqual(f.work.status, 'waiting', f.work.finding)
+        with self.assertRaises(ValidationError):
+            delivery_closure.current_archive(f.d)
+        self.client.force_login(f.actor)
+        api = f'/api/v1/work/{f.work.pk}/archive-files'
+        choices = self.client.get(api).json()
+        self.assertTrue(choices['can_reserve'], choices)
+        response = self.client.post(api, {'expected_revision': choices['expected_revision'],
+            'case_revision': choices['case_revision'], 'source_ids': choices['required_source_ids']},
+            content_type='application/json')
+        self.assertEqual(response.status_code, 202, response.content)
+        successor = f.work.file_archives.get(pk=response.json()['plan_id'])
+        self.assertEqual(successor.archive_id, index.pk)
+        copy_and_verify(successor)
+        self.assertEqual(ArchiveCopyReceipt.objects.filter(file__plan=old).count(), 3)
+        data = {kind: f.evidence(kind).pk for kind in ('support_document', 'escalation_document')}
+        version = draft_delivery_document(f.actor, f.case.pk, f.d.pk, 'handover', f.t.pk, data, rev(f.case))
+        receipt = f.publish(version)
+        handover = delivery_closure.acknowledge_handover(f.actor, f.case.pk, f.d.pk, receipt.pk, 'received',
+            f.e['requirements'].pk, 'Support received corrected documents', rev(f.case))
+        self.assertEqual(handover.snapshot['file_archive']['plan_id'], successor.pk)
+
     def test_interrupted_copy_recovers_original_receipt_without_another_copy(self):
         f = self.f
         plan = reserve(f)

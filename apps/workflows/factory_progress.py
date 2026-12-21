@@ -77,6 +77,8 @@ def _enrol(actor, work, enabled, *, initial=False):
     job = FactoryProgress.objects.select_for_update().filter(work=work).first()
     if initial and job:
         return job
+    if work.cancel_requested:
+        raise ValidationError('A stop is already recorded. Check the original operations before continuing.')
     if enabled and not can_continue(work):
         raise ValidationError('Use the work item’s follow-up or recovery action before asking it to continue.')
     if job and ((enabled and job.status in ACTIVE) or (not enabled and job.status == 'paused')):
@@ -181,8 +183,46 @@ def inspect(work):
     return 'ready'
 
 
+def owns_request(job, work_id):
+    # The caller holds work first, as does pause. A committed claim may finish its one activity.
+    current = FactoryProgress.objects.select_for_update().filter(pk=job.pk, work_id=work_id).first()
+    return bool(current and current.status == 'running' and current.token and
+                current.token == job.token and current.available_at > timezone.now())
+
+
+def schedule_stop(work, actor):
+    if work.status in {'cancelled', 'followup_needed'}:
+        FactoryProgress.objects.filter(work=work).update(status='finished', token=None, updated_at=timezone.now())
+    else:
+        FactoryProgress.objects.update_or_create(work=work, defaults={
+            'requested_by': actor, 'status': 'queued', 'available_at': timezone.now(),
+            'token': None, 'observation': '',
+        })
+
+
+@transaction.atomic
+def settle_stop(job):
+    work = FactoryWork.objects.select_for_update().get(pk=job.work_id)
+    if not work.cancel_requested or not owns_request(job, work.pk):
+        return 'held', ''
+    if work.status in {'verified', 'cancelled', 'followup_needed'}:
+        return 'finished', ''
+    if work.lease_until and work.lease_until > timezone.now():
+        return 'waiting', ''
+    # Observe native outcomes only. This worker cannot make or retry a business effect.
+    status = factory.cancellation_status(work)
+    if work.status != status or work.lease_until:
+        work.status, work.lease_until = status, None
+        work.revision += 1
+        work.save(update_fields=['status', 'lease_until', 'revision'])
+        event(job.requested_by, work.case, 'factory.cancellation_observed', work=work.pk, status=status)
+    return ('waiting' if status == 'waiting_effect' else 'finished'), ''
+
+
 def run_job(job):
     work = FactoryWork.objects.select_related('case', 'actor').get(pk=job.work_id)
+    if work.cancel_requested:
+        return settle_stop(job)
     try:
         require_control(job.requested_by, work)
     except PermissionDenied:
@@ -196,7 +236,7 @@ def run_job(job):
         factory.access(job.requested_by, work.case, 'factory.execute')
     if work.definition == 'pmo-issues/v1':
         from .factory_issues import sync_owner
-        if sync_owner(work.pk):
+        if sync_owner(work.pk, progress=job):
             work.refresh_from_db()
     state = inspect(work)
     if state != 'ready':
@@ -205,9 +245,7 @@ def run_job(job):
         _, profile = factory.profile(work)
         if factory.snapshot(work, profile)[0]['hash'] == job.observation:
             return 'waiting', job.observation
-    if not FactoryProgress.objects.filter(pk=job.pk, token=job.token, status='running').exists():
-        return 'paused', ''
-    progressed = factory.run_once(work.pk)
+    progressed = factory.run_once(work.pk, progress=job)
     work = FactoryWork.objects.select_related('case', 'actor').get(pk=work.pk)
     state = inspect(work)
     if state != 'ready':

@@ -460,7 +460,7 @@ def ask_tola_again(work, note):
     return job
 
 def reconcile(actor,work_id,expected,adapter=None):
-    from .factory import access,cancellation_status
+    from .factory import access
     from apps.documents.delivery import run_publication_once
     with transaction.atomic():
         w=Work.objects.select_for_update(of=('self',)).select_related('case').get(pk=work_id,definition=DEFINITION)
@@ -471,11 +471,8 @@ def reconcile(actor,work_id,expected,adapter=None):
         if not job:raise ValidationError('No original uncertain report delivery needs reconciliation')
         event(actor,w.case,'factory.reconciliation_requested',work=w.pk,publication_job=job.pk)
     run_publication_once(adapter,case_id=w.case_id,job_id=job.pk,lookup_only=True)
-    with transaction.atomic():
-        w=Work.objects.select_for_update().get(pk=work_id);job.refresh_from_db()
-        w.status=cancellation_status(w) if w.cancel_requested else 'waiting_effect' if job.status=='unknown' else 'blocked' if job.status=='held' else 'ready'
-        w.finding=job.error if job.status in ['held','unknown'] else '';w.observation_hash='';w.revision+=1;w.save()
-    return w
+    from .factory import finish_reconciliation
+    return finish_reconciliation(actor, w, job)
 
 @transaction.atomic
 def operate(actor,work_id,expected,case_expected,job_id,action,reason):

@@ -301,7 +301,7 @@ def request_update(actor, work_id, expected, case_expected, background):
 
 
 @transaction.atomic
-def sync_owner(work_id):
+def sync_owner(work_id, *, progress=None):
     """Adopt only the exact source update requested by a human owner assignment."""
     from apps.pmo import issue_teams
     from apps.pmo.issue_team_models import IssueTeamAssignment
@@ -322,6 +322,10 @@ def sync_owner(work_id):
     if outstanding and not has_receipt(outstanding):
         return False
     case = lock_case(assignment.actor, work.case_id, 'factory.manage')
+    if progress is not None:
+        from .factory_progress import owns_request
+        if not owns_request(progress, work.pk):
+            return False
     access(assignment.actor, case, 'factory.read', DEFINITION)
     require(assignment.actor, case, 'issue.manage')
     require(assignment.actor, case, 'evidence.add')

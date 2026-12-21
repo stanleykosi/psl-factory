@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 21 December 2026 · PMO and Workflows audit H01-H10
+
+H01-H10 cover Finance handoff ownership, planning inbox recovery and replacement authority, commercial lock order, background pauses and cancellation, corrected file archives, receipt reconciliation, recovery availability and merged Support intake. The 122 process IDs and 13 families are unchanged. BaaS remains deferred.
+
 ## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
 
 Design engineer decision (19 Dec 2026, PSL to confirm): PSL has one Finance person, the Finance Lead. She reviews and approves the Finance steps she prepared, confirmed or verified herself: ledger checks (review, resolution and conflict reviews, unit totals), schedules, fixed assets, management accounts and other D05 Finance reviews, cash forecast and its actuals, the business-unit report, payments (check, apply, correct) and the Finance side of payroll costs. Invoices already worked this way (14 Dec) and are unchanged.

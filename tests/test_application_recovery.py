@@ -232,6 +232,43 @@ class ApplicationRecoveryPolicyTests(RecoveryFixture, TestCase):
 
 
 class NativeApplicationRecoveryTests(RecoveryFixture, TransactionTestCase):
+    def test_archive_does_not_lock_case_writes_and_rechecks_revocation_before_confirmation(self):
+        self.fixture()
+        self.authorize()
+        job = d.reserve(self.a, self.c.pk, self.plan.pk, 'archive')
+        entered, resume = Event(), Event()
+        original_cli = native.cli
+
+        def during_dump(command, *args, **kwargs):
+            if command == 'pg_dump':
+                self.assertFalse(connection.in_atomic_block)
+                entered.set()
+                self.assertTrue(resume.wait(30))
+            return original_cli(command, *args, **kwargs)
+
+        def worker():
+            try:
+                return d.run_once()
+            finally:
+                connection.close()
+
+        with patch.object(native, 'cli', side_effect=during_dump), ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(worker)
+            try:
+                self.assertTrue(entered.wait(45))
+                with transaction.atomic():
+                    Case.objects.select_for_update(nowait=True).get(pk=self.c.pk)
+                    add_evidence(self.a, self.c.pk, 'note', 'Concurrent operational write', 'synthetic:concurrent')
+                    Grant.objects.filter(user=self.a, action='recovery.operate').update(active=False)
+                self.assertFalse(d.run_once())
+            finally:
+                resume.set()
+            self.assertTrue(result.result(timeout=90))
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'held')
+        self.assertIsNone(job.receipt)
+        self.assertIsNotNone(d.lookup(job))
+
     def test_concurrent_foreign_case_cannot_enter_authorized_ui_inventory(self):
         self.fixture(configured=False)
         ready, proceed = Event(), Event()

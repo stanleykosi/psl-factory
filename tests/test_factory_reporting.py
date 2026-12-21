@@ -900,6 +900,16 @@ class FactoryReportingTests(TestCase):
         with self.assertRaises((PermissionDenied, ValidationError)):
             reporting.verify(self.work)
 
+    def test_reconciliation_cannot_treat_a_competing_publication_lease_as_ready(self):
+        from apps.documents.delivery import claim_publication
+        job, _ = self.uncertain_publication()
+        original = (self.work.status, self.work.revision)
+        self.assertIsNotNone(claim_publication(job_id=job.pk))
+        with self.assertRaisesMessage(ValidationError, 'CONFLICT'):
+            factory.finish_reconciliation(self.actor, self.work, job)
+        self.work.refresh_from_db()
+        self.assertEqual((self.work.status, self.work.revision), original)
+
     def test_cancelled_uncertain_work_reconciles_original_receipt_and_cannot_restart(self):
         job, receipt = self.uncertain_publication()
         with self.assertRaises(ValidationError):
@@ -1490,6 +1500,42 @@ class FactoryReportingTests(TestCase):
 class FactoryReportingConcurrencyTests(TransactionTestCase):
     setUp = FactoryReportingTests.setUp
     configure = FactoryReportingTests.configure
+
+    start_work = FactoryReportingTests.start_work
+    advance = FactoryReportingTests.advance
+    attach_weekly_plan = FactoryReportingTests.attach_weekly_plan
+    verified_weekly_token = FactoryReportingTests.verified_weekly_token
+    review = FactoryReportingTests.review
+    uncertain_publication = FactoryReportingTests.uncertain_publication
+
+    def test_verification_committed_before_reconciliation_final_write_is_preserved(self):
+        from concurrent.futures import ThreadPoolExecutor
+        job, receipt = self.uncertain_publication()
+        expected = self.work.revision
+        verified = False
+
+        def advance():
+            try:
+                factory.run_until_wait(self.work.pk)
+                return FactoryWork.objects.get(pk=self.work.pk).status
+            finally:
+                connection.close()
+
+        def before_lock(execute, sql, params, many, context):
+            nonlocal verified
+            if (not verified and 'FROM "workflows_factorywork"' in sql and 'FOR UPDATE' in sql
+                    and PublicationJob.objects.filter(pk=job.pk, status='confirmed').exists()):
+                verified = True
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    self.assertEqual(pool.submit(advance).result(timeout=45), 'verified')
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(before_lock), self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            reporting.reconcile(self.actor, self.work.pk, expected)
+        self.work.refresh_from_db()
+        self.assertTrue(verified)
+        self.assertEqual(self.work.status, 'verified')
+        self.assertEqual(PublicationReceipt.objects.get(publication=job.publication).pk, receipt.pk)
 
     def test_two_connections_keep_one_exact_period_work_and_intake(self):
         from concurrent.futures import ThreadPoolExecutor

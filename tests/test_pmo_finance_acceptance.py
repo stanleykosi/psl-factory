@@ -33,6 +33,47 @@ class LookupFirstInvoiceAdapter(MockFactoryInvoiceAdapter):
 
 
 class PMOFinanceAcceptanceTests(TransactionTestCase):
+    def test_expired_worker_cannot_deliver_after_operator_cancellation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from django.db import connection, transaction
+        from apps.workflows import operator_recovery, services
+
+        actor, case = setup_case()
+        proof = signed(actor, case)
+        milestone = complete_milestone(actor, case.pk, 'Stopped handoff', proof['completion'].pk, rev(case))
+        job = Outbox.objects.get(milestone=milestone)
+        suspended, resume = Event(), Event()
+
+        class SuspendBeforeDelivery(InternalFinanceAdapter):
+            def deliver(self, job):
+                suspended.set()
+                if not resume.wait(20):
+                    raise AssertionError('Operator did not finish')
+                return super().deliver(job)
+
+        def worker():
+            try:
+                return run_once(SuspendBeforeDelivery(), case_id=case.pk)
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(worker)
+            try:
+                self.assertTrue(suspended.wait(20))
+                Outbox.objects.filter(pk=job.pk).update(lease_until=timezone.now() - timedelta(seconds=1))
+                pk, fence = services.claim(case.pk)
+                services.finish(pk, fence, 'held')
+                with transaction.atomic():
+                    operator_recovery.operate_handoff(actor, case, pk, 'cancel', 'Stopped before delivery')
+            finally:
+                resume.set()
+            self.assertTrue(result.result(timeout=20))
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'cancelled')
+        self.assertFalse(Handoff.objects.filter(milestone=milestone).exists())
+
     def test_pmo_completion_to_recovered_invoice_and_partial_cash(self):
         finance, case = setup_case(username='synthetic-finance-operator')
         proof = signed(finance, case)
