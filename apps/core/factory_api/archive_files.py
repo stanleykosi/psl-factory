@@ -63,9 +63,13 @@ def inventory(request, work_id):
             limited = form.limited
             source_choices = [{'id': int(pk), 'label': label} for pk, label in form.fields['sources'].choices]
             try:
-                if not plan:
+                if not plan or finding:
                     archive_transfer.rules(work.case)
-                    archive_transfer.native_archive(work, actor)
+                    index = archive_transfer.native_archive(work, actor)
+                    if plan and not archive_transfer.matches_inventory(plan, work, index.pk):
+                        # A historical manifest remains available for receipt lookup.
+                        # Its scope mismatch must not disable a successor reservation.
+                        finding = ''
             except (PermissionDenied, ValidationError):
                 finding = finding or 'Review the current archive inventory and store rules before reserving copies.'
             else:

@@ -28,8 +28,8 @@ def intent(a,r,purpose,factory_work_id=None):
   from apps.workflows.models import FactoryWork
   from apps.workflows import factory
   from apps.core.models import Audit
-  w=FactoryWork.objects.select_related('case').filter(pk=factory_work_id,case=r.case,definition='planning/v1',actor=a).first()
-  if not w:raise ValidationError('Exact factory planning execution principal required; recovery cannot impersonate the initiator')
+  w=FactoryWork.objects.select_related('case').filter(pk=factory_work_id,case=r.case,definition='planning/v1').first()
+  if not w or w.execution_actor_id!=a.pk:raise ValidationError('Exact factory planning execution principal required; recovery cannot impersonate the initiator')
   factory.access(a,r.case,'factory.execute',w.definition);profile,_=factory.profile(w)
   from apps.pmo import planning
   planning.packet(r.case,w.source_head_id)
@@ -37,6 +37,9 @@ def intent(a,r,purpose,factory_work_id=None):
   marker=Audit.objects.filter(case=r.case,action='planning.requests_opened',data__packet_id=w.source_head_id).order_by('-pk').first()
   if not marker or r.pk not in marker.data['requests'].values():raise ValidationError('Exact current factory planning subject required')
   value['factory_execution']={'schema':'factory-planning-routing/v1','work':w.pk,'profile':profile.pk,'executor':a.pk}
+  # The original unbound intent remains compatible until an explicit replacement.
+  if w.execution_binding_id is not None:
+   value['factory_execution']['binding']=w.execution_binding_id
  return value
 
 def guard_reserve(a,c,request_id,purpose='request',factory_work_id=None):
@@ -72,7 +75,7 @@ def reserve(a,case_id,request_id,purpose='request',expected=None,factory_work_id
 
 @transaction.atomic
 def claim(case_id=None,job_id=None,*,include_previous=False,seen_jobs=None):
- now=timezone.now();query=ApprovalRouteJob.objects.select_for_update(skip_locked=True).filter(Q(status__in=['pending','unknown'])|Q(status='leased',lease_until__lte=now))
+ now=timezone.now();query=ApprovalRouteJob.objects.select_for_update(of=('self',),skip_locked=True).filter(Q(status__in=['pending','unknown'])|Q(status='leased',lease_until__lte=now))
  if case_id is not None:query=query.filter(request__case_id=case_id)
  if job_id is not None:query=query.filter(pk=job_id)
  if seen_jobs:query=query.exclude(pk__in=seen_jobs)
@@ -100,6 +103,31 @@ def deliver_local(pk,fence):
  receipt=ApprovalRouteReceipt.objects.create(job=j,recipient_id=j.intent['recipient'],operation_key=j.operation_key,payload=j.intent['public'])
  event(j.actor,c,'approval.request_received',receipt=receipt.pk,approval_granted=False);return receipt.pk
 
+@transaction.atomic
+def reconcile_inbox_absence(pk, fence):
+    # Only the internal inbox shares this lock with delivery. Never infer remote absence.
+    case_id = ApprovalRouteJob.objects.values_list('request__case_id', flat=True).get(pk=pk)
+    case = Case.objects.select_for_update().get(pk=case_id)
+    job = ApprovalRouteJob.objects.select_for_update().get(pk=pk)
+    check(job, fence)
+    if InternalApprovalRoutingAdapter().lookup(job):
+        finish(pk, fence, 'confirmed')
+        return
+    job.fence += 1
+    job.lease_until = None
+    # This claim performed only a lookup, so it consumes no delivery attempt.
+    job.attempts -= 1
+    job.status = 'pending' if job.attempts < job.intent['max_attempts'] else 'held'
+    job.error = '' if job.status == 'pending' else 'Attempt budget exhausted after verified inbox absence'
+    job.save(update_fields=['fence', 'lease_until', 'attempts', 'status', 'error'])
+    event(job.actor, case, 'approval.route_absence_reconciled', job=pk, fence=fence,
+          operation_key=job.operation_key, status=job.status)
+    from apps.workflows.factory_progress import wake_waiting
+    work_id = job.intent.get('factory_execution', {}).get('work')
+    if work_id:
+        wake_waiting(work_id)
+
+
 def run_once(adapter=None,case_id=None,job_id=None,lookup_only=False,*,seen_jobs=None):
  if type(lookup_only) is not bool:raise ValidationError('Choose an explicit receipt-only routing mode')
  adapter=adapter or InternalApprovalRoutingAdapter();lease=claim(case_id,job_id,include_previous=True,seen_jobs=seen_jobs)
@@ -116,6 +144,9 @@ def run_once(adapter=None,case_id=None,job_id=None,lookup_only=False,*,seen_jobs
   except ValidationError:return
  try:
   if adapter.lookup(j):_finish('confirmed');return True
+  if lookup_only and type(adapter) is InternalApprovalRoutingAdapter and previous in ['unknown','leased']:
+   reconcile_inbox_absence(pk,fence)
+   return True
   if lookup_only:raise TimeoutError('Receipt-only reconciliation found no original routing receipt; no dispatch authorised')
   if j.attempts>j.intent['max_attempts']:_finish('held','Attempt budget exhausted; operator reconciliation required');return True
   adapter.deliver(pk,fence)

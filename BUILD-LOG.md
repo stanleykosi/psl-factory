@@ -1,5 +1,9 @@
 # Build progress log
 
+## 21 December 2026 · PMO and Workflows audit H01-H10
+
+On fix/audit-pmo-p0, fenced internal Finance delivery, pinned planning routing to the effective binding, added audited inbox absence checks, ordered client feedback locks and protected background claims. Corrected archives can reserve successor copies. Five reconciliation paths recheck current work and receipts. Recovery no longer locks all cases. Idle stops settle immediately and outstanding stops use background observation. Merged Support sources retain history and reject new message identities.
+
 ## 21 December 2026 · Ledger and hub polish (API 1.152.0)
 
 Branch `fix/ledger-hub-polish`. Seven small findings from production work 18 and the Monthly Finance reports hub.

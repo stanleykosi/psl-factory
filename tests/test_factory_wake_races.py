@@ -30,6 +30,76 @@ class FactoryWakeRaceTests(TransactionTestCase):
                 return
         self.fail('The synthetic workflow exceeded its bounded progression steps.')
 
+    def test_pause_committed_immediately_before_work_claim_stops_activity(self):
+        from concurrent.futures import ThreadPoolExecutor
+        data = fixture()
+        work, actor = data['work'], data['actor']
+        job = factory_progress.set_progress(actor, work.pk, work.revision, True)
+        paused = False
+
+        def pause():
+            try:
+                factory_progress.set_progress(actor, work.pk, work.revision, False)
+            finally:
+                connection.close()
+
+        def before_claim(execute, sql, params, many, context):
+            nonlocal paused
+            if not paused and 'FROM "workflows_factorywork"' in sql and 'FOR UPDATE' in sql:
+                paused = True
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(pause).result(timeout=20)
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(before_claim):
+            self.assertEqual(factory_progress.run_once(), job.pk)
+        work.refresh_from_db()
+        job.refresh_from_db()
+        self.assertTrue(paused)
+        self.assertEqual(job.status, 'paused')
+        self.assertEqual((work.fence, work.budget_used, work.activities.count()), (0, 0, 0))
+
+    def test_expired_background_token_cannot_acquire_factory_lease(self):
+        from apps.workflows import factory
+        data = fixture()
+        work = data['work']
+        factory_progress.set_progress(data['actor'], work.pk, work.revision, True)
+        job = factory_progress.claim(work.pk)
+        job.available_at = timezone.now() - timedelta(seconds=1)
+        job.save(update_fields=['available_at'])
+        self.assertIsNone(factory.claim(work.pk, progress=job))
+        replacement = factory_progress.claim(work.pk)
+        self.assertIsNone(factory.claim(work.pk, progress=job))
+        self.assertIsNotNone(factory.claim(work.pk, progress=replacement))
+
+    def test_generic_stop_settles_idle_wait_and_finishes_background_request(self):
+        work, actor, job = self.waiting()
+        work.refresh_from_db()
+        self.client.force_login(actor)
+        response = self.client.post(f'/api/v1/work/{work.pk}/control',
+            {'expected_revision': work.revision, 'action': 'cancel'}, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        work.refresh_from_db()
+        job.refresh_from_db()
+        self.assertEqual((work.status, job.status), ('cancelled', 'finished'))
+        self.assertFalse(HumanTask.objects.filter(case=work.case, status='open', factory_key__startswith=f'factory:{work.pk}:').exists())
+
+    def test_stop_survives_worker_crash_and_settles_after_lease_expiry(self):
+        from apps.workflows import factory
+        data = fixture()
+        work, actor = data['work'], data['actor']
+        factory.claim(work.pk)
+        factory.manage(actor, work.pk, work.revision, 'cancel')
+        work.refresh_from_db()
+        self.assertTrue(work.cancel_requested)
+        self.assertNotEqual(work.status, 'cancelled')
+        work.lease_until = timezone.now() - timedelta(seconds=1)
+        work.save(update_fields=['lease_until'])
+        self.assertIsNotNone(factory_progress.run_once(work_id=work.pk))
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'cancelled')
+        self.assertEqual(work.budget_used, 0)
+
     def test_source_wake_during_final_write_is_preserved_and_processed(self):
         work, actor, job = self.waiting()
         fired = False

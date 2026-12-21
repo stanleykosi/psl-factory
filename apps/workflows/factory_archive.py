@@ -150,20 +150,27 @@ def snapshot(work,value,reader=None):
     from apps.pmo.archive_transfer import projection as file_projection
     files = file_projection(actor, work)
     if files['plan']:
-        state['file_archive'] = {'plan_id': files['plan'].pk, 'sha256': files['plan'].sha256, 'verified': files['verified']}
+        from apps.pmo.archive_transfer import matches_inventory
+        state['file_archive'] = {'plan_id': files['plan'].pk, 'sha256': files['plan'].sha256,
+                                 'current': matches_inventory(files['plan'], work, state['current_archive']),
+                                 'verified': files['verified']}
     state['hash']=digest(state);state['work_revision']=work.revision
     return state,latest,missing,stale,[],[]
 
 
 def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if not Activity.objects.filter(work=work,key=investigation_key(work,state),status='succeeded').exists():return ['ACT04'],'Investigate final-document evidence and declared archive inventory'
-    if state.get('file_archive') and not state['file_archive']['verified']:
-        return [], 'Confirm the original file receipts and retry only files found missing.'
     if missing or stale:return [],'Current required archive evidence is missing or stale: '+', '.join(missing+stale)
     if state['checks']['storage']['status']=='held':return ['ACT10'],'Resolve the reviewed storage and inventory rule'
     if state['checks']['archive']['status']=='held':return [],state['checks']['archive']['summary']
     if not state['current_archive'] and state['operator']['status']=='held':return ['ACT10'],'Resolve the authorised archive operator'
     if not state['assessed'] or state['assessed']!=state['current_archive']:return ['ACT08'],'Create or observe the exact current native archive index'
+    # A historical file plan cannot block indexing a corrected declaration. Once
+    # files were requested, the successor still needs its own verified receipts.
+    if state.get('file_archive') and not state['file_archive']['verified']:
+        if not state['file_archive']['current']:
+            return [], 'Select the files for this corrected archive index and confirm their copies.'
+        return [], 'Confirm the original file receipts and retry only files found missing.'
     return ['ACT13'],'Verify the current archive index and preserved source references'
 
 

@@ -153,6 +153,13 @@ def source_note_visible(actor, case, source):
 @transaction.atomic
 def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, outcome, genuine,
            proof_ids, note, operation_key, expected, predecessor=None, party_ref=None, client_title=None, sent_id=None):
+    from apps.workflows.models import FactoryWork
+    # Match execution recovery: work rows in PK order, then case, then progress.
+    commercial_work = FactoryWork.objects.filter(case_id=case_id, definition='commercial/v1').order_by('pk')
+    if outcome == 'changes_requested':
+        from apps.core.models import Case
+        require(actor, Case.objects.get(pk=case_id), 'commercial.response')
+        locked_work = list(commercial_work.select_for_update())
     case = lock_case(actor, case_id, 'commercial.response', expected)
     authority = witness(actor, case)
     require(actor, case, 'evidence.add')
@@ -229,13 +236,12 @@ def record(actor, case_id, revision_id, receipt_id, client_name, responded_at, o
         from apps.agents.pmo_document_checks import queue_signed
         for upload in uploads:
             queue_signed(upload, metadata)
-    from apps.workflows.models import FactoryWork
     from apps.workflows.factory_progress import wake_waiting
-    ids = list(FactoryWork.objects.filter(case=case, definition='commercial/v1').values_list('pk', flat=True)[:100])
+    ids = list(commercial_work.values_list('pk', flat=True)[:100])
     if outcome == 'changes_requested':
         # 8 Dec 2026: the SOW goes back to Tola with the client's notes; the line's work is open again for the redraft
         from . import commercial_stations
-        commercial_stations.reopen_for_changes(case)
+        commercial_stations.reopen_for_changes(case, locked_work)
     transaction.on_commit(lambda: [wake_waiting(pk) for pk in ids])
     return metadata, response
 

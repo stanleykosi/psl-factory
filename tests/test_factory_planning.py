@@ -224,6 +224,81 @@ class FactoryPlanningTests(TestCase):
         factory.run_until_wait(f['work'].pk)
         self.assertNotIn(f['work'].pk, [item['id'] for item in factory_api.queue(self, 'decisions')])
 
+    def test_expired_pre_delivery_lease_reconciles_absence_then_reuses_original_key(self):
+        from datetime import timedelta
+        from apps.pmo import approval_routing
+        from apps.workflows import factory_progress
+
+        f = setup()
+        work = f['work']
+        background = factory_progress.set_progress(f['a'], work.pk, work.revision, True)
+        factory.run_once(work.pk)
+        factory.run_once(work.pk)
+        work.refresh_from_db()
+        job = ApprovalRouteJob.objects.filter(request__case=f['c']).first()
+        key = job.operation_key
+        pk, fence = approval_routing.claim(job_id=job.pk)
+        ApprovalRouteJob.objects.filter(pk=pk).update(lease_until=timezone.now() - timedelta(seconds=1))
+        factory_progress.run_once(work_id=work.pk)
+        background.refresh_from_db()
+        self.assertEqual(background.status, 'held')
+        self.assertTrue(factory_planning.operator_projection(f['a'], work)['can_reconcile'])
+        factory_planning.reconcile(f['a'], work.pk, work.revision)
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'pending')
+        self.assertTrue(Audit.objects.filter(case=f['c'], action='approval.route_absence_reconciled',
+                                             data__job=pk, data__operation_key=key).exists())
+        with self.assertRaises(ValidationError):
+            approval_routing.deliver_local(pk, fence)
+        self.assertFalse(ApprovalRouteReceipt.objects.filter(job=job).exists())
+        background.refresh_from_db()
+        self.assertEqual(background.status, 'waiting')
+        self.assertTrue(approval_routing.run_once(job_id=pk))
+        self.assertEqual(ApprovalRouteReceipt.objects.get(job=job).operation_key, key)
+
+    def test_reviewed_replacement_routes_and_cannot_reuse_a_superseded_binding(self):
+        from datetime import timedelta
+        from django.contrib.auth import get_user_model
+        from apps.policy.factory_recovery_validators import COMPONENT, METHOD
+        from apps.pmo import approval_routing
+        from apps.workflows import factory_execution
+        from tests.helpers import grant_fixture_actions
+
+        f = setup()
+        actor, case, work = f['a'], f['c'], f['work']
+        replacement = get_user_model().objects.create_user('replacement-planner')
+        grant_fixture_actions(case, replacement)
+        now = timezone.now()
+        proof = f['e']['policy_decision']
+        rule = dict(definition=work.definition, method=METHOD, principal_id=replacement.pk,
+                    reviewer_id=actor.pk, review_role='PM', independent_of_worker=True,
+                    valid_from=now.isoformat(), valid_until=(now + timedelta(hours=1)).isoformat())
+        config = draft_operator_policy(actor, case.pk, COMPONENT, {'rules': [rule]}, proof.pk, now)
+        transition(actor, config.pk, 'validated')
+        transition(actor, config.pk, 'active')
+        binding = factory_execution.bind(actor, work.pk, work.revision, proof.pk, 'Reviewed replacement')
+        factory.run_once(work.pk)
+        factory.run_once(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.actor_id, actor.pk)
+        jobs = list(ApprovalRouteJob.objects.filter(request__case=case).order_by('pk'))
+        self.assertEqual(len(jobs), 2, work.finding)
+        first, other = jobs
+        self.assertEqual(first.actor_id, replacement.pk)
+        self.assertEqual(first.intent['factory_execution']['binding'], binding.pk)
+        approval_routing.run_once(job_id=first.pk)
+        self.assertTrue(ApprovalRouteReceipt.objects.filter(job=first).exists())
+        newer = factory_execution.bind(actor, work.pk, work.revision, proof.pk, 'Renew the reviewed appointment')
+        approval_routing.run_once(job_id=other.pk)
+        other.refresh_from_db()
+        self.assertEqual(other.status, 'held')
+        self.assertFalse(ApprovalRouteReceipt.objects.filter(job=other).exists())
+        approval_routing.operate(replacement, case.pk, other.pk, 'replace_intent', 'Use the renewed binding')
+        successor = ApprovalRouteJob.objects.get(request=other.request, status='pending')
+        self.assertEqual(successor.intent['factory_execution']['binding'], newer.pk)
+        approval_routing.run_once(job_id=successor.pk)
+        self.assertTrue(ApprovalRouteReceipt.objects.filter(job=successor).exists())
+
     def test_lost_internal_route_response_reconciles_same_receipt_without_approval(self):
         f=setup();w=f['work']
         from adapters.approvals import InternalApprovalRoutingAdapter

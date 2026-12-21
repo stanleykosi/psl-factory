@@ -458,16 +458,16 @@ def before_redraft(work, revision, version):
     return ('SOW details needed: ' + ' '.join(found)) if found else None
 
 
-def reopen_for_changes(case):
+def reopen_for_changes(case, locked_work):
     """The client asked for changes: a verified Costing work is open again and its background request is queued (8 Dec 2026).
 
     The worker re-reads every authority itself; nothing here grants any. A paused request stays paused.
     """
-    from apps.workflows import factory_commercial
-    from apps.workflows.models import FactoryProgress, FactoryWork
+    from apps.workflows.models import FactoryProgress
     now = timezone.now()
-    for work in FactoryWork.objects.select_for_update().filter(case=case, definition=factory_commercial.DEFINITION, status='verified',
-                                                                cancel_requested=False):
+    for work in locked_work:
+        if work.status != 'verified' or work.cancel_requested:
+            continue
         work.status, work.finding, work.observation_hash = 'ready', '', ''
         work.revision += 1
         work.save(update_fields=['status', 'finding', 'observation_hash', 'revision'])

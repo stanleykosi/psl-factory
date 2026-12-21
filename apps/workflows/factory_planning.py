@@ -271,7 +271,8 @@ def operator_projection(actor,work):
     if needs_me:result.update(needs_me=True,next_action='Review the department source evidence and record your own observation')
     if owners and (work.status=='waiting' or needs_me):result['owner']=', '.join(dict.fromkeys(owners))
     if department_wait and work.status in ['waiting','ready']:result['blocker']='Awaiting current department source observations.'
-    unknown=any(j.status=='unknown' for j in jobs)
+    from .factory import uncertain_job
+    unknown=any(uncertain_job(j) for j in jobs)
     if unknown:
         result.update(state='Request delivery uncertain',next_action='Reconcile the original department request',can_advance=False)
         try:
@@ -426,7 +427,7 @@ def reassess(actor,work_id,expected,reason):
 def reconcile(actor,work_id,expected):
     from . import factory
     with transaction.atomic():
-        work=Work.objects.select_for_update().select_related('case').get(pk=work_id,definition=DEFINITION)
+        work=Work.objects.select_for_update(of=('self',)).select_related('case').get(pk=work_id,definition=DEFINITION)
         factory.access(actor,work.case,'factory.execute',DEFINITION)
         from .factory_execution import require_control
         require_control(actor,work)
@@ -434,16 +435,12 @@ def reconcile(actor,work_id,expected):
         if work.lease_until and work.lease_until>timezone.now():raise ValidationError('CONFLICT: current worker owns this work')
         factory.profile(work,recovery=True)
         if work.cancel_requested:raise ValidationError('Cancelled routing needs its native operator reconciliation')
-        job=ApprovalRouteJob.objects.filter(request__case=work.case,intent__factory_execution__work=work.pk,status='unknown').order_by('pk').first()
+        job=ApprovalRouteJob.objects.filter(request__case=work.case,intent__factory_execution__work=work.pk).filter(Q(status='unknown') | Q(status='leased', lease_until__lte=timezone.now())).order_by('pk').first()
         if not job:raise ValidationError('No uncertain native department request to reconcile')
         event(actor,work.case,'factory.reconciliation_requested',work=work.pk,scope='department_request')
     from apps.pmo.approval_routing import run_once
     run_once(case_id=work.case_id,job_id=job.pk,lookup_only=True)
-    with transaction.atomic():
-        work=Work.objects.select_for_update().get(pk=work_id);job.refresh_from_db()
-        work.status='waiting_effect' if job.status=='unknown' else 'blocked' if job.status=='held' else 'ready'
-        work.finding=job.error if job.status in ['unknown','held'] else '';work.observation_hash='';work.revision+=1;work.save()
-    return work
+    return factory.finish_reconciliation(actor, work, job)
 
 RACE_FINDING='Project candidate and prepared plan/cost/SOW baseline required'
 

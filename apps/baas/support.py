@@ -68,6 +68,15 @@ def approved_flow(c):
  pins=flow_snapshot(c);r=SupportReview.objects.filter(case=c,purpose='flow').order_by('-pk').first();p,_=config(c,FLOW)
  if not r or r.verdict!='approve' or r.snapshot!=pins or r.authority!=authority(r.actor,c,'flow',[p.created_by_id,subject(c,reference_values(p)[0]['specification_evidence_id']).created_by_id]):raise ValidationError('Exact current Support flow review required')
  return r
+def stranded_intakes(actor, case):
+    """Historical unlinked messages on a merged source, for authorised triage."""
+    readable(actor, case)
+    require(actor, case, 'support.triage')
+    if not SupportMerge.objects.filter(source=case).exists():
+        return []
+    return list(SupportIntake.objects.filter(case=case, supportlink__isnull=True)
+                .order_by('pk').values_list('pk', flat=True))
+
 @transaction.atomic
 def capture(a,case_id,evidence_id,expected=None):
  c=locked(a,case_id,'support.capture',expected);e=subject(c,evidence_id);p=SuppliedSupportChannelAdapter().read(e)
@@ -78,6 +87,8 @@ def capture(a,case_id,evidence_id,expected=None):
  if old:
   if old.case_id!=c.pk or old.sha256!=digest(p):raise ValidationError('Channel identity is already claimed or changed; retain evidence and investigate without merging')
   return old
+ if SupportMerge.objects.filter(source=c).exists():
+  raise ValidationError('This case was merged. Record new messages on the canonical case with its own evidence.')
  r=SupportIntake.objects.create(case=c,tenant=c.tenant,channel=p['channel'],message_ref=p['message_ref'],payload=p,sha256=digest(p),evidence=e,actor=a);event(a,c,'support.intake',intake=r.pk,native_verified=False);bump(c);return r
 @transaction.atomic
 def link(a,case_id,intake_id,evidence_id,expected=None):
@@ -203,6 +214,8 @@ def merge(a,source_id,target_id,evidence_id,occurred_at,expected=None):
   h=head(z)
   if not h or h.snapshot!={'flow_review':approved_flow(z).pk,**flow_snapshot(z)}:raise ValidationError('Both merge participants need current reviewed flow adoption')
  if SupportMerge.objects.filter(source__in=[c,t]).exists() or SupportMerge.objects.filter(target=c).exists():raise ValidationError('Merge chains/cycles require explicit investigation; preserve all histories')
+ if SupportIntake.objects.filter(case=c,supportlink__isnull=True).exists():
+  raise ValidationError('Resolve unlinked messages before merging this source case.')
  if canonical(c)!=canonical(t) or canonical(c)['transaction_ref'] is None:raise ValidationError('Unrelated or unknown transaction/issues cannot merge')
  _,flow=config(c,FLOW);_,other=config(t,FLOW);last=head(c);target=head(t)
  if not flow['merge_enabled'] or not other['merge_enabled'] or not last or not target or last.state not in flow['merge_source_states'] or target.state not in other['merge_target_states'] or meaning(other,target.state) in ['resolved','cancelled','merged']:raise ValidationError('Configured merge and active canonical target required')

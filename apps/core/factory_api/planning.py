@@ -118,7 +118,7 @@ def agreed_by(actor, case, adoption):
 def handoff_label(reference, made):
     """The delivery hand-off as a person reads it: the stored id 'planning-packet-188' is a machine reference, not a name."""
     if re.fullmatch(r'planning-packet-\d+', reference or ''):
-        return f"Planning handoff, {made.strftime('%-d %b %Y')}"
+        return f"Planning handoff, {made.day} {made:%b %Y}"
     return reference
 
 

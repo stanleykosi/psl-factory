@@ -417,7 +417,7 @@ def publication_scope(actor,case,version,work_id):
     return {'factory_work_id':work.pk,'factory_policy_id':config.pk,'factory_source_id':work.source_head_id}
 
 def reconcile(actor,work_id,expected):
-    from .factory import access,cancellation_status
+    from .factory import access
     from .factory_execution import require_control
     from apps.documents.delivery import run_publication_once
     with transaction.atomic():
@@ -429,8 +429,5 @@ def reconcile(actor,work_id,expected):
         if not job:raise ValidationError('No uncertain original RFP delivery')
         event(actor,work.case,'factory.reconciliation_requested',work=work.pk,job=job.pk)
     run_publication_once(case_id=work.case_id,job_id=job.pk,lookup_only=True)
-    with transaction.atomic():
-        work=Work.objects.select_for_update().get(pk=work_id);job.refresh_from_db()
-        work.status=cancellation_status(work) if work.cancel_requested else 'waiting_effect' if job.status=='unknown' else 'ready'
-        work.finding='Original response receipt is still uncertain' if job.status=='unknown' else '';work.revision+=1;work.save()
-    return work
+    from .factory import finish_reconciliation
+    return finish_reconciliation(actor, work, job)

@@ -1,5 +1,9 @@
 # Build decisions
 
+## 21 December 2026 · PMO and Workflows audit H01-H10
+
+A committed factory claim may finish one activity. Pause prevents later background claims. Lock work before its case when both are needed. Only the local inbox can establish absence under its delivery lock. Reuse the original operation key after that check. A previous recovery receipt remains evidence after revocation. New archive and restore effects use a separate PostgreSQL advisory lock with short authority checks before and after native execution.
+
 ## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
 
 - Design engineer (19 Dec 2026, PSL to confirm): PSL has one Finance person, the Finance Lead, who does everything. She may review and approve any Finance step she prepared, confirmed or verified herself. A Finance team member added later is an extra hand; the Finance Lead still reviews and approves. Extends the 14 Dec invoice self-review and the 19 Dec ledger confirmation (#414).

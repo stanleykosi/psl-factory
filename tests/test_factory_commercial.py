@@ -306,6 +306,51 @@ class FactoryCommercialTests(TestCase):
 from django.test import TransactionTestCase
 
 class FactoryCommercialConcurrencyTests(TransactionTestCase):
+    def test_client_changes_and_execution_recovery_lock_work_before_case(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from apps.workflows import factory_execution
+        from tests.test_psl_sow import PslLineTests
+
+        data = setup()
+        work = data['work']
+        version = FactoryCommercialTests.prepared_review(self, data)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'verified', work.finding)
+        proposal = factory_commercial.proposal(work)
+        owns_work, feedback_waiting = Event(), Event()
+
+        def before_case(execute, sql, params, many, context):
+            if 'FROM "core_case"' in sql and 'FOR UPDATE' in sql:
+                owns_work.set()
+                self.assertTrue(feedback_waiting.wait(20))
+            return execute(sql, params, many, context)
+
+        def recover():
+            try:
+                with connection.execute_wrapper(before_case), self.assertRaisesMessage(ValidationError, 'completed work'):
+                    factory_execution.bind(data['actor'], work.pk, work.revision,
+                                           data['sources']['policy_decision'].pk, 'Review completed work')
+            finally:
+                connection.close()
+
+        def before_work(execute, sql, params, many, context):
+            if 'FROM "workflows_factorywork"' in sql and 'FOR UPDATE' in sql:
+                feedback_waiting.set()
+            return execute(sql, params, many, context)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            recovery = pool.submit(recover)
+            self.assertTrue(owns_work.wait(20))
+            with connection.execute_wrapper(before_work):
+                _, response = PslLineTests.ask_for_changes(self, data, proposal, version)
+            recovery.result(timeout=20)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'ready')
+        self.assertIsNone(work.execution_binding_id)
+        self.assertTrue(response.pk)
+
     def test_racing_forms_and_selected_publication_claim_share_native_identity(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
