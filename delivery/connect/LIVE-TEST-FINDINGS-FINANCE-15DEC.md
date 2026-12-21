@@ -260,3 +260,7 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
   - On production: 27 cost accounts with November activity. 3 are in a unit, 24 are shared, none are unplaced and none are at company level.
 - **P32 · An empty loading box sits under the station strip on work 18.** Grey placeholder bars stay after the page loads. It's polish and not fixed yet.
 - **P33 · Step 4 shows only totals when the maps place everything.** There is no list of which account went to which unit or to shared, so Finance can't check the placements before sending. Not fixed; it needs a design decision.
+- **Sent and approved (21 Dec 16:59):** Finance Lead sent November's unit proposals (0 changes from Chidi) and approved the totals. Units plus shared equal the ledger; nothing without a unit. All 5 ledger steps Done.
+- **P34** Why: a finished line still shows "Why it is stuck. Current configured supplied evidence required" (a raw diagnostic) above the station. Where: work 18 header after step 5 approval. What: hide the stuck banner when the line is done; never show raw hold codes.
+- **P35** Why: the fixed asset "What happens next" says "A second Finance person (not you)" for both reviews, but PSL's Finance Lead does every review (decision 20 Dec). Where: Monthly reports hub, Fixed asset schedule panel. What: say "You, or another Finance person" like the ledger review does.
+- **P36** Why: the hub's "What just changed" stops at 20 Dec and doesn't show today's unit totals approval. Where: Monthly reports hub. What: list the units send and approval.
