@@ -217,3 +217,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 21 Dec 17:02 Decided: one fix builder for P32–P36 (high machine load, so not three). Merge on green.
 - 21 Dec 17:02 Decided: started Schedules (Draft the mapping) on the hub for November; Chidi drafted it. Found P37 (no way to confirm it) and added it to the running fix builder.
 - 21 Dec 18:06 Builder opened #443 (P32–P37; API 1.152.0). Decided: the two failing rules-setup tests are the known pre-existing failures (same on main), not a blocker. Decided: keep P35's one-named-reviewer case as is for now (only matters if PSL adds a second Finance person). Merge on green.
+- 21 Dec 18:15 Merged #443 on green (22/22) as f22c2c960. Waiting for main CI and the production deploy.
