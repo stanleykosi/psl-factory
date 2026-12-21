@@ -100,12 +100,24 @@ def inspect(blob, ext):
     if ext == 'pdf' and blob.startswith(b'%PDF-'):
         from pypdf import PdfReader
         reader = PdfReader(BytesIO(blob), strict=True)
-        if reader.is_encrypted or len(reader.pages) > 250:
+        if reader.is_encrypted or not 1 <= len(reader.pages) <= 250:
             raise ValueError('Protected or large PDF')
         count = len(reader.pages)
         description = f'PDF · {count} ' + ('page' if count == 1 else 'pages')
-        sample = [reader.pages[i].extract_text() or '' for i in range(min(count, 5))]
+        sample, remaining = [], MAX_TEXT
         limited = count > 5
+        for i in range(min(count, 5)):
+            if i:
+                remaining -= 1  # newline between samples
+            if remaining <= 0:
+                limited = True
+                break
+            page = reader.pages[i].extract_text() or ''
+            sample.append(page[:remaining])
+            if len(page) > remaining:
+                limited = True
+                break
+            remaining -= len(page)
     elif ext in ('docx', 'xlsx') and blob.startswith(b'PK'):
         with ZipFile(BytesIO(blob)) as archive:
             description, sample, limited = office(archive, ext)
@@ -126,10 +138,11 @@ def inspect(blob, ext):
 
 if __name__ == '__main__':
     try:
-        if sys.platform == 'linux':
-            import resource
-            resource.setrlimit(resource.RLIMIT_AS, (384 * 1024 * 1024,) * 2)
-            resource.setrlimit(resource.RLIMIT_CPU, (6, 6))
+        # -I omits the script directory. Load only the adjacent, trusted helper.
+        from pathlib import Path
+        from runpy import run_path
+        limits = run_path(str(Path(__file__).with_name('pdf_text.py')))
+        limits['limit_resources']()
         output = inspect(sys.stdin.buffer.read(MAX_FILE + 1), sys.argv[1])
         print(json.dumps(output, ensure_ascii=True))
     except Exception:

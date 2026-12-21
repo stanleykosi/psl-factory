@@ -9,8 +9,10 @@ from xml.etree import ElementTree
 
 from django.core.exceptions import ValidationError
 
+from . import pdf_text
+
 TEXT_LIMIT = 16000
-DOCUMENT_LIMIT = 180000
+DOCUMENT_LIMIT = pdf_text.MAX_TEXT
 XML_LIMIT = 2 * 1024 * 1024
 _CHUNK = 65536
 
@@ -110,20 +112,11 @@ def slides(data):
             yield ''.join(n.text or '' for n in paragraph.iter('{http://schemas.openxmlformats.org/drawingml/2006/main}t'))
 
 
-def pdf(data):
-    from pypdf import PdfReader
-    from pypdf.errors import PdfReadError
-
-    try:
-        reader = PdfReader(BytesIO(data))
-        if reader.is_encrypted or len(reader.pages) > 20:
-            raise ValidationError('Choose an unencrypted PDF with up to 20 pages.')
-        for number, page in enumerate(reader.pages, 1):
-            text = page.extract_text()
-            if text and text.strip():
-                yield f'Page {number}\n{text}'
-    except (PdfReadError, ValueError, KeyError, OSError) as exc:
-        raise ValidationError('The PDF could not be read. Upload a valid file.') from exc
+def pdf(data, *, text_limit=DOCUMENT_LIMIT):
+    pages, _ = pdf_text.read_pages(data, text_limit=text_limit)
+    for number, text in enumerate(pages, 1):
+        if text.strip():
+            yield f'Page {number}\n{text}'
 
 
 def _decode_text(data):
@@ -137,9 +130,11 @@ def _decode_text(data):
 
 def extract(name, data, *, text_limit=TEXT_LIMIT):
     suffix = PurePath(name).suffix.lower()
-    readers = {'.docx': word, '.xlsx': excel, '.pdf': pdf, '.pptx': slides}
+    readers = {'.docx': word, '.xlsx': excel, '.pptx': slides}
     if suffix in ('.txt', '.csv'):
         lines = [_decode_text(data)]
+    elif suffix == '.pdf':
+        lines = pdf(data, text_limit=text_limit)
     elif suffix in readers:
         lines = readers[suffix](data)
     else:

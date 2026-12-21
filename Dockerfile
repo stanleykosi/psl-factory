@@ -1,6 +1,6 @@
 FROM python:3.13-slim-bookworm
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PSL_DEPLOYED=1
 # OAuth callback queries contain short-lived codes. Log the path without its query.
 ENV GUNICORN_CMD_ARGS="--access-logformat '%(h)s %(t)s %(m)s %(U)s %(s)s %(b)s'"
 WORKDIR /app
