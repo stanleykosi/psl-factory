@@ -221,3 +221,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 21 Dec 18:20 Production on 1.152.0 (#443). P34–P37 checked live.
 - 21 Dec 18:25 Decided: confirmed the Schedules account mapping as Finance Lead without seeing it (P38 logged), then started Schedules: work 51.
 - 21 Dec 18:35 Decided: one builder for P38 and P39 (Schedules page to the FL5 boards, plain holds linked to their fix, account maps review cause, Setup fields for the source-total check left unset for PSL). Merge on green.
+- 21 Dec 19:26 Builder opened #445 (Schedules opens on the FL5 stations, plain holds linked to Setup, the confirm records the account maps review, Setup report checks left unset for PSL, P38 mapping view; API 1.153.0). Decided: merged main into it (only a BUILD-LOG conflict, kept both entries). Merge on green.
