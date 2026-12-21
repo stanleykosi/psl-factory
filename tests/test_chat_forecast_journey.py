@@ -55,7 +55,11 @@ class ForecastJourneyTests(TestCase):
         return turn
 
     def offered(self, turn, choice, tool):
-        self.assertIn(choice, turn.operation['result']['suggestions'], (self.prompts, turn.answer))
+        suggestions = turn.operation['result']['suggestions']
+        self.assertIn(choice, suggestions, (self.prompts, turn.answer))
+        if choice.startswith('Confirm '):
+            self.assertEqual(suggestions[0], choice, turn.answer)
+            choice = chat_operations.review_command(turn)
         return self.say(choice, tool)
 
     def test_project_cash_forecast_to_verified_management_delivery_and_partial_reconciliation(self):

@@ -41,6 +41,10 @@ class PrivateJourney(TestCase):
         self.assertEqual(turn.status, 'answered', (text, turn.answer))
         return turn
 
+    def confirm(self, tool, proposal, expected):
+        self.assertEqual(proposal.operation['result']['suggestions'][0], expected, proposal.answer)
+        return self.say(tool, chat_operations.review_command(proposal))
+
 
 class LedgerJourney(TestCase):
     fixture_factory = staticmethod(ledger_helpers.fixture)
@@ -125,15 +129,16 @@ class AccountingJourney(PrivateJourney):
         actor, case, proof, _, _, source, _, _ = finance_analysis_helpers.fixture()
         self.room = conversation(actor, case, 'chidi')
         for text in ('Capture a reporting adjustment', 'ADJ-1', 'Reclassification',
-                     'direct_cost = 10 | shared_opex = -10', 'Reclassify the supplied costs.',
-                     'Confirm reporting adjustment'):
-            self.say('adjustments', text)
+                     'direct_cost = 10 | shared_opex = -10', 'Reclassify the supplied costs.'):
+            proposal = self.say('adjustments', text)
+        self.confirm('adjustments', proposal, 'Confirm reporting adjustment')
         adjustment = FinanceAdjustment.objects.get(source=source)
         self.assertEqual(adjustment.evidence_id, proof['finance_adjustment'].pk)
         self.assertFalse(adjustment.financereview_set.exists())
         for text in (f'Review reporting adjustment #{adjustment.pk}', 'Approve',
-                     'Checked both amounts against the schedule.', 'Confirm adjustment review'):
-            self.say('adjustments', text)
+                     'Checked both amounts against the schedule.'):
+            proposal = self.say('adjustments', text)
+        self.confirm('adjustments', proposal, 'Confirm adjustment review')
         self.assertEqual(FinanceReview.objects.get(adjustment=adjustment).verdict, 'approve')
         step = accounting_turn(self.room, 'Map a reviewed source')
         self.assertEqual(step.state.get('asking'), 'adjustment_ids', step.answer)
@@ -146,8 +151,7 @@ class AccountingJourney(PrivateJourney):
         self.assertEqual(mapping.result['source_control']['difference'], '0.00')
         self.assertFalse(mapping.result['ledger_posted'])
         offer = self.say('allocations', 'Share the other staff costs by headcount')
-        self.assertIn('Confirm staff allocation', offer.operation['result']['suggestions'], offer.answer)
-        result = self.say('allocations', 'Confirm staff allocation')
+        result = self.confirm('allocations', offer, 'Confirm staff allocation')
         self.assertEqual(result.operation['result']['status'], 'Preview ready', result.answer)
         allocated = FinanceRun.objects.get(case=case, parent=mapping, kind='allocation')
         self.assertTrue(allocated.result['conservation']['staff_cost']['conserved'])
@@ -157,19 +161,20 @@ class AccountingJourney(PrivateJourney):
         actor, case, _, _, _, _, _, _, sealed, old = fixture_performance()[:10]
         self.room = conversation(actor, case, 'chidi')
         for text in ('Capture budget version', old.reference, 'Monthly', 'now', 'accrual',
-                     'Complete', 'Option 1', 'Option 1', 'Confirm budget capture'):
-            self.say('budget', text)
+                     'Complete', 'Option 1', 'Option 1'):
+            proposal = self.say('budget', text)
+        self.confirm('budget', proposal, 'Confirm budget capture')
         budget = FinanceBudget.objects.get(case=case, reference=old.reference, number=old.number + 1)
         self.assertFalse(FinancePerformanceDecision.objects.filter(budget=budget).exists())
         for text in ('Review budget version', 'Option 1', 'Approve', 'Finance', 'Option 1',
-                     'Checked the owner approval evidence.', 'Confirm budget decision'):
-            self.say('budget', text)
+                     'Checked the owner approval evidence.'):
+            proposal = self.say('budget', text)
+        self.confirm('budget', proposal, 'Confirm budget decision')
         approval = FinancePerformanceDecision.objects.get(budget=budget, verdict='approve')
         for text in ('Build BU comparison', '2026-10', 'Option 1'):
             step = self.say('performance', text)
-        self.assertIn('Confirm comparison', step.operation['result']['suggestions'], step.answer)
         self.assertFalse(FinancePerformance.objects.filter(case=case).exists())
-        result = self.say('performance', 'Confirm comparison')
+        result = self.confirm('performance', step, 'Confirm comparison')
         report = FinancePerformance.objects.get(case=case)
         self.assertEqual(report.request['period_ids'], [sealed.pk])
         self.assertEqual(report.request['budget_id'], budget.pk)
@@ -178,8 +183,9 @@ class AccountingJourney(PrivateJourney):
         self.assertIn('109.99', result.answer)
         self.assertTrue(result.operation['result']['comparison']['rows'])
         for text in ('Review BU comparison', 'Option 1', 'Approve', 'Finance', 'Option 1',
-                     'Verified the exact revised target.', 'Confirm comparison decision'):
-            self.say('performance', text)
+                     'Verified the exact revised target.'):
+            proposal = self.say('performance', text)
+        self.confirm('performance', proposal, 'Confirm comparison decision')
         self.assertEqual(FinancePerformanceDecision.objects.get(performance=report).verdict, 'approve')
         self.assertFalse(report.result['ledger_posted'])
         self.assertFalse(report.result['historical_values_rewritten'])
