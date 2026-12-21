@@ -64,9 +64,9 @@ class Phase2DatabaseIndexTests(TestCase):
                 select_related=lambda *a: SimpleNamespace(get=lambda **kw: fake_work),
             ),
         )
-        fake_pub_qs = SimpleNamespace(
-            filter=lambda **kw: SimpleNamespace(order_by=lambda *a: SimpleNamespace(first=lambda: None)),
-        )
+        fake_pub_qs = SimpleNamespace()
+        fake_pub_qs.filter = lambda *_a, **_kw: fake_pub_qs
+        fake_pub_qs.order_by = lambda *_a: SimpleNamespace(first=lambda: None)
         with patch.object(factory_commercial.Work, 'objects', fake_qs), \
              patch('apps.workflows.factory.access'), \
              patch('apps.workflows.factory_execution.require_control'), \
