@@ -7,6 +7,11 @@ import tarfile
 import tempfile
 from uuid import UUID
 
+if __package__:
+    from .railway_archive import validate
+else:
+    from railway_archive import validate
+
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ('Dockerfile', 'adapters', 'apps', 'config', 'contracts', 'fixtures', 'manage.py',
@@ -45,6 +50,7 @@ def stage(revision, service, groups, coordinator_ticket=None, design_regression=
         subprocess.run(['git', 'archive', '--format=tar', commit, '--', *paths], cwd=ROOT, stdout=archive, check=True)
         archive.seek(0)
         with tarfile.open(fileobj=archive) as files:
+            validate(files)
             files.extractall(destination, filter='data')
     dockerfile = destination / 'Dockerfile'
     before_command, marker, _ = dockerfile.read_text(encoding='utf-8').partition('\nCMD ')

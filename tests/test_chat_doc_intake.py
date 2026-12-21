@@ -4,7 +4,6 @@ import os
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -13,7 +12,6 @@ from adapters import openrouter
 from apps.agents import assistant, chat_doc_intake, upload_views
 from apps.core.evidence_access import public_evidence, public_timeline
 from apps.core.models import Audit, Evidence
-from apps.identity import staff
 from . import test_chat_operations as ops
 
 
@@ -104,12 +102,27 @@ class ChatDocIntakeTests(TestCase):
         self.assertIn('domain_documents', reused.operation['state'].get('calls', []))
 
     def test_finance_member_cannot_promote_document_domain_wide(self):
-        User = get_user_model()
-        member = User.objects.create_user(username='fin.member.doc', email='fin.member.doc@psl.com', password='x')
-        invite = staff.invite_person(self.admin, self.case.pk, 'fin.member.doc@psl.com', 'finance-lead', mode='member')
-        staff.accept(member, invite.token)
+        from pathlib import Path
+
+        from apps.core.services import add_evidence
+        from apps.identity.models import Grant
+        from apps.policy.bu_validators import SOURCE
+        from tests.bu_helpers import policy
+
+        # A Finance member needs an assigned source to upload on this project.
+        # Reading that source must not confer the lead's promotion authority.
+        member = self.member
+        for action in ('policy.read', 'policy.configure', 'policy.activate'):
+            Grant.objects.get_or_create(case=self.case, user=self.admin, action=action)
+        evidence = {kind: add_evidence(self.admin, self.case.pk, kind, 'Synthetic approval', 'synthetic:chat')
+                    for kind in ('policy_decision', 'bu_source_contract', 'bu_design_decision')}
+        source = json.loads(Path('fixtures/bu.json').read_text(encoding='utf-8'))['source']
+        source.update(owner_id=self.lead.pk, reader_ids=[member.pk],
+                      source_contract_evidence_id=evidence['bu_source_contract'].pk,
+                      design_decision_evidence_id=evidence['bu_design_decision'].pk)
+        policy({'preparer': self.admin, 'case': self.case, 'e': evidence}, SOURCE, source)
         room = assistant.AssistantConversation.objects.create(
-            actor=member, case=self.case, persona='chidi', scope='department', title='Finance',
+            actor=member, case=self.case, persona='chidi', scope='department',
         )
         upload = upload_views.upload_file(
             member, room.case,
