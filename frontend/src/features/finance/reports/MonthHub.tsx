@@ -84,9 +84,9 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     } catch (e) { setNotice({ text: errorText(e), problem: true }); } finally { setBusy(''); }
   }
   const all = [...hub.inputs, ...hub.reports];
-  const needing = hub.inputs.find(i => i.needs && !i.work_id);
+  const needingAll = hub.inputs.filter(i => i.needs && !i.work_id);
   const reviewing = all.find(i => i.review);
-  const focus = !!(needing?.needs || reviewing?.review);
+  const focus = needingAll.length > 0 || !!reviewing?.review;
   const waiting = hub.reports.find(r => r.state === 'waiting_inputs' && r.why);
   const fresh = new Set(changes.map(c => c.key));
   const layout = hub.changes.length > 0 || changes.length > 0;
@@ -94,7 +94,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     {notice?.problem && <Callout kind="problem">{notice.text}</Callout>}
     <div className={layout ? 'mh-layout' : undefined}>
     <div className="mh-main">
-    {focus ? <Glance hub={hub} shown={[needing, reviewing]} busy={busy} onAct={item => void act(item)} /> : <>
+    {focus ? <Glance hub={hub} shown={[...needingAll, reviewing]} busy={busy} onAct={item => void act(item)} /> : <>
     {hub.books && <Panel head={<span className="mh-head">What Chidi read from {hub.books.provider}
         {hub.books.state === 'ready' && hub.books.checked_at && <Tag tone="done">Checked {when(hub.books.checked_at)}</Tag>}</span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
@@ -131,9 +131,9 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       <p className="mh-small">Nothing here changes by itself while a station is still open. The page updates when a station finishes.</p>
     </Panel>}
     </div>
-    {needing?.needs && <Needs item={needing} hub={hub} monthName={monthName} busy={busy === needing.key}
-      onPick={ref => void act({ ...needing, action: { ...needing.action!, kind: 'start' } }, ref)} onFile={file => void add(needing, file)}
-      onConfirm={() => void act(needing)} you={you} />}
+    {needingAll.map(need => <Needs key={need.key} item={need} hub={hub} monthName={monthName} busy={busy === need.key}
+      onPick={ref => void act({ ...need, action: { ...need.action!, kind: 'start' } }, ref)} onFile={file => void add(need, file)}
+      onConfirm={() => void act(need)} you={you} />)}
     {reviewing?.review && <Review item={reviewing} hub={hub} built={BUILT_FROM[reviewing.key]} monthName={monthName} you={you} busy={busy === reviewing.key} onAct={() => void act(reviewing)} />}
   </div>;
 }
@@ -143,7 +143,7 @@ function Glance({ hub, shown, busy, onAct }: { hub: Hub; shown: (HubItem | undef
   const held = hub.reports.flatMap(r => r.holds);
   const short = (item: HubItem): string => {
     if (item.kind === 'input') {
-      if (item.needs) return item.needs.choices.length ? 'Choose a source · see below' : 'Missing · see below';
+      if (item.needs) return item.needs.choices.length ? 'Choose a source · see below' : item.action?.kind === 'confirm' ? 'Confirm the mapping · see below' : 'Missing · see below';
       if (item.finished) return (item.finished.by ? 'Reviewed ' : 'Finished ') + when(item.finished.at).split(' ').slice(0, 2).join(' ');
       if (item.ask) return `Ask ${item.ask.name ?? 'HR'}`;
     } else {
@@ -220,7 +220,7 @@ function Needs({ item, hub, monthName, busy, onPick, onFile, onConfirm, you }: {
   const reason = needs.choices.length ? (!picked ? 'Choose one first.' : undefined) : needs.upload ? `Add the ${needs.upload.label.replace(/^Add the /i, '')} first.` : undefined;
   const confirming = item.action?.kind === 'confirm' ? item.action : null;
   return <div className="mh-split">
-    <Panel id="mh-needs" head={<span className="mh-head">{item.title} · what Chidi needs<Tag tone="neutral">{item.state_label}</Tag></span>} headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
+    <Panel id={`mh-needs-${item.key}`} head={<span className="mh-head">{item.title} · what Chidi needs<Tag tone="neutral">{item.state_label}</Tag></span>} headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
       <Callout kind="info" plain announce={false}><p><strong>{confirming ? 'Chidi drafted the mapping.' : needs.choices.length ? 'More than one record fits.' : 'One input is missing.'}</strong> {needs.text}</p></Callout>
       {needs.choices.length > 0 && <RadioGroup legend="Which one should Chidi use?" cards disabled={busy} value={picked || undefined} onChange={setPicked}
         options={needs.choices.map(c => ({ value: c.ref, label: c.title, detail: `Added by ${c.by}, ${when(c.at)}` }))} />}

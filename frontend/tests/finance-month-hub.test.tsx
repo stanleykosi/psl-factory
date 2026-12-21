@@ -328,3 +328,22 @@ it('links each rule PSL confirms straight to its Setup section, with no file to 
   expect(screen.queryByText(/Add the ledger reading/)).toBeNull();
   expect(document.body.textContent).not.toMatch(/\bthe the\b|\bBU\b|\bPPE\b/);
 });
+
+it('shows each input’s own needs panel when two inputs need the person, and the schedules confirm works (21 Dec 2026)', async () => {
+  const fetcher = vi.fn(async () => reply({ mapping_id: 12 }));
+  vi.stubGlobal('fetch', fetcher);
+  const value = missing(hub());
+  const schedules = value.inputs[2];
+  schedules.state = 'needs_you'; schedules.state_label = 'Confirm the mapping';
+  schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping.', choices: [], upload: null, where: null, items: [], stations: [] };
+  schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs-schedules', enabled: true, why: null, report: null };
+  render(<MonthHub {...props(value)} />);
+  const ppe = document.getElementById('mh-needs-ppe')!;
+  const sched = document.getElementById('mh-needs-schedules')!;
+  expect(within(ppe).getByText(/Fixed asset schedule · what Chidi needs/)).toBeTruthy();
+  expect(within(sched).getByText(/Schedules · what Chidi needs/)).toBeTruthy();
+  expect(within(screen.getByRole('article', { name: 'Schedules' })).getByText('Confirm the mapping · see below')).toBeTruthy();
+  fireEvent.click(within(sched.closest('.mh-split') as HTMLElement).getByRole('button', { name: 'Confirm the account mapping' }));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  expect(new URL((fetcher.mock.calls[0] as unknown as [Request])[0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/hub/schedules/confirm');
+});

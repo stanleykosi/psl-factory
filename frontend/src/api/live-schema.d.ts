@@ -30037,6 +30037,11 @@ export interface operations {
                                 amount: string | null;
                                 why: string;
                             }[];
+                            placed_rows: {
+                                supplier: string;
+                                unit: string;
+                                amount: string | null;
+                            }[];
                             placed: {
                                 [key: string]: string;
                             };

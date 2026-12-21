@@ -202,6 +202,8 @@ class FinanceRulesSetupTests(TestCase):
         self.assertEqual({(n['supplier'], n['amount'], n['why']) for n in units['no_unit']},
                          {('Account travel', '300.00', 'Not in the account maps yet'), ('Contract staff on delivery', '10.00', 'Not in the account maps yet')})
         self.assertIsNone(units['sent'])
+        # 21 Dec 2026: the accounts the maps placed are listed read only, by unit and then the shared pool.
+        self.assertEqual([(r['unit'], r['amount']) for r in units['placed_rows']], [('SaaS', '120.00'), ('Shared', '50.00')])
         # Finance places the unmapped staff cost and sends: the placements are recorded as the month's transactions, then the proposals.
         row = next(n['row'] for n in units['no_unit'] if n['supplier'] == 'Contract staff on delivery')
         versions = {'expected_revision': later['expected_revision'], 'case_revision': later['case_revision']}
@@ -210,8 +212,11 @@ class FinanceRulesSetupTests(TestCase):
         units = self.client.get(url).json()['units']
         self.assertEqual((units['source'], units['sent']['row_units'], units['placed'], units['gap']), ('account_maps', {str(row): 'SaaS'}, {'SaaS': '130.00'}, '300.00'))
         self.assertEqual(units['review_held'], 'PSL to confirm whether totals can be approved with transactions still without a unit. Not set.')
+        self.assertEqual([(r['unit'], r['amount']) for r in units['placed_rows']], [('SaaS', '120.00'), ('SaaS', '10.00'), ('Shared', '50.00')])
         tracking = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
         self.assertEqual(tracking['current_station'], 'unitreview', tracking['next_step'])
+        # 21 Dec 2026: the month hub's "What just changed" says the proposals were sent.
+        self.assertIn('sent the unit proposals', [c['what'] for c in self.hub()['changes']])
 
     # --- ledger sources ----------------------------------------------------------------------------------------------------------------
 

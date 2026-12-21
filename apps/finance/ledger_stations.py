@@ -617,12 +617,13 @@ def units_figures(work, choices=None, row_units=None, text=None):
     rows = read_transactions(text, units)
     ideas = suggestions(rows)
     choices, row_units = choices or {}, row_units or {}
-    groups, no_unit, placed, shared = {}, [], {}, Decimal('0')
+    groups, no_unit, placed, shared, placed_rows = {}, [], {}, Decimal('0'), []
     for t in rows:
         value = Decimal(t['amount'])
         unit = t['unit'] if t['kind'] == 'direct' else None
         if t['kind'] == 'shared':
             shared += value
+            placed_rows.append({'supplier': t['supplier'], 'unit': 'Shared', 'amount': t['amount']})
             continue
         if t['kind'] == 'none' and ideas.get(t['row']):
             g = groups.setdefault(t['supplier'], {'supplier': t['supplier'], 'rows': [], 'amount': Decimal('0'), 'suggested': ideas[t['row']][0], 'others': ideas[t['row']][1]})
@@ -635,10 +636,13 @@ def units_figures(work, choices=None, row_units=None, text=None):
             no_unit.append({'row': t['row'], 'supplier': t['supplier'], 'amount': t['amount'], 'why': t['why'] or 'No unit and nothing to suggest one from'})
         else:
             placed[unit] = placed.get(unit, Decimal('0')) + value
+            placed_rows.append({'supplier': t['supplier'], 'unit': unit, 'amount': t['amount']})
+    # a compact list of what is placed: by unit (A to Z), the shared pool last (21 Dec 2026)
+    placed_rows.sort(key=lambda r: (r['unit'] == 'Shared', r['unit'], r['supplier']))
     ledger = sum((Decimal(t['amount']) for t in rows), Decimal('0'))
     gap = sum((Decimal(n['amount']) for n in no_unit), Decimal('0'))
     return {'units': units, 'transactions': len(rows), 'counts': {k: sum(1 for t in rows if t['kind'] == k) for k in ('direct', 'shared', 'none', 'two')},
-            'groups': [{**g, 'amount': str(g['amount'])} for g in groups.values()], 'no_unit': no_unit, 'placed': {k: str(v) for k, v in sorted(placed.items())},
+            'groups': [{**g, 'amount': str(g['amount'])} for g in groups.values()], 'no_unit': no_unit, 'placed_rows': placed_rows, 'placed': {k: str(v) for k, v in sorted(placed.items())},
             'shared': str(shared), 'in_units': str(sum(placed.values(), Decimal('0'))), 'gap': str(gap), 'ledger': str(ledger)}
 
 

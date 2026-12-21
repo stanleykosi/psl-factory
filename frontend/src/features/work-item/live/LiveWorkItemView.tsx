@@ -173,7 +173,16 @@ export function headerSubtitle(item: LiveWorkItem): string {
 }
 
 /** The reason a work is held, without a code such as STALE_VERSION in front of it. */
-export const plainBlocker = (text: string): string => text.replace(/^[A-Z][A-Z_]{3,}:\s*/, '');
+export const plainBlocker = (text: string): string => {
+  const words = text.replace(/^[A-Z][A-Z_]{3,}:\s*/, '');
+  return HOLD_WORDS[words] ?? words;
+};
+/** Hold sentences the line's engine words for itself, said the way a person would (never a raw hold code). */
+const HOLD_WORDS: Record<string, string> = {
+  'Current configured supplied evidence required': 'Chidi needs a current, checked source for this month before the line can move on.',
+};
+/** A finished line is not stuck: its hold text is never shown once the work is verified (Done). */
+const showsBlocker = <T extends { blocker: string | null; state: string }>(item: T): item is T & { blocker: string } => !!item.blocker && item.state !== 'verified';
 
 /** "With Ada Okafor"; when nobody has taken the step yet, the role the line says does it ("With the PMO Lead"), never "With Unassigned". */
 export function withWhom(owner: string, tracking: LiveTracking | null): string {
@@ -354,7 +363,9 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
   if (!settled) return (
     <>
       <GateSlot />
-      {station ? <StationSkeleton bar={false} /> : ref === null && <Skeleton widths={[40, 90, 70]} />}
+      {/* a station page's own records (the ledger's two panels) draw nothing of their own while a station is on screen, so a panel still reading
+          keeps no grey card under the station bar (21 Dec 2026) */}
+      {station ? <StationSkeleton bar={false} /> : ref === null && !(viewing !== null && STATION_RECORDS.has(panel.key)) && <Skeleton widths={[40, 90, 70]} />}
     </>
   );
   if (pending && panel.key !== 'sow') return null;
@@ -579,7 +590,7 @@ function Overview({
           {/* on the person's own turn the station is the instruction, so no "stuck" banner (except the PM's own "No owner yet"); the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
           {/* 10 Dec 2026: while the factory hands Planning's plan to delivery by itself there is nothing stuck and nothing for the person to do */}
           {/* the invoice line says why it is held on its Prepare station, in words, with what to do */}
-          {item.blocker && item.line !== INVOICE_LINE && !(item.line === PLANNING_LINE && engage.current === 'handoff') && !(engage.next.for_you && !item.blocker.startsWith('No owner yet')) && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
+          {showsBlocker(item) && item.line !== INVOICE_LINE && !(item.line === PLANNING_LINE && engage.current === 'handoff') && !(engage.next.for_you && !item.blocker.startsWith('No owner yet')) && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
             <Callout kind="warning" announce={false} className="work-next">
               {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {plainBlocker(item.blocker)}
             </Callout>
@@ -614,7 +625,7 @@ function Overview({
           {/* 7 Dec 2026: the bar is drawn only from the SOW read (never a guessed current station from the tracking read); until it is in, a
               neutral bar and the two columns' shapes stand in. A line not in PSL's layout keeps the shared bar from its tracking read. */}
           {costing ? <PslStationBar page={costing} viewing={viewing} onSelect={setPicked} /> : pending ? <StationSkeleton /> : page ? <LineStationBar page={page} /> : null}
-          {!costing && !pending && item.blocker && (
+          {!costing && !pending && showsBlocker(item) && (
             <Callout kind="warning" announce={false} className="work-next">
               <strong>Why it is stuck.</strong> {plainBlocker(item.blocker)}
             </Callout>
@@ -650,7 +661,7 @@ function Overview({
         <AgentCard item={item} tracking={tracking} />
         {!sourceCheck && !page && !inHeader && !stationLine(item.line) && controls}
         <DeliveryObservationPanel item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
-        {!sourceCheck && item.blocker && (
+        {!sourceCheck && showsBlocker(item) && (
           <Callout kind="warning" announce={false} className="work-next">
             <strong>Why it is stuck.</strong> {plainBlocker(item.blocker)}
           </Callout>

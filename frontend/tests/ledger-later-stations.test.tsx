@@ -32,7 +32,7 @@ const units = (patch: Partial<NonNullable<Read['units']>> = {}): NonNullable<Rea
   counts: { direct: 2, shared: 1, none: 3, two: 1 },
   groups: [{ supplier: 'Kola Print Works', rows: [3], amount: '100.00', suggested: 'Studio', others: 1 }, { supplier: 'Marlow Couriers', rows: [5], amount: '50.00', suggested: 'Product', others: 3 }],
   no_unit: [{ row: 6, supplier: 'Eko Supplies', amount: '80.00', why: 'Two units named' }, { row: 7, supplier: 'Ghost Ltd', amount: '20.00', why: 'No unit and nothing to suggest one from' }],
-  placed: { Product: '294.00', Studio: '410.00' }, shared: '500.00', in_units: '704.00', gap: '100.00', ledger: '1304.00',
+  placed_rows: [], placed: { Product: '294.00', Studio: '410.00' }, shared: '500.00', in_units: '704.00', gap: '100.00', ledger: '1304.00',
   sent: null, returned: null, review: null, review_held: null, ...patch,
 });
 const read = (patch: Partial<Read> = {}): Read => ({
@@ -237,6 +237,7 @@ describe('Business units', () => {
     file: { name: 'Account maps · 2026-11', format: 'account_maps', by: 'Chidi', at: '2026-12-20T22:08:00Z' }, source: 'account_maps', company_level: 2,
     unit_list: ['SaaS', 'BaaS'], transactions: 4, counts: { direct: 1, shared: 1, none: 2, two: 0 }, groups: [],
     no_unit: [{ row: 3, supplier: 'Travel', amount: '300.00', why: 'Not in the account maps yet' }, { row: 5, supplier: 'Contract staff on delivery', amount: '10.00', why: 'Not in the account maps yet' }],
+    placed_rows: [{ supplier: 'Hosting', unit: 'SaaS', amount: '200.00' }, { supplier: 'Office rent', unit: 'Shared', amount: '80.00' }],
     placed: { SaaS: '200.00' }, shared: '80.00', in_units: '200.00', gap: '310.00', ledger: '590.00', ...patch,
   });
 
@@ -251,6 +252,15 @@ describe('Business units', () => {
     fireEvent.click(button('Send the proposals for review'));
     await waitFor(() => expect(fetchStub).toHaveBeenCalled());
     expect((await sent())[0]).toMatchObject({ action: 'send_units', choices: {}, row_units: { '5': 'SaaS' } });
+  });
+
+  it('lists the accounts the maps placed, by unit then Shared (21 Dec 2026)', () => {
+    page(read({ trial: accepted, units: fromMaps() }), 'units');
+    expect(screen.getByText('Where each account went')).toBeTruthy();
+    expect(screen.getByText('SaaS · ₦200')).toBeTruthy();
+    expect(screen.getByText('Shared · ₦80')).toBeTruthy();
+    expect(screen.getByText('Hosting')).toBeTruthy();
+    expect(screen.getByText('Office rent')).toBeTruthy();
   });
 
   it('a return shows the reviewer’s reason', () => {

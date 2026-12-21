@@ -1,5 +1,16 @@
 # Build progress log
 
+## 21 December 2026 · Ledger and hub polish (API 1.152.0)
+
+Branch `fix/ledger-hub-polish`. Seven small findings from production work 18 and the Monthly Finance reports hub.
+
+- P32: a work page showing a station no longer keeps a grey loading card for the line's record panels while they are still reading.
+- P33: Business units lists the accounts the maps placed (account, unit or Shared, amount), by unit then Shared. API `units.placed_rows`.
+- P34: a Done line no longer shows "Why it is stuck"; the ledger's raw hold sentence reads in plain words.
+- P35: "A second Finance person (not you)" and "A Finance reviewer (not you)" read "You, or another Finance person" on the hub.
+- P36: the hub's "What just changed" lists the unit proposals sent and the unit totals approved or sent back.
+- P37: the hub draws one "what Chidi needs" panel per input that needs the person (anchors `#mh-needs-<input>`), so Schedules' "Confirm the account mapping" reaches its own confirm button; its card says "Confirm the mapping · see below".
+
 ## 21 December 2026 · Business units uses the month's own figures (API 1.151.1)
 
 Branch `fix/units-month-figures`. A fix to #437, found on production work 18.

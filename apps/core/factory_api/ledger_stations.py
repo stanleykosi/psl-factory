@@ -44,6 +44,7 @@ UNITS = obj({
     'counts': obj({'direct': COUNT, 'shared': COUNT, 'none': COUNT, 'two': COUNT}),
     'groups': array(obj({'supplier': TEXT, 'rows': array(COUNT, limit=1000), 'amount': AMOUNT, 'suggested': TEXT, 'others': COUNT}), limit=500),
     'no_unit': array(obj({'row': COUNT, 'supplier': TEXT, 'amount': AMOUNT, 'why': TEXT}), limit=1000),
+    'placed_rows': array(obj({'supplier': TEXT, 'unit': TEXT, 'amount': AMOUNT}), limit=1000),
     'placed': {'type': 'object', 'additionalProperties': {'type': 'string'}},
     'shared': AMOUNT, 'in_units': AMOUNT, 'gap': AMOUNT, 'ledger': AMOUNT,
     'sent': nullable(obj({'by': TEXT, 'at': DATETIME, 'changes': array(obj({'supplier': TEXT, 'was': TEXT, 'now': TEXT}), limit=500),
@@ -114,7 +115,7 @@ def _offered_units(work, text, company):
     return {'file': {'name': f'Account maps · {trial.payload["period"]}', 'format': stations.MAPS, 'by': 'Chidi', 'at': accept.created_at},
             'source': 'account_maps', 'company_level': company, 'unit_list': figures['units'], 'shares': None,
             'transactions': figures['transactions'], 'counts': figures['counts'], 'groups': figures['groups'], 'no_unit': _no_unit(figures['no_unit'], True),
-            'placed': figures['placed'], 'shared': figures['shared'], 'in_units': figures['in_units'], 'gap': figures['gap'], 'ledger': figures['ledger'],
+            'placed_rows': figures['placed_rows'], 'placed': figures['placed'], 'shared': figures['shared'], 'in_units': figures['in_units'], 'gap': figures['gap'], 'ledger': figures['ledger'],
             'sent': None, 'returned': None, 'review': None, 'review_held': None}
 
 
@@ -133,7 +134,7 @@ def _units(work):
     return {'file': {'name': file.payload['filename'], 'format': file.payload.get('format', 'csv'), 'by': 'Chidi' if maps else stations.name(file.actor), 'at': file.created_at},
             'source': 'account_maps' if maps else 'upload', 'company_level': file.payload.get('company_level') if maps else None,
             'unit_list': figures['units'], 'shares': None, 'transactions': figures['transactions'], 'counts': figures['counts'],
-            'groups': figures['groups'], 'no_unit': _no_unit(figures['no_unit'], maps), 'placed': figures['placed'], 'shared': figures['shared'],
+            'groups': figures['groups'], 'no_unit': _no_unit(figures['no_unit'], maps), 'placed_rows': figures['placed_rows'], 'placed': figures['placed'], 'shared': figures['shared'],
             'in_units': figures['in_units'], 'gap': figures['gap'], 'ledger': figures['ledger'],
             'sent': None if sent is None else {'by': stations.name(proposal.actor), 'at': proposal.created_at, 'changes': sent['changes'],
                                                                'choices': sent['choices'], 'row_units': sent['row_units']},
