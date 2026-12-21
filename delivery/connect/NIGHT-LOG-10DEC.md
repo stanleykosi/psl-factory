@@ -215,3 +215,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 21 Dec 16:58 Design engineer going out: make the decisions myself, following my own recommendations, and log every one here. First decision (theirs): send November's unit proposals for review on work 18.
 - 21 Dec 16:59 Decided (my recommendation): sent November's unit proposals for review and approved the totals as Finance Lead on work 18; they reconcile to the ledger. Ledger line done. New findings P34–P36.
 - 21 Dec 17:02 Decided: one fix builder for P32–P36 (high machine load, so not three). Merge on green.
+- 21 Dec 17:02 Decided: started Schedules (Draft the mapping) on the hub for November; Chidi drafted it. Found P37 (no way to confirm it) and added it to the running fix builder.
