@@ -218,3 +218,6 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 21 Dec 17:02 Decided: started Schedules (Draft the mapping) on the hub for November; Chidi drafted it. Found P37 (no way to confirm it) and added it to the running fix builder.
 - 21 Dec 18:06 Builder opened #443 (P32–P37; API 1.152.0). Decided: the two failing rules-setup tests are the known pre-existing failures (same on main), not a blocker. Decided: keep P35's one-named-reviewer case as is for now (only matters if PSL adds a second Finance person). Merge on green.
 - 21 Dec 18:15 Merged #443 on green (22/22) as f22c2c960. Waiting for main CI and the production deploy.
+- 21 Dec 18:20 Production on 1.152.0 (#443). P34–P37 checked live.
+- 21 Dec 18:25 Decided: confirmed the Schedules account mapping as Finance Lead without seeing it (P38 logged), then started Schedules: work 51.
+- 21 Dec 18:35 Decided: one builder for P38 and P39 (Schedules page to the FL5 boards, plain holds linked to their fix, account maps review cause, Setup fields for the source-total check left unset for PSL). Merge on green.
