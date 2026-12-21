@@ -253,3 +253,10 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
   - Why: the account maps on production are set for December 2026 (version 4, saved 19 Dec 10:50 during testing). The maps name one month at a time, and work 18 is November, so the step can't use them and falls back to upload.
   - Where: Setup › Finance rules › Management accounts. "Use these maps for November 2026" is offered there.
   - What: either switch the maps back to November in Setup (one action, a Finance rules change on production, so waiting for the design engineer), or change the code so each month uses the maps saved for that month.
+- **P30 fixed (21 Dec):** the design engineer approved switching the account maps back to November. They are now version 5, for November 2026, set 21 Dec. Work 18 step 4 then filled from the maps.
+- **P31 · Step 4 used year-to-date amounts. Fixed in #438 (ad3dc2a20, API 1.151.1).**
+  - Why: the trial balance is year to date, but the step says "this month's costs", and PSL's BU sheet has a column for each month.
+  - What: each cost is now its November figure from the read's month-by-month profit and loss.
+  - On production: 27 cost accounts with November activity. 3 are in a unit, 24 are shared, none are unplaced and none are at company level.
+- **P32 · An empty loading box sits under the station strip on work 18.** Grey placeholder bars stay after the page loads. It's polish and not fixed yet.
+- **P33 · Step 4 shows only totals when the maps place everything.** There is no list of which account went to which unit or to shared, so Finance can't check the placements before sending. Not fixed; it needs a design decision.
