@@ -85,7 +85,14 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; r
         <Panel head={<span className="presale-head"><span>2. New version</span></span>} headingLevel={2} className="presale-step">
           <DraftForm caseId={caseId} read={read} onDone={done} />
           <p className="setup-help">A saved draft changes nothing until it is marked reviewed and put in force. Putting it in force gives it to every project.</p>
-          <VersionList caseId={caseId} label="the pre-sale decisions" source={versionSource(caseId)} onChanged={() => void refresh()} />
+          <VersionList
+            key={read.revision}
+            caseId={caseId}
+            label="the pre-sale decisions"
+            source={versionSource(caseId)}
+            initial={{ caseRevision: read.revision, items: read.versions }}
+            onChanged={() => void refresh()}
+          />
         </Panel>
       )}
 

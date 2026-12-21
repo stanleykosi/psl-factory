@@ -9,6 +9,7 @@ from django.utils.dateparse import parse_datetime
 
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
+from apps.core.read_observation import read_observation
 from apps.core.services import lock_case
 from apps.identity.services import require
 from apps.policy import impact, role_assignments
@@ -41,6 +42,7 @@ def config_payload(record, actions=()):
 
 @endpoint(response=obj({'case_revision': REVISION, 'items': array(CONFIG, limit=25), 'next_page': nullable(PAGE)}),
           query={'page': PAGE, 'component': COMPONENT}, summary='Read visible policy versions and the exact next review actions')
+@read_observation
 def versions(request, case_id):
     actor = request.user
     case = impact.context(actor, case_id)
@@ -130,6 +132,7 @@ def appointment_head(actor, case):
     'appointments': array(obj({'user_id': ID, 'name': TEXT, 'roles': array(TEXT), 'eligibility': TEXT, 'valid_from': nullable(DATETIME), 'valid_until': nullable(DATETIME)})),
     'from_staff': array(obj({'user_id': ID, 'name': TEXT, 'role': TEXT, 'staff_role': TEXT}), limit=100),
     'next_page': nullable(PAGE)}), query={'page': PAGE}, summary='Read current business appointments and eligible project principals')
+@read_observation
 def appointments(request, case_id):
     actor = request.user
     case = impact.context(actor, case_id)

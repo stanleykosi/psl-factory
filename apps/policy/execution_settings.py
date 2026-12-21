@@ -144,7 +144,8 @@ COMPONENTS = frozenset([component(line) for line in LINES] + [COORDINATOR])
 
 def organisation_sources(tenant, synthetic=False):
     """{component: active organisation source} for the execution settings."""
-    return {source.configuration.component: source for source in organisation_rules.active_sources(tenant, synthetic)
+    return {source.configuration.component: source
+            for source in organisation_rules.active_sources(tenant, synthetic, components=COMPONENTS)
             if source.configuration.component in COMPONENTS}
 
 

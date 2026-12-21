@@ -13,6 +13,7 @@ from django.db import transaction
 from django.http import Http404
 
 from apps.core.evidence_access import public_evidence
+from apps.core.read_observation import read_observation
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import require
 from apps.policy import organisation_rules, presale_rules
@@ -80,6 +81,7 @@ READ = obj({
 
 
 @endpoint(response=READ, summary='Read who assigns received bids and who records bid outcomes, and their use for the organisation')
+@read_observation
 def presale_decisions(request, case_id):
     actor = request.user
     case = workspace(actor, case_id)

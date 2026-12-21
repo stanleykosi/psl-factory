@@ -12,9 +12,10 @@
 /* frame: mono eyebrow, 34px title, seven route tabs (the current one takes the selected look) */
 /* the board underlines the way back; a colour-only link inside the crumb text fails WCAG 1.4.1 */
 .setup-frame { margin-bottom: var(--space-20px); }
-.setup-tabs { align-self: flex-start; flex-wrap: wrap; overflow-x: visible; }
-.psl .setup-tabs .psl-tab[aria-current="page"] { background: var(--ink); color: var(--on-strong); }
-.setup-tabs .psl-tab[aria-current="page"] > .psl-badge { background: var(--on-strong-tint); color: var(--on-strong); }
+.setup-tabs { align-self: flex-start; flex-wrap: wrap; overflow-x: visible; border: none; padding-top: var(--rule-strong); padding-left: var(--rule-strong); }
+.setup-tabs .psl-tab { border: var(--rule-strong) solid var(--ink); margin: calc(-1 * var(--rule-strong)) 0 0 calc(-1 * var(--rule-strong)); }
+.psl .setup-tabs .psl-tab[aria-selected="true"], .psl .setup-tabs .psl-tab[aria-current="page"] { background: var(--ink); color: var(--on-strong); }
+.setup-tabs .psl-tab[aria-selected="true"] > .psl-badge, .setup-tabs .psl-tab[aria-current="page"] > .psl-badge { background: var(--on-strong-tint); color: var(--on-strong); }
 
 /* two columns that wrap like the board: the list, then the aside */
 .setup-columns { display: flex; flex-wrap: wrap; gap: var(--space-22px); align-items: flex-start; }

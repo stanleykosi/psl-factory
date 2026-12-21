@@ -12,9 +12,10 @@ const ACCESS_LOST = new Set<ApiError['kind']>(['unauthenticated', 'forbidden', '
 
 export type ReadState<T> = { status: 'loading' } | { status: 'error'; error: ApiError } | { status: 'ready'; data: T };
 
-export function useRead<T>(load: () => Promise<T>) {
-  const [state, setState] = useState<ReadState<T>>({ status: 'loading' });
+export function useRead<T>(load: () => Promise<T>, initial?: T) {
+  const [state, setState] = useState<ReadState<T>>(() => (initial !== undefined ? { status: 'ready', data: initial } : { status: 'loading' }));
   const loader = useRef(load);
+  const seeded = useRef(initial !== undefined);
   useEffect(() => {
     loader.current = load;
   });
@@ -29,8 +30,11 @@ export function useRead<T>(load: () => Promise<T>) {
   }, []);
 
   useEffect(() => {
+    if (seeded.current) {
+      seeded.current = false;
+      return;
+    }
     // One read per opened view; the effect only starts the request.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void retry();
   }, [retry]);
 

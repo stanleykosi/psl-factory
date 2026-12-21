@@ -69,7 +69,7 @@ def source_health(source, at=None, *, budget=None):
     if head.pk != source.pk:
         return 'INVALID'
     try:
-        activated = source.states.filter(state='active').latest('pk')
+        activated = source.states.filter(state='active').select_related('actor').latest('pk')
         authorized(activated.actor, source.configuration.case, 'policy.activate')
         descriptor(source.configuration, source.kind, source.ref)
         validate_envelope(source.configuration.case, source.configuration.envelope, runtime=True, budget=budget)
