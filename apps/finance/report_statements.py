@@ -165,8 +165,10 @@ def statements(run):
             layout.set(PL,'A'+str(n),title)
             why = ' + '.join(f'{LINES[r][1]} ({money(totals[r])})' for r in STEPS[n]) if n in STEPS else (
                 'Signed amounts from '+', '.join(label(k) for k in RULES[n])+'.')
+            # Show contributing classifications before inactive rows in the bounded trace.
+            codes = sorted(RULES[n], key=lambda code: not values[code])
             run.figure(prefix+key,title,PL,c+str(n),totals[n],name,why,
-                       [ref for k in RULES[n] for ref in refs[k]],THOUSAND)
+                       [ref for k in codes for ref in refs[k]],THOUSAND)
         if c in 'HE':
             tab = 'Notes 1-4'
             nc = 'G' if c=='H' else 'E'

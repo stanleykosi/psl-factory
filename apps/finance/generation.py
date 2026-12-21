@@ -305,6 +305,10 @@ def plan(actor,case_id,period,kind):
     return result
 
 
+def workbook_key(case_id, pin, sha):
+    return digest(['finance-generation/v1',str(case_id),pin,sha])
+
+
 @transaction.atomic
 def generate(actor,case_id,period,kind,body):
     from .reports import status
@@ -322,7 +326,7 @@ def generate(actor,case_id,period,kind,body):
         raise PermissionDenied()
     raw = run.calculate().render()
     sha = hashlib.sha256(raw).hexdigest()
-    key = digest(['finance-generation/v1',str(case.pk),run.pin,sha])
+    key = workbook_key(case.pk,run.pin,sha)
     try:
         case_uploads.put(key,raw)
     except OSError as exc:

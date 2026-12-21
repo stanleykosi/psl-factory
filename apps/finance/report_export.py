@@ -20,9 +20,23 @@ def pack(root):
 EXPORT_FORMAT = 'finance-review/figures-v2'
 
 
-def build(data, view):
-    # The reviewed projection is the entire disclosure boundary. Never copy XML,
-    # source styles, supporting rows, formulae or the original shared string table.
+def _review_sheets(row):
+    """Only a server-generated edition can attest to the supporting sheet schemas."""
+    from .generation import workbook_key
+    pin = row.result.get('source_pin')
+    if not pin or row.key != workbook_key(row.case_id, pin, row.sha256):
+        return {}
+    if row.kind == 'receivables':
+        return {'GL': 'H', 'Book comparison': 'C', 'Open invoices': 'I',
+                'Invoice Report': 'H', 'Source bills': 'J', 'Source settlements': 'F'}
+    if row.kind in ('accounts', 'units') and 'Service checks' in row.result['sheets']:
+        return {'Service checks': 'K', 'Source sales': 'J'}
+    return {}
+
+
+def build(data, view, *, review_sheets=None):
+    # Rebuild passive cells only. Uploaded reports contribute reviewed figures
+    # even if their sheet names imitate the generator's reconciliation schedules.
     from .report_layout import Layout
     book = Book(data)
     layout = Layout()
@@ -47,6 +61,20 @@ def build(data, view):
     for (sheet, address), heading in headings.items():
         if (sheet,address) not in cells:
             layout.set(sheet,address,heading)
+
+    for sheet in book.paths:
+        name, _, page = sheet.rpartition(' ')
+        base = name if page.isdecimal() and name.startswith(('Source ', 'Service checks')) else sheet
+        last = (review_sheets or {}).get(base)
+        if not last:
+            continue
+        for address, (value, formula) in book.read(sheet).items():
+            column = address.rstrip('0123456789')
+            if len(column) == 1 and column <= last and not formula:
+                layout.set(sheet, address, value)
+        layout.heading.add((sheet, 1))
+        if base.startswith('Source '):
+            layout.heading.add((sheet, 2))
 
     review = 'Finance review'
     layout.row(review, 1, [review, view['period'], view['state'], 'Version '+str(view['version']),
@@ -75,7 +103,8 @@ def snapshot(row,view):
             if approval.action=='approved' and 'publication' in approval.payload:
                 return verified_copy(approval.payload['publication'])
     try:
-        return build(case_uploads.read(row),dict(view,generated=row.result.get('generated',{})))
+        return build(case_uploads.read(row),dict(view,generated=row.result.get('generated',{})),
+                     review_sheets=_review_sheets(row))
     except (DefusedXmlException,ET.ParseError,KeyError,ValueError) as exc:
         raise ValidationError('This workbook cannot be safely exported. Check the workbook structure.') from exc
 

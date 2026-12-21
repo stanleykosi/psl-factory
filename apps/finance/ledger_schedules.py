@@ -42,7 +42,7 @@ def schedule(row, source):
 
 def complete_inventory(link, source):
     """Only a current, fully mapped company ledger can support structural zeros."""
-    if source not in ('position','costs'):
+    if source not in ('position','costs','sales'):
         return False
     data = link.reading.payload
     if data.get('lane') != 'company' or not data.get('complete') or data.get('issues'):
@@ -57,6 +57,9 @@ def complete_inventory(link, source):
         return False
     if any(check is False for check in data.get('controls',{}).get('checks',{}).values()):
         return False
+    if source == 'sales':
+        from .ledger_sales import complete_selection
+        return complete_selection(link)
     selected = [a for a in accounts if schedule(a,source)]
     if not selected or {identity(a) for a in selected} != {item['ref'] for item in link.selection}:
         return False

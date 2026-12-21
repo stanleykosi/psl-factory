@@ -286,6 +286,22 @@ class ReportFlowTests(TestCase):
             if kind=='accounts':
                 self.assertEqual(parsed.read('Income statement')['H9'],(100,''))
 
+    def test_uploaded_reconciliation_names_do_not_grant_access_to_supporting_cells(self):
+        source = Book(workbook('receivables'))
+        sheets = {name:{addr:value for addr,(value,_) in source.read(name).items()} for name in source.paths}
+        sheets['GL']['H4'] = 'Restricted ledger note'
+        for name in ('Book comparison', 'Open invoices', 'Source bills', 'Source settlements'):
+            sheets[name] = {'A1':'Restricted evidence'}
+        view = self.prepare('receivables','2026-06',raw=build_xlsx(sheets))
+        export = self.client.get(self.base+'/edition/'+str(view['id'])+'/file')
+        self.assertEqual(export.status_code, 200)
+        book = Book(export.content)
+        self.assertEqual(set(book.paths), {'GL', 'SUMMARY', 'Finance review'})
+        self.assertEqual(book.value('GL', 'D220'), 217)
+        self.assertIsNone(book.value('GL', 'H4'))
+        for path in book.archive.namelist():
+            self.assertNotIn(b'Restricted', book.archive.read(path))
+
     def test_new_evidence_invalidates_old_decision_and_returns(self):
         row=self.prepare()
         url=self.base+'/edition/'+str(row['id'])
