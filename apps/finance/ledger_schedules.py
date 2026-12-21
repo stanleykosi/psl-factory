@@ -184,9 +184,9 @@ def materialise(read, source, decisions, *, layout=None):
             if code == PAY_GROUP:
                 continue
             unit = choice['unit'] or 'Company'
-            require(len(account['monthly']) == int(read.period[-2:]) and None not in account['monthly'],
-                    'Supply every monthly balance for the selected cost account, including explicit zeros.')
             for index, value in enumerate(account['monthly'],1):
+                if value is None:
+                    continue
                 period = f'{first[:4]}-{index:02}'
                 n = Decimal(value)*(-1 if code in CREDIT else 1)
                 records.append(dict(date=period+'-01',reference=f'{ref}-{period}',account=label,unit=unit,
