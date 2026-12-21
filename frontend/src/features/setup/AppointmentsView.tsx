@@ -9,7 +9,7 @@ import { Suspense, useId, useMemo, useState } from 'react';
 
 import { Button, Callout, DateField, EmptyState, Select, Table, Tag, useToast } from '@/components';
 
-import { VersionList } from './VersionList';
+import { loadVersions, VersionList, type Loaded } from './VersionList';
 
 import { readAppointments, saveAppointmentDraft, type AppointmentSaved, type AppointmentsRead } from './api';
 import { addProblem, byRole, combined, COMBINED_NOTE, currentRows, currentWindows, dayText, defaultWindow, draftBody, nameOf, NOT_CURRENT, OFFERED, peopleIn, roleLabel, rolesFor, staffRows, windowProblem, type Role, type Row, type Windows } from './appointments';
@@ -31,14 +31,20 @@ export function AppointmentsPageView() {
 }
 
 function AppointmentsBody({ caseId }: { caseId: string }) {
-  const { state, retry, refresh } = useRead(() => readAppointments(caseId));
+  const { state, retry, refresh } = useRead(async () => {
+    const [appointments, versions] = await Promise.all([
+      readAppointments(caseId),
+      loadVersions(caseId, 'D05.role_principal_assignments').catch(() => undefined),
+    ]);
+    return { appointments, versions };
+  });
   useSetupPhoneBack();
   useSetupRead(state.status === 'error' ? 'ready' : state.status);
   if (state.status !== 'ready') return <SetupReadState state={state} retry={() => void retry()} what="who does what" />;
-  return <Appointments caseId={caseId} read={state.data} reload={refresh} />;
+  return <Appointments caseId={caseId} read={state.data.appointments} initialVersions={state.data.versions} reload={refresh} />;
 }
 
-function Appointments({ caseId, read, reload }: { caseId: string; read: AppointmentsRead; reload: () => Promise<unknown> }) {
+function Appointments({ caseId, read, initialVersions, reload }: { caseId: string; read: AppointmentsRead; initialVersions?: Loaded; reload: () => Promise<unknown> }) {
   const id = useId();
   const toast = useToast();
   const [rows, setRows] = useState<Row[]>(() => currentRows(read));
@@ -301,7 +307,7 @@ function Appointments({ caseId, read, reload }: { caseId: string; read: Appointm
       <section className="setup-versions" aria-label="Versions of Who does what">
         <h3 className="setup-subhead">Review and put in force</h3>
         <p className="setup-help">Each saved version shows here. Press Mark reviewed, then Put in force. Only the version in force counts.</p>
-        <VersionList key={saved?.id ?? 0} caseId={caseId} label="Who does what" component="D05.role_principal_assignments" />
+        <VersionList key={saved?.id ?? 0} caseId={caseId} label="Who does what" component="D05.role_principal_assignments" initial={saved ? undefined : initialVersions} />
       </section>
     </div>
   );

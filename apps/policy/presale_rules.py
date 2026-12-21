@@ -105,7 +105,7 @@ def draft(actor, case_id, assignment_roles, outcome_roles, evidence_id, expected
 
 def organisation_source(case):
     """The organisation's active matrix rule shared from this home, or None."""
-    for source in organisation_rules.active_sources(case.tenant, case.synthetic):
+    for source in organisation_rules.active_sources(case.tenant, case.synthetic, components=[COMPONENT]):
         if source.configuration.component == COMPONENT and source.configuration.case_id == case.pk:
             return source
     return None

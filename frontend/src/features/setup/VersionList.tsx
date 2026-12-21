@@ -43,12 +43,12 @@ type ReviewBody = { case_revision: number; state_id: number; transition: Transit
 export type VersionSource = { load: () => Promise<Loaded>; review: (configurationId: number, body: ReviewBody) => Promise<unknown> };
 
 /** `onChanged` lets the page around the list read again after a version changed state. */
-type Props = { caseId: string; label: string; component?: string; only?: number; onChanged?: () => void; source?: VersionSource };
+type Props = { caseId: string; label: string; component?: string; only?: number; onChanged?: () => void; source?: VersionSource; initial?: Loaded };
 type Asked = { version: Version; transition: Transition };
 
-export function VersionList({ caseId, label, component, only, onChanged, source }: Props) {
+export function VersionList({ caseId, label, component, only, onChanged, source, initial }: Props) {
   const pathname = usePathname() ?? '/setup/rules';
-  const { state, retry, refresh } = useRead(() => (source ? source.load() : loadVersions(caseId, component, only)));
+  const { state, retry, refresh } = useRead(() => (source ? source.load() : loadVersions(caseId, component, only)), initial);
   const { busy, run } = useSetupWrite();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);

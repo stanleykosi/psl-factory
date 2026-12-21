@@ -4,6 +4,7 @@ One row per line and one for agent coordination: whether the organisation's sett
 limits and which role's person each line resolves from Who does what at each run. A row not yet in force shows the
 engineering defaults `manage.py apply_execution_settings` would put in force. Editing the limits comes later.
 """
+from apps.core.read_observation import read_observation
 from apps.policy import execution_settings
 
 from .http import BOOLEAN, TEXT, array, endpoint, nullable, obj
@@ -42,6 +43,7 @@ def item(row):
 
 
 @endpoint(response=READ, summary="Read the organisation's execution settings for every line (read only)")
+@read_observation
 def execution_settings_view(request, case_id):
     case = workspace(request.user, case_id)
     rows = execution_settings.summary(case.tenant, case.synthetic)

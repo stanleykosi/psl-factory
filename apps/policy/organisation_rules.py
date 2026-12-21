@@ -21,11 +21,12 @@ rule (apps/pmo/costing_studio.priced): that project keeps its rule and figures.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import OuterRef, Subquery
 
 from apps.core.models import Case
 from apps.core.services import add_evidence, event
 
-from .models import OrganisationRuleSet, ScopeVersion
+from .models import OrganisationRuleSet, ScopeState, ScopeVersion
 from . import scopes
 
 # `costing.read` lets the costing rule's studio link be drafted on the project (read only).
@@ -54,15 +55,19 @@ def register(actor, home, applier):
     return row
 
 
-def active_sources(tenant, synthetic):
+def active_sources(tenant, synthetic, *, components=None):
     """The current head of each organisation rule of this organisation and classification, when ACTIVE."""
     heads = {}
+    latest = ScopeState.objects.filter(source_id=OuterRef('pk')).order_by('-pk').values('state')[:1]
     rows = ScopeVersion.objects.filter(kind='organization', ref=tenant, configuration__case__tenant=tenant,
-                                       configuration__case__synthetic=synthetic).select_related(
-        'configuration__case').order_by('configuration__component', '-revision')
+                                       configuration__case__synthetic=synthetic)
+    if components is not None:
+        rows = rows.filter(configuration__component__in=components)
+    rows = rows.select_related('configuration__case').annotate(
+        latest_state=Subquery(latest)).order_by('configuration__component', '-revision')
     for source in rows:
         key = (source.configuration.case_id, source.configuration.component)
-        if key not in heads and scopes.state(source) in ('active', 'revoked'):
+        if key not in heads and source.latest_state in ('active', 'revoked'):
             heads[key] = source
     return [source for source in heads.values() if scopes.source_health(source) == 'ACTIVE']
 

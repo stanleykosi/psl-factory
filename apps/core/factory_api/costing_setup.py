@@ -28,6 +28,7 @@ from django.utils import timezone
 
 from adapters import case_uploads
 from adapters.costing import calculate
+from apps.core.read_observation import read_observation
 from apps.core.services import add_evidence, event
 from apps.identity.factory_access import readable_cases
 from apps.identity.services import require
@@ -125,7 +126,7 @@ def review_status(rule, oracle=None):
 
 def in_use(case):
     """(rule id, ScopeVersion) of the costing rule the organisation uses from this workspace, or (None, None)."""
-    for source in organisation_rules.active_sources(case.tenant, case.synthetic):
+    for source in organisation_rules.active_sources(case.tenant, case.synthetic, components=[COMPONENT]):
         if source.configuration.component == COMPONENT and source.configuration.case_id == case.pk:
             return reference_values(source.configuration)[0]['rule_id'], source
     return None, None
@@ -289,6 +290,7 @@ def changes_of(case, audit, rule):
 
 
 @endpoint(response=READ, summary='Read the organisation’s costing rule: daily rates, margins, sample check and confirmations')
+@read_observation
 def costing_rule(request, case_id):
     actor = request.user
     case = workspace(actor, case_id)

@@ -26,6 +26,11 @@ export function useSlidingFill(list: RefObject<HTMLElement | null>, items: RefOb
     if (!ready || !box || !layer) return undefined;
     const place = () => {
       const all = items.current.filter((el): el is HTMLElement => el !== null);
+      // Multi-row wrapped tab bars cannot use a single-row horizontal clip overlay without bleeding across rows.
+      const isWrapped = all.length > 1 && all.some((el) => el.offsetTop !== all[0].offsetTop);
+      box.classList.toggle('is-sliding', !isWrapped);
+      layer.style.display = isWrapped ? 'none' : '';
+      if (isWrapped) return;
       const width = Math.max(0, ...all.map((el) => el.offsetLeft + el.offsetWidth));
       layer.style.width = `${width}px`;
       const el = at >= 0 ? items.current[at] : null;
