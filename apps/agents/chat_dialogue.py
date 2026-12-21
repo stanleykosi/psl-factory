@@ -13,7 +13,7 @@ from django.http import Http404
 from adapters import openrouter
 from apps.documents.contracts import digest
 from apps.identity.factory_access import role_managed
-from . import chat_books as qb, chat_briefing, chat_calculator, chat_doc_intake, chat_finance_proposals, chat_pmo_proposals, chat_project_migration, chat_reports
+from . import chat_books as qb, chat_briefing, chat_calculator, chat_doc_intake, chat_finance_proposals, chat_ops, chat_pmo_proposals, chat_project_migration, chat_reports
 from .chat_types import Reply, link, metric
 
 SYSTEM = """You are Chidi, the user's Finance colleague at PSL. Speak naturally in their language. You can
@@ -173,6 +173,41 @@ def _handoff_schema(other):
 
 
 def tools(conversation):
+    if conversation.persona == 'ops':
+        if not chat_ops.is_admin(conversation.actor, conversation):
+            raise PermissionDenied('Ops is only available to organisation administrators.')
+        return [
+            chat_calculator.SCHEMA,
+            _schema('system_health', 'Check organisation-wide system health: active projects, active staff by role, '
+                    'open/waiting work, held background jobs, stuck assistant turns, failed publications, deliveries, '
+                    '24h audit count, and accounting integration status. Read only.', {}),
+            _schema('audit_search', 'Search immutable Audit logs across the organisation and all projects. '
+                    'Filter optionally by action, actor (username/email/name), project title, days (1-90), and limit (1-40). Read only.',
+                    {'action': {'type': 'string', 'maxLength': 80},
+                     'actor': {'type': 'string', 'maxLength': 80},
+                     'project': {'type': 'string', 'maxLength': 120},
+                     'days': {'type': 'integer', 'minimum': 1, 'maximum': 90},
+                     'limit': {'type': 'integer', 'minimum': 1, 'maximum': 40}}),
+            _schema('stuck_work', 'List held/waiting FactoryWork, held FactoryProgress background jobs, stuck or held '
+                    'AssistantTurns, and held/interrupted AgentJobs across the organisation. Read only.',
+                    {'limit': {'type': 'integer', 'minimum': 1, 'maximum': 30}}),
+            _schema('permission_debug', 'Inspect live StaffMembership roles, TenantAuthority, and active grants for a '
+                    'user and/or project to diagnose why an action was allowed or refused. Omit both for active staff roster. Read only.',
+                    {'user': {'type': 'string', 'maxLength': 80},
+                     'project': {'type': 'string', 'maxLength': 120}}),
+            _schema('policy_overview', 'List active, draft, or missing policy Configuration components on PSL · Organisation '
+                    'or a named project. Read only.',
+                    {'project': {'type': 'string', 'maxLength': 120}}),
+            _schema('domain_documents', 'List all Lead-promoted Finance and PMO domain documents plus recent PMO project '
+                    'migrations across the organisation. Read only.',
+                    {'limit': {'type': 'integer', 'minimum': 1, 'maximum': 30}}),
+            _schema('recall', 'Read an earlier exchange in this conversation by phrase or recall token.',
+                    {'term': {'type': 'string', 'minLength': 2, 'maxLength': 80}}, ['term']),
+            _schema('propose_release_held_turn', 'Open an explicit Admin confirmation step to clear a specific stuck '
+                    'AssistantTurn ID blocking a user thread. Never executes without Admin confirmation.',
+                    {'turn_id': {'type': 'string', 'minLength': 32, 'maxLength': 40},
+                     'reason': {'type': 'string', 'maxLength': 240}}, ['turn_id']),
+        ]
     other = _other_agent(conversation)
     if conversation.persona == 'tola':
         available = [
@@ -367,11 +402,13 @@ def freeform(conversation, name, active, state, question):
 
 
 def enabled(conversation):
-    if conversation.persona not in ('chidi', 'tola') or conversation.scope != 'department':
+    if conversation.persona not in ('chidi', 'tola', 'ops') or conversation.scope != 'department':
+        return False
+    if conversation.persona == 'ops' and not chat_ops.is_admin(conversation.actor, conversation):
         return False
     if not (role_managed(conversation.actor) and os.getenv('OPENROUTER_API_KEY') and os.getenv('OPENROUTER_MODEL')):
         return False
-    flag = 'PSL_FINANCE_REASONING' if conversation.persona == 'chidi' else 'PSL_PMO_REASONING'
+    flag = {'chidi': 'PSL_FINANCE_REASONING', 'tola': 'PSL_PMO_REASONING', 'ops': 'PSL_OPS_REASONING'}[conversation.persona]
     return os.getenv(flag, '0' if settings.DEBUG else '1') == '1'
 
 
@@ -601,6 +638,18 @@ def _progress_label(persona, name, args):
         return 'Checking project migration slots and files'
     if name == 'propose_project_migration':
         return 'Preparing project migration preview'
+    if name == 'system_health':
+        return 'Checking system health'
+    if name == 'audit_search':
+        return 'Searching audit logs'
+    if name == 'stuck_work':
+        return 'Checking stuck and held work'
+    if name == 'permission_debug':
+        return 'Checking staff roles and permissions'
+    if name == 'policy_overview':
+        return 'Checking organisation policies'
+    if name == 'propose_release_held_turn':
+        return 'Preparing Ops recovery confirmation'
     return ''
 
 
@@ -935,9 +984,31 @@ class Session:
                 memo[('dialogue-finance-rules', search)] = h
             return data
         if name == 'domain_documents':
+            if self.c.persona == 'ops':
+                data = chat_ops.domain_documents(self.c, limit=args.get('limit', 15))
+                if data.get('organisation_url'):
+                    self._add_link(f"Open {data['organisation_home']}", data['organisation_url'])
+                return data
             data = chat_doc_intake.domain_documents(self.c, query=args.get('query', ''))
             if data.get('documents') and data.get('workspace_url'):
                 self._add_link(f"Open {data['workspace']}", data['workspace_url'])
+            return data
+        if name == 'system_health':
+            return chat_ops.system_health(self.c)
+        if name == 'audit_search':
+            return chat_ops.audit_search(self.c, **args)
+        if name == 'stuck_work':
+            data = chat_ops.stuck_work(self.c, **args)
+            for item in (data.get('waiting_or_held_work') or [])[:3]:
+                if item.get('url'):
+                    self._add_link(f"Work #{item['work_id']} · {item['project']}", item['url'])
+            return data
+        if name == 'permission_debug':
+            return chat_ops.permission_debug(self.c, **args)
+        if name == 'policy_overview':
+            data = chat_ops.policy_overview(self.c, **args)
+            if data.get('url'):
+                self._add_link(f"Open {data['workspace']}", data['url'])
             return data
         if name == 'migration_guide':
             return chat_project_migration.guide_payload(self.c, self.uploaded_docs)
@@ -1006,7 +1077,9 @@ class Session:
         if seed:
             self.trace.append('books')
             context['initial_reading'] = self.read_books(seed)
-        messages = [dict(role='system', content=PMO_SYSTEM if self.c.persona == 'tola' else SYSTEM),
+        system_prompt = (chat_ops.OPS_SYSTEM if self.c.persona == 'ops'
+                         else PMO_SYSTEM if self.c.persona == 'tola' else SYSTEM)
+        messages = [dict(role='system', content=system_prompt),
                     dict(role='user', content=_json(context))]
         had_cache = hasattr(self.c, '_chat_read_cache')
         if not had_cache:
@@ -1073,6 +1146,8 @@ class Session:
                                     self.c, self.uploaded_docs, summary=args.get('summary', ''))
                             if name == 'propose_project_migration':
                                 return 'migration', chat_project_migration.propose(self.c, **args)
+                            if name == 'propose_release_held_turn':
+                                return 'ops', chat_ops.propose_release_held_turn(self.c, **args)
                             output = self.invoke(name, args)
                         except (KeyError, TypeError, ValueError, ArithmeticError):
                             output = {'error': 'Invalid parameters or undefined calculation. Check dates and inputs.'}
@@ -1087,6 +1162,9 @@ class Session:
 
     def _suggestions(self):
         chips = []
+        if self.c.persona == 'ops':
+            chips.extend(['Check system health', 'Show recent audit log', 'Show stuck or held work'])
+            return list(dict.fromkeys(chips))[:3]
         if self.c.persona == 'tola':
             if self.work_ids:
                 chips.append(f'Check progress on work #{self.work_ids[0]}')
@@ -1117,8 +1195,8 @@ class Session:
     def finish(self, answer):
         if not answer:
             raise ValueError
-        persona_name = 'Tola' if self.c.persona == 'tola' else 'Chidi'
-        analysis_status = 'PMO analysis' if self.c.persona == 'tola' else 'Finance analysis'
+        persona_name = {'tola': 'Tola', 'chidi': 'Chidi', 'ops': 'Ops'}.get(self.c.persona, 'Chidi')
+        analysis_status = {'tola': 'PMO analysis', 'chidi': 'Finance analysis', 'ops': 'Ops diagnostics'}.get(self.c.persona, 'Finance analysis')
         reply = self.primary or Reply('', title=persona_name, status='Private draft' if not self.guards else analysis_status)
         reply.answer = answer
         if self.primary:
@@ -1147,7 +1225,9 @@ class Session:
         if reply.state.get('calls'):
             labels = {'workflow': 'Process guide', 'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',
                       'readiness': 'Report inputs', 'calculate': 'Calculator', 'recall': 'Conversation', 'finance_rules': 'Finance rules',
-                      'domain_documents': 'Domain documents', 'migration_guide': 'Project migration'}
+                      'domain_documents': 'Domain documents', 'migration_guide': 'Project migration',
+                      'system_health': 'System health', 'audit_search': 'Audit log', 'stuck_work': 'Stuck work',
+                      'permission_debug': 'Permissions', 'policy_overview': 'Policies'}
             used = [labels[n] for n in dict.fromkeys(self.trace) if n in labels]
             if not self.primary and used:
                 reply.title = ' · '.join(used)

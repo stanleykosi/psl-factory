@@ -15,7 +15,7 @@ function phone() {
 
 describe('AGENTS', () => {
   it('names each agent’s team for the Talk to chips', () => {
-    expect(Object.values(AGENTS).map((a) => a.team)).toEqual(['PMO', 'Finance', 'HR']);
+    expect(Object.values(AGENTS).map((a) => a.team)).toEqual(['PMO', 'Finance', 'HR', 'Admin Ops']);
   });
 });
 

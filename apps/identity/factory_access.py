@@ -227,7 +227,7 @@ def require_line(actor, line):
         raise LineNotInRole(LINE_REFUSAL)
 
 
-PERSONA_ROLES = {'tola': 'pmo-lead', 'chidi': 'finance-lead', 'zainab': 'hr'}
+PERSONA_ROLES = {'tola': 'pmo-lead', 'chidi': 'finance-lead', 'zainab': 'hr', 'ops': 'admin'}
 DEPARTMENT_READS = {
     'pmo-lead': frozenset({'case.read', 'factory.read', 'engagement.read', 'planning.read', 'costing.read',
                            'commercial.read', 'delivery.read', 'meeting.read', 'issue.read', 'change.read',
@@ -296,6 +296,9 @@ def department_cases(actor, role, *, heads_only=False):
 def assistant_cases(actor, persona):
     """The projects a staff member may ask a department assistant about: their department role's projects and, for the
     project management assistant, the projects whose current role assignment names them PM (`pm_projects`)."""
+    if persona == 'ops':
+        from apps.agents.chat_ops import admin_cases
+        return admin_cases(actor)
     cases = department_cases(actor, PERSONA_ROLES[persona])
     if persona == 'tola':
         from .pm_projects import managed_cases

@@ -51,6 +51,14 @@ export const SLASH_COMMANDS: Record<AgentName, SlashCommand[]> = {
     { command: '/start', label: 'Startable Finance work', hint: 'List every Finance workflow you can start from chat', prompt: 'What can I start?' },
   ],
   zainab: [],
+  ops: [
+    { command: '/health', label: 'System health check', hint: 'Projects, staff roles, stuck jobs, failed turns, deliveries & integration status', prompt: 'Run a full system health check across the factory and summarise any issues in a table.' },
+    { command: '/audit', label: 'Recent audit trail', hint: 'Search immutable Audit logs across the organisation and all projects', prompt: 'Show the recent audit trail across the organisation for the last 7 days in a table.' },
+    { command: '/stuck', label: 'Stuck & held work', hint: 'Inspect held background jobs, stuck assistant turns, and waiting work items', prompt: 'Check for any stuck assistant turns, held background jobs, held agent jobs, or waiting work items.' },
+    { command: '/access', label: 'Debug permissions & roles', hint: 'Inspect active staff memberships, tenant authority, and project access', prompt: 'Show the active staff roster, roles, and permissions across the organisation.' },
+    { command: '/policies', label: 'Audit organisation policies', hint: 'List active, draft, or missing policy configurations on PSL · Organisation', prompt: 'Audit the active and draft policy configurations on PSL · Organisation.' },
+    { command: '/docs', label: 'Domain documents & migrations', hint: 'Review all Lead-promoted Finance/PMO documents and migrated projects', prompt: 'List all Lead-promoted Finance and PMO domain documents and recently migrated projects.' },
+  ],
 };
 
 export function matchSlashCommands(agent: AgentName, value: string): SlashCommand[] {
@@ -108,7 +116,7 @@ export function SlashMenu({ agent, value, inputRef, onPick, onDismiss }: {
 
   if (items.length === 0) return null;
 
-  const agentTitle = agent === 'tola' ? 'Tola · PMO commands' : agent === 'chidi' ? 'Chidi · Finance commands' : 'Commands';
+  const agentTitle = agent === 'tola' ? 'Tola · PMO commands' : agent === 'chidi' ? 'Chidi · Finance commands' : agent === 'ops' ? 'Ops · Admin commands' : 'Commands';
 
   return (
     <div className="as-slash" role="listbox" aria-label="Quick commands">

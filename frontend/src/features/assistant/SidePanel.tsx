@@ -23,7 +23,14 @@ export function SidePanel({ agent, pose, conversation }: { agent: AgentName; pos
     <aside className="as__side" aria-label="Agent and context">
       <div className="as__sidebody">
         <div className={'as__pose as__pose--' + agent} data-activity={agent === 'zainab' ? undefined : pose}>
-          <img src={'/agents/' + agent + '-' + image + '.png'} alt="" />
+          {agent === 'ops' ? (
+            <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+              <path d="M12 2L4 5v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V5l-8-3z" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+          ) : (
+            <img src={'/agents/' + agent + '-' + image + '.png'} alt="" />
+          )}
         </div>
         <p className="as-kicker">{who.name} · {who.role}</p>
         <div className="as__fact">
