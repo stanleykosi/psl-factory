@@ -100,7 +100,8 @@ def review_details(invoice):
 
 def document(issue):
     """What the PDF shows."""
-    from apps.pmo.sow_document import ORGANISATION, money, office_address
+    from apps.pmo.sow_document import ORGANISATION, CURRENCY_SIGNS, office_address
+    from .rules import ROUNDING
 
     invoice = issue.invoice
     value, stage = signed_billing.stage_invoice(invoice)
@@ -109,6 +110,34 @@ def document(issue):
     review = review_details(invoice)
     breakdown = review['amounts']
     usage = breakdown['basis']=='itemised'
+    if breakdown['basis']=='unitemised':
+        raise ValidationError('Check the approved invoice breakdown before sending.')
+    # Old invoices have no presentation metadata. Their frozen line strings
+    # retain the original scale, unlike the database's fixed-scale amount.
+    presentation = invoice.payload.get('presentation')
+    if presentation is None:
+        places = max(2, *(-Decimal(line[k]).as_tuple().exponent
+                          for line in invoice.payload['lines'] for k in ('net','tax','total') if k in line))
+    else:
+        places = presentation.get('decimal_places')
+        if presentation.get('rounding') not in ROUNDING:
+            raise ValidationError('Check the approved invoice rounding method.')
+    if type(places) is not int or not 0 <= places <= 8:
+        raise ValidationError('Check the approved invoice precision.')
+    if Decimal(invoice.payload['amount']) != invoice.amount or invoice.payload['currency'] != invoice.currency:
+        raise ValidationError('Invoice amounts or currencies disagree with the approved document.')
+
+    def exact(value, *, grouped=True):
+        amount = Decimal(value)
+        text = format(amount, (',' if grouped else '') + f'.{places}f')
+        if Decimal(text.replace(',', '')) != amount:
+            raise ValidationError('The approved amount cannot be shown exactly at this precision.')
+        if not grouped:
+            return text
+        return CURRENCY_SIGNS.get(invoice.currency,invoice.currency+' ') + text
+
+    for row in review['charges']:
+        row['total'] = exact(row['total'],grouped=False)
     day = lambda d: f'{d.day} {d:%B %Y}' if d else None
     return {'organisation': ORGANISATION, 'office': office_address(invoice.case), 'number': number.number,
             'replaces': number.replaces.number if number.replaces_id else None,
@@ -117,9 +146,9 @@ def document(issue):
             'project': value['project'] if value else invoice.case.title, 'contract': invoice.preparation.coverage.contract,
             'usage': review['charges'], 'currency': invoice.currency,
             'description': f'{stage["name"]} ({stage["percent"]}% of the signed contract)' if stage else invoice.preparation.coverage.service,
-            'net': money(invoice.currency, Decimal(breakdown['net'])) if usage else None,
-            'tax': money(invoice.currency, Decimal(breakdown['tax'])) if usage else None,
-            'amount': money(invoice.currency, invoice.amount)}
+            'net': exact(breakdown['net']) if usage else None,
+            'tax': exact(breakdown['tax']) if usage else None,
+            'amount': exact(invoice.amount)}
 
 
 def sent_before(issue):

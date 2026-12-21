@@ -42,6 +42,21 @@ def sample(lane):
 
 
 class Controls(SimpleTestCase):
+    def test_structural_zero_requires_complete_reviewed_inventory(self):
+        data = sample('company')
+        read = SimpleNamespace(payload=data,period=data['period'])
+        bank = data['accounts'][0]
+        link = SimpleNamespace(reading=read,selection=[dict(ref=ledger_schedules.identity(bank))])
+        self.assertTrue(ledger_schedules.complete_inventory(link,'position'))
+        data['counts']['trial'] += 1
+        self.assertFalse(ledger_schedules.complete_inventory(link,'position'))
+        data['counts']['trial'] -= 1
+        bank['opening'] = None
+        self.assertFalse(ledger_schedules.complete_inventory(link,'position'))
+        bank['opening'] = bank['closing'] = '0.00'
+        self.assertTrue(ledger_schedules.schedule(bank,'position'))
+        self.assertFalse(ledger_schedules.complete_inventory(link,'position'))
+
     def test_exact_trial_totals_and_duplicates(self):
         columns = [{'ColType':'Account'}, {'ColType':'Money','ColTitle':'Debit'}, {'ColType':'Money','ColTitle':'Credit'}]
         def line(key,left,right):

@@ -124,6 +124,7 @@ class ReportBalanceDateTests(TestCase):
 
     def test_previous_mixed_closing_does_not_hide_valid_opening_or_create_a_partial_total(self):
         prior = self._legacy_input('position', '2026-01-01,A,opening,010,bank,100\n'
+                                   '2026-01-01,P,opening,011,placements,0\n'
                                    '2026-01-31,B,closing,010,bank,100\n2026-01-30,C,closing,020,capital,100')
         run = generation.Run(self.case, '2026-01', 'accounts', self.member).calculate()
         self.assertEqual(run.result['input_ids']['position'], prior.pk)

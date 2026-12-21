@@ -83,6 +83,8 @@ def receivables(run):
                    invoice_refs[customer])
     total_row = max(168,len(groups)+5)
     total = sum_known(g[0] for g in groups.values()) if complete else None
+    if complete and not groups and run.period in run.no_activity['bills']:
+        total = Decimal(0)
     control = sum_known(Decimal(r['amount']) for r in run.rows['control']) if run.rows['control'] else None
     layout.set('SUMMARY','A'+str(total_row),'Total receivables')
     layout.set('SUMMARY','A'+str(total_row+1),'Ledger control')
@@ -149,6 +151,8 @@ def forecast(run):
                     run.figure(c+str(line),title,sheet,c+str(line),part,month,
                                'Expected amount less settlements already reflected in opening cash.',refs[month,line])
             subtotal = sum_known(pieces) if covered else None
+            if covered and month in run.no_activity['plan']:
+                subtotal = Decimal(0)
             totals.append(subtotal)
             run.figure(c+str(row),name,sheet,c+str(row),subtotal,month,
                        'Sum of the dated '+name.lower()+' records for '+month+'.')

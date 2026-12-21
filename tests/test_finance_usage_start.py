@@ -28,6 +28,40 @@ from tests.usage_intake_helpers import fixture, prices, receive
 
 
 class UsageProtocolGuard(TransactionTestCase):
+    def test_pdf_and_usage_lines_retain_approved_three_decimal_amounts(self):
+        from apps.finance import invoice_sends
+        from tests import billing_helpers as billing, settlement_helpers as settlement
+        from tests.helpers import setup_case
+        from tests.obligation_helpers import issue_identified
+        from tests.test_psl_invoice_rules import text_of
+
+        actor, case = setup_case()
+        coverage = billing.coverage(actor, case)
+        sample = json.loads(billing.FIXTURE.read_text(encoding='utf-8'))
+        rule = dict(sample['rule'], coverage_id=coverage.pk, rate='10.005')
+        oracles = [dict(quantity='1',rate='10.005',net='10.005',tax='0.000',total='10.005'),
+                   dict(quantity=None,rate='10.005',net=None,tax=None,total=None)]
+        proof = evidence(actor,case,'billing_oracle',json.dumps(oracles))
+        method = dict(sample['arithmetic'],decimal_places=3,rounding='half_even',tax_rate='0',
+                      oracle_evidence_id=proof.pk,oracles=oracles)
+        billing.policy(actor,case,'D08.effective_price_rule_refs',[rule])
+        billing.policy(actor,case,'D08.tax_tier_rounding_rules',method)
+        usage = billing.usage(actor,case,coverage,sample['csv'].replace('request,12','request,1'))
+        preparation = billing.prepare(actor,case,coverage,u=usage)
+        settlement.configured(actor,case)
+        invoice = settlement.draft(actor,case,preparation)
+        self.assertEqual(invoice.payload['presentation'],dict(decimal_places=3,rounding='half_even'))
+        issue = issue_identified(actor,case,invoice,dict(invoice_review=evidence(actor,case,'invoice_review','Exact amount checked')))
+        _, pdf = invoice_sends.pdf(actor,case.pk,issue.pk)
+        printed = text_of(pdf)
+        self.assertEqual(printed.count('10.005'),4,printed)
+        self.assertIn('0.000',printed)
+        self.assertNotIn('10.01',printed)
+        issue.invoice.payload['presentation']['decimal_places'] = 2
+        with self.assertRaisesMessage(ValidationError,'cannot be shown exactly'):
+            invoice_sends.document(issue)
+
+
     def test_only_the_current_exact_usage_protocol_can_start(self):
         from apps.finance import billing, invoices
         from apps.workflows import factory_invoice_intake as intake

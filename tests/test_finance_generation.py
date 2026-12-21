@@ -9,6 +9,31 @@ from apps.finance.report_models import ReportInput, ReportEdition
 from . import test_report_editions as history
 
 
+def with_zero_inventory(source, lines):
+    """Synthetic complete extracts explicitly report inactive classifications."""
+    rows = lines.splitlines()
+    for date in sorted({r.split(',')[0] for r in rows}):
+        month = date[:7]
+        if source == 'position':
+            basis = next(r.split(',')[2] for r in rows if r.startswith(date+','))
+            entries = [f'{basis},Example,{code},0' for code in report_inputs.CODES[source]]
+        elif source == 'budget':
+            entries = [f'{code},0' for code in report_inputs.CODES[source]]
+        elif source == 'sales':
+            entries = [f'Example,{code},verification,{unit},0,1,,' for code in report_inputs.SALES
+                       for unit in report_inputs.UNITS]
+            entries.extend(f'Example,baas,{product},BaaS,0,1,,' for product in report_inputs.PRODUCTS)
+        else:
+            entries = []
+            for code in report_inputs.CODES[source]:
+                units = ['Company'] if code in ('tax','revaluation','other_income','exchange_gain') else report_inputs.UNITS
+                for unit in units:
+                    entries.append(('Example,' if source=='costs' else '')+f'{code},{unit},0')
+        stamp = date if source=='position' else month+'-01'
+        rows.extend(f'{stamp},ZERO-{date}-{i},{entry}' for i,entry in enumerate(entries))
+    return '\n'.join(rows)
+
+
 class GenerationTests(TestCase):
     setUpTestData = classmethod(history.ReportFlowTests.setUpTestData.__func__)
     setUp = history.ReportFlowTests.setUp
@@ -53,17 +78,17 @@ class GenerationTests(TestCase):
         return book
 
     def operating(self):
-        sales = self.supply('sales','2026-01-03,SALE1,Example,baas,verification,BaaS,10,100,')
-        self.supply('pay','2026-01-04,PAY,salary,@engineering,200')
-        self.supply('costs','2026-01-03,D1,501,baas_cost,BaaS,100\n2026-01-04,C1,502,rent,SaaS,50')
+        sales = self.supply('sales',with_zero_inventory('sales','2026-01-03,SALE1,Example,baas,verification,BaaS,10,100,'))
+        self.supply('pay',with_zero_inventory('pay','2026-01-04,PAY,salary,@engineering,200'))
+        self.supply('costs',with_zero_inventory('costs','2026-01-03,D1,501,baas_cost,BaaS,100\n2026-01-04,C1,502,rent,SaaS,50'))
         return sales
 
     def finances(self):
         self.operating()
         self.supply('split','2026-01-01,W1,@engineering,BaaS,3\n2026-01-01,W2,@engineering,SaaS,1')
-        self.supply('position','2026-01-01,A,opening,001,bank,0\n2026-01-31,B,closing,001,bank,650')
+        self.supply('position',with_zero_inventory('position','2026-01-01,A,opening,001,bank,0\n2026-01-31,B,closing,001,bank,650'))
         self.supply('cash','2026-01-10,none,,')
-        self.supply('budget','\n'.join(f'2026-{n:02d}-01,T{n},baas,900' for n in range(1,13)))
+        self.supply('budget',with_zero_inventory('budget','\n'.join(f'2026-{n:02d}-01,T{n},baas,900' for n in range(1,13))))
 
     def bills(self,control='650'):
         self.supply('bills','2026-01-03,B,Example,I1,2026-01-13,invoice,1000,50')
@@ -103,13 +128,56 @@ class GenerationTests(TestCase):
         self.supply('sales','2026-01-03,ZERO,Example,baas,verification,BaaS,0,100,')
         row = self.generate('accounts')
         values = {f['key']:f['amount'] for f in row['figures']}
-        self.assertEqual(values['revenue'],'0.00')
+        self.assertEqual(values['note9'],'0.00')
+        self.assertIsNone(values['note10'])
+        self.assertIsNone(values['revenue'])
         self.assertIsNone(values['profit'])
         url = self.base+'/edition/'+str(row['id'])
         self.assertIn('Staff costs from HR',self.post(url+'/explain',question='What inputs are missing?').json()['answer'])
         self.post(url,action='submitted',note='Please check',pin=row['pin'])
         self.client.force_login(self.lead)
         self.assertNotIn('approved',self.client.get(url).json()['allowed'])
+
+    def test_incomplete_position_units_and_cash_do_not_imply_zero(self):
+        from apps.finance.generation import sum_known
+        self.assertIsNone(sum_known([]))
+        self.supply('position','2026-01-01,A,opening,Bank,bank,0\n2026-01-31,B,closing,Bank,bank,0')
+        self.supply('sales','2026-01-01,none')
+        self.supply('pay','2026-01-01,none')
+        self.supply('costs','2026-01-02,Cost,Example,rent,BaaS,50')
+        self.supply('cash','2026-01-02,Tax,tax_paid,0')
+        accounts = self.generate('accounts')
+        values = {f['key']:f['amount'] for f in accounts['figures']}
+        self.assertEqual(values['revenue'],'0.00')
+        self.assertEqual(values['cash23'],'0.00')
+        self.assertEqual(values['cash48'],'0.00')
+        for key in ('balance12','balance21','balance16','balance35','cash49','cash11','cash45','profit'):
+            self.assertIsNone(values[key],key)
+        self.assertFalse(next(c for c in accounts['checks'] if 'Opening assets' in c['label'])['passed'])
+        units = {f['key']:f['amount'] for f in self.generate('units')['figures']}
+        self.assertEqual(units['J4'],'0.00')
+        self.assertIsNone(units['J11'])
+        self.assertIsNone(units['X14'])
+
+    def test_cumulative_profit_matches_the_after_tax_balance_sheet(self):
+        self.finances()
+        prior = ReportInput.objects.get(source='costs').pk
+        self.supply('costs',with_zero_inventory('costs',
+            '2026-01-03,Cost,Example,rent,BaaS,760\n2026-01-04,Tax,Example,tax,Company,5'),prior=prior)
+        result = self.generate('accounts')
+        values = {f['key']:f['amount'] for f in result['figures']}
+        self.assertEqual(values['ytd_profit'],'40.00')
+        self.assertEqual(values['ytd_after_tax'],'35.00')
+        self.assertEqual(values['balance29'],values['ytd_after_tax'])
+
+    def test_ytd_requires_each_classification_in_each_month(self):
+        self.supply('sales','2026-01-01,A,Example,baas,verification,BaaS,1,20,\n'
+                    '2026-02-01,B,Example,it,it,IT Services,1,50,','2026-02')
+        result = self.generate('accounts','2026-02')
+        values = {f['key']:f['amount'] for f in result['figures']}
+        self.assertIsNone(values['ytd_note9'])
+        self.assertIsNone(values['ytd_revenue'])
+        self.assertEqual(values['note13'],'50.00')
 
     def test_stale_source_rework(self):
         self.bills('650.01')
@@ -143,7 +211,7 @@ class GenerationTests(TestCase):
     def test_split_missing_and_activity_binding(self):
         item = revenue.capture(self.member,self.case.pk,dict(day='2026-01-05',unit='BaaS',service='Verification',
             reference='ACT',customer='Example',quantity='150',rate='2.25',evidence='Sample'))
-        self.supply('sales','2026-01-05,SA,Example,baas,verification,BaaS,,,ACT')
+        self.supply('sales',with_zero_inventory('sales','2026-01-05,SA,Example,baas,verification,BaaS,,,ACT'))
         self.supply('pay','2026-01-04,PAY,salary,@engineering,200')
         before = self.client.get(self.url('units')).json()
         self.assertEqual(next(s for s in before['inputs'] if s['source']=='split')['status'],'missing')
@@ -155,7 +223,8 @@ class GenerationTests(TestCase):
 
     def test_april_company_and_unit_reports_from_four_months_of_transactions(self):
         def supply(name,lines):
-            self.supply(name,'\n'.join(lines),'2026-04')
+            raw = '\n'.join(lines)
+            self.supply(name,raw if name=='cash' else with_zero_inventory(name,raw),'2026-04')
         supply('sales',[f'2026-0{i}-04,Sale{i},Example,baas,verification,BaaS,{i},100,' for i in range(1,5)])
         supply('costs',[f'2026-0{i}-04,Rent{i},R101,rent,IT Services,20' for i in range(1,5)])
         supply('pay',[f'2026-0{i}-04,Payroll{i},salary,SaaS,30' for i in range(1,5)])
@@ -211,7 +280,7 @@ class GenerationTests(TestCase):
         self.supply('banks','2026-09-01,B,Current,500','2026-09')
         for row in ['in,8,Invoice,-10,0','out,17,Payroll,-10,0','in,3,Net,-100,-20']:
             self.supply('plan','2026-10-01,X,'+row+',,','2026-09',expect=422)
-        plan = ('2026-09-01,none\n2026-10-01,Net,in,3,Net BaaS,-100,20,,\n'
+        plan = ('2026-09-01,none\n2026-10-01,Net,in,3,Net BaaS,-100,20,,\n2026-10-01,Z,out,17,Payroll,0,0,,\n'
                 '2026-11-01,none\n2026-12-01,none\n2027-01-01,none')
         self.supply('plan',plan,'2026-09')
         row = self.generate('forecast','2026-09')
@@ -241,7 +310,7 @@ class GenerationTests(TestCase):
     def test_generated_sales_respond_to_price_changes_and_prior_draft_stales(self):
         self.finances()
         first = self.generate('accounts')
-        self.supply('sales','2026-01-03,SALE1,Example,baas,verification,BaaS,10,110,',
+        self.supply('sales',with_zero_inventory('sales','2026-01-03,SALE1,Example,baas,verification,BaaS,10,110,'),
                     prior=ReportInput.objects.get(source='sales').pk)
         self.assertTrue(self.client.get(self.base+'/edition/'+str(first['id'])).json()['stale'])
         second = self.generate('accounts',prior=first['id'])
@@ -257,7 +326,7 @@ class GenerationTests(TestCase):
         response = self.client.post(self.base+'/month/2026-09/inputs',dict(source='banks',prior='0',
             coverage='complete-for-listed-periods',file=SimpleUploadedFile('source.xlsx',file.render())))
         self.assertEqual(response.status_code,201,response.content[:200])
-        self.supply('plan','2026-09-02,X,in,3,Receipts,200,20,,\n2026-11-03,none','2026-09')
+        self.supply('plan','2026-09-02,X,in,3,Receipts,200,20,,\n2026-09-02,Z,out,17,Payroll,0,0,,\n2026-11-03,none','2026-09')
         result = self.generate('forecast','2026-09')
         figures = {f['key']:f['amount'] for f in result['figures']}
         self.assertEqual(figures['B35'],'280.00')

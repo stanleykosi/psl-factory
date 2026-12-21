@@ -33,10 +33,10 @@ def workbook(kind, changes=None):
                 'INCOME LINE':{'B3':'KYC','AQ2':"APR'26",'AQ3':100000,'AQ15':100000},
                 'BalanceSheet':{'C16':123,'C35':123,'C29':40},'Statement of Cashflows':{'C45':10,'C51':10}}
     elif kind=='units':
-        unit={'B2':'BAAS','G2':'IT Services','L2':'SAAS','Q2':'Bank','X3':'TOTAL APR','A4':'REVENUE','X13':5000,'X14':40000}
+        unit={'B2':'BAAS','G2':'IT Services','L2':'SAAS','Q2':'Bank','X3':'TOTAL APR 2026','A4':'REVENUE','X13':5000,'X14':40000}
         for c in 'EJOTX':
             if c!='X':
-                unit[c+'3']='APR'
+                unit[c+'3']='APR 2026'
             unit.update({c+str(i): v*(4 if c=='X' else 1) for i,v in enumerate([25000,7500,17500,5000,12500,1000,1000,1750,8750],4)})
         sheets={'Income stat':unit,'staff':{'F1':'Team','E1':'department','F2':'Restricted team','A2':'Restricted person'}}
     elif kind=='receivables':
@@ -47,7 +47,7 @@ def workbook(kind, changes=None):
                  **{'B'+str(r):0 for r in range(132,167)},'B167':217,'B168':217},'GL':gl}
     else:
         grid={'A15':'TOTAL INFLOW','A33':'TOTAL OUTFLOW','A35':'BALANCE','L24':50}
-        for i,(c,m) in enumerate(zip('BCDEF',['SEP','OCT','NOV','DEC','JAN'])):
+        for i,(c,m) in enumerate(zip('BCDEF',['SEP 2026','OCT 2026','NOV 2026','DEC 2026','JAN 2027'])):
             grid.update({c+'1':m,c+'3':100,c+'17':50,c+'15':100,c+'33':50,c+'34':50*(i+1),c+'35':50*(i+2)})
         sheets={'Sheet1':grid}
     for (tab,addr),value in (changes or {}).items():
@@ -97,9 +97,21 @@ class FormatTests(SimpleTestCase):
 
     def test_wrong_period_or_later_receipt_fails_closed(self):
         for kind,period,changes in [('accounts','2026-05',{}),('units','2026-01',{}),('forecast','2026-04',{}),
+                                    ('units','2027-04',{}),('forecast','2027-09',{}),
+                                    ('units','2026-04',{('Income stat','J3'):'APR'}),
+                                    ('forecast','2026-09',{('Sheet1','F1'):'JAN 2026'}),
+                                    ('forecast','2026-09',{('Sheet1','B1'):'SEP'}),
                                     ('receivables','2026-06',{('GL','A220'):'01/07/2026'})]:
             with self.assertRaises(ValidationError):
                 calculate(workbook(kind,changes),kind,period)
+
+    def test_cumulative_earnings_are_after_tax(self):
+        for earnings, difference in [(35,'0.00'),(40,'5000.00')]:
+            rows = calculate(workbook('accounts',{('Income statement','E28'):-5,
+                ('Income statement','E29'):35,('BalanceSheet','C29'):earnings}),'accounts','2026-04')
+            check = next(c for c in rows['checks'] if c['label']=='Cumulative profit comparison')
+            self.assertEqual(check['difference'],difference)
+            self.assertEqual(check['passed'],earnings==35)
 
     def test_missing_outputs_are_generated_only_from_complete_evidence(self):
         from apps.finance.report_export import build
@@ -140,6 +152,31 @@ class FormatTests(SimpleTestCase):
         self.assertEqual(data['outstanding']['amount'],'217.00')
         self.assertEqual(view['checks'][-2]['difference'],'0.00')
         self.assertTrue(any(c['difference']=='-10.00' for c in view['checks']))
+
+    def test_export_excludes_roster_unreviewed_cells_and_shared_strings(self):
+        from apps.finance.report_export import build, verified_copy
+        from hashlib import sha256
+        raw = workbook('units',{('Income stat','Z99'):'Restricted note',('Income stat','Z98'):987654321})
+        stream = BytesIO(raw)
+        with ZipFile(stream,'a') as package:
+            package.writestr('xl/sharedStrings.xml',
+                '<sst xmlns="'+MAIN[1:-1]+'"><si><t>Restricted shared string</t></si></sst>')
+        raw = stream.getvalue()
+        result = calculate(raw,'units','2026-04')
+        for f in result['figures']:
+            f['support']=''
+        data = build(raw,dict(result,period='2026-04',version=1,state='draft',sha256='fixture'))
+        book = Book(data)
+        self.assertEqual(list(book.paths),['Income stat','Finance review'])
+        self.assertEqual(book.value('Income stat','X14'),40000)
+        with ZipFile(BytesIO(data)) as package:
+            self.assertNotIn('xl/sharedStrings.xml',package.namelist())
+            for path in package.namelist():
+                self.assertNotIn(b'Restricted',package.read(path))
+                self.assertNotIn(b'987654321',package.read(path))
+        with patch('apps.finance.report_export.case_uploads.read',return_value=raw):
+            with self.assertRaises(ValidationError):
+                verified_copy(dict(size=len(raw),sha256=sha256(raw).hexdigest()))
 
     def test_broken_zip(self):
         with self.assertRaises(ValidationError):
@@ -244,9 +281,26 @@ class ReportFlowTests(TestCase):
             data=self.client.get(self.base+'/edition/'+str(view['id'])+'/file')
             self.assertEqual(data.status_code,200,data.content[:90])
             parsed=Book(data.content)
-            self.assertEqual(list(parsed.paths),view['sheets']+['Finance review'])
+            expected = list(dict.fromkeys(f['source'].rsplit('!',1)[0] for f in view['figures']))
+            self.assertEqual(list(parsed.paths),expected+['Finance review'])
             if kind=='accounts':
                 self.assertEqual(parsed.read('Income statement')['H9'],(100,''))
+
+    def test_uploaded_reconciliation_names_do_not_grant_access_to_supporting_cells(self):
+        source = Book(workbook('receivables'))
+        sheets = {name:{addr:value for addr,(value,_) in source.read(name).items()} for name in source.paths}
+        sheets['GL']['H4'] = 'Restricted ledger note'
+        for name in ('Book comparison', 'Open invoices', 'Source bills', 'Source settlements'):
+            sheets[name] = {'A1':'Restricted evidence'}
+        view = self.prepare('receivables','2026-06',raw=build_xlsx(sheets))
+        export = self.client.get(self.base+'/edition/'+str(view['id'])+'/file')
+        self.assertEqual(export.status_code, 200)
+        book = Book(export.content)
+        self.assertEqual(set(book.paths), {'GL', 'SUMMARY', 'Finance review'})
+        self.assertEqual(book.value('GL', 'D220'), 217)
+        self.assertIsNone(book.value('GL', 'H4'))
+        for path in book.archive.namelist():
+            self.assertNotIn(b'Restricted', book.archive.read(path))
 
     def test_new_evidence_invalidates_old_decision_and_returns(self):
         row=self.prepare()

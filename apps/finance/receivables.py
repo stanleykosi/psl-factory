@@ -1,6 +1,7 @@
 from decimal import Decimal,localcontext
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from apps.core.services import lock_case,event,bump
 from .billing import digest
@@ -69,10 +70,35 @@ def calculate(case,as_of):
     for i in Invoice.objects.filter(case=case).order_by('pk'):latest[i.obligation_key]=i
     drafts=[{'invoice':i.pk,'reference':i.reference,'amount':number(i.amount),'currency':i.currency,'amount_basis':i.amount_basis} for key,i in latest.items() if key not in issued_keys]
     uncertain=[{'job':j.pk,'invoice':j.invoice_id,'kind':j.kind,'status':j.status} for j in jobs if j.kind=='issue' and j.status in ['unknown','leased'] and j.invoice_id not in issued_invoice_ids]
-    from .models import InvoiceCorrection,InvoiceCorrectionAcceptance,CashSuccessor,CashSuccessorAcceptance
-    correction_queue=[{'correction':c.pk,'reference':c.reference,'kind':c.kind,'invoice':c.issue.invoice_id} for c in InvoiceCorrection.objects.filter(case=case) if not InvoiceCorrectionAcceptance.objects.filter(correction=c).exists()]
-    successor_queue=[{'request':s.pk,'parent':s.parent_id,'amount':s.payload['amount']} for s in CashSuccessor.objects.filter(case=case) if not CashSuccessorAcceptance.objects.filter(request=s).exists()]
-    uncertain_corrections=[{'job':j.pk,'correction':j.intent.get('correction'),'status':j.status} for j in jobs if j.kind=='adjust' and j.status in ['unknown','leased'] and not InvoiceCorrectionAcceptance.objects.filter(correction_id=j.intent.get('correction')).exists()]
+    from .models import InvoiceCorrection,InvoiceCorrectionAcceptance,CashSuccessor,FinancialCorrectionReview
+    # A review can dispose of a request without an acceptance. Bind the latest
+    # verdicts to payment evidence so a renewed review invalidates old decisions.
+    reviews = FinancialCorrectionReview.objects.filter(
+        Q(correction__case=case) | Q(successor__case=case)
+    ).order_by('pk').values_list('correction_id','successor_id','pk','verdict')
+    latest_reviews = {(c,s):(pk,verdict) for c,s,pk,verdict in reviews}
+    if latest_reviews:
+        manifest['correction_reviews'] = sorted(pk for pk,_ in latest_reviews.values())
+    current = {}
+    for c in InvoiceCorrection.objects.filter(case=case).select_related('issue').order_by('version'):
+        current[c.reference] = c
+    applied = set(InvoiceCorrectionAcceptance.objects.filter(correction__case=case).values_list('correction_id',flat=True))
+    correction_queue = [
+        {'correction':c.pk,'reference':c.reference,'kind':c.kind,'invoice':c.issue.invoice_id}
+        for c in current.values()
+        if c.pk not in applied and latest_reviews.get((c.pk,None),(None,None))[1] != 'reject'
+    ]
+    latest_lot = {}
+    for lot in lots:
+        latest_lot[lot.receipt_id] = max(lot.pk,latest_lot.get(lot.receipt_id,0))
+    successor_queue = [
+        {'request':s.pk,'parent':s.parent_id,'amount':s.payload['amount']}
+        for s in CashSuccessor.objects.filter(case=case,parent__accepted_successor__isnull=True)
+            .select_related('parent')
+        if latest_lot.get(s.parent.receipt_id)==s.parent_id
+        and latest_reviews.get((None,s.pk),(None,None))[1] != 'reject'
+    ]
+    uncertain_corrections=[{'job':j.pk,'correction':j.intent.get('correction'),'status':j.status} for j in jobs if j.kind=='adjust' and j.status in ['unknown','leased'] and j.intent.get('correction') not in applied]
     result={'groups':[{k:number(v) if isinstance(v,Decimal) else v for k,v in g.items()} for g in groups.values()],
         'invoices':rows,'pending_corrections':correction_queue,'uncertain_corrections':uncertain_corrections,'pending_cash_successors':successor_queue,'unmatched_cash':unmatched,'reported_unverified':reported,'unbilled_drafts':drafts,'uncertain_issuance':uncertain,'findings':findings,
         'coverage':'exact_case_captured_records_only','payment_assessment':'UNKNOWN: D13 payment basis/qualification not evaluated','deployment_authorized':False,'ledger_posted':False}

@@ -59,6 +59,18 @@ def signature(row):
     return digest(['ledger-sale/v1',row])
 
 
+def complete_selection(link):
+    """Match the Lead's review to every reconciled posting, including split sales."""
+    postings = link.reading.payload.get('sales')
+    if not postings or len(postings) != len(link.selection):
+        return False
+    # accept() saves these in reading order after classify() checks each share
+    # and every month. A normal sales upload has no such reviewed inventory.
+    return all(choice.get('ref') == row['ref'] and choice.get('code') in inputs.SALES
+               and choice.get('signature') == signature(dict(row, code=choice['code']))
+               for row, choice in zip(postings, link.selection))
+
+
 class Review:
     def __init__(self, read, layout, previous, prior):
         self.read = read

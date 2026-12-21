@@ -165,6 +165,20 @@ class PostedSales(TestCase):
         self.assertEqual(self.confirm(lines,coverage='unchecked').status_code,422)
         self.assertFalse(ReportInput.objects.filter(case=self.case).exists())
 
+    def test_only_the_complete_reviewed_posting_inventory_supports_zeros(self):
+        from apps.finance.ledger_schedules import complete_inventory
+        response = self.confirm(self.reviewed())
+        self.assertEqual(response.status_code, 201)
+        link = ReportInput.objects.get(pk=response.json()['id']).ledger_source
+        self.assertTrue(complete_inventory(link, 'sales'))
+        last = link.selection.pop()
+        self.assertFalse(complete_inventory(link, 'sales'))
+        link.selection.append(dict(last, code='it'))
+        self.assertFalse(complete_inventory(link, 'sales'))
+        link.selection[-1] = last
+        link.reading.payload['complete'] = False
+        self.assertFalse(complete_inventory(link, 'sales'))
+
     def test_lead_only_old_read_open_period_and_lost_grant(self):
         lines = self.reviewed()
         self.client.force_login(self.member)

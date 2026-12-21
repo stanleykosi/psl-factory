@@ -40,6 +40,20 @@ class QuickBooksReadTests(unittest.TestCase):
         self.assertEqual(result.sync_token, '0')
         self.assertEqual(later.sync_token, '1')
 
+    def test_provider_totals_are_exact_or_omitted(self):
+        self.body['Invoice'].update(TotalAmt='literal', CurrencyRef={'value':'NGN'})
+        raw = json.dumps(self.body).encode()
+        for literal, expected in [('100000000000000.01','100000000000000.01'),
+                                  ('999999999999999.99','999999999999999.99'),
+                                  ('1.0000000000000001',None), ('1e15',None), ('10.0100','10.01'),
+                                  ('0','0.00'), ('true',None), ('-2.05','-2.05')]:
+            with self.subTest(literal=literal):
+                result = self.read(body=raw.replace(b'"literal"',literal.encode()))
+                self.assertEqual(result.status,'observed_object')
+                self.assertEqual(result.amount,expected)
+        self.body['Invoice']['CurrencyRef'] = ['NGN']
+        self.assertEqual(self.read().status,'protocol_mismatch')
+
     def test_statuses(self):
         for code, expected in [(401,'authentication_required'),(403,'authentication_required'),
                                (404,'not_observed'),(429,'throttled'),(500,'unavailable'),
