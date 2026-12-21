@@ -391,7 +391,9 @@ NOT_MAPPED = 'Not in the account maps yet'
 def maps_transactions(work):
     """(text, company_level) for the month's cost accounts as the account maps place them, or None (the trial balance was uploaded, or
     the maps are not set for its month). A mapped unit is direct, a pool is Shared and an unmapped cost has no unit; costs the maps
-    keep at the company level are reported below unit profit and only counted. Amounts are the accepted trial balance's own."""
+    keep at the company level are reported below unit profit and only counted. Amounts are the month's own (21 Dec 2026): the trial
+    balance is year to date, so each cost is its figure for the month in QuickBooks' month-by-month profit and loss, which the read
+    reconciled to the year to date and the ledger. A cost with no figure for the month had no activity in it and is left out."""
     from apps.core.models import Evidence
     from . import books_rules, business_units, month_books
     trial, _, accept = current_trial(work)
@@ -405,12 +407,16 @@ def maps_transactions(work):
     units = {books_rules.unit_key(u): u for u in business_units.names(work.case) or ()}
     mapped = {m['account']: m for m in maps if m['entity'] == entity}
     data = json.loads(Evidence.objects.get(pk=trial.payload['reading_id']).body)
+    month = month_figures(work.case, data)
+    if month is None:
+        return None
     out = io.StringIO()
     writer = csv.writer(out, lineterminator='\n')
     writer.writerow(['Date', 'Supplier', 'Account', 'Amount', 'Unit'])
     company = 0
     for account in data['accounts']:
-        if account.get('closing') in (None, ''):
+        amount = month.get(account['key'])
+        if amount in (None, ''):
             continue
         m = mapped.get(account['key'])
         if (m['report_line'] not in COST_LINES) if m else account.get('type') not in COST_TYPES:
@@ -419,8 +425,22 @@ def maps_transactions(work):
             company += 1
             continue
         unit = '' if m is None else 'Shared' if m['treatment'] == 'pool' else units.get(m['bu'], m['bu']) if m['bu'] else ''
-        writer.writerow([data['through'], account['name'] or account['key'], account['key'], f'{Decimal(account["closing"]):.2f}', unit])
+        writer.writerow([data['through'], account['name'] or account['key'], account['key'], f'{Decimal(amount):.2f}', unit])
     return out.getvalue(), company
+
+
+def month_figures(case, data):
+    """{account key: its figure for the read's month} from the stored read's month-by-month profit and loss, or None when the read
+    has no month figures (the station then asks for an upload)."""
+    from . import month_books
+    from .report_models import ReportLedgerReading
+    read = ReportLedgerReading.objects.filter(case=case, pk=data.get('reading_id')).first()
+    if read is None:
+        return None
+    index = int(data['period'][5:7]) - 1
+    figures = {month_books.account_key(a): (a.get('monthly') or [])[index] if index < len(a.get('monthly') or []) else None
+               for a in read.payload['accounts']}
+    return figures if any(v is not None for v in figures.values()) else None
 
 
 def offered_units(work):

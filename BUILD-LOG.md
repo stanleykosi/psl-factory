@@ -1,5 +1,14 @@
 # Build progress log
 
+## 21 December 2026 · Business units uses the month's own figures (API 1.151.1)
+
+Branch `fix/units-month-figures`. A fix to #437, found on production work 18.
+
+- **Why:** the QuickBooks trial balance is year to date. For income and cost accounts it runs from 1 January to the month end. #437 placed each cost at that year-to-date amount, while the step says "this month's costs" and PSL's BU sheet has a column for each month.
+- **Fix:** each cost is now its figure for the month, from the read's month-by-month profit and loss. The read already reconciles that report month by month to the year to date and to the ledger. A cost with no figure for the month had no activity in it, so it is left out. A read without month figures falls back to the upload.
+- **Unchanged:** the trial balance step keeps the year to date, which is right for a trial balance.
+- **Test:** `tests.test_finance_rules_setup...test_business_units_open_with_the_costs_the_account_maps_place` now gives October figures that differ from the year to date: direct cost 120.00 against 200.00, staff cost 50.00 against 80.00. The step shows the October figures.
+
 ## 20 December 2026 · Business units starts from the account maps (API 1.151.0)
 
 Branch `fix/units-from-account-maps`. Design engineer's decision (20 Dec): the ledger line's Business units step fills itself from the account maps (decided 18 Dec: business units sit on income and cost accounts through the maps) instead of asking Finance to upload a transactions export. Upload stays for any other month.

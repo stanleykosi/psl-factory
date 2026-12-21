@@ -167,11 +167,15 @@ class FinanceRulesSetupTests(TestCase):
     def test_business_units_open_with_the_costs_the_account_maps_place(self):
         """20 Dec 2026 (design engineer): once Chidi's QuickBooks read is the month's accepted trial balance and the account maps are saved
         for the month, Business units opens with each cost account where the maps put it: its unit, the shared pool, or no unit when the
-        maps leave it out. Revenue and balance-sheet accounts are not costs. Sending records the placements and the proposals."""
+        maps leave it out. Revenue and balance-sheet accounts are not costs. Sending records the placements and the proposals.
+        21 Dec 2026: each cost is its figure for the month from the read's month-by-month profit and loss, not the year to date."""
         data = chart()
+        october = {'2': '120.00', '4': '300.00', '7': '50.00', '8': '10.00'}   # the year to date is 200.00, 300.00, 80.00 and 10.00
         for row in data['accounts']:
             if row['id'] == '6':
                 row['closing'] = '-90.00'   # debits and credits 1,090.00 each, so the trial balance can be accepted
+            if row['id'] in october:
+                row['monthly'] = [None] * 9 + [october[row['id']]]
         self.review_rules(self.lead)
         work = self.month_line(data)
         rows = self.draft(PERIOD)
@@ -194,7 +198,7 @@ class FinanceRulesSetupTests(TestCase):
         units = later['units']
         self.assertEqual((units['source'], units['file']['by'], units['file']['format'], units['company_level'], units['transactions'], units['counts']),
                          ('account_maps', 'Chidi', 'account_maps', 0, 4, {'direct': 1, 'shared': 1, 'none': 2, 'two': 0}))
-        self.assertEqual((units['placed'], units['shared'], units['gap'], units['ledger']), ({'SaaS': '200.00'}, '80.00', '310.00', '590.00'))
+        self.assertEqual((units['placed'], units['shared'], units['gap'], units['ledger']), ({'SaaS': '120.00'}, '50.00', '310.00', '480.00'))
         self.assertEqual({(n['supplier'], n['amount'], n['why']) for n in units['no_unit']},
                          {('Account travel', '300.00', 'Not in the account maps yet'), ('Contract staff on delivery', '10.00', 'Not in the account maps yet')})
         self.assertIsNone(units['sent'])
@@ -204,7 +208,7 @@ class FinanceRulesSetupTests(TestCase):
         sent = self.client.post(url, {'action': 'send_units', 'choices': {}, 'row_units': {str(row): 'SaaS'}, **versions}, content_type='application/json')
         self.assertEqual(sent.status_code, 201, sent.content[:400])
         units = self.client.get(url).json()['units']
-        self.assertEqual((units['source'], units['sent']['row_units'], units['placed'], units['gap']), ('account_maps', {str(row): 'SaaS'}, {'SaaS': '210.00'}, '300.00'))
+        self.assertEqual((units['source'], units['sent']['row_units'], units['placed'], units['gap']), ('account_maps', {str(row): 'SaaS'}, {'SaaS': '130.00'}, '300.00'))
         self.assertEqual(units['review_held'], 'PSL to confirm whether totals can be approved with transactions still without a unit. Not set.')
         tracking = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
         self.assertEqual(tracking['current_station'], 'unitreview', tracking['next_step'])
